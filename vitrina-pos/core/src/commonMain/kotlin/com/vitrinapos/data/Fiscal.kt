@@ -53,6 +53,35 @@ object EcfStatus {
 
 class FiscalException(message: String) : IllegalStateException(message)
 
+/** Resumen del certificado guardado en la nube (2.4), como lo ven los equipos. Va en la configuración compartida. */
+data class CloudCert(
+    val holder: String, val holderId: String, val issuer: String, val notBefore: Long, val notAfter: Long,
+    val fingerprint: String, val by: String, val at: Long,
+) {
+    fun format() = listOf(holder, holderId, issuer, notBefore, notAfter, fingerprint, by, at).joinToString("|") { it.toString().replace("|", "/") }
+
+    companion object {
+        fun of(c: FiscalCertificate, by: String, at: Long) = CloudCert(c.holder, c.holderId, c.issuer, c.notBefore, c.notAfter, c.fingerprint, by, at)
+        fun parse(s: String): CloudCert? {
+            val p = s.split('|')
+            if (p.size < 8) return null
+            return runCatching { CloudCert(p[0], p[1], p[2], p[3].toLong(), p[4].toLong(), p[5], p[6], p[7].toLong()) }.getOrNull()
+        }
+    }
+}
+
+/** Equipo que guarda una copia del certificado de la nube para firmar sin internet. */
+data class CertCopy(val deviceId: String, val name: String, val at: Long) {
+    companion object {
+        private fun clean(v: String) = v.replace("|", "/").replace(";", ",")
+        fun parse(s: String): List<CertCopy> = s.split(';').mapNotNull { e ->
+            val p = e.split('|')
+            if (p.size < 3) null else p[2].toLongOrNull()?.let { CertCopy(p[0], p[1], it) }
+        }
+        fun format(list: List<CertCopy>) = list.joinToString(";") { "${clean(it.deviceId)}|${clean(it.name)}|${it.at}" }
+    }
+}
+
 /** Pasos del trámite que el negocio va marcando como hechos. */
 object FiscalSteps {
     const val CERT_BOUGHT = "cert"
@@ -121,7 +150,36 @@ class Fiscal(private val repo: Repository) {
         _certInfo.value = null
     }
 
-    private fun cert(): FiscalCertificate = cached ?: throw FiscalException("Este equipo no tiene el certificado digital. Agrégalo en Configuración → Facturación electrónica.")
+    private fun cert(): FiscalCertificate = cached ?: throw FiscalException(
+        if (cloudMode) NO_COPY else "Este equipo no tiene el certificado digital. Agrégalo en Configuración → Facturación electrónica.",
+    )
+
+    // ---------------- En la nube (2.4) ----------------
+
+    /** El negocio trabaja con la nube: la nube firma y envía; este equipo solo firma sin internet si tiene copia. */
+    val cloudMode: Boolean get() = repo.role == NetRole.CLOUD
+    /** Certificado guardado en la nube (o null). */
+    val cloudCert: CloudCert? get() = CloudCert.parse(settings.fiscalCloudCert)
+    /** Equipos con copia del certificado de la nube. */
+    val certCopies: List<CertCopy> get() = CertCopy.parse(settings.fiscalCertCopies)
+    /** Pide a la nube la copia del certificado (la pone la app al conectarse a la nube). */
+    var copyFetcher: (suspend () -> ByteArray)? = null
+
+    /**
+     * Mantiene la copia de este equipo igual que en la nube: la trae si el administrador permite firmar sin internet
+     * (o si cambió el certificado) y la borra si ya no lo permite o si quitaron el certificado de la nube.
+     */
+    suspend fun syncCloudCopy() {
+        val cc = cloudCert
+        if (cc == null || !settings.fiscalCertOnClients) {
+            if (cached != null) removeCertificate()
+            return
+        }
+        val listed = certCopies.any { it.deviceId == repo.deviceId }
+        if (cached?.fingerprint == cc.fingerprint && listed) return
+        val fetch = copyFetcher ?: return
+        installShared(fetch())
+    }
 
     fun sign(xml: String) = cert().sign(xml)
 
@@ -139,7 +197,8 @@ class Fiscal(private val repo: Repository) {
         if (!TaxId.check(e.rnc).valid && !(s.fiscalKind == "FISICA" && e.rnc.length == 11)) add("RNC o cédula del negocio")
         if (e.name.isBlank()) add("Razón social o nombre")
         if (e.address.isBlank()) add("Dirección")
-        if (cached == null) add("Certificado digital en este equipo")
+        if (cloudMode) { if (cloudCert == null) add("Certificado digital en la nube") }
+        else if (cached == null) add("Certificado digital en este equipo")
         if (s.taxRate != 18.0 && s.taxRate != 16.0 && s.taxRate != 0.0) add("La tasa de ITBIS debe ser 18 %, 16 % o 0 %")
     }
 
@@ -163,6 +222,7 @@ class Fiscal(private val repo: Repository) {
                     return Ecf.encf(type, used + 1) to b.expiresAt
                 }
             }
+            if (cloudMode) throw FiscalException("Este equipo no tiene números e-NCF ${type.prefix} libres para facturar sin internet. Conéctalo a internet para recibir más.")
             if (repo.remote != null) throw FiscalException("Esta caja no tiene números e-NCF ${type.prefix} libres. Conéctala al equipo principal para recibir más.")
             reserveLocal(type.code, dev, settings.fiscalBlockSize.coerceIn(10, 1000), now)
                 ?: throw FiscalException("No quedan números e-NCF ${type.prefix} autorizados. Registra un rango nuevo de la DGII en Facturación electrónica → Secuencias.")
@@ -207,6 +267,8 @@ class Fiscal(private val repo: Repository) {
 
     /** Arma y firma el e-CF de una venta (dentro de la transacción de la venta). */
     fun issueForSale(op: Op.RecordSale, total: Long, now: Long): EcfIssued {
+        // En la nube, este equipo solo firma (sin internet) si guarda una copia del certificado.
+        if (cloudMode && cached == null) throw FiscalException(NO_COPY)
         val s = settings
         val type = EcfType.of(op.fiscal?.type ?: 32)
         val buyer = buyerFor(op.fiscal, op.clientId)
@@ -308,7 +370,8 @@ class Fiscal(private val repo: Repository) {
 
     /** Envía lo pendiente una vez. Devuelve cuántos documentos cambiaron. */
     fun sendPending(now: Long = Time.now()): Int {
-        if (cached == null) return 0
+        // En la nube envía solo la nube; la copia de un equipo es para firmar sin internet, no para enviar.
+        if (cached == null || cloudMode) return 0
         var changed = 0
         for (d in db.fiscalQueries.pendingDocs().executeAsList()) {
             try {
@@ -368,7 +431,12 @@ class Fiscal(private val repo: Repository) {
         worker = scope.launch {
             while (isActive) {
                 val wait = runCatching {
-                    if (active && repo.remote != null && cached != null) {
+                    if (cloudMode) {
+                        // En la nube: la nube envía a la DGII; este equipo mantiene su copia y sus números para cuando no haya internet.
+                        runCatching { syncCloudCopy() }
+                        if (active && cached != null) ensureOfflineNumbers()
+                        60_000L
+                    } else if (active && repo.remote != null && cached != null) {
                         // Caja conectada: se asegura de tener números para facturar si se cae la red.
                         ensureOfflineNumbers()
                         120_000L
@@ -396,6 +464,8 @@ class Fiscal(private val repo: Repository) {
 
     companion object {
         private const val CERT_KEY = "fiscal.cert"
+        /** Sin copia del certificado, un equipo de la nube no puede facturar sin internet. */
+        const val NO_COPY = "Sin internet no se puede facturar: este equipo no tiene copia del certificado (el administrador no activó “Firmar sin internet”). La venta queda en el carrito; cóbrala cuando vuelva la red."
         /** Plazo para enviar un e-CF firmado sin conexión. */
         const val CONTINGENCY_MS = 72L * 3_600_000L
     }

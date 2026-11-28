@@ -195,4 +195,30 @@ class SessionParityTest {
         }
         graph.repo.close()
     }
+
+    @Test
+    fun facturacionEnLaNubeEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = cloudGraph()
+            // Sin certificado: se sube a la nube (no a este equipo).
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.Fiscal) }) {
+                onNodeWithText("La nube firma y envía a la DGII").assertExists()
+                onNodeWithText("Cómo conseguirlo y subirlo a la nube").performClick()
+                settle()
+                onNodeWithText("Verificar y subir a la nube").assertExists()
+            }
+            // Con el certificado en la nube: la opción de firmar sin internet y los equipos con copia.
+            val cc = com.vitrinapos.data.CloudCert("MARIA PEREZ", "00113918205", "Avansi", 0, System.currentTimeMillis() + 300L * 86_400_000L, "abc", "María", 0)
+            graph.repo.db.settingQueries.upsert("fiscalCloudCert", cc.format())
+            graph.repo.db.settingQueries.upsert("fiscalCertOnClients", "true")
+            graph.repo.db.settingQueries.upsert("fiscalCertCopies", com.vitrinapos.data.CertCopy.format(listOf(com.vitrinapos.data.CertCopy(graph.repo.deviceId, "Caja 1", 0))))
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalCert) }) {
+                onNodeWithText("MARIA PEREZ").assertExists()
+                onNodeWithText("Firmar sin internet en los equipos").assertExists()
+                onNodeWithText("Este equipo").assertExists()
+                onNodeWithText("Quitar el certificado de la nube").assertExists()
+            }
+            graph.repo.close()
+        }
+    }
 }

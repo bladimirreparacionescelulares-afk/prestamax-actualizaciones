@@ -322,4 +322,186 @@ class CloudEndToEndTest {
         assertEquals("Ana", d.db.appUserQueries.selectAll().executeAsList().single().name)
         local.close()
     }
+
+    // ---------------- Facturación electrónica en la nube (2.4a) ----------------
+
+    private val certPw = "clave-de-prueba"
+    private val p12: ByteArray by lazy {
+        val f = File(Files.createTempDirectory("c").toFile(), "c.p12")
+        val keytool = File(System.getProperty("java.home"), "bin/keytool").path
+        val p = ProcessBuilder(keytool, "-genkeypair", "-alias", "f", "-keyalg", "RSA", "-keysize", "2048", "-dname",
+            "CN=MARIA PEREZ, SERIALNUMBER=00113918205, C=DO", "-validity", "365", "-storetype", "PKCS12",
+            "-keystore", f.path, "-storepass", certPw, "-keypass", certPw).redirectErrorStream(true).start()
+        p.inputStream.readBytes(); check(p.waitFor() == 0)
+        f.readBytes()
+    }
+
+    /** DGII de mentira: comprueba la firma, acepta todo y anota lo que recibe. */
+    class FakeDgii : com.vitrinapos.fiscal.DgiiClient.Http {
+        val received = java.util.Collections.synchronizedList(mutableListOf<String>())
+        override fun get(url: String, headers: Map<String, String>): Pair<Int, String> = when {
+            url.endsWith("/semilla") -> 200 to """<?xml version="1.0" encoding="utf-8"?><SemillaModel xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><valor>abc</valor><fecha>2026-11-26T10:00:00-04:00</fecha></SemillaModel>"""
+            url.contains("consultaresultado") -> 200 to """{"trackId":"t","codigo":1,"estado":"Aceptado","mensajes":[]}"""
+            else -> 404 to ""
+        }
+        override fun postXml(url: String, fileName: String, xml: String, headers: Map<String, String>): Pair<Int, String> {
+            if (url.endsWith("validarsemilla")) {
+                check(com.vitrinapos.fiscal.XmlSigner.verify(xml)) { "semilla mal firmada" }
+                return 200 to """{"token":"tok","expira":"2099-01-01T00:00:00Z","expedido":"2026-11-26T00:00:00Z"}"""
+            }
+            check(headers["Authorization"] == "Bearer tok")
+            check(com.vitrinapos.fiscal.XmlSigner.verify(xml)) { "documento mal firmado" }
+            received += fileName
+            return if (url.contains("recepcionfc")) 200 to """{"codigo":1,"estado":"Aceptado","mensajes":[],"encf":"x","secuenciaUtilizada":true}"""
+            else 200 to """{"trackId":"track-${received.size}","error":"","mensaje":""}"""
+        }
+    }
+
+    @Test
+    fun facturacionElectronicaEnLaNube(): Unit = runBlocking {
+        val dgii = FakeDgii()
+        server.tenants.onOpen = { _, r -> r.fiscal.http = dgii }
+        val creds = CloudClient.signup(url, SignupRequest("fe@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        val (a, ca) = device(creds)
+        a.fiscal.copyFetcher = { ca.certificateCopy() }
+        ca.pull()
+        val admin = a.db.appUserQueries.selectAll().executeAsList().single()
+        a.currentUser.value = admin
+        assertTrue(ca.loginUser(admin.id, "1234"))
+        assertTrue(a.fiscal.cloudMode)
+        a.saveSettings(a.settings.value.copy(fiscalRnc = "101010632", fiscalName = "REPUESTOS SANCHEZ SRL", fiscalAddress = "Av. Duarte #45",
+            taxRate = 18.0, pricesIncludeTax = true, fiscalBlockSize = 20))
+        ca.pull()
+        assertEquals(listOf("Certificado digital en la nube"), a.fiscal.missing())
+
+        // Un vendedor no puede subir el certificado; una contraseña equivocada tampoco pasa.
+        val sellerId = a.saveUser(null, "Pedro", "5555", com.vitrinapos.data.Roles.SELLER, true)
+        assertTrue(ca.loginUser(sellerId, "5555"))
+        val denied = runCatching { ca.uploadCertificate(p12, certPw) }.exceptionOrNull()
+        assertTrue(denied is HttpStatusException && denied.code == 403, "$denied")
+        assertTrue(ca.loginUser(admin.id, "1234"))
+        val badPw = runCatching { ca.uploadCertificate(p12, "otra") }.exceptionOrNull()
+        assertTrue(badPw is HttpStatusException && badPw.code in 400..499, "$badPw")
+
+        // El administrador lo sube una vez: la nube lo guarda y todos los equipos lo ven.
+        assertTrue(ca.uploadCertificate(p12, certPw).message.contains("MARIA PEREZ"))
+        ca.pull()
+        assertEquals("MARIA PEREZ", a.fiscal.cloudCert?.holder)
+        assertEquals("Bladimir", a.fiscal.cloudCert?.by)
+        assertTrue(a.fiscal.missing().isEmpty(), a.fiscal.missing().toString())
+        assertTrue(ca.testDgii().message.contains("aceptó"))
+        // Un equipo no puede hacerse pasar por la nube cambiando el resumen del certificado.
+        a.updateSettings { it.copy(fiscalCloudCert = "falso|1|x|0|0|x|x|0") }
+        ca.pull()
+        assertEquals("MARIA PEREZ", a.fiscal.cloudCert?.holder)
+
+        val exp = System.currentTimeMillis() + 300L * 86_400_000L
+        a.saveFiscalRange(32, 1, 1000, exp)
+        a.saveFiscalRange(31, 1, 100, exp)
+        a.saveFiscalRange(34, 1, 100, null)
+        a.updateSettings { it.copy(fiscalEnabled = true) }
+        a.openCashSession(0)
+        val pid = a.saveProduct(ProductDraft(null, "Cargador USB-C", "CRG-1", null, null, 30000, 85000, 10.0, 1.0, "und", true, true, null, ""))
+        ca.pull()
+
+        // Con internet: la nube firma el comprobante y lo envía a la DGII (aunque los equipos estén apagados).
+        val s1 = a.recordSale(listOf(CartLine.of(a.productById(pid)!!, 1.0)), null, 0, PaymentMethods.CASH, 100000, null)
+        val cloudRepo = server.tenants.repo(creds.businessId)
+        val d1 = cloudRepo.ecfForSale(s1).single()
+        assertEquals("E320000000001", d1.encf)
+        assertTrue(com.vitrinapos.fiscal.XmlSigner.verify(d1.xml))
+        ca.pull()
+        assertEquals("E320000000001", a.ecfForSale(s1).single().encf, "el equipo recibe el comprobante para el ticket")
+        assertEquals(1, cloudRepo.fiscal.sendPending())
+        assertEquals(1, dgii.received.size)
+        ca.pull()
+        assertEquals(com.vitrinapos.data.EcfStatus.ACCEPTED, a.ecfForSale(s1).single().status)
+        assertEquals(0, a.fiscal.sendPending(), "en la nube el equipo no envía a la DGII")
+
+        // Sin internet y sin copia del certificado: no se factura y la venta no se guarda.
+        val offline = CloudClient(a, "http://127.0.0.1:1", creds.deviceId, creds.deviceSecret)
+        a.remote = offline
+        val salesBefore = a.db.saleQueries.selectRecent(100).executeAsList().size
+        val noCopy = runCatching { a.recordSale(listOf(CartLine.of(a.productById(pid)!!, 1.0)), null, 0, PaymentMethods.CASH, 100000, null) }.exceptionOrNull()
+        assertEquals(com.vitrinapos.data.Fiscal.NO_COPY, noCopy?.message)
+        assertEquals(salesBefore, a.db.saleQueries.selectRecent(100).executeAsList().size)
+        a.remote = ca
+
+        // El administrador permite firmar sin internet: el equipo recibe su copia y su bloque de números.
+        a.updateSettings { it.copy(fiscalCertOnClients = true) }
+        ca.pull()
+        a.fiscal.syncCloudCopy()
+        assertEquals("MARIA PEREZ", a.fiscal.certificate.value?.holder)
+        ca.pull()
+        assertEquals(listOf("Caja 1"), a.fiscal.certCopies.map { it.name })
+        a.fiscal.ensureOfflineNumbers()
+        ca.pull()
+        assertEquals(20L, a.fiscal.freeNumbers(com.vitrinapos.fiscal.EcfType.CONSUMO))
+
+        // Sin internet: firma con su copia; al volver la red, la nube lo envía.
+        a.remote = offline
+        val prov = a.recordSale(listOf(CartLine.of(a.productById(pid)!!, 1.0)), null, 0, PaymentMethods.CASH, 100000, null)
+        assertTrue(prov < 0)
+        val offDoc = a.ecfForSale(prov).single()
+        assertEquals("E320000000021", offDoc.encf, "un bloque propio: no choca con los números de la nube")
+        a.remote = ca
+        ca.flushOutbox()
+        assertEquals(com.vitrinapos.data.EcfStatus.SIGNED, cloudRepo.fiscal.let { cloudRepo.db.fiscalQueries.docByEncf("E320000000021").executeAsOne().status })
+        assertEquals(1, cloudRepo.fiscal.sendPending())
+        assertEquals(2, dgii.received.size)
+
+        // Al apagar "Firmar sin internet", el equipo borra su copia.
+        a.updateSettings { it.copy(fiscalCertOnClients = false, fiscalCertCopies = "") }
+        ca.pull()
+        a.fiscal.syncCloudCopy()
+        assertEquals(null, a.fiscal.certificate.value)
+
+        // El panel ve la facturación del negocio.
+        val list = Json.parseToJsonElement(String(CloudClient.http(url, "GET", "/admin/v1/negocios", null, "application/json", "admin-x", null, 10_000))).jsonArray
+        val biz = list.single { it.jsonObject["id"]!!.jsonPrimitive.long == creds.businessId }.jsonObject
+        assertEquals("true", biz["fiscalOn"]!!.jsonPrimitive.content)
+        assertEquals(2, biz["ecfAccepted"]!!.jsonPrimitive.int)
+        assertEquals("MARIA PEREZ", biz["certHolder"]!!.jsonPrimitive.content)
+
+        // Quitar el certificado de la nube.
+        ca.removeCertificate()
+        ca.pull()
+        assertEquals(null, a.fiscal.cloudCert)
+        assertEquals(listOf("Certificado digital en la nube"), a.fiscal.missing())
+
+        // "Pasar mis datos a la nube" con facturación: suben la base, el certificado y lo que falta por enviar.
+        val localDir = Files.createTempDirectory("tienda-fe").toFile()
+        val local = Repository(ServerPlatform(localDir, Secure.bytes(32)))
+        local.fiscal.http = FakeDgii()
+        local.saveSettings(local.settings.value.copy(businessName = "Tienda FE", fiscalEnabled = true, fiscalRnc = "101010632", fiscalName = "TIENDA FE SRL",
+            fiscalAddress = "Calle 1", taxRate = 18.0, pricesIncludeTax = true, fiscalBlockSize = 20))
+        local.fiscal.installCertificate(p12, certPw.toCharArray())
+        local.saveFiscalRange(32, 1, 1000, exp)
+        local.saveUser(null, "Ana", "4321", com.vitrinapos.data.Roles.ADMIN, true)
+        local.currentUser.value = local.db.appUserQueries.selectAll().executeAsList().single()
+        local.openCashSession(0)
+        val lp = local.saveProduct(ProductDraft(null, "Funda", "FND-1", null, null, 10000, 30000, 5.0, 1.0, "und", true, true, null, ""))
+        val ls = local.recordSale(listOf(CartLine.of(local.productById(lp)!!, 1.0)), null, 0, PaymentMethods.CASH, 100000, null)
+        assertEquals("E320000000001", local.ecfForSale(ls).single().encf)
+        local.checkpoint()
+        val raw = local.fiscal.certificateForDevices()!!
+        val creds3 = CloudClient.signup(url, SignupRequest("fe2@x.com", "Clave2026", "Ana", "Tienda FE", "PHONES", "4321", "Celular", "Android"))
+        val owner = CloudClient.ownerLogin(url, OwnerLoginRequest("fe2@x.com", "Clave2026"))
+        CloudClient.uploadDatabase(url, owner.token, File(localDir, "negocio.db"))
+        val split = raw.indexOf(0)
+        CloudClient.uploadCertificateAsOwner(url, owner.token, raw.copyOfRange(split + 1, raw.size), String(raw, 0, split, Charsets.UTF_8))
+        local.close()
+        val cloud3 = server.tenants.repo(creds3.businessId)
+        assertEquals("MARIA PEREZ", cloud3.fiscal.cloudCert?.holder)
+        val before = dgii.received.size
+        assertEquals(1, cloud3.fiscal.sendPending(), "la nube envía el comprobante que quedó pendiente en el equipo")
+        assertEquals(before + 1, dgii.received.size)
+        val (d, cd) = device(creds3)
+        cd.pull()
+        d.currentUser.value = d.db.appUserQueries.selectAll().executeAsList().single()
+        assertTrue(cd.loginUser(d.currentUser.value!!.id, "4321"))
+        d.openCashSession(0)
+        val s3 = d.recordSale(listOf(CartLine.of(d.productById(lp)!!, 1.0)), null, 0, PaymentMethods.CASH, 100000, null)
+        assertEquals("E320000000021", cloud3.ecfForSale(s3).single().encf, "la nube sigue la numeración sin repetir")
+    }
 }

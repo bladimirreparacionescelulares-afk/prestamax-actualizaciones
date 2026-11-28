@@ -35,6 +35,7 @@ fun main() {
     val mailer: Mailer = env("RESEND_API_KEY")?.let { ResendMailer(it, env("MAIL_FROM") ?: "Vitrina POS <no-responder@facturaprord.online>") }
         ?: LogMailer().also { log.warn("Sin RESEND_API_KEY: los correos no se envían (solo se anotan)") }
     val server = VitrinaServer(config, control, tenants, mailer)
+    Thread({ runCatching { server.startFiscal() }.onFailure { log.error("No se pudo arrancar el envío a la DGII", it) } }, "dgii").apply { isDaemon = true }.start()
 
     // Respaldo de todos los negocios cada noche a las 3:00 a. m. (hora de República Dominicana).
     val scheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "respaldos").apply { isDaemon = true } }

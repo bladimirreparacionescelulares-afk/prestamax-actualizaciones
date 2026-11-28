@@ -43,6 +43,10 @@ import kotlinx.serialization.Serializable
 /** El empleado activa la invitación con el código del correo y su contraseña; este equipo queda autorizado. */
 @Serializable data class AcceptInviteRequest(val email: String, val code: String, val password: String, val deviceName: String = "", val platform: String = "")
 /** Acceso por correo de un usuario del negocio. status: INVITADO o ACTIVO. */
+/** Certificado digital (.p12 en base64 y su contraseña) que se sube a la nube (2.4). */
+@Serializable data class CertUpload(val p12: String, val password: String)
+/** Copia del certificado para firmar sin internet (contraseña y .p12, en base64). */
+@Serializable data class CertCopyData(val data: String)
 @Serializable data class MemberInfo(val userId: Long, val email: String, val status: String, val since: Long)
 
 /** Una sucursal del negocio, para elegir en cuál está el equipo al entrar. */

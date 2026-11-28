@@ -182,6 +182,12 @@ fun SaleDetailScreen(id: Long) {
                     }
                 }
             }
+            if (sale.id < 0 && ecf != null && app.repo.fiscal.cloudMode) {
+                com.vitrinapos.ui.components.AppCard(color = AppTheme.extra.warnSoft) {
+                    Text("Sin internet", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+                    Text("Comprobante ${ecf.encf} firmado en este equipo. La nube lo envía a la DGII cuando vuelva la red.", fontSize = 13.sp)
+                }
+            }
             if (voided) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.dangerSoft).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Block, null, tint = AppTheme.extra.danger); Spacer(Modifier.width(10.dp))

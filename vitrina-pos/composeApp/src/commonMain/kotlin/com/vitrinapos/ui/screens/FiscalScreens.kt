@@ -23,6 +23,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -58,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
+import com.vitrinapos.data.CertCopy
+import com.vitrinapos.data.CloudCert
 import com.vitrinapos.data.EcfStatus
 import com.vitrinapos.data.Fiscal
 import com.vitrinapos.data.FiscalSteps
@@ -137,6 +141,8 @@ fun FiscalScreen() {
     val missing = app.repo.fiscal.missing(s)
     val emitterOk = missing.none { it.startsWith("RNC") || it.startsWith("Razón") || it.startsWith("Dirección") }
     val isClient = app.repo.role == NetRole.CLIENT
+    val cloud = app.repo.fiscal.cloudMode
+    val cloudCert = remember(s.fiscalCloudCert) { CloudCert.parse(s.fiscalCloudCert) }
 
     fun setEnv(e: DgiiEnv) = scope.launch { app.repo.updateSettings { it.copy(fiscalEnv = e.name) }; app.toast("Ambiente: ${e.title}") }
 
@@ -155,26 +161,37 @@ fun FiscalScreen() {
             },
             fontSize = 12.sp, color = AppTheme.extra.muted,
         )
+        if (cloud) CloudCard("La nube firma y envía a la DGII", "Aunque los equipos estén apagados. Sin internet, un equipo firma solo si el administrador lo permite.")
         StepRow(emitterOk, "Datos del negocio", if (s.fiscalRnc.isBlank()) "Persona física o empresa, RNC y dirección" else "${s.fiscalName.ifBlank { s.businessName }} · ${TaxId.format(TaxId.digits(s.fiscalRnc))}") {
             app.open(Screen.FiscalEmitter)
         }
-        StepRow(cert != null, "Certificado digital", cert?.let { "${it.holder} · vence ${Time.date(it.notAfter)}" } ?: "Cómo conseguirlo y agregarlo en este equipo",
+        if (cloud) StepRow(cloudCert != null, "Certificado digital",
+            cloudCert?.let { "En la nube · ${it.holder} · vence ${Time.date(it.notAfter)}" } ?: "Cómo conseguirlo y subirlo a la nube",
+            badge = if (cloudCert == null) "Agregar" else null) { app.open(Screen.FiscalCert) }
+        else StepRow(cert != null, "Certificado digital", cert?.let { "${it.holder} · vence ${Time.date(it.notAfter)}" } ?: "Cómo conseguirlo y agregarlo en este equipo",
             badge = if (cert == null) "Agregar" else null) { app.open(Screen.FiscalCert) }
         StepRow(FiscalSteps.AUTHORIZED in steps, "Trámite con la DGII", "${steps.size} de 7 pasos marcados",
             badge = if (FiscalSteps.AUTHORIZED in steps) null else "En proceso", badgeWarn = true) { app.open(Screen.FiscalDgii) }
         StepRow(ranges.isNotEmpty(), "Secuencias e-NCF", if (ranges.isEmpty()) "Los rangos de números que autoriza la DGII" else ranges.groupBy { it.type }.keys.joinToString(" · ") { "E$it" }) {
             app.open(Screen.FiscalSequences)
         }
+        if (cloud) StepRow(false, "Servicios para recibir facturas", "Las 3 direcciones que pide la DGII · llegan en la próxima actualización",
+            badge = "Próximamente") { app.open(Screen.FiscalDgii) }
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Probar conexión con la DGII", fontWeight = FontWeight.SemiBold)
-                    Text("Pide un token en ${DgiiEnv.of(s.fiscalEnv).title.lowercase()} con el certificado de este equipo", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text(
+                        if (cloud) "La nube pide un token en ${DgiiEnv.of(s.fiscalEnv).title.lowercase()} con el certificado"
+                        else "Pide un token en ${DgiiEnv.of(s.fiscalEnv).title.lowercase()} con el certificado de este equipo",
+                        fontSize = 12.sp, color = AppTheme.extra.muted,
+                    )
                 }
-                OutlinedButton(enabled = cert != null && !testing, onClick = {
+                OutlinedButton(enabled = (if (cloud) cloudCert != null else cert != null) && !testing, onClick = {
                     testing = true
                     scope.launch {
-                        val msg = runCatching { withContext(app.platform.io) { app.repo.fiscal.testConnection() } }.getOrElse { "La DGII respondió: ${it.message}" }
+                        val msg = if (cloud) runCatching { app.graph.cloud?.testDgii()?.message ?: "Sin conexión con la nube" }.getOrElse { it.message ?: "No se pudo probar" }
+                        else runCatching { withContext(app.platform.io) { app.repo.fiscal.testConnection() } }.getOrElse { "La DGII respondió: ${it.message}" }
                         testing = false
                         app.toast(msg)
                     }
@@ -287,6 +304,162 @@ fun FiscalEmitterScreen() {
 
 @Composable
 fun FiscalCertScreen() {
+    if (LocalAppState.current.repo.fiscal.cloudMode) { FiscalCloudCertScreen(); return }
+    FiscalLocalCertScreen()
+}
+
+@Composable
+private fun CloudCard(title: String, detail: String) {
+    AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.CloudDone, null, tint = Color.White)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold)
+                Text(detail, fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CertProviders(juridica: Boolean) {
+    AppCard(color = AppTheme.extra.warnSoft) {
+        Text(
+            if (juridica) "Lo compra el representante legal (o la persona que firmará por la empresa) con su cédula. Es un certificado de persona física para procedimientos tributarios."
+            else "Lo compras tú, con tu cédula. Es un certificado de persona física para procedimientos tributarios. Dura 1 año.",
+            fontSize = 13.sp,
+        )
+    }
+    ProviderCard("Avansi · Viafirma", "RD$2,360 por año (precio publicado)", URL_VIAFIRMA)
+    ProviderCard("Digifirma · Cámara de Comercio de Santo Domingo", "US$29.95 por 1 año · US$45 por 2 años (precio publicado)", URL_DIGIFIRMA)
+    Text("La compra y la verificación de identidad se hacen en la página de la entidad. Al final descargas un archivo .p12 y eliges su contraseña. El certificado gratuito de la DGII solo sirve en su facturador.",
+        fontSize = 12.sp, color = AppTheme.extra.muted)
+}
+
+/** Certificado en la nube (2.4): se sube una vez para todo el negocio; los equipos guardan copia solo si el administrador lo permite. */
+@Composable
+private fun FiscalCloudCertScreen() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    val cc = remember(s.fiscalCloudCert) { CloudCert.parse(s.fiscalCloudCert) }
+    val copies = remember(s.fiscalCertCopies) { CertCopy.parse(s.fiscalCertCopies) }
+    val files = rememberFileExchange()
+    var fileBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmRemove by remember { mutableStateOf(false) }
+
+    fun toggleCopies() = scope.launch {
+        runCatching {
+            // Al apagarlo se vacía la lista: cada equipo borra su copia.
+            app.repo.updateSettings { it.copy(fiscalCertOnClients = !it.fiscalCertOnClients, fiscalCertCopies = if (it.fiscalCertOnClients) "" else it.fiscalCertCopies) }
+        }.onFailure { app.toast(it.message ?: "No se pudo cambiar") }
+    }
+
+    Page("Certificado digital", "Para firmar las facturas") {
+        if (cc != null) {
+            AppCard(color = AppTheme.extra.okSoft) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(AppTheme.extra.ok), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Check, null, tint = Color.White)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(cc.holder, fontWeight = FontWeight.Bold)
+                        Text("Identificación ${TaxId.format(cc.holderId)} (campo SN)", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    Pill("En la nube", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+                }
+            }
+            AppCard {
+                KeyValue("Emitido por", cc.issuer)
+                KeyValue("Válido desde", Time.date(cc.notBefore))
+                val days = ((cc.notAfter - Time.now()) / 86_400_000L).toInt()
+                KeyValue("Vence", Time.date(cc.notAfter), valueColor = if (days < 30) AppTheme.extra.danger else Color.Unspecified)
+                KeyValue("Subido por", "${cc.by} · ${Time.date(cc.at)}")
+                if (days < 30) Text(if (days < 0) "Venció: renuévalo con la entidad para seguir facturando." else "Vence en $days días: renuévalo a tiempo.", fontSize = 12.sp, color = AppTheme.extra.danger)
+                if (cc.holderId.length == 9) Text("Ojo: la DGII pide un certificado de persona física. Este parece de empresa.", fontSize = 12.sp, color = AppTheme.extra.warn)
+            }
+            SectionTitle("Sin internet")
+            AppCard(onClick = { toggleCopies() }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Firmar sin internet en los equipos", fontWeight = FontWeight.SemiBold)
+                        Text("Cada equipo guarda una copia cifrada para facturar si se cae la red. La nube envía esas facturas al volver.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    Switch(s.fiscalCertOnClients, { toggleCopies() })
+                }
+            }
+            if (s.fiscalCertOnClients) AppCard {
+                Text("Equipos con copia", fontSize = 12.sp, color = AppTheme.extra.muted)
+                if (copies.isEmpty()) Text("Todavía ninguno: cada equipo conectado la recibe en un minuto.", fontSize = 13.sp)
+                copies.forEach { c ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Devices, null, tint = AppTheme.extra.muted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(c.name, modifier = Modifier.weight(1f), fontSize = 14.sp)
+                        Pill(if (c.deviceId == app.repo.deviceId) "Este equipo" else "Copia guardada", AppTheme.extra.ok, AppTheme.extra.okSoft)
+                    }
+                }
+            }
+            Text("Si lo apagas, las copias se borran de los equipos y sin internet no se podrá vender con comprobante fiscal.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            TextButton(onClick = { confirmRemove = true }) { Text("Quitar el certificado de la nube", color = MaterialTheme.colorScheme.error) }
+            SectionTitle("Reemplazar o renovar")
+        } else {
+            SectionTitle("1. Conseguir el certificado")
+            CertProviders(s.fiscalKind == "JURIDICA")
+            SectionTitle("2. Subirlo a la nube")
+        }
+        Surface(
+            onClick = { files.open(arrayOf("application/x-pkcs12", "application/octet-stream", "*/*"), read = { fileBytes = it.readBytes() }, onDone = { ok -> if (!ok) app.toast("No se abrió el archivo") }) },
+            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.UploadFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                Text(if (fileBytes == null) "Elegir el archivo .p12 o .pfx" else "Archivo listo (${(fileBytes!!.size + 1023) / 1024} KB)", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        TextInput(password, { password = it; error = null }, "Contraseña del certificado", visual = PasswordVisualTransformation(), error = error)
+        Button(
+            enabled = fileBytes != null && password.isNotEmpty() && !busy,
+            onClick = {
+                busy = true
+                scope.launch {
+                    runCatching {
+                        val c = app.graph.cloud ?: throw IllegalStateException("Sin conexión con la nube")
+                        c.uploadCertificate(fileBytes!!, password).also { runCatching { c.pull() } }
+                    }
+                        .onSuccess { fileBytes = null; password = ""; error = null; app.toast(it.message.ifBlank { "Certificado guardado en la nube" }) }
+                        .onFailure { error = it.message }
+                    busy = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
+        ) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text("Verificar y subir a la nube", fontWeight = FontWeight.Bold) }
+        Text("Se sube una sola vez para todo el negocio. La nube hace una firma de prueba y lo guarda cifrado; la contraseña no se guarda en texto. Solo quien maneja la facturación puede subirlo o quitarlo.",
+            fontSize = 12.sp, color = AppTheme.extra.muted)
+    }
+    if (confirmRemove) com.vitrinapos.ui.components.ConfirmDialog(
+        "Quitar el certificado de la nube", "La nube y los equipos no podrán firmar facturas hasta que lo subas otra vez.", "Quitar",
+        onConfirm = {
+            scope.launch {
+                runCatching { app.graph.cloud?.let { it.removeCertificate(); runCatching { it.pull() } } ?: throw IllegalStateException("Sin conexión con la nube") }
+                    .onSuccess { app.toast("Certificado quitado de la nube") }.onFailure { app.toast(it.message ?: "No se pudo quitar") }
+            }
+        },
+        onDismiss = { confirmRemove = false }, destructive = true,
+    )
+}
+
+/** Certificado guardado en este equipo (equipo solo o en red local). */
+@Composable
+private fun FiscalLocalCertScreen() {
     val app = LocalAppState.current
     val s = app.settings
     val scope = rememberSafeScope()
@@ -455,8 +628,11 @@ fun FiscalDgiiScreen() {
         }
         AppCard(color = AppTheme.extra.warnSoft) {
             Text("Servicios en internet", fontWeight = FontWeight.SemiBold)
-            Text("Para las pruebas de comunicación, la DGII exige que el emisor publique en internet tres direcciones (autenticación, recepción y aprobación comercial) para recibir facturas de sus suplidores. Esa parte necesita un servidor en la nube y es la siguiente fase de Vitrina.",
-                fontSize = 12.sp)
+            Text(
+                if (app.repo.fiscal.cloudMode) "Para las pruebas de comunicación, la DGII exige que el emisor publique en internet tres direcciones (autenticación, recepción y aprobación comercial) para recibir facturas de sus suplidores. Como tu negocio ya está en la nube, Vitrina las publica: llegan en la próxima actualización y aparecerán aquí listas para copiar."
+                else "Para las pruebas de comunicación, la DGII exige que el emisor publique en internet tres direcciones (autenticación, recepción y aprobación comercial) para recibir facturas de sus suplidores. Esa parte necesita trabajar con la nube (Trabajo en red → En la nube).",
+                fontSize = 12.sp,
+            )
         }
     }
 }
@@ -543,9 +719,10 @@ fun FiscalDocsScreen() {
     val bad = docs.filter { it.status == EcfStatus.REJECTED || it.status == EcfStatus.ERROR }
     val oldest = docs.filter { it.status == EcfStatus.SIGNED }.minOfOrNull { it.signedAt }
     val list = when (filter) { 1 -> pending; 2 -> bad; else -> docs }
-    val canSend = app.repo.role != NetRole.CLIENT
+    val cloud = app.repo.fiscal.cloudMode
+    val canSend = app.repo.role != NetRole.CLIENT && !cloud
 
-    Page("Comprobantes e-CF", "${DgiiEnv.of(app.settings.fiscalEnv).title} · últimos ${docs.size}", actions = {
+    Page("Comprobantes e-CF", if (cloud) "Los envía la nube a la DGII · ${DgiiEnv.of(app.settings.fiscalEnv).title}" else "${DgiiEnv.of(app.settings.fiscalEnv).title} · últimos ${docs.size}", actions = {
         if (canSend) TextButton(enabled = !sending, onClick = {
             sending = true
             scope.launch {
@@ -591,6 +768,9 @@ fun FiscalDocsScreen() {
                     Column(horizontalAlignment = Alignment.End) {
                         EcfStatusPill(d.status)
                         if (d.status == EcfStatus.ERROR && canSend) TextButton(onClick = { app.repo.fiscal.retry(d.id) }) { Text("Reintentar", fontSize = 12.sp) }
+                        if (d.status == EcfStatus.ERROR && cloud && d.id > 0) TextButton(onClick = {
+                            scope.launch { runCatching { app.graph.cloud!!.retryEcf(d.id) }.onSuccess { app.toast("La nube lo vuelve a enviar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
+                        }) { Text("Reintentar", fontSize = 12.sp) }
                     }
                 }
             }

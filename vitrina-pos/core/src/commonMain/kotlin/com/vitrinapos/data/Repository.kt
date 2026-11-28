@@ -1189,6 +1189,8 @@ class Repository(val platform: CorePlatform) {
         "modLabels" -> "módulo Etiquetas"; "businessType" -> "tipo de negocio"; "lockMinutes" -> "bloqueo por inactividad"
         "blindClose" -> "cierre a ciegas"; "cashDiffLimit" -> "tope de diferencia de caja"; "returnMaxDays" -> "días para devolver"
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
+        "fiscalCertOnClients" -> "firmar sin internet en los equipos"; "fiscalCloudCert" -> "certificado digital en la nube"
+        "fiscalCertCopies" -> "copias del certificado en los equipos"
         else -> k
     }
 

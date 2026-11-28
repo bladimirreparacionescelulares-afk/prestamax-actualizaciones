@@ -36,8 +36,8 @@ class AppGraph(val platform: Platform) {
 
     init {
         startNetwork()
-        // La facturación electrónica desde la nube llega más adelante: en la nube no se firma desde el equipo.
-        if (repo.role != NetRole.CLOUD) repo.startFiscal()
+        // En la nube (2.4) la nube firma y envía; el equipo solo mantiene su copia y sus números para cuando no haya internet.
+        repo.startFiscal()
     }
 
     val deviceName: String get() = repo.meta.value["deviceName"] ?: repo.metaGet("deviceName") ?: platform.defaultDeviceName
@@ -77,6 +77,7 @@ class AppGraph(val platform: Platform) {
         val secret = r.metaGet("cloud.secret")?.takeIf { it.isNotBlank() }?.let { runCatching { String(platform.unprotect(Crypto.unhex(it)), Charsets.UTF_8) }.getOrNull() } ?: return
         val c = CloudClient(r, cloudUrl, id, secret)
         r.remote = c
+        r.fiscal.copyFetcher = { c.certificateCopy() }
         cloud = c
         c.start()
     }
@@ -168,6 +169,7 @@ class AppGraph(val platform: Platform) {
         repo = Repository(platform)
         signedOut = false
         startCloud()
+        repo.startFiscal()
         cloud?.pull()
     }
 
@@ -247,10 +249,20 @@ class AppGraph(val platform: Platform) {
      * [progress] recibe el paso en curso.
      */
     suspend fun migrateToCloud(r: SignupRequest, url: String = cloudUrl, progress: (String) -> Unit = {}) {
-        checkCanJoin()
         if (repo.role == NetRole.CLIENT) throw IllegalStateException("Este equipo está conectado a un principal. Pasa los datos desde el equipo principal.")
-        if (repo.settings.value.fiscalEnabled)
-            throw IllegalStateException("La facturación electrónica en la nube llega en una próxima versión. Por ahora, este negocio sigue en este equipo.")
+        // Con facturación electrónica (2.4): se pasan también el certificado, las secuencias y los comprobantes por enviar;
+        // desde que se sube la base, la nube es la que envía a la DGII (este equipo deja de hacerlo).
+        val fiscalCert = repo.fiscal.certificateForDevices()
+        repo.fiscal.stopWorker()
+        try {
+            migrateData(r, url, fiscalCert, progress)
+        } catch (e: Exception) {
+            if (repo.role != NetRole.CLOUD) repo.startFiscal()
+            throw e
+        }
+    }
+
+    private suspend fun migrateData(r: SignupRequest, url: String, fiscalCert: ByteArray?, progress: (String) -> Unit) {
         progress("Creando la cuenta…")
         val creds = CloudClient.signup(url, r.copy(deviceName = r.deviceName.ifBlank { deviceName }, platform = platform.platformName))
         val owner = CloudClient.ownerLogin(url, OwnerLoginRequest(r.email.trim(), r.password))
@@ -261,6 +273,14 @@ class AppGraph(val platform: Platform) {
             platform.databaseFile.copyTo(copy, overwrite = true)
             CloudClient.uploadDatabase(url, owner.token, copy)
         } finally { copy.delete() }
+        if (fiscalCert != null) {
+            // El certificado va aparte: en la base viaja cifrado con la llave de este equipo y la nube no lo podría abrir.
+            progress("Subiendo el certificado digital…")
+            val split = fiscalCert.indexOf(0)
+            runCatching {
+                CloudClient.uploadCertificateAsOwner(url, owner.token, fiscalCert.copyOfRange(split + 1, fiscalCert.size), String(fiscalCert, 0, split, Charsets.UTF_8))
+            }
+        }
         val photos = repo.imagesDir.listFiles()?.filter { it.isFile } ?: emptyList()
         if (photos.isNotEmpty()) {
             val token = CloudClient.deviceToken(url, creds).token

@@ -129,6 +129,8 @@ object Rules {
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)
             is Op.AddUnits -> op.copy(user = name)
             is Op.ReserveFiscalBlock -> op.copy(deviceId = deviceId)
+            // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
+            is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op
         }
     }

@@ -8,6 +8,7 @@ const MODULES = {
   cotizaciones: "Cotizaciones", etiquetas: "Etiquetas", facturacion: "Facturación electrónica", actividad: "Actividad", multiequipo: "Varios equipos",
 };
 const STATES = { TRIAL: "Prueba", ACTIVE: "Al día", GRACE: "Pago pendiente", READ_ONLY: "Vencido", SUSPENDED: "Suspendido" };
+const ENVS = { TEST: "Pruebas", CERT: "Certificación", PROD: "Producción" };
 
 let businesses = [], plans = [], filter = "all", query = "";
 
@@ -78,6 +79,7 @@ function renderSummary() {
   const soon = businesses.filter((b) => ["TRIAL", "ACTIVE"].includes(b.state) && until(b) && days(until(b)) <= 7)
     .sort((a, b) => until(a) - until(b));
   const late = businesses.filter((b) => ["GRACE", "READ_ONLY"].includes(b.state));
+  const ecfIssues = businesses.filter((b) => ecfProblems(b).length);
   const monthly = by("ACTIVE").reduce((sum, b) => sum + (plans.find((p) => p.id === b.plan)?.monthly || 0), 0);
   $("view").innerHTML = `
     <h2>Resumen</h2>
@@ -94,8 +96,20 @@ function renderSummary() {
     <h3>Vencen en los próximos 7 días</h3>
     ${soon.length ? `<div class="list">${soon.map(row).join("")}</div>` : `<p class="muted">Nada por vencer.</p>`}
     <h3>Con el pago atrasado</h3>
-    ${late.length ? `<div class="list">${late.map(row).join("")}</div>` : `<p class="muted">Todos al día.</p>`}`;
+    ${late.length ? `<div class="list">${late.map(row).join("")}</div>` : `<p class="muted">Todos al día.</p>`}
+    <h3>Facturación electrónica por revisar</h3>
+    ${ecfIssues.length ? `<div class="list">${ecfIssues.map(row).join("")}</div>` : `<p class="muted">Sin comprobantes rechazados ni certificados por vencer.</p>`}`;
   bindRows();
+}
+/** Negocios con e-CF rechazados, comprobantes atascados o el certificado por vencer (30 días). */
+function ecfProblems(b) {
+  const out = [];
+  if (!b.fiscalOn) return out;
+  if (b.ecfRejected) out.push(`${b.ecfRejected} rechazado${b.ecfRejected === 1 ? "" : "s"}`);
+  if (b.ecfPending > 20) out.push(`${b.ecfPending} por enviar`);
+  if (!b.certUntil) out.push("sin certificado en la nube");
+  else if (days(b.certUntil) <= 30) out.push(days(b.certUntil) < 0 ? "certificado vencido" : `certificado vence en ${days(b.certUntil)} d`);
+  return out;
 }
 const stat = (n, l, accent) => `<div class="card stat ${accent ? "accent" : ""}"><div class="num">${esc(n)}</div><div class="lbl">${esc(l)}</div></div>`;
 
@@ -105,7 +119,8 @@ function row(b) {
   return `<div class="card item" data-biz="${b.id}">
     <div class="main">
       <div class="name">${esc(b.name)}</div>
-      <div class="sub">${esc(b.email)} · Plan ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)} · ${b.devices} ${b.devices === 1 ? "equipo" : "equipos"} · ${b.branches} ${b.branches === 1 ? "sucursal" : "sucursales"}</div>
+      <div class="sub">${esc(b.email)} · Plan ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)} · ${b.devices} ${b.devices === 1 ? "equipo" : "equipos"} · ${b.branches} ${b.branches === 1 ? "sucursal" : "sucursales"}${b.fiscalOn ? " · e-CF" : ""}</div>
+      ${ecfProblems(b).length ? `<div class="sub" style="color:var(--danger)">e-CF: ${esc(ecfProblems(b).join(" · "))}</div>` : ""}
     </div>
     <div class="right">${money(b.sales30)}<br>en 30 días</div>
     <div>${pill(b.state)}<div class="small muted" style="text-align:right">${u ? (d >= 0 ? "vence en " + d + " d" : "venció " + date(u)) : ""}</div></div>
@@ -181,6 +196,17 @@ async function renderDetail(id) {
           return `<label class="check"><input type="checkbox" data-mod="${k}" ${inPlan || extra ? "checked" : ""} ${inPlan ? "disabled" : ""}> ${esc(v)} ${inPlan ? '<span class="small muted">(del plan)</span>' : extra ? '<span class="small muted">(extra)</span>' : ""}</label>`;
         }).join("")}
       </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>Facturación electrónica</h2>
+      ${b.fiscalOn ? `
+        <div class="kv"><span>Estado</span><b>Activa · ${esc(ENVS[b.fiscalEnv] || b.fiscalEnv)}</b></div>
+        <div class="kv"><span>Aceptados</span><span>${b.ecfAccepted}</span></div>
+        <div class="kv"><span>Por enviar o en proceso</span><span>${b.ecfPending}</span></div>
+        <div class="kv"><span>Rechazados</span><span${b.ecfRejected ? ' style="color:var(--danger);font-weight:700"' : ""}>${b.ecfRejected}</span></div>
+        <div class="kv"><span>Certificado</span><span>${b.certUntil ? esc(b.certHolder) + " · vence " + date(b.certUntil) : '<span style="color:var(--danger)">No está en la nube</span>'}</span></div>
+        <p class="small muted">La nube firma y envía a la DGII. Los rechazos y el certificado los maneja el negocio desde la app (Facturación electrónica).</p>`
+        : `<p class="muted">No la usa${b.certUntil ? " (tiene certificado en la nube: " + esc(b.certHolder) + ", vence " + date(b.certUntil) + ")" : ""}.</p>`}
     </div>
     <div class="card" style="margin-top:12px">
       <h2>Equipos</h2>

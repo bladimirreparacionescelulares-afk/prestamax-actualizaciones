@@ -461,6 +461,14 @@ fun CheckoutScreen() {
     val fiscalOk = !s.fiscalEnabled || ((!needsRnc && !bigConsumo) || (buyerCheck.valid && buyerName.isNotBlank()))
     val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && (method != PaymentMethods.CASH || (received ?: totals.total) >= totals.total)
 
+    var noCopy by remember { mutableStateOf(false) }
+    if (noCopy) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { noCopy = false },
+        title = { Text("Sin internet no se puede facturar") },
+        text = { Text("Este equipo no tiene copia del certificado: el administrador no activó “Firmar sin internet”. La venta queda en el carrito; cóbrala cuando vuelva la red.") },
+        confirmButton = { TextButton(onClick = { noCopy = false }) { Text("Entendido") } },
+    )
+
     fun pay(print: Boolean) {
         busy = true
         scope.launch {
@@ -472,7 +480,11 @@ fun CheckoutScreen() {
                     app.cart.toList(), app.cartClient, app.cartDiscount, method, received ?: totals.total, app.cartQuoteId, fiscal,
                     allowNoStock = app.canSellNoStock,
                 )
-            }.getOrElse { app.toast("No se pudo guardar la venta: ${it.message}"); busy = false; return@launch }
+            }.getOrElse {
+                // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
+                if (it.message == com.vitrinapos.data.Fiscal.NO_COPY) noCopy = true else app.toast("No se pudo guardar la venta: ${it.message}")
+                busy = false; return@launch
+            }
             app.clearCart()
             if (print) {
                 val sale = app.repo.saleById(saleId)

@@ -187,6 +187,8 @@ class FiscalCertificate(val key: PrivateKey, val cert: X509Certificate) {
     fun isValidAt(t: Long) = t in notBefore..notAfter
     /** Persona física: la identificación es una cédula (11 dígitos) o un pasaporte, no un RNC de empresa. */
     val looksLikePerson: Boolean get() = holderId.length != 9
+    /** Huella del certificado (para saber si la copia de un equipo es la misma que la de la nube). */
+    val fingerprint: String get() = java.security.MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }.take(32)
 
     fun sign(xml: String) = XmlSigner.sign(xml, key, cert)
 

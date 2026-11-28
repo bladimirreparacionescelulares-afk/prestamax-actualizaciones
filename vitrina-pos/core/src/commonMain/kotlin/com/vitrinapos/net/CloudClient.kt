@@ -321,6 +321,26 @@ class CloudClient(
     /** Quita el acceso por correo de un usuario (y de sus celulares). */
     suspend fun revokeMember(userId: Long) { send("POST", "/v1/miembros/$userId/quitar", "{}") }
 
+    // ---------- Facturación electrónica en la nube (2.4) ----------
+
+    /** Sube el certificado digital a la nube (solo quien maneja la facturación). Devuelve el aviso de la nube. */
+    suspend fun uploadCertificate(p12: ByteArray, password: String): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/fiscal/certificado",
+            json.encodeToString(CertUpload.serializer(), CertUpload(java.util.Base64.getEncoder().encodeToString(p12), password)), timeoutMs = 30_000))
+
+    /** Quita el certificado de la nube (y, con él, las copias de los equipos). */
+    suspend fun removeCertificate() { send("POST", "/v1/fiscal/certificado/quitar", "{}") }
+
+    /** Copia del certificado para firmar sin internet (si el administrador lo permite). */
+    suspend fun certificateCopy(): ByteArray =
+        java.util.Base64.getDecoder().decode(get("/v1/fiscal/certificado/copia", CertCopyData.serializer()).data)
+
+    /** La nube pide un token a la DGII con el certificado. */
+    suspend fun testDgii(): Message = json.decodeFromString(Message.serializer(), send("POST", "/v1/fiscal/probar", "{}", timeoutMs = 60_000))
+
+    /** Vuelve a enviar a la DGII un comprobante con error. */
+    suspend fun retryEcf(id: Long) { send("POST", "/v1/fiscal/reintentar/$id", "{}") }
+
     /** "Cerrar sesión de la cuenta": este equipo se da de baja en la nube (deja de contar en el plan). */
     suspend fun leave() { send("POST", "/v1/sesion/salir", "{}") }
 
@@ -404,6 +424,11 @@ class CloudClient(
         /** Sube la base de un equipo a un negocio recién creado ("Pasar mis datos a la nube"). */
         fun uploadDatabase(base: String, ownerToken: String, file: File): Message =
             json.decodeFromString(Message.serializer(), String(http(base, "POST", "/v1/migrar", file.readBytes(), "application/octet-stream", ownerToken, null, 300_000)))
+
+        /** Sube el certificado durante "Pasar mis datos a la nube" (con la sesión del dueño). */
+        fun uploadCertificateAsOwner(base: String, ownerToken: String, p12: ByteArray, password: String): Message =
+            post(base, "/v1/fiscal/certificado", json.encodeToString(CertUpload.serializer(), CertUpload(java.util.Base64.getEncoder().encodeToString(p12), password)),
+                Message.serializer(), ownerToken)
 
         /** Sube una foto con la ficha de un equipo recién autorizado (durante "Pasar mis datos a la nube"). */
         fun uploadImageWith(base: String, deviceToken: String, file: File) {

@@ -72,9 +72,15 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
     fun dir(businessId: Long) = File(root, "negocio-$businessId")
     fun exists(businessId: Long) = File(dir(businessId), "negocio.db").exists()
 
+    /**
+     * Al abrir la base de un negocio: arranca su envío a la DGII (la nube hace de equipo principal).
+     * Las pruebas lo reemplazan para usar una DGII simulada.
+     */
+    var onOpen: (Long, Repository) -> Unit = { _, r -> r.startFiscal() }
+
     /** La base del negocio (se crea la primera vez). */
     fun repo(businessId: Long): Repository = synchronized(open) {
-        open.getOrPut(businessId) { Repository(ServerPlatform(dir(businessId), masterKey)) }
+        open.getOrPut(businessId) { Repository(ServerPlatform(dir(businessId), masterKey)).also { r -> runCatching { onOpen(businessId, r) } } }
     }
 
     override fun close() = synchronized(open) { open.values.forEach { runCatching { it.close() } }; open.clear() }

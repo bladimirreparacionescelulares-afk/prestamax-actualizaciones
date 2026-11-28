@@ -66,6 +66,10 @@ data class AppSettings(
     val fiscalSteps: String = "",
     val fiscalBlockSize: Int = 50,
     val fiscalCertOnClients: Boolean = false,
+    /** Certificado guardado en la nube (2.4): resumen para mostrarlo en los equipos (ver CloudCert). */
+    val fiscalCloudCert: String = "",
+    /** Equipos que guardan una copia del certificado de la nube para firmar sin internet (ver CloudCert.copies). */
+    val fiscalCertCopies: String = "",
     val whatsappCountry: String = "1",
     val repairTerms: String = "Presente este comprobante para retirar su equipo. No nos hacemos responsables por la información guardada en el equipo.",
     // Etiquetas (propias de cada equipo, según su etiquetadora)
@@ -165,6 +169,8 @@ data class AppSettings(
         "fiscalSteps" to fiscalSteps,
         "fiscalBlockSize" to fiscalBlockSize.toString(),
         "fiscalCertOnClients" to fiscalCertOnClients.toString(),
+        "fiscalCloudCert" to fiscalCloudCert,
+        "fiscalCertCopies" to fiscalCertCopies,
         "whatsappCountry" to whatsappCountry,
         "labelTemplate" to labelTemplate,
         "labelW" to labelW.toString(),
@@ -255,6 +261,8 @@ data class AppSettings(
                 fiscalSteps = s("fiscalSteps", d.fiscalSteps),
                 fiscalBlockSize = i("fiscalBlockSize", d.fiscalBlockSize),
                 fiscalCertOnClients = b("fiscalCertOnClients", d.fiscalCertOnClients),
+                fiscalCloudCert = m["fiscalCloudCert"] ?: d.fiscalCloudCert,
+                fiscalCertCopies = m["fiscalCertCopies"] ?: d.fiscalCertCopies,
                 whatsappCountry = m["whatsappCountry"] ?: d.whatsappCountry,
                 labelTemplate = s("labelTemplate", d.labelTemplate),
                 labelW = m["labelW"]?.toFloatOrNull() ?: d.labelW,

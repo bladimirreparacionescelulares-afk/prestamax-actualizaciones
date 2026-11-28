@@ -5,6 +5,8 @@ import com.vitrinapos.data.MAIN_BRANCH
 import com.vitrinapos.AppInfo
 import com.vitrinapos.data.AppSettings
 import com.vitrinapos.data.BusinessType
+import com.vitrinapos.data.CertCopy
+import com.vitrinapos.data.CloudCert
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Repository
@@ -74,7 +76,23 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
     // Para el panel: dueño, tamaño y uso.
     val ownerName: String = "", val branches: Int = 1, val users: Int = 0, val sales30: Long = 0, val sales30Count: Int = 0,
     val lastUse: Long? = null, val created: Long? = null,
+    // Facturación electrónica (2.4): si está activa, comprobantes por enviar o rechazados y vencimiento del certificado.
+    val fiscalOn: Boolean = false, val fiscalEnv: String = "", val ecfPending: Int = 0, val ecfRejected: Int = 0, val ecfAccepted: Int = 0,
+    val certHolder: String = "", val certUntil: Long? = null,
 )
+/** Facturación electrónica de un negocio, para el panel. */
+private class AdminFiscal(val on: Boolean, val env: String, val pending: Int, val rejected: Int, val accepted: Int, val holder: String, val until: Long?) {
+    companion object {
+        fun of(repo: Repository): AdminFiscal {
+            val st = repo.settings.value
+            val counts = repo.db.fiscalQueries.recentDocs(100_000).executeAsList().groupingBy { it.status }.eachCount()
+            val cc = repo.fiscal.cloudCert
+            return AdminFiscal(st.fiscalEnabled, st.fiscalEnv,
+                (counts["SIGNED"] ?: 0) + (counts["SENT"] ?: 0) + (counts["ERROR"] ?: 0), counts["REJECTED"] ?: 0,
+                (counts["ACCEPTED"] ?: 0) + (counts["CONDITIONAL"] ?: 0), cc?.holder.orEmpty(), cc?.notAfter)
+        }
+    }
+}
 @Serializable data class PlanLimits(val maxDevices: Int, val maxUsers: Int, val maxBranches: Int)
 @Serializable data class PlanModule(val module: String, val include: Boolean)
 @Serializable data class PlanChange(val plan: String)
@@ -99,6 +117,13 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         val modules = ((plan?.modules ?: listOf(Modules.SALES)) + control.extraModules(businessId)).distinct().sorted()
         val until = sub?.let { maxOf(it.paidUntil ?: 0, it.trialUntil ?: 0) }?.takeIf { it > 0 }
         return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1)
+    }
+
+    /** Al arrancar: abre los negocios con facturación electrónica para que la nube siga enviando a la DGII. */
+    fun startFiscal() {
+        control.allBusinesses().filter { tenants.exists(it.id) }.forEach { b ->
+            runCatching { if (Modules.FISCAL in entitlements(b.id).modules) tenants.repo(b.id) }
+        }
     }
 
     fun epoch(repo: Repository): String = repo.metaGet("epoch") ?: Secure.token(9).also { repo.metaPut("epoch", it) }
@@ -271,6 +296,26 @@ private fun VitrinaServer.manager(call: ApplicationCall): Long {
     val u = user(call, ctx, repo)
     if (users.isEmpty() || (u != null && (Rules.can(u, Permission.USERS) || Rules.can(u, Permission.NETWORK)))) return ctx.claims.business
     throw ApiError(HttpStatusCode.Forbidden, "Solo el administrador maneja los equipos")
+}
+
+/** Quien maneja la facturación: el dueño con su correo o un usuario con permiso de facturación electrónica. Devuelve negocio y nombre. */
+private fun VitrinaServer.fiscalManager(call: ApplicationCall): Pair<Long, String> {
+    val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
+    val (biz, who) = if (c.kind == "dueño") c.business to "Dueño" else {
+        val ctx = device(call)
+        val repo = tenants.repo(ctx.claims.business)
+        val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+        val u = user(call, ctx, repo)
+        if (users.isNotEmpty() && (u == null || !Rules.can(u, Permission.FISCAL)))
+            throw ApiError(HttpStatusCode.Forbidden, "Solo quien maneja la facturación electrónica puede hacer esto")
+        ctx.claims.business to (u?.name ?: "Dueño")
+    }
+    requireFiscalModule(biz)
+    return biz to who
+}
+
+private fun VitrinaServer.requireFiscalModule(businessId: Long) {
+    if (Modules.FISCAL !in entitlements(businessId).modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye la facturación electrónica")
 }
 
 /** Intentos fallidos con la clave del panel (por dirección): se frena a quien intente adivinarla. */
@@ -541,6 +586,55 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 call.respond(Message(message = "Datos subidos"))
             }
 
+            // ---------- Facturación electrónica en la nube (2.4) ----------
+            post("/fiscal/certificado") {
+                val (biz, who) = s.fiscalManager(call)
+                val r = call.receive<CertUpload>()
+                val bytes = runCatching { java.util.Base64.getDecoder().decode(r.p12) }.getOrNull()
+                    ?: throw ApiError(HttpStatusCode.BadRequest, "El archivo del certificado no es válido")
+                if (bytes.isEmpty() || bytes.size > 64 * 1024) throw ApiError(HttpStatusCode.BadRequest, "El archivo no parece un certificado .p12")
+                val repo = s.tenants.repo(biz)
+                val cert = repo.fiscal.installCertificate(bytes, r.password.toCharArray())
+                // Certificado nuevo: las copias de los equipos se renuevan solas (la lista empieza vacía).
+                repo.applyLocal(Op.SaveSettings(mapOf("fiscalCloudCert" to CloudCert.of(cert, who, System.currentTimeMillis()).format(), "fiscalCertCopies" to "")), who, "Nube")
+                call.respond(Message(message = "Certificado de ${cert.holder} guardado en la nube"))
+            }
+            post("/fiscal/certificado/quitar") {
+                val (biz, who) = s.fiscalManager(call)
+                val repo = s.tenants.repo(biz)
+                repo.fiscal.removeCertificate()
+                repo.applyLocal(Op.SaveSettings(mapOf("fiscalCloudCert" to "", "fiscalCertCopies" to "")), who, "Nube")
+                call.respond(Message(message = "Certificado quitado de la nube"))
+            }
+            get("/fiscal/certificado/copia") {
+                // Copia para firmar sin internet: solo si el administrador lo permite. Queda anotado qué equipo la tiene.
+                val ctx = s.device(call)
+                val biz = ctx.claims.business
+                s.requireFiscalModule(biz)
+                val repo = s.tenants.repo(biz)
+                if (!repo.settings.value.fiscalCertOnClients) throw ApiError(HttpStatusCode.Forbidden, "El administrador no permite firmar sin internet en los equipos")
+                val raw = repo.fiscal.certificateForDevices() ?: throw ApiError(HttpStatusCode.NotFound, "La nube no tiene certificado digital")
+                val copies = repo.fiscal.certCopies.filter { it.deviceId != ctx.device.id } + CertCopy(ctx.device.id, ctx.device.name, System.currentTimeMillis())
+                repo.applyLocal(Op.SaveSettings(mapOf("fiscalCertCopies" to CertCopy.format(copies))), "Nube", ctx.device.name, ctx.device.branchId)
+                call.respond(CertCopyData(java.util.Base64.getEncoder().encodeToString(raw)))
+            }
+            post("/fiscal/probar") {
+                val (biz, _) = s.fiscalManager(call)
+                val repo = s.tenants.repo(biz)
+                val msg = try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.fiscal.testConnection() }
+                } catch (e: java.io.IOException) {
+                    throw ApiError(HttpStatusCode.BadGateway, "La DGII respondió: ${e.message}")
+                }
+                call.respond(Message(message = msg))
+            }
+            post("/fiscal/reintentar/{id}") {
+                val (biz, _) = s.fiscalManager(call)
+                val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Comprobante no válido")
+                s.tenants.repo(biz).fiscal.retry(id)
+                call.respond(Message(message = "Se vuelve a enviar"))
+            }
+
             // ---------- Equipos ----------
             get("/equipos") { call.respond(s.control.devices(s.manager(call))) }
             post("/equipos/{id}/quitar") {
@@ -611,9 +705,11 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     val acc = s.control.account(b.accountId)
                     val devs = s.control.devices(b.id)
                     // Tamaño y uso del negocio (de su propia base).
+                    var fiscal: AdminFiscal? = null
                     val stats = if (s.tenants.exists(b.id)) runCatching {
                         val repo = s.tenants.repo(b.id)
                         val sales = repo.salesByBranch(monthAgo, Long.MAX_VALUE).values
+                        fiscal = AdminFiscal.of(repo)
                         listOf(
                             repo.db.branchQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
                             repo.db.appUserQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
@@ -625,6 +721,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         ownerName = acc?.name.orEmpty(), branches = (stats?.get(0) ?: 1L).toInt(), users = (stats?.get(1) ?: 0L).toInt(),
                         sales30 = stats?.get(2) ?: 0L, sales30Count = (stats?.get(3) ?: 0L).toInt(),
                         lastUse = devs.mapNotNull { it.lastUse }.maxOrNull(), created = devs.minOfOrNull { it.created },
+                        fiscalOn = fiscal?.on ?: false, fiscalEnv = fiscal?.env.orEmpty(), ecfPending = fiscal?.pending ?: 0,
+                        ecfRejected = fiscal?.rejected ?: 0, ecfAccepted = fiscal?.accepted ?: 0,
+                        certHolder = fiscal?.holder.orEmpty(), certUntil = fiscal?.until,
                     )
                 }
                 call.respond(out)
