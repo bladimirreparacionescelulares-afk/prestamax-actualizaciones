@@ -96,4 +96,6 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 
 - **Modo oscuro de verdad**: la tarjeta verde de Inicio (ventas de hoy, % contra ayer, número de ventas) pasa a gris oscuro con un leve toque de claridad. Igual toda tarjeta de color completo (por ejemplo, las de productos y servicios sin foto en Catálogo y Vender): tonos apagados en oscuro, no colores fuertes.
 - **Íconos con su color natural** (en modo claro y oscuro): cotización = hoja gris/blanca, taller = llave de su color, reportes = barras de colores, etc. Que no sean todos verdes. Los textos verdes se quedan como están.
+- **Cambio rápido de tema**: botón para pasar de oscuro a claro y al revés en un toque (en la computadora, a la vista; en el celular también, por la regla de paridad), con tres opciones guardadas: Sistema, Claro, Oscuro.
+- **Seguir al sistema en vivo**: hoy la app lee el modo del sistema solo al abrir (`isSystemInDarkTheme` en Theme.kt); en "Sistema" debe cambiar al momento si Windows, Mac o Android cambian de modo, con una transición suave de colores.
 - Antes de implementar: maquetas en claro y oscuro, celular y computadora.
