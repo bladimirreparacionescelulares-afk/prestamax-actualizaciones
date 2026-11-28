@@ -104,6 +104,7 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 
 - **Logo en todo lo impreso**: ticket térmico de 58 y 80 mm en blanco y negro (escala de grises, tramado para que la impresora lo imprima nítido, ancho de 384 y 576 puntos), factura A4 y cotización a color. Hoy solo sale en la cotización.
 - **Factura en PDF tamaño A4** para compartir (WhatsApp, correo), además del ticket de 80 mm y del texto; con e-CF lleva el QR, el código de seguridad y la fecha de firma.
+- **Entrar con la cuenta de un negocio** desde la pantalla de los PIN cuando el equipo trabaja solo (hoy hay que ir a Trabajo en red).
 - **Cambiar de negocio**: atajo en el menú del usuario para pasar a otro negocio de la misma cuenta sin escribir el correo otra vez.
 - **Pantalla completa con F11** en Windows y Mac (sin barra de tareas ni barra de título).
 - **Vender en cuadrícula o en lista**, con un botón como el de Productos.
