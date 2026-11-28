@@ -209,6 +209,10 @@ fun MoreScreen() {
                     }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) { CloseAccountButton() }
+            } else if (app.graph.inCloud) {
+                // En la nube, pero sin poder conectarse: se puede cerrar la sesión de la cuenta y entrar de nuevo.
+                item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Cuenta") }
+                item(span = { GridItemSpan(maxLineSpan) }) { CloseAccountButton() }
             }
         }
     }
@@ -520,7 +524,9 @@ fun SettingsScreen() {
                     OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Restaurar") }
                 }
             }
-            TextButton(onClick = { confirmSamples = true }) { Text("Cargar productos de ejemplo") }
+            // Los ejemplos solo se cargan en un negocio sin productos (si no, se repetirían categorías y proveedores).
+            val catalog by app.repo.products.collectAsState()
+            if (catalog.isEmpty()) TextButton(onClick = { confirmSamples = true }) { Text("Cargar productos de ejemplo") }
             }
             Text("Vitrina POS ${com.vitrinapos.AppInfo.VERSION} · equipo: ${app.graph.deviceName}", fontSize = 12.sp, color = AppTheme.extra.muted)
         }
@@ -572,7 +578,13 @@ fun SettingsScreen() {
     }
     if (confirmSamples) {
         ConfirmDialog("Productos de ejemplo", "Se agregan 11 productos, 6 categorías, 2 proveedores y 3 clientes de ejemplo. Puedes borrarlos después.", "Agregar",
-            onConfirm = { scope.launch { SampleData.load(app.repo); app.toast("Datos de ejemplo agregados") } }, onDismiss = { confirmSamples = false })
+            onConfirm = {
+                scope.launch {
+                    app.toast("Cargando los datos de ejemplo…")
+                    runCatching { SampleData.load(app.repo) }
+                        .onSuccess { app.toast("Datos de ejemplo agregados") }.onFailure { app.toast(it.message ?: "No se pudieron cargar") }
+                }
+            }, onDismiss = { confirmSamples = false })
     }
 }
 

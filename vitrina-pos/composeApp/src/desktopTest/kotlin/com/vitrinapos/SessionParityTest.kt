@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 class SessionParityTest {
 
     /** Un equipo que trabaja con la nube (sin conexión en la prueba), con María como administradora. */
-    private fun cloudGraph(extraBranch: String? = null): AppGraph {
+    private fun cloudGraph(extraBranch: String? = null, brokenKey: Boolean = false): AppGraph {
         System.setProperty("vitrina.dataDir", Files.createTempDirectory("paridad").toString())
         val p = DesktopPlatform()
         Repository(p).apply {
@@ -39,7 +39,7 @@ class SessionParityTest {
             }
             metaPut("role", NetRole.CLOUD)
             metaPut("cloud.device", "eq_prueba")
-            metaPut("cloud.secret", Crypto.hex(p.protect("secreto".toByteArray())))
+            metaPut("cloud.secret", if (brokenKey) "00ff00ff" else Crypto.hex(p.protect("secreto".toByteArray())))
             metaPut("cloud.url", "http://127.0.0.1:1")
             metaPut("cloud.email", "dueno@tienda.com")
             metaPut("cloud.businessName", "Repuestos Sánchez")
@@ -220,5 +220,43 @@ class SessionParityTest {
             }
             graph.repo.close()
         }
+    }
+
+    @Test
+    fun sinConexionConLaNubeSePuedeCerrarLaSesion() {
+        for (phone in listOf(true, false)) {
+            // El equipo dice "En la nube" pero no pudo abrir la conexión (por ejemplo, no puede leer su llave).
+            val graph = cloudGraph(brokenKey = true)
+            assertTrue(graph.cloud == null && graph.inCloud)
+            assertTrue(graph.cloudProblem!!.contains("llave"))
+            run(graph, phone = phone, { it.selectTab(if (phone) Screen.More else Screen.Home) }) {
+                if (phone) {
+                    onNodeWithText("Cerrar sesión de la cuenta").assertExists()
+                } else {
+                    onNodeWithText("● Nube · desconectada").assertExists()
+                    openDesktopMenu()
+                    onNodeWithText("Cerrar sesión de la cuenta").assertExists()
+                }
+            }
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.Network) }) {
+                onNode(hasText("No se pudo leer la llave", substring = true)).assertExists()
+                onNodeWithText("Cerrar sesión de la cuenta").assertExists()
+            }
+            graph.repo.close()
+        }
+    }
+
+    @Test
+    fun ejemplosSoloEnUnNegocioVacio() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("ejemplos").toString())
+        val graph = AppGraph(DesktopPlatform())
+        runBlocking {
+            com.vitrinapos.data.SampleData.load(graph.repo)
+            val cats = graph.repo.db.categoryQueries.selectAll().executeAsList().size
+            val second = runCatching { com.vitrinapos.data.SampleData.load(graph.repo) }.exceptionOrNull()
+            assertTrue(second?.message?.contains("negocio vacío") == true, "$second")
+            assertTrue(cats == graph.repo.db.categoryQueries.selectAll().executeAsList().size, "no se repiten categorías")
+        }
+        graph.repo.close()
     }
 }

@@ -6,6 +6,10 @@ import com.vitrinapos.ui.theme.CategoryPalette
 object SampleData {
     suspend fun load(repo: Repository) {
         check(!repo.settings.value.fiscalEnabled) { "Con facturación electrónica activa no se cargan datos de ejemplo." }
+        // Solo en un negocio vacío: antes se podían cargar dos veces y quedaban categorías y productos repetidos.
+        check(repo.db.productQueries.selectActive().executeAsList().isEmpty() && repo.db.categoryQueries.selectAll().executeAsList().isEmpty()) {
+            "Este negocio ya tiene productos: los datos de ejemplo solo se cargan en un negocio vacío."
+        }
         val cats = listOf("Cargadores", "Audio", "Fundas", "Micas", "Energía", "Cables")
             .mapIndexed { i, n -> n to repo.saveCategory(null, n, CategoryPalette[i % CategoryPalette.size]) }.toMap()
         val sup1 = repo.saveSupplier(null, "TecnoImport", "Pedro Almonte", "809-555-0177", "", "", "", "")

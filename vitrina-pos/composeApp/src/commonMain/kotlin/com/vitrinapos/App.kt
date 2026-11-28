@@ -359,6 +359,7 @@ private fun SideBar(app: AppState) {
                         val online = st.state == com.vitrinapos.net.LinkState.ONLINE
                         Text(if (online) "● Nube · en línea" else "● Nube · sin conexión", fontSize = 11.sp, color = if (online) ex.ok else ex.warn, maxLines = 1)
                     }
+                    if (app.graph.cloud == null && app.graph.inCloud) Text("● Nube · desconectada", fontSize = 11.sp, color = ex.danger, maxLines = 1)
                 }
             }
             // Sucursal de este equipo (si el negocio tiene más de una).
@@ -414,7 +415,7 @@ private fun SideBar(app: AppState) {
                     Icon(if (menu) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess, "Opciones de la sesión", tint = ex.muted)
                 }
                 androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    app.graph.cloudEmail?.takeIf { app.graph.cloud != null }?.let {
+                    app.graph.cloudEmail?.takeIf { app.graph.inCloud }?.let {
                         Text(it, fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                     }
                     androidx.compose.material3.DropdownMenuItem(
@@ -422,7 +423,7 @@ private fun SideBar(app: AppState) {
                         leadingIcon = { Icon(Icons.Rounded.SwitchAccount, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = { menu = false; app.logout() },
                     )
-                    if (app.graph.cloud != null) androidx.compose.material3.DropdownMenuItem(
+                    if (app.graph.inCloud) androidx.compose.material3.DropdownMenuItem(
                         text = { Text("Cerrar sesión de la cuenta", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = MaterialTheme.colorScheme.error) },
                         onClick = { menu = false; app.askCloseAccount = true },

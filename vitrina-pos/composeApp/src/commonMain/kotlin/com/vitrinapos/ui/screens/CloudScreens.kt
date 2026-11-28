@@ -582,10 +582,13 @@ fun CloudPanel() {
     LaunchedEffect(cloud) { loadDevices() }
 
     if (cloud == null) {
-        AppCard {
+        AppCard(color = AppTheme.extra.dangerSoft) {
             Text("No se pudo abrir la conexión con la nube en este equipo.", fontWeight = FontWeight.SemiBold)
-            Text("Entra de nuevo con la cuenta del negocio.", color = AppTheme.extra.muted, fontSize = 13.sp)
+            graph.cloudProblem?.let { Text(it, fontSize = 13.sp) }
+            Text("Cierra la sesión de la cuenta y entra de nuevo con el correo del negocio: tus datos siguen guardados en la nube.",
+                color = AppTheme.extra.muted, fontSize = 13.sp)
         }
+        CloseAccountButton()
         return
     }
     val st by cloud.status.collectAsState()
@@ -733,7 +736,7 @@ fun AccountBar() {
 @Composable
 fun CloseAccountButton(modifier: Modifier = Modifier.fillMaxWidth(), outlined: Boolean = true) {
     val app = LocalAppState.current
-    if (app.graph.cloud == null) return
+    if (!app.graph.inCloud) return
     if (outlined) OutlinedButton(
         onClick = { app.askCloseAccount = true }, modifier = modifier.height(50.dp), shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),

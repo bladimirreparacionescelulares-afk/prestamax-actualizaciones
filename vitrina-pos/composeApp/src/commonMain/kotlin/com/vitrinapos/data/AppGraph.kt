@@ -34,6 +34,13 @@ class AppGraph(val platform: Platform) {
     var cloud by mutableStateOf<CloudClient?>(null)
         private set
 
+    /** Por qué no se pudo abrir la conexión con la nube al arrancar (null si se abrió o si el equipo no está en la nube). */
+    var cloudProblem by mutableStateOf<String?>(null)
+        private set
+
+    /** El equipo trabaja con la nube, aunque ahora mismo no se haya podido abrir la conexión. */
+    val inCloud: Boolean get() = repo.role == NetRole.CLOUD
+
     init {
         startNetwork()
         // En la nube (2.4) la nube firma y envía; el equipo solo mantiene su copia y sus números para cuando no haya internet.
@@ -73,8 +80,14 @@ class AppGraph(val platform: Platform) {
 
     private fun startCloud() {
         val r = repo
-        val id = r.metaGet("cloud.device")?.takeIf { it.isNotBlank() } ?: return
-        val secret = r.metaGet("cloud.secret")?.takeIf { it.isNotBlank() }?.let { runCatching { String(platform.unprotect(Crypto.unhex(it)), Charsets.UTF_8) }.getOrNull() } ?: return
+        // Si no se puede abrir, se dice por qué y el equipo puede cerrar la sesión de la cuenta y entrar de nuevo.
+        val id = r.metaGet("cloud.device")?.takeIf { it.isNotBlank() }
+            ?: run { cloudProblem = "A este equipo le falta su identificador de la nube."; return }
+        val stored = r.metaGet("cloud.secret")?.takeIf { it.isNotBlank() }
+            ?: run { cloudProblem = "A este equipo le falta su llave de la nube."; return }
+        val secret = runCatching { String(platform.unprotect(Crypto.unhex(stored)), Charsets.UTF_8) }
+            .getOrElse { cloudProblem = "No se pudo leer la llave guardada de este equipo (${it.javaClass.simpleName})."; return }
+        cloudProblem = null
         val c = CloudClient(r, cloudUrl, id, secret)
         r.remote = c
         r.fiscal.copyFetcher = { c.certificateCopy() }
