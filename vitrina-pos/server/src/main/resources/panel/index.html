@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Vitrina POS · Panel</title>
+<link rel="stylesheet" href="/panel/app.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <div class="login-card">
+    <div class="brand"><span class="logo">V</span> Vitrina POS</div>
+    <h1>Panel administrativo</h1>
+    <p class="muted">Escribe la clave del panel (la que te mostró el instalador del servidor).</p>
+    <form id="login-form">
+      <label>Clave del panel
+        <input id="login-key" type="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn primary" type="submit">Entrar</button>
+      <p id="login-error" class="error"></p>
+    </form>
+    <p class="muted small">La clave se guarda solo en esta pestaña. Al cerrarla, hay que escribirla otra vez.</p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand"><span class="logo">V</span> <span>Vitrina POS <b>Panel</b></span></div>
+    <nav id="tabs">
+      <button data-tab="resumen" class="tab active">Resumen</button>
+      <button data-tab="negocios" class="tab">Negocios</button>
+      <button data-tab="planes" class="tab">Planes</button>
+      <button data-tab="actividad" class="tab">Actividad</button>
+    </nav>
+    <button id="logout" class="btn ghost small">Salir</button>
+  </header>
+  <main id="view"></main>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<div id="modal" class="modal hidden"><div class="modal-card" id="modal-card"></div></div>
+<script src="/panel/app.js"></script>
+</body>
+</html>

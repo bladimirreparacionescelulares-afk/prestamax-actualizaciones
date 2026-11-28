@@ -1,6 +1,6 @@
 # Vitrina POS 2.0 — la nube
 
-Estado: **2.0a–2.0d, 2.1, 2.2a, 2.2b y 2.3 hechas** (28/11/2026). 2.1: sesión con la cuenta del negocio (Iniciar sesión, varios negocios, Cambiar de usuario, Cerrar sesión de la cuenta). 2.2a: sucursales con inventario por sucursal (tablas branch y branchStock; product.stock es el total), equipo en una sucursal (lo decide el dueño en la nube), usuarios por sucursal y límite por plan. 2.2b: transferencias entre sucursales (tablas transfer y transferItem: sale al enviar, entra al recibir, "Llegó diferente", cancelar), reportes por sucursal y ticket con los datos de la sucursal. 2.3: empleados con su propio correo (tabla miembro, V3): el administrador invita, llega un código, el empleado lo activa con su contraseña; su celular queda solo para él y el administrador le quita el acceso cuando quiera. Sigue 2.0e (panel web) y la facturación electrónica en la nube. Servidor: `server/instalar.sh` (en el Droplet: `vitrina-actualizar`).
+Estado: **2.0a–2.0e, 2.1, 2.2a, 2.2b y 2.3 hechas** (28/11/2026). 2.1: sesión con la cuenta del negocio (Iniciar sesión, varios negocios, Cambiar de usuario, Cerrar sesión de la cuenta). 2.2a: sucursales con inventario por sucursal (tablas branch y branchStock; product.stock es el total), equipo en una sucursal (lo decide el dueño en la nube), usuarios por sucursal y límite por plan. 2.2b: transferencias entre sucursales (tablas transfer y transferItem: sale al enviar, entra al recibir, "Llegó diferente", cancelar), reportes por sucursal y ticket con los datos de la sucursal. 2.3: empleados con su propio correo (tabla miembro, V3): el administrador invita, llega un código, el empleado lo activa con su contraseña; su celular queda solo para él y el administrador le quita el acceso cuando quiera. 2.0e: panel web en `/panel` del mismo servidor (clave ADMIN_TOKEN): resumen, negocios (plan, pagos, prueba, módulos extra, equipos, contraseña temporal, respaldo, suspender) y planes (precios, límites y módulos). Sigue la facturación electrónica en la nube. Servidor: `server/instalar.sh` (en el Droplet: `vitrina-actualizar`).
 
 Propuesta visual: https://claude.ai/artifact/AfyLU9DEuaEVVWgQu6XZ9w
 
@@ -83,7 +83,7 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 2. **2.0b** Servidor: cuentas, equipos, sesiones, planes y módulos, permisos verificados, respaldos, Docker.
 3. **2.0c** App: crear cuenta, iniciar sesión, autorizar equipo, panel de equipos, pasar datos a la nube.
 4. **2.0d** Puesta en marcha en DigitalOcean y DNS; prueba con la tienda del dueño.
-5. **2.0e** Panel administrativo web.
+5. **2.0e** Panel administrativo web. ✔
 
 ## Pendiente del dueño
 

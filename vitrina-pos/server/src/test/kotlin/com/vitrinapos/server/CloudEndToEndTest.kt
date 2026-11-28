@@ -15,6 +15,12 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -169,6 +175,47 @@ class CloudEndToEndTest {
         val again = runCatching { CloudClient.login(url, LoginRequest("ana@gmail.com", "Ana2026x", "Otro", "Android")) }.exceptionOrNull()
         assertTrue(again is HttpStatusException, "$again")
         assertTrue(server.tenants.repo(creds.businessId).activity(0, Long.MAX_VALUE).any { it.action == "Quitó el acceso con correo" })
+    }
+
+    @Test
+    fun panelAdministrativo(): Unit = runBlocking {
+        // La página del panel se sirve con sus protecciones.
+        val page = java.net.URL("$url/panel").openConnection() as java.net.HttpURLConnection
+        assertEquals(200, page.responseCode)
+        assertTrue(page.getHeaderField("Content-Security-Policy").contains("frame-ancestors 'none'"))
+        assertTrue(page.inputStream.readBytes().decodeToString().contains("Panel administrativo"))
+        assertEquals(200, (java.net.URL("$url/panel/app.js").openConnection() as java.net.HttpURLConnection).responseCode)
+        assertEquals(404, (java.net.URL("$url/panel/otro.js").openConnection() as java.net.HttpURLConnection).responseCode)
+        // Clave equivocada: no entra (y al rato frena).
+        val bad = runCatching { CloudClient.http(url, "GET", "/admin/v1/negocios", null, null, "otra-clave", null, 10_000) }.exceptionOrNull()
+        assertTrue(bad is HttpStatusException && bad.code == 401)
+        fun admin(method: String, path: String, body: String? = null) =
+            String(CloudClient.http(url, method, "/admin/v1$path", body?.toByteArray(), "application/json", "admin-x", null, 10_000))
+        val creds = CloudClient.signup(url, SignupRequest("panel@tienda.com", "Clave2026", "Bladimir", "Tienda Panel", "COLMADO", "1234", "Caja", "Android"))
+        val (a, ca) = device(creds)
+        ca.pull()
+        a.currentUser.value = a.db.appUserQueries.selectAll().executeAsList().single()
+        assertTrue(ca.loginUser(a.currentUser.value!!.id, "1234"))
+        a.openCashSession(0)
+        val pid = a.saveProduct(ProductDraft(null, "Refresco", "R-1", null, null, 3000, 5000, 10.0, 1.0, "und", true, true, null, ""))
+        a.recordSale(listOf(CartLine.of(a.productById(pid)!!, 2.0)), null, 0, PaymentMethods.CASH, 10000, null)
+        // La lista del panel trae el tamaño y el uso de cada negocio.
+        val list = Json.parseToJsonElement(admin("GET", "/negocios")).jsonArray.map { it.jsonObject }
+        val row = list.first { it["name"]!!.jsonPrimitive.content == "Tienda Panel" }
+        assertEquals(10000L, row["sales30"]!!.jsonPrimitive.long)
+        assertEquals(1, row["users"]!!.jsonPrimitive.int)
+        assertEquals("Bladimir", row["ownerName"]!!.jsonPrimitive.content)
+        // Planes: precios, límites y módulos (por ejemplo, decidir si Taller va en Esencial).
+        admin("POST", "/planes/esencial/precios", """{"monthly":99900,"yearly":999900}""")
+        admin("POST", "/planes/esencial/limites", """{"maxDevices":2,"maxUsers":3,"maxBranches":1}""")
+        admin("POST", "/planes/esencial/modulos", """{"module":"taller","include":true}""")
+        val noSales = runCatching { admin("POST", "/planes/esencial/modulos", """{"module":"ventas","include":false}""") }.exceptionOrNull()
+        assertTrue(noSales is HttpStatusException && noSales.code == 400)
+        admin("POST", "/negocios/${creds.businessId}/plan", """{"plan":"esencial"}""")
+        val ent = server.entitlements(creds.businessId)
+        assertEquals(2, ent.maxDevices); assertEquals(3, ent.maxUsers)
+        assertTrue("taller" in ent.modules)
+        assertTrue(Json.parseToJsonElement(admin("GET", "/actividad")).jsonArray.size >= 4)
     }
 
     @Test

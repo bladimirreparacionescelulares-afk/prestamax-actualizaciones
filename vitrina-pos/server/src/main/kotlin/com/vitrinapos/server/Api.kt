@@ -30,6 +30,7 @@ import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondFile
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -70,7 +71,12 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
 @Serializable data class AdminBusiness(
     val id: Long, val name: String, val type: String, val accountId: Long, val email: String, val plan: String, val state: String,
     val trialUntil: Long?, val paidUntil: Long?, val devices: Int, val extras: List<String>, val suspended: Boolean,
+    // Para el panel: dueño, tamaño y uso.
+    val ownerName: String = "", val branches: Int = 1, val users: Int = 0, val sales30: Long = 0, val sales30Count: Int = 0,
+    val lastUse: Long? = null, val created: Long? = null,
 )
+@Serializable data class PlanLimits(val maxDevices: Int, val maxUsers: Int, val maxBranches: Int)
+@Serializable data class PlanModule(val module: String, val include: Boolean)
 @Serializable data class PlanChange(val plan: String)
 @Serializable data class PaidUntil(val until: Long)
 @Serializable data class TrialDays(val days: Int)
@@ -267,9 +273,15 @@ private fun VitrinaServer.manager(call: ApplicationCall): Long {
     throw ApiError(HttpStatusCode.Forbidden, "Solo el administrador maneja los equipos")
 }
 
+/** Intentos fallidos con la clave del panel (por dirección): se frena a quien intente adivinarla. */
+private val adminFailures = RateLimiter(10)
+
 private fun VitrinaServer.requireAdmin(call: ApplicationCall) {
     val t = call.bearer()
-    if (config.adminToken.isBlank() || t == null || !Secure.same(t, config.adminToken)) throw ApiError(HttpStatusCode.Unauthorized, "No autorizado")
+    if (config.adminToken.isBlank() || t == null || !Secure.same(t, config.adminToken)) {
+        if (!adminFailures.allow("admin:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+        throw ApiError(HttpStatusCode.Unauthorized, "Clave incorrecta")
+    }
 }
 
 private val IMAGE_NAME = Regex("[A-Za-z0-9_.-]{1,80}")
@@ -293,6 +305,22 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     }
 
     routing {
+        // ================= Panel web administrativo (solo para el dueño de Vitrina POS) =================
+        // Página y archivos del panel; los datos los pide a /admin/v1 con la clave del panel.
+        val panelFiles = mapOf("" to ContentType.Text.Html, "app.js" to ContentType.Application.JavaScript, "app.css" to ContentType.Text.CSS)
+        suspend fun ApplicationCall.panel(name: String) {
+            val type = panelFiles[name] ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+            val text = javaClass.getResource("/panel/" + name.ifBlank { "index.html" })?.readText() ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+            response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            response.headers.append("X-Content-Type-Options", "nosniff")
+            response.headers.append("Referrer-Policy", "no-referrer")
+            response.headers.append("Cache-Control", "no-store")
+            respondText(text, type)
+        }
+        get("/panel") { call.panel("") }
+        get("/panel/") { call.panel("") }
+        get("/panel/{archivo}") { call.panel(call.parameters["archivo"].orEmpty()) }
+
         get("/salud") { call.respond(mapOf("ok" to "true", "version" to AppInfo.VERSION)) }
 
         route("/v1") {
@@ -576,11 +604,28 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         route("/admin/v1") {
             get("/negocios") {
                 s.requireAdmin(call)
+                val monthAgo = System.currentTimeMillis() - 30 * 86_400_000L
                 val out = s.control.allBusinesses().map { b ->
                     val e = s.entitlements(b.id)
                     val sub = s.control.subscription(b.id)
-                    AdminBusiness(b.id, b.name, b.type, b.accountId, s.control.account(b.accountId)?.email ?: "", e.plan, e.state,
-                        sub?.trialUntil, sub?.paidUntil, s.control.activeDeviceCount(b.id), s.control.extraModules(b.id), b.suspended)
+                    val acc = s.control.account(b.accountId)
+                    val devs = s.control.devices(b.id)
+                    // Tamaño y uso del negocio (de su propia base).
+                    val stats = if (s.tenants.exists(b.id)) runCatching {
+                        val repo = s.tenants.repo(b.id)
+                        val sales = repo.salesByBranch(monthAgo, Long.MAX_VALUE).values
+                        listOf(
+                            repo.db.branchQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
+                            repo.db.appUserQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
+                            sales.sumOf { it.second }, sales.sumOf { it.first },
+                        )
+                    }.getOrNull() else null
+                    AdminBusiness(b.id, b.name, b.type, b.accountId, acc?.email ?: "", e.plan, e.state,
+                        sub?.trialUntil, sub?.paidUntil, devs.count { !it.revoked }, s.control.extraModules(b.id), b.suspended,
+                        ownerName = acc?.name.orEmpty(), branches = (stats?.get(0) ?: 1L).toInt(), users = (stats?.get(1) ?: 0L).toInt(),
+                        sales30 = stats?.get(2) ?: 0L, sales30Count = (stats?.get(3) ?: 0L).toInt(),
+                        lastUse = devs.mapNotNull { it.lastUse }.maxOrNull(), created = devs.minOfOrNull { it.created },
+                    )
                 }
                 call.respond(out)
             }
@@ -647,6 +692,24 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val id = call.parameters["id"]!!; val r = call.receive<PlanPrices>()
                 if (s.control.setPlanPrices(id, r.monthly, r.yearly) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese plan no existe")
                 s.control.adminLog("Cambió precios", "$id: ${r.monthly}/${r.yearly}")
+                call.respond(s.control.plans())
+            }
+            post("/planes/{id}/limites") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!; val r = call.receive<PlanLimits>()
+                if (r.maxDevices < 1 || r.maxUsers < 0 || r.maxBranches < 0) throw ApiError(HttpStatusCode.BadRequest, "Revisa los límites")
+                if (s.control.setPlanLimits(id, r.maxDevices, r.maxUsers, r.maxBranches) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese plan no existe")
+                s.control.adminLog("Cambió los límites de un plan", "$id: ${r.maxDevices} equipos, ${r.maxUsers} usuarios, ${r.maxBranches} sucursales")
+                call.respond(s.control.plans())
+            }
+            post("/planes/{id}/modulos") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!; val r = call.receive<PlanModule>()
+                if (r.module !in Modules.all) throw ApiError(HttpStatusCode.BadRequest, "Ese módulo no existe")
+                if (s.control.plan(id) == null) throw ApiError(HttpStatusCode.NotFound, "Ese plan no existe")
+                if (r.module == Modules.SALES && !r.include) throw ApiError(HttpStatusCode.BadRequest, "Ventas va en todos los planes")
+                s.control.setPlanModule(id, r.module, r.include)
+                s.control.adminLog(if (r.include) "Agregó un módulo a un plan" else "Quitó un módulo de un plan", "$id · ${r.module}")
                 call.respond(s.control.plans())
             }
             get("/actividad") {

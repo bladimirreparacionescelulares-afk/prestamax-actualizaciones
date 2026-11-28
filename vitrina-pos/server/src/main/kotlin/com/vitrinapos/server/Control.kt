@@ -67,6 +67,13 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun setPlanPrices(id: String, monthly: Long, yearly: Long) = u("UPDATE plan SET precio_mensual = ?, precio_anual = ? WHERE id = ?", monthly, yearly, id)
 
+    fun setPlanLimits(id: String, devices: Int, users: Int, branches: Int) =
+        u("UPDATE plan SET max_equipos = ?, max_usuarios = ?, max_sucursales = ? WHERE id = ?", devices, users, branches, id)
+
+    fun setPlanModule(id: String, module: String, include: Boolean) =
+        if (include) u("INSERT INTO plan_modulo(plan_id, modulo) VALUES (?, ?) ON CONFLICT DO NOTHING", id, module)
+        else u("DELETE FROM plan_modulo WHERE plan_id = ? AND modulo = ?", id, module)
+
     // ---------- Cuentas ----------
 
     fun accountByEmail(email: String): Pair<Account, String>? =
