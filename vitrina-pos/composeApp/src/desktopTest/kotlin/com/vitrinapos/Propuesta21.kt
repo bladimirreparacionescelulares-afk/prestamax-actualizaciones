@@ -117,7 +117,7 @@ private fun Field(label: String, value: String = "", password: Boolean = false, 
 }
 
 @Composable
-private fun Big(text: String, color: Color = MaterialTheme.colorScheme.primary, icon: ImageVector? = null) {
+internal fun Big(text: String, color: Color = MaterialTheme.colorScheme.primary, icon: ImageVector? = null) {
     Button(onClick = {}, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = color)) {
         icon?.let { Icon(it, null); Spacer(Modifier.width(8.dp)) }
         Text(text, fontSize = 16.sp)
@@ -130,7 +130,7 @@ private fun Page(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Muted(t: String, size: Int = 14) = Text(t, color = AppTheme.extra.muted, fontSize = size.sp)
+internal fun Muted(t: String, size: Int = 14) = Text(t, color = AppTheme.extra.muted, fontSize = size.sp)
 
 @Composable
 private fun Choice(title: String, sub: String, icon: ImageVector, selected: Boolean = false, badge: String? = null) {
@@ -151,7 +151,7 @@ private fun Choice(title: String, sub: String, icon: ImageVector, selected: Bool
 }
 
 @Composable
-private fun Dimmed(back: @Composable () -> Unit, narrow: Boolean = false, dialog: @Composable () -> Unit) {
+internal fun Dimmed(back: @Composable () -> Unit, narrow: Boolean = false, dialog: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         back()
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
@@ -576,7 +576,7 @@ private fun Splash(content: @Composable () -> Unit) {
 
 /** La app en la computadora: barra lateral con la sucursal arriba y el usuario al pie. */
 @Composable
-private fun Desk(selected: String, userMenu: Boolean = false, content: @Composable () -> Unit) {
+internal fun Desk(selected: String, userMenu: Boolean = false, content: @Composable () -> Unit) {
     val ex = AppTheme.extra
     Row(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.width(240.dp).fillMaxHeight()) {
