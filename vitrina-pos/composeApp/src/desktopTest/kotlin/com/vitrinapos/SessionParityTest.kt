@@ -9,6 +9,7 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.vitrinapos.data.AppGraph
 import com.vitrinapos.data.NetRole
 import com.vitrinapos.data.Repository
@@ -258,5 +259,37 @@ class SessionParityTest {
             assertTrue(cats == graph.repo.db.categoryQueries.selectAll().executeAsList().size, "no se repiten categorías")
         }
         graph.repo.close()
+    }
+
+    @Test
+    fun entrarConLaCuentaEnUnEquipoConDatosNoPreguntaDosVeces() {
+        for (phone in listOf(true, false)) {
+            // Un equipo que salió de la nube: trabaja solo y conserva productos.
+            System.setProperty("vitrina.dataDir", Files.createTempDirectory("salio").toString())
+            val p = DesktopPlatform()
+            Repository(p).apply {
+                runBlocking {
+                    saveSettings(settings.value.copy(businessName = "Prueba", onboarded = true))
+                    saveUser(null, "María", "2468", Roles.ADMIN, true)
+                    saveProduct(com.vitrinapos.data.ProductDraft(null, "Funda", "F-1", null, null, 100, 300, 1.0, 0.0, "und", true, true, null, ""))
+                }
+                metaPut("cloud.url", "http://127.0.0.1:1")
+                close()
+            }
+            val graph = AppGraph(p)
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.Network) }) {
+                onNodeWithText("En la nube").performClick(); settle()
+                onNodeWithText("Ya tengo cuenta: entrar").performClick(); settle()
+                onNode(hasText("Correo *") and androidx.compose.ui.test.hasSetTextAction()).performTextInput("dueno@tienda.com")
+                onNode(hasText("Contraseña *") and androidx.compose.ui.test.hasSetTextAction()).performTextInput("Clave2026")
+                settle()
+                onNode(hasText("Entrar") and hasClickAction()).performClick(); settle()
+                onNodeWithText("Reemplazar los datos de este equipo").assertExists()
+                onNodeWithText("Reemplazar").performClick(); settle()
+                // Antes el aviso volvía a salir y nunca se entraba.
+                assertTrue(onAllNodesWithText("Reemplazar los datos de este equipo").fetchSemanticsNodes().isEmpty(), "no vuelve a preguntar")
+            }
+            graph.repo.close()
+        }
     }
 }

@@ -162,6 +162,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     var step by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmReplace by remember { mutableStateOf(false) }
+    // Ya dijo "Reemplazar": no se vuelve a preguntar (el aviso se cierra antes de seguir).
+    var replaceAccepted by remember { mutableStateOf(false) }
     var choices by remember { mutableStateOf<List<BusinessChoice>>(emptyList()) }
     // Sucursal de este equipo (si el negocio tiene varias).
     var chosenBusiness by remember { mutableStateOf<Long?>(null) }
@@ -227,7 +229,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         when (mode) {
             CloudMode.LOGIN -> {
                 if (emailError != null || password.isBlank()) return
-                if (hasLocalData && !confirmReplace) { confirmReplace = true; return }
+                if (hasLocalData && !replaceAccepted) { confirmReplace = true; return }
                 run {
                     step = "Entrando…"
                     // Un servidor anterior a la 1.14 no tiene la lista de negocios: se entra al único que hay.
@@ -254,7 +256,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
             CloudMode.SIGNUP, CloudMode.MIGRATE, CloudMode.NEW_BUSINESS -> {
                 val pwdOk = if (mode == CloudMode.NEW_BUSINESS) password.isNotBlank() else passwordProblem(password) == null
                 if (emailError != null || !pwdOk || nameError != null || business.isBlank() || type == null || pinError != null) return
-                if (mode == CloudMode.SIGNUP && hasLocalData && !confirmReplace) { confirmReplace = true; return }
+                if (mode == CloudMode.SIGNUP && hasLocalData && !replaceAccepted) { confirmReplace = true; return }
                 run {
                     when (mode) {
                         CloudMode.MIGRATE -> { graph.migrateToCloud(signupRequest()) { step = it }; done("Tus datos ya están en la nube") }
@@ -487,7 +489,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         "Este equipo ya tiene productos o ventas. Al " + (if (mode == CloudMode.LOGIN) "entrar" else "crear la cuenta") +
             " se reemplazan por los de la nube. Si quieres conservarlos, usa \"Pasar mis datos a la nube\" en Más → Trabajo en red.",
         "Reemplazar",
-        onConfirm = { submit() },
+        onConfirm = { replaceAccepted = true; submit() },
         onDismiss = { confirmReplace = false },
         destructive = true,
     )
@@ -660,7 +662,10 @@ fun CloudPanel() {
 
     SectionTitle("Cuenta")
     OutlinedButton(onClick = { changePass = true }, Modifier.fillMaxWidth()) { Text("Cambiar la contraseña de la cuenta") }
-    OutlinedButton(onClick = { confirmLeave = true }, Modifier.fillMaxWidth()) { Text("Salir de la nube en este equipo", color = MaterialTheme.colorScheme.error) }
+    // Para entrar con otra cuenta u otro negocio: cerrar la sesión de la cuenta (vuelve a "Iniciar sesión").
+    CloseAccountButton()
+    Text("Cierra la sesión para entrar con otra cuenta u otro negocio; los datos siguen en la nube.", fontSize = 12.sp, color = AppTheme.extra.muted)
+    TextButton(onClick = { confirmLeave = true }, Modifier.fillMaxWidth()) { Text("Salir de la nube y trabajar solo en este equipo", color = MaterialTheme.colorScheme.error) }
 
     revoke?.let { d ->
         ConfirmDialog(
