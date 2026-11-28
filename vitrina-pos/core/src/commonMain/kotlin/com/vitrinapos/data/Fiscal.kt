@@ -101,7 +101,8 @@ object FiscalSteps {
  */
 class Fiscal(private val repo: Repository) {
     private val db get() = repo.db
-    private val settings get() = repo.settings.value
+    // Se lee de la base (no del flujo de la pantalla): tras recibir cambios de la nube, el flujo se pone al día un instante después.
+    private val settings get() = repo.currentSettings()
 
     // ---------------- Certificado ----------------
 
@@ -457,7 +458,7 @@ class Fiscal(private val repo: Repository) {
 
     suspend fun ensureOfflineNumbers() {
         for (t in offlineTypes) {
-            val hasRange = repo.fiscalRanges.value.any { it.type == t.code.toLong() }
+            val hasRange = db.fiscalQueries.ranges().executeAsList().any { it.type == t.code.toLong() }
             if (hasRange && freeNumbers(t) < 10) runCatching { repo.reserveFiscalBlock(t.code) }
         }
     }

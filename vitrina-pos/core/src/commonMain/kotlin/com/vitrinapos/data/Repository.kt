@@ -318,7 +318,7 @@ class Repository(val platform: CorePlatform) {
     )
 
     /** Lee la configuración directamente de la base (sin esperar al flujo), para hacer cumplir reglas. */
-    private fun currentSettings(): AppSettings =
+    internal fun currentSettings(): AppSettings =
         AppSettings.fromMap(db.settingQueries.selectAll().executeAsList().associate { it.key to it.content } + localSettings(meta.value))
 
     private fun localSettings(m: Map<String, String>) =
