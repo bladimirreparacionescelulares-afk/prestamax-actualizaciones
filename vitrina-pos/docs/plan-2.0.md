@@ -99,3 +99,12 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 - **Cambio rápido de tema**: botón para pasar de oscuro a claro y al revés en un toque (en la computadora, a la vista; en el celular también, por la regla de paridad), con tres opciones guardadas: Sistema, Claro, Oscuro.
 - **Seguir al sistema en vivo**: hoy la app lee el modo del sistema solo al abrir (`isSystemInDarkTheme` en Theme.kt); en "Sistema" debe cambiar al momento si Windows, Mac o Android cambian de modo, con una transición suave de colores.
 - Antes de implementar: maquetas en claro y oscuro, celular y computadora.
+
+## Pendiente: 2.6 · Logo, factura en PDF y comodidades (pedido del dueño, 28/11/2026)
+
+- **Logo en todo lo impreso**: ticket térmico de 58 y 80 mm en blanco y negro (escala de grises, tramado para que la impresora lo imprima nítido, ancho de 384 y 576 puntos), factura A4 y cotización a color. Hoy solo sale en la cotización.
+- **Factura en PDF tamaño A4** para compartir (WhatsApp, correo), además del ticket de 80 mm y del texto; con e-CF lleva el QR, el código de seguridad y la fecha de firma.
+- **Cambiar de negocio**: atajo en el menú del usuario para pasar a otro negocio de la misma cuenta sin escribir el correo otra vez.
+- **Pantalla completa con F11** en Windows y Mac (sin barra de tareas ni barra de título).
+- **Vender en cuadrícula o en lista**, con un botón como el de Productos.
+- La barra de título de Windows sigue el tema (oscura en modo oscuro): va en la 2.5.
