@@ -128,6 +128,50 @@ class CloudEndToEndTest {
     }
 
     @Test
+    fun empleadoConSuPropioCorreo(): Unit = runBlocking {
+        val creds = CloudClient.signup(url, SignupRequest("jefe@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        val (a, ca) = device(creds)
+        ca.pull()
+        val admin = a.db.appUserQueries.selectAll().executeAsList().single()
+        a.currentUser.value = admin
+        assertTrue(ca.loginUser(admin.id, "1234"))
+        val ana = a.saveUser(null, "Ana", "5678", com.vitrinapos.data.Roles.SELLER, true)
+        // El administrador invita a Ana: le llega un código por correo.
+        ca.inviteMember(ana, "ana@gmail.com")
+        val mail = (server.mailer as LogMailer).sent.last { it.first == "ana@gmail.com" }
+        val code = Regex("código (\\d{6})").find(mail.second)!!.groupValues[1]
+        assertEquals("INVITADO", ca.members().single().status)
+        // Código equivocado: no entra.
+        val bad = runCatching { CloudClient.acceptInvite(url, com.vitrinapos.net.AcceptInviteRequest("ana@gmail.com", "000000", "Ana2026x", "Celular de Ana")) }.exceptionOrNull()
+        assertTrue(bad is HttpStatusException && bad.code == 400, "$bad")
+        // Ana activa su acceso desde su celular: queda autorizado solo para ella.
+        val annaCreds = CloudClient.acceptInvite(url, com.vitrinapos.net.AcceptInviteRequest("ana@gmail.com", code, "Ana2026x", "Celular de Ana", "Android"))
+        assertEquals(ana, annaCreds.memberUserId)
+        assertEquals("ACTIVO", ca.members().single().status)
+        val (d, cd) = device(annaCreds)
+        cd.pull()
+        d.currentUser.value = d.db.appUserQueries.selectAll().executeAsList().first { it.id == ana }
+        assertTrue(!cd.loginUser(admin.id, "1234"), "en su celular solo entra ella")
+        val other = runCatching { CloudClient.http(url, "POST", "/v1/sesion/usuario", """{"userId":${admin.id},"pin":"1234"}""".toByteArray(), "application/json", cd.ensureDeviceToken(), null, 10_000) }.exceptionOrNull()
+        assertTrue(other is HttpStatusException && other.code == 403, "$other")
+        assertTrue(cd.loginUser(ana, "5678"))
+        // Con su correo ve el negocio como empleada, pero no administra la cuenta.
+        assertEquals(listOf("Empleado"), CloudClient.businesses(url, "ana@gmail.com", "Ana2026x").map { it.role })
+        val owner = runCatching { CloudClient.ownerLogin(url, OwnerLoginRequest("ana@gmail.com", "Ana2026x")) }.exceptionOrNull()
+        assertTrue(owner is HttpStatusException, "no es dueña: $owner")
+        // Entra también en otra PC con su correo.
+        val pc = CloudClient.login(url, LoginRequest("ana@gmail.com", "Ana2026x", "PC de Ana", "Windows"))
+        assertEquals(ana, pc.memberUserId)
+        // El administrador le quita el acceso: sus equipos dejan de funcionar.
+        ca.revokeMember(ana)
+        val cut = runCatching { CloudClient(d, url, annaCreds.deviceId, annaCreds.deviceSecret).ensureDeviceToken() }.exceptionOrNull()
+        assertTrue(cut is HttpStatusException && cut.code == 401, "$cut")
+        val again = runCatching { CloudClient.login(url, LoginRequest("ana@gmail.com", "Ana2026x", "Otro", "Android")) }.exceptionOrNull()
+        assertTrue(again is HttpStatusException, "$again")
+        assertTrue(server.tenants.repo(creds.businessId).activity(0, Long.MAX_VALUE).any { it.action == "Quitó el acceso con correo" })
+    }
+
+    @Test
     fun variosNegociosYCerrarSesionDeLaCuenta(): Unit = runBlocking {
         val first = CloudClient.signup(url, SignupRequest("multi@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
         assertEquals(listOf("Repuestos Sánchez"), CloudClient.businesses(url, "multi@tienda.com", "Clave2026").map { it.name })

@@ -686,6 +686,8 @@ fun UserDetailScreen(id: Long) {
                     Text("En los equipos de las demás sucursales, ${u.name} no aparece en \"¿Quién va a usar la app?\".", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
             }
+            // Acceso con su propio correo (solo en la nube y para quien maneja los usuarios).
+            if (app.graph.cloud != null) MemberAccessSection(u)
             SectionTitle("Qué puede ver y hacer")
             if (admin) {
                 AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
@@ -727,4 +729,66 @@ fun UserDetailScreen(id: Long) {
         }
     }
     if (editing) UserDialog(u, firstUser = false, users = users, onDismiss = { editing = false })
+}
+
+
+/** Acceso con su propio correo: invitar, ver si está activo y quitarlo. */
+@Composable
+private fun MemberAccessSection(u: AppUser) {
+    val app = LocalAppState.current
+    val cloud = app.graph.cloud ?: return
+    val scope = rememberSafeScope()
+    var info by remember(u.id) { mutableStateOf<com.vitrinapos.net.MemberInfo?>(null) }
+    var loaded by remember(u.id) { mutableStateOf(false) }
+    var email by remember(u.id) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    fun load() = scope.launch {
+        runCatching { cloud.members() }.onSuccess { list -> info = list.firstOrNull { it.userId == u.id }; loaded = true }.onFailure { loaded = true }
+    }
+    androidx.compose.runtime.LaunchedEffect(u.id) { load() }
+    SectionTitle("Acceso con su propio correo (opcional)")
+    AppCard {
+        val i = info
+        when {
+            !loaded -> Text("Cargando…", fontSize = 13.sp, color = AppTheme.extra.muted)
+            i != null && i.status == "ACTIVO" -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(i.email, fontWeight = FontWeight.SemiBold)
+                        Text("Activo desde ${com.vitrinapos.data.Time.shortDate(i.since)}", fontSize = 12.sp, color = AppTheme.extra.ok)
+                    }
+                    TextButton(onClick = { confirm = true }, enabled = !busy) { Text("Quitar acceso", color = MaterialTheme.colorScheme.error) }
+                }
+                Text("Entra en su propio celular con este correo. En la caja sigue usando su PIN.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+            else -> {
+                if (i != null) Text("Invitación enviada a ${i.email}. Todavía no la activa.", fontSize = 13.sp, color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold)
+                TextInput(email, { email = it.trim().take(80) }, "Correo de ${u.name}", keyboard = androidx.compose.ui.text.input.KeyboardType.Email, placeholder = i?.email ?: "nombre@gmail.com")
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching { cloud.inviteMember(u.id, email.ifBlank { i?.email.orEmpty() }) }
+                            .onSuccess { app.toast(it.message); email = ""; load() }
+                            .onFailure { app.toast(cloudError(it)) }
+                        busy = false
+                    }
+                }, enabled = !busy && (email.isNotBlank() || i != null), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Text(if (i != null) "Enviar de nuevo" else "Enviar invitación")
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Le llega un correo con un código. En la app toca \"¿Te invitaron? Activa tu acceso\" y pone su contraseña. " +
+                    "Así entra en su propio celular, solo a este negocio y a sus sucursales. Puedes quitarle el acceso cuando quieras.",
+                    fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+        }
+    }
+    if (confirm) ConfirmDialog(
+        "Quitar el acceso de ${u.name}",
+        "Ya no podrá entrar con su correo y sus celulares pierden el acceso. En la caja sigue entrando con su PIN mientras su usuario esté activo.",
+        "Quitar acceso",
+        onConfirm = { scope.launch { runCatching { cloud.revokeMember(u.id) }.onSuccess { app.toast("Acceso quitado"); load() }.onFailure { app.toast(cloudError(it)) } } },
+        onDismiss = { confirm = false }, destructive = true,
+    )
 }

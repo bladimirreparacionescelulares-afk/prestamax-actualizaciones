@@ -138,7 +138,9 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
             )
             Column(Modifier.widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Solo los usuarios de la sucursal de este equipo (los administradores, en todas).
-                users.filter { app.repo.worksAt(it) }.forEach { u ->
+                // En el celular propio de un empleado solo sale él.
+                val member = app.graph.memberUserId
+                users.filter { app.repo.worksAt(it) && (member == null || it.id == member) }.forEach { u ->
                     AppCard(Modifier.fillMaxWidth(), onClick = { selected = u }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             com.vitrinapos.ui.components.Avatar(u.name, 46.dp)

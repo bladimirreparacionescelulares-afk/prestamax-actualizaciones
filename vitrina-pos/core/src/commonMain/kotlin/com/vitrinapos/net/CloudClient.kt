@@ -309,6 +309,18 @@ class CloudClient(
         if (deviceId == this.deviceId) { tokenLock.withLock { deviceToken = null }; ensureDeviceToken() }
     }
 
+    // ---------- Empleados con su propio correo ----------
+
+    /** Accesos por correo de los usuarios del negocio. */
+    suspend fun members(): List<MemberInfo> = get("/v1/miembros", ListSerializer(MemberInfo.serializer()))
+
+    /** Invita a un usuario del negocio con su correo (le llega un código). */
+    suspend fun inviteMember(userId: Long, email: String): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/miembros/invitar", json.encodeToString(InviteRequest.serializer(), InviteRequest(userId, email.trim()))))
+
+    /** Quita el acceso por correo de un usuario (y de sus celulares). */
+    suspend fun revokeMember(userId: Long) { send("POST", "/v1/miembros/$userId/quitar", "{}") }
+
     /** "Cerrar sesión de la cuenta": este equipo se da de baja en la nube (deja de contar en el plan). */
     suspend fun leave() { send("POST", "/v1/sesion/salir", "{}") }
 
@@ -371,6 +383,10 @@ class CloudClient(
         /** Sucursales de un negocio (para elegir en cuál está este equipo antes de autorizarlo). */
         fun branches(base: String, email: String, password: String, businessId: Long): List<BranchInfo> =
             post(base, "/v1/sesion/sucursales", json.encodeToString(BranchesRequest.serializer(), BranchesRequest(email.trim(), password, businessId)), ListSerializer(BranchInfo.serializer()))
+
+        /** El empleado activa su invitación; este equipo queda autorizado (solo para él). */
+        fun acceptInvite(base: String, r: AcceptInviteRequest): DeviceCredentials =
+            post(base, "/v1/invitaciones/aceptar", json.encodeToString(AcceptInviteRequest.serializer(), r), DeviceCredentials.serializer())
 
         /** Otro negocio con la misma cuenta; este equipo queda autorizado en él. */
         fun newBusiness(base: String, r: NewBusinessRequest): DeviceCredentials =

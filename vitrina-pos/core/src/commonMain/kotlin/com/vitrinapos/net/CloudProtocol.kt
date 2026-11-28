@@ -14,7 +14,11 @@ import kotlinx.serialization.Serializable
     val ownerPin: String, val deviceName: String = "", val platform: String = "",
 )
 @Serializable data class LoginRequest(val email: String, val password: String, val deviceName: String, val platform: String = "", val businessId: Long? = null, val branchId: Long? = null)
-@Serializable data class DeviceCredentials(val deviceId: String, val deviceSecret: String, val businessId: Long, val businessName: String, val mustChangePassword: Boolean = false)
+@Serializable data class DeviceCredentials(
+    val deviceId: String, val deviceSecret: String, val businessId: Long, val businessName: String, val mustChangePassword: Boolean = false,
+    /** Celular propio de un empleado: en este equipo solo entra ese usuario. */
+    val memberUserId: Long? = null,
+)
 @Serializable data class TokenRequest(val deviceId: String, val deviceSecret: String)
 @Serializable data class TokenResponse(val token: String, val expires: Long, val epoch: String, val entitlements: Entitlements, val deviceName: String, val branchId: Long = 1)
 @Serializable data class UserLoginRequest(val userId: Long, val pin: String)
@@ -31,7 +35,16 @@ import kotlinx.serialization.Serializable
 /** Correo y contraseña para ver los negocios de la cuenta (antes de autorizar el equipo). */
 @Serializable data class AccountRequest(val email: String, val password: String)
 /** Un negocio de la cuenta, para elegir con cuál trabajar en este equipo. */
-@Serializable data class BusinessChoice(val id: Long, val name: String, val planName: String, val state: String, val devices: Int, val branches: Int = 1)
+@Serializable data class BusinessChoice(val id: Long, val name: String, val planName: String, val state: String, val devices: Int, val branches: Int = 1, val role: String = "Dueño")
+// ---------- Empleados con su propio correo (2.3) ----------
+
+/** El administrador invita a un usuario del negocio con su correo. */
+@Serializable data class InviteRequest(val userId: Long, val email: String)
+/** El empleado activa la invitación con el código del correo y su contraseña; este equipo queda autorizado. */
+@Serializable data class AcceptInviteRequest(val email: String, val code: String, val password: String, val deviceName: String = "", val platform: String = "")
+/** Acceso por correo de un usuario del negocio. status: INVITADO o ACTIVO. */
+@Serializable data class MemberInfo(val userId: Long, val email: String, val status: String, val since: Long)
+
 /** Una sucursal del negocio, para elegir en cuál está el equipo al entrar. */
 @Serializable data class BranchInfo(val id: Long, val name: String, val address: String = "")
 @Serializable data class BranchesRequest(val email: String, val password: String, val businessId: Long)
@@ -60,4 +73,4 @@ data class Entitlements(
 
 /** Un equipo autorizado del negocio. */
 @Serializable
-data class Device(val id: String, val businessId: Long, val name: String, val platform: String, val created: Long, val lastUse: Long?, val revoked: Boolean, val branchId: Long = 1)
+data class Device(val id: String, val businessId: Long, val name: String, val platform: String, val created: Long, val lastUse: Long?, val revoked: Boolean, val branchId: Long = 1, val memberUserId: Long? = null)

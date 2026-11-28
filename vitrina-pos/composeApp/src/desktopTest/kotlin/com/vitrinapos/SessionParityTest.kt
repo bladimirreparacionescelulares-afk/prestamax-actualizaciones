@@ -158,6 +158,33 @@ class SessionParityTest {
     }
 
     @Test
+    fun invitacionesPorCorreoEnLosDos() {
+        for (phone in listOf(true, false)) {
+            // Equipo nuevo: en "Iniciar sesión" está "¿Te invitaron? Activa tu acceso".
+            System.setProperty("vitrina.dataDir", Files.createTempDirectory("nuevo").toString())
+            val fresh = AppGraph(DesktopPlatform())
+            runDesktopComposeUiTest(width = if (phone) 412 else 1280, height = if (phone) 1400 else 800) {
+                mainClock.autoAdvance = false
+                setContent { App(fresh) }
+                settle()
+                onNodeWithText("¿Te invitaron? Activa tu acceso").performClick()
+                settle()
+                onNodeWithText("Activa tu acceso").assertExists()
+                onNodeWithText("Activar y entrar").assertExists()
+            }
+            fresh.repo.close()
+            // En la ficha de un usuario: "Acceso con su propio correo".
+            val graph = cloudGraph()
+            val id = graph.repo.db.appUserQueries.selectAll().executeAsList().first().id
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.UserDetail(id)) }) {
+                onNodeWithText("Acceso con su propio correo (opcional)").assertExists()
+                onNodeWithText("Enviar invitación").assertExists()
+            }
+            graph.repo.close()
+        }
+    }
+
+    @Test
     fun cerrarCuentaSinConexionConVentasPendientesNoDejaSalir() {
         val graph = cloudGraph()
         // Una venta guardada sin conexión.

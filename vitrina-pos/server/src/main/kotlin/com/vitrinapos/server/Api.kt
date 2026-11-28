@@ -122,9 +122,39 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     }
 
     /** Los negocios de la cuenta, para elegir con cuál trabajar. */
-    fun businessChoices(acc: Account): List<BusinessChoice> = control.businessesOf(acc.id).map { b ->
-        val e = entitlements(b.id)
-        BusinessChoice(b.id, b.name, e.planName, e.state, control.activeDeviceCount(b.id))
+    /** Los negocios de la cuenta: los suyos (dueño) y donde trabaja como empleado. */
+    fun businessChoices(acc: Account): List<BusinessChoice> {
+        val own = control.businessesOf(acc.id)
+        val member = control.memberships(acc.id).keys.filter { id -> own.none { it.id == id } }.mapNotNull { control.business(it) }
+        return (own.map { it to "Dueño" } + member.map { it to "Empleado" }).map { (b, role) ->
+            val e = entitlements(b.id)
+            BusinessChoice(b.id, b.name, e.planName, e.state, control.activeDeviceCount(b.id), role = role)
+        }
+    }
+
+    /**
+     * El negocio al que entra la cuenta en un equipo: uno suyo o uno donde trabaja.
+     * Devuelve el negocio y, si es empleado, su usuario (el equipo queda solo para él).
+     */
+    fun accessibleBusiness(acc: Account, requested: Long?): Pair<Business, Long?> {
+        val own = control.businessesOf(acc.id)
+        val member = control.memberships(acc.id)
+        requested?.let { id ->
+            own.firstOrNull { it.id == id }?.let { return it to null }
+            member[id]?.let { u -> return (control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "El negocio no existe")) to u }
+            throw ApiError(HttpStatusCode.Forbidden, "Esta cuenta no tiene acceso a ese negocio")
+        }
+        own.firstOrNull()?.let { return it to null }
+        member.entries.firstOrNull()?.let { (id, u) -> return control.business(id)!! to u }
+        throw ApiError(HttpStatusCode.NotFound, "Esta cuenta no tiene negocios")
+    }
+
+    /** Sucursales donde puede trabajar un empleado (todas si no tiene asignadas o es administrador). */
+    fun branchesFor(businessId: Long, memberUser: Long?): List<BranchInfo> {
+        val all = branchesOf(businessId)
+        val u = memberUser?.let { tenants.repo(businessId).db.appUserQueries.selectById(it).executeAsOneOrNull() } ?: return all
+        val mine = u.branches.split(',').mapNotNull { it.trim().toLongOrNull() }
+        return if (u.role == Roles.ADMIN || mine.isEmpty()) all else all.filter { it.id in mine }
     }
 
     /** Otro negocio con la misma cuenta; autoriza este equipo en él. */
@@ -145,16 +175,17 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     fun branchesOf(businessId: Long): List<BranchInfo> =
         tenants.repo(businessId).db.branchQueries.selectAll().executeAsList().filter { it.active == 1L }.map { BranchInfo(it.id, it.name, it.address) }
 
-    fun registerDevice(businessId: Long, name: String, platform: String, mustChange: Boolean, branchId: Long? = null): DeviceCredentials {
+    fun registerDevice(businessId: Long, name: String, platform: String, mustChange: Boolean, branchId: Long? = null, memberUser: Long? = null): DeviceCredentials {
         val ent = entitlements(businessId)
         if (control.activeDeviceCount(businessId) >= ent.maxDevices)
             throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxDevices} ${if (ent.maxDevices == 1) "equipo" else "equipos"}. Quita uno en Más → Equipos o cambia de plan.")
         val id = "eq_" + Secure.token(9)
         val secret = Secure.token(32)
         // La sucursal pedida, si existe y está activa; si no, la Principal.
-        val branch = branchId?.takeIf { b -> branchesOf(businessId).any { it.id == b } } ?: MAIN_BRANCH
-        control.addDevice(id, businessId, name.trim().ifBlank { "Equipo" }, platform, Secure.sha256(secret), branch)
-        return DeviceCredentials(id, secret, businessId, control.business(businessId)!!.name, mustChange)
+        val allowed = branchesFor(businessId, memberUser)
+        val branch = branchId?.takeIf { b -> allowed.any { it.id == b } } ?: allowed.firstOrNull()?.id ?: MAIN_BRANCH
+        control.addDevice(id, businessId, name.trim().ifBlank { "Equipo" }, platform, Secure.sha256(secret), branch, memberUser)
+        return DeviceCredentials(id, secret, businessId, control.business(businessId)!!.name, mustChange, memberUser)
     }
 
     /** Correo y contraseña del dueño, con bloqueo por intentos. */
@@ -177,6 +208,7 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     companion object {
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
+        fun isEmail(s: String) = EMAIL.matches(s)
         private val DUMMY_HASH = Secure.hashPassword("no-existe-123")
         const val DEVICE_TTL = 60 * 60_000L
         const val USER_TTL = 8 * 60 * 60_000L
@@ -275,8 +307,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val r = call.receive<LoginRequest>()
                 if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
                 val acc = s.checkOwner(r.email, r.password)
-                val biz = s.businessFor(acc, r.businessId)
-                call.respond(s.registerDevice(biz.id, r.deviceName, r.platform, acc.mustChange, r.branchId))
+                val (biz, member) = s.accessibleBusiness(acc, r.businessId)
+                call.respond(s.registerDevice(biz.id, r.deviceName, r.platform, acc.mustChange, r.branchId, member))
             }
             post("/sesion/negocios") {
                 // Los negocios de la cuenta, para que el equipo elija con cuál trabajar.
@@ -289,7 +321,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val r = call.receive<BranchesRequest>()
                 if (!loginLimit.allow("login:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
                 val acc = s.checkOwner(r.email, r.password)
-                call.respond(s.branchesOf(s.businessFor(acc, r.businessId).id))
+                val (biz, member) = s.accessibleBusiness(acc, r.businessId)
+                call.respond(s.branchesFor(biz.id, member))
             }
             post("/negocios") {
                 // Otro negocio con la misma cuenta.
@@ -302,6 +335,26 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.control.revokeDevice(ctx.claims.business, ctx.device.id)
                 s.tenants.repo(ctx.claims.business).applyLocal(Op.LogEvent("Cerró la sesión de la cuenta en el equipo", ctx.device.name), "Dueño", ctx.device.name)
                 call.respond(Message(message = "Sesión cerrada"))
+            }
+            post("/invitaciones/aceptar") {
+                // El empleado activa su acceso con el código del correo y su contraseña; este equipo queda autorizado.
+                val r = call.receive<AcceptInviteRequest>()
+                if (!loginLimit.allow("codigo:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
+                val email = r.email.trim().lowercase()
+                val inv = s.control.findInvite(email) { id, hash -> Secure.same(hash, Secure.sha256("$id:${r.code.trim()}")) }
+                    ?: throw ApiError(HttpStatusCode.BadRequest, "El código no es correcto o ya venció. Pide otra invitación al administrador.")
+                val (inviteId, biz, userId) = inv
+                val user = s.tenants.repo(biz).db.appUserQueries.selectById(userId).executeAsOneOrNull()?.takeIf { it.active == 1L }
+                    ?: throw ApiError(HttpStatusCode.Forbidden, "Tu usuario en ese negocio está desactivado")
+                // Con cuenta: su misma contraseña. Sin cuenta: se crea con la contraseña nueva.
+                val acc = if (s.control.accountByEmail(email) != null) s.checkOwner(email, r.password) else {
+                    Secure.passwordProblem(r.password)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
+                    s.control.createMemberAccount(email, Secure.hashPassword(r.password), user.name)
+                    s.control.accountByEmail(email)!!.first
+                }
+                s.control.activateMember(inviteId, acc.id)
+                s.tenants.repo(biz).applyLocal(Op.LogEvent("Activó su acceso con correo", "${user.name} · $email"), user.name, r.deviceName.ifBlank { "Equipo" })
+                call.respond(s.registerDevice(biz, r.deviceName, r.platform, false, null, userId))
             }
             post("/sesion/ficha") {
                 // El equipo pide su ficha de 1 hora con su llave.
@@ -320,6 +373,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val repo = s.tenants.repo(ctx.claims.business)
                 val u = repo.db.appUserQueries.selectById(r.userId).executeAsOneOrNull()?.takeIf { it.active == 1L }
                     ?: throw ApiError(HttpStatusCode.NotFound, "Ese usuario no existe o está desactivado")
+                // El celular propio de un empleado solo lo usa ese empleado.
+                ctx.device.memberUserId?.let { m -> if (m != u.id) throw ApiError(HttpStatusCode.Forbidden, "Este equipo es personal: solo entra su dueño") }
                 when (val res = repo.pinAttempt(u, r.pin, true)) {
                     is Repository.PinResult.Ok -> {
                         val exp = System.currentTimeMillis() + VitrinaServer.USER_TTL
@@ -465,6 +520,42 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (s.control.revokeDevice(biz, call.parameters["id"].orEmpty()) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese equipo no existe")
                 s.tenants.repo(biz).applyLocal(Op.LogEvent("Quitó el acceso a un equipo", call.parameters["id"].orEmpty()), "Dueño", "Nube")
                 call.respond(Message(message = "El equipo ya no tiene acceso"))
+            }
+            // ---------- Empleados con su propio correo ----------
+            get("/miembros") { call.respond(s.control.members(s.manager(call))) }
+            post("/miembros/invitar") {
+                val biz = s.manager(call)
+                val r = call.receive<InviteRequest>()
+                val email = r.email.trim().lowercase()
+                if (!VitrinaServer.isEmail(email)) throw ApiError(HttpStatusCode.BadRequest, "Escribe un correo válido")
+                if (!mailLimit.allow("correo:" + email)) throw ApiError(HttpStatusCode.TooManyRequests, "Ya se envió una invitación a ese correo. Espera un minuto.")
+                val repo = s.tenants.repo(biz)
+                val user = repo.db.appUserQueries.selectById(r.userId).executeAsOneOrNull()?.takeIf { it.active == 1L }
+                    ?: throw ApiError(HttpStatusCode.NotFound, "Ese usuario no existe o está desactivado")
+                val owner = s.control.business(biz)!!.accountId
+                if (s.control.accountByEmail(email)?.first?.id == owner) throw ApiError(HttpStatusCode.BadRequest, "Ese es el correo del dueño de la cuenta")
+                if (s.control.members(biz).any { it.email == email && it.userId != user.id && it.status == "ACTIVO" })
+                    throw ApiError(HttpStatusCode.Conflict, "Ese correo ya tiene acceso con otro usuario de este negocio")
+                val id = s.control.invite(biz, user.id, email)
+                val code = Secure.digits(6)
+                s.control.setInviteCode(id, Secure.sha256("$id:$code"))
+                val name = s.control.business(biz)!!.name
+                s.mailer.send(email, "Te invitaron a $name en Vitrina POS: código $code",
+                    "Hola ${user.name}:\n\n$name te dio acceso a Vitrina POS con este correo.\n\n" +
+                        "1. Instala Vitrina POS en tu celular o computadora.\n" +
+                        "2. En \"Iniciar sesión\" toca \"¿Te invitaron? Activa tu acceso\".\n" +
+                        "3. Escribe este correo, el código $code y tu contraseña.\n\n" +
+                        "El código vence en 7 días. En la caja del negocio sigues entrando con tu PIN.\n\nSi no esperabas este correo, ignóralo.")
+                repo.applyLocal(Op.LogEvent("Invitó a un usuario por correo", "${user.name} · $email"), "Dueño", "Nube")
+                call.respond(Message(message = "Invitación enviada a $email"))
+            }
+            post("/miembros/{userId}/quitar") {
+                val biz = s.manager(call)
+                val userId = call.parameters["userId"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Falta el usuario")
+                if (s.control.revokeMember(biz, userId) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese usuario no tiene acceso con correo")
+                val name = s.tenants.repo(biz).db.appUserQueries.selectById(userId).executeAsOneOrNull()?.name.orEmpty()
+                s.tenants.repo(biz).applyLocal(Op.LogEvent("Quitó el acceso con correo", name), "Dueño", "Nube")
+                call.respond(Message(message = "Acceso quitado"))
             }
             post("/equipos/{id}/sucursal") {
                 // El dueño (o un administrador) cambia la sucursal de un equipo.

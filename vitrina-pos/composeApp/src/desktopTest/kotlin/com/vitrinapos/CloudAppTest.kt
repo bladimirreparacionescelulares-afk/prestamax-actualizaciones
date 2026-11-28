@@ -106,6 +106,12 @@ class CloudAppTest {
         shoot(a, "100-reportes-sucursales", 1300) { it.repo.currentUser.value = admin; it.selectTab(Screen.More); it.open(Screen.Reports) }
         shoot(a, "101-pc-reportes", 760, 1280) { it.repo.currentUser.value = admin; it.selectTab(Screen.Reports) }
 
+        // Empleada con su propio correo: invitación pendiente.
+        val anaId = a.repo.saveUser(null, "Ana", "5678", com.vitrinapos.data.Roles.SELLER, true)
+        a.cloud!!.inviteMember(anaId, "ana.prueba@gmail.com")
+        a.cloud!!.pull(); Thread.sleep(500)
+        shoot(a, "102-usuario-invitacion", 1200) { it.repo.currentUser.value = admin; it.selectTab(Screen.More); it.open(Screen.UserDetail(anaId)) }
+
         // Otra PC entra con la cuenta y recibe todo.
         val b = graph("Caja 2")
         b.cloudLogin(email, "Clave2026", url = url)
@@ -114,7 +120,7 @@ class CloudAppTest {
         assertEquals(1, b.repo.db.saleQueries.selectRecent(10).executeAsList().size)
 
         // La sesión del usuario se abre sola con el PIN al entrar (como en la pantalla de PIN).
-        b.repo.currentUser.value = b.repo.db.appUserQueries.selectAll().executeAsList().single()
+        b.repo.currentUser.value = b.repo.db.appUserQueries.selectAll().executeAsList().first { it.name == "Bladimir" }
         b.cloud!!.userEntered(admin.id, "2468")
         b.repo.openCashSession(50000)
         val pb = b.repo.db.productQueries.selectById(pid).executeAsOne()
@@ -156,6 +162,7 @@ class CloudAppTest {
         shootScreen(fresh, "84-crear-cuenta", 1250) { CloudAccountScreen(CloudMode.SIGNUP) {} }
         shootScreen(fresh, "85-entrar") { CloudAccountScreen(CloudMode.LOGIN) {} }
         shootScreen(fresh, "86-pasar-datos", 1100) { CloudAccountScreen(CloudMode.MIGRATE) {} }
+        shootScreen(fresh, "103-activar-acceso") { CloudAccountScreen(CloudMode.INVITE, entry = true) {} }
         fresh.repo.close()
         println("RESULTADO nube ok: pasos=$steps")
     }

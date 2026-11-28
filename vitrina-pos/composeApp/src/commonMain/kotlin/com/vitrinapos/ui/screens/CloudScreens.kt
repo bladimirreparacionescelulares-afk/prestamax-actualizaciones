@@ -91,7 +91,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Qué se hace en la pantalla de cuenta de la nube. */
-enum class CloudMode { LOGIN, SIGNUP, MIGRATE, FORGOT, CHOOSE, NEW_BUSINESS, BRANCH }
+enum class CloudMode { LOGIN, SIGNUP, MIGRATE, FORGOT, CHOOSE, NEW_BUSINESS, BRANCH, INVITE }
 
 /** Mensaje claro para errores de la nube. */
 fun cloudError(e: Throwable): String = when (e) {
@@ -242,6 +242,14 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 }
             }
             CloudMode.CHOOSE -> {}
+            CloudMode.INVITE -> {
+                if (emailError != null || code.length != 6 || password.isBlank()) return
+                run {
+                    step = "Activando tu acceso…"
+                    graph.acceptInvite(email, code, password)
+                    done("Listo: ya tienes acceso con tu correo")
+                }
+            }
             CloudMode.BRANCH -> run { enter(chosenBusiness, chosenBranch ?: com.vitrinapos.data.MAIN_BRANCH) }
             CloudMode.SIGNUP, CloudMode.MIGRATE, CloudMode.NEW_BUSINESS -> {
                 val pwdOk = if (mode == CloudMode.NEW_BUSINESS) password.isNotBlank() else passwordProblem(password) == null
@@ -283,7 +291,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         when {
             mode == CloudMode.BRANCH -> go(if (choices.size > 1) CloudMode.CHOOSE else CloudMode.LOGIN)
             mode == CloudMode.NEW_BUSINESS -> go(CloudMode.CHOOSE)
-            mode == CloudMode.FORGOT || mode == CloudMode.CHOOSE -> go(CloudMode.LOGIN)
+            mode == CloudMode.FORGOT || mode == CloudMode.CHOOSE || mode == CloudMode.INVITE -> go(CloudMode.LOGIN)
             entry && mode == CloudMode.SIGNUP -> go(CloudMode.LOGIN)
             else -> onClose()
         }
@@ -314,6 +322,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                     CloudMode.CHOOSE -> "¿Con qué negocio vas a trabajar?"
                     CloudMode.NEW_BUSINESS -> "Otro negocio con tu cuenta"
                     CloudMode.BRANCH -> "¿En qué sucursal está este equipo?"
+                    CloudMode.INVITE -> "Activa tu acceso"
                 },
                 style = MaterialTheme.typography.headlineSmall,
             )
@@ -330,6 +339,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                     CloudMode.CHOOSE -> "Tu correo administra varios negocios. Elige uno; para cambiar después, cierra la sesión de la cuenta."
                     CloudMode.NEW_BUSINESS -> "Se crea con la misma cuenta (${email.trim()}), con su propia prueba gratis. Tú serás su administrador."
                     CloudMode.BRANCH -> "Las ventas y el inventario de este equipo serán de esa sucursal. Después se puede cambiar en Más → Sucursales."
+                    CloudMode.INVITE -> "Escribe el correo donde te llegó la invitación, el código de 6 números y una contraseña. " +
+                        "Si ya tienes cuenta de Vitrina POS, usa tu contraseña de siempre."
                 },
                 color = AppTheme.extra.muted,
             )
@@ -349,7 +360,10 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(b.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                Text("Plan ${b.planName} · ${b.devices} ${if (b.devices == 1) "equipo" else "equipos"}", fontSize = 13.sp, color = AppTheme.extra.muted)
+                                Text(
+                                    (if (b.role == "Empleado") "Trabajas aquí" else "Plan ${b.planName} · ${b.devices} ${if (b.devices == 1) "equipo" else "equipos"}"),
+                                    fontSize = 13.sp, color = AppTheme.extra.muted,
+                                )
                             }
                             Icon(Icons.Rounded.ChevronRight, null, tint = AppTheme.extra.muted)
                         }
@@ -393,8 +407,13 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 }
                 if (mode == CloudMode.NEW_BUSINESS) TextInput(name, { name = it.take(40) }, "Tu nombre como administrador *", error = nameError)
             }
-            if ((mode == CloudMode.LOGIN || mode == CloudMode.SIGNUP || mode == CloudMode.MIGRATE || mode == CloudMode.FORGOT) && !(mode == CloudMode.FORGOT && codeSent)) {
+            if ((mode == CloudMode.LOGIN || mode == CloudMode.SIGNUP || mode == CloudMode.MIGRATE || mode == CloudMode.FORGOT || mode == CloudMode.INVITE) && !(mode == CloudMode.FORGOT && codeSent)) {
                 TextInput(email, { email = it.trim().take(80) }, "Correo *", keyboard = KeyboardType.Email, error = emailError)
+            }
+            if (mode == CloudMode.INVITE) {
+                TextInput(code, { code = it.filter(Char::isDigit).take(6) }, "Código de 6 números *", keyboard = KeyboardType.Number,
+                    error = if (tried && code.length != 6) "El código tiene 6 números" else null)
+                PasswordInput(password, { password = it }, "Tu contraseña (8+, letras y números) *", if (tried && password.isBlank()) "Escribe la contraseña" else null)
             }
             if (mode == CloudMode.LOGIN || mode == CloudMode.SIGNUP || mode == CloudMode.MIGRATE) {
                 PasswordInput(password, { password = it }, if (mode == CloudMode.LOGIN) "Contraseña *" else "Contraseña (8+, letras y números) *", passError)
@@ -432,6 +451,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                         CloudMode.FORGOT -> if (codeSent) "Cambiar contraseña" else "Enviar código"
                         CloudMode.CHOOSE -> ""
                         CloudMode.BRANCH -> "Continuar"
+                        CloudMode.INVITE -> "Activar y entrar"
                     },
                     fontSize = 16.sp,
                 )
@@ -444,6 +464,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                         OutlinedButton(onClick = { go(CloudMode.SIGNUP) }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp), enabled = !busy) {
                             Text("¿Negocio nuevo? Crear cuenta gratis")
                         }
+                        TextButton(onClick = { go(CloudMode.INVITE) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("¿Te invitaron? Activa tu acceso") }
                         Text("Prueba gratis. Funciona en celular, Windows y Mac.", fontSize = 12.sp, color = AppTheme.extra.muted)
                         if (onLan != null) TextButton(onClick = onLan, Modifier.fillMaxWidth(), enabled = !busy) {
                             Text("Conectar a un equipo principal de la red local", fontSize = 12.sp, color = AppTheme.extra.muted)

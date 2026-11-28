@@ -158,6 +158,8 @@ class AppGraph(val platform: Platform) {
         old.metaPut("cloud.secret", Crypto.hex(platform.protect(creds.deviceSecret.toByteArray(Charsets.UTF_8))))
         old.metaPut("cloud.business", creds.businessId.toString())
         old.metaPut("cloud.businessName", creds.businessName)
+        // Celular propio de un empleado: en este equipo solo entra ese usuario.
+        old.metaPut("cloud.memberUser", creds.memberUserId?.toString().orEmpty())
         old.metaPut("epoch", "")
         old.metaPut("lastSeq", "0")
         old.metaPut("role", NetRole.CLOUD)
@@ -183,6 +185,16 @@ class AppGraph(val platform: Platform) {
         join(creds, email.trim().lowercase(), url)
         return creds
     }
+
+    /** Un empleado activa la invitación que le llegó por correo; este equipo queda solo para él. */
+    suspend fun acceptInvite(email: String, code: String, password: String, url: String = cloudUrl) {
+        checkCanJoin()
+        val creds = CloudClient.acceptInvite(url, com.vitrinapos.net.AcceptInviteRequest(email.trim(), code.trim(), password, deviceName, platform.platformName))
+        join(creds, email.trim().lowercase(), url)
+    }
+
+    /** En un celular propio de empleado, el único usuario que entra (null = cualquiera del negocio). */
+    val memberUserId: Long? get() = repo.metaGet("cloud.memberUser")?.toLongOrNull()
 
     /** Otro negocio con la misma cuenta; este equipo queda trabajando en él. */
     suspend fun cloudNewBusiness(r: NewBusinessRequest, url: String = cloudUrl) {

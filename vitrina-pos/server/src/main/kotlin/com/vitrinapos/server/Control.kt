@@ -137,11 +137,12 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     // ---------- Equipos ----------
 
-    fun addDevice(id: String, businessId: Long, name: String, platform: String, secretHash: String, branchId: Long = 1) =
-        u("INSERT INTO equipo(id, negocio_id, nombre, plataforma, secreto_hash, sucursal_id) VALUES (?, ?, ?, ?, ?, ?)", id, businessId, name.take(60), platform.take(30), secretHash, branchId)
+    fun addDevice(id: String, businessId: Long, name: String, platform: String, secretHash: String, branchId: Long = 1, memberUser: Long? = null) =
+        u("INSERT INTO equipo(id, negocio_id, nombre, plataforma, secreto_hash, sucursal_id, miembro_usuario) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            id, businessId, name.take(60), platform.take(30), secretHash, branchId, memberUser)
 
     fun deviceSecretHash(id: String): Pair<Device, String>? =
-        q("SELECT id, negocio_id, nombre, plataforma, creado, ultimo_uso, revocado, sucursal_id, secreto_hash FROM equipo WHERE id = ?", id) { device(it) to it.getString(9) }.firstOrNull()
+        q("SELECT id, negocio_id, nombre, plataforma, creado, ultimo_uso, revocado, sucursal_id, miembro_usuario, secreto_hash FROM equipo WHERE id = ?", id) { device(it) to it.getString(10) }.firstOrNull()
 
     /** Cambia la sucursal de un equipo del negocio. */
     fun setDeviceBranch(businessId: Long, id: String, branchId: Long) = u("UPDATE equipo SET sucursal_id = ? WHERE id = ? AND negocio_id = ?", branchId, id, businessId)
@@ -149,7 +150,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
     fun device(id: String): Device? = deviceSecretHash(id)?.first
 
     fun devices(businessId: Long): List<Device> =
-        q("SELECT id, negocio_id, nombre, plataforma, creado, ultimo_uso, revocado, sucursal_id FROM equipo WHERE negocio_id = ? ORDER BY creado", businessId, map = ::device)
+        q("SELECT id, negocio_id, nombre, plataforma, creado, ultimo_uso, revocado, sucursal_id, miembro_usuario FROM equipo WHERE negocio_id = ? ORDER BY creado", businessId, map = ::device)
 
     fun activeDeviceCount(businessId: Long): Int = q("SELECT count(*) FROM equipo WHERE negocio_id = ? AND NOT revocado", businessId) { it.getInt(1) }.single()
 
@@ -159,7 +160,51 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     private fun device(r: ResultSet) = Device(
         r.getString(1), r.getLong(2), r.getString(3), r.getString(4), r.getTimestamp(5).time, r.getTimestamp(6)?.time, r.getBoolean(7), r.getLong(8),
+        r.getLong(9).takeIf { !r.wasNull() },
     )
+
+    // ---------- Empleados con su propio correo (2.3) ----------
+
+    /** Invita (o vuelve a invitar) a un usuario del negocio. Devuelve el id de la invitación. */
+    fun invite(businessId: Long, userId: Long, email: String): Long = tx { c ->
+        c.u("UPDATE miembro SET estado = 'QUITADO' WHERE negocio_id = ? AND usuario_id = ? AND estado <> 'QUITADO'", businessId, userId)
+        c.q("INSERT INTO miembro(negocio_id, usuario_id, correo, vence) VALUES (?, ?, ?, now() + interval '7 days') RETURNING id", businessId, userId, email.trim().lowercase()) { it.getLong(1) }.single()
+    }
+
+    fun setInviteCode(id: Long, codeHash: String) = u("UPDATE miembro SET codigo_hash = ? WHERE id = ?", codeHash, id)
+
+    /** Accesos por correo del negocio (invitados y activos). */
+    fun members(businessId: Long): List<MemberInfo> =
+        q("SELECT usuario_id, correo, estado, COALESCE(aceptado, creado) FROM miembro WHERE negocio_id = ? AND estado <> 'QUITADO' ORDER BY id", businessId) {
+            MemberInfo(it.getLong(1), it.getString(2), it.getString(3), it.getTimestamp(4).time)
+        }
+
+    /** Invitación vigente con ese correo y código (máximo 5 intentos por invitación). */
+    fun findInvite(email: String, check: (Long, String) -> Boolean): Triple<Long, Long, Long>? = tx { c ->
+        val rows = c.q("SELECT id, negocio_id, usuario_id, codigo_hash, intentos FROM miembro WHERE correo = ? AND estado = 'INVITADO' AND vence > now() FOR UPDATE", email.trim().lowercase()) {
+            listOf(it.getLong(1), it.getLong(2), it.getLong(3)) to (it.getString(4).orEmpty() to it.getInt(5))
+        }
+        val hit = rows.firstOrNull { (ids, h) -> h.second < 5 && check(ids[0], h.first) }
+        if (hit == null) { rows.forEach { (ids, _) -> c.u("UPDATE miembro SET intentos = intentos + 1 WHERE id = ?", ids[0]) }; return@tx null }
+        Triple(hit.first[0], hit.first[1], hit.first[2])
+    }
+
+    fun activateMember(id: Long, accountId: Long) =
+        u("UPDATE miembro SET estado = 'ACTIVO', cuenta_id = ?, aceptado = now(), codigo_hash = NULL WHERE id = ?", accountId, id)
+
+    /** Negocios donde la cuenta trabaja como empleado: negocio → usuario. */
+    fun memberships(accountId: Long): Map<Long, Long> =
+        q("SELECT negocio_id, usuario_id FROM miembro WHERE cuenta_id = ? AND estado = 'ACTIVO'", accountId) { it.getLong(1) to it.getLong(2) }.toMap()
+
+    /** Quita el acceso por correo de un usuario y de sus celulares. */
+    fun revokeMember(businessId: Long, userId: Long): Int = tx { c ->
+        c.u("UPDATE equipo SET revocado = TRUE WHERE negocio_id = ? AND miembro_usuario = ?", businessId, userId)
+        c.u("UPDATE miembro SET estado = 'QUITADO' WHERE negocio_id = ? AND usuario_id = ? AND estado <> 'QUITADO'", businessId, userId)
+    }
+
+    /** Cuenta sin negocio propio (un empleado invitado). */
+    fun createMemberAccount(email: String, passwordHash: String, name: String): Long =
+        q("INSERT INTO cuenta(correo, hash_contrasena, nombre) VALUES (?, ?, ?) RETURNING id", email.trim().lowercase(), passwordHash, name.trim()) { it.getLong(1) }.single()
 
     // ---------- Recuperar la contraseña ----------
 
@@ -187,7 +232,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql")
     }
 }
 
