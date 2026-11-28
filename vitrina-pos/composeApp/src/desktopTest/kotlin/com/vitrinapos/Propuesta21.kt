@@ -275,7 +275,7 @@ private fun PinMock() = Column(Modifier.fillMaxSize().padding(24.dp), horizontal
 }
 
 @Composable
-private fun HomeMock() = Column(Modifier.fillMaxSize()) {
+internal fun HomeMock() = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Muted("Hola, María", 13)
@@ -576,7 +576,7 @@ private fun Splash(content: @Composable () -> Unit) {
 
 /** La app en la computadora: barra lateral con la sucursal arriba y el usuario al pie. */
 @Composable
-internal fun Desk(selected: String, userMenu: Boolean = false, content: @Composable () -> Unit) {
+internal fun Desk(selected: String, userMenu: Boolean = false, themeBar: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     val ex = AppTheme.extra
     Row(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.width(240.dp).fillMaxHeight()) {
@@ -609,6 +609,7 @@ internal fun Desk(selected: String, userMenu: Boolean = false, content: @Composa
                         }
                     }
                 }
+                themeBar?.invoke()
                 if (userMenu) Surface(shape = RoundedCornerShape(14.dp), shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     Column(Modifier.padding(8.dp)) {
                         Muted("dueno@repuestossanchez.com", 11)
