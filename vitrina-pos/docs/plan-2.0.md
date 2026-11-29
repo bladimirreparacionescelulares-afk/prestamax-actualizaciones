@@ -108,4 +108,5 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 - **Cambiar de negocio**: atajo en el menú del usuario para pasar a otro negocio de la misma cuenta sin escribir el correo otra vez.
 - **Pantalla completa con F11** en Windows y Mac (sin barra de tareas ni barra de título).
 - **Vender en cuadrícula o en lista**, con un botón como el de Productos.
+- Celular: los botones al pie del detalle de la venta ("Imprimir", "Compartir") parten la palabra en dos líneas; acomodarlos.
 - La barra de título de Windows sigue el tema (oscura en modo oscuro): va en la 2.5.
