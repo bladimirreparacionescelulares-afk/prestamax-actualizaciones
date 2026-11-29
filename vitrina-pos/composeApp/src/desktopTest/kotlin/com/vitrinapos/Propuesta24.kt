@@ -66,6 +66,17 @@ class Propuesta24 {
         shot(dir, "pc-fe-b2-servicios", ph, pc) { Desk("Configuración") { Row { Box(Modifier.weight(1f)) { ServicesMock() }; Box(Modifier.weight(1f)) { SentMock() } } } }
     }
 
+    /** Propuesta 2.4c: la nube entrega las facturas de crédito fiscal a los clientes que son emisores electrónicos. */
+    @Test
+    fun maquetas24c() {
+        val dir = System.getProperty("screenshots")?.let(::File) ?: return
+        dir.mkdirs()
+        shot(dir, "fe-c1-comprobantes", 1000) { DeliveryListMock() }
+        shot(dir, "fe-c2-venta", 1000) { DeliverySaleMock() }
+        val pc = 1280; val ph = 760
+        shot(dir, "pc-fe-c1", ph, pc) { Desk("Ventas") { Row { Box(Modifier.weight(1f)) { DeliveryListMock() }; Box(Modifier.weight(1f)) { DeliverySaleMock() } } } }
+    }
+
     @Test
     fun maquetas() {
         val dir = System.getProperty("screenshots")?.let(::File) ?: return
@@ -487,4 +498,89 @@ private fun SentMock() = Screen("Comprobantes", "Los envía la nube a la DGII") 
         }
     }
     Muted("Cuando un cliente con RNC aprueba o rechaza tu factura, su respuesta llega a la nube y sale aquí.", 12)
+}
+
+
+// ---------------- 2.4c ----------------
+
+@Composable
+private fun DeliveryLine(icon: ImageVector, text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
+        Text(text, fontSize = 12.sp, color = color)
+    }
+}
+
+@Composable
+private fun DeliveryListMock() = Screen("Comprobantes", "Los envía la nube a la DGII") {
+    val ex = AppTheme.extra
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("E310000000045", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                Muted("RD$ 12,980.00 · Crédito fiscal · Ferretería La Esquina", 12)
+                DeliveryLine(Icons.Rounded.MarkEmailRead, "Entregada al cliente · acuse de recibo 28 nov 3:12 p. m.", ex.ok)
+                DeliveryLine(Icons.Rounded.ThumbUp, "El cliente la aprobó · 28 nov", ex.ok)
+            }
+            Pill("Aceptado", ex.ok, ex.okSoft)
+        }
+    }
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("E310000000046", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                Muted("RD$ 3,540.00 · Crédito fiscal · Taller Centro SRL", 12)
+                DeliveryLine(Icons.Rounded.Schedule, "Entregándose al cliente…", MaterialTheme.colorScheme.primary)
+            }
+            Pill("Aceptado", ex.ok, ex.okSoft)
+        }
+    }
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("E310000000047", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                Muted("RD$ 8,260.00 · Crédito fiscal · Colmado Don Pepe", 12)
+                DeliveryLine(Icons.Rounded.Info, "El cliente no es emisor electrónico: dale el ticket o el PDF", ex.muted)
+            }
+            Pill("Aceptado", ex.ok, ex.okSoft)
+        }
+    }
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("E310000000048", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                Muted("RD$ 1,180.00 · Crédito fiscal · Distribuidora Caribe", 12)
+                DeliveryLine(Icons.Rounded.ErrorOutline, "No se pudo entregar: el servicio del cliente no responde", ex.danger)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Pill("Aceptado", ex.ok, ex.okSoft)
+                TextButton(onClick = {}) { Text("Reintentar", fontSize = 12.sp) }
+            }
+        }
+    }
+    Muted("Cuando la DGII acepta una factura con RNC, la nube busca al cliente en el directorio de la DGII y, si es emisor electrónico, se la entrega. Sola, aunque los equipos estén apagados.", 12)
+}
+
+@Composable
+private fun DeliverySaleMock() = Screen("Venta #0123", "28/11/2026 3:10 p. m. · María") {
+    val ex = AppTheme.extra
+    AppCard {
+        KeyValue("Cliente", "Ferretería La Esquina SRL")
+        KeyValue("RNC", "1-31-00000-0")
+        KeyValue("Total", "RD$ 12,980.00", strong = true)
+    }
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text("E310000000045", fontWeight = FontWeight.Bold); Muted("Factura de Crédito Fiscal Electrónica", 12) }
+            Pill("Aceptado", ex.ok, ex.okSoft)
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Entrega al cliente", fontWeight = FontWeight.SemiBold)
+        DeliveryLine(Icons.Rounded.Check, "La DGII la aceptó · 3:11 p. m.", ex.ok)
+        DeliveryLine(Icons.Rounded.MarkEmailRead, "Entregada a su servicio de recepción · 3:12 p. m.", ex.ok)
+        DeliveryLine(Icons.Rounded.Verified, "Su acuse de recibo: recibida (firma válida)", ex.ok)
+        DeliveryLine(Icons.Rounded.ThumbUp, "Aprobación comercial: aprobada · 28 nov", ex.ok)
+    }
+    Big("Reimprimir ticket", icon = Icons.Rounded.Print)
+    Muted("A un cliente que no es emisor electrónico se le entrega como hoy: el ticket o el PDF.", 12)
 }
