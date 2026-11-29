@@ -89,7 +89,11 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 
 Cobro a crédito con límite por cliente, abono inicial y plazo; cuentas por cobrar; abonos con recibo (y anulación); caja, reportes, devoluciones y anulaciones; e-CF a crédito (TipoPago 2, FechaLimitePago, FormaPago 4). Permisos "Vender a crédito" y "Cobrar abonos".
 
-## Siguiente: módulo Centro de masajes (antes de la 2.7d)
+## Hecho: Centro de masajes, fase A (v1.27.0)
+
+Paquetes de sesiones (servicio con sesiones y vencimiento), venta con cliente obligatorio, ficha con notas de salud y paquetes, "Usar 1 sesión" con terapeuta y cabina, ticket con sesiones usadas y disponibles, anular sesión, protecciones al anular o devolver la venta. Módulo "spa" en todos los planes de la nube.
+
+## Siguiente: módulo Centro de masajes · fases B y C (antes de la 2.7d)
 
 A. Paquetes de sesiones, uso con ticket (usadas/disponibles) y notas de salud. B. Agenda por terapeuta y comisiones. C. Reportes del spa, recordatorios y tarjetas de regalo.
 

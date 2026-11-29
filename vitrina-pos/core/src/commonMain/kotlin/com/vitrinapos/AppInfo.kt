@@ -2,12 +2,12 @@ package com.vitrinapos
 
 /** Versión de la app. build.gradle.kts la lee de aquí: es el único lugar donde se cambia. */
 object AppInfo {
-    const val VERSION = "1.26.0"
-    const val BUILD = 36
+    const val VERSION = "1.27.0"
+    const val BUILD = 37
 }
 
 /** Funciones listas en el código pero todavía sin aprobar: no se ven hasta encenderlas aquí. */
 object Features {
     /** Centro de masajes: se enciende cuando el dueño apruebe sus pantallas. */
-    const val SPA = false
+    const val SPA = true
 }
