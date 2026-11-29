@@ -107,7 +107,8 @@ class DgiiClient(
     fun sendEcf(fileName: String, signedXml: String): DgiiResult {
         val (code, body) = authed { postXml("$ecfBase/recepcion/api/facturaselectronicas", fileName, signedXml, it) }
         if (code !in 200..299) throw DgiiException(dgiiMessage(body).ifBlank { "La DGII rechazó el envío (HTTP $code)" }, code, retry = code >= 500 || code == 429)
-        val o = json.parseToJsonElement(body) as JsonObject
+        // Si la DGII respondió bien pero no se entiende la respuesta, puede que sí lo haya recibido: se verifica después.
+        val o = parseObject(body) ?: throw DgiiException("Respuesta de la DGII que no se pudo leer (HTTP $code)", code, retry = true)
         val track = o.str("trackId") ?: throw DgiiException(o.str("mensaje") ?: o.str("error") ?: "Respuesta sin TrackId", code, retry = false)
         return DgiiResult(DgiiStatus.IN_PROCESS, track, o.str("mensaje") ?: "")
     }
@@ -116,8 +117,8 @@ class DgiiClient(
     fun sendRfce(fileName: String, signedXml: String): DgiiResult {
         val (code, body) = authed { postXml("$fcBase/recepcionfc/api/recepcion/ecf", fileName, signedXml, it) }
         if (code >= 500 || code == 401 || code == 429) throw DgiiException("La DGII no pudo recibir el resumen (HTTP $code)", code)
-        val o = runCatching { json.parseToJsonElement(body) as JsonObject }.getOrNull()
-            ?: throw DgiiException(body.take(200).ifBlank { "Respuesta vacía (HTTP $code)" }, code, retry = false)
+        // Una respuesta que no se entiende (página de mantenimiento, por ejemplo) no se da por rechazo: se verifica después.
+        val o = parseObject(body) ?: throw DgiiException(body.take(200).ifBlank { "Respuesta vacía (HTTP $code)" }, code, retry = true)
         val status = DgiiStatus.of(o["codigo"]?.let { (it as? JsonPrimitive)?.intOrNull }, o.str("estado"))
         val used = o.str("secuenciaUtilizada")?.toBooleanStrictOrNull() ?: true
         return DgiiResult(status, "", messages(o), used)
@@ -127,10 +128,39 @@ class DgiiClient(
     fun status(trackId: String): DgiiResult {
         val (code, body) = authed { get("$ecfBase/consultaresultado/api/consultas/estado?trackid=$trackId", it) }
         if (code !in 200..299) throw DgiiException("No se pudo consultar el estado (HTTP $code)", code)
-        val o = json.parseToJsonElement(body) as JsonObject
+        val o = parseObject(body) ?: throw DgiiException("Respuesta de la DGII que no se pudo leer al consultar el estado", code)
         val status = DgiiStatus.of(o["codigo"]?.let { (it as? JsonPrimitive)?.intOrNull }, o.str("estado"))
         return DgiiResult(status, trackId, messages(o))
     }
+
+    /**
+     * TrackIds que la DGII tiene de un e-NCF (Consulta de TrackIds). La DGII pide usarla antes de reenviar tras un corte:
+     * nunca se reenvía sin verificar. Lista vacía = la DGII no lo tiene.
+     */
+    fun trackIds(rnc: String, encf: String): List<DgiiResult> {
+        val (code, body) = authed { get("$ecfBase/consultatrackids/api/trackids/consulta?rncemisor=$rnc&encf=$encf", it) }
+        if (code == 404) return emptyList()
+        if (code !in 200..299) throw DgiiException("No se pudo consultar el e-NCF $encf (HTTP $code)", code)
+        val el = runCatching { json.parseToJsonElement(body) }.getOrNull() ?: throw DgiiException("Respuesta de la DGII que no se pudo leer al consultar el e-NCF", code)
+        val list = (el as? JsonArray)?.toList() ?: listOf(el)
+        return list.mapNotNull { it as? JsonObject }.mapNotNull { o ->
+            val t = o.str("trackId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            DgiiResult(DgiiStatus.of(null, o.str("estado")), t, o.str("estado").orEmpty())
+        }.filter { it.status != DgiiStatus.NOT_FOUND }
+    }
+
+    /** Estado de un resumen de consumo (RFCE) ya enviado (ConsultaRFCE). NOT_FOUND = la DGII no lo tiene. */
+    fun rfceStatus(rnc: String, encf: String, securityCode: String): DgiiResult {
+        val q = "RNC_Emisor=$rnc&ENCF=$encf&Cod_Seguridad_eCF=" + java.net.URLEncoder.encode(securityCode, "UTF-8")
+        val (code, body) = authed { get("$fcBase/consultarfce/api/Consultas/Consulta?$q", it) }
+        if (code == 404) return DgiiResult(DgiiStatus.NOT_FOUND)
+        if (code !in 200..299) throw DgiiException("No se pudo consultar el resumen $encf (HTTP $code)", code)
+        val o = parseObject(body) ?: throw DgiiException("Respuesta de la DGII que no se pudo leer al consultar el resumen", code)
+        val status = DgiiStatus.of(o["codigo"]?.let { (it as? JsonPrimitive)?.intOrNull ?: (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull() }, o.str("estado"))
+        return DgiiResult(status, "", messages(o), o.str("secuenciaUtilizada")?.toBooleanStrictOrNull() ?: true)
+    }
+
+    private fun parseObject(body: String): JsonObject? = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
 
     /** Anula números que no se usaron. */
     fun voidRanges(fileName: String, signedXml: String): DgiiResult {

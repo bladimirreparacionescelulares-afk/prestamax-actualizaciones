@@ -211,7 +211,7 @@ function askRestore(id, day, fromCloud) {
 function ecfProblems(b) {
   const out = [];
   if (!b.fiscalOn) return out;
-  if (b.ecfRejected) out.push(`${b.ecfRejected} rechazado${b.ecfRejected === 1 ? "" : "s"}`);
+  if (b.ecfRejected) out.push(`${b.ecfRejected} rechazado${b.ecfRejected === 1 ? "" : "s"} o por revisar`);
   if (b.ecfPending > 20) out.push(`${b.ecfPending} por enviar`);
   if (!b.certUntil) out.push("sin certificado en la nube");
   else if (days(b.certUntil) <= 30) out.push(days(b.certUntil) < 0 ? "certificado vencido" : `certificado vence en ${days(b.certUntil)} d`);
@@ -309,7 +309,7 @@ async function renderDetail(id) {
         <div class="kv"><span>Estado</span><b>Activa · ${esc(ENVS[b.fiscalEnv] || b.fiscalEnv)}</b></div>
         <div class="kv"><span>Aceptados</span><span>${b.ecfAccepted}</span></div>
         <div class="kv"><span>Por enviar o en proceso</span><span>${b.ecfPending}</span></div>
-        <div class="kv"><span>Rechazados</span><span${b.ecfRejected ? ' style="color:var(--danger);font-weight:700"' : ""}>${b.ecfRejected}</span></div>
+        <div class="kv"><span>Rechazados o por revisar</span><span${b.ecfRejected ? ' style="color:var(--danger);font-weight:700"' : ""}>${b.ecfRejected}</span></div>
         <div class="kv"><span>Certificado</span><span>${b.certUntil ? esc(b.certHolder) + " · vence " + date(b.certUntil) : '<span style="color:var(--danger)">No está en la nube</span>'}</span></div>
         <p class="small muted">La nube firma y envía a la DGII. Los rechazos y el certificado los maneja el negocio desde la app (Facturación electrónica).</p>`
         : `<p class="muted">No la usa${b.certUntil ? " (tiene certificado en la nube: " + esc(b.certHolder) + ", vence " + date(b.certUntil) + ")" : ""}.</p>`}

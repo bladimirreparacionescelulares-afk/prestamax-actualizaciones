@@ -140,7 +140,8 @@ class FiscalFlowTest {
         val fake = FakeDgii()
         repo.fiscal.http = fake
         repo.fiscal.sendPending()
-        repo.fiscal.sendPending()
+        // Las consultas de "En proceso" se espacian (2.7b): la segunda vuelta, un minuto después.
+        repo.fiscal.sendPending(com.vitrinapos.data.Time.now() + 60_000)
         val docs = repo.db.fiscalQueries.recentDocs(50).executeAsList()
         assertTrue(docs.all { it.status == EcfStatus.ACCEPTED }, docs.joinToString { "${it.encf}=${it.status}:${it.message}" })
         assertTrue(fake.received.contains("101010632E320000000001.xml"))

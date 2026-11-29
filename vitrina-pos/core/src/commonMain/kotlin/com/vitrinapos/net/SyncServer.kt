@@ -129,11 +129,11 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
             val op = req.op ?: error("Operación vacía")
             val previous = if (req.opId.isNotBlank()) repo.appliedResult(req.opId) else null
             if (previous != null) {
-                ApiResponse(result = Json.parseToJsonElement(previous))
+                ApiResponse(result = Json.parseToJsonElement(previous), orphanEncf = repo.orphanEcf(op))
             } else {
                 val device = repo.db.syncQueries.deviceGet(deviceId).executeAsOneOrNull()?.name ?: ""
-                val result = repo.applyLocal(op, req.user, device, opId = req.opId)
-                ApiResponse(result = result, last = repo.maxSeq())
+                val (result, repeated) = repo.applyLocalOnce(op, req.user, device, opId = req.opId)
+                ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.orphanEcf(op) else "")
             }
         }
         "fiscalCert" -> {

@@ -740,7 +740,7 @@ fun FiscalDocsScreen() {
     var filter by remember { mutableStateOf(0) }
     val sym = app.settings.currencySymbol
     val pending = docs.filter { it.status == EcfStatus.SIGNED || it.status == EcfStatus.SENT }
-    val bad = docs.filter { it.status == EcfStatus.REJECTED || it.status == EcfStatus.ERROR }
+    val bad = docs.filter { it.status == EcfStatus.REJECTED || it.status == EcfStatus.ERROR || it.status == EcfStatus.REVIEW }
     val oldest = docs.filter { it.status == EcfStatus.SIGNED }.minOfOrNull { it.signedAt }
     val list = when (filter) { 1 -> pending; 2 -> bad; else -> docs }
     val cloud = app.repo.fiscal.cloudMode
@@ -760,7 +760,7 @@ fun FiscalDocsScreen() {
             listOf(
                 Triple("Aceptados", docs.count { it.status == EcfStatus.ACCEPTED || it.status == EcfStatus.CONDITIONAL }, AppTheme.extra.ok),
                 Triple("Pendientes", pending.size, AppTheme.extra.warn),
-                Triple("Rechazados", bad.size, AppTheme.extra.danger),
+                Triple("Por revisar", bad.size, AppTheme.extra.danger),
             ).forEachIndexed { i, (label, n, color) ->
                 AppCard(Modifier.weight(1f), onClick = { filter = if (i == 0) 0 else i }, padding = PaddingValues(10.dp)) {
                     Text(label, fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -779,6 +779,18 @@ fun FiscalDocsScreen() {
                 if (note.isNotBlank()) Text(note, fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         }
+        // e-NCF firmados sin conexión que no se usaron: la venta ya estaba con otro comprobante (2.7b).
+        val meta by app.repo.meta.collectAsState()
+        val unused = remember(meta) { app.repo.unusedEcfs }
+        if (unused.isNotEmpty()) AppCard(color = AppTheme.extra.warnSoft) {
+            Text("${unused.size} ${if (unused.size == 1) "número e-NCF quedó" else "números e-NCF quedaron"} sin uso", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+            Text(
+                "Se firmaron sin conexión, pero la venta ya estaba registrada con otro comprobante. No tienen validez: " +
+                    "si el cliente se llevó un ticket con alguno, dale el ticket nuevo de la venta. Se anularán ante la DGII.",
+                fontSize = 13.sp,
+            )
+            Text(unused.joinToString(" · ") { "${it.first} (${Time.date(it.second)})" }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
         if (docs.isEmpty()) Text("Todavía no hay comprobantes. Aparecen aquí al cobrar con la facturación electrónica activa.", color = AppTheme.extra.muted)
         list.forEach { d ->
             AppCard(onClick = d.saleId?.takeIf { it > 0 }?.let { sid -> { app.open(Screen.SaleDetail(sid)) } }) {
@@ -793,15 +805,15 @@ fun FiscalDocsScreen() {
                             else "El cliente la rechazó" + (d.buyerApprovalNote.takeIf { it.isNotBlank() }?.let { ": “$it”" } ?: ""),
                             fontSize = 12.sp, color = if (d.buyerApproval == "APPROVED") AppTheme.extra.ok else AppTheme.extra.danger,
                         )
-                        if (d.message.isNotBlank() && d.status != EcfStatus.ACCEPTED) Text(d.message, fontSize = 12.sp, color = if (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) AppTheme.extra.danger else AppTheme.extra.muted, maxLines = 3)
+                        if (d.message.isNotBlank() && d.status != EcfStatus.ACCEPTED) Text(d.message, fontSize = 12.sp, color = if (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) AppTheme.extra.danger else if (d.status == EcfStatus.REVIEW) AppTheme.extra.warn else AppTheme.extra.muted, maxLines = 3)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         EcfStatusPill(d.status)
-                        if (d.status == EcfStatus.ERROR && canSend) TextButton(onClick = { app.repo.fiscal.retry(d.id) }) { Text("Reintentar", fontSize = 12.sp) }
+                        if ((d.status == EcfStatus.ERROR || d.status == EcfStatus.REVIEW) && canSend) TextButton(onClick = { app.repo.fiscal.retry(d.id) }) { Text("Reintentar", fontSize = 12.sp) }
                         if (cloud && d.id > 0 && d.deliveryState in setOf("ERROR", "NOT_RECEIVED")) TextButton(onClick = {
                             scope.launch { runCatching { app.graph.cloud!!.retryDelivery(d.id) }.onSuccess { app.toast("La nube la vuelve a entregar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
                         }) { Text("Reintentar", fontSize = 12.sp) }
-                        if (d.status == EcfStatus.ERROR && cloud && d.id > 0) TextButton(onClick = {
+                        if ((d.status == EcfStatus.ERROR || d.status == EcfStatus.REVIEW) && cloud && d.id > 0) TextButton(onClick = {
                             scope.launch { runCatching { app.graph.cloud!!.retryEcf(d.id) }.onSuccess { app.toast("La nube lo vuelve a enviar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
                         }) { Text("Reintentar", fontSize = 12.sp) }
                     }

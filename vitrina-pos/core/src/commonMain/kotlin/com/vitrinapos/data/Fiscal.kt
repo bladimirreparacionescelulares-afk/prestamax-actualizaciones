@@ -43,10 +43,12 @@ object EcfStatus {
     const val CONDITIONAL = "CONDITIONAL"
     const val REJECTED = "REJECTED"
     const val ERROR = "ERROR"            // la DGII no lo recibió y hay que revisarlo
+    /** La DGII no dio un estado definitivo en 72 horas: se dejó de consultar y hay que revisarlo (2.7b). */
+    const val REVIEW = "REVIEW"
 
     fun label(s: String) = when (s) {
         SIGNED -> "Por enviar"; SENT -> "En proceso"; ACCEPTED -> "Aceptado"; CONDITIONAL -> "Aceptado condicional"
-        REJECTED -> "Rechazado"; ERROR -> "Con error"; else -> s
+        REJECTED -> "Rechazado"; ERROR -> "Con error"; REVIEW -> "Por revisar"; else -> s
     }
     fun isFinal(s: String) = s == ACCEPTED || s == CONDITIONAL || s == REJECTED
 }
@@ -233,7 +235,9 @@ class Fiscal(private val repo: Repository) {
 
     private fun usedInDocs(type: EcfType, b: FiscalSequence): Long {
         // Los e-CF que ya están en la base cuentan como usados aunque el contador local se haya perdido.
-        return db.fiscalQueries.maxUsedBetween(type.code.toLong(), b.fromNo, b.toNo).executeAsOneOrNull()?.max ?: (b.fromNo - 1)
+        // Por rango de e-NCF (usa el índice: no recorre todos los comprobantes en cada venta).
+        val max = db.fiscalQueries.maxUsedBetween(Ecf.encf(type, b.fromNo), Ecf.encf(type, b.toNo)).executeAsOneOrNull()?.max
+        return max?.drop(type.prefix.length)?.toLongOrNull() ?: (b.fromNo - 1)
     }
 
     /** Reserva un bloque del rango autorizado (solo en el principal). Devuelve el id del bloque. */
@@ -369,29 +373,69 @@ class Fiscal(private val repo: Repository) {
     /** Prueba de conexión: pide un token a la DGII con el certificado de este equipo. */
     fun testConnection(): String { client = null; dgii().token(); return "La DGII (${env.title}) aceptó el certificado." }
 
-    /** Envía lo pendiente una vez. Devuelve cuántos documentos cambiaron. */
+    /** Un solo envío a la vez: el automático y el botón "Enviar ahora" nunca mandan el mismo comprobante dos veces (2.7b). */
+    private val sendLock = java.util.concurrent.locks.ReentrantLock()
+    /** Vueltas seguidas sin conexión con la DGII: el envío automático espera cada vez más (no insiste a ráfagas). */
+    @Volatile private var failStreak = 0
+
+    /**
+     * Envía lo pendiente una vez. Devuelve cuántos documentos cambiaron.
+     * Sigue los "Estándares de comportamiento esperado" de la DGII: nunca reenviar tras un corte sin verificar,
+     * consultas de "En proceso" cada vez más espaciadas y con límite, y un error en un comprobante no detiene a los demás.
+     */
     fun sendPending(now: Long = Time.now()): Int {
         // En la nube envía solo la nube; la copia de un equipo es para firmar sin internet, no para enviar.
         if (cached == null || cloudMode) return 0
-        var changed = 0
-        for (d in db.fiscalQueries.pendingDocs().executeAsList()) {
-            try {
-                if (d.status == EcfStatus.SIGNED) sendOne(d, now) else checkOne(d, now)
-                changed++
-            } catch (e: DgiiException) {
-                _sending.value = e.message ?: "Sin conexión con la DGII"
-                if (!e.retry && d.status == EcfStatus.SIGNED) update(d, EcfStatus.ERROR, d.trackId, e.message ?: "Error", now, sent = false)
-                else update(d, d.status, d.trackId, e.message ?: "", now, sent = false)
-                if (e.retry) break
+        if (!sendLock.tryLock(2, java.util.concurrent.TimeUnit.MINUTES)) return 0
+        try {
+            var changed = 0
+            var offline = false
+            for (d in db.fiscalQueries.pendingDocs().executeAsList()) {
+                if (!due(d, now)) continue
+                try {
+                    changed += if (d.status == EcfStatus.SIGNED) sendOne(d, now) else checkOne(d, now)
+                } catch (e: DgiiException) {
+                    _sending.value = e.message ?: "Sin conexión con la DGII"
+                    if (!e.retry && d.status == EcfStatus.SIGNED) { update(d, EcfStatus.ERROR, d.trackId, e.message ?: "Error", now, tries = 1); changed++ }
+                    else update(d, d.status, d.trackId, e.message ?: "", now, tries = 1)
+                    // Sin conexión o la DGII caída: se deja para la próxima vuelta (con más espera). Si la DGII sí respondió
+                    // (pero algo raro de este comprobante), se sigue con los demás.
+                    if (e.retry && e.http !in 200..299) { offline = true; break }
+                } catch (e: Exception) {
+                    // Algo inesperado con este comprobante: se anota y se sigue con los demás.
+                    val giveUp = d.status == EcfStatus.SIGNED && d.attempts + 1 >= MAX_UNEXPECTED
+                    update(d, if (giveUp) EcfStatus.ERROR else d.status, d.trackId, "Error inesperado: ${e.message ?: e.javaClass.simpleName}", now, tries = 1)
+                    changed++
+                }
             }
+            if (!offline) {
+                changed += sendAnswers(now)
+                changed += sendDeliveries(now)
+            }
+            failStreak = if (offline) failStreak + 1 else 0
+            if (changed > 0 && !offline) _sending.value = ""
+            return changed
+        } finally {
+            sendLock.unlock()
         }
-        changed += sendAnswers(now)
-        changed += sendDeliveries(now)
-        if (changed > 0) _sending.value = ""
-        return changed
     }
 
-    // ---------------- Receptor electrónico (2.4b) ----------------
+    /**
+     * ¿Le toca a este comprobante? Por enviar: enseguida (o con espera corta si ya falló). En proceso: consultas cada vez
+     * más espaciadas (15 s, 30 s, 1, 2, 5, 10, 30 min, 1, 2, 4, 6 h). A las 72 h sin estado definitivo pasa a "Por revisar".
+     */
+    private fun due(d: EcfDoc, now: Long): Boolean {
+        if (d.status == EcfStatus.SIGNED) return d.attempts == 0L || now - d.updatedAt >= minOf(d.attempts * 30_000L, 600_000L)
+        val since = d.sentAt ?: d.signedAt
+        if (now - since > REVIEW_AFTER_MS) {
+            update(d, EcfStatus.REVIEW, d.trackId, "La DGII no dio un estado definitivo en 72 horas. Se dejó de consultar: revísalo y toca Reintentar.", now, tries = 0)
+            return false
+        }
+        val i = d.attempts.toInt().coerceIn(0, CHECK_DELAYS.lastIndex)
+        return now - d.updatedAt >= CHECK_DELAYS[i]
+    }
+
+    // ---------------- Receptor electrónico (2.4b) ----------------    // ---------------- Receptor electrónico (2.4b) ----------------
 
     /**
      * Guarda una e-CF que llegó de un suplidor (en la nube, al recibirla). Devuelve null si ya estaba (envío duplicado).
@@ -452,11 +496,13 @@ class Fiscal(private val repo: Repository) {
     // ---------------- Entrega al cliente (2.4c) ----------------
 
     /** Directorio de la DGII por RNC (un día en memoria): null = no es emisor electrónico. */
-    private val directoryCache = HashMap<String, Pair<DgiiClient.Directory?, Long>>()
+    private val directoryCache = object : LinkedHashMap<String, Pair<DgiiClient.Directory?, Long>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<DgiiClient.Directory?, Long>>?) = size > 500
+    }
 
     private fun directoryOf(rnc: String, now: Long): DgiiClient.Directory? {
-        directoryCache[rnc]?.let { (d, at) -> if (now - at < 86_400_000L) return d }
-        return dgii().directory(rnc).also { directoryCache[rnc] = it to now }
+        synchronized(directoryCache) { directoryCache[rnc] }?.let { (d, at) -> if (now - at < 86_400_000L) return d }
+        return dgii().directory(rnc).also { synchronized(directoryCache) { directoryCache[rnc] = it to now } }
     }
 
     /**
@@ -510,21 +556,55 @@ class Fiscal(private val repo: Repository) {
         repo.driver.notifyListeners("ecfReceived")
     }
 
-    private fun sendOne(d: EcfDoc, now: Long) {
+    /** Envía un comprobante firmado. Si un envío anterior se cortó, primero pregunta a la DGII si ya lo tiene. Devuelve 1. */
+    private fun sendOne(d: EcfDoc, now: Long): Int {
         val rnc = emitter().rnc
+        if (d.attempts > 0 && alreadyAtDgii(d, rnc, now)) return 1
         if (d.summaryXml.isNotBlank()) {
             val r = dgii().sendRfce(Ecf.fileName(rnc, d.encf), sign(d.summaryXml).xml)
-            update(d, statusOf(r.status), "", r.message, now, sent = true)
+            update(d, statusOf(r.status), "", rfceNote(r), now, sent = true)
         } else {
-            val r = dgii().sendEcf(Ecf.fileName(rnc, d.encf), d.xml)
+            val r = try {
+                dgii().sendEcf(Ecf.fileName(rnc, d.encf), d.xml)
+            } catch (e: DgiiException) {
+                // "Ya existe": lo recibió un envío anterior. Se toma su TrackId en vez de dejarlo con error.
+                if (!e.retry && looksDuplicate(e.message) && alreadyAtDgii(d, rnc, now)) return 1
+                throw e
+            }
             update(d, EcfStatus.SENT, r.trackId, r.message, now, sent = true)
         }
+        return 1
     }
 
-    private fun checkOne(d: EcfDoc, now: Long) {
-        if (d.trackId.isBlank()) return
+    /** ¿La DGII ya tiene este comprobante? Si lo tiene, se adopta su estado (y su TrackId) y devuelve true. */
+    private fun alreadyAtDgii(d: EcfDoc, rnc: String, now: Long): Boolean {
+        if (d.summaryXml.isNotBlank()) {
+            val r = dgii().rfceStatus(rnc, d.encf, d.securityCode)
+            if (r.status == DgiiStatus.NOT_FOUND) return false
+            update(d, statusOf(r.status), "", "Ya estaba en la DGII. " + rfceNote(r), now, sent = true)
+            return true
+        }
+        val found = dgii().trackIds(rnc, d.encf)
+        if (found.isEmpty()) return false
+        val best = found.firstOrNull { it.status == DgiiStatus.ACCEPTED || it.status == DgiiStatus.CONDITIONAL } ?: found.last()
+        update(d, statusOf(best.status), best.trackId, "Ya estaba en la DGII (${best.message.ifBlank { "en proceso" }})", now, sent = true)
+        return true
+    }
+
+    private fun looksDuplicate(msg: String?): Boolean {
+        val m = (msg ?: "").lowercase()
+        return listOf("existe", "duplicad", "utilizad", "ya fue", "ya se", "repetid").any { it in m }
+    }
+
+    /** Si la DGII rechazó un resumen pero dice que el número no se consumió, se anota (se podrá volver a usar). */
+    private fun rfceNote(r: com.vitrinapos.fiscal.DgiiResult) =
+        r.message + if (r.status == DgiiStatus.REJECTED && !r.sequenceUsed) " · La DGII indica que el número no se consumió." else ""
+
+    private fun checkOne(d: EcfDoc, now: Long): Int {
+        if (d.trackId.isBlank()) return 0
         val r = dgii().status(d.trackId)
-        update(d, statusOf(r.status), d.trackId, r.message, now, sent = false)
+        update(d, statusOf(r.status), d.trackId, r.message, now, tries = 1)
+        return if (r.status == DgiiStatus.IN_PROCESS) 0 else 1
     }
 
     private fun statusOf(s: DgiiStatus) = when (s) {
@@ -534,18 +614,29 @@ class Fiscal(private val repo: Repository) {
         else -> EcfStatus.SENT
     }
 
-    private fun update(d: EcfDoc, status: String, track: String, msg: String, now: Long, sent: Boolean) {
+    /** Anota el estado. [tries] suma intentos (para espaciar las consultas); [sent] marca la hora del envío. */
+    private fun update(d: EcfDoc, status: String, track: String, msg: String, now: Long, sent: Boolean = false, tries: Int = if (sent) 1 else 0) {
         synchronized(repo.writeLock) {
-            db.fiscalQueries.setDocStatus(status, track, msg.take(500), if (sent) 1 else 0, if (sent) now else null, now, d.id)
+            db.fiscalQueries.setDocStatus(status, track, msg.take(500), tries.toLong(), if (sent) now else null, now, d.id)
         }
         repo.driver.notifyListeners("ecfDoc")
     }
 
-    /** Reintenta un documento con error. */
+    /**
+     * Reintenta un documento con error o por revisar (botón "Reintentar"). Con TrackId se vuelve a consultar su estado;
+     * sin TrackId se vuelve a enviar, pero antes se pregunta a la DGII si ya lo tiene (los intentos anteriores se conservan).
+     */
     fun retry(id: Long) {
         val d = db.fiscalQueries.docById(id).executeAsOneOrNull() ?: return
-        update(d, if (d.trackId.isBlank()) EcfStatus.SIGNED else EcfStatus.SENT, d.trackId, "", Time.now(), sent = false)
+        val back = if (d.trackId.isNotBlank()) EcfStatus.SENT else EcfStatus.SIGNED
+        val now = Time.now()
+        synchronized(repo.writeLock) {
+            // "Ya le toca": la última anotación queda un día atrás; si se consulta de nuevo, las 72 h cuentan desde ahora.
+            db.fiscalQueries.setDocStatus(back, d.trackId, "", 0, if (back == EcfStatus.SENT) now else null, now - REVIEW_RESTART_MS, d.id)
+        }
+        repo.driver.notifyListeners("ecfDoc")
     }
+
 
     /** Envío en segundo plano (solo en el equipo principal o en un equipo solo). */
     fun startWorker(scope: CoroutineScope) {
@@ -566,7 +657,11 @@ class Fiscal(private val repo: Repository) {
                         val pending = db.fiscalQueries.pendingDocs().executeAsList()
                         val answers = db.ecfReceivedQueries.pendingAnswers().executeAsList()
                         val deliveries = db.fiscalQueries.toDeliver().executeAsList()
-                        if (pending.isNotEmpty() || answers.isNotEmpty() || deliveries.isNotEmpty()) { sendPending(); 20_000L } else 30_000L
+                        if (pending.isNotEmpty() || answers.isNotEmpty() || deliveries.isNotEmpty()) {
+                            sendPending()
+                            // Sin conexión con la DGII: 20 s, 40 s, 80 s… hasta 15 min entre vueltas.
+                            if (failStreak > 0) minOf(15_000L shl minOf(failStreak, 6), 900_000L) else 15_000L
+                        } else 30_000L
                     } else 60_000L
                 }.getOrDefault(60_000L)
                 delay(wait)
@@ -594,5 +689,13 @@ class Fiscal(private val repo: Repository) {
         const val CONTINGENCY_MS = 72L * 3_600_000L
         /** Intentos de entrega al cliente antes de dejarla como "No se pudo entregar" (luego hay "Reintentar"). */
         const val MAX_DELIVERY_ATTEMPTS = 6
+        /** Errores inesperados seguidos con un comprobante por enviar antes de dejarlo "Con error" (2.7b). */
+        const val MAX_UNEXPECTED = 8
+        /** Sin estado definitivo de la DGII en este tiempo, el comprobante pasa a "Por revisar". */
+        const val REVIEW_AFTER_MS = 72L * 3_600_000L
+        /** Espera entre consultas de un comprobante "En proceso", según cuántas van. */
+        val CHECK_DELAYS = longArrayOf(15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000, 21_600_000)
+        /** Al tocar "Reintentar", el comprobante vuelve a estar a tiempo para la siguiente vuelta. */
+        private const val REVIEW_RESTART_MS = 86_400_000L
     }
 }

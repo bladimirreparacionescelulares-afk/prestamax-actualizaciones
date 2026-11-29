@@ -197,6 +197,18 @@ fun SaleDetailScreen(id: Long) {
                     }
                 }
             }
+            // El cobro se cortó a mitad (2.7b): la venta quedó aquí y se confirma al volver la red, sin cobrarse dos veces.
+            val meta by app.repo.meta.collectAsState()
+            if (sale.id < 0 && meta["dudosa.${sale.id}"] == "1") {
+                com.vitrinapos.ui.components.AppCard(color = AppTheme.extra.warnSoft) {
+                    Text("Por confirmar", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+                    Text(
+                        "La conexión se cortó mientras se cobraba. La venta quedó guardada en este equipo y se confirma sola cuando vuelva la red. " +
+                            "No se cobra ni se registra dos veces." + if (ecf != null) " Si ya estaba registrada con otro comprobante, se avisa en Facturación electrónica." else "",
+                        fontSize = 13.sp,
+                    )
+                }
+            }
             if (sale.id < 0 && ecf != null && app.repo.fiscal.cloudMode) {
                 com.vitrinapos.ui.components.AppCard(color = AppTheme.extra.warnSoft) {
                     Text("Sin internet", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)

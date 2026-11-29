@@ -675,7 +675,7 @@ class CloudEndToEndTest {
         val s1 = sell("131880600")
         cloud.fiscal.sendPending()                       // se envía a la DGII
         assertEquals("", doc(s1).deliveryState, "antes de que la DGII la acepte no se entrega")
-        cloud.fiscal.sendPending()                       // la DGII la acepta y se entrega
+        cloud.fiscal.sendPending(com.vitrinapos.data.Time.now() + 60_000) // la DGII la acepta y se entrega (las consultas se espacian)
         assertEquals(com.vitrinapos.data.EcfStatus.ACCEPTED, doc(s1).status)
         assertEquals("DELIVERED", doc(s1).deliveryState)
         assertEquals("", doc(s1).deliveryNote, "el acuse trae una firma válida")
@@ -685,7 +685,7 @@ class CloudEndToEndTest {
         // Cliente que no es emisor electrónico, y una factura de consumo sin RNC: no se entregan.
         val s2 = sell("131000000")
         val s3 = sell(null)
-        cloud.fiscal.sendPending(); cloud.fiscal.sendPending()
+        cloud.fiscal.sendPending(); cloud.fiscal.sendPending(com.vitrinapos.data.Time.now() + 60_000)
         assertEquals("NOT_ELECTRONIC", doc(s2).deliveryState)
         assertEquals("", doc(s3).deliveryState)
         assertEquals(1, dgii.deliveredEcf.size)

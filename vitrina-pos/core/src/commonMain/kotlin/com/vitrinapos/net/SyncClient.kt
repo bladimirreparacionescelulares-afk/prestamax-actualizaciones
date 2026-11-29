@@ -206,8 +206,8 @@ class SyncClient(
     suspend fun flushOutbox() = flushLock.withLock {
         for (row in withContext(repo.platform.io) { repo.outbox() }) {
             val op = Op.json.decodeFromString(Op.serializer(), row.payload)
-            call(ApiRequest("op", opId = row.opId, op = op))
-            withContext(repo.platform.io) { repo.outboxDone(row.opId, row.provisionalSaleId) }
+            val resp = call(ApiRequest("op", opId = row.opId, op = op))
+            withContext(repo.platform.io) { repo.outboxDone(row.opId, row.provisionalSaleId, resp.orphanEncf) }
         }
     }
 

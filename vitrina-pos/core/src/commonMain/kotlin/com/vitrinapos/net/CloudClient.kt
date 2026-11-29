@@ -270,7 +270,7 @@ class CloudClient(
             throw e
         } catch (e: IOException) {
             _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con la nube", _status.value.lastSync)
-            throw OfflineException("Sin conexión con la nube. Revisa el internet e intenta de nuevo.")
+            throw OfflineException("Sin conexión con la nube. Revisa el internet e intenta de nuevo.", maybeApplied = e is MaybeDeliveredException)
         }
         runCatching { pull() }
         return resp.result
@@ -291,8 +291,8 @@ class CloudClient(
     suspend fun flushOutbox() = flushLock.withLock {
         for (row in withContext(repo.platform.io) { repo.outbox() }) {
             val op = Op.json.decodeFromString(Op.serializer(), row.payload)
-            send("POST", "/v1/operaciones", json.encodeToString(OpRequest.serializer(), OpRequest(row.opId, op)))
-            withContext(repo.platform.io) { repo.outboxDone(row.opId, row.provisionalSaleId) }
+            val resp = json.decodeFromString(ApiResponse.serializer(), send("POST", "/v1/operaciones", json.encodeToString(OpRequest.serializer(), OpRequest(row.opId, op))))
+            withContext(repo.platform.io) { repo.outboxDone(row.opId, row.provisionalSaleId, resp.orphanEncf) }
         }
     }
 
@@ -358,6 +358,8 @@ class CloudClient(
          */
         fun http(base: String, method: String, path: String, body: ByteArray?, contentType: String?, token: String?, user: String?, timeoutMs: Int): ByteArray {
             val c = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
+            // Desde que se pide la respuesta, la petición ya pudo llegar a la nube (2.7b).
+            var asked = false
             try {
                 c.requestMethod = method
                 c.connectTimeout = 10_000
@@ -373,13 +375,17 @@ class CloudClient(
                     if (body.size > 4_000_000) c.setFixedLengthStreamingMode(body.size)
                     c.outputStream.use { it.write(body) }
                 }
+                asked = true
                 val code = c.responseCode
                 if (code in 200..299) return c.inputStream.use { it.readBytes() }
                 val err = runCatching { c.errorStream?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
                 val msg = runCatching { json.decodeFromString(ErrorBody.serializer(), err).error }.getOrNull() ?: "La nube respondió $code"
                 throw HttpStatusException(code, msg)
-            } catch (e: SocketTimeoutException) {
-                throw IOException("La nube no responde")
+            } catch (e: HttpStatusException) {
+                throw e
+            } catch (e: IOException) {
+                if (asked && method != "GET") throw MaybeDeliveredException(if (e is SocketTimeoutException) "La nube no respondió a tiempo" else "Se cortó la conexión con la nube")
+                throw if (e is SocketTimeoutException) IOException("La nube no responde") else e
             } finally {
                 c.disconnect()
             }

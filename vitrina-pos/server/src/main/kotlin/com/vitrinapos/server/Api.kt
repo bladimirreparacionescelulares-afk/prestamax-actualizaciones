@@ -86,10 +86,11 @@ private class AdminFiscal(val on: Boolean, val env: String, val pending: Int, va
     companion object {
         fun of(repo: Repository): AdminFiscal {
             val st = repo.settings.value
-            val counts = repo.db.fiscalQueries.recentDocs(100_000).executeAsList().groupingBy { it.status }.eachCount()
+            // Se cuentan en la base (antes se cargaban todos los comprobantes con su XML para contarlos).
+            val counts = repo.db.fiscalQueries.statusCounts().executeAsList().associate { it.status to it.n.toInt() }
             val cc = repo.fiscal.cloudCert
             return AdminFiscal(st.fiscalEnabled, st.fiscalEnv,
-                (counts["SIGNED"] ?: 0) + (counts["SENT"] ?: 0) + (counts["ERROR"] ?: 0), counts["REJECTED"] ?: 0,
+                (counts["SIGNED"] ?: 0) + (counts["SENT"] ?: 0) + (counts["ERROR"] ?: 0), (counts["REJECTED"] ?: 0) + (counts["REVIEW"] ?: 0),
                 (counts["ACCEPTED"] ?: 0) + (counts["CONDITIONAL"] ?: 0), cc?.holder.orEmpty(), cc?.notAfter)
         }
     }
@@ -542,7 +543,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 Rules.deny(op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
                 val previous = r.opId.takeIf { it.isNotBlank() }?.let { repo.appliedResult(it) }
                 if (previous != null) {
-                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq())); return@post
+                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = repo.orphanEcf(r.op))); return@post
                 }
                 // Sucursales que permite el plan.
                 if (op is Op.SaveBranch && op.id == null && ent.maxBranches > 0 &&
@@ -554,9 +555,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese RNC ya está registrado en otro negocio de Vitrina POS. Escríbenos si es tuyo.")
                 }
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
-                val result = repo.applyLocal(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
+                val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
-                call.respond(ApiResponse(result = result, last = repo.maxSeq()))
+                call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.orphanEcf(op) else ""))
             }
             get("/cambios") {
                 val ctx = s.device(call)

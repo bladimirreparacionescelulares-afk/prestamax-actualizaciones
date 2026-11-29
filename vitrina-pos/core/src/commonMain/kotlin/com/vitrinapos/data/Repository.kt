@@ -224,7 +224,8 @@ interface RemoteGateway {
     suspend fun uploadImage(name: String, file: File)
 }
 
-class OfflineException(message: String) : IOException(message)
+/** Sin conexión. [maybeApplied]: la petición salió y se cortó la respuesta; pudo haberse aplicado (2.7b). */
+class OfflineException(message: String, val maybeApplied: Boolean = false) : IOException(message)
 
 /** Una regla del negocio impide la operación (caja cerrada, sin stock…). El mensaje se muestra tal cual. */
 class RuleException(message: String) : IllegalStateException(message)
@@ -475,14 +476,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * Aplica una operación en la base de datos de este equipo (solo o principal).
      * [actor] y [device]: quién la hizo y desde qué equipo (por defecto, el usuario y el equipo de aquí).
      */
-    fun applyLocal(op: Op, actor: String? = null, device: String? = null, branch: Long = branchId, opId: String = ""): JsonElement {
+    fun applyLocal(op: Op, actor: String? = null, device: String? = null, branch: Long = branchId, opId: String = ""): JsonElement =
+        applyLocalOnce(op, actor, device, branch, opId).first
+
+    /** Como [applyLocal]; además dice si la operación ya se había aplicado antes (un reenvío con el mismo [opId]). */
+    fun applyLocalOnce(op: Op, actor: String? = null, device: String? = null, branch: Long = branchId, opId: String = ""): Pair<JsonElement, Boolean> {
+        var repeated = false
         val result = locked {
             opBranch = branch
             val now = Time.now()
             db.transactionWithResult<JsonElement> {
                 // Una operación reenviada (corte de red, reintento) que ya se aplicó devuelve el mismo resultado sin aplicarse otra vez.
                 // Se revisa y se anota dentro del mismo candado y la misma transacción: dos envíos iguales a la vez no pasan los dos (2.7a).
-                if (opId.isNotBlank()) db.syncQueries.appliedGet(opId).executeAsOneOrNull()?.let { return@transactionWithResult Json.parseToJsonElement(it) }
+                if (opId.isNotBlank()) db.syncQueries.appliedGet(opId).executeAsOneOrNull()?.let { repeated = true; return@transactionWithResult Json.parseToJsonElement(it) }
                 // Se describe antes de aplicar, para ver los valores anteriores (precio viejo, nombre de lo que se borra…).
                 val audit = runCatching { describe(op) }.getOrNull()
                 val r = when (op) {
@@ -746,7 +752,29 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
         }
         changeSignal.value = db.syncQueries.maxSeq().executeAsOne()
-        return result
+        return result to repeated
+    }
+
+    /**
+     * e-NCF que un equipo firmó sin conexión para una venta que ya estaba aplicada con otro comprobante (2.7b):
+     * ese número no se usó. Vacío si no aplica.
+     */
+    fun orphanEcf(op: Op): String = (op as? Op.RecordSale)?.ecf?.encf?.takeIf { db.fiscalQueries.docByEncf(it).executeAsOneOrNull() == null }.orEmpty()
+
+    // ---------- Ventas por confirmar y e-NCF sin uso (2.7b) ----------
+
+    /** Venta guardada sin conexión después de un corte a mitad del cobro: falta confirmar con el principal o la nube. */
+    fun isUncertainSale(saleId: Long): Boolean = saleId < 0 && meta.value["dudosa.$saleId"] == "1"
+
+    /** e-NCF firmados sin conexión que no se usaron (la venta ya tenía otro comprobante). Se anulan ante la DGII. */
+    val unusedEcfs: List<Pair<String, Long>>
+        get() = (meta.value["ecf.sinUso"] ?: "").split(';').filter { it.isNotBlank() }.mapNotNull { e ->
+            e.split('|').takeIf { it.size >= 2 }?.let { it[0] to (it[1].toLongOrNull() ?: 0L) }
+        }
+
+    private fun addUnusedEcf(encf: String) {
+        val list = unusedEcfs.filter { it.first != encf } + (encf to Time.now())
+        metaPut("ecf.sinUso", list.joinToString(";") { "${it.first}|${it.second}" })
     }
 
     /** Anota un movimiento en el kardex con el saldo y el costo después del cambio (dentro de una transacción). */
@@ -1416,7 +1444,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * Venta hecha sin conexión con el principal: se guarda aquí con número provisional (P1, P2…)
      * y queda en la cola para enviarse cuando vuelva la red.
      */
-    private fun recordSaleOffline(original: Op.RecordSale, opId: String): Long {
+    private fun recordSaleOffline(original: Op.RecordSale, opId: String, uncertain: Boolean = false): Long {
         // Sin conexión, la caja revisa la caja abierta con su copia local.
         if (currentSettings().requireCash && db.cashSessionQueries.selectOpen(original.deviceId).executeAsOneOrNull() == null)
             throw RuleException("La caja de este equipo está cerrada. Ábrela para poder cobrar.")
@@ -1476,6 +1504,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             db.syncQueries.clearChangeLog()
         }
+        // El cobro se cortó a mitad: queda "por confirmar" hasta que el principal o la nube respondan.
+        if (uncertain) metaPut("dudosa.$pid", "1")
         driver.notifyListeners("sale", "saleItem", "product", "stockMove", "outbox", "ecfDoc")
         return pid
     }
@@ -1514,7 +1544,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun outbox() = db.syncQueries.outboxAll().executeAsList()
 
     /** La venta pendiente ya llegó al principal: se quita la copia provisional. */
-    fun outboxDone(opId: String, provisionalSaleId: Long?) {
+    fun outboxDone(opId: String, provisionalSaleId: Long?, orphanEncf: String = "") {
+        // La venta ya estaba con otro comprobante: el e-NCF firmado aquí sin conexión no se usó (se anula ante la DGII).
+        if (orphanEncf.isNotBlank()) addUnusedEcf(orphanEncf)
+        if (provisionalSaleId != null) locked { db.syncQueries.metaPut("dudosa.$provisionalSaleId", "") }
         locked {
             db.transaction {
                 db.syncQueries.outboxRemove(opId)
@@ -1747,7 +1780,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             r.execute(op, opId).asId()
         } catch (e: IOException) {
             if (e is com.vitrinapos.net.HttpStatusException) throw e
-            withContext(io) { recordSaleOffline(op, opId) }
+            // Se cortó la respuesta: la venta pudo haber llegado. Se reintenta la misma (con el mismo identificador
+            // no se duplica: si ya estaba, devuelve la que ya existe) antes de guardarla sin conexión (2.7b).
+            val uncertain = (e as? OfflineException)?.maybeApplied == true
+            if (uncertain) {
+                kotlinx.coroutines.delay(1_000)
+                try { return r.execute(op, opId).asId() } catch (e2: IOException) { if (e2 is com.vitrinapos.net.HttpStatusException) throw e2 }
+            }
+            withContext(io) { recordSaleOffline(op, opId, uncertain) }
         }
     }
 

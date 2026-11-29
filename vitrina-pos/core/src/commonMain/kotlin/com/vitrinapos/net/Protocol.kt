@@ -41,7 +41,18 @@ data class ApiResponse(
     val more: Boolean = false,
     val changes: List<Change> = emptyList(),
     val data: String = "",
+    /**
+     * Venta reenviada que ya estaba aplicada con otro comprobante (2.7b): el e-NCF que el equipo firmó sin conexión
+     * no se usó y queda para anular ante la DGII.
+     */
+    val orphanEncf: String = "",
 )
+
+/**
+ * La petición salió pero no llegó la respuesta (se cortó o tardó demasiado): pudo haberse aplicado (2.7b).
+ * Quien la recibe no debe dar por hecho que no pasó nada: reintenta la misma operación (no se duplica) o la deja por confirmar.
+ */
+class MaybeDeliveredException(message: String) : java.io.IOException(message)
 
 /** Respuesta del principal cuando un equipo pregunta por la red quién es el principal. */
 @Serializable
