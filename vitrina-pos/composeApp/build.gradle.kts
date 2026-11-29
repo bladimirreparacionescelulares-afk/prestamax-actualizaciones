@@ -155,6 +155,6 @@ tasks.withType<Test>().configureEach {
     System.getProperty("screenshots")?.let { systemProperty("screenshots", it) }
     // Prueba de la app con un servidor de la nube corriendo: -DcloudUrl=http://127.0.0.1:8080
     System.getProperty("cloudUrl")?.let { systemProperty("cloudUrl", it) }
-    listOf("phoneCode", "phonePort", "labeldebug", "fiscalOut", "dgiiLive").forEach { k -> System.getProperty(k)?.let { systemProperty(k, it) } }
+    listOf("phoneCode", "phonePort", "labeldebug", "fiscalOut", "dgiiLive", "logo").forEach { k -> System.getProperty(k)?.let { systemProperty(k, it) } }
     outputs.upToDateWhen { System.getProperty("screenshots") == null && System.getProperty("phoneCode") == null && System.getProperty("dgiiLive") == null }
 }
