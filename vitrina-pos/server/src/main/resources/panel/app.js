@@ -10,7 +10,7 @@ const MODULES = {
 const STATES = { TRIAL: "Prueba", ACTIVE: "Al día", GRACE: "Pago pendiente", READ_ONLY: "Vencido", SUSPENDED: "Suspendido" };
 const ENVS = { TEST: "Pruebas", CERT: "Certificación", PROD: "Producción" };
 
-let businesses = [], plans = [], filter = "all", query = "";
+let businesses = [], plans = [], backups = null, filter = "all", query = "";
 
 // ---------- utilidades ----------
 const $ = (id) => document.getElementById(id);
@@ -63,14 +63,17 @@ $("login-form").addEventListener("submit", async (e) => {
 });
 $("logout").addEventListener("click", logout);
 
-async function load() { [businesses, plans] = await Promise.all([api("/negocios"), api("/planes")]); }
+async function load() {
+  [businesses, plans] = await Promise.all([api("/negocios"), api("/planes")]);
+  backups = await api("/copias").catch(() => null);
+}
 
 // ---------- navegación ----------
 document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
 function show(tab) {
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   window.scrollTo(0, 0);
-  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, actividad: renderActivity })[tab]();
+  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, copias: renderBackups, actividad: renderActivity })[tab]();
 }
 
 // ---------- Resumen ----------
@@ -98,8 +101,111 @@ function renderSummary() {
     <h3>Con el pago atrasado</h3>
     ${late.length ? `<div class="list">${late.map(row).join("")}</div>` : `<p class="muted">Todos al día.</p>`}
     <h3>Facturación electrónica por revisar</h3>
-    ${ecfIssues.length ? `<div class="list">${ecfIssues.map(row).join("")}</div>` : `<p class="muted">Sin comprobantes rechazados ni certificados por vencer.</p>`}`;
+    ${ecfIssues.length ? `<div class="list">${ecfIssues.map(row).join("")}</div>` : `<p class="muted">Sin comprobantes rechazados ni certificados por vencer.</p>`}
+    <h3>Copias de seguridad</h3>
+    ${backupProblems().length ? `<div class="card warn-card">${backupProblems().map((p) => `<div>⚠ ${esc(p)}</div>`).join("")}
+      <div class="row-btns" style="margin-top:10px"><button class="btn small" id="go-backups">Ver copias</button></div></div>`
+      : `<p class="muted">Todo copiado ${backups && backups.cloudConfigured ? "y fuera del servidor" : ""} (última vez: ${dateTime(backups && backups.lastRun)}).</p>`}`;
   bindRows();
+  $("go-backups")?.addEventListener("click", () => show("copias"));
+}
+
+// ---------- Copias (2.7a) ----------
+const fday = (d) => d ? new Date(d + "T12:00:00").toLocaleDateString("es-DO", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "—";
+const size = (b) => !b ? "—" : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1) + " MB";
+const bizName = (id) => businesses.find((b) => b.id === +id)?.name || "Negocio " + id;
+
+/** Lo que hay que revisar de las copias (vacío = todo bien). */
+function backupProblems() {
+  if (!backups) return ["El servidor no informa el estado de las copias."];
+  const out = [];
+  if (!backups.cloudConfigured) out.push("Las copias están solo en este servidor: configura Spaces con el comando vitrina-copias.");
+  if (!backups.lastRun) out.push("Todavía no se ha hecho ninguna copia.");
+  else if (Date.now() - backups.lastRun > 26 * 3600000) out.push("La última copia es del " + dateTime(backups.lastRun) + " (más de un día).");
+  const c = backups.central;
+  if (c && (!c.ok || (backups.cloudConfigured && !c.cloud))) out.push("Base central: " + (c.error || "sin copiar fuera del servidor"));
+  const bad = Object.entries(backups.businesses || {}).filter(([, e]) => !e.ok || (backups.cloudConfigured && !e.cloud));
+  if (bad.length) out.push(bad.length + (bad.length === 1 ? " negocio con la copia por revisar" : " negocios con la copia por revisar"));
+  return out;
+}
+
+const okCell = (e, cloudOn) => !e ? `<span class="muted">—</span>`
+  : !e.ok ? `<span style="color:var(--danger)">✗ ${esc(e.error || "Falló")}</span>`
+  : cloudOn && !e.cloud ? `<span style="color:var(--warn)">Solo aquí · ${esc(e.error || "no subió")}</span>`
+  : `<span style="color:var(--ok)">✓ Sana${cloudOn ? " · en Spaces" : ""}</span>`;
+
+async function renderBackups() {
+  try { backups = await api("/copias"); } catch (err) { $("view").innerHTML = `<h2>Copias</h2><p class="error">${esc(err.message)}</p>`; return; }
+  const b = backups, entries = Object.entries(b.businesses || {}).sort((x, y) => bizName(x[0]).localeCompare(bizName(y[0])));
+  const probs = backupProblems();
+  $("view").innerHTML = `
+    <h2>Copias de seguridad</h2>
+    <p class="muted">Cada noche a las 3:00 a. m. se copia cada negocio y la base central (cuentas, planes y equipos). Cada copia se revisa entera${b.cloudConfigured ? ", se cifra y se guarda también fuera del servidor (Spaces)" : ""}.</p>
+    <div class="grid">
+      ${stat(b.cloudConfigured ? "Activas" : "No", "Fuera del servidor (Spaces)", b.cloudConfigured)}
+      ${stat(b.lastRun ? dateTime(b.lastRun) : "Nunca", "Última copia" + (b.lastRunMs ? " · " + Math.max(1, Math.round(b.lastRunMs / 1000)) + " s" : ""))}
+      ${stat(entries.filter(([, e]) => e.ok).length + " / " + entries.length, "Negocios copiados")}
+      ${stat(probs.length ? probs.length : "✓", probs.length ? "Por revisar" : "Todo en orden")}
+    </div>
+    ${probs.length ? `<div class="card warn-card" style="margin-top:12px">${probs.map((p) => `<div>⚠ ${esc(p)}</div>`).join("")}</div>` : ""}
+    <div class="row-btns" style="margin:14px 0">
+      <button class="btn primary" id="bk-now" ${b.running ? "disabled" : ""}>${b.running ? "Haciendo las copias…" : "Hacer las copias ahora"}</button>
+      <button class="btn" id="bk-test" ${b.cloudConfigured ? "" : "disabled"}>Probar Spaces</button>
+    </div>
+    <div class="card">
+      <h2>Base central</h2>
+      <table><tr><th>Última copia</th><th>Tamaño</th><th>Estado</th></tr>
+      <tr><td>${esc(fday(b.central?.day))}</td><td>${size(b.central?.size)}</td><td>${okCell(b.central, b.cloudConfigured)}</td></tr></table>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>Negocios</h2>
+      ${entries.length ? `<table><tr><th>Negocio</th><th>Última copia</th><th>Tamaño</th><th>Estado</th></tr>${entries.map(([id, e]) =>
+        `<tr data-biz="${esc(id)}" class="clickable"><td><b>${esc(bizName(id))}</b></td><td>${esc(fday(e.day))}</td><td>${size(e.size)}</td><td>${okCell(e, b.cloudConfigured)}</td></tr>`).join("")}</table>`
+        : `<p class="muted">Todavía no hay copias.</p>`}
+      <p class="small muted">Se guardan 7 días en el servidor${b.cloudConfigured ? " y, fuera de él, 7 diarias, 4 semanales y 6 mensuales" : ""}. Para restaurar, abre el negocio.</p>
+    </div>`;
+  bindRows();
+  $("bk-now").addEventListener("click", async () => {
+    try { toast((await api("/copias/ahora", { method: "POST", body: {} })).message); setTimeout(renderBackups, 4000); } catch (err) { toast(err.message); }
+  });
+  $("bk-test").addEventListener("click", async () => {
+    try { toast("Probando Spaces…"); toast((await api("/copias/probar", { method: "POST", body: {} })).message); } catch (err) { toast(err.message); }
+  });
+}
+
+/** Copias de un negocio (en el detalle), con Restaurar. */
+async function renderBusinessBackups(id) {
+  const box = $("biz-backups");
+  try {
+    const l = await api(`/negocios/${id}/copias`);
+    const daysAll = [...new Set([...l.local, ...l.cloud])].sort().reverse();
+    box.innerHTML = daysAll.length ? `<table><tr><th>Fecha</th><th>Dónde</th><th></th></tr>${daysAll.map((d) =>
+      `<tr><td><b>${esc(fday(d))}</b></td><td>${[l.local.includes(d) ? "Servidor" : "", l.cloud.includes(d) ? "Spaces" : ""].filter(Boolean).join(" y ")}</td>
+       <td><button class="btn small" data-restore="${esc(d)}" data-cloud="${l.local.includes(d) ? "0" : "1"}">Restaurar</button></td></tr>`).join("")}</table>`
+      + (l.cloudError ? `<p class="small" style="color:var(--danger)">Spaces: ${esc(l.cloudError)}</p>` : "")
+      : `<p class="muted">Todavía no hay copias de este negocio.</p>`;
+    box.querySelectorAll("[data-restore]").forEach((btn) => btn.addEventListener("click", () => askRestore(id, btn.dataset.restore, btn.dataset.cloud === "1")));
+  } catch (err) { box.textContent = err.message; }
+}
+
+function askRestore(id, day, fromCloud) {
+  modal(`<h2>Restaurar ${esc(bizName(id))}</h2>
+    <p>El negocio vuelve a como estaba en la copia del <b>${esc(fday(day))}</b>${fromCloud ? " (se baja de Spaces)" : ""}.</p>
+    <ul class="small">
+      <li>Las ventas y cambios hechos después de esa fecha se pierden.</li>
+      <li>Los comprobantes fiscales (e-CF) emitidos después <b>se conservan</b>: la DGII ya los tiene.</li>
+      <li>Antes se guarda una copia de cómo está ahora, por si hay que volver atrás.</li>
+      <li>Los equipos del negocio vuelven a bajar todos los datos solos.</li>
+    </ul>
+    <label>Escribe RESTAURAR para confirmar<input id="rs-confirm" autocomplete="off"></label>
+    <div class="row-btns" style="margin-top:14px"><button class="btn" data-close>Cancelar</button><button class="btn danger" id="rs-go">Restaurar</button></div>`);
+  $("rs-go").addEventListener("click", async () => {
+    const confirm = $("rs-confirm").value.trim().toUpperCase();
+    if (confirm !== "RESTAURAR") return toast("Escribe RESTAURAR para confirmar");
+    $("rs-go").disabled = true; $("rs-go").textContent = "Restaurando…";
+    try { const r = await api(`/negocios/${id}/restaurar`, { method: "POST", body: { day, fromCloud, confirm } }); closeModal(); toast(r.message); }
+    catch (err) { toast(err.message); $("rs-go").disabled = false; $("rs-go").textContent = "Restaurar"; }
+  });
 }
 /** Negocios con e-CF rechazados, comprobantes atascados o el certificado por vencer (30 días). */
 function ecfProblems(b) {
@@ -212,6 +318,10 @@ async function renderDetail(id) {
       <h2>Equipos</h2>
       <div id="devices" class="muted">Cargando…</div>
     </div>
+    <div class="card" style="margin-top:12px">
+      <h2>Copias de este negocio</h2>
+      <div id="biz-backups" class="muted">Cargando…</div>
+    </div>
     <div class="cols" style="margin-top:12px">
       <div class="card">
         <h2>Cuenta del dueño</h2>
@@ -220,7 +330,7 @@ async function renderDetail(id) {
       </div>
       <div class="card">
         <h2>Datos</h2>
-        <p class="small muted">Copia completa de la base del negocio en este momento (además del respaldo de cada noche).</p>
+        <p class="small muted">Copia completa de la base del negocio en este momento (además de las copias de cada noche).</p>
         <button class="btn" id="backup">Descargar respaldo</button>
       </div>
       <div class="card">
@@ -265,6 +375,7 @@ async function renderDetail(id) {
       a.click(); URL.revokeObjectURL(a.href);
     } catch (err) { toast(err.message); }
   });
+  renderBusinessBackups(id);
   try {
     const devs = await api(`/negocios/${id}/equipos`);
     const active = devs.filter((d) => !d.revoked);

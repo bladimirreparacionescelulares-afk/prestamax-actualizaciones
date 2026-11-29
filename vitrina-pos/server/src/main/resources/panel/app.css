@@ -98,3 +98,7 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   table { font-size: 13px; }
 }
+
+.warn-card { border-left: 4px solid var(--warn); background: var(--warn-soft); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--brand-soft); }
