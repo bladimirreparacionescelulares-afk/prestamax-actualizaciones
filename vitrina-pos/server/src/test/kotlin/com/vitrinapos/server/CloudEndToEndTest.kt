@@ -693,7 +693,7 @@ class CloudEndToEndTest {
         // El servicio del cliente está caído: se reintenta sola y, al final, queda "No se pudo entregar".
         dgii.receptionDown = true
         val s4 = sell("131880600")
-        cloud.fiscal.sendPending(); cloud.fiscal.sendPending()
+        cloud.fiscal.sendPending(); cloud.fiscal.sendPending(com.vitrinapos.data.Time.now() + 60_000)
         assertEquals("PENDING", doc(s4).deliveryState)
         repeat(com.vitrinapos.data.Fiscal.MAX_DELIVERY_ATTEMPTS) { cloud.fiscal.sendPending() }
         assertEquals("ERROR", doc(s4).deliveryState)
