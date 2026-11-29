@@ -48,6 +48,8 @@ data class AppSettings(
     val modSpa: Boolean = false,
     /** Cabinas o salas del centro de masajes, separadas por coma. */
     val spaRooms: String = "Cabina 1,Cabina 2,Cabina 3",
+    /** Terapeutas y su comisión: "Ana:30;Carlos:25". Vacío = los usuarios activos. */
+    val spaTherapists: String = "",
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -161,6 +163,7 @@ data class AppSettings(
         "modTaller" to modTaller.toString(),
         "modSpa" to modSpa.toString(),
         "spaRooms" to spaRooms,
+        "spaTherapists" to spaTherapists,
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -270,6 +273,7 @@ data class AppSettings(
                 modTaller = b("modTaller", d.modTaller),
                 modSpa = b("modSpa", d.modSpa),
                 spaRooms = m["spaRooms"] ?: d.spaRooms,
+                spaTherapists = m["spaTherapists"] ?: d.spaTherapists,
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),
@@ -337,4 +341,13 @@ enum class BusinessType(val title: String, val detail: String, val taller: Boole
     companion object {
         fun of(name: String) = entries.firstOrNull { it.name == name }
     }
+}
+
+/** Lista de terapeutas del centro de masajes guardada en la configuración ("Ana:30;Carlos:25"). */
+object Therapists {
+    fun parse(s: String): List<Therapist> = s.split(';').mapNotNull { e ->
+        val name = e.substringBefore(':').trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        Therapist(name, e.substringAfter(':', "0").trim().toIntOrNull()?.coerceIn(0, 100) ?: 0)
+    }
+    fun format(list: List<Therapist>) = list.filter { it.name.isNotBlank() }.joinToString(";") { "${it.name.replace(";", ",").replace(":", " ").trim()}:${it.pct}" }
 }

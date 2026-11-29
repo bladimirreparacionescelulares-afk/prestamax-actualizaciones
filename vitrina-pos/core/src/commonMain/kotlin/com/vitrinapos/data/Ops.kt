@@ -103,6 +103,17 @@ sealed class Op {
         val packageId: Long, val therapist: String, val room: String, val note: String = "", val deviceId: String = "", val user: String = "",
     ) : Op()
 
+    /** Cita del centro de masajes (nueva o cambiada). Devuelve su id. */
+    @Serializable @SerialName("appointment")
+    data class SaveAppointment(
+        val id: Long?, val clientId: Long?, val clientName: String, val phone: String, val productId: Long?, val service: String,
+        val packageId: Long?, val therapist: String, val room: String, val startAt: Long, val minutes: Int, val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Cambia el estado de una cita. Al terminarla con paquete, se usa la sesión (devuelve el id del uso, para el ticket). */
+    @Serializable @SerialName("appointmentStatus")
+    data class SetAppointmentStatus(val id: Long, val status: String, val deviceId: String = "", val user: String = "") : Op()
+
     /** Anula el uso de una sesión: la sesión vuelve al paquete. */
     @Serializable @SerialName("sessionUseVoid")
     data class VoidSessionUse(val id: Long, val reason: String, val user: String = "") : Op()

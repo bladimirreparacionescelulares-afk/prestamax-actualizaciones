@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Description
@@ -105,6 +106,7 @@ fun HomeScreen() {
             PlanBanner()
             FiscalAlertCards { app.open(Screen.Fiscal) }
             OverdueCreditCard()
+            TodayAppointmentsCard()
             IncomingTransfersBanner()
             // Resumen del día (solo para quien puede ver ventas o reportes)
             val darkCard = AppTheme.extra.isDark
@@ -319,5 +321,26 @@ private fun OverdueCreditCard() {
     AppCard(onClick = { app.open(Screen.Receivables) }, color = AppTheme.extra.dangerSoft) {
         Text("Cuentas por cobrar vencidas", fontWeight = FontWeight.Bold, color = AppTheme.extra.danger)
         Text("${if (clients == 1) "1 cliente debe" else "$clients clientes deben"} ${Money.format(late.sumOf { it.balance }, app.settings.currencySymbol)} ya vencido. Toca para cobrar.", fontSize = 13.sp)
+    }
+}
+
+/** Centro de masajes: citas de hoy y la próxima. */
+@Composable
+private fun TodayAppointmentsCard() {
+    val app = LocalAppState.current
+    if (!app.settings.modSpa || !app.allows(Screen.Agenda)) return
+    val version by app.repo.agendaVersion.collectAsState()
+    val today = version.filter { it.startAt < Time.addDays(Time.startOfDay(), 1) && it.status !in setOf(com.vitrinapos.data.AppointmentStatus.CANCELLED) }
+    val next = today.filter { it.status !in setOf(com.vitrinapos.data.AppointmentStatus.DONE, com.vitrinapos.data.AppointmentStatus.NO_SHOW) }.minByOrNull { it.startAt }
+    AppCard(onClick = { app.open(Screen.Agenda) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.CalendarMonth, null, 24.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (today.isEmpty()) "Sin citas hoy" else "${today.size} ${if (today.size == 1) "cita" else "citas"} hoy", fontWeight = FontWeight.SemiBold)
+                Text(next?.let { "Próxima: ${Time.time(it.startAt)} · ${it.clientName} · ${it.service}" + if (it.therapist.isNotBlank()) " · ${it.therapist}" else "" } ?: "Toca para ver la agenda",
+                    style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted, maxLines = 1)
+            }
+        }
     }
 }

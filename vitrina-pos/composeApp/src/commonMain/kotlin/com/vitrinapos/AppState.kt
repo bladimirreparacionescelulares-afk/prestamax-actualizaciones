@@ -69,6 +69,10 @@ sealed interface Screen {
     data object Spa : Screen
     /** Ticket de una sesión usada. */
     data class SessionTicket(val id: Long) : Screen
+    /** Agenda de citas del centro de masajes. */
+    data object Agenda : Screen
+    data class AppointmentForm(val id: Long? = null, val clientId: Long? = null, val packageId: Long? = null, val day: Long? = null) : Screen
+    data class AppointmentDetail(val id: Long) : Screen
     /** Ventas a crédito pendientes (cuentas por cobrar). */
     data object Receivables : Screen
     /** Recibo de un abono a crédito. */
@@ -214,7 +218,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn -> "inventario"
                 Screen.Activity -> "actividad"
-                Screen.Spa, is Screen.SessionTicket -> "spa"
+                Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail -> "spa"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
@@ -227,7 +231,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
-            Screen.Spa, is Screen.SessionTicket -> s.modSpa
+            Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail -> s.modSpa
             else -> true
         }
     }
@@ -522,7 +526,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
-        Screen.Spa, is Screen.SessionTicket -> listOf(Permission.SELL, Permission.CLIENTS)
+        Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail -> listOf(Permission.SELL, Permission.CLIENTS)
         is Screen.CreditReceipt -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         is Screen.SaleDetail -> listOf(Permission.SALES_HISTORY, Permission.SELL)
         Screen.Reports -> listOf(Permission.REPORTS)

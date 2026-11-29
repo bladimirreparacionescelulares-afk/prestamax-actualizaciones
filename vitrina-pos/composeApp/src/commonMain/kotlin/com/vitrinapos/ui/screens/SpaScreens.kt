@@ -101,6 +101,7 @@ fun SpaScreen() {
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Clientes con sesiones · ${active.size}") }, shape = RoundedCornerShape(10.dp))
             FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Paquetes · ${packs.size}") }, shape = RoundedCornerShape(10.dp))
+            FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Terapeutas") }, shape = RoundedCornerShape(10.dp))
         }
         if (tab == 0) SearchBox(query, { query = it }, "Buscar cliente", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         LazyColumn(
@@ -137,6 +138,8 @@ fun SpaScreen() {
                             modifier = Modifier.padding(top = 6.dp))
                     }
                 }
+            } else if (tab == 2) {
+                item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TherapistsSection() } }
             } else {
                 if (packs.isEmpty()) item {
                     EmptyState(Icons.Rounded.Spa, "Todavía no hay paquetes", "Crea un servicio y llena “Paquete de sesiones”: por ejemplo, Relajante 60 min · 10 sesiones.") {
@@ -213,8 +216,10 @@ fun ClientSpaSection(client: Client) {
                 color = SpaColor, trackColor = SpaSoft)
             Text("${p.used} usadas de ${p.sessions}", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(8.dp))
-            if (left > 0 && !expired && app.can(Permission.SELL)) Button(onClick = { using = p }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                Text("Usar 1 sesión")
+            if (left > 0 && !expired && app.can(Permission.SELL)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { using = p }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Usar 1 sesión") }
+                OutlinedButton(onClick = { app.open(Screen.AppointmentForm(clientId = client.id, packageId = p.id)) }, modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp)) { Text("Agendar") }
             }
             val product = p.productId?.let { id -> app.repo.products.collectAsState().value.firstOrNull { it.id == id && it.active == 1L } }
             if ((left <= 1 || expired) && product != null && app.can(Permission.SELL)) OutlinedButton(
@@ -223,6 +228,7 @@ fun ClientSpaSection(client: Client) {
             ) { Text("Comprar otro igual · ${Money.format(product.price, sym)}") }
         }
     }
+    ClientAppointments(client.id)
     if (history.isNotEmpty()) {
         SectionTitle("Sesiones")
         AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
@@ -250,7 +256,7 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     val users by app.repo.users.collectAsState()
-    val names = users.filter { it.active == 1L }.map { it.name }
+    val names = remember(users, app.settings.spaTherapists) { app.repo.therapists().map { it.name } }
     var therapist by remember { mutableStateOf(app.repo.currentUser.value?.name?.takeIf { it in names } ?: "") }
     val rooms = app.settings.spaRooms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     var room by remember { mutableStateOf(rooms.firstOrNull() ?: "") }

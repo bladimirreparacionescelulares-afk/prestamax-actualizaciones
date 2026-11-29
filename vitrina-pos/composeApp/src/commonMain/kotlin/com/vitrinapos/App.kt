@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -109,6 +110,7 @@ private val sideItems = listOf(
     NavItem(Screen.Quotes, "Cotizaciones", Icons.Rounded.Description),
     NavItem(Screen.Suppliers, "Proveedores", Icons.Rounded.LocalShipping),
     NavItem(Screen.SalesHistory, "Ventas", Icons.AutoMirrored.Rounded.ReceiptLong),
+    NavItem(Screen.Agenda, "Agenda", Icons.Rounded.CalendarMonth),
     NavItem(Screen.Spa, "Masajes", Icons.Rounded.Spa),
     NavItem(Screen.Receivables, "Por cobrar", Icons.Rounded.AccountBalanceWallet),
     NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart),
@@ -276,6 +278,9 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.ClientDetail -> ClientDetailScreen(screen.id)
         Screen.Suppliers -> SuppliersScreen()
         Screen.Spa -> SpaScreen()
+        Screen.Agenda -> AgendaScreen()
+        is Screen.AppointmentForm -> AppointmentFormScreen(screen.id, screen.clientId, screen.packageId, screen.day)
+        is Screen.AppointmentDetail -> AppointmentDetailScreen(screen.id)
         is Screen.SessionTicket -> SessionTicketScreen(screen.id)
         Screen.Receivables -> ReceivablesScreen()
         is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)

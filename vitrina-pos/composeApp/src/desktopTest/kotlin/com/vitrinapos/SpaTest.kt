@@ -112,4 +112,48 @@ class SpaTest {
         assertTrue(e.message!!.contains("venció"), e.message)
         repo.close()
     }
+
+    @Test
+    fun agendaYComisiones(): Unit = runBlocking {
+        val g = graph("agenda")
+        val repo = g.repo
+        repo.saveSettings(repo.settings.value.copy(spaTherapists = "Ana:30;Carlos:25"))
+        val p = g.pack(10)
+        val c = g.client()
+        g.sell(p, c)
+        val pack = repo.packagesOfClient(c.id).single()
+        val day = Time.addDays(Time.startOfDay(), 1)
+        val at10 = day + 10 * 3_600_000L
+        fun cita(start: Long, therapist: String, room: String, packageId: Long? = pack.id, id: Long? = null) =
+            com.vitrinapos.data.Op.SaveAppointment(id, c.id, c.name, c.phone, p.id, p.name, packageId, therapist, room, start, 60)
+        val a = repo.saveAppointment(cita(at10, "Ana", "Cabina 1"))
+        // Ana no puede tener dos citas a la vez, ni la cabina 1 dos clientes.
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at10 + 30 * 60_000L, "Ana", "Cabina 2")) }
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at10 + 30 * 60_000L, "Carlos", "Cabina 1")) }
+        // A otra hora o con otra terapeuta y otra cabina, sí.
+        val b = repo.saveAppointment(cita(at10 + 30 * 60_000L, "Carlos", "Cabina 2"))
+        repo.saveAppointment(cita(at10 + 60 * 60_000L, "Ana", "Cabina 1"))
+        // Terminar la cita con paquete usa la sesión.
+        repo.setAppointmentStatus(a, com.vitrinapos.data.AppointmentStatus.ARRIVED)
+        val useId = repo.setAppointmentStatus(a, com.vitrinapos.data.AppointmentStatus.DONE)
+        assertTrue(useId > 0)
+        assertEquals(1L, repo.packageById(pack.id)!!.used)
+        assertEquals("Ana", repo.sessionUse(useId)!!.therapist)
+        assertFailsWith<IllegalStateException> { repo.setAppointmentStatus(a, com.vitrinapos.data.AppointmentStatus.CANCELLED) }
+        // Cancelada, ya no ocupa el horario.
+        repo.setAppointmentStatus(b, com.vitrinapos.data.AppointmentStatus.CANCELLED)
+        repo.saveAppointment(cita(at10 + 30 * 60_000L, "Carlos", "Cabina 2"))
+        // Comisión: 1 sesión de Ana a 1,500.00 (15,000 / 10) al 30 %.
+        repo.useSession(pack.id, "Carlos", "Cabina 2")
+        val report = repo.therapistReport(Time.startOfMonth(), Long.MAX_VALUE).associateBy { it.name }
+        assertEquals(1, report["Ana"]!!.sessions)
+        assertEquals(150_000L, report["Ana"]!!.value)
+        assertEquals(45_000L, report["Ana"]!!.commission)
+        assertEquals(37_500L, report["Carlos"]!!.commission)
+        // La hora se escribe como en la calle.
+        assertEquals(14 * 60 + 30, com.vitrinapos.ui.screens.parseTime("2:30 pm")!! / 60_000)
+        assertEquals(14 * 60 + 30, com.vitrinapos.ui.screens.parseTime("2:30")!! / 60_000)
+        assertEquals(10 * 60, com.vitrinapos.ui.screens.parseTime("10")!! / 60_000)
+        repo.close()
+    }
 }
