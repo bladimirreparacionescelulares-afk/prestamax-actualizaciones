@@ -107,6 +107,7 @@ class CloudClient(
                     _status.value = NetStatus(LinkState.OFFLINE, e.message ?: "Error de la nube", _status.value.lastSync)
                 } catch (e: Exception) {
                     _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con la nube", _status.value.lastSync)
+                    netDown = true
                 }
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(30_000)
@@ -120,8 +121,13 @@ class CloudClient(
     }
 
     private fun setOnline() {
+        netDown = false
         _status.value = NetStatus(LinkState.ONLINE, "", Time.now())
     }
+
+    /** La red falló (no un error del servidor): mientras no se reconecte, cobrar guarda la venta aquí sin esperar. */
+    @Volatile private var netDown = false
+    override val knownOffline: Boolean get() = netDown
 
     // ---------- Sesiones ----------
 
@@ -270,6 +276,7 @@ class CloudClient(
             throw e
         } catch (e: IOException) {
             _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con la nube", _status.value.lastSync)
+            netDown = true
             throw OfflineException("Sin conexión con la nube. Revisa el internet e intenta de nuevo.", maybeApplied = e is MaybeDeliveredException)
         }
         runCatching { pull() }
@@ -362,7 +369,7 @@ class CloudClient(
             var asked = false
             try {
                 c.requestMethod = method
-                c.connectTimeout = 10_000
+                c.connectTimeout = minOf(6_000, timeoutMs)
                 c.readTimeout = timeoutMs
                 c.setRequestProperty("Accept", "application/json")
                 c.setRequestProperty("User-Agent", "VitrinaPOS/${AppInfo.VERSION}")

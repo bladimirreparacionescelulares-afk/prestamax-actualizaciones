@@ -99,7 +99,8 @@ class RulesTest {
         repo.saveUser(null, "Luis", "1111", Roles.SELLER, true)
         val ana = repo.db.appUserQueries.selectAll().executeAsList().first { it.name == "Ana" }
         assertTrue(ana.pinHash.startsWith("p2$"), "huella con sal")
-        assertFalse(ana.pinHash.contains("4321"))
+        // El PIN no se guarda tal cual (la huella es aleatoria: puede contener "4321" por casualidad, por eso se mira cada parte).
+        assertFalse(ana.pinHash.split('$', ':').any { it == "4321" })
         // Dos usuarios con el mismo PIN tienen huellas distintas (sal).
         assertTrue(Crypto.pinHash("4321") != Crypto.pinHash("4321"))
         assertTrue(repo.pinAttempt(ana, "4321", true) is Repository.PinResult.Ok)

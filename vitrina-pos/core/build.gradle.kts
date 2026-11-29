@@ -29,9 +29,12 @@ kotlin {
             // Estado observable de los estados del taller (solo el runtime, sin pantallas)
             api("org.jetbrains.compose.runtime:runtime:1.7.3")
         }
+        // Computadora y servidor: el controlador de SQLite con conexiones reutilizables (2.7e).
+        jvmMain.dependencies {
+            api("app.cash.sqldelight:sqlite-driver:2.0.2")
+        }
         jvmTest.dependencies {
             implementation(kotlin("test"))
-            implementation("app.cash.sqldelight:sqlite-driver:2.0.2")
         }
     }
 }

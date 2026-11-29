@@ -48,13 +48,13 @@ packageById:
 SELECT * FROM clientPackage WHERE id = ?;
 
 packagesOfClient:
-SELECT * FROM clientPackage WHERE clientId = ? ORDER BY status, createdAt DESC;
+SELECT * FROM clientPackage WHERE clientId = ? ORDER BY status, createdAt DESC, id DESC;
 
 packagesOfSale:
 SELECT * FROM clientPackage WHERE saleId = ?;
 
 activePackages:
-SELECT * FROM clientPackage WHERE status = 'OK' AND used < sessions ORDER BY createdAt DESC;
+SELECT * FROM clientPackage WHERE status = 'OK' AND used < sessions ORDER BY createdAt DESC, id DESC;
 
 setUsed:
 UPDATE clientPackage SET used = ? WHERE id = ?;
@@ -72,16 +72,16 @@ useById:
 SELECT * FROM sessionUse WHERE id = ?;
 
 usesOfClient:
-SELECT * FROM sessionUse WHERE clientId = ? ORDER BY createdAt DESC LIMIT ?;
+SELECT * FROM sessionUse WHERE clientId = ? ORDER BY createdAt DESC, id DESC LIMIT ?;
 
 usesOfPackage:
-SELECT * FROM sessionUse WHERE packageId = ? ORDER BY createdAt;
+SELECT * FROM sessionUse WHERE packageId = ? ORDER BY createdAt, id;
 
 usesBetween:
-SELECT * FROM sessionUse WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;
+SELECT * FROM sessionUse WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;
 
 recentUses:
-SELECT * FROM sessionUse ORDER BY createdAt DESC LIMIT ?;
+SELECT * FROM sessionUse ORDER BY createdAt DESC, id DESC LIMIT ?;
 
 setUseStatus:
 UPDATE sessionUse SET status = ? WHERE id = ?;
@@ -90,7 +90,7 @@ setGiftFrom:
 UPDATE clientPackage SET giftFrom = ? WHERE id = ?;
 
 allPackages:
-SELECT * FROM clientPackage WHERE status = 'OK' ORDER BY createdAt DESC;
+SELECT * FROM clientPackage WHERE status = 'OK' ORDER BY createdAt DESC, id DESC;
 
 packagesBetween:
-SELECT * FROM clientPackage WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;
+SELECT * FROM clientPackage WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;

@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -268,6 +270,8 @@ interface RemoteGateway {
     /** Lanza IOException si no hay conexión con el principal. */
     suspend fun execute(op: Op, opId: String): JsonElement
     suspend fun uploadImage(name: String, file: File)
+    /** Ya se sabe que no hay conexión (la última vez falló la red): cobrar no espera, guarda la venta aquí (2.7e). */
+    val knownOffline: Boolean get() = false
 }
 
 /** Sin conexión. [maybeApplied]: la petición salió y se cortó la respuesta; pudo haberse aplicado (2.7b). */
@@ -384,27 +388,54 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ---------- Datos compartidos ----------
 
-    val settings: StateFlow<AppSettings> = combine(db.settingQueries.selectAll().asFlow().mapToList(io), meta) { rows, m ->
-        AppSettings.fromMap(rows.associate { it.key to it.content } + localSettings(m)).also { RepairStatus.configure(it.repairStatuses) }
-    }.stateIn(
+    // Solo la parte de "meta" que importa: el cursor de sincronización cambia a cada rato y no debe rearmar la configuración ni el catálogo.
+    val settings: StateFlow<AppSettings> = combine(db.settingQueries.selectAll().asFlow().mapToList(io), meta.map { localSettings(it) }.distinctUntilChanged()) { rows, local ->
+        AppSettings.fromMap(rows.associate { it.key to it.content } + local).also { RepairStatus.configure(it.repairStatuses) }
+    }.conflate().stateIn(
         scope, SharingStarted.Eagerly,
         AppSettings.fromMap(db.settingQueries.selectAll().executeAsList().associate { it.key to it.content } + localSettings(meta.value))
             .also { RepairStatus.configure(it.repairStatuses) },
     )
 
     /** Lee la configuración directamente de la base (sin esperar al flujo), para hacer cumplir reglas. */
-    internal fun currentSettings(): AppSettings =
-        AppSettings.fromMap(db.settingQueries.selectAll().executeAsList().associate { it.key to it.content } + localSettings(meta.value))
+    internal fun currentSettings(): AppSettings {
+        // Se lee siempre la tabla (así es exacta aun dentro de una transacción), pero solo se vuelve a armar si cambió algo (2.7e).
+        val map = db.settingQueries.selectAll().executeAsList().associate { it.key to it.content } + localSettings(meta.value)
+        settingsCache?.let { (m, s) -> if (m == map) return s }
+        return AppSettings.fromMap(map).also { settingsCache = map to it }
+    }
+    @Volatile private var settingsCache: Pair<Map<String, String>, AppSettings>? = null
 
     private fun localSettings(m: Map<String, String>) =
         m.filterKeys { it.startsWith("s.") }.mapKeys { it.key.removePrefix("s.") }
 
     /** Productos con la existencia de la sucursal de este equipo (en product.stock está el total del negocio). */
+    private val catalog = Catalog(db)
+    private val catalogTick = MutableStateFlow(0L)
+
+    // Se pone al día por partes: una venta ya no vuelve a leer todo el catálogo (2.7e, ver Catalog).
     val products: StateFlow<List<Product>> = screenList {
-        combine(
-        db.productQueries.selectActive().asFlow().mapToList(io), db.branchQueries.stockAll().asFlow().mapToList(io), meta,
-    ) { ps, rows, m -> atBranch(ps, rows, branchOf(m)) }
-        .stateIn(scope, SharingStarted.Eagerly, atBranch(db.productQueries.selectActive().executeAsList(), db.branchQueries.stockAll().executeAsList(), branchId))
+        driver.addListener("product", "branchStock", listener = { catalogTick.value++ })
+        combine(catalogTick, meta.map { branchOf(it) }.distinctUntilChanged()) { _, branch -> branch }
+            .conflate()
+            .map { branch -> catalog.refresh(branch) }
+            .stateIn(scope, SharingStarted.Eagerly, catalog.refresh(branchId))
+    }
+
+    /** Veces que se leyó todo el catálogo (para las pruebas). */
+    fun catalogFullLoads(): Int = catalog.fullLoads
+
+    /** Vacía el registro de cambios; el catálogo recibe los productos que estaban en él cuando se confirme la transacción. */
+    private fun clearChangeLog() {
+        val keys = if (keepLists) catalog.keysToClear() else null
+        db.syncQueries.clearChangeLog()
+        if (keepLists) afterCommit { catalog.cleared(keys); catalogTick.value++ }
+    }
+
+    /** Corre [block] cuando se confirme la transacción en curso (o enseguida, si no hay ninguna). */
+    private fun afterCommit(block: () -> Unit) {
+        val t = driver.currentTransaction()
+        if (t == null) block() else t.afterCommit(block)
     }
 
     /** Sucursales del negocio. */
@@ -1770,7 +1801,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
                 db.syncQueries.outboxAdd(opId, Op.json.encodeToString(Op.serializer(), op), pid, Time.now())
             }
-            db.syncQueries.clearChangeLog()
+            clearChangeLog()
         }
         // El cobro se cortó a mitad: queda "por confirmar" hasta que el principal o la nube respondan.
         if (uncertain) metaPut("dudosa.$pid", "1")
@@ -1792,7 +1823,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     if (row == null) RowCodec.delete(driver, table, key) else RowCodec.upsert(driver, table, row)
                 }
             }
-            db.syncQueries.clearChangeLog()
+            clearChangeLog()
         }
         driver.notifyListeners(*changes.map { it.first }.distinct().toTypedArray())
     }
@@ -1802,7 +1833,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         locked {
             db.transaction {
                 RowCodec.clearAll(driver)
-                db.syncQueries.clearChangeLog()
+                clearChangeLog()
+                if (keepLists) afterCommit { catalog.invalidate(); catalogTick.value++ }
             }
         }
         driver.notifyListeners(*RowCodec.tables.keys.toTypedArray())
@@ -1826,7 +1858,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
                 if (db.syncQueries.outboxCount().executeAsOne() == 0L) db.stockMoveQueries.deleteProvisional()
             }
-            db.syncQueries.clearChangeLog()
+            clearChangeLog()
         }
         driver.notifyListeners("sale", "saleItem", "stockMove", "outbox")
     }
@@ -1915,8 +1947,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** IMEI en existencia en la sucursal de este equipo. */
     val availableUnits: StateFlow<List<com.vitrinapos.db.ProductUnit>> = screenList {
-        combine(db.inventoryQueries.availableUnits().asFlow().mapToList(io), meta) { us, m ->
-        val b = branchOf(m); us.filter { it.branchId == b }
+        combine(db.inventoryQueries.availableUnits().asFlow().mapToList(io), meta.map { branchOf(it) }.distinctUntilChanged()) { us, b ->
+        us.filter { it.branchId == b }
     }.stateIn(scope, SharingStarted.Eagerly, db.inventoryQueries.availableUnits().executeAsList().filter { it.branchId == branchId })
     }
 
@@ -2049,6 +2081,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         )
         val r = remote ?: return withContext(io) { applyLocal(op) }.asId()
         val opId = UUID.randomUUID().toString()
+        if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
         return try {
             r.execute(op, opId).asId()
         } catch (e: IOException) {
@@ -2314,6 +2347,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun salesBetween(from: Long, to: Long): List<Sale> = withContext(io) { db.saleQueries.selectBetween(from, to).executeAsList() }
 
     suspend fun itemsBetween(from: Long, to: Long): List<SaleItem> = withContext(io) { db.saleQueries.itemsBetween(from, to).executeAsList() }
+
+    /** Las ventas más recientes desde una fecha, hasta [limit] (el historial carga de a poco). */
+    suspend fun salesPage(from: Long, limit: Int): List<Sale> = withContext(io) { db.saleQueries.selectPage(from, limit.toLong()).executeAsList() }
+
+    /** Cantidad de ventas válidas y total vendido desde una fecha. */
+    suspend fun salesSummary(from: Long): Pair<Long, Long> = withContext(io) { db.saleQueries.summarySince(from).executeAsOne().let { it.n to it.amount } }
+
+    /** Más vendidos: nombre, cantidad y monto, sumados por la base. */
+    suspend fun topProducts(from: Long, to: Long, branch: Long?, limit: Int = 10): List<Triple<String, Double, Long>> = withContext(io) {
+        db.saleQueries.topProducts(from, to, branch, limit.toLong()).executeAsList().map { Triple(it.name.orEmpty(), it.qty ?: 0.0, it.amount ?: 0L) }
+    }
 
     // ================= Cotizaciones =================
 

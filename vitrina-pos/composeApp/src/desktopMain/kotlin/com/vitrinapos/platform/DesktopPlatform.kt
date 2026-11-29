@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toAwtImage
 import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.vitrinapos.db.VitrinaDb
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +56,7 @@ class DesktopPlatform : Platform {
     override val databaseFile: File get() = File(dataDir, "vitrina.db")
 
     override fun createDriver(): SqlDriver =
-        JdbcSqliteDriver(
+        com.vitrinapos.data.pooledSqlite(
             "jdbc:sqlite:${databaseFile.absolutePath}",
             // Varios equipos pueden escribir a la vez: se espera en vez de fallar.
             Properties().apply { put("busy_timeout", "8000"); put("journal_mode", "WAL") },

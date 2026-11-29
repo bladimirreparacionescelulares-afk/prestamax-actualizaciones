@@ -29,6 +29,8 @@ CREATE TABLE quoteItem (
   imagePath TEXT
 );
 
+CREATE INDEX quoteItem_quote ON quoteItem(quoteId);
+
 selectAll:
 SELECT * FROM quote ORDER BY createdAt DESC;
 

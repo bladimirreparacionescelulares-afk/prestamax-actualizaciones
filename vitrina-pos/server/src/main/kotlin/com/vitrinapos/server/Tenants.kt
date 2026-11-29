@@ -32,7 +32,7 @@ class ServerPlatform(override val dataDir: File, private val masterKey: ByteArra
     init { dataDir.mkdirs() }
 
     override fun createDriver(): SqlDriver =
-        JdbcSqliteDriver("jdbc:sqlite:${databaseFile.path}", Properties().apply { put("journal_mode", "WAL"); put("busy_timeout", "8000") }, VitrinaDb.Schema)
+        com.vitrinapos.data.pooledSqlite("jdbc:sqlite:${databaseFile.path}", Properties().apply { put("journal_mode", "WAL"); put("busy_timeout", "8000") }, VitrinaDb.Schema)
 
     override fun saveCompressedJpeg(src: File, dest: File, maxSide: Int, quality: Int): Boolean = runCatching {
         val img = ImageIO.read(src) ?: return false

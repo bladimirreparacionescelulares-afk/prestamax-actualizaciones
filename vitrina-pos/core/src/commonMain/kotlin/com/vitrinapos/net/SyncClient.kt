@@ -80,6 +80,7 @@ class SyncClient(
                     _status.value = NetStatus(LinkState.OFFLINE, e.message ?: "Error del principal", _status.value.lastSync)
                 } catch (e: Exception) {
                     _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con el equipo principal", _status.value.lastSync)
+                    netDown = true
                 }
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(15_000)
@@ -93,8 +94,13 @@ class SyncClient(
     }
 
     private fun setOnline() {
+        netDown = false
         _status.value = NetStatus(LinkState.ONLINE, "", Time.now())
     }
+
+    /** La red falló (no un error del servidor): mientras no se reconecte, cobrar guarda la venta aquí sin esperar. */
+    @Volatile private var netDown = false
+    override val knownOffline: Boolean get() = netDown
 
     /** Envía una solicitud cifrada al principal. */
     private suspend fun call(req: ApiRequest, timeoutMs: Int = 15_000): ApiResponse = withContext(repo.platform.io) {
@@ -185,6 +191,7 @@ class SyncClient(
             throw e
         } catch (e: IOException) {
             _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con el equipo principal", _status.value.lastSync)
+            netDown = true
             throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal. Revisa el Wi-Fi e intenta de nuevo.")
         }
         // Trae enseguida el resultado para que la pantalla lo muestre.

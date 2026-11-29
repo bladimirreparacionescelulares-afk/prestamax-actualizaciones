@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,6 +92,8 @@ import kotlin.math.roundToLong
 
 // ================= Historial =================
 
+private const val PAGE = 200
+
 @Composable
 fun SalesHistoryScreen() {
     val app = LocalAppState.current
@@ -98,10 +102,12 @@ fun SalesHistoryScreen() {
     val ranges = listOf("Hoy", "7 días", "30 días", "Todo")
     val today = Time.startOfDay()
     val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); 2 -> Time.addDays(today, -29); else -> 0L }
-    val sales by produceState(emptyList<Sale>(), range, recent) { value = app.repo.salesBetween(from, Long.MAX_VALUE) }
-    val ok = sales.filter { it.status == SaleStatus.OK }
+    // De a poco (2.7e): las primeras 200 y más al llegar al final; los totales los calcula la base.
+    var limit by remember(range) { mutableIntStateOf(PAGE) }
+    val sales by produceState(emptyList<Sale>(), range, recent, limit) { value = app.repo.salesPage(from, limit) }
+    val summary by produceState(0L to 0L, range, recent) { value = app.repo.salesSummary(from) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Ventas", subtitle = "${ok.size} ventas · ${Money.format(ok.sumOf { it.total }, app.settings.currencySymbol)}",
+        ScreenHeader("Ventas", subtitle = "${summary.first} ventas · ${Money.format(summary.second, app.settings.currencySymbol)}",
             onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
@@ -119,6 +125,10 @@ fun SalesHistoryScreen() {
                     SaleRow(sale) { app.open(Screen.SaleDetail(sale.id)) }
                     Divider()
                 }
+            }
+            if (sales.size >= limit) item(key = "más") {
+                LaunchedEffect(limit) { limit += PAGE }
+                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
             }
         }
     }
@@ -353,13 +363,11 @@ fun ReportsScreen() {
     val seeAll = app.can(com.vitrinapos.data.Permission.SETTINGS)
     var branchSel by remember { mutableStateOf<Long?>(if (multi && !seeAll) app.repo.branchId else null) }
     fun inBranch(b: Long) = branchSel == null || b == branchSel
-    val data by produceState<Pair<List<Sale>, List<SaleItem>>?>(null, range, recent) {
-        value = app.repo.salesBetween(from, to) to app.repo.itemsBetween(from, to)
-    }
-    val allSales = data?.first.orEmpty().filter { it.status == SaleStatus.OK }
+    val data by produceState<List<Sale>?>(null, range, recent) { value = app.repo.salesBetween(from, to) }
+    val allSales = data.orEmpty().filter { it.status == SaleStatus.OK }
     val sales = allSales.filter { inBranch(it.branchId) }
-    val saleIds = sales.mapTo(HashSet()) { it.id }
-    val items = data?.second.orEmpty().filter { it.saleId in saleIds }
+    // Más vendidos: los suma la base (no se cargan todos los artículos del periodo).
+    val top by produceState(emptyList<Triple<String, Double, Long>>(), range, recent, branchSel) { value = app.repo.topProducts(from, to, branchSel) }
     val extra by produceState<Triple<List<com.vitrinapos.db.SaleReturn>, Long, Long>?>(null, range, recent, branchSel) {
         value = Triple(
             app.repo.returnsBetween(from, to).filter { inBranch(it.branchId) },
@@ -448,9 +456,6 @@ fun ReportsScreen() {
             }
 
             SectionTitle("Más vendidos")
-            val top = items.groupBy { it.productId ?: -it.name.hashCode().toLong() }.values
-                .map { list -> Triple(list.first().name, list.sumOf { it.qty }, list.sumOf { (it.qty * it.price).roundToLong() }) }
-                .sortedByDescending { it.third }.take(10)
             if (top.isEmpty()) Text("Sin ventas en este periodo.", color = AppTheme.extra.muted)
             else AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
                 val max = top.maxOf { it.third }.coerceAtLeast(1)

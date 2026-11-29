@@ -67,3 +67,6 @@ ORDER BY branchStock.qty, product.name LIMIT 20;
 
 usersOfBranch:
 SELECT * FROM appUser WHERE active = 1 AND (branches = '' OR (',' || branches || ',') LIKE ('%,' || ? || ',%')) ORDER BY name;
+
+stockByKey:
+SELECT * FROM branchStock WHERE key = ?;

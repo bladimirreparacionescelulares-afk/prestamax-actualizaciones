@@ -34,6 +34,7 @@ CREATE TABLE repairOrder (
 );
 
 CREATE INDEX repair_status ON repairOrder(status);
+CREATE INDEX repairOrder_number ON repairOrder(number);
 
 CREATE TABLE repairEvent (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

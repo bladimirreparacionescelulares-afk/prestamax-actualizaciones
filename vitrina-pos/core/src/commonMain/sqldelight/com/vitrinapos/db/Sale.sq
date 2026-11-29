@@ -26,6 +26,8 @@ CREATE TABLE sale (
 
 CREATE INDEX sale_created ON sale(createdAt);
 CREATE INDEX sale_client ON sale(clientId);
+CREATE INDEX sale_number ON sale(number);
+CREATE INDEX sale_balance ON sale(balance);
 
 CREATE TABLE saleItem (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,12 +43,13 @@ CREATE TABLE saleItem (
 );
 
 CREATE INDEX saleItem_sale ON saleItem(saleId);
+CREATE INDEX saleItem_product ON saleItem(productId);
 
 selectRecent:
-SELECT * FROM sale ORDER BY createdAt DESC LIMIT ?;
+SELECT * FROM sale ORDER BY createdAt DESC, id DESC LIMIT ?;
 
 selectBetween:
-SELECT * FROM sale WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt DESC;
+SELECT * FROM sale WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt DESC, id DESC;
 
 selectById:
 SELECT * FROM sale WHERE id = ?;
@@ -55,7 +58,7 @@ selectByNumber:
 SELECT * FROM sale WHERE number = ? ORDER BY createdAt DESC LIMIT 1;
 
 selectByClient:
-SELECT * FROM sale WHERE clientId = ? ORDER BY createdAt DESC;
+SELECT * FROM sale WHERE clientId = ? ORDER BY createdAt DESC, id DESC;
 
 setCredit:
 UPDATE sale SET balance = ?, dueAt = ? WHERE id = ?;
@@ -103,3 +106,20 @@ SELECT * FROM saleItem WHERE saleId = ? ORDER BY id;
 itemsBetween:
 SELECT saleItem.* FROM saleItem JOIN sale ON sale.id = saleItem.saleId
 WHERE sale.status = 'OK' AND sale.createdAt >= ? AND sale.createdAt < ?;
+
+-- Historial por partes (2.7e): las más recientes primero, de a poco.
+selectPage:
+SELECT * FROM sale WHERE createdAt >= ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+-- Cuántas ventas y cuánto se vendió desde una fecha (lo calcula la base, sin cargar las ventas).
+summarySince:
+SELECT count(*) AS n, CAST(coalesce(sum(total), 0) AS INTEGER) AS amount FROM sale WHERE status = 'OK' AND createdAt >= ?;
+
+-- Más vendidos del periodo (y de una sucursal, si se elige): lo suma la base.
+topProducts:
+SELECT max(saleItem.name) AS name, CAST(sum(saleItem.qty) AS REAL) AS qty, CAST(sum(round(saleItem.qty * saleItem.price)) AS INTEGER) AS amount
+FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE sale.status = 'OK' AND sale.createdAt >= :from AND sale.createdAt < :to AND (:branch IS NULL OR sale.branchId = :branch)
+GROUP BY coalesce(saleItem.productId, saleItem.name)
+ORDER BY amount DESC
+LIMIT :limit;

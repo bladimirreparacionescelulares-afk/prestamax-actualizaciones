@@ -88,3 +88,7 @@ UPDATE device SET revoked = 1 WHERE id = ?;
 
 deviceDelete:
 DELETE FROM device WHERE id = ?;
+
+-- Productos y existencias que cambiaron (para poner al día el catálogo en memoria sin volver a leerlo todo, 2.7e).
+catalogChanges:
+SELECT DISTINCT tbl, rowKey FROM changeLog WHERE seq > ? AND tbl IN ('product', 'branchStock') LIMIT ?;

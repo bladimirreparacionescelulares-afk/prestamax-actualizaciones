@@ -85,15 +85,31 @@ import java.io.File
 
 // ---------- Imágenes ----------
 
-/** Caché pequeña de imágenes decodificadas para que el catálogo se desplace suave. */
+/**
+ * Caché de imágenes decodificadas para que el catálogo se desplace suave. Se limita por memoria (2.7e), no por cantidad:
+ * 120 fotos grandes podían pasar de 100 MB en un celular sencillo. Se van las que hace más tiempo no se ven.
+ */
 object ImageCache {
-    private val map = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 120
-    }
+    var maxBytes = 32L * 1024 * 1024
+    private var bytes = 0L
+    private val map = LinkedHashMap<String, ImageBitmap>(64, 0.75f, true)
+
+    private fun sizeOf(b: ImageBitmap) = b.width.toLong() * b.height * 4
 
     fun get(key: String): ImageBitmap? = synchronized(map) { map[key] }
-    fun put(key: String, bmp: ImageBitmap) = synchronized(map) { map[key] = bmp }
-    fun clear() = synchronized(map) { map.clear() }
+    fun put(key: String, bmp: ImageBitmap) = synchronized(map) {
+        map.put(key, bmp)?.let { bytes -= sizeOf(it) }
+        bytes += sizeOf(bmp)
+        val it = map.entries.iterator()
+        while (bytes > maxBytes && map.size > 1 && it.hasNext()) {
+            val e = it.next()
+            if (e.key == key) continue
+            bytes -= sizeOf(e.value); it.remove()
+        }
+    }
+    fun clear() = synchronized(map) { map.clear(); bytes = 0 }
+    fun usedBytes() = synchronized(map) { bytes }
+    fun count() = synchronized(map) { map.size }
 }
 
 @Composable

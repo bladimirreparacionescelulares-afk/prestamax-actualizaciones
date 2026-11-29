@@ -1,7 +1,6 @@
 package com.vitrinapos
 
 import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.PaymentMethods
 import com.vitrinapos.data.ProductDraft
@@ -28,7 +27,7 @@ class ServerLikePlatform(override val dataDir: File) : CorePlatform {
     override val io: CoroutineDispatcher = Dispatchers.IO
     override val databaseFile = File(dataDir, "negocio.db")
     override fun createDriver(): SqlDriver =
-        JdbcSqliteDriver("jdbc:sqlite:${databaseFile.path}", Properties().apply { put("journal_mode", "WAL"); put("busy_timeout", "8000") }, VitrinaDb.Schema)
+        com.vitrinapos.data.pooledSqlite("jdbc:sqlite:${databaseFile.path}", Properties().apply { put("journal_mode", "WAL"); put("busy_timeout", "8000") }, VitrinaDb.Schema)
     override fun saveCompressedJpeg(src: File, dest: File, maxSide: Int, quality: Int) = src.copyTo(dest, overwrite = true).exists()
     override fun protect(data: ByteArray) = data
     override fun unprotect(data: ByteArray) = data
