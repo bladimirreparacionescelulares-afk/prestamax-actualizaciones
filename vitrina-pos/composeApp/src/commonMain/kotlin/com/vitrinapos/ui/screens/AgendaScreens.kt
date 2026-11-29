@@ -465,7 +465,7 @@ fun TherapistsSection() {
                 Avatar(r.name, 36.dp); Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(r.name, fontWeight = FontWeight.SemiBold)
-                    Text("${r.sessions} sesiones · ${Money.format(r.value, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text("${r.sessions} ${if (r.sessions == 1) "sesión" else "sesiones"} · ${Money.format(r.value, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(Money.format(r.commission, sym), fontWeight = FontWeight.Bold)

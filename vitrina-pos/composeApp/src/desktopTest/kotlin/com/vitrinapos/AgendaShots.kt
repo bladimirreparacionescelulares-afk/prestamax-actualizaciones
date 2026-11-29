@@ -1,6 +1,8 @@
 package com.vitrinapos
 
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -84,7 +86,17 @@ class AgendaShots {
         shoot(dir, g, "agenda-02-cita", 1000, 412) { it.selectTab(Screen.More); it.open(Screen.AppointmentDetail(detail)) }
         val laura = repo.db.clientQueries.selectAll().executeAsList().first { it.name.startsWith("Laura") }
         shoot(dir, g, "agenda-03-nueva", 1350, 412) { it.selectTab(Screen.More); it.open(Screen.AppointmentForm(clientId = laura.id, day = Time.addDays(Time.startOfDay(), 1))) }
-        shoot(dir, g, "agenda-04-terapeutas", 900, 412) { app -> app.selectTab(Screen.More); app.open(Screen.Spa) }
+        scene(dir, "agenda-04-terapeutas", 900, 412) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val app = androidx.compose.runtime.remember { AppState(g, scope).also { it.repo.currentUser.value = it.repo.db.appUserQueries.selectAll().executeAsList().first() } }
+            com.vitrinapos.ui.theme.VitrinaTheme(false) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalAppState provides app) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
+                        com.vitrinapos.ui.screens.SpaScreen(initialTab = 2)
+                    }
+                }
+            }
+        }
         shoot(dir, g, "agenda-05-inicio", 900, 412) { }
         shoot(dir, g, "agenda-pc-01-dia", 800, 1280) { it.open(Screen.Agenda) }
         repo.close()

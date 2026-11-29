@@ -85,21 +85,21 @@ private fun ClientPackage.expired(now: Long = Time.now()) = (expiresAt ?: 0) in 
 
 /** Pantalla del módulo: clientes con sesiones por usar y los paquetes que se venden. */
 @Composable
-fun SpaScreen() {
+fun SpaScreen(initialTab: Int = 0) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val active by app.repo.activePackages.collectAsState()
     val products by app.repo.products.collectAsState()
     val clients by app.repo.clients.collectAsState()
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(initialTab) }
     var query by remember { mutableStateOf("") }
     val packs = products.filter { it.sessions > 0 }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Masajes", subtitle = "Paquetes de sesiones", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
             if (app.can(Permission.CATALOG_EDIT)) SquareIconButton(Icons.Rounded.Add, "Nuevo paquete", primary = true) { app.open(Screen.ProductForm()) }
         }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Clientes con sesiones · ${active.size}") }, shape = RoundedCornerShape(10.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Clientes · ${active.size}") }, shape = RoundedCornerShape(10.dp))
             FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Paquetes · ${packs.size}") }, shape = RoundedCornerShape(10.dp))
             FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Terapeutas") }, shape = RoundedCornerShape(10.dp))
         }
