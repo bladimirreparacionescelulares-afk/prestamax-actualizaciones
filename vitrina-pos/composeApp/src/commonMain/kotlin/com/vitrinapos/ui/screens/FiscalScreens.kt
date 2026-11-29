@@ -695,8 +695,9 @@ fun FiscalSequencesScreen() {
                     Column(Modifier.weight(1f)) {
                         Text("${t.prefix} · ${t.short}", fontWeight = FontWeight.Bold)
                         Text("${Ecf.encf(t, r.fromNo)} a ${Ecf.encf(t, r.toNo)}", fontSize = 12.sp, color = AppTheme.extra.muted)
-                        Text("Usados $used de $total" + (r.expiresAt?.let { " · vence ${Time.date(it)}" } ?: ""), fontSize = 12.sp,
-                            color = if (total - used < 50) AppTheme.extra.warn else AppTheme.extra.muted)
+                        val gone = (r.expiresAt ?: Long.MAX_VALUE) < Time.now()
+                        Text("Usados $used de $total" + (r.expiresAt?.let { if (gone) " · venció ${Time.date(it)}" else " · vence ${Time.date(it)}" } ?: ""), fontSize = 12.sp,
+                            color = if (gone) AppTheme.extra.danger else if (total - used < 50) AppTheme.extra.warn else AppTheme.extra.muted)
                         if (reserved.isNotEmpty()) Text(if (reserved.size == 1) "1 bloque entregado a un equipo" else "${reserved.size} bloques entregados a equipos", fontSize = 11.sp, color = AppTheme.extra.muted)
                     }
                     if (reserved.isEmpty()) IconButton(onClick = { scope.launch { runCatching { app.repo.deleteFiscalRange(r.id) }.onFailure { app.toast(it.message ?: "No se pudo borrar") } } }) {

@@ -528,7 +528,12 @@ class Fiscal(private val repo: Repository) {
             val name = "${t.short.lowercase()} (${t.prefix})"
             val alive = ranges.filter { it.expiresAt == null || it.expiresAt >= now }
             val ask = "Pide más en la Oficina Virtual de la DGII y regístralas en Facturación electrónica → Secuencias."
-            if (alive.isEmpty()) { out += FiscalAlert(true, "Las secuencias de $name vencieron", "No se puede facturar ${t.short.lowercase()}. $ask"); continue }
+            if (alive.isEmpty()) {
+                // Se avisa durante 30 días; después se deja de insistir (hay tipos que el negocio casi no usa).
+                val last = ranges.mapNotNull { it.expiresAt }.maxOrNull() ?: continue
+                if (now - last <= ALERT_DAYS * DAY_MS) out += FiscalAlert(true, "Las secuencias de $name vencieron", "No se puede facturar ${t.short.lowercase()}. $ask")
+                continue
+            }
             val total = alive.sumOf { it.toNo - it.fromNo + 1 }
             val free = alive.sumOf { r ->
                 val own = blocks.filter { it.parentId == r.id }
