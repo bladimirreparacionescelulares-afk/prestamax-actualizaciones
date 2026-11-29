@@ -747,6 +747,8 @@ fun TicketPreview(ticket: Ticket, modifier: Modifier = Modifier, logo: com.vitri
                     fontSize = (if (big) base * 2 else base).sp,
                     lineHeight = (if (big) base * 2.4f else base * 1.4f).sp,
                     fontWeight = if (line.style == Ticket.Style.Normal) FontWeight.Normal else FontWeight.Bold,
+                    // Sin el espaciado extra de la letra de la app: cada letra ocupa lo mismo que en la impresora.
+                    letterSpacing = 0.sp,
                     color = if (line.inverse) androidx.compose.ui.graphics.Color.White else ink,
                     softWrap = false,
                     maxLines = 1,
