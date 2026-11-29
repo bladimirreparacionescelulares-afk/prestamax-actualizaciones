@@ -47,6 +47,9 @@ SELECT * FROM sale WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt DES
 selectById:
 SELECT * FROM sale WHERE id = ?;
 
+selectByNumber:
+SELECT * FROM sale WHERE number = ? ORDER BY createdAt DESC LIMIT 1;
+
 selectByClient:
 SELECT * FROM sale WHERE clientId = ? ORDER BY createdAt DESC;
 

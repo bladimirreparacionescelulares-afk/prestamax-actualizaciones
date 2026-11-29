@@ -15,65 +15,123 @@ import java.text.Normalizer
  * Un ticket como lista de líneas con formato. Sirve para imprimir (ESC/POS)
  * y para mostrar la vista previa en pantalla con el mismo contenido.
  */
-class Ticket(val width: Int) {
+class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
     enum class Style { Normal, Bold, Big }
     enum class Align { Left, Center, Right }
-    data class Line(val text: String, val style: Style = Style.Normal, val align: Align = Align.Left, val qr: String? = null)
+
+    /** Diseños del ticket (2.6): "Ordenado" (columnas) y "Moderno" (franjas negras por sección). */
+    enum class Design(val title: String, val detail: String) {
+        CLASSIC("Ordenado", "Columnas alineadas y el total en una franja negra"),
+        MODERN("Moderno", "Secciones con franjas negras y el total centrado");
+
+        companion object {
+            fun of(key: String) = entries.firstOrNull { it.name == key } ?: CLASSIC
+        }
+    }
+
+    /**
+     * Una línea del ticket. [inverse]: letras blancas sobre fondo negro (franja). [logo]: aquí va el logo del negocio.
+     * [qr] y [barcode]: códigos que dibuja la propia impresora.
+     */
+    data class Line(
+        val text: String, val style: Style = Style.Normal, val align: Align = Align.Left, val qr: String? = null,
+        val inverse: Boolean = false, val barcode: String? = null, val logo: Boolean = false,
+    )
 
     val lines = mutableListOf<Line>()
 
+    /** Caracteres por línea con ese estilo (la letra grande ocupa el doble). */
+    fun cols(style: Style) = if (style == Style.Big) width / 2 else width
+
     fun center(text: String, style: Style = Style.Normal) {
-        val w = if (style == Style.Big) width / 2 else width
-        wrap(text, w).forEach { lines += Line(it, style, Align.Center) }
+        wrap(text, cols(style)).forEach { lines += Line(it, style, Align.Center) }
     }
 
     fun left(text: String, style: Style = Style.Normal) {
         wrap(text, width).forEach { lines += Line(it, style, Align.Left) }
     }
 
+    /** Texto con sangría: las líneas que no caben siguen con la misma sangría. */
+    fun indented(indent: Int, text: String, style: Style = Style.Normal) {
+        wrap(text, width - indent).forEach { lines += Line(" ".repeat(indent) + it, style) }
+    }
+
     /** Línea ya formateada (columnas): se respeta tal cual, recortada al ancho. */
     fun raw(text: String, style: Style = Style.Normal) {
-        lines += Line(text.take(if (style == Style.Big) width / 2 else width), style)
+        lines += Line(text.take(cols(style)), style)
     }
 
     /** Código QR impreso por la propia impresora (comando ESC/POS). */
     fun qr(data: String) { lines += Line("[ QR $data ]", Style.Normal, Align.Center, qr = data) }
 
+    /** Código de barras (Code 128) impreso por la impresora, con el texto debajo. */
+    fun barcode(data: String) {
+        lines += Line("[ $data ]", Style.Normal, Align.Center, barcode = data)
+        center(data)
+    }
+
+    /** Lugar del logo: se imprime solo si el negocio tiene logo y está encendido en Configuración. */
+    fun logo() { lines += Line("[ LOGO ]", Style.Normal, Align.Center, logo = true) }
+
     fun separator(c: Char = '-') { lines += Line(c.toString().repeat(width)) }
 
     fun blank() { lines += Line("") }
 
+    /** Franja negra de lado a lado con el texto en blanco. */
+    fun band(text: String, align: Align = Align.Center, style: Style = Style.Bold) {
+        val t = if (align == Align.Left) " $text" else text
+        lines += Line(t.take(cols(style)), style, align, inverse = true)
+    }
+
+    /** Título de una sección: en negrita centrado (Ordenado) o en una franja negra (Moderno). */
+    fun title(text: String) = if (design == Design.MODERN) band(text) else center(text, Style.Bold)
+
     /** Texto a la izquierda y a la derecha en la misma línea. */
-    fun pair(left: String, right: String, style: Style = Style.Normal) {
+    fun pair(left: String, right: String, style: Style = Style.Normal, inverse: Boolean = false) {
         // Si no cabe en letra grande, se imprime en negrita de tamaño normal.
-        if (style == Style.Big && left.length + right.length + 1 > width / 2) return pair(left, right, Style.Bold)
-        val w = if (style == Style.Big) width / 2 else width
+        if (style == Style.Big && left.length + right.length + 1 > width / 2) return pair(left, right, Style.Bold, inverse)
+        val w = cols(style)
         val space = w - right.length - 1
         val l = if (left.length > space) left.take(space.coerceAtLeast(0)) else left
-        lines += Line(l + " ".repeat((w - l.length - right.length).coerceAtLeast(1)) + right, style)
+        lines += Line(l + " ".repeat((w - l.length - right.length).coerceAtLeast(1)) + right, style, inverse = inverse)
+    }
+
+    /**
+     * Etiqueta a la izquierda y valor a la derecha. Si el valor es largo (un cliente con nombre largo),
+     * la etiqueta va sola y el valor debajo, a la derecha, sin cortarse.
+     */
+    fun kv(label: String, value: String, style: Style = Style.Normal) {
+        if (label.length + value.length + 1 <= width) return pair(label, value, style)
+        left(label, style)
+        wrap(value, width - 2).forEach { lines += Line(it, style, Align.Right) }
     }
 
     /** Vista previa como texto plano. */
     fun preview(): String = lines.joinToString("\n") { aligned(it) }
 
-    /** Texto de la línea ya alineado dentro de su ancho (la mitad en letra grande). */
+    /** Texto de la línea ya alineado dentro de su ancho (la mitad en letra grande). Las franjas llegan de lado a lado. */
     fun aligned(line: Line): String {
-        val w = if (line.style == Style.Big) width / 2 else width
-        return when (line.align) {
+        val w = cols(line.style)
+        val t = when (line.align) {
             Align.Left -> line.text
             Align.Center -> " ".repeat(((w - line.text.length) / 2).coerceAtLeast(0)) + line.text
             Align.Right -> line.text.padStart(w)
         }
+        return if (line.inverse) t.padEnd(w) else t
     }
 
-    /** Bytes ESC/POS para impresoras térmicas compatibles con Epson. */
-    fun escPos(ascii: Boolean, openDrawer: Boolean, cut: Boolean = true): ByteArray {
+    /** Bytes ESC/POS para impresoras térmicas compatibles con Epson. [logo]: el logo ya en puntos (o null para no imprimirlo). */
+    fun escPos(ascii: Boolean, openDrawer: Boolean, cut: Boolean = true, logo: MonoBitmap? = null): ByteArray {
         val out = ByteArrayOutputStream()
         val cp850 = if (ascii) null else runCatching { Charset.forName("IBM850") }.getOrNull()
         fun cmd(vararg b: Int) = b.forEach { out.write(it) }
         cmd(0x1B, 0x40) // inicializar
         if (cp850 != null) cmd(0x1B, 0x74, 2) // tabla de caracteres PC850 (acentos y ñ)
         for (line in lines) {
+            if (line.logo) {
+                if (logo != null) { out.write(LogoRaster.escPos(logo)); cmd(0x1B, 0x64, 1) }
+                continue
+            }
             cmd(0x1B, 0x61, when (line.align) { Align.Left -> 0; Align.Center -> 1; Align.Right -> 2 })
             if (line.qr != null) {
                 val data = line.qr.toByteArray(Charsets.US_ASCII)
@@ -87,13 +145,26 @@ class Ticket(val width: Int) {
                 out.write(0x0A)
                 continue
             }
+            if (line.barcode != null) {
+                val data = ("{B" + stripAccents(line.barcode)).toByteArray(Charsets.US_ASCII)
+                cmd(0x1D, 0x68, 64)                        // alto: 64 puntos (8 mm)
+                cmd(0x1D, 0x77, if (width >= 48) 3 else 2)  // ancho de cada barra
+                cmd(0x1D, 0x48, 0)                         // sin texto (lo imprimimos aparte)
+                cmd(0x1D, 0x6B, 73, data.size)             // Code 128
+                out.write(data)
+                out.write(0x0A)
+                continue
+            }
             when (line.style) {
                 Style.Normal -> { cmd(0x1B, 0x45, 0); cmd(0x1D, 0x21, 0x00) }
                 Style.Bold -> { cmd(0x1B, 0x45, 1); cmd(0x1D, 0x21, 0x00) }
                 Style.Big -> { cmd(0x1B, 0x45, 1); cmd(0x1D, 0x21, 0x11) }
             }
-            val text = if (cp850 != null) line.text else stripAccents(line.text)
+            // La franja negra se imprime en blanco sobre negro y ocupa todo el ancho (alineada a la izquierda, ya con espacios).
+            val body = if (line.inverse) { cmd(0x1B, 0x61, 0); cmd(0x1D, 0x42, 1); aligned(line) } else line.text
+            val text = if (cp850 != null) body else stripAccents(body)
             out.write(text.toByteArray(cp850 ?: Charsets.US_ASCII))
+            if (line.inverse) cmd(0x1D, 0x42, 0)
             out.write(0x0A)
         }
         cmd(0x1B, 0x45, 0); cmd(0x1D, 0x21, 0x00); cmd(0x1B, 0x61, 0)
@@ -136,52 +207,90 @@ class Ticket(val width: Int) {
             return out
         }
 
+        /** Ticket vacío con el ancho del papel y el diseño elegidos en Configuración. */
+        fun of(s: AppSettings) = Ticket(s.ticketChars, Design.of(s.ticketDesign))
+
+        /** Número de la venta como sale en el ticket y en su código de barras: V0123. */
+        fun saleCode(number: Long) = "V" + number.toString().padStart(4, '0')
+
+        /** Lee el código de barras de un ticket (V0123) y devuelve el número de la venta, o null si no es uno. */
+        fun parseSaleCode(text: String): Long? = Regex("^[Vv]#?0*(\\d{1,9})$").find(text.trim())?.groupValues?.get(1)?.toLongOrNull()
+
         fun forSale(
             s: AppSettings, sale: Sale, items: List<SaleItem>, reprint: Boolean = false, repair: com.vitrinapos.db.RepairOrder? = null,
             ecf: com.vitrinapos.db.EcfDoc? = null, branch: com.vitrinapos.db.Branch? = null,
         ): Ticket {
-            val t = Ticket(s.ticketChars)
+            val t = of(s)
+            val modern = t.design == Design.MODERN
+            val narrow = t.width < 48
             header(t, s, fiscal = ecf != null, branch = branch)
-            t.separator()
+            if (modern) t.blank() else t.separator('=')
             if (ecf != null) fiscalHead(t, ecf)
+            else if (modern) { t.band("TICKET DE VENTA"); t.blank() }
             if (repair != null) {
-                t.center("COMPROBANTE DE ENTREGA", Style.Bold)
+                t.title("COMPROBANTE DE ENTREGA")
                 t.center(com.vitrinapos.data.repairCode(repair.number), Style.Big)
                 t.left("Equipo: ${com.vitrinapos.data.DeviceTypes.label(repair.deviceType)} ${listOf(repair.brand, repair.model).filter { it.isNotBlank() }.joinToString(" ")}".trim())
                 if (repair.serial.isNotBlank()) t.left("${if (repair.deviceType == com.vitrinapos.data.DeviceTypes.PHONE) "IMEI" else "Serie"}: ${repair.serial}")
                 t.left("Recibido: ${Time.date(repair.createdAt)}")
-                t.separator()
+                if (modern) t.blank() else t.separator()
             }
-            t.pair(if (sale.number < 0) "Venta P${-sale.number}" else "Venta #${sale.number.toString().padStart(4, '0')}", Time.dateTime(sale.createdAt))
-            t.left("Cliente: ${ecf?.buyerName?.ifBlank { null } ?: sale.clientName}")
+            // Datos de la venta.
+            val number = if (sale.number < 0) "P${-sale.number}" else "#" + sale.number.toString().padStart(4, '0')
+            val client = ecf?.buyerName?.ifBlank { null } ?: sale.clientName
             val seller = sale.userName.ifBlank { s.sellerName }
-            if (seller.isNotBlank()) t.left("Atendió: $seller")
-            if (sale.number < 0) t.center("Venta sin conexión: el número final se asigna al sincronizar")
-            if (reprint) t.center("*** COPIA ***", Ticket.Style.Bold)
-            if (sale.status != "OK") t.center("*** VENTA ANULADA ***", Ticket.Style.Bold)
-            t.separator()
-            // Cada artículo en dos renglones: el nombre completo y debajo cantidad x precio con su importe.
-            t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
-            items.forEach {
-                t.left(it.name)
-                t.pair("   ${it.qty.fmtQty()} x ${Money.plain(it.price)}", Money.plain(Math.round(it.qty * it.price)))
-                it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.left("   IMEI: $sn") }
+            if (modern) {
+                t.kv("Venta", number); t.kv("Fecha", Time.dateTime(sale.createdAt)); t.kv("Cliente", client)
+                if (seller.isNotBlank()) t.kv("Atendió", seller)
+            } else {
+                val head = "Venta $number"
+                val date = Time.dateTime(sale.createdAt)
+                if (head.length + date.length + 1 <= t.width) t.pair(head, date) else { t.pair(head, Time.date(sale.createdAt)); t.pair("Hora", Time.time(sale.createdAt)) }
+                t.left("Cliente: $client")
+                if (seller.isNotBlank()) t.left("Atendió: $seller")
             }
-            t.separator()
-            val units = items.sumOf { it.qty }
-            t.pair("Artículos", units.fmtQty())
+            if (sale.number < 0) t.center("Venta sin conexión: el número final se asigna al sincronizar")
+            if (reprint) t.center("*** COPIA ***", Style.Bold)
+            if (sale.status != "OK") t.center("*** VENTA ANULADA ***", Style.Bold)
+            // Artículos.
+            if (modern) { t.blank(); t.band("ARTÍCULOS", Align.Left) } else t.separator()
+            if (!modern && !narrow) {
+                // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE; debajo, el código y el precio de cada uno.
+                val amountW = 12
+                t.pair("CANT DESCRIPCIÓN", "IMPORTE", Style.Bold)
+                items.forEach {
+                    val amount = Money.plain(Math.round(it.qty * it.price))
+                    val names = wrap(it.name, t.width - 6 - amountW)
+                    t.raw(it.qty.fmtQty().padStart(4).take(4) + "  " + names.first().padEnd(t.width - 6 - amountW) + amount.padStart(amountW))
+                    names.drop(1).forEach { n -> t.raw("      $n") }
+                    val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
+                    if (detail.isNotEmpty()) t.indented(6, detail.joinToString(" · "))
+                    it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(6, "IMEI: $sn") }
+                }
+            } else {
+                // 58 mm y Moderno: el nombre completo y debajo cantidad x precio con su importe.
+                if (!modern) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
+                items.forEach {
+                    t.left(it.name, if (modern) Style.Bold else Style.Normal)
+                    t.pair("  ${it.qty.fmtQty()} x ${Money.plain(it.price)}", Money.plain(Math.round(it.qty * it.price)))
+                    it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.left("  IMEI: $sn") }
+                }
+            }
+            if (modern) t.separator('.') else t.separator()
             totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L)
-            t.separator('=')
+            // Pago.
+            val units = items.sumOf { it.qty }
             if (sale.paymentMethod == PaymentMethods.CASH) {
-                t.pair("Forma de pago", "Efectivo")
-                t.pair("Recibido", Money.plain(sale.received))
-                t.pair("Cambio", Money.plain(sale.changeDue), Style.Bold)
+                t.pair(if (modern) "Pago en efectivo" else "Efectivo", Money.plain(sale.received))
+                t.pair(if (modern) "Su cambio" else "Cambio", Money.plain(sale.changeDue), Style.Bold)
             } else {
                 t.pair("Forma de pago", sale.paymentMethod)
             }
+            t.pair("Artículos", units.fmtQty())
+            if (!modern) t.separator('=')
             if (ecf != null) fiscalFoot(t, s, ecf)
             if (repair != null) {
-                t.separator()
+                if (modern) { t.blank(); t.band("GARANTÍA") } else t.separator()
                 val until = repair.deliveredAt?.takeIf { repair.warrantyDays > 0 }?.let { Time.addDays(Time.startOfDay(it), repair.warrantyDays.toInt()) }
                 if (until != null) {
                     t.center("GARANTÍA: ${repair.warrantyDays} DÍAS", Style.Bold)
@@ -195,7 +304,14 @@ class Ticket(val width: Int) {
                 t.center("______________________________".take(t.width - 4))
                 t.center("Recibí conforme")
             }
-            footer(t, s)
+            val code = if (s.ticketBarcode && sale.number > 0) saleCode(sale.number) else null
+            if (modern) {
+                footer(t, s)
+                if (code != null) { t.blank(); t.barcode(code) }
+            } else {
+                if (code != null) { t.blank(); t.barcode(code) }
+                footer(t, s)
+            }
             return t
         }
 
@@ -205,10 +321,10 @@ class Ticket(val width: Int) {
             s: AppSettings, opened: Long, closed: Long, sm: com.vitrinapos.data.Repository.CashSummary, counted: Long,
             user: String, notes: String, bills: List<Pair<Long, Int>> = emptyList(), branch: com.vitrinapos.db.Branch? = null,
         ): Ticket {
-            val t = Ticket(s.ticketChars)
+            val t = of(s)
             header(t, s, branch = branch)
             t.separator()
-            t.center("CORTE DE CAJA", Style.Bold)
+            t.title("CORTE DE CAJA")
             t.pair("Apertura", Time.dateTime(opened))
             t.pair("Cierre", Time.dateTime(closed))
             if (user.isNotBlank()) t.left("Cerró: $user")
@@ -237,11 +353,11 @@ class Ticket(val width: Int) {
         }
 
         fun forRepair(s: AppSettings, r: com.vitrinapos.db.RepairOrder, branch: com.vitrinapos.db.Branch? = null): Ticket {
-            val t = Ticket(s.ticketChars)
+            val t = of(s)
             val sym = s.currencySymbol
             header(t, s, branch = branch)
             t.separator()
-            t.center("COMPROBANTE DE RECEPCIÓN", Style.Bold)
+            t.title("COMPROBANTE DE RECEPCIÓN")
             t.center(com.vitrinapos.data.repairCode(r.number), Style.Big)
             t.separator()
             t.pair("Fecha", Time.dateTime(r.createdAt))
@@ -279,21 +395,30 @@ class Ticket(val width: Int) {
             return t
         }
 
+        /** Ticket de prueba: sirve también de muestra del diseño elegido (con un artículo y los totales). */
         fun test(s: AppSettings): Ticket {
-            val t = Ticket(s.ticketChars)
+            val t = of(s)
+            val modern = t.design == Design.MODERN
             header(t, s)
-            t.separator()
-            t.center("TICKET DE PRUEBA", Style.Bold)
-            t.left("Papel: ${s.paperWidthMm} mm (${s.ticketChars} caracteres)")
+            if (modern) t.blank() else t.separator('=')
+            t.title("TICKET DE PRUEBA")
+            t.left("Diseño: ${t.design.title} · Papel ${s.paperWidthMm} mm (${s.ticketChars} letras)")
             t.left("Acentos: á é í ó ú ñ Ñ ¿? ¡!")
-            t.separator('=')
-            t.pair("Total", Money.format(123450, s.currencySymbol), Style.Big)
+            if (modern) { t.blank(); t.band("ARTÍCULOS", Align.Left) } else { t.separator(); t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold) }
+            t.left("Artículo de ejemplo", if (modern) Style.Bold else Style.Normal)
+            t.pair("  2 x ${Money.plain(61725)}", Money.plain(123450))
+            if (modern) t.separator('.') else t.separator()
+            val tax = Math.round(123450 - 123450 / (1 + s.taxRate / 100))
+            totals(t, s, 123450, 0, tax, 123450, true)
+            if (!modern) t.separator('=')
+            if (s.ticketBarcode) { t.blank(); t.barcode(saleCode(123)) }
             footer(t, s)
             return t
         }
 
-        /** Encabezado. Con [branch], el nombre, la dirección y el teléfono de esa sucursal. */
+        /** Encabezado: logo, nombre en letra grande y los datos del negocio. Con [branch], los de esa sucursal. */
         private fun header(t: Ticket, s: AppSettings, fiscal: Boolean = false, branch: com.vitrinapos.db.Branch? = null) {
+            if (s.ticketLogo && !s.logoPath.isNullOrBlank()) t.logo()
             t.center(s.businessName.ifBlank { "Mi Tienda" }, Style.Big)
             if (branch != null && branch.id != com.vitrinapos.data.MAIN_BRANCH) t.center(branch.name, Style.Bold)
             if (s.businessTagline.isNotBlank()) t.center(s.businessTagline)
@@ -305,26 +430,36 @@ class Ticket(val width: Int) {
             val idLabel = if (com.vitrinapos.fiscal.TaxId.digits(id).length == 11) "Cédula" else "RNC"
             val phone = branch?.phone?.takeIf { it.isNotBlank() } ?: s.phone
             val contact = listOfNotNull(phone.takeIf { it.isNotBlank() }?.let { "Tel. $it" }, id.takeIf { it.isNotBlank() }?.let { "$idLabel $it" })
-            if (contact.isNotEmpty()) t.center(contact.joinToString(" · "))
+            // Si no caben juntos en una línea, cada uno en la suya (en 58 mm).
+            if (contact.isNotEmpty()) {
+                val joined = contact.joinToString("  ·  ")
+                if (joined.length <= t.width) t.center(joined) else contact.forEach { t.center(it) }
+            }
         }
 
         /** Encabezado del e-CF: tipo de comprobante, e-NCF y comprador. */
         private fun fiscalHead(t: Ticket, d: com.vitrinapos.db.EcfDoc) {
             val type = com.vitrinapos.fiscal.EcfType.of(d.type.toInt())
-            t.center(type.title.uppercase(), Style.Bold)
-            t.pair("e-NCF", d.encf, Style.Bold)
+            if (t.design == Design.MODERN) {
+                t.band(type.title.uppercase())
+                t.center("e-NCF  ${d.encf}", Style.Bold)
+            } else {
+                t.center(type.title.uppercase(), Style.Bold)
+                t.center("e-NCF ${d.encf}", Style.Bold)
+            }
             xmlValue(d.xml, "FechaVencimientoSecuencia")?.let { t.pair("Vence secuencia", it) }
             if (d.buyerRnc.isNotBlank()) {
                 t.left("${if (d.buyerRnc.length == 11) "Cédula" else "RNC"} comprador: ${d.buyerRnc}")
                 if (d.buyerName.isNotBlank()) t.left(d.buyerName)
             }
             if (d.refEncf.isNotBlank()) t.left("Modifica: ${d.refEncf}")
-            t.separator()
+            if (t.design == Design.MODERN) t.blank() else t.separator()
         }
 
         /** Pie del e-CF: QR de consulta, código de seguridad y fecha de firma (Informe Técnico, 18.2.3). */
         private fun fiscalFoot(t: Ticket, s: AppSettings, d: com.vitrinapos.db.EcfDoc) {
-            t.separator()
+            if (t.design == Design.MODERN) { t.blank(); t.band("COMPROBANTE FISCAL") }
+            t.blank()
             val issued = com.vitrinapos.fiscal.EcfIssued(d.type.toInt(), d.encf, "", d.securityCode, d.signedAt, d.total, d.buyerRnc)
             t.qr(com.vitrinapos.fiscal.Ecf.qrUrl(com.vitrinapos.fiscal.DgiiEnv.of(d.env.ifBlank { s.fiscalEnv }), com.vitrinapos.fiscal.TaxId.digits(s.fiscalRnc), issued, d.signedAt))
             t.center("Código de seguridad: ${d.securityCode}")
@@ -336,19 +471,43 @@ class Ticket(val width: Int) {
             Regex("<$tag>([^<]*)</$tag>").find(xml)?.groupValues?.get(1)
 
         private fun totals(t: Ticket, s: AppSettings, gross: Long, discount: Long, tax: Long, total: Long, included: Boolean) {
-            t.pair("Subtotal", Money.plain(gross))
-            if (discount > 0) t.pair("Descuento", "-" + Money.plain(discount))
-            if (tax > 0) {
-                val label = "${s.taxName} ${s.taxRate.fmtQty()}%" + if (included) " incl." else ""
-                t.pair(label, Money.plain(tax))
+            val taxLabel = "${s.taxName} ${s.taxRate.fmtQty()}%" + if (included) " incl." else ""
+            if (t.design == Design.MODERN) {
+                t.pair("Subtotal", Money.plain(gross))
+                if (discount > 0) t.pair("Descuento", "-" + Money.plain(discount))
+                if (tax > 0) t.pair(taxLabel, Money.plain(tax))
+                t.blank()
+                t.center("TOTAL A PAGAR", Style.Bold)
+                val amount = Money.format(total, s.currencySymbol)
+                if (amount.length <= t.width / 2) t.center(amount, Style.Big) else t.center(amount, Style.Bold)
+                t.blank()
+                return
             }
-            t.separator()
-            t.pair("TOTAL", Money.format(total, s.currencySymbol), Style.Big)
+            // Ordenado: los importes con sangría, alineados a la derecha, y el total en una franja negra.
+            val ind = if (t.width >= 48) 18 else 8
+            fun right(a: String, b: String) = t.raw(" ".repeat(ind) + a.padEnd(t.width - ind - b.length) + b)
+            right("Subtotal", Money.plain(gross))
+            if (discount > 0) right("Descuento", "-" + Money.plain(discount))
+            if (tax > 0) right(taxLabel, Money.plain(tax))
+            val amount = Money.format(total, s.currencySymbol)
+            if ("TOTAL".length + amount.length + 1 <= t.width / 2) {
+                t.pair("TOTAL", amount, Style.Big, inverse = true)
+            } else {
+                // 58 mm: el título en una franja y el importe grande debajo, también en negro.
+                t.pair("TOTAL A PAGAR", s.currencySymbol.trim(), Style.Bold, inverse = true)
+                val plain = Money.plain(total)
+                if (plain.length <= t.width / 2) t.lines += Line(plain, Style.Big, Align.Right, inverse = true)
+                else t.lines += Line(plain, Style.Bold, Align.Right, inverse = true)
+            }
         }
 
         private fun footer(t: Ticket, s: AppSettings) {
             t.blank()
-            if (s.ticketFooter.isNotBlank()) t.center(s.ticketFooter)
+            if (s.ticketFooter.isBlank()) return
+            // La primera línea del mensaje en negrita ("¡Gracias por su compra!"), el resto normal.
+            val parts = s.ticketFooter.trim().split('\n')
+            t.center(parts.first(), Style.Bold)
+            parts.drop(1).filter { it.isNotBlank() }.forEach { t.center(it) }
         }
     }
 }

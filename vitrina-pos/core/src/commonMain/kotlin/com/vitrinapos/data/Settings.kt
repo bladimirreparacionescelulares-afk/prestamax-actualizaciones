@@ -17,6 +17,12 @@ data class AppSettings(
     val printerName: String = "",
     val ticketFooter: String = "¡Gracias por su compra!",
     val ticketAscii: Boolean = false,
+    /** Diseño del ticket (2.6): CLASSIC = "Ordenado" (columnas) o MODERN = "Moderno" (franjas). */
+    val ticketDesign: String = "CLASSIC",
+    /** Imprimir el logo del negocio arriba del ticket. */
+    val ticketLogo: Boolean = true,
+    /** Código de barras de la venta al final del ticket (para buscarla rápido al devolver). */
+    val ticketBarcode: Boolean = true,
     val autoPrint: Boolean = true,
     val openDrawer: Boolean = false,
     val quoteValidDays: Int = 15,
@@ -132,6 +138,9 @@ data class AppSettings(
         "printerName" to printerName,
         "ticketFooter" to ticketFooter,
         "ticketAscii" to ticketAscii.toString(),
+        "ticketDesign" to ticketDesign,
+        "ticketLogo" to ticketLogo.toString(),
+        "ticketBarcode" to ticketBarcode.toString(),
         "autoPrint" to autoPrint.toString(),
         "openDrawer" to openDrawer.toString(),
         "quoteValidDays" to quoteValidDays.toString(),
@@ -226,6 +235,9 @@ data class AppSettings(
                 printerName = s("printerName", d.printerName),
                 ticketFooter = s("ticketFooter", d.ticketFooter),
                 ticketAscii = b("ticketAscii", d.ticketAscii),
+                ticketDesign = m["ticketDesign"]?.takeIf { it in setOf("CLASSIC", "MODERN") } ?: d.ticketDesign,
+                ticketLogo = b("ticketLogo", d.ticketLogo),
+                ticketBarcode = b("ticketBarcode", d.ticketBarcode),
                 autoPrint = b("autoPrint", d.autoPrint),
                 openDrawer = b("openDrawer", d.openDrawer),
                 quoteValidDays = i("quoteValidDays", d.quoteValidDays),

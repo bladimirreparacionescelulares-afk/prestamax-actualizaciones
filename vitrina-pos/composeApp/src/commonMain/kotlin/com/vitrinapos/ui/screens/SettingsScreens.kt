@@ -376,6 +376,29 @@ fun SettingsScreen() {
                     }
                 }
             }
+            // ---- Diseño del ticket (2.6) ----
+            AppCard {
+                Text("Diseño del ticket", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    Ticket.Design.entries.forEachIndexed { i, design ->
+                        SegmentedButton(selected = d.ticketDesign == design.name, onClick = { d = d.copy(ticketDesign = design.name) },
+                            shape = SegmentedButtonDefaults.itemShape(i, Ticket.Design.entries.size)) { Text(design.title) }
+                    }
+                }
+                Text(Ticket.Design.of(d.ticketDesign).detail, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(10.dp))
+                // Muestra con el diseño, el papel, el logo y el mensaje elegidos (sin guardar todavía).
+                val sample = Ticket.test(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate))
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.line).padding(vertical = 12.dp),
+                    contentAlignment = Alignment.TopCenter) {
+                    Surface(shape = RoundedCornerShape(4.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 2.dp) {
+                        TicketPreview(sample, Modifier.padding(horizontal = 8.dp, vertical = 12.dp), rememberTicketLogo(d))
+                    }
+                }
+            }
+            SwitchRow("Logo en el ticket", if (d.logoPath == null) "Sube el logo en Datos del negocio" else "Se imprime en blanco y negro, con sombreado", d.ticketLogo) { d = d.copy(ticketLogo = it) }
+            SwitchRow("Código de barras de la venta", "Al final del ticket: escanéalo en Ventas para encontrar la venta al devolver", d.ticketBarcode) { d = d.copy(ticketBarcode = it) }
             SwitchRow("Imprimir al cobrar", "Imprime el ticket automáticamente en cada venta", d.autoPrint) { d = d.copy(autoPrint = it) }
             SwitchRow("Abrir gaveta de dinero", "Si tienes gaveta conectada a la impresora", d.openDrawer) { d = d.copy(openDrawer = it) }
             SwitchRow("Imprimir sin acentos", "Actívalo si tu impresora muestra símbolos raros en á, é, ñ", d.ticketAscii) { d = d.copy(ticketAscii = it) }

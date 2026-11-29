@@ -195,6 +195,14 @@ suspend fun AppState.openRepairByCode(text: String): Boolean {
     return true
 }
 
+/** Abre la venta si el texto es el código de barras de un ticket (V0123). Devuelve true si lo era. */
+suspend fun AppState.openSaleByCode(text: String): Boolean {
+    val n = Ticket.parseSaleCode(text) ?: return false
+    val sale = repo.saleByNumber(n)
+    if (sale == null) toast("No existe la venta ${text.trim()}") else open(Screen.SaleDetail(sale.id))
+    return true
+}
+
 // ================= Lista del taller =================
 
 @Composable
@@ -874,7 +882,7 @@ fun RepairDetailScreen(id: Long) {
             title = { Text(if (deliveryTicket != null) "Entrega ${r.code}" else "Comprobante ${r.code}") },
             text = {
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.White).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
-                    TicketPreview(deliveryTicket ?: Ticket.forRepair(s, r, app.repo.branchById(r.branchId)), Modifier.padding(12.dp))
+                    TicketPreview(deliveryTicket ?: Ticket.forRepair(s, r, app.repo.branchById(r.branchId)), Modifier.padding(12.dp), rememberTicketLogo(s))
                 }
             },
             confirmButton = { TextButton(onClick = { receipt = false; deliveryTicket?.let { app.print(it) } ?: app.printRepairReceipt(r) }) { Icon(Icons.Rounded.Print, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Imprimir") } },

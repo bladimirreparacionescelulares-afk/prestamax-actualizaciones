@@ -129,6 +129,8 @@ fun PosScreen(wide: Boolean) {
     val scanner = rememberBarcodeScanner { code ->
         if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
             scope.launch { app.openRepairByCode(code) }
+        } else if (Ticket.parseSaleCode(code) != null && products.none { it.code.equals(code.trim(), true) }) {
+            scope.launch { app.openSaleByCode(code) }
         } else if (!app.addByCode(code, products)) {
             app.toast("No hay producto con el código $code")
             if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = code))
@@ -150,6 +152,9 @@ fun PosScreen(wide: Boolean) {
                         if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
                             scope.launch { app.openRepairByCode(q) }
+                        } else if (Ticket.parseSaleCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
+                            val q = query; query = ""
+                            scope.launch { app.openSaleByCode(q) }
                         } else if (app.addByCode(query, products)) query = ""
                     },
                 )

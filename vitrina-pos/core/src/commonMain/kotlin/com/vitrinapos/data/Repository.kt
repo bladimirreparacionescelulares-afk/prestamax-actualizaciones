@@ -1196,6 +1196,7 @@ class Repository(val platform: CorePlatform) {
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
         "fiscalCertOnClients" -> "firmar sin internet en los equipos"; "fiscalCloudCert" -> "certificado digital en la nube"
         "fiscalCertCopies" -> "copias del certificado en los equipos"
+        "ticketDesign" -> "diseño del ticket"; "ticketLogo" -> "logo en el ticket"; "ticketBarcode" -> "código de barras en el ticket"
         else -> k
     }
 
@@ -1796,6 +1797,9 @@ class Repository(val platform: CorePlatform) {
     suspend fun reserveFiscalBlock(type: Int) { run(Op.ReserveFiscalBlock(type, deviceId, settings.value.fiscalBlockSize)) }
 
     suspend fun saleById(id: Long): Sale? = withContext(io) { db.saleQueries.selectById(id).executeAsOneOrNull() }
+
+    /** Venta por su número (el del ticket y su código de barras, V0123). */
+    suspend fun saleByNumber(n: Long): Sale? = withContext(io) { db.saleQueries.selectByNumber(n).executeAsOneOrNull() }
 
     suspend fun saleItems(id: Long): List<SaleItem> = withContext(io) { db.saleQueries.itemsBySale(id).executeAsList() }
 

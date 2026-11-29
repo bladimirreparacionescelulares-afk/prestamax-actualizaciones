@@ -83,6 +83,11 @@ fun ScannerScreen(mode: String) {
             scope.launch { if (app.openRepairByCode(code)) app.stack.remove(Screen.Scanner(mode)) }
             return
         }
+        if (p == null && com.vitrinapos.print.Ticket.parseSaleCode(code) != null) {
+            app.platform.scanFeedback(true)
+            scope.launch { if (app.openSaleByCode(code)) app.stack.remove(Screen.Scanner(mode)) }
+            return
+        }
         if (p == null) {
             unknown = code
             last = null

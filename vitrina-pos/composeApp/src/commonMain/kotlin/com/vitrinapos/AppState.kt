@@ -425,11 +425,34 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         requestPrinterPermission {
             scope.launch {
                 val result = runCatching {
-                    sendToPrinter(PrinterDevice(s.printerId, s.printerName), ticket.escPos(s.ticketAscii, s.openDrawer))
+                    val logo = withContext(platform.io) { ticketLogo(s) }
+                    sendToPrinter(PrinterDevice(s.printerId, s.printerName), ticket.escPos(s.ticketAscii, s.openDrawer, logo = logo))
                 }
                 toast(result.fold({ "Ticket enviado a ${s.printerName.ifBlank { "la impresora" }}" }, { "No se pudo imprimir: ${it.message ?: "revisa la impresora"}" }))
             }
         }
+    }
+
+    private var logoCache: Pair<String, com.vitrinapos.print.MonoBitmap?>? = null
+
+    /**
+     * Logo del negocio listo para la impresora térmica (2.6): en puntos negros, tramado y del ancho del papel.
+     * Null si no hay logo o si está apagado en Configuración. Se guarda para no volver a prepararlo en cada ticket.
+     */
+    fun ticketLogo(s: AppSettings = settingsNow): com.vitrinapos.print.MonoBitmap? {
+        if (!s.ticketLogo) return null
+        val file = repo.imageFile(s.logoPath) ?: return null
+        val key = "${file.path}:${file.lastModified()}:${s.paperWidthMm}"
+        logoCache?.takeIf { it.first == key }?.let { return it.second }
+        val logo = runCatching {
+            val img = platform.decodeImage(file, 1024) ?: return@runCatching null
+            val px = IntArray(img.width * img.height)
+            img.readPixels(px, 0, 0, img.width, img.height)
+            val dots = com.vitrinapos.print.LogoRaster.logoDots(s.paperWidthMm)
+            com.vitrinapos.print.LogoRaster.fromArgb(px, img.width, img.height, dots, dots * 2 / 3)
+        }.getOrNull()
+        logoCache = key to logo
+        return logo
     }
 
     /** Envía bytes a una impresora: de red (IP), Bluetooth o instalada en Windows. */
