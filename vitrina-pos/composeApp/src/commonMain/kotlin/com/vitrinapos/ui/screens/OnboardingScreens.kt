@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import androidx.compose.material.icons.rounded.Spa
 import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.SampleData
@@ -75,6 +76,7 @@ private fun BusinessType.icon(): ImageVector = when (this) {
     BusinessType.HARDWARE -> Icons.Rounded.Handyman
     BusinessType.CLOTHES -> Icons.Rounded.Checkroom
     BusinessType.PHARMACY -> Icons.Rounded.LocalPharmacy
+    BusinessType.SPA -> Icons.Rounded.Spa
     BusinessType.OTHER -> Icons.Rounded.MoreHoriz
 }
 
@@ -126,7 +128,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                 }
                 app.repo.saveSettings(
                     app.settingsNow.copy(
-                        businessType = mods.businessType, modTaller = mods.modTaller, modImei = mods.modImei, modVariants = mods.modVariants,
+                        businessType = mods.businessType, modTaller = mods.modTaller, modSpa = mods.modSpa, modImei = mods.modImei, modVariants = mods.modVariants,
                         modQuotes = mods.modQuotes, modLabels = mods.modLabels,
                         businessName = name.trim().ifBlank { "Mi Tienda" }, taxId = rnc.trim(), phone = phone.trim(),
                         currencySymbol = currency.trim().ifBlank { "RD$" }, taxName = "ITBIS",
@@ -201,6 +203,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                     Text("Módulos para ${type?.title?.lowercase() ?: "tu negocio"}", style = MaterialTheme.typography.headlineSmall)
                     Text("Marcamos lo que suele usar este tipo de negocio. Vender, caja, inventario, clientes y reportes vienen siempre.", color = AppTheme.extra.muted)
                     SwitchRow("Taller de reparación", "Recibir equipos, órdenes, entregas y garantía", mods.modTaller) { mods = mods.copy(modTaller = it) }
+                    SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", mods.modSpa) { mods = mods.copy(modSpa = it) }
                     SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", mods.modImei) { mods = mods.copy(modImei = it) }
                     SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", mods.modVariants) { mods = mods.copy(modVariants = it) }
                     SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", mods.modQuotes) { mods = mods.copy(modQuotes = it) }

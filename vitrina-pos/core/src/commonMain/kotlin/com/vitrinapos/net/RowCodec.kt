@@ -32,13 +32,23 @@ object RowCodec {
             "product", "id" to L, "name" to S, "code" to S, "categoryId" to L, "supplierId" to L, "cost" to L, "price" to L,
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
+            "sessions" to L, "sessionDays" to L,
         ),
-        t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L),
+        t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S),
         t("supplier", "id" to L, "name" to S, "contact" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L),
         t(
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
             "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L,
+        ),
+        // Centro de masajes: paquetes de los clientes y sesiones usadas.
+        t(
+            "clientPackage", "id" to L, "clientId" to L, "productId" to L, "saleId" to L, "name" to S, "sessions" to L, "used" to L,
+            "expiresAt" to L, "status" to S, "branchId" to L, "createdAt" to L,
+        ),
+        t(
+            "sessionUse", "id" to L, "packageId" to L, "clientId" to L, "number" to L, "therapist" to S, "room" to S, "note" to S,
+            "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L,
         ),
         // Abonos a ventas a crédito.
         t(

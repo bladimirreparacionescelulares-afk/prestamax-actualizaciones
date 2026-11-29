@@ -365,6 +365,43 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /** Comprobante de una sesión usada de un paquete (centro de masajes): usadas y disponibles. */
+        fun forSession(
+            s: AppSettings, use: com.vitrinapos.db.SessionUse, pack: com.vitrinapos.db.ClientPackage, clientName: String,
+            branch: com.vitrinapos.db.Branch? = null,
+        ): Ticket {
+            val t = of(s)
+            header(t, s, branch = branch)
+            t.separator('=')
+            t.title("COMPROBANTE DE SESIÓN")
+            if (use.status == com.vitrinapos.data.SpaStatus.VOID) t.center("*** ANULADA ***", Style.Bold)
+            t.pair(Time.date(use.createdAt), Time.time(use.createdAt))
+            t.left("Cliente: $clientName")
+            listOf(use.therapist.takeIf { it.isNotBlank() }?.let { "Terapeuta: $it" }, use.room.takeIf { it.isNotBlank() }).filterNotNull()
+                .takeIf { it.isNotEmpty() }?.let { t.left(it.joinToString(" · ")) }
+            t.separator()
+            t.left(pack.name, Style.Bold)
+            t.pair("Sesión de hoy", "${use.number} de ${pack.sessions}")
+            if (use.note.isNotBlank()) t.left("Nota: ${use.note}")
+            t.separator()
+            // Como quedó al usar esta sesión (una reimpresión vieja no cambia).
+            val left = (pack.sessions - use.number).coerceAtLeast(0)
+            t.pair("SESIONES USADAS", use.number.toString(), Style.Bold)
+            t.pair("SESIONES DISPONIBLES", left.toString(), Style.Bold)
+            pack.expiresAt?.takeIf { it > 0 }?.let { t.pair("Paquete vence", Time.date(it)) }
+            when (left) {
+                0L -> t.center("Terminó su paquete. ¡Renuévelo en caja!")
+                1L -> t.center("Le queda 1 sesión. Pregunte por la renovación.")
+                else -> {}
+            }
+            t.separator('=')
+            t.blank(); t.blank()
+            t.center("______________________________".take(t.width - 4))
+            t.center("Firma del cliente")
+            footer(t, s)
+            return t
+        }
+
         /**
          * Recibo de un abono a ventas a crédito. [rows] son las filas del recibo (una por venta), [saleNumbers] el número de cada venta,
          * [balance] lo que el cliente queda debiendo y [previous] lo que debía antes (si se conoce).

@@ -41,6 +41,8 @@ sealed class Op {
         val docId: String, val address: String, val notes: String,
         /** Límite de crédito (null = no se cambia; 0 = sin crédito). */
         val creditLimit: Long? = null,
+        /** Centro de masajes: notas de salud (null = no se cambian). */
+        val healthNotes: String? = null,
     ) : Op()
 
     @Serializable @SerialName("clientDel")
@@ -94,6 +96,16 @@ sealed class Op {
         val clientId: Long?, val saleId: Long?, val amount: Long, val method: String, val note: String = "",
         val deviceId: String = "", val user: String = "",
     ) : Op()
+
+    /** Centro de masajes: el cliente usa una sesión de su paquete. Devuelve el id del uso (para el ticket). */
+    @Serializable @SerialName("sessionUse")
+    data class UseSession(
+        val packageId: Long, val therapist: String, val room: String, val note: String = "", val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Anula el uso de una sesión: la sesión vuelve al paquete. */
+    @Serializable @SerialName("sessionUseVoid")
+    data class VoidSessionUse(val id: Long, val reason: String, val user: String = "") : Op()
 
     /** Anula un recibo de abono: el saldo vuelve a las ventas. */
     @Serializable @SerialName("creditPaymentVoid")

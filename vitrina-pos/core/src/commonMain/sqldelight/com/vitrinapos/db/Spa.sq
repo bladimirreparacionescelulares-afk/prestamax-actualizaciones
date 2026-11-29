@@ -1,0 +1,85 @@
+-- Centro de masajes: paquetes de sesiones que compró cada cliente y cada sesión que usó.
+-- status: OK / ANULADO.
+CREATE TABLE clientPackage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER NOT NULL,
+  productId INTEGER,
+  saleId INTEGER,
+  name TEXT NOT NULL,
+  sessions INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  expiresAt INTEGER,
+  status TEXT NOT NULL DEFAULT 'OK',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX clientPackage_client ON clientPackage(clientId);
+CREATE INDEX clientPackage_sale ON clientPackage(saleId);
+
+CREATE TABLE sessionUse (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  packageId INTEGER NOT NULL,
+  clientId INTEGER NOT NULL,
+  number INTEGER NOT NULL,
+  therapist TEXT NOT NULL DEFAULT '',
+  room TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX sessionUse_package ON sessionUse(packageId);
+CREATE INDEX sessionUse_client ON sessionUse(clientId);
+CREATE INDEX sessionUse_created ON sessionUse(createdAt);
+
+insertPackage:
+INSERT INTO clientPackage(clientId, productId, saleId, name, sessions, used, expiresAt, status, createdAt) VALUES (?, ?, ?, ?, ?, 0, ?, 'OK', ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+packageById:
+SELECT * FROM clientPackage WHERE id = ?;
+
+packagesOfClient:
+SELECT * FROM clientPackage WHERE clientId = ? ORDER BY status, createdAt DESC;
+
+packagesOfSale:
+SELECT * FROM clientPackage WHERE saleId = ?;
+
+activePackages:
+SELECT * FROM clientPackage WHERE status = 'OK' AND used < sessions ORDER BY createdAt DESC;
+
+setUsed:
+UPDATE clientPackage SET used = ? WHERE id = ?;
+
+setPackageSessions:
+UPDATE clientPackage SET sessions = ?, status = ? WHERE id = ?;
+
+setPackageStatus:
+UPDATE clientPackage SET status = ? WHERE id = ?;
+
+insertUse:
+INSERT INTO sessionUse(packageId, clientId, number, therapist, room, note, status, userName, deviceId, createdAt) VALUES (?, ?, ?, ?, ?, ?, 'OK', ?, ?, ?);
+
+useById:
+SELECT * FROM sessionUse WHERE id = ?;
+
+usesOfClient:
+SELECT * FROM sessionUse WHERE clientId = ? ORDER BY createdAt DESC LIMIT ?;
+
+usesOfPackage:
+SELECT * FROM sessionUse WHERE packageId = ? ORDER BY createdAt;
+
+usesBetween:
+SELECT * FROM sessionUse WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;
+
+recentUses:
+SELECT * FROM sessionUse ORDER BY createdAt DESC LIMIT ?;
+
+setUseStatus:
+UPDATE sessionUse SET status = ? WHERE id = ?;

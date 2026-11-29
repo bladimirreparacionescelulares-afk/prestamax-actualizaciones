@@ -44,6 +44,10 @@ data class AppSettings(
     // Tipo de negocio y módulos (las instalaciones anteriores quedan con todo encendido)
     val businessType: String = "",
     val modTaller: Boolean = true,
+    /** Centro de masajes: paquetes de sesiones, uso con ticket y notas de salud. */
+    val modSpa: Boolean = false,
+    /** Cabinas o salas del centro de masajes, separadas por coma. */
+    val spaRooms: String = "Cabina 1,Cabina 2,Cabina 3",
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -155,6 +159,8 @@ data class AppSettings(
         "onboarded" to onboarded.toString(),
         "businessType" to businessType,
         "modTaller" to modTaller.toString(),
+        "modSpa" to modSpa.toString(),
+        "spaRooms" to spaRooms,
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -262,6 +268,8 @@ data class AppSettings(
                 adminNoStock = b("adminNoStock", d.adminNoStock),
                 businessType = s("businessType", d.businessType),
                 modTaller = b("modTaller", d.modTaller),
+                modSpa = b("modSpa", d.modSpa),
+                spaRooms = m["spaRooms"] ?: d.spaRooms,
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),
@@ -313,7 +321,7 @@ data class AppSettings(
 }
 
 /** Tipos de negocio y los módulos que traen encendidos. */
-enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean) {
+enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false) {
     PHONES("Celulares y accesorios", "Con taller de reparación", true, true, true, true, true),
     REPAIR("Taller de reparación", "Equipos, órdenes y garantía", true, true, false, true, true),
     COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true),
@@ -321,9 +329,10 @@ enum class BusinessType(val title: String, val detail: String, val taller: Boole
     HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true),
     CLOTHES("Ropa y calzado", "Tallas y colores", false, false, true, false, true),
     PHARMACY("Farmacia", "Medicamentos y productos", false, false, false, false, true),
+    SPA("Centro de masajes o spa", "Paquetes de sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
     OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true);
 
-    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels)
+    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa)
 
     companion object {
         fun of(name: String) = entries.firstOrNull { it.name == name }

@@ -557,7 +557,7 @@ fun planStateText(p: Entitlements): String {
 private val MODULE_NAMES = mapOf(
     "ventas" to "Ventas y caja", "inventario" to "Inventario", "taller" to "Taller", "imei" to "IMEI y serie",
     "variantes" to "Variantes", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas",
-    "facturacion" to "Facturación electrónica", "actividad" to "Actividad", "multiequipo" to "Varios equipos",
+    "facturacion" to "Facturación electrónica", "actividad" to "Actividad", "multiequipo" to "Varios equipos", "spa" to "Centro de masajes",
 )
 
 /** Panel de la nube (en Trabajo en red): estado, plan, equipos y salir. */

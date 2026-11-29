@@ -155,6 +155,9 @@ data class ProductDraft(
     /** Productos que son variantes del mismo (color, capacidad…) comparten el grupo. */
     val variantGroup: String = "",
     val variantName: String = "",
+    /** Centro de masajes: paquete de sesiones (0 = no es paquete) y días que dura (0 = no vence). */
+    val sessions: Int = 0,
+    val sessionDays: Int = 0,
 )
 
 @Serializable
@@ -178,6 +181,12 @@ object QuoteStatus {
     fun label(s: String) = when (s) {
         DRAFT -> "Borrador"; SENT -> "Enviada"; ACCEPTED -> "Aceptada"; SOLD -> "Vendida"; else -> s
     }
+}
+
+/** Estado de un paquete de sesiones o de una sesión usada (centro de masajes). */
+object SpaStatus {
+    const val OK = "OK"
+    const val VOID = "ANULADO"
 }
 
 /** Estado de un abono a crédito. */
@@ -511,6 +520,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         // Todo producto lleva código: si no lo escribieron, se le asigna uno para su etiqueta.
                         var d = if (op.draft.code.isBlank()) op.draft.copy(code = newCode()) else op.draft
                         if (d.serialized) d = d.copy(trackStock = true, isService = false)
+                        if (d.sessions > 0) d = d.copy(trackStock = false, isService = true, serialized = false)
                         if (d.price <= 0) throw RuleException("El precio de venta debe ser mayor que cero")
                         if (d.cost < 0) throw RuleException("El costo no puede ser negativo")
                         (db.productQueries.selectByCode(d.code.trim()).executeAsList() + db.productQueries.selectByAltCode(d.code.trim()).executeAsList())
@@ -585,7 +595,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             db.clientQueries.lastId().executeAsOne()
                         } else {
                             db.clientQueries.update(op.name.trim(), op.phone.trim(), op.email.trim(), op.docId.trim(), op.address.trim(), op.notes.trim(), op.id); op.id
-                        }.also { id -> op.creditLimit?.let { db.clientQueries.setCreditLimit(it.coerceAtLeast(0), id) } },
+                        }.also { id ->
+                            op.creditLimit?.let { db.clientQueries.setCreditLimit(it.coerceAtLeast(0), id) }
+                            op.healthNotes?.let { db.clientQueries.setHealthNotes(it.trim(), id) }
+                        },
                     )
                     is Op.DeleteClient -> {
                         if (db.saleQueries.balanceOfClient(op.id).executeAsOne() > 0) throw RuleException("Este cliente tiene ventas a crédito pendientes: no se puede borrar")
@@ -601,6 +614,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     )
                     is Op.DeleteSupplier -> { db.supplierQueries.clearFromProducts(op.id); db.supplierQueries.delete(op.id); JsonNull }
                     is Op.RecordSale -> JsonPrimitive(insertSale(op, number = db.saleQueries.nextNumber().executeAsOne()))
+                    is Op.UseSession -> JsonPrimitive(useSessionLocal(op, now))
+                    is Op.VoidSessionUse -> { voidSessionUseLocal(op); JsonNull }
                     is Op.ReceiveCreditPayment -> JsonPrimitive(receivePaymentLocal(op, now))
                     is Op.VoidCreditPayment -> { voidPaymentLocal(op, now); JsonNull }
                     is Op.VoidSale -> {
@@ -619,6 +634,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             val session = op.deviceId.takeIf { it.isNotBlank() }?.let { db.cashSessionQueries.selectOpen(it).executeAsOneOrNull() }
                             if (session != null && sale.paymentMethod == PaymentMethods.CASH && sale.createdAt < session.openedAt && sale.total > 0)
                                 db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, sale.total, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
+                            // Paquetes de sesiones: si ya se usaron, no se anula; si no, quedan anulados.
+                            val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
+                            packs.firstOrNull { it.used > 0 }?.let { throw RuleException("${it.name}: el cliente ya usó ${it.used} sesiones. No se puede anular la venta.") }
+                            packs.forEach { db.spaQueries.setPackageStatus(SpaStatus.VOID, it.id) }
                             // Venta a crédito: se anulan sus abonos (el efectivo de otros turnos sale de la caja de hoy) y ya no se debe nada.
                             if (sale.paymentMethod == PaymentMethods.CREDIT) {
                                 val paidRows = db.creditQueries.bySale(op.saleId).executeAsList().filter { it.status == CreditStatus.OK }
@@ -937,6 +956,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** IMEI y variante del producto. Al crear una variante de otro producto, este entra al grupo. */
     private fun saveExtras(d: ProductDraft, id: Long) {
         db.productQueries.setExtras(if (d.serialized) 1 else 0, d.variantGroup.trim(), d.variantName.trim(), id)
+        db.productQueries.setSessions(d.sessions.coerceIn(0, 1000).toLong(), d.sessionDays.coerceIn(0, 3650).toLong(), id)
         val owner = d.variantGroup.removePrefix("g").toLongOrNull()
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
     }
@@ -1107,6 +1127,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 sn.forEach { if (it !in sold || it in back) throw RuleException("El IMEI $it no se puede devolver en esta venta") }
             }
             R(item, l, sn, (l.qty * item.price * ratio).roundToLong())
+        }
+        // Paquetes de sesiones: se quitan las sesiones devueltas, si no se han usado.
+        for (r in rows) {
+            val p = r.item.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }?.takeIf { it.sessions > 0 } ?: continue
+            val pack = db.spaQueries.packagesOfSale(op.saleId).executeAsList().firstOrNull { it.productId == p.id && it.status == SpaStatus.OK } ?: continue
+            val left = pack.sessions - p.sessions * Math.round(r.line.qty)
+            if (left < pack.used) throw RuleException("${p.name}: el cliente ya usó ${pack.used} sesiones. Solo se pueden devolver las que no usó.")
+            db.spaQueries.setPackageSessions(left.coerceAtLeast(0), if (left <= 0) SpaStatus.VOID else SpaStatus.OK, pack.id)
         }
         val already = db.inventoryQueries.returnsBySale(op.saleId).executeAsList().sumOf { it.total }
         val estimate = rows.sumOf { it.amount }.coerceAtMost(sale.total - already)
@@ -1280,6 +1308,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (keys.isEmpty()) null else "Cambió la configuración" to keys.joinToString(", ") { settingLabel(it) }
             }
             is Op.DeleteClient -> db.clientQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró un cliente" to it.name }
+            is Op.UseSession -> db.spaQueries.packageById(op.packageId).executeAsOneOrNull()?.let { p ->
+                "Usó una sesión" to "${p.name} · ${db.clientQueries.selectById(p.clientId).executeAsOneOrNull()?.name ?: ""} · ${p.used + 1} de ${p.sessions}"
+            }
+            is Op.VoidSessionUse -> "Anuló el uso de una sesión" to op.reason.trim()
             is Op.ReceiveCreditPayment -> "Recibió un abono" to Money.format(op.amount, currentSettings().currencySymbol) + " · " + op.method
             is Op.VoidCreditPayment -> "Anuló un recibo de abono" to "#${op.number} · ${op.reason.trim()}"
             is Op.DeleteSupplier -> db.supplierQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró un proveedor" to it.name }
@@ -1385,6 +1417,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (l.price < 0) throw RuleException("${l.name}: el precio no puede ser negativo")
         }
         if (op.discount < 0) throw RuleException("El descuento no puede ser negativo")
+        op.lines.forEach { l ->
+            val p = l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: return@forEach
+            if (p.sessions > 0) {
+                if (op.clientId == null) throw RuleException("Para vender el paquete ${p.name} elige el cliente")
+                if (l.qty != Math.round(l.qty).toDouble()) throw RuleException("${p.name}: el paquete se vende por unidades completas")
+            }
+        }
         if (op.offline) return
         // Productos con IMEI: una unidad disponible por cada una que se vende, sin repetir.
         val seen = HashSet<String>()
@@ -1461,6 +1500,28 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val sym = currentSettings().currencySymbol
         if (owed + total - op.received > c.creditLimit)
             throw RuleException("Pasa el límite de crédito de ${c.name}: debe ${Money.format(owed, sym)} y su límite es ${Money.format(c.creditLimit, sym)}")
+    }
+
+    /** Usa una sesión de un paquete (dentro de la transacción). Devuelve el id del uso. */
+    private fun useSessionLocal(op: Op.UseSession, now: Long): Long {
+        val p = db.spaQueries.packageById(op.packageId).executeAsOneOrNull() ?: throw RuleException("El paquete no existe")
+        if (p.status != SpaStatus.OK) throw RuleException("Este paquete está anulado")
+        if (p.used >= p.sessions) throw RuleException("Al paquete ${p.name} no le quedan sesiones")
+        p.expiresAt?.takeIf { it > 0 && it < now }?.let { throw RuleException("El paquete ${p.name} venció el ${Time.date(it)}") }
+        db.spaQueries.insertUse(p.id, p.clientId, p.used + 1, op.therapist.trim(), op.room.trim(), op.note.trim(), op.user, op.deviceId, now)
+        val id = db.spaQueries.lastId().executeAsOne()
+        tagBranch("sessionUse", id)
+        db.spaQueries.setUsed(p.used + 1, p.id)
+        return id
+    }
+
+    private fun voidSessionUseLocal(op: Op.VoidSessionUse) {
+        if (op.reason.isBlank()) throw RuleException("Escribe el motivo")
+        val u = db.spaQueries.useById(op.id).executeAsOneOrNull() ?: throw RuleException("Esa sesión no existe")
+        if (u.status != SpaStatus.OK) throw RuleException("Esa sesión ya está anulada")
+        val p = db.spaQueries.packageById(u.packageId).executeAsOneOrNull() ?: throw RuleException("El paquete no existe")
+        db.spaQueries.setUseStatus(SpaStatus.VOID, u.id)
+        db.spaQueries.setUsed((p.used - 1).coerceAtLeast(0), p.id)
     }
 
     /** Recibe un abono (dentro de la transacción). Devuelve el número del recibo. */
@@ -1549,6 +1610,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 val u = db.inventoryQueries.availableUnit(sn).executeAsOneOrNull() ?: continue
                 db.inventoryQueries.setUnitStatus(UnitStatus.SOLD, saleId, "", op.createdAt, u.id)
             }
+        }
+        // Centro de masajes: cada paquete vendido queda en la ficha del cliente con sus sesiones.
+        for (l in lines) {
+            val p = l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: continue
+            if (p.sessions <= 0) continue
+            val clientId = op.clientId ?: throw RuleException("Para vender el paquete ${p.name} elige el cliente")
+            db.spaQueries.insertPackage(clientId, p.id, saleId, p.name, p.sessions * Math.round(l.qty), p.sessionDays.takeIf { it > 0 }?.let { op.createdAt + it * 86_400_000L },
+                op.createdAt)
+            tagBranch("clientPackage", db.spaQueries.lastId().executeAsOne())
         }
         if (op.quoteId != null) db.quoteQueries.setStatus(QuoteStatus.SOLD, saleId, op.createdAt, op.quoteId)
         // Facturación electrónica: el e-CF ya viene firmado (caja sin conexión) o se firma aquí.
@@ -1855,8 +1925,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Clientes y proveedores =================
 
-    suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String): Long =
-        run(Op.SaveClient(id, name, phone, email, docId, address, notes)).asId()
+    suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String, healthNotes: String? = null): Long =
+        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes)).asId()
 
     suspend fun deleteClient(id: Long) { run(Op.DeleteClient(id)) }
 
@@ -1910,6 +1980,31 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             withContext(io) { recordSaleOffline(op, opId, uncertain) }
         }
+    }
+
+    // ================= Centro de masajes =================
+
+    /** Cambia cuando se vende un paquete o se usa una sesión (las pantallas se actualizan). */
+    val recentSessionUses: StateFlow<List<com.vitrinapos.db.SessionUse>> = screenList {
+        db.spaQueries.recentUses(30).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+    val activePackages: StateFlow<List<com.vitrinapos.db.ClientPackage>> = screenList {
+        db.spaQueries.activePackages().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+
+    suspend fun packagesOfClient(clientId: Long): List<com.vitrinapos.db.ClientPackage> = withContext(io) { db.spaQueries.packagesOfClient(clientId).executeAsList() }
+    suspend fun packageById(id: Long): com.vitrinapos.db.ClientPackage? = withContext(io) { db.spaQueries.packageById(id).executeAsOneOrNull() }
+    suspend fun sessionsOfClient(clientId: Long, limit: Long = 50): List<com.vitrinapos.db.SessionUse> = withContext(io) { db.spaQueries.usesOfClient(clientId, limit).executeAsList() }
+    suspend fun sessionUse(id: Long): com.vitrinapos.db.SessionUse? = withContext(io) { db.spaQueries.useById(id).executeAsOneOrNull() }
+
+    /** Usa una sesión del paquete. Devuelve el id del uso (para imprimir el ticket). */
+    suspend fun useSession(packageId: Long, therapist: String, room: String, note: String = ""): Long =
+        run(Op.UseSession(packageId, therapist, room, note, deviceId, userName)).asId()
+
+    suspend fun voidSessionUse(id: Long, reason: String) { run(Op.VoidSessionUse(id, reason, userName)) }
+
+    suspend fun setHealthNotes(c: Client, notes: String) {
+        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, healthNotes = notes))
     }
 
     // ================= Ventas a crédito =================

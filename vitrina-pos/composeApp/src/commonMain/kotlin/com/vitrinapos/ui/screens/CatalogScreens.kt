@@ -240,6 +240,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var trackStock by remember { mutableStateOf(true) }
     var isService by remember { mutableStateOf(false) }
     var serialized by remember { mutableStateOf(false) }
+    // Centro de masajes: paquete de sesiones.
+    var sessions by remember { mutableStateOf<Double?>(null) }
+    var sessionDays by remember { mutableStateOf<Double?>(null) }
     var variantGroup by remember { mutableStateOf("") }
     var variantName by remember { mutableStateOf("") }
     var unitsWithImei by remember { mutableStateOf(0) }
@@ -261,6 +264,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
                 taxable = p.taxable == 1L; trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
+                sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble()
             }
             moves = app.repo.movesByProduct(id)
             unitsWithImei = app.repo.unitsOf(id).count { it.status == com.vitrinapos.data.UnitStatus.AVAILABLE }
@@ -313,6 +317,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     imagePath = imagePath, description = description, isService = isService,
                     serialized = serialized && !isService, variantGroup = if (isService) "" else variantGroup,
                     variantName = if (isService) "" else variantName.trim(),
+                    sessions = if (isService) (sessions ?: 0.0).toInt() else 0, sessionDays = if (isService) (sessionDays ?: 0.0).toInt() else 0,
                 ),
             )
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -351,6 +356,19 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 else "Un artículo físico que se vende y se cuenta en el inventario.",
                 fontSize = 12.sp, color = AppTheme.extra.muted,
             )
+            // Centro de masajes: un servicio puede ser un paquete de varias sesiones que el cliente va usando.
+            if (isService && s.modSpa) AppCard {
+                Text("Paquete de sesiones", fontWeight = FontWeight.Bold)
+                Text("Si lo llenas, al venderlo las sesiones quedan en la ficha del cliente y se van usando con ticket.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.vitrinapos.ui.components.QtyInput(sessions, { sessions = it }, "Sesiones", Modifier.weight(1f))
+                    com.vitrinapos.ui.components.QtyInput(sessionDays, { sessionDays = it }, "Vence en días (0 = no)", Modifier.weight(1f))
+                }
+                (sessions ?: 0.0).toInt().takeIf { it > 0 && (price ?: 0) > 0 }?.let { n ->
+                    Text("${Money.format((price ?: 0) / n, s.currencySymbol)} por sesión", fontSize = 12.sp, color = AppTheme.extra.ok)
+                }
+            }
             // Foto
             if (imagePath != null) {
                 Box(Modifier.fillMaxWidth().height(220.dp)) {

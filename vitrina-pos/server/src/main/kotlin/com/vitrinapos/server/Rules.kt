@@ -19,7 +19,9 @@ object Modules {
     const val FISCAL = "facturacion"
     const val AUDIT = "actividad"
     const val MULTI = "multiequipo"
-    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI)
+    /** Centro de masajes: paquetes de sesiones. */
+    const val SPA = "spa"
+    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA)
 }
 
 /** Estado del pago de un negocio. */
@@ -50,6 +52,7 @@ object Rules {
     fun moduleFor(op: Op): String? = when (op) {
         is Op.SavePurchase, is Op.VoidPurchase, is Op.StockLoss, is Op.ApplyCount, is Op.ReturnSale, is Op.MergeProducts -> Modules.INVENTORY
         is Op.SaveRepair, is Op.SetRepairStatus, is Op.DeliverRepair -> Modules.WORKSHOP
+        is Op.UseSession, is Op.VoidSessionUse -> Modules.SPA
         is Op.AddUnits -> Modules.IMEI
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES
@@ -77,6 +80,8 @@ object Rules {
         is Op.SaveSupplier -> listOf(Permission.SUPPLIERS)
         is Op.RecordSale -> listOf(Permission.SELL)
         is Op.ReceiveCreditPayment -> listOf(Permission.COLLECT)
+        is Op.UseSession -> listOf(Permission.SELL)
+        is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.VoidCreditPayment -> listOf(Permission.VOID_SALES)
         is Op.VoidSale -> listOf(Permission.VOID_SALES)
         is Op.ReturnSale -> listOf(Permission.RETURNS)
@@ -126,6 +131,8 @@ object Rules {
             is Op.CashMove -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidSale -> op.copy(user = name, deviceId = deviceId)
             is Op.ReceiveCreditPayment -> op.copy(user = name, deviceId = deviceId)
+            is Op.UseSession -> op.copy(user = name, deviceId = deviceId)
+            is Op.VoidSessionUse -> op.copy(user = name)
             is Op.VoidCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.SaveQuote -> op.copy(user = name)
             is Op.OpenCash -> op.copy(user = name, deviceId = deviceId)
