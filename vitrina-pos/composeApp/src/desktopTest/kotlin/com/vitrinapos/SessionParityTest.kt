@@ -375,4 +375,110 @@ class SessionParityTest {
             graph.repo.close()
         }
     }
+
+    /** Un equipo que trabaja solo, con productos de ejemplo, la caja abierta y una venta hecha (2.6). */
+    private fun soloGraph(): AppGraph {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("paridad-solo").toString())
+        val p = DesktopPlatform()
+        Repository(p).apply {
+            runBlocking {
+                saveSettings(settings.value.copy(businessName = "Repuestos Sánchez", onboarded = true))
+                saveUser(null, "María", "2468", Roles.ADMIN, true)
+                com.vitrinapos.data.SampleData.load(this@apply)
+                openCashSession(0)
+                val products = db.productQueries.selectActive().executeAsList()
+                recordSale(products.take(2).map { com.vitrinapos.data.CartLine.of(it, 1.0) }, null, 0, com.vitrinapos.data.PaymentMethods.CASH, 1_000_000, null)
+            }
+            close()
+        }
+        return AppGraph(p)
+    }
+
+    @Test
+    fun ventaCompartirYVisorEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = soloGraph()
+            val saleId = graph.repo.db.saleQueries.selectRecent(1).executeAsList().first().id
+            var state: AppState? = null
+            run(graph, phone = phone, { state = it; it.open(Screen.SaleDetail(saleId)) }) {
+                // Los botones de la venta en una sola fila (ícono y nombre), iguales en los dos.
+                listOf("Imprimir", "Compartir", "Devolver", "Anular").forEach { onNode(hasClickAction() and hasText(it)).assertExists() }
+                onNode(hasClickAction() and hasText("Compartir")).performClick(); settle()
+                listOf("Factura en PDF (A4)", "Texto por WhatsApp").forEach { onNodeWithText(it).assertExists() }
+                onNodeWithText("como imagen", substring = true).assertExists()
+                onNodeWithText("Factura en PDF (A4)").performClick()
+                // El PDF se arma fuera de la pantalla: se espera de verdad, avanzando el reloj de la prueba.
+                for (i in 0 until 200) { if (state!!.stack.lastOrNull() is Screen.PdfViewer) break; mainClock.advanceTimeBy(100); Thread.sleep(50) }
+                assertTrue(state!!.stack.lastOrNull() is Screen.PdfViewer, "se abre el visor")
+                settle()
+                // El visor de PDF: acercar, alejar, la hoja en la que se está, y Compartir, Imprimir y Guardar.
+                listOf("Compartir", "Imprimir", "Guardar").forEach { onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty().let { ok -> assertTrue(ok, "$it en el visor") } }
+                onNode(hasContentDescription("Acercar")).assertExists()
+                onNode(hasContentDescription("Alejar")).assertExists()
+                onNodeWithText("Pág. 1 / 1", substring = true).assertExists()
+            }
+            graph.repo.close()
+        }
+    }
+
+    @Test
+    fun venderEnListaEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = soloGraph()
+            var state: AppState? = null
+            run(graph, phone = phone, { state = it; it.selectTab(Screen.Pos) }) {
+                onNode(hasContentDescription("Ver en lista")).performClick(); settle()
+                assertTrue(state!!.repo.metaGet("s.posView") == "LIST", "pasa a lista")
+                onNode(hasContentDescription("Ver en cuadrícula")).performClick(); settle()
+                assertTrue(state!!.repo.metaGet("s.posView") == "GRID", "vuelve a cuadrícula")
+            }
+            graph.repo.close()
+        }
+    }
+
+    @Test
+    fun cambiarDeNegocioEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = cloudGraph()
+            var state: AppState? = null
+            // En el celular está en Más; en la computadora, en el menú del usuario (junto a "Cerrar sesión de la cuenta").
+            run(graph, phone = phone, { state = it; it.selectTab(if (phone) Screen.More else Screen.Home) }) {
+                if (!phone) openDesktopMenu()
+                onNode(hasClickAction() and hasText("Cambiar de negocio")).performClick(); settle()
+                assertTrue(state!!.askSwitchBusiness)
+                onNodeWithText("Contraseña de la cuenta").assertExists()
+                assertTrue(onAllNodesWithText("dueno@tienda.com", substring = true).fetchSemanticsNodes().isNotEmpty())
+            }
+            graph.repo.close()
+        }
+    }
+
+    @Test
+    fun entrarConLaCuentaDesdeLosPinEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = soloGraph()
+            var state: AppState? = null
+            run(graph, phone = phone, { state = it; it.repo.currentUser.value = null }) {
+                onNodeWithText("¿Quién va a usar la app?").assertExists()
+                onNode(hasClickAction() and hasText("Entrar con la cuenta de un negocio")).performClick(); settle()
+                assertTrue(state!!.cloudEntry == com.vitrinapos.ui.screens.CloudMode.LOGIN)
+            }
+            graph.repo.close()
+        }
+    }
+
+    @Test
+    fun disenoDelTicketEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = soloGraph()
+            run(graph, phone = phone, { it.open(Screen.Settings) }) {
+                onNodeWithText("Diseño del ticket").assertExists()
+                onNode(hasClickAction() and hasText("Ordenado")).assertExists()
+                onNode(hasClickAction() and hasText("Moderno")).assertExists()
+                onNodeWithText("Logo en el ticket").assertExists()
+                onNodeWithText("Código de barras de la venta").assertExists()
+            }
+            graph.repo.close()
+        }
+    }
 }

@@ -2,6 +2,10 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -136,6 +140,7 @@ fun PosScreen(wide: Boolean) {
             if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = code))
         }
     }
+    val listView = app.settings.posView == "LIST"
     val matching = products.filter { (category == null || it.categoryId == category) && it.matches(query) }
     // Las variantes de un mismo producto salen en una sola tarjeta (al buscar, cada una por separado).
     val list = if (query.isNotBlank()) matching else matching.filter { p ->
@@ -162,6 +167,8 @@ fun PosScreen(wide: Boolean) {
                     Spacer(Modifier.width(8.dp))
                     SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear códigos", primary = true) { app.open(Screen.Scanner(ScanMode.SALE)) }
                 }
+                Spacer(Modifier.width(8.dp))
+                PosViewToggle(listView) { list -> scope.launch { app.repo.updateSettings { it.copy(posView = if (list) "LIST" else "GRID") } } }
             }
             if (categories.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,6 +184,20 @@ fun PosScreen(wide: Boolean) {
                     ) { if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) Button(onClick = { app.open(Screen.ProductForm()) }) { Text("Nuevo producto") } }
                     list.isEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Sin resultados", "No hay productos que coincidan con \"$query\".") {
                         if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) OutlinedButton(onClick = { app.open(Screen.ProductForm(presetCode = query.takeIf { q -> q.none { it == ' ' } })) }) { Text("Crear producto") }
+                    }
+                    listView -> LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(list, key = { it.id }) { p ->
+                            val group = if (query.isBlank() && p.variantGroup.isNotBlank()) products.filter { it.variantGroup == p.variantGroup } else emptyList()
+                            if (group.size > 1) ProductListRow(p, group.sumOf { app.qtyInCart(it.id) }, variants = group.size, onAdd = { app.variantPicker = p.variantGroup }, onEdit = {})
+                            else ProductListRow(
+                                p, app.qtyInCart(p.id), onAdd = { app.addToCart(p) },
+                                onEdit = { if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
+                                onRemove = { app.removeOne(p.id) },
+                            )
+                        }
                     }
                     else -> LazyVerticalGrid(
                         columns = GridCells.Adaptive(if (wide) 170.dp else 150.dp),
@@ -266,6 +287,65 @@ fun ProductTile(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Uni
                 }
             }
             if (inCart > 0 && !canAdd && limit != null) Text("Máximo: ${limit.fmtQty()} en stock", fontSize = 11.sp, color = AppTheme.extra.warn)
+        }
+    }
+}
+
+/** Botón para ver los productos de Vender en cuadrícula (con fotos) o en lista (más a la vista). Se guarda en este equipo. */
+@Composable
+fun PosViewToggle(list: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(3.dp)) {
+        listOf(Triple(androidx.compose.material.icons.Icons.Rounded.GridView, "Ver en cuadrícula", false), Triple(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ViewList, "Ver en lista", true)).forEach { (icon, label, value) ->
+            val on = list == value
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).background(if (on) MaterialTheme.colorScheme.surface else Color.Transparent)
+                    .clickable(onClickLabel = label) { onChange(value) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, label, tint = if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.muted) }
+        }
+    }
+}
+
+/** Un producto en la vista de lista de Vender: foto o iniciales, nombre, código y existencia, precio y el botón para agregar. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Unit, onRemove: (() -> Unit)? = null, variants: Int = 0) {
+    val app = LocalAppState.current
+    val limit = if (variants > 0) null else app.stockLimit(p.id)
+    val canAdd = limit == null || inCart < limit - 1e-9
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
+            .border(if (inCart > 0) 2.dp else 1.dp, if (inCart > 0) AppTheme.extra.cta else AppTheme.extra.line, RoundedCornerShape(12.dp))
+            .combinedClickable(onClick = onAdd, onLongClick = onEdit).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            ProductImage(p.imagePath, p.name, Modifier.size(44.dp), RoundedCornerShape(10.dp), textSize = 15)
+            if (inCart > 0) CountBadge(inCart.fmtQty())
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (variants > 0) p.name else p.fullName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val detail = when {
+                variants > 0 -> "$variants opciones"
+                else -> listOfNotNull(p.code.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} ${if (p.stock == 1.0) "unidad" else "und"}" else null).joinToString(" · ")
+            }
+            if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, color = if (p.trackStock == 1L && p.stock <= 0 && variants == 0) AppTheme.extra.danger else AppTheme.extra.muted, maxLines = 1)
+        }
+        Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+        Spacer(Modifier.width(10.dp))
+        if (inCart > 0 && onRemove != null) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Remove, "Quitar uno", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(6.dp))
+        }
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
+                .background(if (canAdd && !AppTheme.extra.isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClick = onAdd),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (variants > 0) androidx.compose.material.icons.Icons.Rounded.UnfoldMore else Icons.Rounded.Add, "Agregar", modifier = Modifier.size(20.dp),
+                tint = if (!canAdd) AppTheme.extra.muted else if (AppTheme.extra.isDark) MaterialTheme.colorScheme.primary else Color.White)
         }
     }
 }

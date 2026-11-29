@@ -1,0 +1,100 @@
+package com.vitrinapos.print
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
+import com.vitrinapos.ui.components.QrCodes
+import com.vitrinapos.ui.components.code128Modules
+import kotlin.math.roundToInt
+
+/**
+ * El ticket como imagen (2.6), igual al que sale de la impresora: letra de ancho fijo, franjas negras,
+ * el logo en puntos y los códigos QR y de barras. Sirve para compartirlo por WhatsApp.
+ */
+object TicketImage {
+    private val ink = Color(0xFF111111)
+
+    fun render(t: Ticket, logo: MonoBitmap?, measurer: TextMeasurer): ImageBitmap {
+        val fontPx = 34f
+        val density = Density(1f)
+        fun style(bold: Boolean, big: Boolean) = TextStyle(
+            fontFamily = FontFamily.Monospace, fontSize = (if (big) fontPx * 2 else fontPx).sp,
+            fontWeight = if (bold || big) FontWeight.Bold else FontWeight.Normal, color = ink,
+        )
+        // Ancho de una letra: la impresora usa 12 puntos por letra, así que un punto = charW / 12.
+        val charW = measurer.measure("0".repeat(t.width), style(false, false), softWrap = false, density = density).size.width.toFloat() / t.width
+        val dot = charW / 12f
+        val margin = (charW * 2).roundToInt()
+        val paperW = charW * t.width
+        val lineH = fontPx * 1.35f
+        val qrSide = charW * (if (t.width >= 48) 18 else 15)
+
+        fun heightOf(l: Ticket.Line): Float = when {
+            l.logo -> if (logo != null) logo.height * dot + lineH * 0.5f else 0f
+            l.qr != null -> qrSide + lineH * 0.6f
+            l.barcode != null -> 64 * dot + lineH * 0.3f
+            l.style == Ticket.Style.Big -> fontPx * 2.4f
+            else -> lineH
+        }
+        val w = (paperW + margin * 2).roundToInt()
+        val h = (t.lines.sumOf { heightOf(it).toDouble() }.toFloat() + margin * 2).roundToInt()
+        val img = ImageBitmap(w, h)
+        CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(img), Size(w.toFloat(), h.toFloat())) {
+            drawRect(Color.White)
+            var y = margin.toFloat()
+            val left = margin.toFloat()
+            for (l in t.lines) {
+                val lh = heightOf(l)
+                when {
+                    l.logo -> if (logo != null) {
+                        val x0 = left + (paperW - logo.width * dot) / 2
+                        for (yy in 0 until logo.height) {
+                            var x = 0
+                            while (x < logo.width) {
+                                if (logo[x, yy]) {
+                                    var e = x
+                                    while (e < logo.width && logo[e, yy]) e++
+                                    drawRect(ink, Offset(x0 + x * dot, y + yy * dot), Size((e - x) * dot + 0.3f, dot + 0.3f))
+                                    x = e
+                                } else x++
+                            }
+                        }
+                    }
+                    l.qr != null -> {
+                        val m = QrCodes.matrix(l.qr)
+                        val cell = qrSide / m.width
+                        val x0 = left + (paperW - qrSide) / 2
+                        for (yy in 0 until m.height) for (xx in 0 until m.width) if (m[xx, yy]) drawRect(ink, Offset(x0 + xx * cell, y + yy * cell), Size(cell + 0.3f, cell + 0.3f))
+                    }
+                    l.barcode != null -> {
+                        val bars = code128Modules(l.barcode)
+                        val module = dot * (if (t.width >= 48) 3 else 2)
+                        val x0 = left + (paperW - bars.size * module) / 2
+                        bars.forEachIndexed { i, b -> if (b) drawRect(ink, Offset(x0 + i * module, y), Size(module + 0.2f, 64 * dot)) }
+                    }
+                    else -> {
+                        val big = l.style == Ticket.Style.Big
+                        val text = t.aligned(l)
+                        if (l.inverse) drawRect(ink, Offset(left, y), Size(paperW, lh))
+                        val st = style(l.style != Ticket.Style.Normal, big).let { if (l.inverse) it.copy(color = Color.White) else it }
+                        val laid = measurer.measure(text, st, softWrap = false, density = density)
+                        drawText(laid, topLeft = Offset(left, y + (lh - laid.size.height) / 2))
+                    }
+                }
+                y += lh
+            }
+        }
+        return img
+    }
+}

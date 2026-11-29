@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SwitchAccount
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GridView
@@ -139,7 +140,6 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
             val current = app.user
             var unlocked by remember { mutableStateOf(false) }
             var connecting by remember { mutableStateOf(false) }
-            var cloudMode by remember { mutableStateOf<com.vitrinapos.ui.screens.CloudMode?>(null) }
             // Plan de la nube: al cambiar, se vuelven a revisar los módulos permitidos.
             graph.cloud?.plan?.collectAsState()
             // La sesión del usuario venció en la nube y no se pudo renovar: se pide el PIN otra vez.
@@ -154,8 +154,9 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
             }
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 com.vitrinapos.ui.screens.CloseAccountDialog()
+                com.vitrinapos.ui.screens.SwitchBusinessDialog()
                 when {
-                    cloudMode != null -> com.vitrinapos.ui.screens.CloudAccountScreen(cloudMode!!, onClose = { cloudMode = null })
+                    app.cloudEntry != null -> com.vitrinapos.ui.screens.CloudAccountScreen(app.cloudEntry!!, onClose = { app.cloudEntry = null })
                     connecting -> NetworkScreen(onClose = { connecting = false })
                     // Equipo nuevo o sesión de la cuenta cerrada: primero se inicia sesión con la cuenta del negocio.
                     !settings.onboarded -> com.vitrinapos.ui.screens.CloudAccountScreen(
@@ -438,6 +439,11 @@ private fun SideBar(app: AppState) {
                         text = { Text("Cambiar de usuario", fontWeight = FontWeight.SemiBold) },
                         leadingIcon = { Icon(Icons.Rounded.SwitchAccount, null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = { menu = false; app.logout() },
+                    )
+                    if (app.graph.inCloud && app.graph.memberUserId == null) androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Cambiar de negocio", fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = { menu = false; app.askSwitchBusiness = true },
                     )
                     if (app.graph.inCloud) androidx.compose.material3.DropdownMenuItem(
                         text = { Text("Cerrar sesión de la cuenta", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) },

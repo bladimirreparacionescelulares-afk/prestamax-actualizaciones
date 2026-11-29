@@ -100,6 +100,8 @@ data class AppSettings(
     val labelOffY: Float = 0f,
     /** Tema de este equipo (2.5): SYSTEM (sigue al sistema), LIGHT u DARK. */
     val themeMode: String = "SYSTEM",
+    /** Vista de los productos en Vender de este equipo (2.6): GRID (cuadrícula con fotos) o LIST (lista). */
+    val posView: String = "GRID",
 ) {
     val labelPrinter: com.vitrinapos.labels.LabelPrinterConfig
         get() = com.vitrinapos.labels.LabelPrinterConfig(
@@ -202,6 +204,7 @@ data class AppSettings(
         "labelOffX" to labelOffX.toString(),
         "labelOffY" to labelOffY.toString(),
         "themeMode" to themeMode,
+        "posView" to posView,
     )
 
     companion object {
@@ -211,7 +214,7 @@ data class AppSettings(
             "labelTemplate", "labelW", "labelH", "labelShowName", "labelShowPrice", "labelShowCode", "labelShowStore",
             "labelOutput", "labelSheet", "labelAskOnSave",
             "labelPrinterId", "labelPrinterName", "labelLanguage", "labelDpi", "labelGap", "labelDarkness", "labelOffX", "labelOffY",
-            "themeMode",
+            "themeMode", "posView",
         )
 
         fun fromMap(m: Map<String, String>): AppSettings {
@@ -299,6 +302,7 @@ data class AppSettings(
                 labelOffX = m["labelOffX"]?.toFloatOrNull() ?: d.labelOffX,
                 labelOffY = m["labelOffY"]?.toFloatOrNull() ?: d.labelOffY,
                 themeMode = m["themeMode"]?.takeIf { it in setOf("SYSTEM", "LIGHT", "DARK") } ?: d.themeMode,
+                posView = m["posView"]?.takeIf { it in setOf("GRID", "LIST") } ?: d.posView,
             )
         }
     }

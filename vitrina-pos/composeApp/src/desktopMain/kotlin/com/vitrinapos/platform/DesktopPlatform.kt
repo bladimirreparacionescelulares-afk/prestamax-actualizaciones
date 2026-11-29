@@ -2,6 +2,7 @@ package com.vitrinapos.platform
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toAwtImage
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.vitrinapos.db.VitrinaDb
@@ -124,6 +125,11 @@ class DesktopPlatform : Platform {
             try { draw(canvas) } finally { canvas.close() }
             doc.save(file)
         }
+    }
+
+    override fun writePng(image: ImageBitmap, file: File) {
+        file.parentFile?.mkdirs()
+        ImageIO.write(image.toAwtImage(), "png", file)
     }
 
     override fun openPdf(file: File): PdfPages? = runCatching { PdfBoxPages(file) }.getOrNull()

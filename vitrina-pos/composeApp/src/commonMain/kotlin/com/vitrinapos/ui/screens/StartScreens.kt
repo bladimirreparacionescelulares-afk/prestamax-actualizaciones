@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -156,7 +157,18 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
             }
             Spacer(Modifier.height(8.dp))
             // Salir por completo de la cuenta del negocio (para entrar con otra o a otro negocio).
+            SwitchBusinessButton(Modifier.widthIn(max = 460.dp).fillMaxWidth(), outlined = false)
             CloseAccountButton(Modifier.widthIn(max = 460.dp).fillMaxWidth(), outlined = false)
+            // Equipo que trabaja solo (2.6): puede pasar a usar los datos de un negocio de la nube.
+            if (!app.graph.inCloud && app.repo.role != com.vitrinapos.data.NetRole.CLIENT) {
+                Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { app.cloudEntry = CloudMode.LOGIN }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                        Icon(androidx.compose.material.icons.Icons.Rounded.Cloud, null); Spacer(Modifier.width(8.dp)); Text("Entrar con la cuenta de un negocio")
+                    }
+                    Text("Este equipo trabaja solo. Con la cuenta, usa los datos de un negocio en la nube.", fontSize = 12.sp,
+                        color = AppTheme.extra.muted, textAlign = TextAlign.Center)
+                }
+            }
         }
     } else {
         PinPad(

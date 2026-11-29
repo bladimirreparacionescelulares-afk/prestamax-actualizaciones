@@ -258,6 +258,20 @@ class AppGraph(val platform: Platform) {
     }
 
     /**
+     * "Cambiar de negocio" (2.6): con la misma cuenta, este equipo envía lo pendiente, cierra la sesión del negocio actual
+     * y entra en [businessId] con sus datos. La contraseña ya se comprobó al pedir la lista de negocios.
+     */
+    suspend fun switchBusiness(password: String, businessId: Long, branchId: Long? = null): DeviceCredentials {
+        val email = cloudEmail ?: throw IllegalStateException("Este equipo no tiene una cuenta iniciada")
+        val url = cloudUrl
+        signOutAccount()
+        return cloudLogin(email, password, businessId, url, branchId)
+    }
+
+    /** Negocio de la nube en el que trabaja este equipo. */
+    val cloudBusinessId: Long? get() = repo.metaGet("cloud.business")?.toLongOrNull()
+
+    /**
      * "Pasar mis datos a la nube": crea la cuenta, sube la base y las fotos de este equipo y lo deja en la nube.
      * [progress] recibe el paso en curso.
      */

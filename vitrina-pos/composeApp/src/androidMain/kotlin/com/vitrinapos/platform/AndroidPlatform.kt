@@ -17,6 +17,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import app.cash.sqldelight.db.SqlDriver
@@ -168,6 +169,11 @@ class AndroidPlatform(private val context: Context) : Platform {
             val v = context.getSystemService(android.os.Vibrator::class.java)
             v?.vibrate(android.os.VibrationEffect.createOneShot(if (ok) 40 else 160, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
         }
+    }
+
+    override fun writePng(image: ImageBitmap, file: File) {
+        file.parentFile?.mkdirs()
+        file.outputStream().use { image.asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     override fun openPdf(file: File): PdfPages? = runCatching { AndroidPdfPages(file) }.getOrNull()

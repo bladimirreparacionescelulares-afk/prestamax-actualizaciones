@@ -37,6 +37,9 @@ interface Platform : CorePlatform {
     /** Dibuja un PDF. Por omisión, A4 (595 x 842 puntos). */
     fun writePdf(file: File, widthPt: Float = 595f, heightPt: Float = 842f, draw: (PdfCanvas) -> Unit)
 
+    /** Guarda una imagen como PNG (el ticket como imagen para compartir). */
+    fun writePng(image: ImageBitmap, file: File)
+
     /** Abre un PDF para el visor de la app. Null si no se pudo leer. */
     fun openPdf(file: File): PdfPages?
 

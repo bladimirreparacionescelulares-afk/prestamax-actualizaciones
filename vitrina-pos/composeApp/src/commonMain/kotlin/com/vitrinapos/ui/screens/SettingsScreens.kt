@@ -208,6 +208,7 @@ fun MoreScreen() {
                         }
                     }
                 }
+                item(span = { GridItemSpan(maxLineSpan) }) { SwitchBusinessButton() }
                 item(span = { GridItemSpan(maxLineSpan) }) { CloseAccountButton() }
             } else if (app.graph.inCloud) {
                 // En la nube, pero sin poder conectarse: se puede cerrar la sesión de la cuenta y entrar de nuevo.

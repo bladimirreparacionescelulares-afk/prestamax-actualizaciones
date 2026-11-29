@@ -161,6 +161,7 @@ fun SaleDetailScreen(id: Long) {
     val creditNote = docs.firstOrNull { it.type == 34L }
     var showCreditNote by remember { mutableStateOf(false) }
     var authVoid by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     var voidReason by remember { mutableStateOf("") }
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId))
         else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId))
@@ -250,21 +251,16 @@ fun SaleDetailScreen(id: Long) {
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId))) { app.open(Screen.Settings) } },
-                        modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Icon(Icons.Rounded.Print, null); Spacer(Modifier.width(6.dp)); Text("Imprimir")
+                    SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
+                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId))) { app.open(Screen.Settings) }
                     }
-                    OutlinedButton(onClick = { app.platform.shareText(ticket.preview(), sale.label) },
-                        modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(6.dp)); Text("Compartir")
-                    }
-                    if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS)) OutlinedButton(
-                        onClick = { app.open(Screen.SaleReturn(sale.id)) }, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) { Text("Devolver") }
-                    if (!voided && returns.isEmpty() && app.can(com.vitrinapos.data.Permission.VOID_SALES)) OutlinedButton(onClick = { if (sale.createdAt < Time.startOfDay() && app.needsAdminAuth) authVoid = true else confirmVoid = true }, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        Text("Anular", color = MaterialTheme.colorScheme.error)
-                    }
+                    SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
+                    if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))
+                        SaleActionTile(returnIcon, "Devolver", Modifier.weight(1f)) { app.open(Screen.SaleReturn(sale.id)) }
+                    if (!voided && returns.isEmpty() && app.can(com.vitrinapos.data.Permission.VOID_SALES))
+                        SaleActionTile(Icons.Rounded.Block, "Anular", Modifier.weight(1f), danger = true) {
+                            if (sale.createdAt < Time.startOfDay() && app.needsAdminAuth) authVoid = true else confirmVoid = true
+                        }
                 }
                 Button(
                     onClick = { app.selectTab(Screen.Pos) },
@@ -274,6 +270,7 @@ fun SaleDetailScreen(id: Long) {
             }
         }
     }
+    if (sharing) SaleShareDialog(sale, ticket) { sharing = false }
     if (authVoid) com.vitrinapos.ui.components.AdminAuthDialog(
         "Anular una venta de otro día", "Esta venta es del ${Time.date(sale.createdAt)}. Si se pagó en efectivo, el dinero sale de la caja de hoy.",
         onAuthorized = { authVoid = false; confirmVoid = true }, onDismiss = { authVoid = false },

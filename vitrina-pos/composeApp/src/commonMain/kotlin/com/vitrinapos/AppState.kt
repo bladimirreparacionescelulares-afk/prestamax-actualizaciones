@@ -233,6 +233,12 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var askCloseAccount by mutableStateOf(false)
 
     /** Después de cerrar la sesión de la cuenta: la app vuelve a empezar desde "Iniciar sesión". */
+    /** Pantalla de la cuenta abierta desde la entrada (2.6: "Entrar con la cuenta de un negocio" en la pantalla de los PIN). */
+    var cloudEntry by mutableStateOf<com.vitrinapos.ui.screens.CloudMode?>(null)
+
+    /** Ventana "Cambiar de negocio" (2.6). */
+    var askSwitchBusiness by mutableStateOf(false)
+
     fun signedOutReset() {
         clearCart()
         stack.clear()

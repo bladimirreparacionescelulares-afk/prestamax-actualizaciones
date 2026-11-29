@@ -63,6 +63,10 @@ class Fase26Shots {
         val saleId = g.repo.db.saleQueries.selectRecent(1).executeAsList().first().id
         shoot(dir, g, "26-01-visor-celular") { app -> app.salePdf(saleId)?.let { app.open(Screen.PdfViewer(it.path, "Factura V0001")) } }
         shoot(dir, g, "26-02-visor-pc", 1280, 800) { app -> app.salePdf(saleId)?.let { app.open(Screen.PdfViewer(it.path, "Factura V0001")) } }
+        shoot(dir, g, "26-03-venta-celular") { app -> app.open(Screen.SaleDetail(saleId)) }
+        shoot(dir, g, "26-04-vender-lista-celular") { app -> app.repo.updateSettings { it.copy(posView = "LIST") }; app.selectTab(Screen.Pos) }
+        shoot(dir, g, "26-05-vender-lista-pc", 1280, 800) { app -> app.repo.updateSettings { it.copy(posView = "LIST") }; app.selectTab(Screen.Pos) }
+        shoot(dir, g, "26-06-config-ticket", h = 2600) { app -> app.repo.updateSettings { it.copy(posView = "GRID", ticketDesign = "MODERN") }; app.open(Screen.Settings) }
         g.repo.close()
     }
 }
