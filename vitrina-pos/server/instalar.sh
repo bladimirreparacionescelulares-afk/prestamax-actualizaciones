@@ -141,10 +141,15 @@ printf '\n\033[1;32mCopias de Vitrina POS fuera del servidor (DigitalOcean Space
 read -rp "Nombre del bucket [vitrina-copias]: " B; B=${B:-vitrina-copias}
 read -rp "Región del bucket [sfo3]: " R; R=${R:-sfo3}
 read -rp "Access Key ID: " K
-read -rsp "Secret Key (no se ve al escribirla): " S; echo
+if [ "${1:-}" = "--ver" ]; then
+  # Para escribirla a mano viéndola (celular sin pegar): al terminar se borra la pantalla.
+  read -rp "Secret Key: " S; clear
+else
+  read -rsp "Secret Key (no se ve al escribirla): " S; echo
+fi
 # Se quitan espacios que a veces se cuelan al pegar.
 K=$(printf '%s' "$K" | tr -d '[:space:]'); S=$(printf '%s' "$S" | tr -d '[:space:]')
-[ -n "$K" ] && [ -n "$S" ] || { echo "Faltan las llaves. No se cambió nada."; exit 1; }
+[ -n "$K" ] && [ -n "$S" ] || { echo "Faltan las llaves (¿no se pegaron?). No se cambió nada. Para escribirlas viéndolas: vitrina-copias --ver"; exit 1; }
 echo "Access Key ID de ${#K} caracteres y Secret Key de ${#S} caracteres (en Spaces suelen ser 20 y 43)."
 for k in SPACES_BUCKET SPACES_REGION SPACES_KEY SPACES_SECRET; do sed -i "/^$k=/d" "$ENVF"; done
 printf 'SPACES_BUCKET=%s\nSPACES_REGION=%s\nSPACES_KEY=%s\nSPACES_SECRET=%s\n' "$B" "$R" "$K" "$S" >> "$ENVF"
