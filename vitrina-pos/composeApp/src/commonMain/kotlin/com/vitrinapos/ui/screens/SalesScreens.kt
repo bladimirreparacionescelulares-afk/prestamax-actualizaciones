@@ -123,6 +123,20 @@ fun SalesHistoryScreen() {
     }
 }
 
+/** Genera la factura A4 de la venta (con su e-CF, si tiene) y devuelve el archivo. */
+suspend fun com.vitrinapos.AppState.salePdf(saleId: Long): java.io.File? {
+    val sale = repo.saleById(saleId) ?: return null
+    val items = repo.saleItems(saleId)
+    val client = sale.clientId?.let { repo.clientById(it) }
+    val ecf = repo.ecfForSale(saleId).firstOrNull { it.type != 34L }
+    val s = settingsNow
+    return kotlinx.coroutines.withContext(platform.io) {
+        val file = java.io.File(repo.docsDir, com.vitrinapos.pdf.SalePdf.fileName(sale, ecf))
+        platform.writePdf(file) { c -> com.vitrinapos.pdf.SalePdf.draw(c, s, sale, items, client, ecf, repo.imageFile(s.logoPath)) }
+        file
+    }
+}
+
 // ================= Detalle de venta =================
 
 @Composable

@@ -288,15 +288,18 @@ private class PdfBoxCanvas(private val doc: PDDocument, private val size: PDRect
                 // Reducir antes de incrustar para que el PDF pese poco.
                 val src = ImageIO.read(file) ?: return@runCatching null
                 val f = 300.0 / max(src.width, src.height)
+                val alpha = src.colorModel.hasAlpha()
                 val scaled = if (f < 1) {
-                    val out = BufferedImage((src.width * f).roundToInt(), (src.height * f).roundToInt(), BufferedImage.TYPE_INT_RGB)
+                    val out = BufferedImage((src.width * f).roundToInt(), (src.height * f).roundToInt(), if (alpha) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
                     out.createGraphics().apply {
                         setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
                         drawImage(src, 0, 0, out.width, out.height, null); dispose()
                     }
                     out
                 } else src
-                JPEGFactory.createFromImage(doc, scaled, 0.85f)
+                // Con transparencia (un logo PNG) sin pérdida, para que el fondo no salga negro.
+                if (alpha) org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, scaled)
+                else JPEGFactory.createFromImage(doc, scaled, 0.85f)
             }.getOrNull()
         } ?: return
         // Ajustar sin deformar, centrado en la caja.

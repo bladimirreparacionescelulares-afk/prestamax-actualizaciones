@@ -151,7 +151,7 @@ suspend fun AppState.quotePdf(quoteId: Long): File? {
     return withContext(platform.io) {
         val file = File(repo.docsDir, "${QuotePdf.quoteCode(q.number)}.pdf")
         platform.writePdf(file) { c ->
-            QuotePdf.draw(c, s, q, items, client, repo.imageFile(s.logoPath), { repo.imageFile(it) })
+            QuotePdf.draw(c, s, q, items, client, repo.imageFile(s.logoPath))
         }
         file
     }

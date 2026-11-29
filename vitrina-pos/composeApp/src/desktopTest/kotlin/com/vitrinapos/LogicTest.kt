@@ -104,7 +104,7 @@ class LogicTest {
         assertEquals("COT-0001", QuotePdf.quoteCode(q.number))
         val pdf = File(dir, "cot.pdf")
         val qItems = repo.quoteItems(quoteId)
-        graph.platform.writePdf(pdf) { c -> QuotePdf.draw(c, repo.settings.value, q, qItems, null, null, { null }) }
+        graph.platform.writePdf(pdf) { c -> QuotePdf.draw(c, repo.settings.value, q, qItems, null, null) }
         assertTrue(pdf.length() > 1000)
 
         // Respaldo y restauración

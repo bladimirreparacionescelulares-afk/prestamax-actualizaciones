@@ -271,7 +271,7 @@ class Screenshots {
             val q = repo.quoteById(quoteId)!!
             val items = repo.quoteItems(quoteId)
             graph.platform.writePdf(File(outDir, "cotizacion-A4.pdf")) { c ->
-                com.vitrinapos.pdf.QuotePdf.draw(c, repo.settings.value, q, items, repo.clients.value.firstOrNull { it.id == q.clientId }, null, { repo.imageFile(it) })
+                com.vitrinapos.pdf.QuotePdf.draw(c, repo.settings.value, q, items, repo.clients.value.firstOrNull { it.id == q.clientId }, null)
             }
         }
         graph.repo.close()
