@@ -10,6 +10,15 @@ import java.io.OutputStream
 
 data class PrinterDevice(val id: String, val name: String, val detail: String = "")
 
+/** Un PDF abierto para verlo dentro de la app (2.6): cuántas hojas tiene y cada hoja como imagen. */
+interface PdfPages : AutoCloseable {
+    val count: Int
+    /** Ancho y alto de la hoja en puntos (A4 = 595 x 842). */
+    fun size(page: Int): Pair<Float, Float>
+    /** Dibuja la hoja con [widthPx] píxeles de ancho (fondo blanco). */
+    fun render(page: Int, widthPx: Int): ImageBitmap
+}
+
 /** Servicios que cambian entre Android y Windows. */
 interface Platform : CorePlatform {
     val isDesktop: Boolean
@@ -27,6 +36,12 @@ interface Platform : CorePlatform {
 
     /** Dibuja un PDF. Por omisión, A4 (595 x 842 puntos). */
     fun writePdf(file: File, widthPt: Float = 595f, heightPt: Float = 842f, draw: (PdfCanvas) -> Unit)
+
+    /** Abre un PDF para el visor de la app. Null si no se pudo leer. */
+    fun openPdf(file: File): PdfPages?
+
+    /** Imprime el PDF en hojas con el cuadro de impresión del sistema. Devuelve un aviso si no se pudo (null si se envió). */
+    suspend fun printPdf(file: File, title: String): String?
 
     /** Pitido (y vibración en el celular) al escanear: [ok] = encontrado. */
     fun scanFeedback(ok: Boolean)

@@ -266,7 +266,7 @@ fun LabelDesignerScreen() {
                         app.platform.writePdf(file, w, h) { c -> LabelPdf.drawRoll(c, opts, labels) }
                     }
                 }
-                if (app.platform.isDesktop) app.platform.openFile(file) else app.platform.shareFile(file, "application/pdf", "Etiquetas")
+                app.openPdf(file, "Etiquetas")
                 app.toast("PDF de $total etiquetas listo")
             } finally {
                 busy = false

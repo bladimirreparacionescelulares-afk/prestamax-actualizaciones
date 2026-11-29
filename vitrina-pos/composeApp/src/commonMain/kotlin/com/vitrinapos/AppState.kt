@@ -90,6 +90,8 @@ sealed interface Screen {
     data object LabelDesigner : Screen
     data object LabelPrinter : Screen
     data class Scanner(val mode: String) : Screen
+    /** Visor de PDF de la app (2.6). */
+    data class PdfViewer(val path: String, val title: String) : Screen
 }
 
 val LocalAppState = staticCompositionLocalOf<AppState> { error("AppState no disponible") }

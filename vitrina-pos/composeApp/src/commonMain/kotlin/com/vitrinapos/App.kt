@@ -265,6 +265,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.ProductForm -> ProductFormScreen(screen.id, screen.presetCode, screen.copyOf)
         Screen.Checkout -> CheckoutScreen()
         is Screen.SaleDetail -> SaleDetailScreen(screen.id)
+        is Screen.PdfViewer -> com.vitrinapos.ui.screens.PdfViewerScreen(screen.path, screen.title)
         Screen.SalesHistory -> SalesHistoryScreen()
         is Screen.ClientForm -> ClientFormScreen(screen.id)
         is Screen.ClientDetail -> ClientDetailScreen(screen.id)

@@ -126,6 +126,21 @@ class DesktopPlatform : Platform {
         }
     }
 
+    override fun openPdf(file: File): PdfPages? = runCatching { PdfBoxPages(file) }.getOrNull()
+
+    override suspend fun printPdf(file: File, title: String): String? = kotlinx.coroutines.withContext(io) {
+        runCatching {
+            org.apache.pdfbox.Loader.loadPDF(file).use { doc ->
+                val job = java.awt.print.PrinterJob.getPrinterJob()
+                job.jobName = title
+                job.setPageable(org.apache.pdfbox.printing.PDFPageable(doc))
+                // El cuadro de impresión del sistema: la persona elige la impresora y las copias.
+                if (job.printDialog()) job.print()
+            }
+            null
+        }.getOrElse { "No se pudo imprimir: ${it.message ?: "revisa la impresora"}" }
+    }
+
     override fun scanFeedback(ok: Boolean) {
         runCatching { Toolkit.getDefaultToolkit().beep() }
     }
@@ -192,6 +207,19 @@ class DesktopPlatform : Platform {
     }
 
     override fun openUrl(url: String): Boolean = runCatching { Desktop.getDesktop().browse(java.net.URI(url)) }.isSuccess
+}
+
+/** Hojas de un PDF con PDFBox para el visor (2.6). */
+private class PdfBoxPages(file: File) : PdfPages {
+    private val doc = org.apache.pdfbox.Loader.loadPDF(file)
+    private val renderer = org.apache.pdfbox.rendering.PDFRenderer(doc)
+    override val count: Int = doc.numberOfPages
+    override fun size(page: Int): Pair<Float, Float> = doc.getPage(page).mediaBox.let { it.width to it.height }
+    override fun render(page: Int, widthPx: Int): androidx.compose.ui.graphics.ImageBitmap = synchronized(this) {
+        val scale = widthPx / size(page).first
+        renderer.renderImage(page, scale, org.apache.pdfbox.rendering.ImageType.RGB).toComposeImageBitmap()
+    }
+    override fun close() = synchronized(this) { doc.close() }
 }
 
 /** PDF con PDFBox; convierte las coordenadas (PDFBox cuenta desde abajo). */

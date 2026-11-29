@@ -286,23 +286,15 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                             action {
                                 val qid = persist(if (status == QuoteStatus.DRAFT) QuoteStatus.SENT else status)
                                 val file = app.quotePdf(qid)
-                                if (file != null) {
-                                    if (app.platform.isDesktop) app.platform.openFile(file)
-                                    else app.platform.shareFile(file, "application/pdf", "Cotización ${QuotePdf.quoteCode(number ?: 0)}")
-                                }
+                                // Se abre en el visor de la app: desde ahí se comparte, se imprime en hoja o se guarda.
+                                if (file != null) app.openPdf(file, "Cotización ${QuotePdf.quoteCode(number ?: 0)}")
                             }
                         },
                         enabled = lines.isNotEmpty() && !busy,
                         modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(14.dp),
                     ) {
                         Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp))
-                        Text(if (app.platform.isDesktop) "Ver PDF A4" else "Enviar PDF A4")
-                    }
-                    if (app.platform.isDesktop) {
-                        OutlinedButton(
-                            onClick = { action { val f = app.quotePdf(persist()); if (f != null) app.platform.shareFile(f, "application/pdf", "Cotización") } },
-                            enabled = lines.isNotEmpty() && !busy, modifier = Modifier.height(52.dp), shape = RoundedCornerShape(14.dp),
-                        ) { Text("Abrir carpeta") }
+                        Text("Ver PDF A4")
                     }
                 }
                 if (!sold) {

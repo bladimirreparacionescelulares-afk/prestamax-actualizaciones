@@ -55,7 +55,7 @@ actual fun rememberPrinterPermission(): (onGranted: () -> Unit) -> Unit = rememb
 actual fun rememberFileExchange(): FileExchange = remember {
     object : FileExchange {
         override fun saveAs(suggestedName: String, mime: String, write: (OutputStream) -> Unit, onDone: (Boolean) -> Unit) {
-            val f = chooseFile("Guardar respaldo", FileDialog.SAVE, suggestedName) ?: return onDone(false)
+            val f = chooseFile("Guardar", FileDialog.SAVE, suggestedName) ?: return onDone(false)
             val target = if (f.extension.isBlank()) File(f.path + ".zip") else f
             onDone(runCatching { target.outputStream().use(write) }.isSuccess)
         }

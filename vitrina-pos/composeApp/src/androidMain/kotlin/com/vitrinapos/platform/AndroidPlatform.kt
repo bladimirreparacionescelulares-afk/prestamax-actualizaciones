@@ -170,6 +170,36 @@ class AndroidPlatform(private val context: Context) : Platform {
         }
     }
 
+    override fun openPdf(file: File): PdfPages? = runCatching { AndroidPdfPages(file) }.getOrNull()
+
+    override suspend fun printPdf(file: File, title: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        runCatching {
+            val pm = context.getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager
+            pm.print(title, object : android.print.PrintDocumentAdapter() {
+                override fun onLayout(
+                    old: android.print.PrintAttributes?, new: android.print.PrintAttributes?, cancel: android.os.CancellationSignal?,
+                    callback: LayoutResultCallback, extras: android.os.Bundle?,
+                ) {
+                    if (cancel?.isCanceled == true) { callback.onLayoutCancelled(); return }
+                    callback.onLayoutFinished(
+                        android.print.PrintDocumentInfo.Builder(file.name).setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true,
+                    )
+                }
+
+                override fun onWrite(
+                    pages: Array<out android.print.PageRange>?, dest: android.os.ParcelFileDescriptor, cancel: android.os.CancellationSignal?,
+                    callback: WriteResultCallback,
+                ) {
+                    runCatching {
+                        file.inputStream().use { i -> java.io.FileOutputStream(dest.fileDescriptor).use { o -> i.copyTo(o) } }
+                    }.onSuccess { callback.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES)) }
+                        .onFailure { callback.onWriteFailed(it.message) }
+                }
+            }, null)
+            null
+        }.getOrElse { "No se pudo imprimir: ${it.message ?: "revisa la impresora"}" }
+    }
+
     override fun shareFile(file: File, mime: String, title: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = mime
@@ -254,6 +284,23 @@ class AndroidPlatform(private val context: Context) : Platform {
         const val DB_NAME = "vitrina.db"
         private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
+}
+
+/** Hojas de un PDF con el PdfRenderer de Android para el visor (2.6). Solo se puede abrir una hoja a la vez. */
+private class AndroidPdfPages(file: File) : PdfPages {
+    private val fd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = android.graphics.pdf.PdfRenderer(fd)
+    override val count: Int = renderer.pageCount
+    private val sizes = List(count) { i -> renderer.openPage(i).use { it.width.toFloat() to it.height.toFloat() } }
+    override fun size(page: Int) = sizes[page]
+    override fun render(page: Int, widthPx: Int): ImageBitmap = synchronized(this) {
+        val (w, h) = sizes[page]
+        val bmp = android.graphics.Bitmap.createBitmap(widthPx, (widthPx * h / w).toInt().coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(android.graphics.Color.WHITE)
+        renderer.openPage(page).use { it.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+        bmp.asImageBitmap()
+    }
+    override fun close() = synchronized(this) { renderer.close(); fd.close() }
 }
 
 /** PDF con el PdfDocument de Android (A4 = 595 x 842 puntos). */

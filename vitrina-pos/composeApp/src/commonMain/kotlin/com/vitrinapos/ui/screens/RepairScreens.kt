@@ -179,7 +179,7 @@ suspend fun AppState.printRepairLabel(r: RepairOrder, measurer: TextMeasurer, co
             val (w, h) = LabelPdf.pageSizePt(o)
             platform.writePdf(file, w, h) { c -> LabelPdf.drawRoll(c, o, List(copies) { repairLabel(r) }) }
         }
-        if (platform.isDesktop) platform.openFile(file) else platform.shareFile(file, "application/pdf", "Etiqueta ${r.code}")
+        openPdf(file, "Etiqueta ${r.code}")
         toast("No hay etiquetadora configurada: se creó el PDF de la etiqueta")
     }
 }
