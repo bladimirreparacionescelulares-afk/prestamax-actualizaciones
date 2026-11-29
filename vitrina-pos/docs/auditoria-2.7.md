@@ -85,41 +85,19 @@ Severidad:
 
 Como en las fases anteriores: cada parte se prueba, se publica como versión y te aviso. Casi todo es por dentro; donde haya algo que se vea (avisos, "Volver a emitir"), te muestro la maqueta antes.
 
-### Fase 2.7 · Blindaje
+### Fase 2.7 · Blindaje, en 7 versiones
 
-**2.7a · Datos a salvo** (lo primero: una pérdida de datos no tiene arreglo)
-1. Copias cifradas fuera del servidor (Spaces) de cada negocio y de PostgreSQL, con rotación y compresión (C1, C2).
-2. Prueba automática de restauración cada noche, y botón "Restaurar" en el panel.
-3. Copia en caliente sin detener las ventas (C6).
-4. Operaciones sin duplicados en la nube (B1).
-5. Subidas grandes a disco por partes y memoria del servidor (C3).
+Una fase a la vez. En cada una: maqueta antes si se ve algo nuevo, pruebas nuevas, versión publicada y aviso al dueño para probar.
 
-**2.7b · Facturación electrónica firme**
-1. Un solo envío a la vez, y recuperar el estado ante "ya existe" (A1).
-2. Un error en un comprobante no frena a los demás (A5).
-3. Ventas cortadas a mitad: conciliación sin segundo e-NCF (A2).
-4. "Volver a emitir" para los rechazados (A4).
-5. Anulación automática (ANECF) de los números sin usar (A3).
-6. Decimales en cantidades por peso, validados con el XSD (A7).
-7. Avisos de certificado y secuencias con 30, 15 y 7 días de anticipación (A8).
-8. Consulta rápida del siguiente número (A9), más los detalles de A10.
-9. Envío a la DGII en la nube como servicio propio, por cola (A6).
-10. DGII simulada con fallas (D2).
-
-**2.7c · Rendimiento y crecimiento**
-1. Pruebas de carga con un negocio enorme y 300 negocios (D1), para medir antes y después.
-2. Vender, Catálogo y Clientes leídos por partes desde la base, sin recargarlo todo con cada venta (B4).
-3. Ventas y Reportes calculados por la base (B5).
-4. Índices que faltan (B7).
-5. Compactar el historial de cambios (B2).
-6. Historial reciente en los equipos; lo viejo, desde la nube (B3).
-7. Caché de fotos por tamaño (B8), espera corta sin red (B6) y los detalles de B9.
-8. En el servidor: datos en memoria por unos segundos (C4) y un candado por negocio (C5).
-
-**2.7d · Vigilancia**
-1. Alertas por correo si el servidor se cae, se llena el disco, falla una copia o hay errores con la DGII (C7).
-2. Reporte de errores de la app al panel (D3).
-3. Cuota de fotos por plan (C8).
+| Fase | Versión | Qué incluye | ¿Se ve algo? | Servidor |
+|---|---|---|---|---|
+| 2.7a · Datos a salvo | 1.23.0 | B1 sin duplicados, C3 memoria y subidas por partes, C6 copia sin detener ventas, C1 copia de PostgreSQL, C2 rotación y compresión. Copias fuera del servidor (Spaces) en cuanto esté la cuenta. | Panel: sección Copias (última copia, prueba de restauración, Restaurar). | Sí |
+| 2.7b · e-CF firme (envío) | 1.24.0 | A1 un solo envío y "ya existe", A5 un error no frena a los demás, A2 venta cortada sin segundo e-NCF, A9 número rápido, A10, D2 DGII simulada con fallas. | Casi nada (estado "Por confirmar" en ventas cortadas). | Sí |
+| 2.7c · e-CF firme (casos) | 1.25.0 | A4 Volver a emitir, A3 anulación de números sin usar (ANECF), A7 decimales por peso, A8 avisos de certificado y secuencias. | Sí: maquetas primero. | Sí |
+| 2.7d · e-CF en la nube | 1.26.0 | A6 envío a la DGII como servicio propio por cola, C4 datos en memoria, C5 candado por negocio. | No. | Sí |
+| 2.7e · Rapidez de la app | 1.27.0 | D1 pruebas de carga (medir antes y después), B4 listas por partes, B5 reportes por la base, B7 índices, B8 caché de fotos, B6 espera corta sin red, B9. | Igual que hoy, pero rápida con muchos datos. | No |
+| 2.7f · Crecimiento | 1.28.0 | B2 compactar el historial de cambios, B3 historial reciente en los equipos (lo viejo, desde la nube). | Poco (ventas viejas se cargan al abrirlas). | Sí |
+| 2.7g · Vigilancia | 1.29.0 | C7 alertas por correo, D3 errores de la app en el panel, C8 cuota de fotos. | Panel: maqueta primero. | Sí |
 
 ### Después de 2.7 (como antes)
 - **2.8 · Cobro del servicio**: avisos de vencimiento del plan, pago en línea y que el pago extienda el plan solo. Necesita los precios.
