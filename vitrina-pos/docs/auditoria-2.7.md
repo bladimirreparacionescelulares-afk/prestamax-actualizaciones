@@ -91,8 +91,8 @@ Una fase a la vez. En cada una: maqueta antes si se ve algo nuevo, pruebas nueva
 
 | Fase | Versión | Qué incluye | ¿Se ve algo? | Servidor |
 |---|---|---|---|---|
-| 2.7a · Datos a salvo | 1.23.0 | B1 sin duplicados, C3 memoria y subidas por partes, C6 copia sin detener ventas, C1 copia de PostgreSQL, C2 rotación y compresión. Copias fuera del servidor (Spaces) en cuanto esté la cuenta. | Panel: sección Copias (última copia, prueba de restauración, Restaurar). | Sí |
-| 2.7b · e-CF firme (envío) | 1.24.0 | A1 un solo envío y "ya existe", A5 un error no frena a los demás, A2 venta cortada sin segundo e-NCF, A9 número rápido, A10, D2 DGII simulada con fallas. | Casi nada (estado "Por confirmar" en ventas cortadas). | Sí |
+| 2.7a · Datos a salvo ✔ | 1.23.0 | B1 sin duplicados, C3 memoria y subidas por partes, C6 copia sin detener ventas, C1 copia de PostgreSQL, C2 rotación y compresión. Copias fuera del servidor (Spaces) en cuanto esté la cuenta. | Panel: sección Copias (última copia, prueba de restauración, Restaurar). | Sí |
+| 2.7b · e-CF firme (envío) ✔ | 1.24.0 | A1 un solo envío y "ya existe", A5 un error no frena a los demás, A2 venta cortada sin segundo e-NCF, A9 número rápido, A10, D2 DGII simulada con fallas. | Casi nada (estado "Por confirmar" en ventas cortadas). | Sí |
 | 2.7c · e-CF firme (casos) | 1.25.0 | A4 Volver a emitir, A3 anulación de números sin usar (ANECF), A7 decimales por peso, A8 avisos de certificado y secuencias. | Sí: maquetas primero. | Sí |
 | 2.7d · e-CF en la nube | 1.26.0 | A6 envío a la DGII como servicio propio por cola, C4 datos en memoria, C5 candado por negocio. | No. | Sí |
 | 2.7e · Rapidez de la app | 1.27.0 | D1 pruebas de carga (medir antes y después), B4 listas por partes, B5 reportes por la base, B7 índices, B8 caché de fotos, B6 espera corta sin red, B9. | Igual que hoy, pero rápida con muchos datos. | No |
