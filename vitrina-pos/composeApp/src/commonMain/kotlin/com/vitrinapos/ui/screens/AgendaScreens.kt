@@ -148,13 +148,13 @@ private fun AppointmentCard(a: Appointment, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(62.dp)) {
                 Text(Time.time(a.startAt).substringBefore(' '), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(Time.time(a.startAt).substringAfter(' ', ""), fontSize = 11.sp, color = AppTheme.extra.muted)
+                Text("${Time.time(a.startAt).substringAfter(' ', "")} · ${a.minutes}′", fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1)
             }
             Box(Modifier.width(3.dp).height(50.dp).background(fg, RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.clientName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf("${a.service} · ${a.minutes} min", a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "),
+                Text(listOf(a.service, a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "),
                     fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
                 if (a.packageId != null) Text("Con paquete", fontSize = 12.sp, color = apptColors(AppointmentStatus.IN_ROOM).first, fontWeight = FontWeight.SemiBold)
             }
@@ -180,7 +180,7 @@ private fun AgendaGrid(list: List<Appointment>, therapists: List<String>, onOpen
             Column {
                 hours.forEach { h ->
                     Row(Modifier.height(rowH).fillMaxWidth().border(0.5.dp, AppTheme.extra.muted.copy(alpha = 0.15f))) {
-                        Text(Time.time(Time.startOfDay() + h * 60 * MIN).replace(":00", ""), Modifier.width(56.dp).padding(6.dp), fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Text(if (h == 0) "12 am" else if (h < 12) "$h am" else if (h == 12) "12 pm" else "${h - 12} pm", Modifier.width(56.dp).padding(6.dp), fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
                     }
                 }
             }
