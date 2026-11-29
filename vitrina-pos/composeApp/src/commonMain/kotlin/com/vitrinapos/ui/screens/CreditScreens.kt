@@ -136,7 +136,7 @@ fun ReceivablesScreen() {
                         com.vitrinapos.ui.components.Avatar(name, 42.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(name, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(if (sales.size == 1) "1 venta · desde ${Time.date(sales.minOf { it.createdAt })}" else "${sales.size} ventas · desde ${Time.date(sales.minOf { it.createdAt })}",
                                 fontSize = 12.sp, color = AppTheme.extra.muted)
                         }
@@ -342,13 +342,13 @@ fun ClientCreditSection(client: Client) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (owed > 0 && app.can(Permission.COLLECT)) Button(onClick = { pay = true }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (owed > 0 && app.can(Permission.COLLECT)) Button(onClick = { pay = true }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Rounded.AccountBalanceWallet, null); Spacer(Modifier.width(6.dp)); Text("Registrar abono")
             }
             if (client.creditLimit > owed && app.can(Permission.SELL_CREDIT)) OutlinedButton(
                 onClick = { app.cartClient = client; app.cartPayMethod = PaymentMethods.CREDIT; app.selectTab(Screen.Pos) },
-                modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
             ) { Text("Venderle a crédito") }
         }
     }
@@ -416,7 +416,7 @@ fun SaleCreditCard(sale: Sale) {
         }
         rows.forEach { r ->
             KeyValue(
-                "${if (r.note == "Abono inicial") "Abono inicial" else "Recibo #${r.number.toString().padStart(4, '0')}"} · ${Time.date(r.createdAt)} · ${r.method}" +
+                "${if (r.note == "Abono inicial") "Abono inicial" else "Recibo #${r.number}"} · ${Time.shortDate(r.createdAt)} · ${r.method}" +
                     if (r.status == CreditStatus.VOID) " · anulado" else "",
                 Money.format(r.amount, sym),
             )
