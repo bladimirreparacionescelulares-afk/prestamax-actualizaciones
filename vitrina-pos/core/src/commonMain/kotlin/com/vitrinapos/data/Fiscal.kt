@@ -314,7 +314,17 @@ class Fiscal(private val repo: Repository) {
             type = type, encf = encf, emitter = emitter(s), buyer = buyer,
             lines = Ecf.spreadDiscount(op.lines.map(::lineOf), op.discount), pricesIncludeTax = s.pricesIncludeTax, taxRate = s.taxRate,
             issuedAt = now, sequenceExpires = expires, payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total)),
-        )
+        ).let { d ->
+            // Venta a crédito: tipo de pago "Crédito", fecha límite y plazo; el abono inicial va con su forma de pago (2.8).
+            if (op.paymentMethod != PaymentMethods.CREDIT) d else {
+                val down = op.received.coerceIn(0, total)
+                val due = repo.creditDue(op)
+                d.copy(
+                    creditTerm = true, paymentDue = due, paymentTerm = "${Math.floorDiv(due - now + 43_200_000L, 86_400_000L).coerceAtLeast(0)} días",
+                    payments = listOf(EcfPayment(EcfPay.fromMethod(op.downMethod.ifBlank { PaymentMethods.CASH }), down), EcfPayment(EcfPay.CREDIT, total - down)).filter { it.amount > 0 },
+                )
+            }
+        }
         return issue(draft, now)
     }
 
@@ -391,6 +401,7 @@ class Fiscal(private val repo: Repository) {
             type = type, encf = encf, emitter = emitter(s), buyer = if (rnc.isEmpty()) EcfBuyer() else EcfBuyer(rnc, op.name.trim()),
             lines = Ecf.spreadDiscount(lines, sale.discount), pricesIncludeTax = sale.taxIncluded == 1L, taxRate = s.taxRate,
             issuedAt = now, sequenceExpires = expires, payments = listOf(EcfPayment(EcfPay.fromMethod(sale.paymentMethod), sale.total)),
+            creditTerm = sale.paymentMethod == PaymentMethods.CREDIT, paymentDue = sale.dueAt?.takeIf { sale.paymentMethod == PaymentMethods.CREDIT && it >= now },
         )
         val issued = issue(draft, now)
         store(issued, saleId, op.deviceId.ifBlank { repo.deviceId }, now)

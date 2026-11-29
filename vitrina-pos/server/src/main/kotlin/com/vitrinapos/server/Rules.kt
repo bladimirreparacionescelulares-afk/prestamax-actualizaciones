@@ -76,6 +76,8 @@ object Rules {
         is Op.SaveClient -> listOf(Permission.CLIENTS, Permission.SELL, Permission.WORKSHOP)
         is Op.SaveSupplier -> listOf(Permission.SUPPLIERS)
         is Op.RecordSale -> listOf(Permission.SELL)
+        is Op.ReceiveCreditPayment -> listOf(Permission.COLLECT)
+        is Op.VoidCreditPayment -> listOf(Permission.VOID_SALES)
         is Op.VoidSale -> listOf(Permission.VOID_SALES)
         is Op.ReturnSale -> listOf(Permission.RETURNS)
         is Op.SaveQuote, is Op.SetQuoteStatus -> listOf(Permission.QUOTES)
@@ -106,6 +108,7 @@ object Rules {
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
+        if (op is Op.RecordSale && op.paymentMethod == com.vitrinapos.data.PaymentMethods.CREDIT && !can(user, Permission.SELL_CREDIT)) return "No tienes permiso para vender a crédito"
         return null
     }
 
@@ -122,6 +125,8 @@ object Rules {
             is Op.RegisterEntry -> op.copy(user = name)
             is Op.CashMove -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidSale -> op.copy(user = name, deviceId = deviceId)
+            is Op.ReceiveCreditPayment -> op.copy(user = name, deviceId = deviceId)
+            is Op.VoidCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.SaveQuote -> op.copy(user = name)
             is Op.OpenCash -> op.copy(user = name, deviceId = deviceId)
             is Op.CloseCash -> op.copy(user = name)

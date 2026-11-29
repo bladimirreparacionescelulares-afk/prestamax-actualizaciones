@@ -37,7 +37,7 @@ object EcfPay {
     const val TRANSFER = 2   // cheque, transferencia o depósito
     const val CARD = 3       // tarjeta de débito o crédito
     const val CREDIT = 4
-    fun fromMethod(method: String) = when (method) { "Efectivo" -> CASH; "Tarjeta" -> CARD; "Transferencia" -> TRANSFER; else -> 8 }
+    fun fromMethod(method: String) = when (method) { "Efectivo" -> CASH; "Tarjeta" -> CARD; "Transferencia" -> TRANSFER; "Crédito" -> CREDIT; else -> 8 }
 }
 
 /** Monto ITBIS de cada línea. */
@@ -92,6 +92,9 @@ data class EcfDraft(
     val payments: List<EcfPayment> = emptyList(),
     val creditTerm: Boolean = false,
     val reference: EcfReference? = null,
+    /** Venta a crédito: fecha límite de pago y plazo ("30 días"). */
+    val paymentDue: Long? = null,
+    val paymentTerm: String = "",
 )
 
 /** Totales del e-CF calculados como pide el formato (montos gravados sin ITBIS). */
@@ -216,6 +219,10 @@ object Ecf {
         if (anyTaxed) x.leaf("IndicadorMontoGravado", if (d.pricesIncludeTax) "1" else "0")
         x.leaf("TipoIngresos", "01")
         x.leaf("TipoPago", if (d.creditTerm) "2" else "1")
+        if (d.creditTerm && d.type != EcfType.NOTA_CREDITO) {
+            d.paymentDue?.let { x.leaf("FechaLimitePago", day(maxOf(it, d.issuedAt))) }
+            if (d.paymentTerm.isNotBlank()) x.leaf("TerminoPago", d.paymentTerm.take(15))
+        }
         if (d.type != EcfType.NOTA_CREDITO && d.payments.isNotEmpty()) {
             x.open("TablaFormasPago")
             d.payments.filter { it.amount > 0 }.take(7).forEach { p ->

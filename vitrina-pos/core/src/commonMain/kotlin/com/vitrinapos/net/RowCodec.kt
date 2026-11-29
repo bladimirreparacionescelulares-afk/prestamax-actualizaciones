@@ -33,12 +33,17 @@ object RowCodec {
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
         ),
-        t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L),
+        t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L),
         t("supplier", "id" to L, "name" to S, "contact" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L),
         t(
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
-            "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L,
+            "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L,
+        ),
+        // Abonos a ventas a crédito.
+        t(
+            "creditPayment", "id" to L, "number" to L, "clientId" to L, "saleId" to L, "amount" to L, "method" to S, "note" to S,
+            "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L,
         ),
         t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S),
         t(

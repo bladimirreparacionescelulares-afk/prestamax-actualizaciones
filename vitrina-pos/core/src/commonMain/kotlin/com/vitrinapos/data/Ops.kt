@@ -39,6 +39,8 @@ sealed class Op {
     data class SaveClient(
         val id: Long?, val name: String, val phone: String, val email: String,
         val docId: String, val address: String, val notes: String,
+        /** Límite de crédito (null = no se cambia; 0 = sin crédito). */
+        val creditLimit: Long? = null,
     ) : Op()
 
     @Serializable @SerialName("clientDel")
@@ -74,11 +76,28 @@ sealed class Op {
         val offline: Boolean = false,
         /** Quien vende tiene permiso de vender sin existencias. */
         val allowNoStock: Boolean = false,
+        /** Venta a crédito: cuándo vence. [received] es el abono inicial, pagado con [downMethod]. */
+        val dueAt: Long? = null,
+        val downMethod: String = "",
     ) : Op()
 
     /** Entrada o salida de efectivo en la caja abierta de un equipo. */
     @Serializable @SerialName("cashMove")
     data class CashMove(val deviceId: String, val kind: String, val amount: Long, val note: String, val user: String) : Op()
+
+    /**
+     * Abono a ventas a crédito. Con [saleId] va a esa venta; si no, a las ventas pendientes del cliente, de la más vieja a la más nueva.
+     * Devuelve el número del recibo.
+     */
+    @Serializable @SerialName("creditPayment")
+    data class ReceiveCreditPayment(
+        val clientId: Long?, val saleId: Long?, val amount: Long, val method: String, val note: String = "",
+        val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Anula un recibo de abono: el saldo vuelve a las ventas. */
+    @Serializable @SerialName("creditPaymentVoid")
+    data class VoidCreditPayment(val number: Long, val reason: String, val deviceId: String = "", val user: String = "") : Op()
 
     @Serializable @SerialName("saleVoid")
     data class VoidSale(val saleId: Long, val user: String, val reason: String = "", val deviceId: String = "") : Op()
@@ -250,6 +269,8 @@ enum class Permission(val title: String, val detail: String) {
     DISCOUNTS("Dar descuentos", "Hasta el tope de Configuración; más pide el PIN de un administrador"),
     CHANGE_PRICES("Cambiar precios al vender", "Modificar el precio de un artículo en el carrito"),
     SELL_NO_STOCK("Vender sin existencias", "Vender aunque el sistema diga que no hay stock"),
+    SELL_CREDIT("Vender a crédito", "Cobrar a crédito a un cliente, dentro de su límite"),
+    COLLECT("Cobrar abonos", "Recibir pagos de las ventas a crédito e imprimir el recibo"),
     CATALOG_EDIT("Crear y editar productos", "Agregar productos, precios, fotos y categorías"),
     ADJUST_STOCK("Inventario", "Ajustar existencias, conteo físico, mermas, IMEI y kardex"),
     PURCHASES("Compras", "Registrar compras a proveedores con su NCF y su costo"),
@@ -273,7 +294,7 @@ enum class Permission(val title: String, val detail: String) {
 }
 
 object Permissions {
-    private val seller = setOf(Permission.SELL, Permission.DISCOUNTS, Permission.CLIENTS, Permission.QUOTES, Permission.SALES_HISTORY, Permission.CASH, Permission.LABELS)
+    private val seller = setOf(Permission.SELL, Permission.DISCOUNTS, Permission.CLIENTS, Permission.QUOTES, Permission.SALES_HISTORY, Permission.CASH, Permission.LABELS, Permission.COLLECT)
 
     /** Lo que trae cada rol de entrada. */
     fun defaults(role: String?): Set<Permission> = when (role) {

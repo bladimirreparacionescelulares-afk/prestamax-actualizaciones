@@ -18,10 +18,14 @@ CREATE TABLE sale (
   deviceId TEXT NOT NULL DEFAULT '',
   userId INTEGER,
   userName TEXT NOT NULL DEFAULT '',
-  branchId INTEGER NOT NULL DEFAULT 1
+  branchId INTEGER NOT NULL DEFAULT 1,
+  -- Venta a crédito: lo que falta por cobrar y cuándo vence (null = de contado).
+  balance INTEGER NOT NULL DEFAULT 0,
+  dueAt INTEGER
 );
 
 CREATE INDEX sale_created ON sale(createdAt);
+CREATE INDEX sale_client ON sale(clientId);
 
 CREATE TABLE saleItem (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,6 +56,21 @@ SELECT * FROM sale WHERE number = ? ORDER BY createdAt DESC LIMIT 1;
 
 selectByClient:
 SELECT * FROM sale WHERE clientId = ? ORDER BY createdAt DESC;
+
+setCredit:
+UPDATE sale SET balance = ?, dueAt = ? WHERE id = ?;
+
+setBalance:
+UPDATE sale SET balance = ? WHERE id = ?;
+
+receivables:
+SELECT * FROM sale WHERE balance > 0 AND status = 'OK' ORDER BY coalesce(dueAt, createdAt), id;
+
+openByClient:
+SELECT * FROM sale WHERE clientId = ? AND balance > 0 AND status = 'OK' ORDER BY coalesce(dueAt, createdAt), id;
+
+balanceOfClient:
+SELECT COALESCE(SUM(balance), 0) FROM sale WHERE clientId = ? AND status = 'OK';
 
 nextNumber:
 SELECT COALESCE(MAX(number), 0) + 1 FROM sale;

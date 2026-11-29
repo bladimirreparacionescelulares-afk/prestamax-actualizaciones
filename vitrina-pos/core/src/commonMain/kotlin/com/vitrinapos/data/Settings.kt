@@ -71,6 +71,8 @@ data class AppSettings(
     val fiscalEmail: String = "",
     val fiscalSteps: String = "",
     val fiscalBlockSize: Int = 50,
+    /** Ventas a crédito: plazo de pago por defecto, en días. */
+    val creditDays: Int = 30,
     val fiscalCertOnClients: Boolean = false,
     /** Certificado guardado en la nube (2.4): resumen para mostrarlo en los equipos (ver CloudCert). */
     val fiscalCloudCert: String = "",
@@ -181,6 +183,7 @@ data class AppSettings(
         "fiscalEmail" to fiscalEmail,
         "fiscalSteps" to fiscalSteps,
         "fiscalBlockSize" to fiscalBlockSize.toString(),
+        "creditDays" to creditDays.toString(),
         "fiscalCertOnClients" to fiscalCertOnClients.toString(),
         "fiscalCloudCert" to fiscalCloudCert,
         "fiscalCertCopies" to fiscalCertCopies,
@@ -279,6 +282,7 @@ data class AppSettings(
                 fiscalEmail = s("fiscalEmail", d.fiscalEmail),
                 fiscalSteps = s("fiscalSteps", d.fiscalSteps),
                 fiscalBlockSize = i("fiscalBlockSize", d.fiscalBlockSize),
+                creditDays = i("creditDays", d.creditDays),
                 fiscalCertOnClients = b("fiscalCertOnClients", d.fiscalCertOnClients),
                 fiscalCloudCert = m["fiscalCloudCert"] ?: d.fiscalCloudCert,
                 fiscalCertCopies = m["fiscalCertCopies"] ?: d.fiscalCertCopies,
