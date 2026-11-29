@@ -82,15 +82,17 @@ class DispatcherTest {
         }
         // Al terminar, vuelve al máximo.
         assertEquals(2, tenants.openCount())
-        // Abrir muchos negocios a la vez: todos abren y cada uno una sola vez.
+        tenants.close()
+        // Abrir muchos negocios a la vez (con espacio para todos): todos abren y cada uno una sola vez.
+        val many = Tenants(Files.createTempDirectory("muchos").toFile(), Secure.bytes(32), maxOpen = 50)
         val pool = Executors.newFixedThreadPool(8)
         val go = CountDownLatch(1)
-        val jobs = (10L..25L).flatMap { id -> List(2) { pool.submit<Repository> { go.await(); tenants.repo(id) } } }
+        val jobs = (10L..25L).flatMap { id -> List(2) { pool.submit<Repository> { go.await(); many.repo(id) } } }
         go.countDown()
         val repos = jobs.map { it.get() }
         pool.shutdown()
         assertEquals(16, repos.toSet().size, "cada negocio se abrió una sola vez")
-        tenants.close()
+        many.close()
     }
 
     /** Toda migración de la base de control tiene que estar en la lista (si no, nunca se aplica). */
