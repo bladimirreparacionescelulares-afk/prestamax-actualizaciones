@@ -392,7 +392,7 @@ fun SpaReportsSection() {
     val x = r ?: return
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatCard("Sesiones dadas", x.sessions.toString(), Modifier.weight(1f), accent = true)
-        StatCard("Paquetes vendidos", x.packagesSold.toString() + if (x.gifts > 0) " · ${x.gifts} de regalo" else "", Modifier.weight(1f))
+        StatCard(if (x.gifts > 0) "Paquetes · regalos" else "Paquetes vendidos", x.packagesSold.toString() + if (x.gifts > 0) " · ${x.gifts}" else "", Modifier.weight(1f))
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatCard("Valor de las sesiones", Money.format(x.sessionsValue, sym), Modifier.weight(1f))
