@@ -175,6 +175,50 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, c.op(Op.OpenCash(0, "", ""), t.token, ut.token).status)
     }
 
+    /** Planes al crear la cuenta: se ofrecen los públicos, el negocio llega con el plan elegido y Centro de masajes se vende aparte. */
+    @Test
+    fun planesAlCrearCuentaYMasajesAparte() = testApplication {
+        val c = api()
+        val offer = c.get("/v1/planes").body<PublicPlans>()
+        assertEquals(14, offer.trialDays)
+        assertEquals(listOf("esencial", "negocio", "pro", "spa"), offer.plans.map { it.id })
+        // Centro de masajes es un plan propio; ya no viene en los demás (se vende aparte).
+        assertTrue("spa" in offer.plans.first { it.id == "spa" }.modules)
+        assertTrue(offer.plans.filter { it.id != "spa" }.none { "spa" in it.modules })
+        assertTrue(offer.plans.all { it.description.isNotBlank() })
+
+        // El cliente elige el plan al crear la cuenta: un centro de masajes llega con su plan y el módulo encendido.
+        val spa = c.postJson("/v1/cuentas", SignupRequest("spa@armonia.com", "Clave2026", "Laura", "Spa Armonía", "SPA", "1234", "Caja", "Android", plan = "spa")).body<DeviceCredentials>()
+        val t = c.deviceToken(spa)
+        assertEquals("spa", t.entitlements.plan)
+        assertTrue("spa" in t.entitlements.modules)
+        assertTrue(server.tenants.repo(spa.businessId).settings.value.modSpa)
+        // Un plan que no existe u oculto no se puede elegir.
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("x@otro.com", "Clave2026", "A", "B", "COLMADO", "1234", plan = "nada")).status)
+
+        // Una tienda en plan Negocio no tiene masajes; el administrador se lo vende aparte y le aparece encendido.
+        val shop = c.postJson("/v1/cuentas", SignupRequest("tienda@ropa.com", "Clave2026", "Ana", "Boutique", "CLOTHES", "1234", "Caja", "Windows", plan = "negocio")).body<DeviceCredentials>()
+        assertTrue("spa" !in c.deviceToken(shop).entitlements.modules)
+        assertTrue(!server.tenants.repo(shop.businessId).settings.value.modSpa)
+        c.postJson("/admin/v1/negocios/${shop.businessId}/modulos", ModuleChange("spa", true, 150000), adminToken)
+        assertTrue("spa" in server.entitlements(shop.businessId).modules)
+        assertTrue(server.tenants.repo(shop.businessId).settings.value.modSpa, "al venderlo, se enciende en la app")
+        val row = c.get("/admin/v1/negocios") { header("Authorization", "Bearer $adminToken") }.body<List<AdminBusiness>>().first { it.id == shop.businessId }
+        assertEquals(150000L, row.extraPrices["spa"])
+
+        // Panel: plan nuevo (oculto al principio), se le pone descripción y se ofrece.
+        val plans = c.postJson("/admin/v1/planes", NewPlan("Taller Plus"), adminToken).body<List<PlanInfo>>()
+        val np = plans.first { it.name == "Taller Plus" }
+        assertEquals("taller-plus", np.id); assertTrue(!np.public)
+        assertTrue(c.get("/v1/planes").body<PublicPlans>().plans.none { it.id == np.id })
+        c.postJson("/admin/v1/planes/${np.id}/datos", PlanData("Taller Plus", "Para talleres con varias cajas", true), adminToken)
+        assertTrue(c.get("/v1/planes").body<PublicPlans>().plans.any { it.id == np.id && it.description == "Para talleres con varias cajas" })
+        // Ocultar un plan no le quita nada a quien ya lo tiene.
+        c.postJson("/admin/v1/planes/spa/datos", PlanData("Centro de masajes", "", false), adminToken)
+        assertTrue(c.get("/v1/planes").body<PublicPlans>().plans.none { it.id == "spa" })
+        assertTrue("spa" in server.entitlements(spa.businessId).modules)
+    }
+
     @Test
     fun contrasenaPanelYEquipos() = testApplication {
         val c = api()

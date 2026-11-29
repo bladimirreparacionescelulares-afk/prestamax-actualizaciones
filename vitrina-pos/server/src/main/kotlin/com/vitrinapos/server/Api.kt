@@ -74,6 +74,8 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
 @Serializable data class AdminBusiness(
     val id: Long, val name: String, val type: String, val accountId: Long, val email: String, val plan: String, val state: String,
     val trialUntil: Long?, val paidUntil: Long?, val devices: Int, val extras: List<String>, val suspended: Boolean,
+    /** Precio mensual de cada módulo extra (centavos). */
+    val extraPrices: Map<String, Long> = emptyMap(),
     // Para el panel: dueño, tamaño y uso.
     val ownerName: String = "", val branches: Int = 1, val users: Int = 0, val sales30: Long = 0, val sales30Count: Int = 0,
     val lastUse: Long? = null, val created: Long? = null,
@@ -103,6 +105,8 @@ private class AdminFiscal(val on: Boolean, val env: String, val pending: Int, va
 @Serializable data class Suspend(val suspended: Boolean)
 @Serializable data class ModuleChange(val module: String, val add: Boolean, val monthly: Long = 0)
 @Serializable data class PlanPrices(val monthly: Long, val yearly: Long)
+@Serializable data class NewPlan(val name: String)
+@Serializable data class PlanData(val name: String, val description: String = "", val public: Boolean = true)
 @Serializable data class TempPassword(val email: String, val temporaryPassword: String)
 @Serializable data class AdminLogEntry(val action: String, val detail: String, val at: Long)
 
@@ -169,18 +173,42 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         if (!r.ownerPin.matches(Regex("\\d{4,6}"))) throw ApiError(HttpStatusCode.BadRequest, "El PIN lleva de 4 a 6 números")
         if (control.accountByEmail(email) != null) throw ApiError(HttpStatusCode.Conflict, "Ya hay una cuenta con ese correo. Entra o recupera la contraseña.")
         val type = BusinessType.of(r.businessType)
-        val (accountId, businessId) = control.createAccount(email, Secure.hashPassword(r.password), r.name, r.businessName, type?.name ?: "", config.trialPlan, config.trialDays)
-        seedBusiness(businessId, r.businessName, type, r.name, r.ownerPin)
+        val plan = chosenPlan(r.plan)
+        val (accountId, businessId) = control.createAccount(email, Secure.hashPassword(r.password), r.name, r.businessName, type?.name ?: "", plan, config.trialDays)
+        seedBusiness(businessId, r.businessName, type, r.name, r.ownerPin, plan)
         log.info("Cuenta nueva {} · negocio {}", accountId, businessId)
         return if (r.deviceName.isNotBlank()) registerDevice(businessId, r.deviceName, r.platform, false) else null
     }
 
-    /** Prepara la base de un negocio nuevo: módulos según el tipo, datos básicos y el administrador con su PIN. */
-    private suspend fun seedBusiness(businessId: Long, businessName: String, type: BusinessType?, ownerName: String, ownerPin: String) {
+    /** Planes que se ofrecen al crear la cuenta. */
+    fun publicPlans() = PublicPlans(config.trialDays, control.plans().filter { it.public }.map {
+        PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules)
+    })
+
+    /** El plan que eligió al crear la cuenta (tiene que estar en la lista que se ofrece); sin elegir, el de prueba. */
+    private fun chosenPlan(id: String): String {
+        if (id.isBlank()) return config.trialPlan
+        val p = control.plan(id)?.takeIf { it.public } ?: throw ApiError(HttpStatusCode.BadRequest, "Ese plan ya no está disponible. Elige otro.")
+        return p.id
+    }
+
+    /**
+     * Prepara la base de un negocio nuevo: módulos según el tipo y el plan, datos básicos y el administrador con su PIN.
+     * Así llega configurado: un centro de masajes, o quien elige un plan con Centro de masajes, ya lo tiene encendido.
+     */
+    private suspend fun seedBusiness(businessId: Long, businessName: String, type: BusinessType?, ownerName: String, ownerPin: String, planId: String) {
         val repo = tenants.repo(businessId)
         val base = AppSettings(businessName = businessName.trim(), currencySymbol = "RD$", onboarded = true)
-        repo.saveSettings(type?.apply(base) ?: base)
+        val typed = type?.apply(base) ?: base
+        val plan = control.plan(planId)
+        repo.saveSettings(if (plan != null && Modules.SPA in plan.modules) typed.copy(modSpa = true) else typed)
         repo.saveUser(null, ownerName.trim(), ownerPin, Roles.ADMIN, true)
+    }
+
+    /** Se le vendió o activó un módulo desde el panel: en la app aparece encendido, sin que el cliente lo busque en Configuración. */
+    fun switchOnModule(businessId: Long, module: String) {
+        val key = MODULE_SETTING[module] ?: return
+        runCatching { tenants.use(businessId) { it.applyLocal(Op.SaveSettings(mapOf(key to "true")), "Administración", "Nube") } }
     }
 
     /** Los negocios de la cuenta, para elegir con cuál trabajar. */
@@ -227,8 +255,9 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         if (!r.ownerPin.matches(Regex("\\d{4,6}"))) throw ApiError(HttpStatusCode.BadRequest, "El PIN lleva de 4 a 6 números")
         if (control.businessesOf(acc.id).size >= MAX_BUSINESSES) throw ApiError(HttpStatusCode.Forbidden, "Esta cuenta ya tiene $MAX_BUSINESSES negocios")
         val type = BusinessType.of(r.businessType)
-        val id = control.createBusiness(acc.id, r.businessName, type?.name ?: "", config.trialPlan, config.trialDays)
-        seedBusiness(id, r.businessName, type, r.ownerName, r.ownerPin)
+        val plan = chosenPlan(r.plan)
+        val id = control.createBusiness(acc.id, r.businessName, type?.name ?: "", plan, config.trialDays)
+        seedBusiness(id, r.businessName, type, r.ownerName, r.ownerPin, plan)
         log.info("Negocio nuevo {} para la cuenta {}", id, acc.id)
         return registerDevice(id, r.deviceName, r.platform, acc.mustChange)
     }
@@ -269,6 +298,9 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     }
 
     companion object {
+        /** Módulo del plan → interruptor en Configuración → Módulos de la app. */
+        private val MODULE_SETTING = mapOf(Modules.SPA to "modSpa", Modules.WORKSHOP to "modTaller", Modules.IMEI to "modImei",
+            Modules.VARIANTS to "modVariants", Modules.QUOTES to "modQuotes", Modules.LABELS to "modLabels")
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
         fun isEmail(s: String) = EMAIL.matches(s)
         private val DUMMY_HASH = Secure.hashPassword("no-existe-123")
@@ -404,6 +436,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
         route("/v1") {
             // ---------- Cuenta ----------
+            // Planes para elegir al crear la cuenta (público: no lleva datos de nadie).
+            get("/planes") { call.respond(s.publicPlans()) }
             post("/cuentas") {
                 if (!loginLimit.allow("alta:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
                 val creds = s.signup(call.receive())
@@ -787,6 +821,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         fiscalOn = fiscal?.on ?: false, fiscalEnv = fiscal?.env.orEmpty(), ecfPending = fiscal?.pending ?: 0,
                         ecfRejected = fiscal?.rejected ?: 0, ecfAccepted = fiscal?.accepted ?: 0,
                         certHolder = fiscal?.holder.orEmpty(), certUntil = fiscal?.until,
+                        extraPrices = s.control.extraPrices(b.id),
                     )
                 }
                 call.respond(out)
@@ -795,7 +830,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.requireAdmin(call)
                 val id = call.parameters["id"]!!.toLong(); val r = call.receive<PlanChange>()
                 if (s.control.plan(r.plan) == null) throw ApiError(HttpStatusCode.BadRequest, "Ese plan no existe")
+                val before = s.entitlements(id).modules
                 s.control.setPlan(id, r.plan); s.control.adminLog("Cambió el plan", "negocio $id → ${r.plan}")
+                // Pasar a un plan con Centro de masajes lo enciende en la app (los demás módulos los enciende el cliente si los quiere).
+                if (Modules.SPA !in before && Modules.SPA in s.control.plan(r.plan)!!.modules) s.switchOnModule(id, Modules.SPA)
                 call.respond(s.entitlements(id))
             }
             post("/negocios/{id}/pagado") {
@@ -820,7 +858,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.requireAdmin(call)
                 val id = call.parameters["id"]!!.toLong(); val r = call.receive<ModuleChange>()
                 if (r.module !in Modules.all) throw ApiError(HttpStatusCode.BadRequest, "Ese módulo no existe")
-                if (r.add) s.control.addExtraModule(id, r.module, r.monthly) else s.control.removeExtraModule(id, r.module)
+                if (r.monthly < 0) throw ApiError(HttpStatusCode.BadRequest, "Revisa el precio")
+                if (r.add) { s.control.addExtraModule(id, r.module, r.monthly); s.switchOnModule(id, r.module) } else s.control.removeExtraModule(id, r.module)
                 s.control.adminLog(if (r.add) "Agregó un módulo" else "Quitó un módulo", "negocio $id · ${r.module}")
                 call.respond(s.entitlements(id))
             }
@@ -897,6 +936,27 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (r.maxDevices < 1 || r.maxUsers < 0 || r.maxBranches < 0) throw ApiError(HttpStatusCode.BadRequest, "Revisa los límites")
                 if (s.control.setPlanLimits(id, r.maxDevices, r.maxUsers, r.maxBranches) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese plan no existe")
                 s.control.adminLog("Cambió los límites de un plan", "$id: ${r.maxDevices} equipos, ${r.maxUsers} usuarios, ${r.maxBranches} sucursales")
+                call.respond(s.control.plans())
+            }
+            post("/planes") {
+                s.requireAdmin(call)
+                val r = call.receive<NewPlan>()
+                val name = r.name.trim().take(40)
+                if (name.isBlank()) throw ApiError(HttpStatusCode.BadRequest, "Escribe el nombre del plan")
+                val base = java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(24).ifBlank { "plan" }
+                var id = base; var n = 2
+                val all = s.control.allPlanIds()
+                while (id in all) id = "$base-${n++}"
+                s.control.createPlan(id, name)
+                s.control.adminLog("Creó un plan", "$id · $name")
+                call.respond(s.control.plans())
+            }
+            post("/planes/{id}/datos") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!; val r = call.receive<PlanData>()
+                if (r.name.isBlank()) throw ApiError(HttpStatusCode.BadRequest, "Escribe el nombre del plan")
+                if (s.control.setPlanInfo(id, r.name.trim().take(40), r.description.trim().take(200), r.public) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese plan no existe")
+                s.control.adminLog("Cambió un plan", "$id: ${r.name}${if (r.public) "" else " (oculto al crear cuenta)"}")
                 call.respond(s.control.plans())
             }
             post("/planes/{id}/modulos") {

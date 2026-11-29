@@ -10,7 +10,13 @@ import java.sql.Timestamp
 import java.time.Instant
 
 @Serializable
-data class PlanInfo(val id: String, val name: String, val monthly: Long, val yearly: Long, val maxDevices: Int, val maxUsers: Int, val modules: List<String>, val maxBranches: Int = 1)
+data class PlanInfo(
+    val id: String, val name: String, val monthly: Long, val yearly: Long, val maxDevices: Int, val maxUsers: Int, val modules: List<String>, val maxBranches: Int = 1,
+    /** Para quién es (se muestra al crear la cuenta). */
+    val description: String = "",
+    /** Se ofrece al crear la cuenta. Un plan oculto sigue valiendo para los negocios que ya lo tienen. */
+    val public: Boolean = true,
+)
 
 @Serializable
 data class Account(val id: Long, val email: String, val name: String, val mustChange: Boolean)
@@ -80,8 +86,8 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun plans(): List<PlanInfo> = cached("planes") { loadPlans() }
 
-    private fun loadPlans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales FROM plan WHERE activo ORDER BY orden") {
-        PlanInfo(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5), it.getInt(6), emptyList(), it.getInt(7))
+    private fun loadPlans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales, descripcion, publico FROM plan WHERE activo ORDER BY orden, id") {
+        PlanInfo(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5), it.getInt(6), emptyList(), it.getInt(7), it.getString(8), it.getBoolean(9))
     }.map { p -> p.copy(modules = q("SELECT modulo FROM plan_modulo WHERE plan_id = ? ORDER BY modulo", p.id) { it.getString(1) }) }
 
     fun plan(id: String): PlanInfo? = plans().firstOrNull { it.id == id }
@@ -90,6 +96,18 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun setPlanLimits(id: String, devices: Int, users: Int, branches: Int) =
         u("UPDATE plan SET max_equipos = ?, max_usuarios = ?, max_sucursales = ? WHERE id = ?", devices, users, branches, id)
+
+    /** Todos los planes, también los inactivos (para no repetir un código). */
+    fun allPlanIds(): Set<String> = q("SELECT id FROM plan") { it.getString(1) }.toSet()
+
+    fun setPlanInfo(id: String, name: String, description: String, public: Boolean) =
+        u("UPDATE plan SET nombre = ?, descripcion = ?, publico = ? WHERE id = ?", name, description, public, id)
+
+    /** Plan nuevo (con Ventas, 1 equipo y 2 usuarios); el resto se ajusta desde el panel. */
+    fun createPlan(id: String, name: String) = tx { c ->
+        c.u("INSERT INTO plan(id, nombre, max_equipos, max_usuarios, orden, publico) VALUES (?, ?, 1, 2, (SELECT COALESCE(MAX(orden), 0) + 1 FROM plan), FALSE)", id, name)
+        c.u("INSERT INTO plan_modulo(plan_id, modulo) VALUES (?, 'ventas')", id)
+    }
 
     fun setPlanModule(id: String, module: String, include: Boolean) =
         if (include) u("INSERT INTO plan_modulo(plan_id, modulo) VALUES (?, ?) ON CONFLICT DO NOTHING", id, module)
@@ -164,6 +182,10 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun addExtraModule(businessId: Long, module: String, monthly: Long) =
         u("INSERT INTO modulo_extra(negocio_id, modulo, precio_mensual) VALUES (?, ?, ?) ON CONFLICT (negocio_id, modulo) DO UPDATE SET hasta = NULL, precio_mensual = EXCLUDED.precio_mensual", businessId, module, monthly)
+
+    /** Precio mensual de cada módulo extra activo (centavos). */
+    fun extraPrices(businessId: Long): Map<String, Long> =
+        q("SELECT modulo, precio_mensual FROM modulo_extra WHERE negocio_id = ? AND (hasta IS NULL OR hasta > now())", businessId) { it.getString(1) to it.getLong(2) }.toMap()
 
     fun removeExtraModule(businessId: Long, module: String) = u("UPDATE modulo_extra SET hasta = now() WHERE negocio_id = ? AND modulo = ?", businessId, module)
 
@@ -280,7 +302,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

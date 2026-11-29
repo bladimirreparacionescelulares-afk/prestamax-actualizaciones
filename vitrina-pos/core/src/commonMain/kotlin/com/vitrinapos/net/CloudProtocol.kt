@@ -12,7 +12,15 @@ import kotlinx.serialization.Serializable
 @Serializable data class SignupRequest(
     val email: String, val password: String, val name: String, val businessName: String, val businessType: String = "",
     val ownerPin: String, val deviceName: String = "", val platform: String = "",
+    /** Plan elegido al crear la cuenta (vacío = el de prueba del servidor). */
+    val plan: String = "",
 )
+/** Un plan que se ofrece al crear la cuenta. Precios en centavos (0 = sin precio publicado). */
+@Serializable data class PublicPlan(
+    val id: String, val name: String, val description: String = "", val monthly: Long = 0, val yearly: Long = 0,
+    val maxDevices: Int = 1, val maxUsers: Int = 0, val maxBranches: Int = 1, val modules: List<String> = emptyList(),
+)
+@Serializable data class PublicPlans(val trialDays: Int, val plans: List<PublicPlan>)
 @Serializable data class LoginRequest(val email: String, val password: String, val deviceName: String, val platform: String = "", val businessId: Long? = null, val branchId: Long? = null)
 @Serializable data class DeviceCredentials(
     val deviceId: String, val deviceSecret: String, val businessId: Long, val businessName: String, val mustChangePassword: Boolean = false,
@@ -57,6 +65,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class NewBusinessRequest(
     val email: String, val password: String, val businessName: String, val businessType: String = "",
     val ownerName: String, val ownerPin: String, val deviceName: String = "", val platform: String = "",
+    val plan: String = "",
 )
 
 

@@ -2,6 +2,7 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.LinearProgressIndicator
@@ -144,7 +145,7 @@ fun EntryFrame(content: @Composable () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() -> Unit)? = null, onClose: () -> Unit) {
+fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() -> Unit)? = null, initialType: BusinessType? = null, onClose: () -> Unit) {
     val app = LocalAppState.current
     val graph = app.graph
     val scope = rememberSafeScope()
@@ -154,7 +155,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf(if (initial == CloudMode.MIGRATE) app.repo.users.value.firstOrNull { it.role == com.vitrinapos.data.Roles.ADMIN }?.name.orEmpty() else "") }
     var business by remember { mutableStateOf(if (initial == CloudMode.MIGRATE) s.businessName else "") }
-    var type by remember { mutableStateOf(if (initial == CloudMode.MIGRATE) BusinessType.of(s.businessType) else null) }
+    var type by remember { mutableStateOf(if (initial == CloudMode.MIGRATE) BusinessType.of(s.businessType) else initialType) }
     var pin by remember { mutableStateOf("") }
     var pin2 by remember { mutableStateOf("") }
     var tried by remember { mutableStateOf(false) }
@@ -177,10 +178,25 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     // La cuenta tiene una contraseña temporal (la puso el panel de Vitrina POS): se cambia al entrar.
     var mustChange by remember { mutableStateOf<String?>(null) }
 
+    // Planes para elegir al crear la cuenta o un negocio (un servidor anterior no los tiene: no se muestra la elección).
+    var offer by remember { mutableStateOf<com.vitrinapos.net.PublicPlans?>(null) }
+    var planId by remember { mutableStateOf<String?>(null) }
+    var planTouched by remember { mutableStateOf(false) }
+
     val hasLocalData = !entry && (app.repo.products.value.isNotEmpty() || app.repo.db.saleQueries.selectRecent(1).executeAsList().isNotEmpty())
     val needsBusinessForm = mode == CloudMode.SIGNUP || mode == CloudMode.MIGRATE || mode == CloudMode.NEW_BUSINESS
 
     fun go(to: CloudMode) { mode = to; tried = false; error = null }
+
+    LaunchedEffect(needsBusinessForm) {
+        if (needsBusinessForm && offer == null) runCatching { withContext(app.platform.io) { CloudClient.plans(graph.cloudUrl) } }
+            .onSuccess { offer = it.takeIf { o -> o.plans.isNotEmpty() } }
+    }
+    // Sin haber tocado el plan, se sugiere el que trae lo que usa ese tipo de negocio.
+    LaunchedEffect(type, offer) {
+        val o = offer ?: return@LaunchedEffect
+        if (!planTouched || o.plans.none { it.id == planId }) planId = recommendedPlan(type, o.plans)?.id
+    }
 
     fun run(block: suspend () -> Unit) {
         if (busy) return
@@ -222,7 +238,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     }
     val nameError = if (tried) com.vitrinapos.data.userNameProblem(name)?.let { if (name.isBlank()) "Escribe tu nombre" else it } else null
 
-    fun signupRequest() = SignupRequest(email.trim(), password, name.trim(), business.trim(), type?.name ?: "", pin, graph.deviceName, app.platform.platformName)
+    fun signupRequest() = SignupRequest(email.trim(), password, name.trim(), business.trim(), type?.name ?: "", pin, graph.deviceName, app.platform.platformName, planId.orEmpty())
+    val planError = if (tried && offer != null && planId == null) "Elige un plan" else null
 
     fun submit() {
         tried = true
@@ -255,14 +272,14 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
             CloudMode.BRANCH -> run { enter(chosenBusiness, chosenBranch ?: com.vitrinapos.data.MAIN_BRANCH) }
             CloudMode.SIGNUP, CloudMode.MIGRATE, CloudMode.NEW_BUSINESS -> {
                 val pwdOk = if (mode == CloudMode.NEW_BUSINESS) password.isNotBlank() else passwordProblem(password) == null
-                if (emailError != null || !pwdOk || nameError != null || business.isBlank() || type == null || pinError != null) return
+                if (emailError != null || !pwdOk || nameError != null || business.isBlank() || type == null || pinError != null || planError != null) return
                 if (mode == CloudMode.SIGNUP && hasLocalData && !replaceAccepted) { confirmReplace = true; return }
                 run {
                     when (mode) {
                         CloudMode.MIGRATE -> { graph.migrateToCloud(signupRequest()) { step = it }; done("Tus datos ya están en la nube") }
                         CloudMode.NEW_BUSINESS -> {
                             step = "Creando el negocio…"
-                            graph.cloudNewBusiness(NewBusinessRequest(email.trim(), password, business.trim(), type?.name ?: "", name.trim(), pin))
+                            graph.cloudNewBusiness(NewBusinessRequest(email.trim(), password, business.trim(), type?.name ?: "", name.trim(), pin, plan = planId.orEmpty()))
                             done("Negocio creado: este equipo trabaja en ${business.trim()}")
                         }
                         else -> { step = "Creando la cuenta…"; graph.cloudSignup(signupRequest()); done("Cuenta creada: este equipo trabaja con la nube") }
@@ -407,6 +424,13 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                         }
                     }
                 }
+                offer?.let { o ->
+                    Text("Plan *", fontWeight = FontWeight.SemiBold, color = if (planError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    Text("Todos empiezan con ${o.trialDays} días gratis. Después puedes cambiar de plan o agregar módulos.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    val rec = recommendedPlan(type, o.plans)?.id
+                    o.plans.forEach { p -> PlanOption(p, planId == p.id, type != null && p.id == rec) { planId = p.id; planTouched = true } }
+                    planError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                }
                 if (mode == CloudMode.NEW_BUSINESS) TextInput(name, { name = it.take(40) }, "Tu nombre como administrador *", error = nameError)
             }
             if ((mode == CloudMode.LOGIN || mode == CloudMode.SIGNUP || mode == CloudMode.MIGRATE || mode == CloudMode.FORGOT || mode == CloudMode.INVITE) && !(mode == CloudMode.FORGOT && codeSent)) {
@@ -479,7 +503,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 else -> {}
             }
             if (mode == CloudMode.SIGNUP || mode == CloudMode.MIGRATE || mode == CloudMode.NEW_BUSINESS) {
-                Text("Empiezas con una prueba gratis. Para la facturación electrónica (e-CF) desde la nube, espera una próxima versión.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                Text(offer?.let { "Empiezas con ${it.trialDays} días de prueba gratis del plan que elijas. No se cobra nada para probar." } ?: "Empiezas con una prueba gratis.",
+                    fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         }
     }
@@ -499,6 +524,63 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
             onDone = { mustChange = null; app.toast("Listo: este equipo trabaja con la nube"); onClose() })
     }
 }
+
+/** Módulos que usa cada tipo de negocio (para sugerir el plan). */
+private fun modulesFor(t: BusinessType?): List<String> = if (t == null) emptyList() else listOfNotNull(
+    "taller".takeIf { t.taller }, "imei".takeIf { t.imei }, "spa".takeIf { t.spa }, "variantes".takeIf { t.variants }, "cotizaciones".takeIf { t.quotes },
+)
+
+/** El primer plan (en el orden del panel) que trae todo lo que usa ese tipo de negocio; si ninguno, el más completo. */
+fun recommendedPlan(t: BusinessType?, plans: List<com.vitrinapos.net.PublicPlan>): com.vitrinapos.net.PublicPlan? {
+    val need = modulesFor(t)
+    return plans.firstOrNull { p -> need.all { it in p.modules } } ?: plans.maxByOrNull { it.modules.size }
+}
+
+/** Tarjeta de un plan para elegir al crear la cuenta. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PlanOption(p: com.vitrinapos.net.PublicPlan, selected: Boolean, recommended: Boolean, onClick: () -> Unit) {
+    val ex = AppTheme.extra
+    Surface(
+        onClick = onClick, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else ex.line),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+                    tint = if (selected) MaterialTheme.colorScheme.primary else ex.muted, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(p.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                if (recommended) Pill("Recomendado", ex.ok, ex.okSoft)
+            }
+            if (p.description.isNotBlank()) Text(p.description, fontSize = 13.sp, color = ex.muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (p.monthly > 0) {
+                    Text(com.vitrinapos.data.Money.format(p.monthly, "RD$"), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(" /mes", fontSize = 13.sp, color = ex.muted)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    listOf(
+                        "${p.maxDevices} ${if (p.maxDevices == 1) "equipo" else "equipos"}",
+                        if (p.maxUsers <= 0) "usuarios sin límite" else "${p.maxUsers} usuarios",
+                        if (p.maxBranches <= 0) "sucursales sin límite" else "${p.maxBranches} ${if (p.maxBranches == 1) "sucursal" else "sucursales"}",
+                    ).joinToString(" · "),
+                    fontSize = 12.sp, color = ex.muted,
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                p.modules.sortedBy { MODULE_ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }.forEach { m ->
+                    Text(MODULE_NAMES[m] ?: m, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+            }
+        }
+    }
+}
+
+private val MODULE_ORDER = listOf("ventas", "inventario", "cotizaciones", "etiquetas", "variantes", "multiequipo", "actividad", "spa", "taller", "imei", "facturacion")
 
 /** Cambiar la contraseña de la cuenta (con la actual o la temporal). */
 @Composable

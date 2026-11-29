@@ -403,6 +403,10 @@ class CloudClient(
 
         // ---------- Sin sesión (crear cuenta, entrar, contraseña) ----------
 
+        /** Planes que se ofrecen al crear la cuenta (con los días de prueba). */
+        fun plans(base: String): PublicPlans =
+            json.decodeFromString(PublicPlans.serializer(), String(http(base, "GET", "/v1/planes", null, null, null, null, 15_000)))
+
         fun signup(base: String, r: SignupRequest): DeviceCredentials =
             post(base, "/v1/cuentas", json.encodeToString(SignupRequest.serializer(), r), DeviceCredentials.serializer())
 
