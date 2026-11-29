@@ -117,6 +117,22 @@ object Receptor {
     /** Valor de una semilla firmada. */
     fun seedValue(signedXml: String): String? = runCatching { XmlSigner.parse(signedXml).text("valor") }.getOrNull()
 
+    /** Lo que responde el receptor del cliente: estado (0 recibido / 1 no recibido) y motivo. Null si no es un acuse. */
+    fun readAck(xml: String): Pair<Int, Int?>? = runCatching {
+        val doc = XmlSigner.parse(xml)
+        if (doc.documentElement.tagName != "ARECF") return null
+        val estado = doc.text("Estado")?.toIntOrNull() ?: return null
+        estado to doc.text("CodigoMotivoNoRecibido")?.toIntOrNull()
+    }.getOrNull()
+
+    fun reasonText(motivo: Int?) = when (motivo) {
+        SPEC_ERROR -> "error de especificación"; SIGNATURE_ERROR -> "error de firma digital"; DUPLICATE -> "envío duplicado"
+        WRONG_BUYER -> "el RNC del comprador no le corresponde"; else -> "sin motivo"
+    }
+
+    /** Tipos de e-CF que se entregan al receptor electrónico del cliente (los que llevan RNC del comprador). */
+    val DELIVERABLE = setOf(31, 33, 34, 44, 45)
+
     /** Nombre del archivo: RNC del comprador + e-NCF (estándar de la DGII para ACECF y ARECF). */
     fun fileName(buyerRnc: String, encf: String) = "$buyerRnc$encf.xml"
 }

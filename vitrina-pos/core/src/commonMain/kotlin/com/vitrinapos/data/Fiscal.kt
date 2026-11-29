@@ -386,6 +386,7 @@ class Fiscal(private val repo: Repository) {
             }
         }
         changed += sendAnswers(now)
+        changed += sendDeliveries(now)
         if (changed > 0) _sending.value = ""
         return changed
     }
@@ -448,6 +449,62 @@ class Fiscal(private val repo: Repository) {
         return changed
     }
 
+    // ---------------- Entrega al cliente (2.4c) ----------------
+
+    /** Directorio de la DGII por RNC (un día en memoria): null = no es emisor electrónico. */
+    private val directoryCache = HashMap<String, Pair<DgiiClient.Directory?, Long>>()
+
+    private fun directoryOf(rnc: String, now: Long): DgiiClient.Directory? {
+        directoryCache[rnc]?.let { (d, at) -> if (now - at < 86_400_000L) return d }
+        return dgii().directory(rnc).also { directoryCache[rnc] = it to now }
+    }
+
+    /**
+     * Entrega las e-CF con RNC ya aceptadas por la DGII al receptor electrónico del cliente y guarda su acuse de recibo.
+     * Si el cliente no está en el directorio, se anota que no es emisor electrónico (se le entrega el ticket o el PDF).
+     */
+    private fun sendDeliveries(now: Long): Int {
+        var changed = 0
+        val rnc = emitter().rnc
+        for (d in db.fiscalQueries.toDeliver().executeAsList()) {
+            val dir = try { directoryOf(d.buyerRnc, now) } catch (e: DgiiException) { break }
+            if (dir == null || dir.reception.isBlank()) {
+                setDelivery(d.id, "NOT_ELECTRONIC", "", now, "", 0); changed++; continue
+            }
+            try {
+                val ack = dgii().deliverEcf(dir, Ecf.fileName(rnc, d.encf), d.xml)
+                val (estado, motivo) = com.vitrinapos.fiscal.Receptor.readAck(ack) ?: (null to null)
+                when {
+                    estado == com.vitrinapos.fiscal.Receptor.RECEIVED ->
+                        setDelivery(d.id, "DELIVERED", if (com.vitrinapos.fiscal.XmlSigner.verify(ack)) "" else "El acuse no trae una firma válida", now, ack, 1)
+                    // Ya la tenía (por ejemplo, un reintento después de que se cortara la respuesta).
+                    estado == com.vitrinapos.fiscal.Receptor.NOT_RECEIVED && motivo == com.vitrinapos.fiscal.Receptor.DUPLICATE ->
+                        setDelivery(d.id, "DELIVERED", "El cliente ya la tenía", now, ack, 1)
+                    estado == com.vitrinapos.fiscal.Receptor.NOT_RECEIVED ->
+                        setDelivery(d.id, "NOT_RECEIVED", "El cliente no la recibió: " + com.vitrinapos.fiscal.Receptor.reasonText(motivo), now, ack, 1)
+                    else -> setDelivery(d.id, "ERROR", "El cliente respondió algo que no es un acuse de recibo", now, "", 1)
+                }
+                changed++
+            } catch (e: DgiiException) {
+                val last = !e.retry || d.deliveryAttempts >= MAX_DELIVERY_ATTEMPTS - 1
+                setDelivery(d.id, if (last) "ERROR" else "PENDING", "No se pudo entregar: ${e.message}", now, "", 1)
+                changed++
+            }
+        }
+        return changed
+    }
+
+    private fun setDelivery(id: Long, state: String, note: String, at: Long, ack: String, attempt: Long) {
+        synchronized(repo.writeLock) { db.fiscalQueries.setDelivery(state, note.take(300), at, ack, attempt, id) }
+        repo.driver.notifyListeners("ecfDoc")
+    }
+
+    /** Vuelve a intentar la entrega al cliente (botón "Reintentar"). */
+    fun retryDelivery(id: Long) {
+        synchronized(repo.writeLock) { db.fiscalQueries.retryDelivery(id) }
+        repo.driver.notifyListeners("ecfDoc")
+    }
+
     private fun setAnswer(id: Long, state: String, note: String) {
         synchronized(repo.writeLock) { db.ecfReceivedQueries.setAnswerState(state, note.take(300), id) }
         repo.driver.notifyListeners("ecfReceived")
@@ -508,7 +565,8 @@ class Fiscal(private val repo: Repository) {
                     } else if (active && repo.remote == null) {
                         val pending = db.fiscalQueries.pendingDocs().executeAsList()
                         val answers = db.ecfReceivedQueries.pendingAnswers().executeAsList()
-                        if (pending.isNotEmpty() || answers.isNotEmpty()) { sendPending(); 20_000L } else 30_000L
+                        val deliveries = db.fiscalQueries.toDeliver().executeAsList()
+                        if (pending.isNotEmpty() || answers.isNotEmpty() || deliveries.isNotEmpty()) { sendPending(); 20_000L } else 30_000L
                     } else 60_000L
                 }.getOrDefault(60_000L)
                 delay(wait)
@@ -534,5 +592,7 @@ class Fiscal(private val repo: Repository) {
         const val NO_COPY = "Sin internet no se puede facturar: este equipo no tiene copia del certificado (el administrador no activó “Firmar sin internet”). La venta queda en el carrito; cóbrala cuando vuelva la red."
         /** Plazo para enviar un e-CF firmado sin conexión. */
         const val CONTINGENCY_MS = 72L * 3_600_000L
+        /** Intentos de entrega al cliente antes de dejarla como "No se pudo entregar" (luego hay "Reintentar"). */
+        const val MAX_DELIVERY_ATTEMPTS = 6
     }
 }

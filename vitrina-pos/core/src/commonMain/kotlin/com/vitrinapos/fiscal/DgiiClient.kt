@@ -164,9 +164,22 @@ class DgiiClient(
      * Entrega una aprobación comercial al emisor de la factura, en su servicio publicado
      * ("/fe/aprobacioncomercial/api/ecf"). Si publica autenticación, primero se pide su semilla y se firma.
      */
+    /**
+     * Entrega una e-CF al receptor electrónico del cliente ("/fe/recepcion/api/ecf"). Devuelve su acuse de recibo (ARECF).
+     */
+    fun deliverEcf(dir: Directory, fileName: String, signedXml: String): String {
+        val base = dir.reception.trimEnd('/').ifBlank { throw DgiiException("El cliente no tiene publicado su servicio de recepción", retry = false) }
+        val (code, body) = call { http.postXml("$base/fe/recepcion/api/ecf", fileName, signedXml, receptorHeaders(dir)) }
+        if (code !in 200..299) throw DgiiException(dgiiMessage(body).ifBlank { "El servicio del cliente no recibió la factura (HTTP $code)" }, code, retry = code >= 500 || code == 401 || code == 429)
+        return body
+    }
+
+    private fun receptorHeaders(dir: Directory): Map<String, String> =
+        dir.auth.trimEnd('/').takeIf { it.isNotBlank() }?.let { auth -> mapOf("Authorization" to "Bearer ${receptorToken(auth)}") } ?: emptyMap()
+
     fun deliverApproval(dir: Directory, fileName: String, signedXml: String) {
         val base = dir.approval.trimEnd('/').ifBlank { throw DgiiException("El emisor no tiene publicado su servicio de aprobación comercial", retry = false) }
-        val headers = dir.auth.trimEnd('/').takeIf { it.isNotBlank() }?.let { auth -> mapOf("Authorization" to "Bearer ${receptorToken(auth)}") } ?: emptyMap()
+        val headers = receptorHeaders(dir)
         val (code, body) = call { http.postXml("$base/fe/aprobacioncomercial/api/ecf", fileName, signedXml, headers) }
         if (code !in 200..299) throw DgiiException(dgiiMessage(body).ifBlank { "El emisor no recibió la aprobación comercial (HTTP $code)" }, code, retry = code >= 500)
     }

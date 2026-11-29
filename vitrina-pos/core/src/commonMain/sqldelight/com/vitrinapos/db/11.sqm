@@ -1,0 +1,8 @@
+-- Versión 11 -> 12: entrega de las e-CF con RNC al receptor electrónico del cliente (2.4c).
+ALTER TABLE ecfDoc ADD COLUMN deliveryState TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfDoc ADD COLUMN deliveryNote TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfDoc ADD COLUMN deliveryAt INTEGER;
+ALTER TABLE ecfDoc ADD COLUMN deliveryAck TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfDoc ADD COLUMN deliveryAttempts INTEGER NOT NULL DEFAULT 0;
+-- Las que ya estaban resueltas antes de esta versión no se entregan de nuevo.
+UPDATE ecfDoc SET deliveryState = 'SKIPPED' WHERE status IN ('ACCEPTED', 'CONDITIONAL', 'REJECTED');
