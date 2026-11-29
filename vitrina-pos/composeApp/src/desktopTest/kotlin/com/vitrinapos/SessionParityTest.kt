@@ -321,4 +321,40 @@ class SessionParityTest {
             graph.repo.close()
         }
     }
+
+    @Test
+    fun entregaAlClienteEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = cloudGraph()
+            val db = graph.repo.db
+            val now = System.currentTimeMillis()
+            // Una venta con su e-CF de crédito fiscal entregada, otra a un cliente que no es emisor electrónico y otra que no se pudo entregar.
+            com.vitrinapos.net.RowCodec.upsert(graph.repo.driver, "sale", kotlinx.serialization.json.buildJsonObject {
+                put("id", kotlinx.serialization.json.JsonPrimitive(1)); put("number", kotlinx.serialization.json.JsonPrimitive(123))
+                put("clientName", kotlinx.serialization.json.JsonPrimitive("Ferretería La Esquina SRL")); put("total", kotlinx.serialization.json.JsonPrimitive(1298000))
+                put("status", kotlinx.serialization.json.JsonPrimitive("OK")); put("createdAt", kotlinx.serialization.json.JsonPrimitive(now))
+                put("paymentMethod", kotlinx.serialization.json.JsonPrimitive("Efectivo")); put("branchId", kotlinx.serialization.json.JsonPrimitive(1))
+            })
+            fun doc(saleId: Long?, encf: String, rnc: String, state: String, note: String) {
+                db.fiscalQueries.insertDoc(saleId, 31, encf, com.vitrinapos.data.EcfStatus.ACCEPTED, "<ECF/>", "", "Ab3xY9", now, 1298000, rnc, "CLIENTE SRL", "", "eq", "TEST", now, now)
+                val id = db.fiscalQueries.docByEncf(encf).executeAsOne().id
+                db.fiscalQueries.setDelivery(state, note, now, "", 1, id)
+            }
+            doc(1, "E310000000045", "131880600", "DELIVERED", "")
+            doc(null, "E310000000047", "131000000", "NOT_ELECTRONIC", "")
+            doc(null, "E310000000048", "131880600", "ERROR", "No se pudo entregar: el servicio del cliente no responde")
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalDocs) }) {
+                onNode(hasText("Entregada al cliente", substring = true)).assertExists()
+                onNodeWithText("El cliente no es emisor electrónico: dale el ticket o el PDF").assertExists()
+                onNodeWithText("No se pudo entregar: el servicio del cliente no responde").assertExists()
+                onNodeWithText("Reintentar").assertExists()
+            }
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.SaleDetail(1)) }) {
+                onNodeWithText("Entrega al cliente").assertExists()
+                onNode(hasText("Entregada a su servicio de recepción", substring = true)).assertExists()
+                onNodeWithText("Su acuse de recibo: recibida (firma válida)").assertExists()
+            }
+            graph.repo.close()
+        }
+    }
 }

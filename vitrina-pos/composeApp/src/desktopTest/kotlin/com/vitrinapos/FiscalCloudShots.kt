@@ -88,6 +88,29 @@ class FiscalCloudShots {
         shoot(dir, g2, "real-07-recibidas", Screen.FiscalReceived, 1000)
         shoot(dir, g2, "real-08-recibida", Screen.FiscalReceivedDetail(rid), 1100)
         shoot(dir, g2, "real-pc-03-recibida", Screen.FiscalReceivedDetail(rid), 800, 1280)
+        // 2.4c: entrega al cliente.
+        val now = System.currentTimeMillis()
+        com.vitrinapos.net.RowCodec.upsert(g2.repo.driver, "sale", kotlinx.serialization.json.buildJsonObject {
+            put("id", kotlinx.serialization.json.JsonPrimitive(1)); put("number", kotlinx.serialization.json.JsonPrimitive(123))
+            put("clientName", kotlinx.serialization.json.JsonPrimitive("Ferretería La Esquina SRL")); put("total", kotlinx.serialization.json.JsonPrimitive(1298000))
+            put("gross", kotlinx.serialization.json.JsonPrimitive(1298000)); put("tax", kotlinx.serialization.json.JsonPrimitive(198000))
+            put("status", kotlinx.serialization.json.JsonPrimitive("OK")); put("createdAt", kotlinx.serialization.json.JsonPrimitive(now - 600_000))
+            put("paymentMethod", kotlinx.serialization.json.JsonPrimitive("Transferencia")); put("received", kotlinx.serialization.json.JsonPrimitive(1298000))
+            put("userName", kotlinx.serialization.json.JsonPrimitive("María")); put("branchId", kotlinx.serialization.json.JsonPrimitive(1))
+        })
+        fun doc(saleId: Long?, encf: String, total: Long, who: String, state: String, note: String) {
+            g2.repo.db.fiscalQueries.insertDoc(saleId, 31, encf, com.vitrinapos.data.EcfStatus.ACCEPTED, "<ECF/>", "", "Ab3xY9", now, total, "131880600", who, "", "eq", "TEST", now, now)
+            val id = g2.repo.db.fiscalQueries.docByEncf(encf).executeAsOne().id
+            g2.repo.db.fiscalQueries.setDelivery(state, note, now - 300_000, "", 1, id)
+        }
+        doc(1, "E310000000045", 1298000, "FERRETERIA LA ESQUINA SRL", "DELIVERED", "")
+        g2.repo.db.fiscalQueries.setBuyerApproval("APPROVED", "", now, "E310000000045")
+        doc(null, "E310000000046", 354000, "TALLER CENTRO SRL", "PENDING", "")
+        doc(null, "E310000000047", 826000, "COLMADO DON PEPE", "NOT_ELECTRONIC", "")
+        doc(null, "E310000000048", 118000, "DISTRIBUIDORA CARIBE SRL", "ERROR", "No se pudo entregar: el servicio del cliente no responde")
+        shoot(dir, g2, "real-09-comprobantes", Screen.FiscalDocs, 1100)
+        shoot(dir, g2, "real-10-venta", Screen.SaleDetail(1), 1100)
+        shoot(dir, g2, "real-pc-04-comprobantes", Screen.FiscalDocs, 800, 1280)
         shoot(dir, g2, "real-pc-01-panel", Screen.Fiscal, 800, 1280)
         shoot(dir, g2, "real-pc-02-certificado", Screen.FiscalCert, 800, 1280)
         g2.repo.close()

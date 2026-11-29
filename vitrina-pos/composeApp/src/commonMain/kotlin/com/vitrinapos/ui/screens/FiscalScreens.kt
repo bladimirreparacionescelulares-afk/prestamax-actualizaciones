@@ -24,6 +24,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ThumbDown
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Devices
@@ -33,6 +40,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Divider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -779,6 +787,7 @@ fun FiscalDocsScreen() {
                         Text(d.encf, fontWeight = FontWeight.Bold)
                         Text("${Money.format(d.total, sym)} · ${EcfType.of(d.type.toInt()).short}" + (d.buyerName.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                             fontSize = 12.sp, color = AppTheme.extra.muted)
+                        EcfDeliveryLine(d)
                         if (d.buyerApproval.isNotBlank()) Text(
                             if (d.buyerApproval == "APPROVED") "El cliente la aprobó · ${d.buyerApprovalAt?.let { Time.date(it) } ?: ""}"
                             else "El cliente la rechazó" + (d.buyerApprovalNote.takeIf { it.isNotBlank() }?.let { ": “$it”" } ?: ""),
@@ -789,6 +798,9 @@ fun FiscalDocsScreen() {
                     Column(horizontalAlignment = Alignment.End) {
                         EcfStatusPill(d.status)
                         if (d.status == EcfStatus.ERROR && canSend) TextButton(onClick = { app.repo.fiscal.retry(d.id) }) { Text("Reintentar", fontSize = 12.sp) }
+                        if (cloud && d.id > 0 && d.deliveryState in setOf("ERROR", "NOT_RECEIVED")) TextButton(onClick = {
+                            scope.launch { runCatching { app.graph.cloud!!.retryDelivery(d.id) }.onSuccess { app.toast("La nube la vuelve a entregar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
+                        }) { Text("Reintentar", fontSize = 12.sp) }
                         if (d.status == EcfStatus.ERROR && cloud && d.id > 0) TextButton(onClick = {
                             scope.launch { runCatching { app.graph.cloud!!.retryEcf(d.id) }.onSuccess { app.toast("La nube lo vuelve a enviar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
                         }) { Text("Reintentar", fontSize = 12.sp) }
@@ -1004,5 +1016,65 @@ fun FiscalReceivedDetailScreen(id: Long) {
         },
         confirmButton = { TextButton(enabled = reason.isNotBlank() && !busy, onClick = { answer(false) }) { Text("Rechazar", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { rejecting = false }) { Text("Cancelar") } },
+    )
+}
+
+
+// ================= Entrega al cliente (2.4c) =================
+
+/** Cómo va la entrega de una e-CF al receptor electrónico del cliente (null si no aplica). */
+private fun deliveryInfo(d: com.vitrinapos.db.EcfDoc): Triple<androidx.compose.ui.graphics.vector.ImageVector, String, Int>? {
+    if (d.buyerRnc.isBlank() || d.type.toInt() !in com.vitrinapos.fiscal.Receptor.DELIVERABLE || d.deliveryState == "SKIPPED") return null
+    if (d.status != EcfStatus.ACCEPTED && d.status != EcfStatus.CONDITIONAL) return null
+    return when (d.deliveryState) {
+        "DELIVERED" -> Triple(Icons.Rounded.MarkEmailRead, "Entregada al cliente · acuse de recibo " + (d.deliveryAt?.let { Time.dateTime(it) } ?: "") +
+            (d.deliveryNote.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), 1)
+        "NOT_ELECTRONIC" -> Triple(Icons.Rounded.Info, "El cliente no es emisor electrónico: dale el ticket o el PDF", 0)
+        "NOT_RECEIVED", "ERROR" -> Triple(Icons.Rounded.ErrorOutline, d.deliveryNote.ifBlank { "No se pudo entregar al cliente" }, -1)
+        else -> Triple(Icons.Rounded.Schedule, "Entregándose al cliente…", 2)
+    }
+}
+
+@Composable
+private fun deliveryColor(kind: Int) = when (kind) {
+    1 -> AppTheme.extra.ok; -1 -> AppTheme.extra.danger; 2 -> MaterialTheme.colorScheme.primary; else -> AppTheme.extra.muted
+}
+
+/** Una línea en la lista de Comprobantes. */
+@Composable
+fun EcfDeliveryLine(d: com.vitrinapos.db.EcfDoc) {
+    val (icon, text, kind) = deliveryInfo(d) ?: return
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+        Icon(icon, null, tint = deliveryColor(kind), modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
+        Text(text, fontSize = 12.sp, color = deliveryColor(kind))
+    }
+}
+
+/** El camino completo en el detalle de la venta: DGII, entrega, acuse y aprobación comercial. */
+@Composable
+fun EcfDeliveryBlock(d: com.vitrinapos.db.EcfDoc) {
+    val info = deliveryInfo(d) ?: return
+    val ex = AppTheme.extra
+    @Composable fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: androidx.compose.ui.graphics.Color) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp))
+            Text(text, fontSize = 13.sp, color = color)
+        }
+    }
+    Divider(Modifier.padding(vertical = 8.dp))
+    Text("Entrega al cliente", fontWeight = FontWeight.SemiBold)
+    line(Icons.Rounded.Check, "La DGII la aceptó", ex.ok)
+    when (d.deliveryState) {
+        "DELIVERED" -> {
+            line(Icons.Rounded.MarkEmailRead, "Entregada a su servicio de recepción" + (d.deliveryAt?.let { " · ${Time.dateTime(it)}" } ?: ""), ex.ok)
+            line(Icons.Rounded.Verified, "Su acuse de recibo: recibida" + (if (d.deliveryNote.isBlank()) " (firma válida)" else " · ${d.deliveryNote}"), ex.ok)
+        }
+        else -> line(info.first, info.second, deliveryColor(info.third))
+    }
+    if (d.buyerApproval.isNotBlank()) line(
+        if (d.buyerApproval == "APPROVED") Icons.Rounded.ThumbUp else Icons.Rounded.ThumbDown,
+        "Aprobación comercial: " + (if (d.buyerApproval == "APPROVED") "aprobada" else "rechazada" + (d.buyerApprovalNote.takeIf { it.isNotBlank() }?.let { " · “$it”" } ?: "")) +
+            (d.buyerApprovalAt?.let { " · ${Time.date(it)}" } ?: ""),
+        if (d.buyerApproval == "APPROVED") ex.ok else ex.danger,
     )
 }

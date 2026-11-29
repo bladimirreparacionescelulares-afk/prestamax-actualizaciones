@@ -215,6 +215,7 @@ fun SaleDetailScreen(id: Long) {
                             }
                             EcfStatusPill(d.status)
                         }
+                        EcfDeliveryBlock(d)
                     }
                     if (creditNote != null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         androidx.compose.material3.FilterChip(selected = !showCreditNote, onClick = { showCreditNote = false }, label = { Text("Factura") })

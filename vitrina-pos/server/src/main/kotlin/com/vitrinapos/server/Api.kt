@@ -644,6 +644,13 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 call.respond(Message(message = msg))
             }
+            post("/fiscal/reentregar/{id}") {
+                // Vuelve a intentar la entrega de una e-CF al receptor electrónico del cliente (2.4c).
+                val (biz, _) = s.fiscalManager(call)
+                val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Comprobante no válido")
+                s.tenants.repo(biz).fiscal.retryDelivery(id)
+                call.respond(Message(message = "Se vuelve a entregar"))
+            }
             post("/fiscal/reintentar/{id}") {
                 val (biz, _) = s.fiscalManager(call)
                 val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Comprobante no válido")

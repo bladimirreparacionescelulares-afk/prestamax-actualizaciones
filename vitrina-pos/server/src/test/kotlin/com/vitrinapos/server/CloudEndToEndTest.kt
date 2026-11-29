@@ -343,16 +343,28 @@ class CloudEndToEndTest {
         val received = java.util.Collections.synchronizedList(mutableListOf<String>())
         val approvals = java.util.Collections.synchronizedList(mutableListOf<String>())
         val delivered = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+        val deliveredEcf = java.util.Collections.synchronizedList(mutableListOf<String>())
+        @Volatile var receptionDown = false
+        var ackSigner: ((String) -> String)? = null
         override fun get(url: String, headers: Map<String, String>): Pair<Int, String> = when {
             url.endsWith("/semilla") -> 200 to """<?xml version="1.0" encoding="utf-8"?><SemillaModel xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><valor>abc</valor><fecha>2026-11-26T10:00:00-04:00</fecha></SemillaModel>"""
             url.contains("consultaresultado") -> 200 to """{"trackId":"t","codigo":1,"estado":"Aceptado","mensajes":[]}"""
-            url.contains("consultadirectorio") -> 200 to """[{"nombre":"TECNOIMPORT SRL","rnc":"131880600","urlRecepcion":"https://proveedor.example/rec","urlAceptacion":"https://proveedor.example/rec","urlOpcional":""}]"""
+            url.contains("consultadirectorio") -> 200 to (if (url.contains("RNC=131880600"))
+                """[{"nombre":"TECNOIMPORT SRL","rnc":"131880600","urlRecepcion":"https://proveedor.example/rec","urlAceptacion":"https://proveedor.example/rec","urlOpcional":""}]""" else "[]")
             else -> 404 to ""
         }
         override fun postXml(url: String, fileName: String, xml: String, headers: Map<String, String>): Pair<Int, String> {
             if (url.endsWith("validarsemilla")) {
                 check(com.vitrinapos.fiscal.XmlSigner.verify(xml)) { "semilla mal firmada" }
                 return 200 to """{"token":"tok","expira":"2099-01-01T00:00:00Z","expedido":"2026-11-26T00:00:00Z"}"""
+            }
+            if (url.startsWith("https://proveedor.example/") && url.endsWith("/fe/recepcion/api/ecf")) {
+                // El receptor del cliente: responde su acuse de recibo firmado (o está caído).
+                if (receptionDown) return 503 to "Servicio no disponible"
+                deliveredEcf += fileName
+                val encf = Regex("E\\d{12}").find(xml)!!.value
+                val ack = com.vitrinapos.fiscal.Receptor.arecf("101010632", "131880600", encf, 0, null, System.currentTimeMillis())
+                return 200 to (ackSigner?.invoke(ack) ?: ack)
             }
             if (url.startsWith("https://proveedor.example/")) { delivered += fileName to xml; return 200 to "" }
             check(headers["Authorization"] == "Bearer tok")
@@ -631,5 +643,69 @@ class CloudEndToEndTest {
         assertTrue(cb.loginUser(b.currentUser.value!!.id, "4321"))
         val clash = runCatching { b.updateSettings { it.copy(fiscalRnc = "101010632") } }.exceptionOrNull()
         assertTrue(clash is HttpStatusException && clash.code == 409, "$clash")
+    }
+
+    // ---------------- Entrega al cliente (2.4c) ----------------
+
+    @Test
+    fun entregaAlCliente(): Unit = runBlocking {
+        val dgii = FakeDgii()
+        val customer = com.vitrinapos.fiscal.FiscalCertificate.load(java.io.ByteArrayInputStream(makeP12("CN=JUAN DIAZ, SERIALNUMBER=00100000001, C=DO")), certPw.toCharArray())
+        dgii.ackSigner = { customer.sign(it).xml }
+        server.tenants.onOpen = { _, r -> r.fiscal.http = dgii }
+        val creds = CloudClient.signup(url, SignupRequest("ent@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
+        val (a, ca) = device(creds)
+        ca.pull()
+        a.currentUser.value = a.db.appUserQueries.selectAll().executeAsList().single()
+        assertTrue(ca.loginUser(a.currentUser.value!!.id, "1234"))
+        a.saveSettings(a.settings.value.copy(fiscalRnc = "101010632", fiscalName = "REPUESTOS SANCHEZ SRL", fiscalAddress = "Av. Duarte #45",
+            taxRate = 18.0, pricesIncludeTax = true, fiscalBlockSize = 20, fiscalEnabled = true))
+        ca.uploadCertificate(p12, certPw)
+        val exp = System.currentTimeMillis() + 300L * 86_400_000L
+        a.saveFiscalRange(31, 1, 100, exp); a.saveFiscalRange(32, 1, 100, exp)
+        a.openCashSession(0)
+        val pid = a.saveProduct(ProductDraft(null, "Funda", "F-1", null, null, 10000, 30000, 50.0, 1.0, "und", true, true, null, ""))
+        ca.pull()
+        val cloud = server.tenants.repo(creds.businessId)
+        suspend fun sell(rnc: String?) = a.recordSale(listOf(CartLine.of(a.productById(pid)!!, 1.0)), null, 0, PaymentMethods.CASH, 100000, null,
+            rnc?.let { com.vitrinapos.data.FiscalChoice(31, it, "CLIENTE SRL") } ?: com.vitrinapos.data.FiscalChoice(32))
+        suspend fun doc(sale: Long) = cloud.ecfForSale(sale).single()
+
+        // Cliente que es emisor electrónico: cuando la DGII la acepta, la nube se la entrega y guarda su acuse.
+        val s1 = sell("131880600")
+        cloud.fiscal.sendPending()                       // se envía a la DGII
+        assertEquals("", doc(s1).deliveryState, "antes de que la DGII la acepte no se entrega")
+        cloud.fiscal.sendPending()                       // la DGII la acepta y se entrega
+        assertEquals(com.vitrinapos.data.EcfStatus.ACCEPTED, doc(s1).status)
+        assertEquals("DELIVERED", doc(s1).deliveryState)
+        assertEquals("", doc(s1).deliveryNote, "el acuse trae una firma válida")
+        assertTrue(com.vitrinapos.fiscal.XmlSigner.verify(doc(s1).deliveryAck))
+        assertEquals(listOf("101010632${doc(s1).encf}.xml"), dgii.deliveredEcf)
+
+        // Cliente que no es emisor electrónico, y una factura de consumo sin RNC: no se entregan.
+        val s2 = sell("131000000")
+        val s3 = sell(null)
+        cloud.fiscal.sendPending(); cloud.fiscal.sendPending()
+        assertEquals("NOT_ELECTRONIC", doc(s2).deliveryState)
+        assertEquals("", doc(s3).deliveryState)
+        assertEquals(1, dgii.deliveredEcf.size)
+
+        // El servicio del cliente está caído: se reintenta sola y, al final, queda "No se pudo entregar".
+        dgii.receptionDown = true
+        val s4 = sell("131880600")
+        cloud.fiscal.sendPending(); cloud.fiscal.sendPending()
+        assertEquals("PENDING", doc(s4).deliveryState)
+        repeat(com.vitrinapos.data.Fiscal.MAX_DELIVERY_ATTEMPTS) { cloud.fiscal.sendPending() }
+        assertEquals("ERROR", doc(s4).deliveryState)
+        assertTrue(doc(s4).deliveryNote.contains("No se pudo entregar"), doc(s4).deliveryNote)
+        // "Reintentar" desde el equipo, ya con el servicio arriba.
+        dgii.receptionDown = false
+        ca.pull()
+        ca.retryDelivery(a.ecfForSale(s4).single().id)
+        cloud.fiscal.sendPending()
+        assertEquals("DELIVERED", doc(s4).deliveryState)
+        ca.pull()
+        assertEquals("DELIVERED", a.ecfForSale(s1).single().deliveryState, "el equipo ve la entrega")
+        assertEquals("NOT_ELECTRONIC", a.ecfForSale(s2).single().deliveryState)
     }
 }

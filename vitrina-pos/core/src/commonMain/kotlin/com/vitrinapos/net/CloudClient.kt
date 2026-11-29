@@ -338,6 +338,9 @@ class CloudClient(
     /** La nube pide un token a la DGII con el certificado. */
     suspend fun testDgii(): Message = json.decodeFromString(Message.serializer(), send("POST", "/v1/fiscal/probar", "{}", timeoutMs = 60_000))
 
+    /** Vuelve a intentar la entrega de una e-CF al cliente. */
+    suspend fun retryDelivery(id: Long) { send("POST", "/v1/fiscal/reentregar/$id", "{}") }
+
     /** Vuelve a enviar a la DGII un comprobante con error. */
     suspend fun retryEcf(id: Long) { send("POST", "/v1/fiscal/reintentar/$id", "{}") }
 
