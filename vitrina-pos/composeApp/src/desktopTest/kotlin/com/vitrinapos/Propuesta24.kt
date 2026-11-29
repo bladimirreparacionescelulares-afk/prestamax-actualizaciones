@@ -2,6 +2,7 @@ package com.vitrinapos
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +49,21 @@ class Propuesta24 {
             repeat(10) { sc.render(t); t += 50_000_000L }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
+    }
+
+    /** Propuesta 2.4b: los servicios que pide la DGII y las facturas recibidas de los suplidores. */
+    @Test
+    fun maquetas24b() {
+        val dir = System.getProperty("screenshots")?.let(::File) ?: return
+        dir.mkdirs()
+        shot(dir, "fe-b1-servicios", 1100) { ServicesMock() }
+        shot(dir, "fe-b2-recibidas", 1000) { ReceivedMock() }
+        shot(dir, "fe-b3-recibida-detalle", 1000) { ReceivedDetailMock() }
+        shot(dir, "fe-b4-rechazar") { Dimmed({ ReceivedDetailMock() }) { RejectDialog() } }
+        shot(dir, "fe-b5-respuesta-del-cliente", 1000) { SentMock() }
+        val pc = 1280; val ph = 760
+        shot(dir, "pc-fe-b1-recibidas", ph, pc) { Desk("Configuración") { Row { Box(Modifier.weight(1f)) { ReceivedMock() }; Box(Modifier.weight(1f)) { ReceivedDetailMock() } } } }
+        shot(dir, "pc-fe-b2-servicios", ph, pc) { Desk("Configuración") { Row { Box(Modifier.weight(1f)) { ServicesMock() }; Box(Modifier.weight(1f)) { SentMock() } } } }
     }
 
     @Test
@@ -354,4 +370,121 @@ private fun CartMock() = Screen("Vender", "Sin internet") {
     }
     KeyValue("Total", "RD$ 850.00", strong = true)
     Big("Cobrar RD$ 850.00")
+}
+
+
+// ---------------- 2.4b ----------------
+
+@Composable
+private fun ServicesMock() = Screen("Servicios para la DGII", "Recibir facturas de tus suplidores") {
+    CloudBanner("Activos en la nube", "Funcionan aunque los equipos estén apagados · última factura recibida hace 2 h")
+    AppCard {
+        Text("Dirección para la DGII", fontWeight = FontWeight.Bold)
+        Muted("Cópiala en la Oficina Virtual (solicitud de emisor electrónico). Es la misma para los tres servicios.", 12)
+        Url("Dirección de tu negocio", "https://api.facturaprord.online/dgii/101010632")
+    }
+    AppCard {
+        Text("Los tres servicios", fontWeight = FontWeight.Bold)
+        Url("Autenticación", "…/dgii/101010632/fe/autenticacion/api/semilla")
+        Url("Recepción de e-CF", "…/dgii/101010632/fe/recepcion/api/ecf")
+        Url("Aprobación comercial", "…/dgii/101010632/fe/aprobacioncomercial/api/ecf")
+    }
+    AppCard(color = AppTheme.extra.warnSoft) {
+        Text("Qué hace cada uno", fontWeight = FontWeight.Bold)
+        Text("• Recepción: un suplidor te envía su factura electrónica; la nube la revisa y le responde el acuse de recibo firmado.", fontSize = 13.sp)
+        Text("• Aprobación comercial: tus clientes te dicen si aceptan o rechazan las facturas que les emites.", fontSize = 13.sp)
+        Text("• Autenticación: el suplidor se identifica con su certificado antes de enviar.", fontSize = 13.sp)
+    }
+    Muted("Necesitan el certificado digital en la nube: con él se firman los acuses de recibo.", 12)
+}
+
+@Composable
+private fun ReceivedMock() = Screen("Facturas recibidas", "De tus suplidores · e-CF") {
+    Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Por responder (2)", "Aprobadas", "Rechazadas").forEachIndexed { i, t -> FilterChip(selected = i == 0, onClick = {}, label = { Text(t, fontSize = 12.sp, maxLines = 1, softWrap = false) }) }
+    }
+    val ex = AppTheme.extra
+    data class R(val who: String, val n: String, val sub: String, val st: String, val c: Color, val bg: Color)
+    listOf(
+        R("TecnoImport SRL", "E310000004521", "RD$ 45,312.00 · hoy 10:42 a. m.", "Por responder", ex.warn, ex.warnSoft),
+        R("Distribuidora Caribe", "E310000000877", "RD$ 12,980.00 · ayer", "Por responder", ex.warn, ex.warnSoft),
+        R("Claro Dominicana", "E310000981233", "RD$ 2,950.00 · 25 nov", "Aprobada", ex.ok, ex.okSoft),
+        R("Ferretería La Esquina", "E310000000301", "RD$ 1,180.00 · 22 nov", "Rechazada", ex.danger, ex.dangerSoft),
+    ).forEach { r ->
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(r.who, fontWeight = FontWeight.Bold)
+                    Text(r.n, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                    Muted(r.sub, 12)
+                }
+                Pill(r.st, r.c, r.bg)
+            }
+        }
+    }
+    Muted("Llegan solas a la nube cuando un suplidor te factura con tu RNC. A cada una la nube ya le respondió “recibida”.", 12)
+}
+
+@Composable
+private fun ReceivedDetailMock() = Screen("E310000004521", "Crédito fiscal · recibida hoy 10:42 a. m.") {
+    AppCard {
+        KeyValue("Suplidor", "TecnoImport SRL")
+        KeyValue("RNC", "1-31-88060-0")
+        KeyValue("Fecha de emisión", "28/11/2026")
+        KeyValue("Subtotal", "RD$ 38,400.00")
+        KeyValue("ITBIS", "RD$ 6,912.00")
+        KeyValue("Total", "RD$ 45,312.00", strong = true)
+    }
+    AppCard {
+        Muted("Detalle", 12)
+        listOf("20 × Cargador USB-C 20 W" to "RD$ 9,000.00", "50 × Cable USB-C 1 m" to "RD$ 6,000.00", "30 × Mica cristal A54" to "RD$ 2,400.00", "…y 4 artículos más" to "").forEach { (a, b) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(a, Modifier.weight(1f), fontSize = 14.sp); Text(b, fontSize = 14.sp) }
+        }
+    }
+    AppCard(color = AppTheme.extra.okSoft) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Check, null, tint = AppTheme.extra.ok); Spacer(Modifier.width(8.dp))
+            Text("Acuse de recibo enviado al suplidor · firma válida", fontSize = 13.sp)
+        }
+    }
+    Text("¿Estás de acuerdo con esta factura?", fontWeight = FontWeight.Bold)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = {}, Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Aprobar") }
+        OutlinedButton(onClick = {}, Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Rechazar", color = MaterialTheme.colorScheme.error) }
+    }
+    Muted("La respuesta va firmada al suplidor y con copia a la DGII. Es opcional, pero ayuda a tener tus compras en orden.", 12)
+    TextButton(onClick = {}) { Text("Registrar como compra (con su NCF)") }
+}
+
+@Composable
+private fun RejectDialog() {
+    Text("Rechazar la factura", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    Text("Dile al suplidor por qué. Va firmado y con copia a la DGII.", fontSize = 14.sp)
+    OutlinedTextField("Los precios no coinciden con la cotización", {}, label = { Text("Motivo del rechazo") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = {}) { Text("Cancelar") }
+        TextButton(onClick = {}) { Text("Rechazar", color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun SentMock() = Screen("Comprobantes", "Los envía la nube a la DGII") {
+    val ex = AppTheme.extra
+    data class D(val n: String, val sub: String, val st: String, val c: Color, val bg: Color, val note: String)
+    listOf(
+        D("E310000000045", "RD$ 12,980.00 · Ferretería La Esquina", "Aceptado", ex.ok, ex.okSoft, "El cliente la aprobó · 28 nov"),
+        D("E310000000044", "RD$ 3,540.00 · Taller Centro SRL", "Aceptado", ex.ok, ex.okSoft, "El cliente la rechazó: “Falta la orden de compra”"),
+        D("E320000000131", "RD$ 1,770.00 · Consumo", "Aceptado", ex.ok, ex.okSoft, ""),
+    ).forEach { d ->
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.n, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp); Muted(d.sub, 12)
+                    if (d.note.isNotBlank()) Text(d.note, fontSize = 12.sp, color = if (d.note.contains("rechaz")) ex.danger else ex.ok)
+                }
+                Pill(d.st, d.c, d.bg)
+            }
+        }
+    }
+    Muted("Cuando un cliente con RNC aprueba o rechaza tu factura, su respuesta llega a la nube y sale aquí.", 12)
 }
