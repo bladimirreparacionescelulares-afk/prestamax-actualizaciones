@@ -1,6 +1,7 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,6 +103,7 @@ fun SpaScreen(initialTab: Int = 0) {
             FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Clientes · ${active.size}") }, shape = RoundedCornerShape(10.dp))
             FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Paquetes · ${packs.size}") }, shape = RoundedCornerShape(10.dp))
             FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Terapeutas") }, shape = RoundedCornerShape(10.dp))
+            FilterChip(selected = tab == 3, onClick = { tab = 3 }, label = { Text("Reportes") }, shape = RoundedCornerShape(10.dp))
         }
         if (tab == 0) SearchBox(query, { query = it }, "Buscar cliente", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         LazyColumn(
@@ -140,6 +142,8 @@ fun SpaScreen(initialTab: Int = 0) {
                 }
             } else if (tab == 2) {
                 item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { TherapistsSection() } }
+            } else if (tab == 3) {
+                item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { SpaReportsSection() } }
             } else {
                 if (packs.isEmpty()) item {
                     EmptyState(Icons.Rounded.Spa, "Todavía no hay paquetes", "Crea un servicio y llena “Paquete de sesiones”: por ejemplo, Relajante 60 min · 10 sesiones.") {
@@ -203,6 +207,8 @@ fun ClientSpaSection(client: Client) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.name, fontWeight = FontWeight.Bold)
+                    if (p.giftFrom.isNotBlank()) Text("🎁 Regalo de ${p.giftFrom}", fontSize = 12.sp, color = SpaColor, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { app.open(Screen.GiftCard(p.id)) })
                     Text("Comprado ${Time.date(p.createdAt)}" + (p.expiresAt?.takeIf { it > 0 }?.let { if (expired) " · venció ${Time.date(it)}" else " · vence ${Time.date(it)}" } ?: ""),
                         fontSize = 12.sp, color = if (expired) AppTheme.extra.danger else AppTheme.extra.muted)
                 }
@@ -364,4 +370,180 @@ fun SessionTicketScreen(id: Long) {
         },
         dismissButton = { TextButton(onClick = { askVoid = false }) { Text("Cancelar") } },
     )
+}
+
+// ================= Fase C: reportes, regalos y recordatorios =================
+
+/** Reportes del spa: el mes, lo prepagado por dar, lo que vence y a quién ofrecerle renovar. */
+@Composable
+fun SpaReportsSection() {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val uses by app.repo.recentSessionUses.collectAsState()
+    var month by remember { mutableStateOf(Time.startOfMonth()) }
+    val next = Time.startOfMonth(Time.addDays(month, 32))
+    val r by produceState<com.vitrinapos.data.SpaReport?>(null, month, uses) { value = app.repo.spaReport(month, next) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { month = Time.startOfMonth(month - 86_400_000L) }) { Text("‹ Anterior") }
+        Text(Time.longDate(month).substringAfter(" de ").replaceFirstChar { it.uppercase() }, Modifier.weight(1f), fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        TextButton(enabled = next <= Time.now(), onClick = { month = next }) { Text("Siguiente ›") }
+    }
+    val x = r ?: return
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatCard("Sesiones dadas", x.sessions.toString(), Modifier.weight(1f), accent = true)
+        StatCard("Paquetes vendidos", x.packagesSold.toString() + if (x.gifts > 0) " · ${x.gifts} de regalo" else "", Modifier.weight(1f))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        StatCard("Valor de las sesiones", Money.format(x.sessionsValue, sym), Modifier.weight(1f))
+        StatCard("Citas · no vinieron", "${x.appointmentsDone} · ${x.noShows}", Modifier.weight(1f))
+    }
+    AppCard(color = SpaSoft) {
+        Text("Sesiones prepagadas por dar", fontWeight = FontWeight.Bold, color = SpaColor)
+        Text(Money.format(x.prepaidValue, sym), fontWeight = FontWeight.Bold, fontSize = 26.sp, color = SpaColor)
+        Text("${x.prepaidSessions} sesiones que los clientes ya pagaron y todavía no usan." +
+            if (x.expiring.isNotEmpty()) " ${x.expiring.size} ${if (x.expiring.size == 1) "paquete vence" else "paquetes vencen"} en 30 días o menos: avísales." else "",
+            fontSize = 13.sp)
+    }
+    if (x.expiring.isNotEmpty()) {
+        SectionTitle("Vencen pronto")
+        AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            x.expiring.forEachIndexed { i, (p, c) ->
+                if (i > 0) Divider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c?.name ?: "Cliente", fontWeight = FontWeight.SemiBold)
+                        Text("${p.name} · quedan ${p.left()} · vence ${Time.date(p.expiresAt ?: 0)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    if (c != null) WhatsAppButton(c.phone, "Hola ${c.name.substringBefore(' ')}, le recordamos que su paquete ${p.name} en ${app.settings.businessName} " +
+                        "vence el ${Time.date(p.expiresAt ?: 0)} y le quedan ${p.left()} sesiones. ¿Le agendamos una cita?")
+                }
+            }
+        }
+    }
+    if (x.toRenew.isNotEmpty()) {
+        SectionTitle("Para renovar")
+        AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            x.toRenew.take(30).forEachIndexed { i, (c, left) ->
+                if (i > 0) Divider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { app.open(Screen.ClientDetail(c.id)) }) {
+                        Text(c.name, fontWeight = FontWeight.SemiBold)
+                        Text(if (left <= 0) "Se le acabaron las sesiones" else "Le queda 1 sesión", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    WhatsAppButton(c.phone, "Hola ${c.name.substringBefore(' ')}, gracias por visitarnos en ${app.settings.businessName}. " +
+                        "Su paquete está por terminar: renuévelo y siga disfrutando de sus masajes. ¿Le reservamos su próxima sesión?")
+                }
+            }
+        }
+    }
+}
+
+/** Botón que abre WhatsApp con el mensaje (o lo copia si no se puede). */
+@Composable
+fun WhatsAppButton(phone: String, text: String, label: String = "WhatsApp", onSent: () -> Unit = {}) {
+    val app = LocalAppState.current
+    val number = com.vitrinapos.data.whatsappNumber(phone, app.settings.whatsappCountry) ?: return
+    TextButton(onClick = {
+        val url = "https://wa.me/$number?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+        if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Mensaje"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
+        onSent()
+    }) { Text(label, fontSize = 13.sp) }
+}
+
+/** Tarjeta de regalo de un paquete: vista, imprimir y compartir. */
+@Composable
+fun GiftCardScreen(packageId: Long) {
+    val app = LocalAppState.current
+    val s = app.settings
+    data class G(val pack: ClientPackage, val client: String)
+    val g by produceState<G?>(null, packageId) {
+        val p = app.repo.packageById(packageId) ?: return@produceState
+        value = G(p, app.repo.clientById(p.clientId)?.name ?: "Cliente")
+    }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Tarjeta de regalo", subtitle = g?.let { "Para ${it.client}" }, onBack = { app.back() })
+        val x = g ?: return@Column
+        val ticket = Ticket.forGift(s, x.pack, x.client, app.repo.thisBranch)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(shape = RoundedCornerShape(8.dp), color = Color.White, shadowElevation = 2.dp, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                TicketPreview(ticket, Modifier.padding(horizontal = 14.dp, vertical = 16.dp), rememberTicketLogo(s))
+            }
+        }
+        Surface(shadowElevation = 8.dp) {
+            Row(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { app.print(ticket) { app.open(Screen.Settings) } }, modifier = Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Rounded.Print, null); Spacer(Modifier.width(6.dp)); Text("Imprimir")
+                }
+                OutlinedButton(onClick = { app.platform.shareText(ticket.preview(), "Tarjeta de regalo para ${x.client}") }, modifier = Modifier.weight(1f).height(52.dp),
+                    shape = RoundedCornerShape(14.dp)) { Text("Compartir") }
+            }
+        }
+    }
+}
+
+/** Paquetes de regalo de una venta (en su detalle). */
+@Composable
+fun SaleGiftCards(saleId: Long) {
+    val app = LocalAppState.current
+    if (!app.settings.modSpa) return
+    val packs by produceState(emptyList<ClientPackage>(), saleId) { value = app.repo.packagesOfSale(saleId).filter { it.giftFrom.isNotBlank() } }
+    val clients by app.repo.clients.collectAsState()
+    packs.forEach { p ->
+        AppCard(color = SpaSoft) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Tarjeta de regalo", fontWeight = FontWeight.Bold, color = SpaColor)
+                    Text("${p.name} para ${clients.firstOrNull { it.id == p.clientId }?.name ?: "el cliente"} · de parte de ${p.giftFrom}", fontSize = 13.sp)
+                }
+                TextButton(onClick = { app.open(Screen.GiftCard(p.id)) }) { Text("Ver e imprimir") }
+            }
+        }
+    }
+}
+
+/** Recordatorios: las citas de mañana, con su mensaje de WhatsApp listo. */
+@Composable
+fun AgendaRemindersScreen() {
+    val app = LocalAppState.current
+    val scope = rememberSafeScope()
+    val version by app.repo.agendaVersion.collectAsState()
+    val tomorrow = Time.addDays(Time.startOfDay(), 1)
+    val list by produceState(emptyList<com.vitrinapos.db.Appointment>(), version) {
+        value = app.repo.appointmentsBetween(tomorrow, Time.addDays(tomorrow, 1))
+            .filter { it.status == com.vitrinapos.data.AppointmentStatus.PENDING || it.status == com.vitrinapos.data.AppointmentStatus.CONFIRMED }
+    }
+    val clients by app.repo.clients.collectAsState()
+    val business = app.settings.businessName
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Recordatorios", subtitle = "Citas de mañana · ${Time.weekday(tomorrow)} ${Time.longDate(tomorrow)}", onBack = { app.back() })
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (list.isEmpty()) EmptyState(Icons.Rounded.Spa, "Nada que recordar", "No hay citas por confirmar para mañana.")
+            else Text("Toca WhatsApp en cada cita: el mensaje ya va escrito. Las que ya se avisaron quedan marcadas.", fontSize = 13.sp, color = AppTheme.extra.muted)
+            list.forEach { a ->
+                val phone = a.phone.ifBlank { clients.firstOrNull { it.id == a.clientId }?.phone ?: "" }
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${Time.time(a.startAt)} · ${a.clientName}", fontWeight = FontWeight.Bold)
+                            Text(listOf(a.service, a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted)
+                            a.remindedAt?.let { Text("✓ Avisado a las ${Time.time(it)}", fontSize = 12.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold) }
+                            if (phone.isBlank()) Text("Sin teléfono", fontSize = 12.sp, color = AppTheme.extra.warn)
+                        }
+                        WhatsAppButton(phone, "Hola ${a.clientName.substringBefore(' ')}, le recordamos su cita de mañana en $business a las ${Time.time(a.startAt)}: " +
+                            "${a.service}" + (if (a.therapist.isNotBlank()) " con ${a.therapist}" else "") + ". Por favor confírmenos. ¡Gracias!",
+                            label = if (a.remindedAt != null) "Otra vez" else "WhatsApp") {
+                            scope.launch { runCatching { app.repo.markReminded(a.id) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

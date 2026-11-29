@@ -156,4 +156,32 @@ class SpaTest {
         assertEquals(10 * 60, com.vitrinapos.ui.screens.parseTime("10")!! / 60_000)
         repo.close()
     }
+
+    @Test
+    fun regaloRecordatorioYReporte(): Unit = runBlocking {
+        val g = graph("spa-c")
+        val repo = g.repo
+        val p = g.pack(4, 90)
+        val laura = g.client()
+        // Un consumidor final le regala un paquete a Laura.
+        repo.recordSale(listOf(CartLine.of(p)), null, 0, PaymentMethods.CASH, 10_000_000, null, giftClientId = laura.id, giftFrom = "Su esposo")
+        val pack = repo.packagesOfClient(laura.id).single()
+        assertEquals("Su esposo", pack.giftFrom)
+        val t = Ticket.forGift(repo.settings.value, pack, laura.name).preview()
+        assertTrue(t.contains("TARJETA DE REGALO") && t.contains("Para: Laura Méndez") && t.contains("De parte de: Su esposo") && t.contains("4 sesiones"), t)
+        // Recordatorio enviado.
+        val start = Time.addDays(Time.startOfDay(), 1) + 11 * 3_600_000L
+        val a = repo.saveAppointment(com.vitrinapos.data.Op.SaveAppointment(null, laura.id, laura.name, laura.phone, p.id, p.name, pack.id, "Ana", "Cabina 1", start, 60))
+        repo.markReminded(a)
+        assertTrue(repo.appointment(a)!!.remindedAt != null)
+        // Reporte: 3 sesiones usadas, 1 prepagada por dar (valor 15,000 / 4 = 3,750), 1 regalo vendido; Laura queda "para renovar".
+        repeat(3) { repo.useSession(pack.id, "Ana", "Cabina 1") }
+        val r = repo.spaReport(Time.startOfMonth(), Long.MAX_VALUE)
+        assertEquals(3, r.sessions)
+        assertEquals(1, r.packagesSold); assertEquals(1, r.gifts)
+        assertEquals(1L, r.prepaidSessions); assertEquals(375_000L, r.prepaidValue)
+        assertEquals(listOf(laura.id), r.toRenew.map { it.first.id })
+        assertTrue(r.expiring.isEmpty(), "vence en 90 días: todavía no sale en «vencen pronto»")
+        repo.close()
+    }
 }

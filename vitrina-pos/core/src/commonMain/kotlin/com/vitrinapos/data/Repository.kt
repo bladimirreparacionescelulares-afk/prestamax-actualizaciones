@@ -199,6 +199,13 @@ object AppointmentStatus {
     }
 }
 
+/** Resumen del centro de masajes (fase C). */
+data class SpaReport(
+    val sessions: Int, val sessionsValue: Long, val packagesSold: Int, val packagesValue: Long, val gifts: Int,
+    val appointmentsDone: Int, val noShows: Int, val prepaidSessions: Long, val prepaidValue: Long,
+    val expiring: List<Pair<com.vitrinapos.db.ClientPackage, Client?>>, val toRenew: List<Pair<Client, Long>>,
+)
+
 /** Terapeuta y su comisión (en %). */
 data class Therapist(val name: String, val pct: Int)
 
@@ -638,6 +645,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.RecordSale -> JsonPrimitive(insertSale(op, number = db.saleQueries.nextNumber().executeAsOne()))
                     is Op.SaveAppointment -> JsonPrimitive(saveAppointmentLocal(op, now))
                     is Op.SetAppointmentStatus -> JsonPrimitive(setAppointmentStatusLocal(op, now))
+                    is Op.MarkReminded -> { db.agendaQueries.setReminded(now, now, op.id); JsonNull }
                     is Op.UseSession -> JsonPrimitive(useSessionLocal(op, now))
                     is Op.VoidSessionUse -> { voidSessionUseLocal(op); JsonNull }
                     is Op.ReceiveCreditPayment -> JsonPrimitive(receivePaymentLocal(op, now))
@@ -1336,6 +1344,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 "Usó una sesión" to "${p.name} · ${db.clientQueries.selectById(p.clientId).executeAsOneOrNull()?.name ?: ""} · ${p.used + 1} de ${p.sessions}"
             }
             is Op.VoidSessionUse -> "Anuló el uso de una sesión" to op.reason.trim()
+            is Op.MarkReminded -> null
             is Op.SaveAppointment -> (if (op.id == null) "Agendó una cita" else "Cambió una cita") to "${op.clientName.trim()} · ${op.service} · ${Time.dateTime(op.startAt)}"
             is Op.SetAppointmentStatus -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let { "Cita: ${AppointmentStatus.label(op.status)}" to "${it.clientName} · ${it.service}" }
             is Op.ReceiveCreditPayment -> "Recibió un abono" to Money.format(op.amount, currentSettings().currencySymbol) + " · " + op.method
@@ -1446,7 +1455,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         op.lines.forEach { l ->
             val p = l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: return@forEach
             if (p.sessions > 0) {
-                if (op.clientId == null) throw RuleException("Para vender el paquete ${p.name} elige el cliente")
+                if (op.clientId == null && op.giftClientId == null) throw RuleException("Para vender el paquete ${p.name} elige el cliente")
                 if (l.qty != Math.round(l.qty).toDouble()) throw RuleException("${p.name}: el paquete se vende por unidades completas")
             }
         }
@@ -1682,10 +1691,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         for (l in lines) {
             val p = l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: continue
             if (p.sessions <= 0) continue
-            val clientId = op.clientId ?: throw RuleException("Para vender el paquete ${p.name} elige el cliente")
+            // De regalo: el paquete queda en la ficha de quien lo recibe.
+            val clientId = op.giftClientId ?: op.clientId ?: throw RuleException("Para vender el paquete ${p.name} elige el cliente")
             db.spaQueries.insertPackage(clientId, p.id, saleId, p.name, p.sessions * Math.round(l.qty), p.sessionDays.takeIf { it > 0 }?.let { op.createdAt + it * 86_400_000L },
                 op.createdAt)
-            tagBranch("clientPackage", db.spaQueries.lastId().executeAsOne())
+            val packId = db.spaQueries.lastId().executeAsOne()
+            tagBranch("clientPackage", packId)
+            if (op.giftClientId != null) db.spaQueries.setGiftFrom(op.giftFrom.trim().ifBlank { op.clientName }.ifBlank { "Un amigo" }, packId)
         }
         if (op.quoteId != null) db.quoteQueries.setStatus(QuoteStatus.SOLD, saleId, op.createdAt, op.quoteId)
         // Facturación electrónica: el e-CF ya viene firmado (caja sin conexión) o se firma aquí.
@@ -2026,11 +2038,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         allowNoStock: Boolean = false,
         dueAt: Long? = null,
         downMethod: String = "",
+        giftClientId: Long? = null,
+        giftFrom: String = "",
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
+            giftClientId = giftClientId, giftFrom = giftFrom,
         )
         val r = remote ?: return withContext(io) { applyLocal(op) }.asId()
         val opId = UUID.randomUUID().toString()
@@ -2084,6 +2099,40 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Cambia el estado de una cita. Devuelve el id de la sesión usada (0 si no se usó ninguna). */
     suspend fun setAppointmentStatus(id: Long, status: String): Long = run(Op.SetAppointmentStatus(id, status, deviceId, userName)).asId()
+
+    suspend fun markReminded(id: Long) { run(Op.MarkReminded(id)) }
+
+    suspend fun packagesOfSale(saleId: Long): List<com.vitrinapos.db.ClientPackage> = withContext(io) { db.spaQueries.packagesOfSale(saleId).executeAsList() }
+
+    /** Resumen del centro de masajes entre [from] y [to] y lo que hay por dar hoy. */
+    suspend fun spaReport(from: Long, to: Long): SpaReport = withContext(io) {
+        val now = Time.now()
+        val products = HashMap<Long, Product?>()
+        fun perSession(p: com.vitrinapos.db.ClientPackage): Long {
+            val pr = p.productId?.let { id -> products.getOrPut(id) { db.productQueries.selectById(id).executeAsOneOrNull() } } ?: return 0
+            return if (pr.sessions > 0) pr.price / pr.sessions else 0
+        }
+        val uses = db.spaQueries.usesBetween(from, to).executeAsList().filter { it.status == SpaStatus.OK }
+        val sold = db.spaQueries.packagesBetween(from, to).executeAsList().filter { it.status == SpaStatus.OK }
+        val appts = db.agendaQueries.between(from, to).executeAsList()
+        val active = db.spaQueries.allPackages().executeAsList().filter { it.used < it.sessions && ((it.expiresAt ?: 0) == 0L || it.expiresAt!! > now) }
+        val clients = db.clientQueries.selectAll().executeAsList().associateBy { it.id }
+        // Para renovar: clientes cuyos paquetes vigentes suman 1 sesión o menos (y que tuvieron alguno).
+        val byClient = db.spaQueries.allPackages().executeAsList().groupBy { it.clientId }
+        val renew = byClient.mapNotNull { (cid, packs) ->
+            val left = packs.filter { (it.expiresAt ?: 0) == 0L || it.expiresAt!! > now }.sumOf { it.sessions - it.used }
+            if (left <= 1) clients[cid]?.let { it to left } else null
+        }.sortedBy { it.second }
+        SpaReport(
+            sessions = uses.size, sessionsValue = uses.sumOf { u -> db.spaQueries.packageById(u.packageId).executeAsOneOrNull()?.let(::perSession) ?: 0 },
+            packagesSold = sold.size, packagesValue = sold.sumOf { perSession(it) * it.sessions },
+            gifts = sold.count { it.giftFrom.isNotBlank() },
+            appointmentsDone = appts.count { it.status == AppointmentStatus.DONE }, noShows = appts.count { it.status == AppointmentStatus.NO_SHOW },
+            prepaidSessions = active.sumOf { it.sessions - it.used }, prepaidValue = active.sumOf { (it.sessions - it.used) * perSession(it) },
+            expiring = active.filter { (it.expiresAt ?: 0) in now..(now + 30 * 86_400_000L) }.map { it to clients[it.clientId] },
+            toRenew = renew,
+        )
+    }
 
     /** Terapeutas: los de Configuración, o los usuarios activos (sin comisión) si no se han configurado. */
     fun therapists(): List<Therapist> {

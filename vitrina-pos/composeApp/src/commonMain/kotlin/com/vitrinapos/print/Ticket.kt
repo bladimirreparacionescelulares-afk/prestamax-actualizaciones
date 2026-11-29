@@ -365,6 +365,28 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /** Tarjeta de regalo: un paquete de sesiones que alguien le regaló al cliente. */
+        fun forGift(s: AppSettings, pack: com.vitrinapos.db.ClientPackage, recipient: String, branch: com.vitrinapos.db.Branch? = null): Ticket {
+            val t = of(s)
+            header(t, s, branch = branch)
+            t.separator('=')
+            t.title("TARJETA DE REGALO")
+            t.blank()
+            t.center("Para: $recipient", Style.Bold)
+            if (pack.giftFrom.isNotBlank()) t.center("De parte de: ${pack.giftFrom}")
+            t.blank()
+            t.center(pack.name, Style.Bold)
+            t.center(if (pack.sessions == 1L) "1 sesión" else "${pack.sessions} sesiones")
+            pack.expiresAt?.takeIf { it > 0 }?.let { t.center("Válida hasta el ${Time.date(it)}") }
+            t.blank()
+            t.center("Código: R${pack.id.toString().padStart(6, '0')}", Style.Bold)
+            t.separator('=')
+            t.center("Llame o escríbanos para agendar su cita.")
+            if (s.phone.isNotBlank()) t.center(s.phone)
+            footer(t, s)
+            return t
+        }
+
         /** Comprobante de una sesión usada de un paquete (centro de masajes): usadas y disponibles. */
         fun forSession(
             s: AppSettings, use: com.vitrinapos.db.SessionUse, pack: com.vitrinapos.db.ClientPackage, clientName: String,

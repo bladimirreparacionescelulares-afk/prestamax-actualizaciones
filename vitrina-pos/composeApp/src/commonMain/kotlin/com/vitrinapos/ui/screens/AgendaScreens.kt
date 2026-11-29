@@ -115,6 +115,7 @@ fun AgendaScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Agenda", subtitle = "${if (today) "Hoy · " else ""}${Time.weekday(day)} ${Time.longDate(day)} · ${list.count { it.status != AppointmentStatus.CANCELLED }} citas",
             onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            TextButton(onClick = { app.open(Screen.AgendaReminders) }) { Text("Recordar mañana") }
             SquareIconButton(Icons.Rounded.Add, "Nueva cita", primary = true) { app.open(Screen.AppointmentForm(day = day)) }
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

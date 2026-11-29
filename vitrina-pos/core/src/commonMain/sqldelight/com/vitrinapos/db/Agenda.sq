@@ -19,7 +19,9 @@ CREATE TABLE appointment (
   userName TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  -- Fase C: cuándo se le envió el recordatorio.
+  remindedAt INTEGER
 );
 
 CREATE INDEX appointment_start ON appointment(startAt);
@@ -53,3 +55,6 @@ UPDATE appointment SET status = ?, updatedAt = ? WHERE id = ?;
 
 setUse:
 UPDATE appointment SET useId = ?, status = ?, updatedAt = ? WHERE id = ?;
+
+setReminded:
+UPDATE appointment SET remindedAt = ?, updatedAt = ? WHERE id = ?;

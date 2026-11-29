@@ -11,7 +11,9 @@ CREATE TABLE clientPackage (
   expiresAt INTEGER,
   status TEXT NOT NULL DEFAULT 'OK',
   branchId INTEGER NOT NULL DEFAULT 1,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  -- Paquete de regalo: quién lo regaló (vacío = lo compró el mismo cliente).
+  giftFrom TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX clientPackage_client ON clientPackage(clientId);
@@ -83,3 +85,12 @@ SELECT * FROM sessionUse ORDER BY createdAt DESC LIMIT ?;
 
 setUseStatus:
 UPDATE sessionUse SET status = ? WHERE id = ?;
+
+setGiftFrom:
+UPDATE clientPackage SET giftFrom = ? WHERE id = ?;
+
+allPackages:
+SELECT * FROM clientPackage WHERE status = 'OK' ORDER BY createdAt DESC;
+
+packagesBetween:
+SELECT * FROM clientPackage WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;

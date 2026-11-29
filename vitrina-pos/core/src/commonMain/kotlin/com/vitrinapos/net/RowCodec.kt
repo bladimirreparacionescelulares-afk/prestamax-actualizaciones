@@ -44,7 +44,7 @@ object RowCodec {
         // Centro de masajes: paquetes de los clientes y sesiones usadas.
         t(
             "clientPackage", "id" to L, "clientId" to L, "productId" to L, "saleId" to L, "name" to S, "sessions" to L, "used" to L,
-            "expiresAt" to L, "status" to S, "branchId" to L, "createdAt" to L,
+            "expiresAt" to L, "status" to S, "branchId" to L, "createdAt" to L, "giftFrom" to S,
         ),
         t(
             "sessionUse", "id" to L, "packageId" to L, "clientId" to L, "number" to L, "therapist" to S, "room" to S, "note" to S,
@@ -54,7 +54,7 @@ object RowCodec {
         t(
             "appointment", "id" to L, "clientId" to L, "clientName" to S, "phone" to S, "productId" to L, "service" to S, "packageId" to L,
             "therapist" to S, "room" to S, "startAt" to L, "minutes" to L, "status" to S, "note" to S, "useId" to L, "price" to L,
-            "userName" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            "userName" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L, "remindedAt" to L,
         ),
         // Abonos a ventas a crédito.
         t(

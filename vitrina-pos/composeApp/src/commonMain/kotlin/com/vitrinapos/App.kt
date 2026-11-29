@@ -281,6 +281,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Agenda -> AgendaScreen()
         is Screen.AppointmentForm -> AppointmentFormScreen(screen.id, screen.clientId, screen.packageId, screen.day)
         is Screen.AppointmentDetail -> AppointmentDetailScreen(screen.id)
+        Screen.AgendaReminders -> AgendaRemindersScreen()
+        is Screen.GiftCard -> GiftCardScreen(screen.packageId)
         is Screen.SessionTicket -> SessionTicketScreen(screen.id)
         Screen.Receivables -> ReceivablesScreen()
         is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)

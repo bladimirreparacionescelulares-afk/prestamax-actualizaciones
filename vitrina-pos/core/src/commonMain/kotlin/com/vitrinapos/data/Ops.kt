@@ -81,6 +81,9 @@ sealed class Op {
         /** Venta a crédito: cuándo vence. [received] es el abono inicial, pagado con [downMethod]. */
         val dueAt: Long? = null,
         val downMethod: String = "",
+        /** Centro de masajes: los paquetes de esta venta son un regalo para este cliente, de parte de [giftFrom]. */
+        val giftClientId: Long? = null,
+        val giftFrom: String = "",
     ) : Op()
 
     /** Entrada o salida de efectivo en la caja abierta de un equipo. */
@@ -113,6 +116,10 @@ sealed class Op {
     /** Cambia el estado de una cita. Al terminarla con paquete, se usa la sesión (devuelve el id del uso, para el ticket). */
     @Serializable @SerialName("appointmentStatus")
     data class SetAppointmentStatus(val id: Long, val status: String, val deviceId: String = "", val user: String = "") : Op()
+
+    /** Se le envió el recordatorio de la cita al cliente. */
+    @Serializable @SerialName("appointmentReminded")
+    data class MarkReminded(val id: Long) : Op()
 
     /** Anula el uso de una sesión: la sesión vuelve al paquete. */
     @Serializable @SerialName("sessionUseVoid")

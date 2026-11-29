@@ -213,6 +213,7 @@ fun SaleDetailScreen(id: Long) {
                 }
             }
             SaleCreditCard(sale)
+            SaleGiftCards(sale.id)
             // El cobro se cortó a mitad (2.7b): la venta quedó aquí y se confirma al volver la red, sin cobrarse dos veces.
             val meta by app.repo.meta.collectAsState()
             if (sale.id < 0 && meta["dudosa.${sale.id}"] == "1") {

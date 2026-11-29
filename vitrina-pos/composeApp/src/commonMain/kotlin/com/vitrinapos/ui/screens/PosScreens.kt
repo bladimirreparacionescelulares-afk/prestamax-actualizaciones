@@ -564,7 +564,15 @@ fun CheckoutScreen() {
     val creditLeft = totals.total - down
     val overLimit = creditClient != null && owedNow + creditLeft > creditClient.creditLimit
     val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total && !overLimit)
-    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && (method != PaymentMethods.CASH || (received ?: totals.total) >= totals.total)
+    // Centro de masajes: un paquete queda en la ficha del cliente, o de quien lo recibe si es un regalo.
+    val allProducts by app.repo.products.collectAsState()
+    val hasPackage = s.modSpa && app.cart.any { l -> (allProducts.firstOrNull { it.id == l.productId }?.sessions ?: 0L) > 0L }
+    var gift by remember { mutableStateOf(false) }
+    var giftTo by remember { mutableStateOf<com.vitrinapos.db.Client?>(null) }
+    var giftFrom by remember(app.cartClient) { mutableStateOf(app.cartClient?.name ?: "") }
+    var pickGift by remember { mutableStateOf(false) }
+    val packageOk = !hasPackage || (if (gift) giftTo != null else app.cartClient != null)
+    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && packageOk && (method != PaymentMethods.CASH || (received ?: totals.total) >= totals.total)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -586,12 +594,14 @@ fun CheckoutScreen() {
                     allowNoStock = app.canSellNoStock,
                     dueAt = if (credit) com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), creditDays) + 86_399_000L else null,
                     downMethod = if (credit && down > 0) downMethod else "",
+                    giftClientId = if (hasPackage && gift) giftTo?.id else null, giftFrom = if (hasPackage && gift) giftFrom.trim() else "",
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
                 if (it.message == com.vitrinapos.data.Fiscal.NO_COPY) noCopy = true else app.toast("No se pudo guardar la venta: ${it.message}")
                 busy = false; return@launch
             }
+            val wasGift = hasPackage && gift
             app.clearCart()
             if (print) {
                 val sale = app.repo.saleById(saleId)
@@ -599,6 +609,7 @@ fun CheckoutScreen() {
                 if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId)))
             }
             app.replace(Screen.SaleDetail(saleId))
+            if (wasGift) app.repo.packagesOfSale(saleId).firstOrNull { it.giftFrom.isNotBlank() }?.let { app.open(Screen.GiftCard(it.id)) }
         }
     }
 
@@ -662,6 +673,24 @@ fun CheckoutScreen() {
                 }
                 if (bigConsumo) Text("Una factura de consumo de RD$250,000 o más necesita la identificación del cliente.", fontSize = 12.sp, color = AppTheme.extra.warn)
                 else if (!needsRnc && buyerId.isBlank()) Text("Factura de consumo electrónica a consumidor final.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+            if (hasPackage) AppCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("¿Es un regalo?", fontWeight = FontWeight.Bold)
+                        Text(if (gift) "El paquete queda en la ficha de quien lo recibe y se imprime su tarjeta de regalo."
+                            else "El paquete queda en la ficha del cliente de esta venta.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    androidx.compose.material3.Switch(gift, { gift = it })
+                }
+                if (gift) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { pickGift = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Rounded.Person, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text(giftTo?.let { "Para: ${it.name}" } ?: "¿Para quién es?")
+                    }
+                    com.vitrinapos.ui.components.TextInput(giftFrom, { giftFrom = it }, "De parte de")
+                } else if (app.cartClient == null) Text("Elige el cliente (arriba) para que el paquete quede en su ficha.", fontSize = 12.sp, color = AppTheme.extra.warn)
             }
             Text("Forma de pago", style = MaterialTheme.typography.titleSmall)
             val methods = if (app.can(com.vitrinapos.data.Permission.SELL_CREDIT)) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all
@@ -746,6 +775,7 @@ fun CheckoutScreen() {
     }
 
     if (giveCredit && creditClient != null) CreditLimitDialog(creditClient) { giveCredit = false }
+    if (pickGift) ClientPickerDialog(clients, onPick = { giftTo = it; pickGift = false }, onNew = { pickGift = false; app.open(Screen.ClientForm()) }, onDismiss = { pickGift = false })
     if (pickClient) {
         ClientPickerDialog(clients, onPick = { app.cartClient = it; pickClient = false }, onNew = { pickClient = false; app.open(Screen.ClientForm()) }, onDismiss = { pickClient = false })
     }
