@@ -85,12 +85,17 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 4. **2.0d** Puesta en marcha en DigitalOcean y DNS; prueba con la tienda del dueño.
 5. **2.0e** Panel administrativo web. ✔
 
+## Siguiente: 2.7 · Blindaje (revisión completa del 29/11/2026)
+
+Ver `docs/auditoria-2.7.md`: 25 puntos (4 críticos) y el plan 2.7a Datos a salvo → 2.7b Facturación electrónica firme → 2.7c Rendimiento y crecimiento → 2.7d Vigilancia. Después: 2.8 Cobro del servicio, 2.9 Asistente de certificación DGII, 3.x navegador y Factura Pro RD.
+
 ## Pendiente del dueño
 
 - Precios de cada plan y de los módulos extra.
 - Confirmar si el Taller va como módulo extra en Esencial y Negocio, o incluido en todos.
 - Acceso al repositorio de Factura Pro RD.
 - Cuenta de DigitalOcean (cuando se arranque 2.0d) y dónde está registrado el dominio.
+- Para 2.7a: cuenta de DigitalOcean Spaces (copias fuera del servidor). Para 2.7d: correo para las alertas.
 
 ## Hecho: 2.5 · Temas (v1.21.0)
 
