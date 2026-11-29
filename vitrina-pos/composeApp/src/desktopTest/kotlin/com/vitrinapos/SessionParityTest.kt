@@ -52,6 +52,13 @@ class SessionParityTest {
     /** La app tiene ciclos que no terminan (bloqueo por inactividad, estado de la nube): el reloj se avanza a mano. */
     private fun ComposeUiTest.settle() { repeat(6) { mainClock.advanceTimeBy(250) } }
 
+    /** Espera (hasta 5 s) a que se guarde algo que se hace en segundo plano: en una máquina lenta tarda más. */
+    private fun ComposeUiTest.settleUntil(cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        settle()
+        while (!cond() && System.currentTimeMillis() < end) { Thread.sleep(50); settle() }
+    }
+
     /** Abre la app en una ventana del tamaño de un celular o de una computadora. */
     private fun run(graph: AppGraph, phone: Boolean, setup: (AppState) -> Unit, checks: ComposeUiTest.() -> Unit) =
         runDesktopComposeUiTest(width = if (phone) 412 else 1280, height = if (phone) 2400 else 800) {
@@ -365,11 +372,14 @@ class SessionParityTest {
             var state: AppState? = null
             run(graph, phone = phone, { state = it; it.selectTab(if (phone) Screen.More else Screen.Home) }) {
                 // En la computadora está al pie de la barra lateral; en el celular, en Más.
-                onNode(hasClickAction() and hasText("Oscuro")).performClick(); settle()
+                onNode(hasClickAction() and hasText("Oscuro")).performClick()
+                settleUntil { state!!.repo.metaGet("s.themeMode") == "DARK" && com.vitrinapos.ui.theme.ThemeState.dark }
                 assertTrue(state!!.repo.metaGet("s.themeMode") == "DARK" && com.vitrinapos.ui.theme.ThemeState.dark, "pasa a oscuro")
-                onNode(hasClickAction() and hasText("Claro")).performClick(); settle()
+                onNode(hasClickAction() and hasText("Claro")).performClick()
+                settleUntil { state!!.repo.metaGet("s.themeMode") == "LIGHT" && !com.vitrinapos.ui.theme.ThemeState.dark }
                 assertTrue(state!!.repo.metaGet("s.themeMode") == "LIGHT" && !com.vitrinapos.ui.theme.ThemeState.dark, "pasa a claro")
-                onNode(hasClickAction() and hasText("Sistema")).performClick(); settle()
+                onNode(hasClickAction() and hasText("Sistema")).performClick()
+                settleUntil { state!!.repo.metaGet("s.themeMode") == "SYSTEM" }
                 assertTrue(state!!.repo.metaGet("s.themeMode") == "SYSTEM")
             }
             graph.repo.close()

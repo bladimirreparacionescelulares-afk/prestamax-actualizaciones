@@ -397,7 +397,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 if (mode != CloudMode.MIGRATE || type == null) {
                     Text("Tipo de negocio *", fontWeight = FontWeight.SemiBold, color = if (tried && type == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BusinessType.entries.forEach { t ->
+                        BusinessType.entries.filter { it != BusinessType.SPA || com.vitrinapos.Features.SPA }.forEach { t ->
                             val sel = type == t
                             Surface(
                                 onClick = { type = t }, shape = RoundedCornerShape(999.dp),

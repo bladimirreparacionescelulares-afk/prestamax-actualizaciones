@@ -438,11 +438,11 @@ fun SettingsScreen() {
             // ---- Módulos ----
             SectionTitle("Módulos del negocio")
             Text("Apagar un módulo solo lo esconde: sus datos se conservan y vuelven al encenderlo. Aplica a todos los equipos.", fontSize = 12.sp, color = AppTheme.extra.muted)
-            com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.toList(), { it.title },
+            com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA }, { it.title },
                 { t -> d = if (t != null) t.apply(d) else d.copy(businessType = "") }, noneLabel = "Sin elegir")
             val openRepairs = app.repo.repairs.collectAsState().value.count { !com.vitrinapos.data.RepairStatus.isClosed(it.status) }
             SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
-            SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
+            if (com.vitrinapos.Features.SPA || d.modSpa) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
             if (d.modSpa) com.vitrinapos.ui.components.TextInput(d.spaRooms, { d = d.copy(spaRooms = it) }, "Cabinas o salas (separadas por coma)")
             SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
             SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }

@@ -5,3 +5,9 @@ object AppInfo {
     const val VERSION = "1.26.0"
     const val BUILD = 36
 }
+
+/** Funciones listas en el código pero todavía sin aprobar: no se ven hasta encenderlas aquí. */
+object Features {
+    /** Centro de masajes: se enciende cuando el dueño apruebe sus pantallas. */
+    const val SPA = false
+}

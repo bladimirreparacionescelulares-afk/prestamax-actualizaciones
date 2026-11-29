@@ -180,7 +180,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                     Text("¿Qué tipo de negocio tienes?", style = MaterialTheme.typography.headlineSmall)
                     Text("Con esto preparamos la app. Lo puedes cambiar cuando quieras en Configuración.", color = AppTheme.extra.muted)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
-                        BusinessType.entries.forEach { t ->
+                        BusinessType.entries.filter { it != BusinessType.SPA || com.vitrinapos.Features.SPA }.forEach { t ->
                             val sel = type == t
                             Surface(
                                 onClick = { type = t; mods = t.apply(mods) },
@@ -203,7 +203,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                     Text("Módulos para ${type?.title?.lowercase() ?: "tu negocio"}", style = MaterialTheme.typography.headlineSmall)
                     Text("Marcamos lo que suele usar este tipo de negocio. Vender, caja, inventario, clientes y reportes vienen siempre.", color = AppTheme.extra.muted)
                     SwitchRow("Taller de reparación", "Recibir equipos, órdenes, entregas y garantía", mods.modTaller) { mods = mods.copy(modTaller = it) }
-                    SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", mods.modSpa) { mods = mods.copy(modSpa = it) }
+                    if (com.vitrinapos.Features.SPA) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", mods.modSpa) { mods = mods.copy(modSpa = it) }
                     SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", mods.modImei) { mods = mods.copy(modImei = it) }
                     SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", mods.modVariants) { mods = mods.copy(modVariants = it) }
                     SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", mods.modQuotes) { mods = mods.copy(modQuotes = it) }
