@@ -87,7 +87,7 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 
 ## Siguiente: 2.7 · Blindaje (revisión completa del 29/11/2026)
 
-Hecho: 2.7a Datos a salvo (v1.23.0) y 2.7b e-CF firme: el envío (v1.24.0: un solo envío, verificar con la DGII antes de reenviar, consultas espaciadas y "Por revisar" a las 72 h, ventas "Por confirmar" y e-NCF sin uso).
+Hecho: 2.7a Datos a salvo (v1.23.0) y 2.7b e-CF firme: el envío (v1.24.0: un solo envío, verificar con la DGII antes de reenviar, consultas espaciadas y "Por revisar" a las 72 h, ventas "Por confirmar" y e-NCF sin uso). 2.7c e-CF firme: los casos (v1.25.0: volver a emitir un rechazado, anulación ANECF automática de números sin usar, ventas por peso con 2 decimales y avisos de certificado y secuencias).
 
 Ver `docs/auditoria-2.7.md`: 25 puntos (4 críticos) y el plan 2.7a Datos a salvo → 2.7b Facturación electrónica firme → 2.7c Rendimiento y crecimiento → 2.7d Vigilancia. Después: 2.8 Cobro del servicio, 2.9 Asistente de certificación DGII, 3.x navegador y Factura Pro RD.
 
