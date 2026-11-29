@@ -97,9 +97,11 @@ Paquetes de sesiones (servicio con sesiones y vencimiento), venta con cliente ob
 
 Agenda por terapeuta y cabina (lista en el celular, cuadrícula en la PC) sin cruces de horario; estados de la cita; terminar con paquete usa la sesión y abre su ticket, sin paquete se cobra en Vender; recordatorio por WhatsApp; terapeutas con % de comisión y resumen del mes; citas de hoy en Inicio.
 
-## Siguiente: módulo Centro de masajes · fases B y C (antes de la 2.7d)
+## Hecho: Centro de masajes, fase C (v1.29.0)
 
-A. Paquetes de sesiones, uso con ticket (usadas/disponibles) y notas de salud. B. Agenda por terapeuta y comisiones. C. Reportes del spa, recordatorios y tarjetas de regalo.
+Reportes del spa (sesiones, paquetes y regalos, citas, sesiones prepagadas por dar, vencen pronto y para renovar, con WhatsApp), recordatorios de las citas de mañana y paquetes de regalo con su tarjeta.
+
+## Siguiente: 2.7d · e-CF en la nube (servicio de envío por cola)
 
 ## Siguiente: 2.7 · Blindaje (revisión completa del 29/11/2026)
 
