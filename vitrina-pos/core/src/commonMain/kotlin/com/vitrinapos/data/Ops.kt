@@ -94,6 +94,18 @@ sealed class Op {
     @Serializable @SerialName("fiscalRangeDelete")
     data class DeleteFiscalRange(val id: Long) : Op()
 
+    /** Vuelve a emitir, con un e-NCF nuevo, el comprobante rechazado (o con error) de una venta, con los datos del cliente corregidos (2.7c). */
+    @Serializable @SerialName("ecfReissue")
+    data class ReissueEcf(val docId: Long, val ecfType: Int, val rnc: String, val name: String, val deviceId: String = "", val user: String = "") : Op()
+
+    /** El equipo salió del negocio: los números e-NCF que tenía reservados y no usó se anulan ante la DGII (2.7c). */
+    @Serializable @SerialName("fiscalRelease")
+    data class ReleaseFiscalBlocks(val deviceId: String) : Op()
+
+    /** Vuelve a mandar a la DGII una anulación de números que dio error (2.7c). */
+    @Serializable @SerialName("ecfVoidRetry")
+    data class RetryEcfVoid(val id: Long) : Op()
+
     /** Aprueba o rechaza comercialmente una factura recibida de un suplidor (2.4b). La firma y la envía la nube. */
     @Serializable @SerialName("ecfAnswer")
     data class AnswerReceivedEcf(val id: Long, val approve: Boolean, val reason: String, val user: String = "") : Op()

@@ -421,7 +421,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // "Cerrar sesión de la cuenta": el equipo se da de baja y deja de contar en el plan.
                 val ctx = s.device(call)
                 s.control.revokeDevice(ctx.claims.business, ctx.device.id)
-                s.tenants.repo(ctx.claims.business).applyLocal(Op.LogEvent("Cerró la sesión de la cuenta en el equipo", ctx.device.name), "Dueño", ctx.device.name)
+                val repo = s.tenants.repo(ctx.claims.business)
+                repo.applyLocal(Op.LogEvent("Cerró la sesión de la cuenta en el equipo", ctx.device.name), "Dueño", ctx.device.name)
+                // Los números e-NCF que tenía reservados y no usó se anulan ante la DGII (2.7c).
+                runCatching { repo.applyLocal(Op.ReleaseFiscalBlocks(ctx.device.id), "Dueño", ctx.device.name) }
                 call.respond(Message(message = "Sesión cerrada"))
             }
             post("/invitaciones/aceptar") {
@@ -543,7 +546,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 Rules.deny(op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
                 val previous = r.opId.takeIf { it.isNotBlank() }?.let { repo.appliedResult(it) }
                 if (previous != null) {
-                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = repo.orphanEcf(r.op))); return@post
+                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = repo.voidOrphan(r.op))); return@post
                 }
                 // Sucursales que permite el plan.
                 if (op is Op.SaveBranch && op.id == null && ent.maxBranches > 0 &&
@@ -557,7 +560,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
                 val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
-                call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.orphanEcf(op) else ""))
+                call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))
             }
             get("/cambios") {
                 val ctx = s.device(call)
@@ -675,6 +678,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val biz = s.manager(call)
                 if (s.control.revokeDevice(biz, call.parameters["id"].orEmpty()) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese equipo no existe")
                 s.tenants.repo(biz).applyLocal(Op.LogEvent("Quitó el acceso a un equipo", call.parameters["id"].orEmpty()), "Dueño", "Nube")
+                runCatching { s.tenants.repo(biz).applyLocal(Op.ReleaseFiscalBlocks(call.parameters["id"].orEmpty()), "Dueño", "Nube") }
                 call.respond(Message(message = "El equipo ya no tiene acceso"))
             }
             // ---------- Empleados con su propio correo ----------
@@ -800,6 +804,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.requireAdmin(call)
                 val id = call.parameters["id"]!!.toLong()
                 s.control.revokeDevice(id, call.parameters["eq"]!!); s.control.adminLog("Quitó un equipo", "negocio $id · ${call.parameters["eq"]}")
+                runCatching { s.tenants.repo(id).applyLocal(Op.ReleaseFiscalBlocks(call.parameters["eq"]!!), "Administración", "Nube") }
                 call.respond(Message(message = "El equipo ya no tiene acceso"))
             }
             get("/negocios/{id}/respaldo") {

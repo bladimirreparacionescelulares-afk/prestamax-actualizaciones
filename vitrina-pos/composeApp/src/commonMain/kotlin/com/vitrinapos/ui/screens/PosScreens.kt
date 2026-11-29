@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.mainEcf
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -579,7 +580,7 @@ fun CheckoutScreen() {
             app.clearCart()
             if (print) {
                 val sale = app.repo.saleById(saleId)
-                val ecf = app.repo.ecfForSale(saleId).firstOrNull { it.type != 34L }
+                val ecf = app.repo.ecfForSale(saleId).mainEcf()
                 if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId)))
             }
             app.replace(Screen.SaleDetail(saleId))

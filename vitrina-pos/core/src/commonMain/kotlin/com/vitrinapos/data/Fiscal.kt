@@ -53,6 +53,36 @@ object EcfStatus {
     fun isFinal(s: String) = s == ACCEPTED || s == CONDITIONAL || s == REJECTED
 }
 
+/** Comprobante vigente de una venta: el último que no es nota de crédito ni fue reemplazado al volver a emitirlo (2.7c). */
+fun List<EcfDoc>.mainEcf(): EcfDoc? = lastOrNull { it.type != 34L && it.replacedBy.isEmpty() } ?: firstOrNull { it.type != 34L }
+
+/** Estado de una anulación de e-NCF ante la DGII (2.7c). */
+object EcfVoidStatus {
+    const val PENDING = "PENDING"
+    const val DONE = "DONE"
+    const val ERROR = "ERROR"
+    fun label(s: String) = when (s) { PENDING -> "Por enviar"; DONE -> "Anulados"; ERROR -> "Con error"; else -> s }
+}
+
+/** Por qué se anulan unos números e-NCF (2.7c). */
+object EcfVoidReason {
+    /** Firmado sin conexión para una venta que ya estaba registrada con otro comprobante. */
+    const val ORPHAN = "ORPHAN"
+    /** El equipo salió del negocio (cerró la sesión o lo quitaron) con números reservados sin usar. */
+    const val RELEASE = "RELEASE"
+    /** La secuencia venció con números sin usar. */
+    const val EXPIRED = "EXPIRED"
+    /** El comprobante con error se volvió a emitir con otro número: el primero no llegó a la DGII. */
+    const val REPLACED = "REPLACED"
+    fun label(s: String) = when (s) {
+        ORPHAN -> "Venta ya registrada con otro comprobante"; RELEASE -> "Reservados por un equipo que salió"
+        EXPIRED -> "Secuencia vencida"; REPLACED -> "Comprobante vuelto a emitir"; else -> s
+    }
+}
+
+/** Aviso de facturación electrónica para el administrador (2.7c): certificado o secuencias por vencer o por agotarse. */
+data class FiscalAlert(val danger: Boolean, val title: String, val text: String)
+
 class FiscalException(message: String) : IllegalStateException(message)
 
 /** Resumen del certificado guardado en la nube (2.4), como lo ven los equipos. Va en la configuración compartida. */
@@ -329,6 +359,197 @@ class Fiscal(private val repo: Repository) {
     }
 
     /** Resumen RFCE a partir del e-CF firmado (cuando lo firmó otra caja). */
+    // ---------------- Volver a emitir (2.7c) ----------------
+
+    /**
+     * Vuelve a emitir, con un e-NCF nuevo, el comprobante de una venta que la DGII rechazó (o que quedó con error),
+     * con el tipo y los datos del cliente corregidos (dentro de la transacción). Devuelve el e-NCF nuevo.
+     * El comprobante anterior queda como "Reemplazado por …"; si nunca llegó a la DGII, su número se anula.
+     */
+    fun reissue(op: Op.ReissueEcf, now: Long): String {
+        val old = db.fiscalQueries.docById(op.docId).executeAsOneOrNull() ?: throw FiscalException("No se encontró el comprobante")
+        if (old.replacedBy.isNotBlank()) throw FiscalException("Este comprobante ya se volvió a emitir como ${old.replacedBy}")
+        if (old.status != EcfStatus.REJECTED && old.status != EcfStatus.ERROR)
+            throw FiscalException("Solo se vuelve a emitir un comprobante rechazado por la DGII o con error")
+        if (old.type == EcfType.NOTA_CREDITO.code.toLong()) throw FiscalException("Una nota de crédito no se vuelve a emitir desde aquí: haz la devolución de nuevo")
+        val saleId = old.saleId?.takeIf { it > 0 } ?: throw FiscalException("Este comprobante no tiene una venta")
+        val sale = db.saleQueries.selectById(saleId).executeAsOneOrNull() ?: throw FiscalException("No se encontró la venta")
+        if (sale.status == SaleStatus.VOID) throw FiscalException("La venta está anulada")
+        val type = EcfType.of(op.ecfType)
+        if (type != EcfType.CONSUMO && type != EcfType.CREDITO_FISCAL && type != EcfType.GUBERNAMENTAL)
+            throw FiscalException("Elige consumo, crédito fiscal o gubernamental")
+        val rnc = TaxId.digits(op.rnc)
+        if (rnc.isNotEmpty() && rnc.length != 9 && rnc.length != 11) throw FiscalException("El RNC debe tener 9 dígitos (o 11 si es cédula)")
+        if (type != EcfType.CONSUMO && rnc.isEmpty()) throw FiscalException("Para ${type.short.lowercase()} hace falta el RNC del cliente")
+        val s = settings
+        val (encf, expires) = takeNumber(type, now)
+        val lines = db.saleQueries.itemsBySale(saleId).executeAsList().map { item ->
+            val isService = item.productId == null || db.productQueries.selectById(item.productId).executeAsOneOrNull()?.isService == 1L
+            EcfLine(item.name, item.code, item.qty, item.price, item.taxable == 1L, service = isService)
+        }
+        val draft = EcfDraft(
+            type = type, encf = encf, emitter = emitter(s), buyer = if (rnc.isEmpty()) EcfBuyer() else EcfBuyer(rnc, op.name.trim()),
+            lines = Ecf.spreadDiscount(lines, sale.discount), pricesIncludeTax = sale.taxIncluded == 1L, taxRate = s.taxRate,
+            issuedAt = now, sequenceExpires = expires, payments = listOf(EcfPayment(EcfPay.fromMethod(sale.paymentMethod), sale.total)),
+        )
+        val issued = issue(draft, now)
+        store(issued, saleId, op.deviceId.ifBlank { repo.deviceId }, now)
+        db.fiscalQueries.setReplacedBy(issued.encf, now, old.id)
+        // Con error y sin TrackId: la DGII nunca lo recibió; ese número se anula.
+        if (old.status == EcfStatus.ERROR && old.trackId.isBlank()) {
+            old.encf.takeLast(10).toLongOrNull()?.let { n -> queueVoid(old.type.toInt(), n, n, EcfVoidReason.REPLACED, now) }
+        }
+        return issued.encf
+    }
+
+    // ---------------- Anulación de números sin usar (ANECF, 2.7c) ----------------
+
+    /**
+     * Anota números para anular ante la DGII (dentro de una transacción). Se salta lo que ya tiene comprobante
+     * (eso se corrige con nota de crédito, no se anula) y lo que ya está anotado. Devuelve cuántos números anotó.
+     */
+    fun queueVoid(type: Int, fromNo: Long, toNo: Long, reason: String, now: Long): Long {
+        if (fromNo > toNo || fromNo < 1) return 0
+        val t = EcfType.of(type)
+        // Un comprobante vuelto a emitir que nunca llegó a la DGII sí se anula, aunque esté guardado.
+        val used = if (reason == EcfVoidReason.REPLACED) emptyList() else db.fiscalQueries.encfsBetween(Ecf.encf(t, fromNo), Ecf.encf(t, toNo)).executeAsList()
+            .mapNotNull { it.drop(t.prefix.length).toLongOrNull() }.map { it to it }
+        val voided = db.fiscalQueries.voidsOfType(type.toLong()).executeAsList()
+            .filter { it.toNo >= fromNo && it.fromNo <= toNo }.map { it.fromNo to it.toNo }
+        var n = 0L
+        for ((a, b) in gaps(fromNo, toNo, used + voided)) {
+            db.fiscalQueries.insertVoid(type.toLong(), a, b, reason, settings.fiscalEnv, now, now)
+            n += b - a + 1
+        }
+        return n
+    }
+
+    /** Tramos de [from]..[to] que no tocan ninguno de [taken]. */
+    private fun gaps(from: Long, to: Long, taken: List<Pair<Long, Long>>): List<Pair<Long, Long>> {
+        val out = mutableListOf<Pair<Long, Long>>()
+        var next = from
+        for ((a, b) in taken.sortedBy { it.first }) {
+            if (b < next) continue
+            if (a > to) break
+            if (a > next) out += next to (a - 1)
+            next = maxOf(next, b + 1)
+            if (next > to) break
+        }
+        if (next <= to) out += next to to
+        return out
+    }
+
+    /**
+     * El equipo [deviceId] salió del negocio (cerró la sesión o lo quitaron): sus bloques quedan libres y los números
+     * que no usó se anotan para anularlos (dentro de la transacción). Devuelve cuántos números anotó.
+     */
+    fun releaseDevice(deviceId: String, now: Long): Long {
+        if (deviceId.isBlank() || deviceId == repo.deviceId) return 0
+        var n = 0L
+        for (b in db.fiscalQueries.allBlocks().executeAsList().filter { it.deviceId == deviceId }) {
+            val used = usedInDocs(EcfType.of(b.type.toInt()), b)
+            n += queueVoid(b.type.toInt(), used + 1, b.toNo, EcfVoidReason.RELEASE, now)
+            db.fiscalQueries.releaseBlock(b.id)
+        }
+        return n
+    }
+
+    /**
+     * Secuencias vencidas hace más de 72 h (el plazo para enviar lo firmado sin conexión): sus números sin usar se anulan.
+     * Se revisa una vez al día.
+     */
+    private fun voidExpired(now: Long) {
+        val day = Ecf.day(now)
+        if (repo.metaGet(EXPIRED_CHECK_KEY) == day) return
+        synchronized(repo.writeLock) {
+            db.transaction {
+                for (r in db.fiscalQueries.ranges().executeAsList()) {
+                    val exp = r.expiresAt ?: continue
+                    if (now < exp + CONTINGENCY_MS || repo.metaGet("anecf.rango.${r.id}") == "1") continue
+                    queueVoid(r.type.toInt(), r.fromNo, r.toNo, EcfVoidReason.EXPIRED, now)
+                    // Los bloques de esa secuencia ya no cuentan para ningún equipo.
+                    db.fiscalQueries.blocksOfRange(r.id).executeAsList().filter { !it.deviceId.startsWith("baja:") }.forEach { db.fiscalQueries.releaseBlock(it.id) }
+                    repo.metaPut("anecf.rango.${r.id}", "1")
+                }
+                repo.metaPut(EXPIRED_CHECK_KEY, day)
+            }
+        }
+        repo.driver.notifyListeners("ecfVoid", "fiscalSequence")
+    }
+
+    private fun voidDue(v: com.vitrinapos.db.EcfVoid, now: Long) = v.attempts == 0L || now - v.updatedAt >= minOf(v.attempts * 60_000L, 3_600_000L)
+
+    /** Manda a la DGII las anulaciones pendientes, todas en un solo ANECF. Devuelve cuántas cambiaron. */
+    private fun sendVoids(now: Long): Int {
+        val env = settings.fiscalEnv
+        val pending = db.fiscalQueries.pendingVoids().executeAsList().filter { it.env == env && voidDue(it, now) }
+        if (pending.isEmpty()) return 0
+        // Hasta 8 tipos por archivo (uno por línea) y 10,000 tramos por tipo.
+        val batch = pending.groupBy { it.type }.entries.take(8).flatMap { it.value.take(10_000) }
+        val rnc = emitter().rnc
+        val ranges = batch.map { v -> val t = EcfType.of(v.type.toInt()); Triple(t, Ecf.encf(t, v.fromNo), Ecf.encf(t, v.toNo)) }
+        val xml = sign(Ecf.anecf(rnc, ranges, now)).xml
+        fun mark(status: String, msg: String, tries: Long) {
+            synchronized(repo.writeLock) { db.transaction { batch.forEach { db.fiscalQueries.setVoidStatus(status, msg.take(500), tries, now, it.id) } } }
+            repo.driver.notifyListeners("ecfVoid")
+        }
+        try {
+            val r = dgii().voidRanges("${rnc}ANECF${Ecf.compactStamp(now)}.xml", xml)
+            mark(EcfVoidStatus.DONE, r.message, 1)
+        } catch (e: DgiiException) {
+            if (e.retry) { mark(EcfVoidStatus.PENDING, e.message ?: "", 1); throw e }
+            mark(EcfVoidStatus.ERROR, e.message ?: "La DGII no aceptó la anulación", 1)
+        }
+        return batch.size
+    }
+
+    /** Hay anulaciones por enviar o toca revisar las secuencias vencidas. */
+    private fun voidWork(now: Long) =
+        repo.metaGet(EXPIRED_CHECK_KEY) != Ecf.day(now) || db.fiscalQueries.pendingVoids().executeAsList().any { voidDue(it, now) }
+
+    // ---------------- Avisos (2.7c) ----------------
+
+    /** Avisos para el administrador: certificado o secuencias que vencen en 30 días o menos, o con el 10 % de números o menos. */
+    fun alerts(now: Long = Time.now()): List<FiscalAlert> {
+        if (!active) return emptyList()
+        val out = mutableListOf<FiscalAlert>()
+        val certEnd = if (cloudMode) cloudCert?.notAfter else cached?.notAfter
+        if (certEnd != null) {
+            val days = Math.floorDiv(certEnd - now, DAY_MS)
+            if (certEnd < now) out += FiscalAlert(true, "El certificado digital venció",
+                "Venció el ${Time.date(certEnd)}: no se puede facturar. Renuévalo con tu proveedor y súbelo en Facturación electrónica → Certificado.")
+            else if (days <= ALERT_DAYS) out += FiscalAlert(days <= 7, "El certificado digital vence ${inDays(days)}",
+                "Vence el ${Time.date(certEnd)}. Renuévalo con tu proveedor y súbelo en Facturación electrónica → Certificado.")
+        }
+        val all = db.fiscalQueries.ranges().executeAsList()
+        val blocks = db.fiscalQueries.allBlocks().executeAsList()
+        for ((code, ranges) in all.groupBy { it.type }) {
+            val t = EcfType.of(code.toInt())
+            val name = "${t.short.lowercase()} (${t.prefix})"
+            val alive = ranges.filter { it.expiresAt == null || it.expiresAt >= now }
+            val ask = "Pide más en la Oficina Virtual de la DGII y regístralas en Facturación electrónica → Secuencias."
+            if (alive.isEmpty()) { out += FiscalAlert(true, "Las secuencias de $name vencieron", "No se puede facturar ${t.short.lowercase()}. $ask"); continue }
+            val total = alive.sumOf { it.toNo - it.fromNo + 1 }
+            val free = alive.sumOf { r ->
+                val own = blocks.filter { it.parentId == r.id }
+                val lastDoc = db.fiscalQueries.maxUsedBetween(Ecf.encf(t, r.fromNo), Ecf.encf(t, r.toNo)).executeAsOneOrNull()?.max?.drop(t.prefix.length)?.toLongOrNull()
+                val tail = r.toNo - maxOf(own.maxOfOrNull { it.toNo } ?: (r.fromNo - 1), lastDoc ?: (r.fromNo - 1))
+                tail + own.filter { !it.deviceId.startsWith("baja:") }.sumOf { b -> (b.toNo - usedInDocs(t, b)).coerceAtLeast(0) }
+            }
+            if (free <= 0) out += FiscalAlert(true, "Se acabaron los números de $name", ask)
+            else if (free * 10 <= total) out += FiscalAlert(false, "Quedan pocos números de $name",
+                "Quedan ${"%,d".format(free)} de ${"%,d".format(total)}. $ask")
+            val end = if (alive.any { it.expiresAt == null }) null else alive.maxOf { it.expiresAt!! }
+            if (end != null && free > 0) {
+                val days = Math.floorDiv(end - now, DAY_MS)
+                if (days <= ALERT_DAYS) out += FiscalAlert(days <= 7, "Las secuencias de $name vencen ${inDays(days)}", "Vencen el ${Time.date(end)}. $ask")
+            }
+        }
+        return out.sortedByDescending { it.danger }
+    }
+
+    private fun inDays(days: Long) = when { days <= 0 -> "hoy"; days == 1L -> "mañana"; else -> "en $days días" }
+
     fun rfceFromXml(e: EcfIssued): String {
         val doc = com.vitrinapos.fiscal.XmlSigner.parse(e.xml)
         fun v(tag: String) = doc.getElementsByTagName(tag).item(0)?.textContent ?: ""
@@ -411,6 +632,15 @@ class Fiscal(private val repo: Repository) {
             if (!offline) {
                 changed += sendAnswers(now)
                 changed += sendDeliveries(now)
+                // Números sin usar: se anulan ante la DGII (2.7c).
+                try {
+                    voidExpired(now)
+                    changed += sendVoids(now)
+                } catch (e: DgiiException) {
+                    if (e.retry && e.http !in 200..299) offline = true
+                } catch (e: Exception) {
+                    _sending.value = "Anulación de e-NCF: ${e.message ?: e.javaClass.simpleName}"
+                }
             }
             failStreak = if (offline) failStreak + 1 else 0
             if (changed > 0 && !offline) _sending.value = ""
@@ -657,7 +887,7 @@ class Fiscal(private val repo: Repository) {
                         val pending = db.fiscalQueries.pendingDocs().executeAsList()
                         val answers = db.ecfReceivedQueries.pendingAnswers().executeAsList()
                         val deliveries = db.fiscalQueries.toDeliver().executeAsList()
-                        if (pending.isNotEmpty() || answers.isNotEmpty() || deliveries.isNotEmpty()) {
+                        if (pending.isNotEmpty() || answers.isNotEmpty() || deliveries.isNotEmpty() || (cached != null && voidWork(Time.now()))) {
                             sendPending()
                             // Sin conexión con la DGII: 20 s, 40 s, 80 s… hasta 15 min entre vueltas.
                             if (failStreak > 0) minOf(15_000L shl minOf(failStreak, 6), 900_000L) else 15_000L
@@ -695,6 +925,10 @@ class Fiscal(private val repo: Repository) {
         const val REVIEW_AFTER_MS = 72L * 3_600_000L
         /** Espera entre consultas de un comprobante "En proceso", según cuántas van. */
         val CHECK_DELAYS = longArrayOf(15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000, 21_600_000)
+        /** Avisos de certificado y secuencias: desde este número de días antes de vencer (2.7c). */
+        const val ALERT_DAYS = 30L
+        private const val DAY_MS = 86_400_000L
+        private const val EXPIRED_CHECK_KEY = "anecf.revisado"
         /** Al tocar "Reintentar", el comprobante vuelve a estar a tiempo para la siguiente vuelta. */
         private const val REVIEW_RESTART_MS = 86_400_000L
     }

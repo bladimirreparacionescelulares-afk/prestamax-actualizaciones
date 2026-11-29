@@ -597,7 +597,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                 throw RuleException("Esta venta ya tiene devoluciones. Devuelve lo que falta desde Devolución.")
                             // Una venta con e-CF solo se anula con una nota de crédito E34 firmada.
                             val docs = db.fiscalQueries.docBySale(op.saleId).executeAsList()
-                            val original = docs.firstOrNull { it.type != 34L }
+                            val original = docs.mainEcf()
                             if (original != null && docs.none { it.type == 34L }) {
                                 val note = fiscal.issueCreditNote(sale, db.saleQueries.itemsBySale(op.saleId).executeAsList(), original, op.reason, now)
                                 fiscal.store(note, op.saleId, deviceId, now)
@@ -706,6 +706,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonPrimitive(db.fiscalQueries.lastSequenceId().executeAsOne())
                     }
                     is Op.AnswerReceivedEcf -> { fiscal.answerReceived(op, now); JsonNull }
+                    is Op.ReissueEcf -> JsonPrimitive(fiscal.reissue(op, now))
+                    is Op.ReleaseFiscalBlocks -> JsonPrimitive(fiscal.releaseDevice(op.deviceId, now))
+                    is Op.RetryEcfVoid -> { db.fiscalQueries.setVoidStatus(EcfVoidStatus.PENDING, "", 0, now - 86_400_000L, op.id); JsonNull }
                     is Op.DeleteFiscalRange -> {
                         if (db.fiscalQueries.blocksOfRange(op.id).executeAsList().isNotEmpty()) throw FiscalException("Ese rango ya se empezó a usar y no se puede borrar")
                         db.fiscalQueries.deleteSequence(op.id)
@@ -760,6 +763,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * ese número no se usó. Vacío si no aplica.
      */
     fun orphanEcf(op: Op): String = (op as? Op.RecordSale)?.ecf?.encf?.takeIf { db.fiscalQueries.docByEncf(it).executeAsOneOrNull() == null }.orEmpty()
+
+    /** Como [orphanEcf]; además lo deja anotado para anularlo ante la DGII (lo hace quien envía: el principal o la nube, 2.7c). */
+    fun voidOrphan(op: Op): String {
+        val encf = orphanEcf(op)
+        val e = (op as? Op.RecordSale)?.ecf
+        if (encf.isNotBlank() && e != null) {
+            val n = encf.takeLast(10).toLongOrNull() ?: return encf
+            locked { db.transaction { fiscal.queueVoid(e.type, n, n, EcfVoidReason.ORPHAN, Time.now()) } }
+            driver.notifyListeners("ecfVoid")
+        }
+        return encf
+    }
 
     // ---------- Ventas por confirmar y e-NCF sin uso (2.7b) ----------
 
@@ -1078,7 +1093,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (rules.approvalAmount > 0 && estimate > rules.approvalAmount && op.authorizedBy.isBlank())
             throw RuleException("Una devolución de ${Money.format(estimate, rules.currencySymbol)} necesita un administrador")
         // Nota de crédito (E34) cuando la venta tiene comprobante electrónico.
-        val original = db.fiscalQueries.docBySale(op.saleId).executeAsList().firstOrNull { it.type != 34L }
+        val original = db.fiscalQueries.docBySale(op.saleId).executeAsList().mainEcf()
         var total = rows.sumOf { it.amount }
         if (original != null) {
             val retItems = rows.map { it.item.copy(qty = it.line.qty) }
@@ -1250,6 +1265,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "${r.encf} · ${r.issuerName.ifBlank { r.issuerRnc }}" + (if (!op.approve && op.reason.isNotBlank()) " · ${op.reason.trim()}" else "")
             }
             is Op.DeleteFiscalRange -> "Borró un rango de e-NCF" to ""
+            is Op.ReissueEcf -> db.fiscalQueries.docById(op.docId).executeAsOneOrNull()?.let { "Volvió a emitir un comprobante" to "${it.encf} · ${op.name.ifBlank { op.rnc }}" }
+            is Op.ReleaseFiscalBlocks -> null
+            is Op.RetryEcfVoid -> "Reintentó una anulación de e-NCF" to ""
             is Op.AddUnits -> prod(op.productId)?.let { "Registró IMEI" to "${op.serials.size} · ${it.fullName}" }
             is Op.MergeProducts -> "Unió productos" to (listOf(op.keepId) + op.mergeIds).mapNotNull { prod(it)?.fullName }.joinToString(" + ")
             is Op.LogEvent -> op.action to op.detail
@@ -1883,6 +1901,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun setUserPermissions(id: Long, permissions: Set<Permission>?) {
         run(Op.SetUserPermissions(id, permissions?.let { Permissions.encode(it).ifEmpty { "NONE" } } ?: ""))
     }
+
+    /** Vuelve a emitir el comprobante rechazado de una venta con un e-NCF nuevo (2.7c). Devuelve el e-NCF nuevo. */
+    suspend fun reissueEcf(docId: Long, type: Int, rnc: String, name: String): String =
+        run(Op.ReissueEcf(docId, type, com.vitrinapos.fiscal.TaxId.digits(rnc), name.trim(), deviceId, currentUser.value?.name ?: "")).jsonPrimitive.content
+
+    /** Vuelve a mandar una anulación de e-NCF que dio error (2.7c). */
+    suspend fun retryEcfVoid(id: Long) { run(Op.RetryEcfVoid(id)) }
+
+    /** Anulaciones de e-NCF recientes (2.7c). */
+    suspend fun recentEcfVoids(limit: Long = 50): List<com.vitrinapos.db.EcfVoid> = withContext(io) { db.fiscalQueries.recentVoids(limit).executeAsList() }
 
     /** Una caja pide números al principal para poder facturar sin conexión. */
     suspend fun reserveFiscalBlock(type: Int) { run(Op.ReserveFiscalBlock(type, deviceId, settings.value.fiscalBlockSize)) }

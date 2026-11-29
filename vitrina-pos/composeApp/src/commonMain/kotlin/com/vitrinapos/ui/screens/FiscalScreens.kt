@@ -73,6 +73,8 @@ import com.vitrinapos.Screen
 import com.vitrinapos.data.CertCopy
 import com.vitrinapos.data.CloudCert
 import com.vitrinapos.data.EcfStatus
+import com.vitrinapos.data.EcfVoidReason
+import com.vitrinapos.data.EcfVoidStatus
 import com.vitrinapos.data.Fiscal
 import com.vitrinapos.data.FiscalSteps
 import com.vitrinapos.data.Money
@@ -171,6 +173,7 @@ fun FiscalScreen() {
             },
             fontSize = 12.sp, color = AppTheme.extra.muted,
         )
+        FiscalAlertCards()
         if (cloud) CloudCard("La nube firma y envía a la DGII", "Aunque los equipos estén apagados. Sin internet, un equipo firma solo si el administrador lo permite.")
         StepRow(emitterOk, "Datos del negocio", if (s.fiscalRnc.isBlank()) "Persona física o empresa, RNC y dirección" else "${s.fiscalName.ifBlank { s.businessName }} · ${TaxId.format(TaxId.digits(s.fiscalRnc))}") {
             app.open(Screen.FiscalEmitter)
@@ -702,6 +705,7 @@ fun FiscalSequencesScreen() {
                 }
             }
         }
+        EcfVoidsSection()
         SectionTitle("Registrar un rango autorizado")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(EcfType.CONSUMO, EcfType.CREDITO_FISCAL, EcfType.NOTA_CREDITO, EcfType.NOTA_DEBITO, EcfType.GUBERNAMENTAL).forEach { t ->
@@ -723,7 +727,7 @@ fun FiscalSequencesScreen() {
                     .onFailure { app.toast(it.message ?: "No se pudo registrar") }
             }
         }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Registrar rango") }
-        Text("Cada equipo toma bloques de ${app.settings.fiscalBlockSize} números de estos rangos, así una caja puede facturar aunque se caiga la red. Los números que no se usen se anulan con el formato ANECF.",
+        Text("Cada equipo toma bloques de ${app.settings.fiscalBlockSize} números de estos rangos, así una caja puede facturar aunque se caiga la red. Los números que un equipo no llegue a usar (al salir del negocio o al vencer la secuencia) se anulan solos ante la DGII.",
             fontSize = 12.sp, color = AppTheme.extra.muted)
     }
 }
@@ -740,7 +744,10 @@ fun FiscalDocsScreen() {
     var filter by remember { mutableStateOf(0) }
     val sym = app.settings.currencySymbol
     val pending = docs.filter { it.status == EcfStatus.SIGNED || it.status == EcfStatus.SENT }
-    val bad = docs.filter { it.status == EcfStatus.REJECTED || it.status == EcfStatus.ERROR || it.status == EcfStatus.REVIEW }
+    val bad = docs.filter { (it.status == EcfStatus.REJECTED || it.status == EcfStatus.ERROR || it.status == EcfStatus.REVIEW) && it.replacedBy.isBlank() }
+    var reissue by remember { mutableStateOf<com.vitrinapos.db.EcfDoc?>(null) }
+    reissue?.let { d -> ReissueEcfDialog(d) { reissue = null } }
+    val canReissueHere = app.can(com.vitrinapos.data.Permission.FISCAL) && app.can(com.vitrinapos.data.Permission.VOID_SALES)
     val oldest = docs.filter { it.status == EcfStatus.SIGNED }.minOfOrNull { it.signedAt }
     val list = when (filter) { 1 -> pending; 2 -> bad; else -> docs }
     val cloud = app.repo.fiscal.cloudMode
@@ -780,13 +787,16 @@ fun FiscalDocsScreen() {
             }
         }
         // e-NCF firmados sin conexión que no se usaron: la venta ya estaba con otro comprobante (2.7b).
+        val voidedDone by androidx.compose.runtime.produceState(emptySet<String>(), docs.size) {
+            value = app.repo.recentEcfVoids(200).filter { it.status == EcfVoidStatus.DONE && it.fromNo == it.toNo }.map { Ecf.encf(EcfType.of(it.type.toInt()), it.fromNo) }.toSet()
+        }
         val meta by app.repo.meta.collectAsState()
-        val unused = remember(meta) { app.repo.unusedEcfs }
+        val unused = remember(meta) { app.repo.unusedEcfs.filter { it.first !in voidedDone } }
         if (unused.isNotEmpty()) AppCard(color = AppTheme.extra.warnSoft) {
             Text("${unused.size} ${if (unused.size == 1) "número e-NCF quedó" else "números e-NCF quedaron"} sin uso", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
             Text(
                 "Se firmaron sin conexión, pero la venta ya estaba registrada con otro comprobante. No tienen validez: " +
-                    "si el cliente se llevó un ticket con alguno, dale el ticket nuevo de la venta. Se anularán ante la DGII.",
+                    "si el cliente se llevó un ticket con alguno, dale el ticket nuevo de la venta. Se anulan solos ante la DGII.",
                 fontSize = 13.sp,
             )
             Text(unused.joinToString(" · ") { "${it.first} (${Time.date(it.second)})" }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -805,15 +815,17 @@ fun FiscalDocsScreen() {
                             else "El cliente la rechazó" + (d.buyerApprovalNote.takeIf { it.isNotBlank() }?.let { ": “$it”" } ?: ""),
                             fontSize = 12.sp, color = if (d.buyerApproval == "APPROVED") AppTheme.extra.ok else AppTheme.extra.danger,
                         )
-                        if (d.message.isNotBlank() && d.status != EcfStatus.ACCEPTED) Text(d.message, fontSize = 12.sp, color = if (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) AppTheme.extra.danger else if (d.status == EcfStatus.REVIEW) AppTheme.extra.warn else AppTheme.extra.muted, maxLines = 3)
+                        if (d.replacedBy.isNotBlank()) Text("Reemplazado por ${d.replacedBy}", fontSize = 12.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
+                        if (d.message.isNotBlank() && d.status != EcfStatus.ACCEPTED && d.replacedBy.isBlank()) Text(d.message, fontSize = 12.sp, color = if (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) AppTheme.extra.danger else if (d.status == EcfStatus.REVIEW) AppTheme.extra.warn else AppTheme.extra.muted, maxLines = 3)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         EcfStatusPill(d.status)
-                        if ((d.status == EcfStatus.ERROR || d.status == EcfStatus.REVIEW) && canSend) TextButton(onClick = { app.repo.fiscal.retry(d.id) }) { Text("Reintentar", fontSize = 12.sp) }
+                        if (canReissue(d) && canReissueHere) TextButton(onClick = { reissue = d }) { Text("Volver a emitir", fontSize = 12.sp) }
+                        if ((d.status == EcfStatus.ERROR || d.status == EcfStatus.REVIEW) && d.replacedBy.isBlank() && canSend) TextButton(onClick = { app.repo.fiscal.retry(d.id) }) { Text("Reintentar", fontSize = 12.sp) }
                         if (cloud && d.id > 0 && d.deliveryState in setOf("ERROR", "NOT_RECEIVED")) TextButton(onClick = {
                             scope.launch { runCatching { app.graph.cloud!!.retryDelivery(d.id) }.onSuccess { app.toast("La nube la vuelve a entregar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
                         }) { Text("Reintentar", fontSize = 12.sp) }
-                        if ((d.status == EcfStatus.ERROR || d.status == EcfStatus.REVIEW) && cloud && d.id > 0) TextButton(onClick = {
+                        if ((d.status == EcfStatus.ERROR || d.status == EcfStatus.REVIEW) && d.replacedBy.isBlank() && cloud && d.id > 0) TextButton(onClick = {
                             scope.launch { runCatching { app.graph.cloud!!.retryEcf(d.id) }.onSuccess { app.toast("La nube lo vuelve a enviar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
                         }) { Text("Reintentar", fontSize = 12.sp) }
                     }
@@ -1089,4 +1101,124 @@ fun EcfDeliveryBlock(d: com.vitrinapos.db.EcfDoc) {
             (d.buyerApprovalAt?.let { " · ${Time.date(it)}" } ?: ""),
         if (d.buyerApproval == "APPROVED") ex.ok else ex.danger,
     )
+}
+
+// ================= 2.7c: volver a emitir, anulaciones y avisos =================
+
+/** Se puede volver a emitir: la DGII lo rechazó (o quedó con error), es de una venta y no se reemplazó ya. */
+fun canReissue(d: com.vitrinapos.db.EcfDoc) =
+    (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) && d.replacedBy.isBlank() && d.type != 34L && (d.saleId ?: 0) > 0 && d.id > 0
+
+/**
+ * "Volver a emitir": la venta recibe un comprobante nuevo, con otro número e-NCF y los datos del cliente corregidos.
+ * [onDone] recibe el e-NCF nuevo (o null si se canceló).
+ */
+@Composable
+fun ReissueEcfDialog(doc: com.vitrinapos.db.EcfDoc, onDone: (String?) -> Unit) {
+    val app = LocalAppState.current
+    val scope = rememberSafeScope()
+    var type by remember { mutableStateOf(EcfType.of(doc.type.toInt()).takeIf { it in EcfType.forSale } ?: EcfType.CONSUMO) }
+    var rnc by remember { mutableStateOf(doc.buyerRnc) }
+    var name by remember { mutableStateOf(doc.buyerName) }
+    var busy by remember { mutableStateOf(false) }
+    val check = TaxId.check(rnc)
+    val needs = type != EcfType.CONSUMO
+    val ok = !busy && if (needs) check.valid && name.isNotBlank() else rnc.isBlank() || check.valid
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDone(null) },
+        title = { Text("Volver a emitir") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("La venta recibe un comprobante nuevo, con otro número e-NCF. El ${doc.encf} queda como reemplazado.", fontSize = 13.sp)
+                if (doc.message.isNotBlank()) Surface(color = AppTheme.extra.dangerSoft, shape = RoundedCornerShape(10.dp)) {
+                    Text("La DGII dijo: ${doc.message}", fontSize = 12.sp, color = AppTheme.extra.danger, modifier = Modifier.padding(10.dp))
+                }
+                Text("Revisa el tipo y los datos del cliente", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EcfType.forSale.forEach { t ->
+                        val label = if (t == EcfType.GUBERNAMENTAL) "Gobierno" else t.short
+                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text("$label ${t.prefix}", fontSize = 12.sp, maxLines = 1) }, shape = RoundedCornerShape(10.dp))
+                    }
+                }
+                TextInput(rnc, { rnc = it }, if (needs) "RNC o cédula del cliente *" else "RNC o cédula (opcional)", keyboard = KeyboardType.Number,
+                    error = if (rnc.isNotBlank() && !check.valid) check.message else null)
+                TextInput(name, { name = it }, if (needs) "Razón social o nombre *" else "Nombre del cliente")
+            }
+        },
+        confirmButton = {
+            Button(enabled = ok, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { app.repo.reissueEcf(doc.id, type.code, rnc, name) }
+                        .onSuccess { app.toast("Comprobante nuevo: $it"); onDone(it) }
+                        .onFailure { busy = false; app.toast(it.message ?: "No se pudo emitir") }
+                }
+            }) { Text(if (busy) "Emitiendo…" else "Emitir de nuevo") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { onDone(null) }) { Text("Cancelar") } },
+    )
+}
+
+/** Avisos de facturación (certificado y secuencias por vencer o por agotarse) para quien administra la facturación. */
+@Composable
+fun FiscalAlertCards(onOpen: (() -> Unit)? = null) {
+    val app = LocalAppState.current
+    if (!app.can(com.vitrinapos.data.Permission.FISCAL)) return
+    val ranges by app.repo.fiscalRanges.collectAsState()
+    val blocks by app.repo.fiscalBlocks.collectAsState()
+    val docs by app.repo.ecfDocs.collectAsState()
+    val cert by app.repo.fiscal.certificate.collectAsState()
+    val s = app.settings
+    val alerts by androidx.compose.runtime.produceState(emptyList<com.vitrinapos.data.FiscalAlert>(), ranges, blocks, docs.size, cert, s.fiscalCloudCert, s.fiscalEnabled) {
+        value = runCatching { withContext(app.platform.io) { app.repo.fiscal.alerts() } }.getOrDefault(emptyList())
+    }
+    alerts.forEach { a ->
+        AppCard(onClick = onOpen, color = if (a.danger) AppTheme.extra.dangerSoft else AppTheme.extra.warnSoft) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(Icons.Rounded.ErrorOutline, null, tint = if (a.danger) AppTheme.extra.danger else AppTheme.extra.warn, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(a.title, fontWeight = FontWeight.Bold, color = if (a.danger) AppTheme.extra.danger else AppTheme.extra.warn)
+                    Text(a.text, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+/** Números e-NCF anulados ante la DGII (en Secuencias). */
+@Composable
+private fun EcfVoidsSection() {
+    val app = LocalAppState.current
+    val scope = rememberSafeScope()
+    val docs by app.repo.ecfDocs.collectAsState()
+    var refresh by remember { mutableStateOf(0) }
+    val voids by androidx.compose.runtime.produceState(emptyList<com.vitrinapos.db.EcfVoid>(), docs.size, refresh) { value = app.repo.recentEcfVoids() }
+    if (voids.isEmpty()) return
+    SectionTitle("Números anulados ante la DGII")
+    voids.forEach { v ->
+        val t = EcfType.of(v.type.toInt())
+        val n = v.toNo - v.fromNo + 1
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (n == 1L) Ecf.encf(t, v.fromNo) else "${Ecf.encf(t, v.fromNo)} a ${Ecf.encf(t, v.toNo)}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("${if (n == 1L) "1 número" else "%,d números".format(n)} · ${EcfVoidReason.label(v.reason)} · ${Time.date(v.createdAt)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    if (v.message.isNotBlank() && v.status != EcfVoidStatus.DONE) Text(v.message, fontSize = 12.sp, color = if (v.status == EcfVoidStatus.ERROR) AppTheme.extra.danger else AppTheme.extra.muted, maxLines = 3)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    val (fg, bg) = when (v.status) {
+                        EcfVoidStatus.DONE -> AppTheme.extra.ok to AppTheme.extra.okSoft
+                        EcfVoidStatus.ERROR -> AppTheme.extra.danger to AppTheme.extra.dangerSoft
+                        else -> AppTheme.extra.warn to AppTheme.extra.warnSoft
+                    }
+                    com.vitrinapos.ui.components.Pill(EcfVoidStatus.label(v.status), fg, bg)
+                    if (v.status == EcfVoidStatus.ERROR && app.can(com.vitrinapos.data.Permission.FISCAL)) TextButton(onClick = {
+                        scope.launch { runCatching { app.repo.retryEcfVoid(v.id) }.onSuccess { refresh++; app.toast("Se vuelve a enviar") }.onFailure { app.toast(it.message ?: "No se pudo") } }
+                    }) { Text("Reintentar", fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+    Text("Son números que nunca se usaron ni se enviaron. Según la DGII se anulan con el formato ANECF y ya no se pueden usar.", fontSize = 12.sp, color = AppTheme.extra.muted)
 }

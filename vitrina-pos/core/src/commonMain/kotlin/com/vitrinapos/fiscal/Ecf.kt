@@ -139,6 +139,22 @@ object Ecf {
         return money(c)
     }
 
+    /**
+     * Cantidad y precio unitario de una línea como los pide la DGII: la cantidad con 2 decimales como máximo y el precio con 4.
+     * Si la cantidad tiene más decimales (venta por peso: 0.375 lb), se escribe con 2 y el precio se ajusta para que
+     * cantidad × precio dé el mismo monto que pagó el cliente (2.7c).
+     */
+    fun qtyPrice(l: EcfLine): Pair<String, String> {
+        val q100 = (l.qty * 100).roundToLong()
+        if (q100 > 0 && abs(l.qty * 100 - q100) < 1e-6) return qty(l.qty) to money(l.price)
+        val q = maxOf(q100, 1L)
+        val p4 = Math.round(l.gross * 10_000.0 / q)
+        return money(q) to "${p4 / 10_000}.${(p4 % 10_000).toString().padStart(4, '0')}"
+    }
+
+    /** Fecha y hora seguidas (para nombres de archivo). */
+    fun compactStamp(ms: Long): String = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").format(Instant.ofEpochMilli(ms).atZone(zone))
+
     fun encf(type: EcfType, n: Long) = type.prefix + n.toString().padStart(10, '0')
 
     /** Indicador de facturación de una línea según la tasa del negocio. */
@@ -266,8 +282,9 @@ object Ecf {
             x.leaf("IndicadorFacturacion", indicator(l, rate).toString())
             x.leaf("NombreItem", clean(l.name).take(80).ifBlank { "Artículo" })
             x.leaf("IndicadorBienoServicio", if (l.service) "2" else "1")
-            x.leaf("CantidadItem", qty(l.qty))
-            x.leaf("PrecioUnitarioItem", money(l.price))
+            val (q, p) = qtyPrice(l)
+            x.leaf("CantidadItem", q)
+            x.leaf("PrecioUnitarioItem", p)
             if (l.discount > 0) {
                 x.leaf("DescuentoMonto", money(l.discount))
                 x.open("TablaSubDescuento"); x.open("SubDescuento")

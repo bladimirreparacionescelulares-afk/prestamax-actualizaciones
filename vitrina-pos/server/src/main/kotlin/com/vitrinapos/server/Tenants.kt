@@ -158,7 +158,7 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
             try {
                 c.autoCommit = false
                 val before = count("SELECT count(*) FROM main.ecfDoc")
-                for (t in listOf("ecfDoc", "fiscalSequence", "ecfReceived")) {
+                for (t in listOf("ecfDoc", "fiscalSequence", "ecfReceived", "ecfVoid")) {
                     val cs = cols("main", t).intersect(cols("cur", t).toSet()).joinToString(",")
                     if (cs.isNotEmpty()) run("INSERT OR IGNORE INTO main.$t($cs) SELECT $cs FROM cur.$t WHERE id NOT IN (SELECT id FROM main.$t)")
                 }

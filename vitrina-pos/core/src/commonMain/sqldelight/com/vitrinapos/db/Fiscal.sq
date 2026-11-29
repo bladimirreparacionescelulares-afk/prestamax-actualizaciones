@@ -44,12 +44,33 @@ CREATE TABLE ecfDoc (
   deliveryNote TEXT NOT NULL DEFAULT '',
   deliveryAt INTEGER,
   deliveryAck TEXT NOT NULL DEFAULT '',
-  deliveryAttempts INTEGER NOT NULL DEFAULT 0
+  deliveryAttempts INTEGER NOT NULL DEFAULT 0,
+  -- e-NCF del comprobante que lo reemplazó al volver a emitirlo (2.7c).
+  replacedBy TEXT NOT NULL DEFAULT ''
 );
 
 CREATE UNIQUE INDEX ecfDoc_encf ON ecfDoc(encf);
 CREATE INDEX ecfDoc_sale ON ecfDoc(saleId);
 CREATE INDEX ecfDoc_status ON ecfDoc(status);
+
+-- Números e-NCF que se anulan ante la DGII (ANECF, 2.7c): nunca se usaron ni se enviaron.
+-- reason: ORPHAN (venta repetida con otro comprobante), RELEASE (el equipo salió), EXPIRED (secuencia vencida), REPLACED (vuelto a emitir).
+-- status: PENDING / DONE / ERROR.
+CREATE TABLE ecfVoid (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type INTEGER NOT NULL,
+  fromNo INTEGER NOT NULL,
+  toNo INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  message TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  env TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX ecfVoid_type ON ecfVoid(type, fromNo);
 
 ranges:
 SELECT * FROM fiscalSequence WHERE deviceId = '' ORDER BY type, fromNo;
@@ -93,6 +114,30 @@ SELECT * FROM ecfDoc WHERE status IN ('SIGNED', 'SENT') ORDER BY signedAt;
 
 statusCounts:
 SELECT status, count(*) AS n FROM ecfDoc GROUP BY status;
+
+encfsBetween:
+SELECT encf FROM ecfDoc WHERE encf BETWEEN ? AND ? ORDER BY encf;
+
+setReplacedBy:
+UPDATE ecfDoc SET replacedBy = ?, updatedAt = ? WHERE id = ?;
+
+releaseBlock:
+UPDATE fiscalSequence SET deviceId = 'baja:' || deviceId WHERE id = ?;
+
+insertVoid:
+INSERT INTO ecfVoid(type, fromNo, toNo, reason, status, env, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?);
+
+voidsOfType:
+SELECT * FROM ecfVoid WHERE type = ? AND status != 'ERROR' ORDER BY fromNo;
+
+pendingVoids:
+SELECT * FROM ecfVoid WHERE status = 'PENDING' ORDER BY id LIMIT 500;
+
+recentVoids:
+SELECT * FROM ecfVoid ORDER BY id DESC LIMIT ?;
+
+setVoidStatus:
+UPDATE ecfVoid SET status = ?, message = ?, attempts = attempts + ?, updatedAt = ? WHERE id = ?;
 
 maxUsedBetween:
 SELECT max(encf) FROM ecfDoc WHERE encf BETWEEN ? AND ?;

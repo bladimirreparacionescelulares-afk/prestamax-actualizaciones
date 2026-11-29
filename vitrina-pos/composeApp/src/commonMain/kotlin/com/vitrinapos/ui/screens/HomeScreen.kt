@@ -103,6 +103,7 @@ fun HomeScreen() {
         ) {
             OfflineBanner()
             PlanBanner()
+            FiscalAlertCards { app.open(Screen.Fiscal) }
             IncomingTransfersBanner()
             // Resumen del día (solo para quien puede ver ventas o reportes)
             val darkCard = AppTheme.extra.isDark

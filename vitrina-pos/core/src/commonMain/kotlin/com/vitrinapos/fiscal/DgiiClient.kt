@@ -165,8 +165,15 @@ class DgiiClient(
     /** Anula números que no se usaron. */
     fun voidRanges(fileName: String, signedXml: String): DgiiResult {
         val (code, body) = authed { postXml("$ecfBase/anulacionrangos/api/operaciones/anularrango", fileName, signedXml, it) }
-        if (code !in 200..299) throw DgiiException(dgiiMessage(body).ifBlank { "La DGII no aceptó la anulación (HTTP $code)" }, code, retry = code >= 500)
-        return DgiiResult(DgiiStatus.ACCEPTED, "", dgiiMessage(body))
+        if (code !in 200..299) throw DgiiException(dgiiMessage(body).ifBlank { "La DGII no aceptó la anulación (HTTP $code)" }, code, retry = code >= 500 || code == 429)
+        // Respuesta que no se puede leer (página de mantenimiento): no se sabe si se anuló; se vuelve a intentar (2.7c).
+        val o = parseObject(body) ?: throw DgiiException("Respuesta de la DGII que no se pudo leer al anular números", code, retry = true)
+        val msg = (listOfNotNull(o.str("nombre")) + messages(o).split(" · ")).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        val low = msg.lowercase()
+        // "Las secuencias que está intentando anular han sido utilizadas" / "No fue posible anular…": no se anuló nada.
+        if (("utilizadas" in low && "excepci" !in low) || "no fue posible" in low || "no es v" in low || "no está delegado" in low)
+            throw DgiiException(msg.ifBlank { "La DGII no aceptó la anulación" }, code, retry = false)
+        return DgiiResult(DgiiStatus.ACCEPTED, "", msg.ifBlank { "Anulados" })
     }
 
     // ---------------- Receptor electrónico (2.4b) ----------------
@@ -240,7 +247,7 @@ class DgiiClient(
     }
 
     private fun messages(o: JsonObject): String = when (val m = o["mensajes"]) {
-        is JsonArray -> m.mapNotNull { (it as? JsonObject)?.let { x -> listOfNotNull(x.str("codigo"), x.str("valor")).joinToString(": ") } }.joinToString(" · ")
+        is JsonArray -> m.mapNotNull { (it as? JsonObject)?.let { x -> listOfNotNull(x.str("codigo"), x.str("valor")).joinToString(": ") } ?: (it as? JsonPrimitive)?.contentOrNull }.joinToString(" · ")
         else -> o.str("mensaje") ?: ""
     }
 

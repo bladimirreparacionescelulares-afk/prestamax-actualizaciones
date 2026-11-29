@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.mainEcf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -711,7 +712,7 @@ fun RepairDetailScreen(id: Long) {
         val sid = r?.saleId
         value = if (r != null && sid != null && RepairStatus.isClosed(r.status)) {
             val sale = app.repo.saleById(sid)
-            sale?.let { Ticket.forSale(s, it, app.repo.saleItems(sid), repair = r, ecf = app.repo.ecfForSale(sid).firstOrNull { d -> d.type != 34L }, branch = app.repo.branchById(it.branchId)) }
+            sale?.let { Ticket.forSale(s, it, app.repo.saleItems(sid), repair = r, ecf = app.repo.ecfForSale(sid).mainEcf(), branch = app.repo.branchById(it.branchId)) }
         } else null
     }
     if (r == null) {

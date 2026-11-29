@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.mainEcf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -247,7 +248,7 @@ suspend fun printDelivery(app: AppState, saleId: Long, repairId: Long) {
     val sale = app.repo.saleById(saleId) ?: return
     val items = app.repo.saleItems(saleId)
     val r = app.repo.repairById(repairId) ?: return
-    val ecf = app.repo.ecfForSale(saleId).firstOrNull { it.type != 34L }
+    val ecf = app.repo.ecfForSale(saleId).mainEcf()
     app.print(Ticket.forSale(app.settingsNow, sale, items, repair = r, ecf = ecf, branch = app.repo.branchById(sale.branchId)))
 }
 

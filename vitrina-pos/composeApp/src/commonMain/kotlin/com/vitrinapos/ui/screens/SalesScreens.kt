@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.mainEcf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -128,7 +129,7 @@ suspend fun com.vitrinapos.AppState.salePdf(saleId: Long): java.io.File? {
     val sale = repo.saleById(saleId) ?: return null
     val items = repo.saleItems(saleId)
     val client = sale.clientId?.let { repo.clientById(it) }
-    val ecf = repo.ecfForSale(saleId).firstOrNull { it.type != 34L }
+    val ecf = repo.ecfForSale(saleId).mainEcf()
     val s = settingsNow
     return kotlinx.coroutines.withContext(platform.io) {
         val file = java.io.File(repo.docsDir, com.vitrinapos.pdf.SalePdf.fileName(sale, ecf))
@@ -157,7 +158,7 @@ fun SaleDetailScreen(id: Long) {
     val repairs by app.repo.repairs.collectAsState()
     val allDocs by app.repo.ecfDocs.collectAsState()
     val docs = allDocs.filter { it.saleId == sale.id }
-    val ecf = docs.firstOrNull { it.type != 34L }
+    val ecf = docs.mainEcf()
     val creditNote = docs.firstOrNull { it.type == 34L }
     var showCreditNote by remember { mutableStateOf(false) }
     var authVoid by remember { mutableStateOf(false) }
@@ -195,6 +196,20 @@ fun SaleDetailScreen(id: Long) {
                             Text(Money.format(sale.changeDue, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 22.sp, color = AppTheme.extra.ok)
                         }
                     }
+                }
+            }
+            // La DGII rechazó el comprobante (2.7c): se puede volver a emitir con otro número y los datos corregidos.
+            if (ecf != null && !voided && canReissue(ecf)) {
+                var reissue by remember { mutableStateOf(false) }
+                if (reissue) ReissueEcfDialog(ecf) { reissue = false }
+                com.vitrinapos.ui.components.AppCard(color = AppTheme.extra.dangerSoft) {
+                    Text(if (ecf.status == com.vitrinapos.data.EcfStatus.REJECTED) "La DGII rechazó el comprobante" else "El comprobante tiene un error",
+                        fontWeight = FontWeight.Bold, color = AppTheme.extra.danger)
+                    Text("${ecf.encf}" + (ecf.message.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""), fontSize = 13.sp)
+                    Text("Esta venta no tiene un comprobante válido. Corrige los datos del cliente y vuelve a emitirlo: sale con un número nuevo y el ticket se actualiza.",
+                        fontSize = 12.sp, color = AppTheme.extra.muted)
+                    if (app.can(com.vitrinapos.data.Permission.FISCAL) && app.can(com.vitrinapos.data.Permission.VOID_SALES))
+                        Button(onClick = { reissue = true }, shape = RoundedCornerShape(12.dp)) { Text("Volver a emitir") }
                 }
             }
             // El cobro se cortó a mitad (2.7b): la venta quedó aquí y se confirma al volver la red, sin cobrarse dos veces.
