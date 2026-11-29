@@ -125,10 +125,29 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1)
     }
 
-    /** Al arrancar: abre los negocios con facturación electrónica para que la nube siga enviando a la DGII. */
+    /** Envío a la DGII de todos los negocios (2.7d). Null en las pruebas que envían a mano. */
+    var dispatcher: FiscalDispatcher? = null
+
+    /** Un negocio tuvo movimiento: si tiene facturación electrónica, su envío a la DGII se atiende en la próxima vuelta. */
+    fun fiscalPoke(businessId: Long) { dispatcher?.poke(businessId) }
+
+    /**
+     * Al arrancar: anota los negocios con facturación electrónica para que el despachador los revise (sin abrirlos todos a la vez)
+     * y arranca el despachador.
+     */
     fun startFiscal() {
+        val d = dispatcher ?: FiscalDispatcher(tenants, { id -> runCatching { Modules.FISCAL in entitlements(id).modules }.getOrDefault(false) }).also { dispatcher = it }
+        markFiscalBusinesses()
         control.allBusinesses().filter { tenants.exists(it.id) }.forEach { b ->
-            runCatching { if (Modules.FISCAL in entitlements(b.id).modules) { tenants.repo(b.id); syncReceptor(b.id) } }
+            runCatching { if (Modules.FISCAL in entitlements(b.id).modules) tenants.use(b.id) { syncReceptor(b.id) } }
+        }
+        d.start()
+    }
+
+    /** Anota todos los negocios con facturación electrónica: el despachador revisa cada uno (también lo vencido, una vez al día). */
+    fun markFiscalBusinesses() {
+        control.allBusinesses().filter { tenants.exists(it.id) }.forEach { b ->
+            runCatching { if (Modules.FISCAL in entitlements(b.id).modules) tenants.markFiscal(b.id) }
         }
     }
 
@@ -425,6 +444,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 repo.applyLocal(Op.LogEvent("Cerró la sesión de la cuenta en el equipo", ctx.device.name), "Dueño", ctx.device.name)
                 // Los números e-NCF que tenía reservados y no usó se anulan ante la DGII (2.7c).
                 runCatching { repo.applyLocal(Op.ReleaseFiscalBlocks(ctx.device.id), "Dueño", ctx.device.name) }
+                s.fiscalPoke(ctx.claims.business)
                 call.respond(Message(message = "Sesión cerrada"))
             }
             post("/invitaciones/aceptar") {
@@ -546,7 +566,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 Rules.deny(op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
                 val previous = r.opId.takeIf { it.isNotBlank() }?.let { repo.appliedResult(it) }
                 if (previous != null) {
-                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = repo.voidOrphan(r.op))); return@post
+                    val orphan = repo.voidOrphan(r.op)
+                    if (orphan.isNotBlank()) s.fiscalPoke(biz)
+                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = orphan)); return@post
                 }
                 // Sucursales que permite el plan.
                 if (op is Op.SaveBranch && op.id == null && ent.maxBranches > 0 &&
@@ -560,6 +582,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
                 val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
+                if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))
             }
             get("/cambios") {
@@ -627,6 +650,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val cert = repo.fiscal.installCertificate(bytes, r.password.toCharArray())
                 // Certificado nuevo: las copias de los equipos se renuevan solas (la lista empieza vacía).
                 repo.applyLocal(Op.SaveSettings(mapOf("fiscalCloudCert" to CloudCert.of(cert, who, System.currentTimeMillis()).format(), "fiscalCertCopies" to "")), who, "Nube")
+                s.fiscalPoke(biz)
                 call.respond(Message(message = "Certificado de ${cert.holder} guardado en la nube"))
             }
             post("/fiscal/certificado/quitar") {
@@ -662,13 +686,13 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Vuelve a intentar la entrega de una e-CF al receptor electrónico del cliente (2.4c).
                 val (biz, _) = s.fiscalManager(call)
                 val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Comprobante no válido")
-                s.tenants.repo(biz).fiscal.retryDelivery(id)
+                s.tenants.repo(biz).fiscal.retryDelivery(id); s.fiscalPoke(biz)
                 call.respond(Message(message = "Se vuelve a entregar"))
             }
             post("/fiscal/reintentar/{id}") {
                 val (biz, _) = s.fiscalManager(call)
                 val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Comprobante no válido")
-                s.tenants.repo(biz).fiscal.retry(id)
+                s.tenants.repo(biz).fiscal.retry(id); s.fiscalPoke(biz)
                 call.respond(Message(message = "Se vuelve a enviar"))
             }
 
@@ -679,6 +703,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (s.control.revokeDevice(biz, call.parameters["id"].orEmpty()) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese equipo no existe")
                 s.tenants.repo(biz).applyLocal(Op.LogEvent("Quitó el acceso a un equipo", call.parameters["id"].orEmpty()), "Dueño", "Nube")
                 runCatching { s.tenants.repo(biz).applyLocal(Op.ReleaseFiscalBlocks(call.parameters["id"].orEmpty()), "Dueño", "Nube") }
+                s.fiscalPoke(biz)
                 call.respond(Message(message = "El equipo ya no tiene acceso"))
             }
             // ---------- Empleados con su propio correo ----------
@@ -805,6 +830,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val id = call.parameters["id"]!!.toLong()
                 s.control.revokeDevice(id, call.parameters["eq"]!!); s.control.adminLog("Quitó un equipo", "negocio $id · ${call.parameters["eq"]}")
                 runCatching { s.tenants.repo(id).applyLocal(Op.ReleaseFiscalBlocks(call.parameters["eq"]!!), "Administración", "Nube") }
+                s.fiscalPoke(id)
                 call.respond(Message(message = "El equipo ya no tiene acceso"))
             }
             get("/negocios/{id}/respaldo") {

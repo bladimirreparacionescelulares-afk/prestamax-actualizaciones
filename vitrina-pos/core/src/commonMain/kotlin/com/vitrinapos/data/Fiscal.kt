@@ -884,6 +884,19 @@ class Fiscal(private val repo: Repository) {
     }
 
 
+    /**
+     * ¿Hay algo para la DGII (comprobantes por enviar o en proceso, respuestas a suplidores, entregas a clientes o anulaciones)?
+     * Lo usa el despachador de la nube para saber qué negocios atender (2.7d).
+     */
+    fun hasWork(now: Long = Time.now()): Boolean {
+        if (!active || cached == null || cloudMode) return false
+        return db.fiscalQueries.pendingDocs().executeAsList().isNotEmpty() || db.ecfReceivedQueries.pendingAnswers().executeAsList().isNotEmpty() ||
+            db.fiscalQueries.toDeliver().executeAsList().isNotEmpty() || voidWork(now)
+    }
+
+    /** Espera hasta la próxima vuelta: 15 s, o más si la DGII no responde (20 s, 40 s… hasta 15 min). */
+    fun nextDelay(): Long = if (failStreak > 0) minOf(15_000L shl minOf(failStreak, 6), 900_000L) else 15_000L
+
     /** Envío en segundo plano (solo en el equipo principal o en un equipo solo). */
     fun startWorker(scope: CoroutineScope) {
         worker?.cancel()

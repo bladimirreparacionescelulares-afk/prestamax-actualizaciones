@@ -62,26 +62,84 @@ class ServerPlatform(override val dataDir: File, private val masterKey: ByteArra
 /** Abre (y mantiene abiertas) las bases de los negocios. Cada negocio, su propia carpeta. */
 class Tenants(private val root: File, private val masterKey: ByteArray, private val maxOpen: Int = 200) : AutoCloseable {
     private val log = LoggerFactory.getLogger("negocios")
-    private val open = object : LinkedHashMap<Long, Repository>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Repository>): Boolean {
-            if (size > maxOpen) { runCatching { eldest.value.close() }; return true }
-            return false
-        }
-    }
+    /** Bases abiertas, la menos usada primero. Se cierran las que sobran (y no están en uso) al abrir otra. */
+    private val open = LinkedHashMap<Long, Repository>(16, 0.75f, true)
+    /** Cuántos trabajos usan cada base ahora (el envío a la DGII): esas no se cierran. */
+    private val pins = HashMap<Long, Int>()
+    /** Un candado por negocio para abrir su base: abrir uno grande no detiene a los demás (2.7d). */
+    private val opening = java.util.concurrent.ConcurrentHashMap<Long, Any>()
 
     fun dir(businessId: Long) = File(root, "negocio-$businessId")
     fun exists(businessId: Long) = File(dir(businessId), "negocio.db").exists()
 
     /**
-     * Al abrir la base de un negocio: arranca su envío a la DGII (la nube hace de equipo principal).
-     * Las pruebas lo reemplazan para usar una DGII simulada.
+     * Al abrir la base de un negocio (las pruebas lo usan para poner una DGII simulada).
+     * El envío a la DGII ya no corre por negocio: lo hace [FiscalDispatcher] para todos (2.7d).
      */
-    var onOpen: (Long, Repository) -> Unit = { _, r -> r.startFiscal() }
+    var onOpen: (Long, Repository) -> Unit = { _, _ -> }
 
     /** La base del negocio (se crea la primera vez). */
-    fun repo(businessId: Long): Repository = synchronized(open) {
-        open.getOrPut(businessId) { Repository(ServerPlatform(dir(businessId), masterKey), keepLists = false).also { r -> runCatching { onOpen(businessId, r) } } }
+    fun repo(businessId: Long): Repository {
+        synchronized(open) { open[businessId]?.let { return it } }
+        // Se abre fuera del candado general: solo espera quien pide este mismo negocio.
+        synchronized(opening.computeIfAbsent(businessId) { Any() }) {
+            synchronized(open) { open[businessId]?.let { return it } }
+            val r = Repository(ServerPlatform(dir(businessId), masterKey), keepLists = false)
+            runCatching { onOpen(businessId, r) }
+            synchronized(open) {
+                open[businessId] = r
+                evict()
+            }
+            return r
+        }
     }
+
+    /** Cierra las bases menos usadas que sobran, sin tocar las que están en uso. */
+    private fun evict() {
+        if (open.size <= maxOpen) return
+        val it = open.entries.iterator()
+        while (open.size > maxOpen && it.hasNext()) {
+            val e = it.next()
+            if ((pins[e.key] ?: 0) > 0) continue
+            runCatching { e.value.close() }
+            it.remove()
+        }
+    }
+
+    /** Usa la base del negocio sin que se cierre mientras tanto (el envío a la DGII). */
+    fun <T> use(businessId: Long, block: (Repository) -> T): T {
+        synchronized(open) { pins[businessId] = (pins[businessId] ?: 0) + 1 }
+        try {
+            return block(repo(businessId))
+        } finally {
+            synchronized(open) {
+                val n = (pins[businessId] ?: 1) - 1
+                if (n <= 0) pins.remove(businessId) else pins[businessId] = n
+                evict()
+            }
+        }
+    }
+
+    /** Cuántas bases hay abiertas ahora. */
+    fun openCount(): Int = synchronized(open) { open.size }
+
+    // ---------- Envío a la DGII pendiente (2.7d) ----------
+    // Un archivo en la carpeta del negocio dice que tiene algo para la DGII. Sobrevive a cerrar la base y a reiniciar el servidor.
+
+    private fun marker(businessId: Long) = File(dir(businessId), "dgii.pendiente")
+
+    /** Anota que el negocio tiene (o puede tener) algo para la DGII. */
+    fun markFiscal(businessId: Long) {
+        val f = marker(businessId)
+        if (!f.exists()) runCatching { f.parentFile.mkdirs(); f.writeText(System.currentTimeMillis().toString()) }
+    }
+
+    fun clearFiscal(businessId: Long) { marker(businessId).delete() }
+
+    /** Negocios con algo pendiente para la DGII. */
+    fun fiscalMarked(): List<Long> =
+        root.listFiles()?.filter { it.isDirectory && it.name.startsWith("negocio-") && File(it, "dgii.pendiente").exists() }
+            ?.mapNotNull { it.name.removePrefix("negocio-").toLongOrNull() } ?: emptyList()
 
     override fun close() = synchronized(open) { open.values.forEach { runCatching { it.close() } }; open.clear() }
 

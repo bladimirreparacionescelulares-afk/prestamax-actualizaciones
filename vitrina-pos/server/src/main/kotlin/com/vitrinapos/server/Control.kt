@@ -30,17 +30,36 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         poolName = "control"
     })
 
+    /** Datos en memoria (2.7d): se declara antes de migrar, que ya escribe. */
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Any?>>()
+
     init { migrate() }
 
     override fun close() = ds.close()
 
     fun <T> tx(block: (Connection) -> T): T = ds.connection.use { c ->
         c.autoCommit = false
-        try { block(c).also { c.commit() } } catch (e: Throwable) { c.rollback(); throw e }
+        try { block(c).also { c.commit(); cache.clear() } } catch (e: Throwable) { c.rollback(); throw e }
     }
 
     private fun <T> q(sql: String, vararg args: Any?, map: (ResultSet) -> T): List<T> = ds.connection.use { c -> c.q(sql, *args, map = map) }
-    private fun u(sql: String, vararg args: Any?): Int = ds.connection.use { c -> c.u(sql, *args) }
+    /** Toda escritura borra lo guardado en memoria: lo siguiente se lee de la base (2.7d). */
+    private fun u(sql: String, vararg args: Any?): Int = ds.connection.use { c -> c.u(sql, *args) }.also { cache.clear() }
+
+    // ---------- Datos en memoria (2.7d) ----------
+    // Cada pedido de un equipo consulta su equipo, el negocio, el plan, la suscripción y los módulos. Se guardan 30 s;
+    // cualquier cambio en esta base los borra (quitar un equipo o cambiar el plan se nota enseguida).
+
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> cached(key: String, load: () -> T): T {
+        val now = System.currentTimeMillis()
+        cache[key]?.let { (at, v) -> if (now - at < CACHE_MS) return v as T }
+        return load().also { cache[key] = now to it }
+    }
+
+    /** Borra lo guardado en memoria (para quien cambia la base por fuera, como las pruebas). */
+    fun forgetCache() = cache.clear()
 
     // ---------- Migraciones ----------
 
@@ -59,7 +78,9 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     // ---------- Planes ----------
 
-    fun plans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales FROM plan WHERE activo ORDER BY orden") {
+    fun plans(): List<PlanInfo> = cached("planes") { loadPlans() }
+
+    private fun loadPlans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales FROM plan WHERE activo ORDER BY orden") {
         PlanInfo(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5), it.getInt(6), emptyList(), it.getInt(7))
     }.map { p -> p.copy(modules = q("SELECT modulo FROM plan_modulo WHERE plan_id = ? ORDER BY modulo", p.id) { it.getString(1) }) }
 
@@ -118,13 +139,15 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
     }
 
     fun businessesOf(accountId: Long): List<Business> = q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio WHERE cuenta_id = ? ORDER BY id", accountId, map = ::business)
-    fun business(id: Long): Business? = q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio WHERE id = ?", id, map = ::business).firstOrNull()
+    fun business(id: Long): Business? = cached("negocio:$id") { q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio WHERE id = ?", id, map = ::business).firstOrNull() }
     fun allBusinesses(): List<Business> = q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio ORDER BY id", map = ::business)
     private fun business(r: ResultSet) = Business(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getBoolean(5))
 
     fun setSuspended(businessId: Long, suspended: Boolean) = u("UPDATE negocio SET suspendido = ? WHERE id = ?", suspended, businessId)
 
-    fun subscription(businessId: Long): Subscription? =
+    fun subscription(businessId: Long): Subscription? = cached("suscripcion:$businessId") { loadSubscription(businessId) }
+
+    private fun loadSubscription(businessId: Long): Subscription? =
         q("SELECT plan_id, prueba_hasta, pagado_hasta, periodo FROM suscripcion WHERE negocio_id = ?", businessId) {
             Subscription(it.getString(1), it.getTimestamp(2)?.time, it.getTimestamp(3)?.time, it.getString(4))
         }.firstOrNull()
@@ -134,7 +157,9 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
     fun extendTrial(businessId: Long, days: Int) =
         u("UPDATE suscripcion SET prueba_hasta = GREATEST(COALESCE(prueba_hasta, now()), now()) + make_interval(days => ?) WHERE negocio_id = ?", days, businessId)
 
-    fun extraModules(businessId: Long): List<String> =
+    fun extraModules(businessId: Long): List<String> = cached("extras:$businessId") { loadExtraModules(businessId) }
+
+    private fun loadExtraModules(businessId: Long): List<String> =
         q("SELECT modulo FROM modulo_extra WHERE negocio_id = ? AND (hasta IS NULL OR hasta > now()) ORDER BY modulo", businessId) { it.getString(1) }
 
     fun addExtraModule(businessId: Long, module: String, monthly: Long) =
@@ -169,14 +194,15 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun setDeviceBranch(businessId: Long, id: String, branchId: Long) = u("UPDATE equipo SET sucursal_id = ? WHERE id = ? AND negocio_id = ?", branchId, id, businessId)
 
-    fun device(id: String): Device? = deviceSecretHash(id)?.first
+    fun device(id: String): Device? = cached("equipo:$id") { deviceSecretHash(id)?.first }
 
     fun devices(businessId: Long): List<Device> =
         q("SELECT id, negocio_id, nombre, plataforma, creado, ultimo_uso, revocado, sucursal_id, miembro_usuario FROM equipo WHERE negocio_id = ? ORDER BY creado", businessId, map = ::device)
 
     fun activeDeviceCount(businessId: Long): Int = q("SELECT count(*) FROM equipo WHERE negocio_id = ? AND NOT revocado", businessId) { it.getInt(1) }.single()
 
-    fun touchDevice(id: String) = u("UPDATE equipo SET ultimo_uso = now() WHERE id = ?", id)
+    /** Último uso del equipo: no borra lo guardado en memoria (pasa en cada ficha). */
+    fun touchDevice(id: String) = ds.connection.use { c -> c.u("UPDATE equipo SET ultimo_uso = now() WHERE id = ?", id) }
     fun revokeDevice(businessId: Long, id: String) = u("UPDATE equipo SET revocado = TRUE WHERE id = ? AND negocio_id = ?", id, businessId)
     fun renameDevice(businessId: Long, id: String, name: String) = u("UPDATE equipo SET nombre = ? WHERE id = ? AND negocio_id = ?", name.take(60), id, businessId)
 
@@ -254,7 +280,9 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql")
+        /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
+        const val CACHE_MS = 30_000L
     }
 }
 

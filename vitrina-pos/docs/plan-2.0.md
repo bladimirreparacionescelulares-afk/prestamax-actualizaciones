@@ -101,7 +101,11 @@ Agenda por terapeuta y cabina (lista en el celular, cuadrícula en la PC) sin cr
 
 Reportes del spa (sesiones, paquetes y regalos, citas, sesiones prepagadas por dar, vencen pronto y para renovar, con WhatsApp), recordatorios de las citas de mañana y paquetes de regalo con su tarjeta.
 
-## Siguiente: 2.7d · e-CF en la nube (servicio de envío por cola)
+## Hecho: 2.7d · e-CF en la nube (v1.30.0)
+
+El envío a la DGII es un servicio del servidor (despachador por cola con marca en disco): sigue aunque la base del negocio se cierre o el servidor reinicie; una base en uso no se cierra; un candado por negocio al abrir; equipo, plan y suscripción en memoria 30 s (toda escritura los borra). Arreglo: la migración V5 (módulo "spa" en los planes) no estaba registrada.
+
+## Siguiente: 2.7e · Rapidez de la app
 
 ## Siguiente: 2.7 · Blindaje (revisión completa del 29/11/2026)
 
