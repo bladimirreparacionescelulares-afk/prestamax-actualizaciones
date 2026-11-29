@@ -271,6 +271,26 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Todas las escrituras pasan por aquí, una a la vez. */
     val writeLock = Any()
 
+    /**
+     * Escritura con el candado y, si SQLite responde "ocupado" (otra conexión escribió justo entre la lectura y la escritura
+     * de la transacción), se reintenta: la transacción ya se deshizo, así que repetirla es seguro (2.7a).
+     */
+    private inline fun <T> locked(block: () -> T): T {
+        var wait = 15L
+        repeat(6) {
+            try {
+                return synchronized(writeLock) { block() }
+            } catch (e: Exception) {
+                if (!isBusy(e)) throw e
+                Thread.sleep(wait); wait *= 2
+            }
+        }
+        return synchronized(writeLock) { block() }
+    }
+
+    private fun isBusy(e: Throwable): Boolean =
+        generateSequence(e) { it.cause }.any { c -> (c.message ?: "").let { it.contains("SQLITE_BUSY") || it.contains("database is locked") } }
+
     // ---------- Datos propios de este equipo ----------
 
     val meta: StateFlow<Map<String, String>> = db.syncQueries.metaAll().asFlow().mapToList(io)
@@ -456,7 +476,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * [actor] y [device]: quién la hizo y desde qué equipo (por defecto, el usuario y el equipo de aquí).
      */
     fun applyLocal(op: Op, actor: String? = null, device: String? = null, branch: Long = branchId, opId: String = ""): JsonElement {
-        val result = synchronized(writeLock) {
+        val result = locked {
             opBranch = branch
             val now = Time.now()
             db.transactionWithResult<JsonElement> {
@@ -1401,8 +1421,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (currentSettings().requireCash && db.cashSessionQueries.selectOpen(original.deviceId).executeAsOneOrNull() == null)
             throw RuleException("La caja de este equipo está cerrada. Ábrela para poder cobrar.")
         var op = original.copy(offline = true)
-        val pid: Long
-        synchronized(writeLock) {
+        var pid = 0L
+        locked {
             val pending = db.syncQueries.outboxCount().executeAsOne()
             pid = -(System.currentTimeMillis() * 10 + (0..9).random())
             val number = -(pending + 1)
@@ -1463,7 +1483,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Copia en este equipo los cambios que llegan del principal. */
     fun applyRemoteChanges(changes: List<Triple<String, String, JsonObject?>>) {
         if (changes.isEmpty()) return
-        synchronized(writeLock) {
+        locked {
             db.transaction {
                 for ((table, key, row) in changes) {
                     if (table == "ecfDoc" && row != null) {
@@ -1481,7 +1501,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Borra los datos compartidos de este equipo (al conectarse a un principal se reemplazan por los suyos). */
     fun clearSharedData() {
-        synchronized(writeLock) {
+        locked {
             db.transaction {
                 RowCodec.clearAll(driver)
                 db.syncQueries.clearChangeLog()
@@ -1495,7 +1515,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** La venta pendiente ya llegó al principal: se quita la copia provisional. */
     fun outboxDone(opId: String, provisionalSaleId: Long?) {
-        synchronized(writeLock) {
+        locked {
             db.transaction {
                 db.syncQueries.outboxRemove(opId)
                 if (provisionalSaleId != null) {
