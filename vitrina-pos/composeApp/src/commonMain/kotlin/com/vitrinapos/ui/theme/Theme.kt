@@ -31,6 +31,8 @@ data class ExtraColors(
     val ink: Color,
     val muted: Color,
     val line: Color,
+    /** Modo oscuro (2.5): algunas piezas cambian de forma, no solo de color (tarjeta de Inicio, productos sin foto). */
+    val isDark: Boolean = false,
 )
 
 private val LightExtra = ExtraColors(
@@ -43,10 +45,11 @@ private val LightExtra = ExtraColors(
 
 private val DarkExtra = ExtraColors(
     cta = Color(0xFFFF8A5C), onCta = Color(0xFF2B1006),
-    warn = Color(0xFFF2B649), warnSoft = Color(0xFF3A2E14),
-    danger = Color(0xFFFF8D7A), dangerSoft = Color(0xFF3C1F1A),
-    ok = Color(0xFF6FD8B9), okSoft = Color(0xFF16352D),
-    ink = Color(0xFFE6EEEB), muted = Color(0xFF9AA8A3), line = Color(0xFF2A3632),
+    warn = Color(0xFFF2B649), warnSoft = Color(0xFF332A17),
+    danger = Color(0xFFFF8D7A), dangerSoft = Color(0xFF3A221E),
+    ok = Color(0xFF6FD8B9), okSoft = Color(0xFF1F3A32),
+    ink = Color(0xFFECEFEE), muted = Color(0xFF9BA4A1), line = Color(0xFF303533),
+    isDark = true,
 )
 
 private val LightScheme = lightColorScheme(
@@ -78,32 +81,33 @@ private val LightScheme = lightColorScheme(
     error = Color(0xFFC2412D),
 )
 
+// Modo oscuro de verdad (2.5): grises neutros con un leve toque de claridad; el verde queda para detalles.
 private val DarkScheme = darkColorScheme(
     primary = Color(0xFF4CC9A8),
     onPrimary = Color(0xFF00382D),
-    primaryContainer = Color(0xFF16352D),
-    onPrimaryContainer = Color(0xFFA6F0DA),
+    primaryContainer = Color(0xFF1F2A27),
+    onPrimaryContainer = Color(0xFFBFEDE0),
     secondary = Color(0xFF8FD9C3),
     onSecondary = Color(0xFF00382D),
-    secondaryContainer = Color(0xFF1E3B34),
+    secondaryContainer = Color(0xFF242B29),
     onSecondaryContainer = Color(0xFFCDEDE3),
     tertiary = Color(0xFFFF8A5C),
     onTertiary = Color(0xFF2B1006),
-    tertiaryContainer = Color(0xFF4A2414),
+    tertiaryContainer = Color(0xFF3B2A22),
     onTertiaryContainer = Color(0xFFFFDBCC),
-    background = Color(0xFF0F1513),
-    onBackground = Color(0xFFE6EEEB),
-    surface = Color(0xFF17201D),
-    onSurface = Color(0xFFE6EEEB),
-    surfaceVariant = Color(0xFF222D29),
-    onSurfaceVariant = Color(0xFF9AA8A3),
-    surfaceContainerLowest = Color(0xFF0B110F),
-    surfaceContainerLow = Color(0xFF141C19),
-    surfaceContainer = Color(0xFF1A2320),
-    surfaceContainerHigh = Color(0xFF212B28),
-    surfaceContainerHighest = Color(0xFF2A3632),
-    outline = Color(0xFF3A4843),
-    outlineVariant = Color(0xFF2A3632),
+    background = Color(0xFF121413),
+    onBackground = Color(0xFFECEFEE),
+    surface = Color(0xFF1A1D1C),
+    onSurface = Color(0xFFECEFEE),
+    surfaceVariant = Color(0xFF232726),
+    onSurfaceVariant = Color(0xFF9BA4A1),
+    surfaceContainerLowest = Color(0xFF0E100F),
+    surfaceContainerLow = Color(0xFF161918),
+    surfaceContainer = Color(0xFF202423),
+    surfaceContainerHigh = Color(0xFF262A29),
+    surfaceContainerHighest = Color(0xFF2C3130),
+    outline = Color(0xFF3A403E),
+    outlineVariant = Color(0xFF303533),
     error = Color(0xFFFF8D7A),
 )
 
@@ -137,15 +141,40 @@ private val AppShapes = Shapes(
 
 @Composable
 fun VitrinaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalExtraColors provides if (dark) DarkExtra else LightExtra) {
+    // Al cambiar de claro a oscuro (o al revés) los colores pasan suavemente, como en Windows.
+    val extra = animated(if (dark) DarkExtra else LightExtra)
+    CompositionLocalProvider(LocalExtraColors provides extra) {
         MaterialTheme(
-            colorScheme = if (dark) DarkScheme else LightScheme,
+            colorScheme = animated(if (dark) DarkScheme else LightScheme),
             typography = AppTypography,
             shapes = AppShapes,
             content = content,
         )
     }
 }
+
+private val fade = androidx.compose.animation.core.tween<Color>(durationMillis = 350)
+
+@Composable
+private fun Color.anim(): Color = androidx.compose.animation.animateColorAsState(this, fade, label = "tema").value
+
+@Composable
+private fun animated(c: androidx.compose.material3.ColorScheme) = c.copy(
+    primary = c.primary.anim(), onPrimary = c.onPrimary.anim(), primaryContainer = c.primaryContainer.anim(), onPrimaryContainer = c.onPrimaryContainer.anim(),
+    secondary = c.secondary.anim(), onSecondary = c.onSecondary.anim(), secondaryContainer = c.secondaryContainer.anim(), onSecondaryContainer = c.onSecondaryContainer.anim(),
+    tertiary = c.tertiary.anim(), onTertiary = c.onTertiary.anim(), tertiaryContainer = c.tertiaryContainer.anim(), onTertiaryContainer = c.onTertiaryContainer.anim(),
+    background = c.background.anim(), onBackground = c.onBackground.anim(), surface = c.surface.anim(), onSurface = c.onSurface.anim(),
+    surfaceVariant = c.surfaceVariant.anim(), onSurfaceVariant = c.onSurfaceVariant.anim(),
+    surfaceContainerLowest = c.surfaceContainerLowest.anim(), surfaceContainerLow = c.surfaceContainerLow.anim(), surfaceContainer = c.surfaceContainer.anim(),
+    surfaceContainerHigh = c.surfaceContainerHigh.anim(), surfaceContainerHighest = c.surfaceContainerHighest.anim(),
+    outline = c.outline.anim(), outlineVariant = c.outlineVariant.anim(), error = c.error.anim(),
+)
+
+@Composable
+private fun animated(e: ExtraColors) = e.copy(
+    cta = e.cta.anim(), onCta = e.onCta.anim(), warn = e.warn.anim(), warnSoft = e.warnSoft.anim(), danger = e.danger.anim(),
+    dangerSoft = e.dangerSoft.anim(), ok = e.ok.anim(), okSoft = e.okSoft.anim(), ink = e.ink.anim(), muted = e.muted.anim(), line = e.line.anim(),
+)
 
 /** Paleta para categorías y para el fondo de productos sin foto. */
 // CategoryPalette está en el núcleo (core/ui/theme/Palette.kt): la usan también los datos de ejemplo.

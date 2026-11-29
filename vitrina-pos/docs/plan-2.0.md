@@ -92,7 +92,11 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 - Acceso al repositorio de Factura Pro RD.
 - Cuenta de DigitalOcean (cuando se arranque 2.0d) y dónde está registrado el dominio.
 
-## Pendiente: 2.5 · Temas (pedido del dueño, 28/11/2026; después de la 2.4b)
+## Hecho: 2.5 · Temas (v1.21.0)
+
+Paleta oscura en grises (Theme.kt), transición de 350 ms, íconos con su color (ui/theme/IconColors.kt, BarsIcon para Reportes), selector Sistema/Claro/Oscuro (ajuste local `themeMode`, ThemeSelector en la barra lateral y en Más), tema del sistema en vivo en Windows (registro, JNA) y Mac (`defaults`), barra de título oscura (DWM en Windows, NSAppearance en Mac) y barra de estado de Android según el tema.
+
+Lo que se pidió:
 
 - **Modo oscuro de verdad**: la tarjeta verde de Inicio (ventas de hoy, % contra ayer, número de ventas) pasa a gris oscuro con un leve toque de claridad. Igual toda tarjeta de color completo (por ejemplo, las de productos y servicios sin foto en Catálogo y Vender): tonos apagados en oscuro, no colores fuertes.
 - **Íconos con su color natural** (en modo claro y oscuro): cotización = hoja gris/blanca, taller = llave de su color, reportes = barras de colores, etc. Que no sean todos verdes. Los textos verdes se quedan como están.

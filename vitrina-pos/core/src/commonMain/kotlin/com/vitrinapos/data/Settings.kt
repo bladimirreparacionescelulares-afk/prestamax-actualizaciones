@@ -92,6 +92,8 @@ data class AppSettings(
     val labelDarkness: Int = 8,
     val labelOffX: Float = 0f,
     val labelOffY: Float = 0f,
+    /** Tema de este equipo (2.5): SYSTEM (sigue al sistema), LIGHT u DARK. */
+    val themeMode: String = "SYSTEM",
 ) {
     val labelPrinter: com.vitrinapos.labels.LabelPrinterConfig
         get() = com.vitrinapos.labels.LabelPrinterConfig(
@@ -190,6 +192,7 @@ data class AppSettings(
         "labelDarkness" to labelDarkness.toString(),
         "labelOffX" to labelOffX.toString(),
         "labelOffY" to labelOffY.toString(),
+        "themeMode" to themeMode,
     )
 
     companion object {
@@ -199,6 +202,7 @@ data class AppSettings(
             "labelTemplate", "labelW", "labelH", "labelShowName", "labelShowPrice", "labelShowCode", "labelShowStore",
             "labelOutput", "labelSheet", "labelAskOnSave",
             "labelPrinterId", "labelPrinterName", "labelLanguage", "labelDpi", "labelGap", "labelDarkness", "labelOffX", "labelOffY",
+            "themeMode",
         )
 
         fun fromMap(m: Map<String, String>): AppSettings {
@@ -282,6 +286,7 @@ data class AppSettings(
                 labelDarkness = i("labelDarkness", d.labelDarkness),
                 labelOffX = m["labelOffX"]?.toFloatOrNull() ?: d.labelOffX,
                 labelOffY = m["labelOffY"]?.toFloatOrNull() ?: d.labelOffY,
+                themeMode = m["themeMode"]?.takeIf { it in setOf("SYSTEM", "LIGHT", "DARK") } ?: d.themeMode,
             )
         }
     }

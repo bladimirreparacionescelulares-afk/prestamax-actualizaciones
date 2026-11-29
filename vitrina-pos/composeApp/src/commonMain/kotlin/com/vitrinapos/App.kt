@@ -67,6 +67,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,7 +123,16 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val app = remember(graph) { AppState(graph, scope).also(onReady) }
     app.requestPrinterPermission = rememberPrinterPermission()
-    VitrinaTheme {
+    // Tema (2.5): el que eligió este equipo, o el del sistema al día aunque la app esté abierta.
+    val systemFlow = remember(graph) { graph.platform.systemDark() }
+    val systemDark = systemFlow?.collectAsState()?.value ?: androidx.compose.foundation.isSystemInDarkTheme()
+    val dark = when (app.settings.themeMode) {
+        com.vitrinapos.ui.theme.ThemeModes.LIGHT -> false
+        com.vitrinapos.ui.theme.ThemeModes.DARK -> true
+        else -> systemDark
+    }
+    SideEffect { com.vitrinapos.ui.theme.ThemeState.dark = dark }
+    VitrinaTheme(dark) {
         CompositionLocalProvider(LocalAppState provides app) {
             val settings = app.settings
             val users by app.repo.users.collectAsState()
@@ -334,7 +344,7 @@ private fun BottomBar(app: AppState) {
                         Box(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
-                        ) { Icon(item.icon, item.label, tint = color, modifier = Modifier.size(23.dp)) }
+                        ) { com.vitrinapos.ui.theme.AppIcon(item.icon, item.label, 23.dp, fallback = color) }
                         Spacer(Modifier.height(2.dp))
                         Text(item.label, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = color)
                     }
@@ -389,7 +399,7 @@ private fun SideBar(app: AppState) {
                         .clickable { app.selectTab(item.screen) }.padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(item.icon, null, tint = fg, modifier = Modifier.size(21.dp))
+                    com.vitrinapos.ui.theme.AppIcon(item.icon, null, 21.dp, fallback = fg)
                     Spacer(Modifier.width(12.dp))
                     Text(item.label, color = fg, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                     if (item.screen == Screen.Pos && app.cart.isNotEmpty()) {
@@ -400,6 +410,8 @@ private fun SideBar(app: AppState) {
                 }
             }
         }
+            // Tema de este equipo (2.5): Sistema · Claro · Oscuro, siempre a la vista.
+            com.vitrinapos.ui.components.ThemeSelector(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp))
             // Quién está usando la app, siempre visible al pie. Al tocarlo: Cambiar de usuario / Cerrar sesión de la cuenta.
             val me = app.user
             if (me != null) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp)) {

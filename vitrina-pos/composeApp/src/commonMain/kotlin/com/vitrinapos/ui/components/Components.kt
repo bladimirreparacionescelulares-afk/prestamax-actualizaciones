@@ -131,11 +131,17 @@ fun ProductImage(
             Image(bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
             val c = colorFor(title)
+            // En oscuro (2.5): fondo gris parejo y las iniciales en un tono suave de su color, sin bloques de color fuerte.
+            val dark = AppTheme.extra.isDark
             Box(
-                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c.copy(alpha = 0.18f), c.copy(alpha = 0.38f)))),
+                Modifier.fillMaxSize().then(
+                    if (dark) Modifier.background(Color(0xFF262A29))
+                    else Modifier.background(Brush.linearGradient(listOf(c.copy(alpha = 0.18f), c.copy(alpha = 0.38f)))),
+                ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(initials(title), color = c, fontWeight = FontWeight.Bold, fontSize = textSize.sp)
+                Text(initials(title), color = if (dark) Color(c.red * 0.55f + 0.45f, c.green * 0.55f + 0.45f, c.blue * 0.55f + 0.45f) else c,
+                    fontWeight = FontWeight.Bold, fontSize = textSize.sp)
             }
         }
     }

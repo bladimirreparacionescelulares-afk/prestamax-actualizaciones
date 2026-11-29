@@ -13,6 +13,12 @@ data class PrinterDevice(val id: String, val name: String, val detail: String = 
 /** Servicios que cambian entre Android y Windows. */
 interface Platform : CorePlatform {
     val isDesktop: Boolean
+
+    /**
+     * Modo oscuro del sistema, al día aunque la app esté abierta (2.5). Null: se usa el de Compose
+     * (en el celular ya cambia solo al cambiar el sistema).
+     */
+    fun systemDark(): kotlinx.coroutines.flow.StateFlow<Boolean>? = null
     /** Decodifica una imagen reduciéndola a [maxSide] píxeles como máximo. */
     fun decodeImage(file: File, maxSide: Int): ImageBitmap?
 

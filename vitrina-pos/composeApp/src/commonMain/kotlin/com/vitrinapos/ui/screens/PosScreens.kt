@@ -252,9 +252,13 @@ fun ProductTile(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Uni
                 }
                 Box(
                     Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
-                        .background(if (canAdd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onAdd),
+                        // En oscuro (2.5) el botón va gris con la cruz verde, para no encandilar.
+                        .background(if (canAdd && !AppTheme.extra.isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClick = onAdd),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Add, "Agregar", tint = if (canAdd) Color.White else AppTheme.extra.muted, modifier = Modifier.size(20.dp)) }
+                ) {
+                    Icon(Icons.Rounded.Add, "Agregar", modifier = Modifier.size(20.dp),
+                        tint = if (!canAdd) AppTheme.extra.muted else if (AppTheme.extra.isDark) MaterialTheme.colorScheme.primary else Color.White)
+                }
             }
             if (inCart > 0 && !canAdd && limit != null) Text("Máximo: ${limit.fmtQty()} en stock", fontSize = 11.sp, color = AppTheme.extra.warn)
         }

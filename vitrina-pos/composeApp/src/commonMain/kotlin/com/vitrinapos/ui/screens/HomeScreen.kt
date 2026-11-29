@@ -62,6 +62,7 @@ import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.SquareIconButton
 import com.vitrinapos.ui.components.StockPill
 import com.vitrinapos.ui.theme.AppTheme
+import androidx.compose.foundation.border
 import kotlin.math.roundToInt
 
 data class DayStats(val total: Long, val count: Int, val profit: Long)
@@ -104,25 +105,31 @@ fun HomeScreen() {
             PlanBanner()
             IncomingTransfersBanner()
             // Resumen del día (solo para quien puede ver ventas o reportes)
+            val darkCard = AppTheme.extra.isDark
             if (app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)) Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFF0A5E4E))))
+                    .then(
+                        if (darkCard) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF2A2F2D), Color(0xFF202423))))
+                            .border(1.dp, Color(0xFF3A403E), RoundedCornerShape(22.dp))
+                        else Modifier.background(Brush.linearGradient(listOf(Color(0xFF0E7C66), Color(0xFF0A5E4E)))),
+                    )
                     .clickable(enabled = app.can(com.vitrinapos.data.Permission.REPORTS)) { app.open(Screen.Reports) }
                     .padding(18.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Ventas de hoy", color = Color.White.copy(alpha = 0.85f), modifier = Modifier.weight(1f))
+                        if (darkCard) { Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary)); Spacer(Modifier.width(8.dp)) }
+                        Text("Ventas de hoy", color = if (darkCard) AppTheme.extra.muted else Color.White.copy(alpha = 0.85f), modifier = Modifier.weight(1f))
                         if (yStats.total > 0) {
                             val pct = ((todayStats.total - yStats.total) * 100.0 / yStats.total).roundToInt()
                             Text(
                                 (if (pct >= 0) "+" else "") + "$pct % vs ayer",
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                                color = if (darkCard) Color(0xFF7FE0C4) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (darkCard) Color(0xFF1F3A32) else Color.White.copy(alpha = 0.18f)).padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
                     }
-                    Text(Money.format(todayStats.total, s.currencySymbol), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                    Text(Money.format(todayStats.total, s.currencySymbol), color = if (darkCard) AppTheme.extra.ink else Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeroStat("Ventas", todayStats.count.toString(), Modifier.weight(1f))
                         if (app.can(com.vitrinapos.data.Permission.REPORTS)) HeroStat("Ganancia", Money.format(todayStats.profit, s.currencySymbol), Modifier.weight(1f))
@@ -157,7 +164,7 @@ fun HomeScreen() {
             // Caja
             if (app.can(com.vitrinapos.data.Permission.CASH)) AppCard(onClick = { app.open(Screen.Cash) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.PointOfSale, null, tint = MaterialTheme.colorScheme.primary)
+                    com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.PointOfSale, null, 24.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(if (cash != null) "Caja abierta" else "Caja cerrada", fontWeight = FontWeight.SemiBold)
@@ -180,7 +187,7 @@ fun HomeScreen() {
                 val lateRepairs = pendingRepairs.count { it.daysLate() > 0 }
                 AppCard(onClick = { app.selectTab(Screen.Taller) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Build, null, tint = MaterialTheme.colorScheme.primary)
+                        com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.Build, null, 24.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Taller", fontWeight = FontWeight.SemiBold)
@@ -197,7 +204,7 @@ fun HomeScreen() {
             if (products.isEmpty()) {
                 AppCard {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Inventory2, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                        com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.Inventory2, null, 36.dp)
                         Text("Agrega tu primer producto", style = MaterialTheme.typography.titleMedium)
                         Text("Tómale una foto, ponle nombre y precio. En segundos ya lo puedes vender.", color = AppTheme.extra.muted, textAlign = TextAlign.Center)
                         Button(onClick = { app.open(Screen.ProductForm()) }, shape = RoundedCornerShape(14.dp)) { Text("Nuevo producto") }
@@ -245,9 +252,10 @@ fun HomeScreen() {
 
 @Composable
 private fun HeroStat(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 9.dp)) {
-        Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-        Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
+    val dark = AppTheme.extra.isDark
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(if (dark) Color(0xFF2C3130) else Color.White.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Text(label, color = if (dark) AppTheme.extra.muted else Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+        Text(value, color = if (dark) AppTheme.extra.ink else Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
     }
 }
 
@@ -264,7 +272,7 @@ private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, on
             border = androidx.compose.foundation.BorderStroke(1.dp, AppTheme.extra.line),
             modifier = Modifier.size(54.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp)) }
+            Box(contentAlignment = Alignment.Center) { com.vitrinapos.ui.theme.AppIcon(icon, null, 25.dp) }
         }
         Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, lineHeight = 14.sp, modifier = Modifier.widthIn(max = 90.dp))
     }

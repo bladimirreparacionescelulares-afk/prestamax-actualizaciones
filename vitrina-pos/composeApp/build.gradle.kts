@@ -67,6 +67,8 @@ kotlin {
             implementation("app.cash.sqldelight:sqlite-driver:2.0.2")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
             implementation("org.apache.pdfbox:pdfbox:3.0.3")
+            // Tema (2.5): leer el modo oscuro de Windows y oscurecer la barra de título.
+            implementation("net.java.dev.jna:jna-platform:5.14.0")
         }
         val desktopTest by getting {
             dependencies {

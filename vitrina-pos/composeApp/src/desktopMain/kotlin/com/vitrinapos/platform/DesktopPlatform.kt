@@ -33,6 +33,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 class DesktopPlatform : Platform {
+    override fun systemDark(): kotlinx.coroutines.flow.StateFlow<Boolean>? = SystemTheme.flow
+
     override val isDesktop = true
     override val platformName: String = if (System.getProperty("os.name").orEmpty().startsWith("Windows")) "Windows" else System.getProperty("os.name").orEmpty().ifBlank { "PC" }
     override val defaultDeviceName: String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "PC"

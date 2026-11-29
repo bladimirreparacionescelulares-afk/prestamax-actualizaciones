@@ -357,4 +357,22 @@ class SessionParityTest {
             graph.repo.close()
         }
     }
+
+    @Test
+    fun temaEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = cloudGraph()
+            var state: AppState? = null
+            run(graph, phone = phone, { state = it; it.selectTab(if (phone) Screen.More else Screen.Home) }) {
+                // En la computadora está al pie de la barra lateral; en el celular, en Más.
+                onNode(hasClickAction() and hasText("Oscuro")).performClick(); settle()
+                assertTrue(state!!.repo.metaGet("s.themeMode") == "DARK" && com.vitrinapos.ui.theme.ThemeState.dark, "pasa a oscuro")
+                onNode(hasClickAction() and hasText("Claro")).performClick(); settle()
+                assertTrue(state!!.repo.metaGet("s.themeMode") == "LIGHT" && !com.vitrinapos.ui.theme.ThemeState.dark, "pasa a claro")
+                onNode(hasClickAction() and hasText("Sistema")).performClick(); settle()
+                assertTrue(state!!.repo.metaGet("s.themeMode") == "SYSTEM")
+            }
+            graph.repo.close()
+        }
+    }
 }

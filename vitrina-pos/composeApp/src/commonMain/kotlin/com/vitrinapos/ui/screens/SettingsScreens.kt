@@ -183,14 +183,14 @@ fun MoreScreen() {
             }
             items(items) { item ->
                 AppCard(Modifier.height(128.dp), onClick = { app.open(item.screen) }, padding = PaddingValues(14.dp)) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(item.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    }
+                    com.vitrinapos.ui.theme.IconTile(item.icon)
                     Spacer(Modifier.height(10.dp))
                     Text(item.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(item.sub, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            // Tema de este equipo (2.5), igual que en la barra lateral de la computadora.
+            item(span = { GridItemSpan(maxLineSpan) }) { com.vitrinapos.ui.components.ThemeSelector() }
             // Cuenta del negocio en la nube: correo, plan y "Cerrar sesión de la cuenta".
             val cloud = app.graph.cloud
             if (cloud != null) {
