@@ -124,6 +124,17 @@ class BackupsTest {
         tenants.close()
     }
 
+    /** La firma de los pedidos a Spaces es la de AWS Signature V4: se compara con el ejemplo oficial de AWS ("GET Bucket"). */
+    @Test
+    fun firmaComoLaDeAws() {
+        val (signed, sig) = Spaces.signature(
+            "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1", "20130524T000000Z", "GET", "/", "max-keys=2&prefix=J",
+            "examplebucket.s3.amazonaws.com", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        )
+        assertEquals("host;x-amz-content-sha256;x-amz-date", signed)
+        assertEquals("34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7", sig)
+    }
+
     @Test
     fun cifradoYRotacion() {
         val tenants = Tenants(Files.createTempDirectory("cif").toFile(), Secure.bytes(32))

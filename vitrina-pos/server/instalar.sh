@@ -142,14 +142,20 @@ read -rp "Nombre del bucket [vitrina-copias]: " B; B=${B:-vitrina-copias}
 read -rp "Región del bucket [sfo3]: " R; R=${R:-sfo3}
 read -rp "Access Key ID: " K
 read -rsp "Secret Key (no se ve al escribirla): " S; echo
+# Se quitan espacios que a veces se cuelan al pegar.
+K=$(printf '%s' "$K" | tr -d '[:space:]'); S=$(printf '%s' "$S" | tr -d '[:space:]')
 [ -n "$K" ] && [ -n "$S" ] || { echo "Faltan las llaves. No se cambió nada."; exit 1; }
+echo "Access Key ID de ${#K} caracteres y Secret Key de ${#S} caracteres (en Spaces suelen ser 20 y 43)."
 for k in SPACES_BUCKET SPACES_REGION SPACES_KEY SPACES_SECRET; do sed -i "/^$k=/d" "$ENVF"; done
 printf 'SPACES_BUCKET=%s\nSPACES_REGION=%s\nSPACES_KEY=%s\nSPACES_SECRET=%s\n' "$B" "$R" "$K" "$S" >> "$ENVF"
 systemctl restart vitrina
 printf 'Reiniciando el servidor'
 for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
 TOKEN=$(sed -n 's/^ADMIN_TOKEN=//p' "$ENVF")
-if curl -fsS -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/admin/v1/copias/probar; then
+RESP=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/admin/v1/copias/probar || true)
+CODE=$(printf '%s' "$RESP" | tail -n1); BODY=$(printf '%s' "$RESP" | sed '$d')
+echo "$BODY"
+if [ "$CODE" = "200" ]; then
   echo
   curl -fsS -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/admin/v1/copias/ahora >/dev/null && echo "Haciendo la primera copia ahora (míralo en el panel → Copias)."
   printf '\n================================================================\n'
@@ -161,7 +167,14 @@ if curl -fsS -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/adm
   printf '   %s\n' "$(sed -n 's/^MASTER_KEY=//p' "$ENVF")"
   printf '================================================================\n'
 else
-  printf '\n\033[1;31mSpaces no aceptó las llaves. Revisa el nombre, la región y las llaves y vuelve a ejecutar vitrina-copias.\033[0m\n'
+  printf '\n\033[1;31mSpaces no aceptó las llaves.\033[0m\n'
+  case "$BODY" in
+    *SignatureDoesNotMatch*) echo "El Secret Key no es correcto: vuelve a pegarlo (o crea una llave nueva en Spaces → Access Keys).";;
+    *InvalidAccessKeyId*) echo "El Access Key ID no es correcto.";;
+    *AccessDenied*) echo "La llave no tiene permiso Read/Write/Delete sobre el bucket.";;
+    *NoSuchBucket*) echo "No existe ese bucket en esa región: revisa el nombre y la región.";;
+  esac
+  echo "Vuelve a ejecutar vitrina-copias."
   exit 1
 fi
 COPIAS

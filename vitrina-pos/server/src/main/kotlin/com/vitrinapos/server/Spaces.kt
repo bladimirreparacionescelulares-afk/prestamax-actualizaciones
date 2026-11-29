@@ -109,14 +109,8 @@ class Spaces(
         val day = now.format(DateTimeFormatter.ofPattern("yyyyMMdd"))
         val path = "/$bucket" + (if (objectKey.isEmpty()) "/" else "/" + objectKey.split('/').joinToString("/") { enc(it) })
         val canonicalQuery = query.entries.sortedBy { it.key }.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
-        val headers = sortedMapOf("host" to host, "x-amz-content-sha256" to payloadHash, "x-amz-date" to amzDate)
-        val signedHeaders = headers.keys.joinToString(";")
-        val canonical = listOf(method, path, canonicalQuery, headers.entries.joinToString("") { "${it.key}:${it.value}\n" }, signedHeaders, payloadHash).joinToString("\n")
+        val (signedHeaders, signature) = signature(secret, region, amzDate, method, path, canonicalQuery, host, payloadHash)
         val scope = "$day/$region/s3/aws4_request"
-        val toSign = listOf("AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonical.toByteArray())).joinToString("\n")
-        var k = hmac(("AWS4$secret").toByteArray(), day)
-        k = hmac(k, region); k = hmac(k, "s3"); k = hmac(k, "aws4_request")
-        val signature = hmac(k, toSign).joinToString("") { "%02x".format(it) }
         val auth = "AWS4-HMAC-SHA256 Credential=$key/$scope, SignedHeaders=$signedHeaders, Signature=$signature"
         val uri = URI("$scheme://$host$path" + if (canonicalQuery.isNotEmpty()) "?$canonicalQuery" else "")
         return HttpRequest.newBuilder(uri).timeout(timeout)
@@ -125,6 +119,20 @@ class Spaces(
     }
 
     companion object {
+        /** Firma AWS Signature V4 de un pedido (separada para comprobarla con los ejemplos oficiales de AWS). */
+        internal fun signature(secret: String, region: String, amzDate: String, method: String, path: String, canonicalQuery: String,
+                               host: String, payloadHash: String): Pair<String, String> {
+            val day = amzDate.substring(0, 8)
+            val headers = sortedMapOf("host" to host, "x-amz-content-sha256" to payloadHash, "x-amz-date" to amzDate)
+            val signedHeaders = headers.keys.joinToString(";")
+            val canonical = listOf(method, path, canonicalQuery, headers.entries.joinToString("") { "${it.key}:${it.value}\n" }, signedHeaders, payloadHash).joinToString("\n")
+            val scope = "$day/$region/s3/aws4_request"
+            val toSign = listOf("AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonical.toByteArray())).joinToString("\n")
+            var k = hmac(("AWS4$secret").toByteArray(), day)
+            k = hmac(k, region); k = hmac(k, "s3"); k = hmac(k, "aws4_request")
+            return signedHeaders to hmac(k, toSign).joinToString("") { "%02x".format(it) }
+        }
+
         private const val EMPTY_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
         /** Lo arma desde las variables de entorno; null si no están (las copias quedan solo en el servidor). */
