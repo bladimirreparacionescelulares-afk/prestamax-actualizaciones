@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.SwitchAccount
@@ -125,6 +126,7 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.People, "Clientes", "${clients.size} registrados", Screen.Clients))
         add(MoreItem(Icons.Rounded.LocalShipping, "Proveedores", "${suppliers.size} registrados", Screen.Suppliers))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
+        add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.BarChart, "Reportes", "Ventas y ganancias", Screen.Reports))
         add(MoreItem(Icons.Rounded.PointOfSale, "Caja", if (cash != null) "Abierta" else "Apertura y cierre", Screen.Cash))
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))

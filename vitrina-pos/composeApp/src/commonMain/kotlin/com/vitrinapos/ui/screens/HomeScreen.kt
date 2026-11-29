@@ -104,6 +104,7 @@ fun HomeScreen() {
             OfflineBanner()
             PlanBanner()
             FiscalAlertCards { app.open(Screen.Fiscal) }
+            OverdueCreditCard()
             IncomingTransfersBanner()
             // Resumen del día (solo para quien puede ver ventas o reportes)
             val darkCard = AppTheme.extra.isDark
@@ -292,6 +293,10 @@ fun SaleRow(sale: Sale, onClick: () -> Unit) {
             Pill("Anulada", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
             Spacer(Modifier.width(8.dp))
         }
+        if (!voided && sale.balance > 0) {
+            Pill("Debe ${Money.format(sale.balance, app.settings.currencySymbol)}", AppTheme.extra.warn, AppTheme.extra.warnSoft)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             Money.format(sale.total, app.settings.currencySymbol),
             fontWeight = FontWeight.Bold,
@@ -299,4 +304,20 @@ fun SaleRow(sale: Sale, onClick: () -> Unit) {
         )
     }
     Spacer(Modifier.height(0.dp))
+}
+
+/** Ventas a crédito vencidas: aviso en Inicio para quien cobra. */
+@Composable
+private fun OverdueCreditCard() {
+    val app = LocalAppState.current
+    if (!app.can(com.vitrinapos.data.Permission.COLLECT)) return
+    val payments by app.repo.recentCreditPayments.collectAsState()
+    val recent by app.repo.recentSales.collectAsState()
+    val late by produceState(emptyList<Sale>(), payments, recent) { value = app.repo.receivables().filter { overdueDays(it) > 0 } }
+    if (late.isEmpty()) return
+    val clients = late.map { it.clientId to it.clientName }.distinct().size
+    AppCard(onClick = { app.open(Screen.Receivables) }, color = AppTheme.extra.dangerSoft) {
+        Text("Cuentas por cobrar vencidas", fontWeight = FontWeight.Bold, color = AppTheme.extra.danger)
+        Text("${if (clients == 1) "1 cliente debe" else "$clients clientes deben"} ${Money.format(late.sumOf { it.balance }, app.settings.currencySymbol)} ya vencido. Toca para cobrar.", fontSize = 13.sp)
+    }
 }

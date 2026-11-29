@@ -242,6 +242,7 @@ fun ClientDetailScreen(id: Long) {
                     }
                 }
             }
+            item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientCreditSection(client) } }
             val clientQuotes = quotes.filter { it.clientId == id }
             if (clientQuotes.isNotEmpty()) {
                 item { SectionTitle("Cotizaciones") }

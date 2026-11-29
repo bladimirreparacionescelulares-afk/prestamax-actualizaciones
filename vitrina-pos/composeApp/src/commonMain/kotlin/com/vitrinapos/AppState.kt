@@ -65,6 +65,10 @@ sealed interface Screen {
     data object Checkout : Screen
     data class SaleDetail(val id: Long) : Screen
     data object SalesHistory : Screen
+    /** Ventas a crédito pendientes (cuentas por cobrar). */
+    data object Receivables : Screen
+    /** Recibo de un abono a crédito. */
+    data class CreditReceipt(val number: Long) : Screen
     data class ClientForm(val id: Long? = null) : Screen
     data class ClientDetail(val id: Long) : Screen
     data object Suppliers : Screen
@@ -295,6 +299,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartClient by mutableStateOf<Client?>(null)
     var cartDiscount by mutableStateOf(0L)
     var cartQuoteId by mutableStateOf<Long?>(null)
+    /** Forma de pago con la que abre el cobro (por ejemplo, "Venderle a crédito" desde la ficha del cliente). */
+    var cartPayMethod by mutableStateOf<String?>(null)
 
     val cartCount: Double get() = cart.sumOf { it.qty }
 
@@ -389,7 +395,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null
     }
 
     // ---------- Etiquetas ----------
@@ -509,6 +515,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Suppliers, is Screen.SupplierForm -> listOf(Permission.SUPPLIERS)
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
+        Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
+        is Screen.CreditReceipt -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         is Screen.SaleDetail -> listOf(Permission.SALES_HISTORY, Permission.SELL)
         Screen.Reports -> listOf(Permission.REPORTS)
         Screen.Cash -> listOf(Permission.CASH)

@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -107,6 +108,7 @@ private val sideItems = listOf(
     NavItem(Screen.Quotes, "Cotizaciones", Icons.Rounded.Description),
     NavItem(Screen.Suppliers, "Proveedores", Icons.Rounded.LocalShipping),
     NavItem(Screen.SalesHistory, "Ventas", Icons.AutoMirrored.Rounded.ReceiptLong),
+    NavItem(Screen.Receivables, "Por cobrar", Icons.Rounded.AccountBalanceWallet),
     NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart),
     NavItem(Screen.Labels, "Etiquetas", Icons.Rounded.QrCode2),
     NavItem(Screen.Cash, "Caja", Icons.Rounded.PointOfSale),
@@ -271,6 +273,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.ClientForm -> ClientFormScreen(screen.id)
         is Screen.ClientDetail -> ClientDetailScreen(screen.id)
         Screen.Suppliers -> SuppliersScreen()
+        Screen.Receivables -> ReceivablesScreen()
+        is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)
         is Screen.SupplierForm -> SupplierFormScreen(screen.id)
         Screen.Quotes -> QuotesScreen()
         is Screen.QuoteEditor -> QuoteEditorScreen(screen.id, screen.clientId)

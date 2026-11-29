@@ -66,6 +66,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -531,7 +532,7 @@ fun CheckoutScreen() {
     val s = app.settings
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val clients by app.repo.clients.collectAsState()
-    var method by remember { mutableStateOf(PaymentMethods.CASH) }
+    var method by remember { mutableStateOf(app.cartPayMethod?.takeIf { it != PaymentMethods.CREDIT || app.can(com.vitrinapos.data.Permission.SELL_CREDIT) } ?: PaymentMethods.CASH) }
     var received by remember { mutableStateOf<Long?>(null) }
     var pickClient by remember { mutableStateOf(false) }
     var discountDialog by remember { mutableStateOf(false) }
@@ -551,7 +552,19 @@ fun CheckoutScreen() {
     val change = (received ?: totals.total) - totals.total
     val bigConsumo = s.fiscalEnabled && ecfType == com.vitrinapos.fiscal.EcfType.CONSUMO && totals.total >= com.vitrinapos.fiscal.Ecf.RFCE_LIMIT
     val fiscalOk = !s.fiscalEnabled || ((!needsRnc && !bigConsumo) || (buyerCheck.valid && buyerName.isNotBlank()))
-    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && (method != PaymentMethods.CASH || (received ?: totals.total) >= totals.total)
+    // Venta a crédito: cliente con límite, abono inicial opcional y plazo.
+    val credit = method == PaymentMethods.CREDIT
+    var downPayment by remember { mutableStateOf<Long?>(null) }
+    var downMethod by remember { mutableStateOf(PaymentMethods.CASH) }
+    var creditDays by remember { mutableStateOf(s.creditDays) }
+    var giveCredit by remember { mutableStateOf(false) }
+    val creditClient = app.cartClient?.let { c -> clients.firstOrNull { it.id == c.id } ?: c }
+    val owedNow by produceState(0L, creditClient?.id, credit) { value = creditClient?.let { app.repo.clientBalance(it.id) } ?: 0L }
+    val down = (downPayment ?: 0L).coerceAtLeast(0)
+    val creditLeft = totals.total - down
+    val overLimit = creditClient != null && owedNow + creditLeft > creditClient.creditLimit
+    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total && !overLimit)
+    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && (method != PaymentMethods.CASH || (received ?: totals.total) >= totals.total)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -569,8 +582,10 @@ fun CheckoutScreen() {
                     ecfType.code, if (buyerCheck.valid) buyerCheck.digits else "", if (buyerCheck.valid) buyerName.trim() else "",
                 ) else null
                 app.repo.recordSale(
-                    app.cart.toList(), app.cartClient, app.cartDiscount, method, received ?: totals.total, app.cartQuoteId, fiscal,
+                    app.cart.toList(), app.cartClient, app.cartDiscount, method, if (credit) down else received ?: totals.total, app.cartQuoteId, fiscal,
                     allowNoStock = app.canSellNoStock,
+                    dueAt = if (credit) com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), creditDays) + 86_399_000L else null,
+                    downMethod = if (credit && down > 0) downMethod else "",
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -649,15 +664,20 @@ fun CheckoutScreen() {
                 else if (!needsRnc && buyerId.isBlank()) Text("Factura de consumo electrónica a consumidor final.", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
             Text("Forma de pago", style = MaterialTheme.typography.titleSmall)
+            val methods = if (app.can(com.vitrinapos.data.Permission.SELL_CREDIT)) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                PaymentMethods.all.forEachIndexed { i, m ->
+                methods.forEachIndexed { i, m ->
                     SegmentedButton(
                         selected = method == m,
                         onClick = { method = m },
-                        shape = SegmentedButtonDefaults.itemShape(i, PaymentMethods.all.size),
-                    ) { Text(m, maxLines = 1, fontSize = 13.sp) }
+                        shape = SegmentedButtonDefaults.itemShape(i, methods.size),
+                    ) { Text(if (m == PaymentMethods.TRANSFER && methods.size > 3) "Transfer." else m, maxLines = 1, fontSize = if (methods.size > 3) 12.sp else 13.sp) }
                 }
             }
+            if (credit) CheckoutCreditCard(
+                creditClient, owedNow, totals.total, downPayment, { downPayment = it }, downMethod, { downMethod = it }, creditDays, { creditDays = it },
+                onPickClient = { pickClient = true }, onGiveCredit = { giveCredit = true },
+            )
             if (method == PaymentMethods.CASH) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     MoneyInput(received, { received = it }, "Recibido", Modifier.weight(1f))
@@ -694,7 +714,7 @@ fun CheckoutScreen() {
                 ) {
                     if (hasPrinter && s.autoPrint) { Icon(Icons.Rounded.Print, null); Spacer(Modifier.width(8.dp)) }
                     Text(
-                        (if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(totals.total, s.currencySymbol),
+                        (if (credit) "Vender a crédito · " else if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(totals.total, s.currencySymbol),
                         fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     )
                 }
@@ -725,6 +745,7 @@ fun CheckoutScreen() {
         )
     }
 
+    if (giveCredit && creditClient != null) CreditLimitDialog(creditClient) { giveCredit = false }
     if (pickClient) {
         ClientPickerDialog(clients, onPick = { app.cartClient = it; pickClient = false }, onNew = { pickClient = false; app.open(Screen.ClientForm()) }, onDismiss = { pickClient = false })
     }
@@ -744,6 +765,74 @@ fun CheckoutScreen() {
             discountDialog = false
             if (amount > maxFree) pendingDiscount = amount else app.cartDiscount = amount
         }
+    }
+}
+
+/** Cobro a crédito: cliente, lo que ya debe y su límite, abono inicial y plazo. */
+@Composable
+private fun CheckoutCreditCard(
+    client: com.vitrinapos.db.Client?, owed: Long, total: Long,
+    down: Long?, onDown: (Long?) -> Unit, downMethod: String, onDownMethod: (String) -> Unit, days: Int, onDays: (Int) -> Unit,
+    onPickClient: () -> Unit, onGiveCredit: () -> Unit,
+) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    if (client == null) {
+        AppCard(color = AppTheme.extra.warnSoft) {
+            Text("¿A quién le vendes a crédito?", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+            Text("La venta queda en la cuenta del cliente hasta que la pague.", fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onPickClient, shape = RoundedCornerShape(12.dp)) { Icon(Icons.Rounded.Person, null); Spacer(Modifier.width(6.dp)); Text("Elegir cliente") }
+        }
+        return
+    }
+    if (client.creditLimit <= 0) {
+        AppCard(color = AppTheme.extra.warnSoft) {
+            Text("${client.name} no tiene crédito aprobado", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+            Text("Ponle un límite: lo máximo que te puede deber.", fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (app.can(com.vitrinapos.data.Permission.CLIENTS)) Button(onClick = onGiveCredit, shape = RoundedCornerShape(12.dp)) { Text("Darle crédito") }
+                OutlinedButton(onClick = onPickClient, shape = RoundedCornerShape(12.dp)) { Text("Otro cliente") }
+            }
+        }
+        return
+    }
+    val d = (down ?: 0).coerceAtLeast(0)
+    val after = owed + total - d
+    val over = after > client.creditLimit
+    AppCard {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Ya debe" to owed, "Límite" to client.creditLimit, "Disponible" to (client.creditLimit - owed).coerceAtLeast(0)).forEach { (l, v) ->
+                Column(Modifier.weight(1f)) {
+                    Text(l, fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text(Money.format(v, sym), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1,
+                        color = if (l == "Disponible") AppTheme.extra.ok else if (l == "Ya debe" && v > 0) AppTheme.extra.warn else androidx.compose.ui.graphics.Color.Unspecified)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        MoneyInput(down, onDown, "Abono inicial (opcional)", error = if (d >= total) "Si paga todo, cóbrala de contado" else null)
+        if (d > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+            PaymentMethods.all.forEach { m ->
+                FilterChip(selected = downMethod == m, onClick = { onDownMethod(m) }, label = { Text(m, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Plazo para pagar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(7, 15, 30, 45, 60, 90).forEach { n ->
+                FilterChip(selected = days == n, onClick = { onDays(n) }, label = { Text("$n días", fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
+            }
+        }
+        Text("Vence el ${com.vitrinapos.data.Time.date(com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), days))}", fontSize = 12.sp, color = AppTheme.extra.muted)
+        Spacer(Modifier.height(8.dp)); Divider(); Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Queda a crédito", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Text(Money.format((total - d).coerceAtLeast(0), sym), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        if (over) Text("Pasa su límite por ${Money.format(after - client.creditLimit, sym)}. Pide un abono inicial mayor o súbele el límite.",
+            fontSize = 12.sp, color = AppTheme.extra.danger)
     }
 }
 

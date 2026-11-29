@@ -212,6 +212,7 @@ fun SaleDetailScreen(id: Long) {
                         Button(onClick = { reissue = true }, shape = RoundedCornerShape(12.dp)) { Text("Volver a emitir") }
                 }
             }
+            SaleCreditCard(sale)
             // El cobro se cortó a mitad (2.7b): la venta quedó aquí y se confirma al volver la red, sin cobrarse dos veces.
             val meta by app.repo.meta.collectAsState()
             if (sale.id < 0 && meta["dudosa.${sale.id}"] == "1") {
@@ -431,10 +432,12 @@ fun ReportsScreen() {
 
             SectionTitle("Por forma de pago")
             AppCard {
-                PaymentMethods.all.forEach { m ->
+                (PaymentMethods.all + PaymentMethods.CREDIT).forEach { m ->
                     val list = sales.filter { it.paymentMethod == m }
-                    KeyValue("$m · ${list.size}", Money.format(list.sumOf { it.total }, sym))
+                    if (m != PaymentMethods.CREDIT || list.isNotEmpty()) KeyValue("$m · ${list.size}", Money.format(list.sumOf { it.total }, sym))
                 }
+                val credit = sales.filter { it.paymentMethod == PaymentMethods.CREDIT }
+                if (credit.isNotEmpty()) KeyValue("De lo vendido a crédito, falta cobrar", Money.format(credit.sumOf { it.balance }, sym), valueColor = AppTheme.extra.warn)
                 Divider()
                 KeyValue("${s.taxName} cobrado", Money.format(sales.sumOf { it.tax }, sym))
                 KeyValue("Descuentos", Money.format(sales.sumOf { it.discount }, sym))
@@ -570,13 +573,15 @@ fun CashScreen() {
                     if (!blind) AppCard {
                         KeyValue("Efectivo inicial", Money.format(sm.opening, sym))
                         KeyValue("Ventas en efectivo", Money.format(sm.cashSales, sym))
+                        if (sm.collected > 0) KeyValue("Abonos a crédito en efectivo", Money.format(sm.collected, sym))
                         if (sm.ins > 0) KeyValue("Entradas de efectivo", Money.format(sm.ins, sym))
                         if (sm.outs > 0) KeyValue("Gastos y retiros", "−" + Money.format(sm.outs, sym), valueColor = AppTheme.extra.danger)
                         if (sm.refunds > 0) KeyValue("Devoluciones", "−" + Money.format(sm.refunds, sym), valueColor = AppTheme.extra.danger)
                         Divider()
                         KeyValue("Debe haber en efectivo", Money.format(sm.expected, sym), strong = true)
-                        if (sm.cardSales > 0 || sm.transferSales > 0) Text(
-                            "Tarjeta ${Money.format(sm.cardSales, sym)} · Transferencia ${Money.format(sm.transferSales, sym)}",
+                        if (sm.cardSales > 0 || sm.transferSales > 0 || sm.creditSales > 0) Text(
+                            "Tarjeta ${Money.format(sm.cardSales, sym)} · Transferencia ${Money.format(sm.transferSales, sym)}" +
+                                if (sm.creditSales > 0) " · A crédito ${Money.format(sm.creditSales, sym)}" else "",
                             fontSize = 12.sp, color = AppTheme.extra.muted,
                         )
                     }

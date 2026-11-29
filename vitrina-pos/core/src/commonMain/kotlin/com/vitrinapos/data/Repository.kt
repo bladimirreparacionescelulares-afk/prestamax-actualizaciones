@@ -1914,6 +1914,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Ventas a crédito =================
 
+    /** Últimos abonos (las pantallas de crédito se actualizan cuando cambian). */
+    val recentCreditPayments: StateFlow<List<com.vitrinapos.db.CreditPayment>> = screenList {
+        db.creditQueries.recent(30).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+
     /** Ventas a crédito con saldo pendiente (la más vencida primero). */
     suspend fun receivables(): List<Sale> = withContext(io) { db.saleQueries.receivables().executeAsList() }
 

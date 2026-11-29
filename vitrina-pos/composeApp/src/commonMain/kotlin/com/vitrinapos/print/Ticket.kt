@@ -283,6 +283,11 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (sale.paymentMethod == PaymentMethods.CASH) {
                 t.pair(if (modern) "Pago en efectivo" else "Efectivo", Money.plain(sale.received))
                 t.pair(if (modern) "Su cambio" else "Cambio", Money.plain(sale.changeDue), Style.Bold)
+            } else if (sale.paymentMethod == PaymentMethods.CREDIT) {
+                t.pair("Forma de pago", "A crédito")
+                if (sale.received > 0) t.pair("Abono inicial", Money.plain(sale.received))
+                t.pair("Pendiente", Money.plain(sale.balance), Style.Bold)
+                sale.dueAt?.let { t.pair("Vence", Time.date(it)) }
             } else {
                 t.pair("Forma de pago", sale.paymentMethod)
             }
@@ -303,6 +308,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 t.blank(); t.blank()
                 t.center("______________________________".take(t.width - 4))
                 t.center("Recibí conforme")
+            }
+            if (sale.paymentMethod == PaymentMethods.CREDIT && !reprint) {
+                t.blank(); t.blank()
+                t.center("______________________________".take(t.width - 4))
+                t.center("Firma del cliente")
+                t.center("Reconozco la deuda de esta venta")
             }
             val code = if (s.ticketBarcode && sale.number > 0) saleCode(sale.number) else null
             if (modern) {
@@ -333,6 +344,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             t.pair("Ventas en efectivo", Money.plain(sm.cashSales))
             if (sm.ins > 0) t.pair("Entradas", Money.plain(sm.ins))
             if (sm.outs > 0) t.pair("Gastos y retiros", "-" + Money.plain(sm.outs))
+            if (sm.collected > 0) t.pair("Abonos en efectivo", Money.plain(sm.collected))
             if (sm.refunds > 0) t.pair("Devoluciones", "-" + Money.plain(sm.refunds))
             t.pair("Debe haber", Money.plain(sm.expected), Style.Bold)
             t.separator()
@@ -345,10 +357,46 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             t.separator()
             t.pair("Tarjeta", Money.plain(sm.cardSales))
             t.pair("Transferencia", Money.plain(sm.transferSales))
+            if (sm.creditSales > 0) t.pair("Ventas a crédito", Money.plain(sm.creditSales))
             if (notes.isNotBlank()) { t.separator(); t.left("Nota: $notes") }
             t.blank(); t.blank()
             t.center("______________________________".take(t.width - 4))
             t.center("Firma")
+            return t
+        }
+
+        /**
+         * Recibo de un abono a ventas a crédito. [rows] son las filas del recibo (una por venta), [saleNumbers] el número de cada venta,
+         * [balance] lo que el cliente queda debiendo y [previous] lo que debía antes (si se conoce).
+         */
+        fun forCreditPayment(
+            s: AppSettings, rows: List<com.vitrinapos.db.CreditPayment>, clientName: String, saleNumbers: Map<Long, Long>,
+            balance: Long, previous: Long? = null, branch: com.vitrinapos.db.Branch? = null,
+        ): Ticket {
+            val t = of(s)
+            val first = rows.first()
+            val voided = rows.all { it.status == com.vitrinapos.data.CreditStatus.VOID }
+            header(t, s, branch = branch)
+            t.separator()
+            t.title("RECIBO DE ABONO")
+            if (voided) t.center("*** ANULADO ***", Style.Bold)
+            t.pair("Recibo #${first.number.toString().padStart(4, '0')}", Time.dateTime(first.createdAt))
+            t.left("Cliente: $clientName")
+            if (first.userName.isNotBlank()) t.left("Recibió: ${first.userName}")
+            t.separator()
+            rows.forEach { r -> t.pair("Venta #${(saleNumbers[r.saleId] ?: r.saleId).toString().padStart(4, '0')}", Money.plain(r.amount)) }
+            t.separator()
+            t.pair("ABONADO", Money.plain(rows.sumOf { it.amount }), Style.Bold)
+            t.pair("Forma de pago", first.method)
+            if (first.note.isNotBlank()) t.left("Nota: ${first.note}")
+            t.separator()
+            previous?.let { t.pair("Saldo anterior", Money.plain(it)) }
+            t.pair(if (previous != null) "Saldo pendiente" else "Saldo pendiente hoy", Money.plain(balance), Style.Bold)
+            if (balance == 0L) t.center("¡Cuenta saldada! Gracias")
+            t.blank(); t.blank()
+            t.center("______________________________".take(t.width - 4))
+            t.center("Firma")
+            footer(t, s)
             return t
         }
 
