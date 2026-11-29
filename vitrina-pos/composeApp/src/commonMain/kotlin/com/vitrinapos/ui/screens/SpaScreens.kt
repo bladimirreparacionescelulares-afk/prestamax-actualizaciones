@@ -189,7 +189,8 @@ fun ClientSpaSection(client: Client) {
             }
         }
     }
-    val shown = packs.filter { it.status == SpaStatus.OK }
+    // Primero los que tienen sesiones por usar; luego los agotados o vencidos (para renovar).
+    val shown = packs.filter { it.status == SpaStatus.OK }.sortedWith(compareBy<ClientPackage> { it.left() == 0L || it.expired() }.thenByDescending { it.createdAt })
     if (shown.isEmpty()) return
     SectionTitle("Paquetes")
     shown.forEach { p ->
@@ -226,7 +227,7 @@ fun ClientSpaSection(client: Client) {
         SectionTitle("Sesiones")
         AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
             val byId = packs.associateBy { it.id }
-            history.take(15).forEachIndexed { i, u ->
+            history.take(10).forEachIndexed { i, u ->
                 if (i > 0) Divider()
                 val p = byId[u.packageId]
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
