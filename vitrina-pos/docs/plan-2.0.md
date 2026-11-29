@@ -85,6 +85,14 @@ El servidor calcula los módulos efectivos (plan + extras) y los envía a cada e
 4. **2.0d** Puesta en marcha en DigitalOcean y DNS; prueba con la tienda del dueño.
 5. **2.0e** Panel administrativo web. ✔
 
+## Hecho: Ventas a crédito (v1.26.0)
+
+Cobro a crédito con límite por cliente, abono inicial y plazo; cuentas por cobrar; abonos con recibo (y anulación); caja, reportes, devoluciones y anulaciones; e-CF a crédito (TipoPago 2, FechaLimitePago, FormaPago 4). Permisos "Vender a crédito" y "Cobrar abonos".
+
+## Siguiente: módulo Centro de masajes (antes de la 2.7d)
+
+A. Paquetes de sesiones, uso con ticket (usadas/disponibles) y notas de salud. B. Agenda por terapeuta y comisiones. C. Reportes del spa, recordatorios y tarjetas de regalo.
+
 ## Siguiente: 2.7 · Blindaje (revisión completa del 29/11/2026)
 
 Hecho: 2.7a Datos a salvo (v1.23.0) y 2.7b e-CF firme: el envío (v1.24.0: un solo envío, verificar con la DGII antes de reenviar, consultas espaciadas y "Por revisar" a las 72 h, ventas "Por confirmar" y e-NCF sin uso). 2.7c e-CF firme: los casos (v1.25.0: volver a emitir un rechazado, anulación ANECF automática de números sin usar, ventas por peso con 2 decimales y avisos de certificado y secuencias).
