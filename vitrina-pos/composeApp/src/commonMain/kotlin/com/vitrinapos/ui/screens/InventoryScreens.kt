@@ -248,19 +248,23 @@ private fun dateText(ms: Long): String {
 }
 
 @Composable
-fun PurchaseFormScreen(supplierId: Long?) {
+fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
     val app = LocalAppState.current
     val s = app.settings
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val suppliers by app.repo.suppliers.collectAsState()
     val products by app.repo.products.collectAsState()
-    var supplier by remember { mutableStateOf(suppliers.firstOrNull { it.id == supplierId }) }
-    var rnc by remember { mutableStateOf(supplier?.docId ?: "") }
-    var ncf by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(dateText(Time.now())) }
+    // Desde una factura recibida (2.4b): el proveedor se busca por su RNC.
+    val prefillRnc = prefill?.rnc?.filter(Char::isDigit).orEmpty()
+    var supplier by remember {
+        mutableStateOf(suppliers.firstOrNull { it.id == supplierId } ?: prefillRnc.takeIf { it.isNotEmpty() }?.let { r -> suppliers.firstOrNull { it.docId.filter(Char::isDigit) == r } })
+    }
+    var rnc by remember { mutableStateOf(supplier?.docId ?: prefillRnc) }
+    var ncf by remember { mutableStateOf(prefill?.ncf.orEmpty()) }
+    var date by remember { mutableStateOf(dateText(prefill?.date ?: Time.now())) }
     var payment by remember { mutableStateOf("Contado") }
-    var tax by remember { mutableStateOf<Long?>(0) }
-    var note by remember { mutableStateOf("") }
+    var tax by remember { mutableStateOf<Long?>(prefill?.tax ?: 0) }
+    var note by remember { mutableStateOf(prefill?.note.orEmpty()) }
     var tried by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val lines = remember { mutableStateListOf<PurchaseDraftLine>() }

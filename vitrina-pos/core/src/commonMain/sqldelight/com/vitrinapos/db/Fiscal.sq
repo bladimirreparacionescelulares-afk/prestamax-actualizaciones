@@ -34,7 +34,11 @@ CREATE TABLE ecfDoc (
   deviceId TEXT NOT NULL DEFAULT '',
   env TEXT NOT NULL DEFAULT '',
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  -- Respuesta comercial del cliente (2.4b): '' / APPROVED / REJECTED.
+  buyerApproval TEXT NOT NULL DEFAULT '',
+  buyerApprovalNote TEXT NOT NULL DEFAULT '',
+  buyerApprovalAt INTEGER
 );
 
 CREATE UNIQUE INDEX ecfDoc_encf ON ecfDoc(encf);
@@ -95,3 +99,6 @@ DELETE FROM ecfDoc WHERE saleId = ?;
 
 lastDocId:
 SELECT last_insert_rowid();
+
+setBuyerApproval:
+UPDATE ecfDoc SET buyerApproval = ?, buyerApprovalNote = ?, buyerApprovalAt = ? WHERE encf = ?;

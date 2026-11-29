@@ -152,6 +152,21 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT id, negocio_id, nombre, plataforma, creado, ultimo_uso, revocado, sucursal_id, miembro_usuario, secreto_hash FROM equipo WHERE id = ?", id) { device(it) to it.getString(10) }.firstOrNull()
 
     /** Cambia la sucursal de un equipo del negocio. */
+    // ---------- Receptor electrónico (2.4b): RNC -> negocio ----------
+
+    /** Negocio que recibe facturas electrónicas con ese RNC (o null). */
+    fun receptorBusiness(rnc: String): Long? = q("SELECT negocio_id FROM receptor WHERE rnc = ?", rnc) { it.getLong(1) }.firstOrNull()
+
+    /** Anota el RNC del negocio. Si otro negocio ya lo tiene, devuelve ese negocio y no cambia nada. */
+    fun setReceptor(rnc: String, businessId: Long): Long? {
+        receptorBusiness(rnc)?.let { if (it != businessId) return it }
+        u("DELETE FROM receptor WHERE negocio_id = ? AND rnc <> ?", businessId, rnc)
+        u("INSERT INTO receptor(rnc, negocio_id) VALUES (?, ?) ON CONFLICT (rnc) DO UPDATE SET actualizado = now()", rnc, businessId)
+        return null
+    }
+
+    fun clearReceptor(businessId: Long) = u("DELETE FROM receptor WHERE negocio_id = ?", businessId)
+
     fun setDeviceBranch(businessId: Long, id: String, branchId: Long) = u("UPDATE equipo SET sucursal_id = ? WHERE id = ? AND negocio_id = ?", branchId, id, businessId)
 
     fun device(id: String): Device? = deviceSecretHash(id)?.first
@@ -239,7 +254,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql")
     }
 }
 

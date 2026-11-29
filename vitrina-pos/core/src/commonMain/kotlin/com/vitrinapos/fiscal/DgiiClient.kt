@@ -139,6 +139,49 @@ class DgiiClient(
         return DgiiResult(DgiiStatus.ACCEPTED, "", dgiiMessage(body))
     }
 
+    // ---------------- Receptor electrónico (2.4b) ----------------
+
+    /** Copia a la DGII de una aprobación o rechazo comercial (ACECF) firmado. */
+    fun sendApproval(fileName: String, signedXml: String): DgiiResult {
+        val (code, body) = authed { postXml("$ecfBase/aprobacioncomercial/api/aprobacioncomercial", fileName, signedXml, it) }
+        if (code !in 200..299) throw DgiiException(dgiiMessage(body).ifBlank { "La DGII no recibió la aprobación comercial (HTTP $code)" }, code, retry = code >= 500 || code == 429)
+        return DgiiResult(DgiiStatus.ACCEPTED, "", dgiiMessage(body))
+    }
+
+    /** Direcciones de los servicios de otro contribuyente electrónico, según el directorio de la DGII. */
+    data class Directory(val reception: String, val approval: String, val auth: String)
+
+    fun directory(rnc: String): Directory? {
+        val (code, body) = authed { get("$ecfBase/consultadirectorio/api/consultas/obtenerdirectorioporrnc?RNC=$rnc", it) }
+        if (code == 404 || body.isBlank()) return null
+        if (code !in 200..299) throw DgiiException("No se pudo consultar el directorio de la DGII (HTTP $code)", code)
+        val el = json.parseToJsonElement(body)
+        val o = (if (el is JsonArray) el.firstOrNull() else el) as? JsonObject ?: return null
+        return Directory(o.str("urlRecepcion").orEmpty(), o.str("urlAceptacion").orEmpty(), o.str("urlOpcional").orEmpty())
+    }
+
+    /**
+     * Entrega una aprobación comercial al emisor de la factura, en su servicio publicado
+     * ("/fe/aprobacioncomercial/api/ecf"). Si publica autenticación, primero se pide su semilla y se firma.
+     */
+    fun deliverApproval(dir: Directory, fileName: String, signedXml: String) {
+        val base = dir.approval.trimEnd('/').ifBlank { throw DgiiException("El emisor no tiene publicado su servicio de aprobación comercial", retry = false) }
+        val headers = dir.auth.trimEnd('/').takeIf { it.isNotBlank() }?.let { auth -> mapOf("Authorization" to "Bearer ${receptorToken(auth)}") } ?: emptyMap()
+        val (code, body) = call { http.postXml("$base/fe/aprobacioncomercial/api/ecf", fileName, signedXml, headers) }
+        if (code !in 200..299) throw DgiiException(dgiiMessage(body).ifBlank { "El emisor no recibió la aprobación comercial (HTTP $code)" }, code, retry = code >= 500)
+    }
+
+    /** Token del servicio de autenticación de otro contribuyente (mismo estándar que la DGII). */
+    private fun receptorToken(base: String): String {
+        val (c1, seed) = call { http.get("$base/fe/autenticacion/api/semilla", emptyMap()) }
+        if (c1 != 200 || !seed.contains("SemillaModel", ignoreCase = true)) throw DgiiException("El emisor no entregó la semilla (HTTP $c1)", c1)
+        val (c2, body) = call { http.postXml("$base/fe/autenticacion/api/validacioncertificado", "semilla.xml", signer(seed), emptyMap()) }
+        if (c2 !in 200..299) throw DgiiException("El emisor no aceptó la autenticación (HTTP $c2)", c2)
+        val token = runCatching { (json.parseToJsonElement(body) as JsonObject).str("token") }.getOrNull()
+            ?: Regex("<token>([^<]+)</token>", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)
+        return token ?: throw DgiiException("El emisor no entregó el token", retry = false)
+    }
+
     private fun authed(block: Http.(Map<String, String>) -> Pair<Int, String>): Pair<Int, String> {
         var r = call { http.block(mapOf("Authorization" to "Bearer ${token()}")) }
         if (r.first == 401) { clearToken(); r = call { http.block(mapOf("Authorization" to "Bearer ${token()}")) } }

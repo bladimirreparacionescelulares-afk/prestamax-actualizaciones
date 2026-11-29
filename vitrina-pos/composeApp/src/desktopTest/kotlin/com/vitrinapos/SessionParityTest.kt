@@ -292,4 +292,33 @@ class SessionParityTest {
             graph.repo.close()
         }
     }
+
+    @Test
+    fun facturasRecibidasEnLosDos() {
+        for (phone in listOf(true, false)) {
+            val graph = cloudGraph()
+            val now = System.currentTimeMillis()
+            graph.repo.db.settingQueries.upsert("fiscalRnc", "101010632")
+            graph.repo.db.settingQueries.upsert("fiscalCloudCert", com.vitrinapos.data.CloudCert("MARIA PEREZ", "00113918205", "Avansi", 0, now + 300L * 86_400_000L, "abc", "María", 0).format())
+            graph.repo.db.ecfReceivedQueries.insert("131880600", "TECNOIMPORT SRL", "E310000004521", 31, "28-11-2026", 3840000, 691200, 4531200, "<ECF/>", now)
+            val id = graph.repo.db.ecfReceivedQueries.recent(1).executeAsOne().id
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalServices) }) {
+                onNodeWithText("Dirección para la DGII").assertExists()
+                onNodeWithText("http://127.0.0.1:1/dgii/101010632").assertExists()
+                onNodeWithText("http://127.0.0.1:1/dgii/101010632/fe/recepcion/api/ecf").assertExists()
+            }
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalReceived) }) {
+                onNodeWithText("TECNOIMPORT SRL").assertExists()
+                onNodeWithText("Por responder (1)").assertExists()
+            }
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalReceivedDetail(id)) }) {
+                onNodeWithText("Aprobar").assertExists()
+                onNodeWithText("Rechazar").assertExists()
+                onNodeWithText("Registrar como compra (con su NCF)").performClick(); settle()
+                onNodeWithText("Nueva compra").assertExists()
+                onNodeWithText("E310000004521").assertExists()
+            }
+            graph.repo.close()
+        }
+    }
 }

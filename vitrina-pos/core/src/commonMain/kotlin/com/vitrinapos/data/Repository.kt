@@ -658,6 +658,7 @@ class Repository(val platform: CorePlatform) {
                         db.fiscalQueries.insertSequence(op.ecfType.toLong(), op.fromNo, op.toNo, op.expiresAt, "", null, now)
                         JsonPrimitive(db.fiscalQueries.lastSequenceId().executeAsOne())
                     }
+                    is Op.AnswerReceivedEcf -> { fiscal.answerReceived(op, now); JsonNull }
                     is Op.DeleteFiscalRange -> {
                         if (db.fiscalQueries.blocksOfRange(op.id).executeAsList().isNotEmpty()) throw FiscalException("Ese rango ya se empezó a usar y no se puede borrar")
                         db.fiscalQueries.deleteSequence(op.id)
@@ -1174,6 +1175,10 @@ class Repository(val platform: CorePlatform) {
             is Op.DeleteCategory -> "Borró una categoría" to (categories.value.firstOrNull { it.id == op.id }?.name ?: "")
             is Op.DeleteQuote -> db.quoteQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró una cotización" to "#${it.number} · ${it.clientName}" }
             is Op.SaveFiscalRange -> "Registró números e-NCF" to "E${op.ecfType}: ${op.fromNo} a ${op.toNo}"
+            is Op.AnswerReceivedEcf -> db.ecfReceivedQueries.byId(op.id).executeAsOneOrNull()?.let { r ->
+                (if (op.approve) "Aprobó la factura de un suplidor" else "Rechazó la factura de un suplidor") to
+                    "${r.encf} · ${r.issuerName.ifBlank { r.issuerRnc }}" + (if (!op.approve && op.reason.isNotBlank()) " · ${op.reason.trim()}" else "")
+            }
             is Op.DeleteFiscalRange -> "Borró un rango de e-NCF" to ""
             is Op.AddUnits -> prod(op.productId)?.let { "Registró IMEI" to "${op.serials.size} · ${it.fullName}" }
             is Op.MergeProducts -> "Unió productos" to (listOf(op.keepId) + op.mergeIds).mapNotNull { prod(it)?.fullName }.joinToString(" + ")
@@ -1710,6 +1715,11 @@ class Repository(val platform: CorePlatform) {
     val ecfDocs: StateFlow<List<com.vitrinapos.db.EcfDoc>> = db.fiscalQueries.recentDocs(500).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
     val fiscalRanges: StateFlow<List<com.vitrinapos.db.FiscalSequence>> = db.fiscalQueries.ranges().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
     val fiscalBlocks: StateFlow<List<com.vitrinapos.db.FiscalSequence>> = db.fiscalQueries.allBlocks().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Facturas recibidas de los suplidores (2.4b). */
+    val ecfReceived: StateFlow<List<com.vitrinapos.db.EcfReceived>> = db.ecfReceivedQueries.recent(500).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    suspend fun answerReceivedEcf(id: Long, approve: Boolean, reason: String) { run(Op.AnswerReceivedEcf(id, approve, reason.trim(), userName)) }
 
     suspend fun ecfForSale(saleId: Long): List<com.vitrinapos.db.EcfDoc> = withContext(io) { db.fiscalQueries.docBySale(saleId).executeAsList() }
 

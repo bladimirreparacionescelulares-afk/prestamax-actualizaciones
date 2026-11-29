@@ -85,7 +85,13 @@ object RowCodec {
         t(
             "ecfDoc", "id" to L, "saleId" to L, "type" to L, "encf" to S, "status" to S, "xml" to S, "summaryXml" to S, "securityCode" to S, "signedAt" to L,
             "total" to L, "buyerRnc" to S, "buyerName" to S, "refEncf" to S, "trackId" to S, "message" to S, "attempts" to L, "sentAt" to L,
-            "deviceId" to S, "env" to S, "createdAt" to L, "updatedAt" to L,
+            "deviceId" to S, "env" to S, "createdAt" to L, "updatedAt" to L, "buyerApproval" to S, "buyerApprovalNote" to S, "buyerApprovalAt" to L,
+        ),
+        // Facturas recibidas de los suplidores (2.4b).
+        t(
+            "ecfReceived", "id" to L, "issuerRnc" to S, "issuerName" to S, "encf" to S, "type" to L, "issuedOn" to S, "subtotal" to L, "tax" to L,
+            "total" to L, "xml" to S, "receivedAt" to L, "status" to S, "reason" to S, "answeredAt" to L, "answeredBy" to S, "answerXml" to S,
+            "answerState" to S, "answerNote" to S, "answerAttempts" to L,
         ),
         // Sucursales (2.2) y existencia de cada producto en cada sucursal.
         t("branch", "id" to L, "name" to S, "address" to S, "phone" to S, "active" to L, "createdAt" to L),

@@ -3,6 +3,7 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Delete
@@ -175,8 +177,12 @@ fun FiscalScreen() {
         StepRow(ranges.isNotEmpty(), "Secuencias e-NCF", if (ranges.isEmpty()) "Los rangos de números que autoriza la DGII" else ranges.groupBy { it.type }.keys.joinToString(" · ") { "E$it" }) {
             app.open(Screen.FiscalSequences)
         }
-        if (cloud) StepRow(false, "Servicios para recibir facturas", "Las 3 direcciones que pide la DGII · llegan en la próxima actualización",
-            badge = "Próximamente") { app.open(Screen.FiscalDgii) }
+        if (cloud) {
+            val ready = cloudCert != null && TaxId.digits(s.fiscalRnc).length in listOf(9, 11)
+            StepRow(ready, "Servicios para recibir facturas",
+                if (ready) "Listos en la nube · 3 direcciones para la DGII" else "Faltan el RNC del negocio y el certificado en la nube",
+                badge = if (ready) null else "Pendiente", badgeWarn = true) { app.open(Screen.FiscalServices) }
+        }
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -213,6 +219,12 @@ fun FiscalScreen() {
             }
         }
         SectionTitle("Comprobantes")
+        if (cloud) {
+            val received by app.repo.ecfReceived.collectAsState()
+            val waiting = received.count { it.status == "PENDING" }
+            StepRow(received.isNotEmpty(), "Facturas recibidas", if (received.isEmpty()) "Las e-CF que te envían tus suplidores" else "${received.size} recibidas · $waiting por responder",
+                badge = if (waiting > 0) "$waiting por responder" else null, badgeWarn = true) { app.open(Screen.FiscalReceived) }
+        }
         StepRow(docs.isNotEmpty(), "Comprobantes emitidos", "${docs.count { it.status == EcfStatus.ACCEPTED }} aceptados · ${docs.count { it.status == EcfStatus.SIGNED || it.status == EcfStatus.SENT }} pendientes") {
             app.open(Screen.FiscalDocs)
         }
@@ -626,7 +638,11 @@ fun FiscalDgiiScreen() {
                 }
             }
         }
-        AppCard(color = AppTheme.extra.warnSoft) {
+        if (app.repo.fiscal.cloudMode) AppCard(color = AppTheme.extra.okSoft, onClick = { app.open(Screen.FiscalServices) }) {
+            Text("Servicios en internet: listos en la nube", fontWeight = FontWeight.SemiBold)
+            Text("Las tres direcciones que pide la DGII (autenticación, recepción y aprobación comercial) para tu solicitud en la Oficina Virtual.", fontSize = 12.sp)
+            Text("Ver las direcciones →", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+        } else AppCard(color = AppTheme.extra.warnSoft) {
             Text("Servicios en internet", fontWeight = FontWeight.SemiBold)
             Text(
                 if (app.repo.fiscal.cloudMode) "Para las pruebas de comunicación, la DGII exige que el emisor publique en internet tres direcciones (autenticación, recepción y aprobación comercial) para recibir facturas de sus suplidores. Como tu negocio ya está en la nube, Vitrina las publica: llegan en la próxima actualización y aparecerán aquí listas para copiar."
@@ -763,6 +779,11 @@ fun FiscalDocsScreen() {
                         Text(d.encf, fontWeight = FontWeight.Bold)
                         Text("${Money.format(d.total, sym)} · ${EcfType.of(d.type.toInt()).short}" + (d.buyerName.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                             fontSize = 12.sp, color = AppTheme.extra.muted)
+                        if (d.buyerApproval.isNotBlank()) Text(
+                            if (d.buyerApproval == "APPROVED") "El cliente la aprobó · ${d.buyerApprovalAt?.let { Time.date(it) } ?: ""}"
+                            else "El cliente la rechazó" + (d.buyerApprovalNote.takeIf { it.isNotBlank() }?.let { ": “$it”" } ?: ""),
+                            fontSize = 12.sp, color = if (d.buyerApproval == "APPROVED") AppTheme.extra.ok else AppTheme.extra.danger,
+                        )
                         if (d.message.isNotBlank() && d.status != EcfStatus.ACCEPTED) Text(d.message, fontSize = 12.sp, color = if (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) AppTheme.extra.danger else AppTheme.extra.muted, maxLines = 3)
                     }
                     Column(horizontalAlignment = Alignment.End) {
@@ -778,3 +799,210 @@ fun FiscalDocsScreen() {
     }
 }
 
+
+
+// ================= Receptor electrónico (2.4b) =================
+
+/** Dirección del negocio para los servicios que pide la DGII. */
+private fun receptorBase(cloudUrl: String, rnc: String) = cloudUrl.trimEnd('/') + "/dgii/" + TaxId.digits(rnc)
+
+@Composable
+private fun CopyLine(label: String, value: String) {
+    val app = LocalAppState.current
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, fontSize = 12.sp, color = AppTheme.extra.muted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(value, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(value)); app.toast("Copiado") }) {
+                Icon(Icons.Rounded.ContentCopy, "Copiar $label", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun FiscalServicesScreen() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val rnc = TaxId.digits(s.fiscalRnc)
+    val cc = remember(s.fiscalCloudCert) { CloudCert.parse(s.fiscalCloudCert) }
+    val received by app.repo.ecfReceived.collectAsState()
+    Page("Servicios para la DGII", "Recibir facturas de tus suplidores") {
+        if (!app.repo.fiscal.cloudMode) {
+            AppCard(color = AppTheme.extra.warnSoft) {
+                Text("Necesitan la nube", fontWeight = FontWeight.Bold)
+                Text("Estos servicios tienen que estar en internet las 24 horas. Funcionan cuando el negocio trabaja con la nube (Trabajo en red → En la nube).", fontSize = 13.sp)
+            }
+            return@Page
+        }
+        if (rnc.length != 9 && rnc.length != 11 || cc == null) {
+            AppCard(color = AppTheme.extra.warnSoft) {
+                Text("Falta completar", fontWeight = FontWeight.Bold)
+                if (rnc.length != 9 && rnc.length != 11) Text("• El RNC del negocio (Datos del negocio)", fontSize = 13.sp)
+                if (cc == null) Text("• El certificado digital en la nube: con él se firman los acuses de recibo", fontSize = 13.sp)
+            }
+            if (rnc.length != 9 && rnc.length != 11) return@Page
+        }
+        val last = received.maxOfOrNull { it.receivedAt }
+        CloudCard("Activos en la nube", "Funcionan aunque los equipos estén apagados" + (last?.let { " · última factura recibida ${Time.dateTime(it)}" } ?: ""))
+        val base = receptorBase(app.graph.cloudUrl, rnc)
+        AppCard {
+            Text("Dirección para la DGII", fontWeight = FontWeight.Bold)
+            Text("Cópiala en la Oficina Virtual (solicitud de emisor electrónico). Es la misma para los tres servicios.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            CopyLine("Dirección de tu negocio", base)
+        }
+        AppCard {
+            Text("Los tres servicios", fontWeight = FontWeight.Bold)
+            CopyLine("Autenticación", "$base/fe/autenticacion/api/semilla")
+            CopyLine("Recepción de e-CF", "$base/fe/recepcion/api/ecf")
+            CopyLine("Aprobación comercial", "$base/fe/aprobacioncomercial/api/ecf")
+        }
+        AppCard(color = AppTheme.extra.warnSoft) {
+            Text("Qué hace cada uno", fontWeight = FontWeight.Bold)
+            Text("• Recepción: un suplidor te envía su factura electrónica; la nube la revisa y le responde el acuse de recibo firmado.", fontSize = 13.sp)
+            Text("• Aprobación comercial: tus clientes te dicen si aceptan o rechazan las facturas que les emites.", fontSize = 13.sp)
+            Text("• Autenticación: el suplidor se identifica con su certificado antes de enviar.", fontSize = 13.sp)
+        }
+        Text("Necesitan el certificado digital en la nube: con él se firman los acuses de recibo.", fontSize = 12.sp, color = AppTheme.extra.muted)
+    }
+}
+
+private fun receivedPill(status: String): Triple<String, Boolean?, Unit> = Triple(
+    when (status) { "APPROVED" -> "Aprobada"; "REJECTED" -> "Rechazada"; else -> "Por responder" },
+    when (status) { "APPROVED" -> true; "REJECTED" -> false; else -> null }, Unit,
+)
+
+@Composable
+private fun ReceivedPill(status: String) {
+    val ex = AppTheme.extra
+    val (label, ok, _) = receivedPill(status)
+    when (ok) {
+        true -> Pill(label, ex.ok, ex.okSoft)
+        false -> Pill(label, ex.danger, ex.dangerSoft)
+        null -> Pill(label, ex.warn, ex.warnSoft)
+    }
+}
+
+@Composable
+fun FiscalReceivedScreen() {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val received by app.repo.ecfReceived.collectAsState()
+    var filter by remember { mutableStateOf("PENDING") }
+    val list = received.filter { it.status == filter }
+    Page("Facturas recibidas", "De tus suplidores · e-CF") {
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("PENDING" to "Por responder (${received.count { it.status == "PENDING" }})", "APPROVED" to "Aprobadas", "REJECTED" to "Rechazadas").forEach { (k, t) ->
+                FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t, fontSize = 12.sp, maxLines = 1, softWrap = false) })
+            }
+        }
+        if (list.isEmpty()) Text(
+            if (received.isEmpty()) "Todavía no llegan facturas. Llegan solas a la nube cuando un suplidor te factura con tu RNC." else "No hay facturas en este grupo.",
+            color = AppTheme.extra.muted,
+        )
+        list.forEach { r ->
+            AppCard(onClick = { app.open(Screen.FiscalReceivedDetail(r.id)) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.issuerName.ifBlank { TaxId.format(r.issuerRnc) }, fontWeight = FontWeight.Bold)
+                        Text(r.encf, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp)
+                        Text("${Money.format(r.total, sym)} · ${Time.dateTime(r.receivedAt)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    ReceivedPill(r.status)
+                }
+            }
+        }
+        Text("Llegan solas a la nube cuando un suplidor te factura con tu RNC. A cada una la nube ya le respondió “recibida”.", fontSize = 12.sp, color = AppTheme.extra.muted)
+    }
+}
+
+@Composable
+fun FiscalReceivedDetailScreen(id: Long) {
+    val app = LocalAppState.current
+    val scope = rememberSafeScope()
+    val sym = app.settings.currencySymbol
+    val received by app.repo.ecfReceived.collectAsState()
+    val r = received.firstOrNull { it.id == id }
+    var rejecting by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    if (r == null) { Page("Factura recibida") { Text("Esta factura ya no está.", color = AppTheme.extra.muted) }; return }
+    val info = remember(r.xml) { com.vitrinapos.fiscal.Receptor.readEcf(r.xml) }
+
+    fun answer(approve: Boolean) {
+        busy = true
+        scope.launch {
+            runCatching { app.repo.answerReceivedEcf(r.id, approve, reason) }
+                .onSuccess { app.toast(if (approve) "Factura aprobada: se envía al suplidor y a la DGII" else "Factura rechazada: se envía al suplidor y a la DGII"); rejecting = false }
+                .onFailure { app.toast(cloudError(it)) }
+            busy = false
+        }
+    }
+
+    Page(r.encf, "${EcfType.of(r.type.toInt()).short} · recibida ${Time.dateTime(r.receivedAt)}") {
+        AppCard {
+            KeyValue("Suplidor", r.issuerName.ifBlank { "—" })
+            KeyValue("RNC", TaxId.format(r.issuerRnc))
+            if (r.issuedOn.isNotBlank()) KeyValue("Fecha de emisión", r.issuedOn.replace('-', '/'))
+            KeyValue("Subtotal", Money.format(r.subtotal, sym))
+            KeyValue("ITBIS", Money.format(r.tax, sym))
+            KeyValue("Total", Money.format(r.total, sym), strong = true)
+        }
+        val lines = info?.lines.orEmpty()
+        if (lines.isNotEmpty()) AppCard {
+            Text("Detalle", fontSize = 12.sp, color = AppTheme.extra.muted)
+            lines.take(8).forEach { l ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Text("${l.qty.removeSuffix(".00")} × ${l.name}", Modifier.weight(1f), fontSize = 14.sp)
+                    Text(Money.format(l.amount, sym), fontSize = 14.sp)
+                }
+            }
+            if (lines.size > 8) Text("…y ${lines.size - 8} artículos más", fontSize = 13.sp, color = AppTheme.extra.muted)
+        }
+        AppCard(color = AppTheme.extra.okSoft) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Check, null, tint = AppTheme.extra.ok); Spacer(Modifier.width(8.dp))
+                Text("Acuse de recibo enviado al suplidor · firma válida", fontSize = 13.sp)
+            }
+        }
+        if (r.status == "PENDING") {
+            Text("¿Estás de acuerdo con esta factura?", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { answer(true) }, enabled = !busy, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Aprobar") }
+                OutlinedButton(onClick = { rejecting = true }, enabled = !busy, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("Rechazar", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Text("La respuesta va firmada al suplidor y con copia a la DGII. Es opcional, pero ayuda a tener tus compras en orden.", fontSize = 12.sp, color = AppTheme.extra.muted)
+        } else AppCard(color = if (r.status == "APPROVED") AppTheme.extra.okSoft else AppTheme.extra.dangerSoft) {
+            Text(if (r.status == "APPROVED") "La aprobaste" else "La rechazaste", fontWeight = FontWeight.Bold)
+            if (r.reason.isNotBlank()) Text("Motivo: ${r.reason}", fontSize = 13.sp)
+            Text(
+                listOfNotNull(r.answeredBy.takeIf { it.isNotBlank() }, r.answeredAt?.let { Time.dateTime(it) }).joinToString(" · ") + " · " + when (r.answerState) {
+                    "SENT" -> "enviada a la DGII" + (if (r.answerNote.isBlank()) " y al suplidor" else "")
+                    "ERROR" -> "no se pudo enviar"
+                    else -> "enviándose…"
+                },
+                fontSize = 12.sp, color = AppTheme.extra.muted,
+            )
+            if (r.answerNote.isNotBlank()) Text(r.answerNote, fontSize = 12.sp, color = AppTheme.extra.muted)
+        }
+        if (app.allows(Screen.StockEntry())) TextButton(onClick = {
+            val date = runCatching { java.time.LocalDate.parse(r.issuedOn, java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
+            app.open(Screen.StockEntry(rnc = r.issuerRnc, ncf = r.encf, date = date, tax = r.tax, note = "Factura electrónica de ${r.issuerName.ifBlank { r.issuerRnc }}"))
+        }) { Text("Registrar como compra (con su NCF)") }
+    }
+    if (rejecting) AlertDialog(
+        onDismissRequest = { if (!busy) rejecting = false },
+        title = { Text("Rechazar la factura") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Dile al suplidor por qué. Va firmado y con copia a la DGII.")
+                TextInput(reason, { reason = it.take(250) }, "Motivo del rechazo")
+            }
+        },
+        confirmButton = { TextButton(enabled = reason.isNotBlank() && !busy, onClick = { answer(false) }) { Text("Rechazar", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { rejecting = false }) { Text("Cancelar") } },
+    )
+}

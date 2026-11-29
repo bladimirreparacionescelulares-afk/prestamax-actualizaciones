@@ -41,6 +41,11 @@ sealed interface Screen {
     data object FiscalDgii : Screen
     data object FiscalSequences : Screen
     data object FiscalDocs : Screen
+    /** Servicios que pide la DGII para recibir facturas (2.4b). */
+    data object FiscalServices : Screen
+    /** Facturas electrónicas recibidas de los suplidores (2.4b). */
+    data object FiscalReceived : Screen
+    data class FiscalReceivedDetail(val id: Long) : Screen
     data class UserDetail(val id: Long) : Screen
     data class RepairDetail(val id: Long) : Screen
 
@@ -69,7 +74,10 @@ sealed interface Screen {
     data object Settings : Screen
     data object Reports : Screen
     data object Categories : Screen
-    data class StockEntry(val supplierId: Long? = null) : Screen
+    /** Nueva compra. Desde una factura recibida (2.4b) llega con el RNC, el NCF, la fecha y el ITBIS del suplidor. */
+    data class StockEntry(
+        val supplierId: Long? = null, val rnc: String = "", val ncf: String = "", val date: Long? = null, val tax: Long? = null, val note: String = "",
+    ) : Screen
     data object Cash : Screen
     data object StockMoves : Screen
     data object Network : Screen
@@ -196,7 +204,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn -> "inventario"
                 Screen.Activity -> "actividad"
-                Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences -> "facturacion"
+                Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
+                Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
             }
             if (key != null && key !in p.modules) return false
@@ -480,7 +489,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Branches, is Screen.BranchDetail -> listOf(Permission.SETTINGS, Permission.REPORTS)
         Screen.Transfers, Screen.NewTransfer -> listOf(Permission.ADJUST_STOCK)
         Screen.Users, is Screen.UserDetail -> listOf(Permission.USERS)
-        Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences -> listOf(Permission.FISCAL)
+        Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
+        Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> listOf(Permission.FISCAL)
         Screen.FiscalDocs -> listOf(Permission.FISCAL, Permission.SALES_HISTORY)
         else -> emptyList()
     }

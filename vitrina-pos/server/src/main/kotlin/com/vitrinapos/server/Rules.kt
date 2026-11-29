@@ -53,7 +53,7 @@ object Rules {
         is Op.AddUnits -> Modules.IMEI
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES
-        is Op.ReserveFiscalBlock, is Op.SaveFiscalRange, is Op.DeleteFiscalRange -> Modules.FISCAL
+        is Op.ReserveFiscalBlock, is Op.SaveFiscalRange, is Op.DeleteFiscalRange, is Op.AnswerReceivedEcf -> Modules.FISCAL
         is Op.RecordSale -> if (op.fiscal != null || op.ecf != null) Modules.FISCAL else null
         is Op.SaveProduct -> when {
             op.draft.serialized -> Modules.IMEI
@@ -82,7 +82,7 @@ object Rules {
         is Op.SaveRepair, is Op.SetRepairStatus -> listOf(Permission.WORKSHOP)
         is Op.DeliverRepair -> listOf(Permission.WORKSHOP_DELIVER)
         is Op.ReserveFiscalBlock -> listOf(Permission.SELL, Permission.FISCAL)
-        is Op.SaveFiscalRange, is Op.DeleteFiscalRange -> listOf(Permission.FISCAL)
+        is Op.SaveFiscalRange, is Op.DeleteFiscalRange, is Op.AnswerReceivedEcf -> listOf(Permission.FISCAL)
         is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches -> listOf(Permission.USERS)
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer -> listOf(Permission.ADJUST_STOCK)
@@ -129,6 +129,7 @@ object Rules {
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)
             is Op.AddUnits -> op.copy(user = name)
             is Op.ReserveFiscalBlock -> op.copy(deviceId = deviceId)
+            is Op.AnswerReceivedEcf -> op.copy(user = name)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
             is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op

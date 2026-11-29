@@ -1,0 +1,28 @@
+-- Versión 10 -> 11: facturas electrónicas recibidas de los suplidores (2.4b) y respuesta comercial de los clientes.
+CREATE TABLE ecfReceived (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  issuerRnc TEXT NOT NULL,
+  issuerName TEXT NOT NULL DEFAULT '',
+  encf TEXT NOT NULL,
+  type INTEGER NOT NULL,
+  issuedOn TEXT NOT NULL DEFAULT '',
+  subtotal INTEGER NOT NULL DEFAULT 0,
+  tax INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL,
+  xml TEXT NOT NULL,
+  receivedAt INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  reason TEXT NOT NULL DEFAULT '',
+  answeredAt INTEGER,
+  answeredBy TEXT NOT NULL DEFAULT '',
+  answerXml TEXT NOT NULL DEFAULT '',
+  answerState TEXT NOT NULL DEFAULT '',
+  answerNote TEXT NOT NULL DEFAULT '',
+  answerAttempts INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX ecfReceived_key ON ecfReceived(issuerRnc, encf);
+
+ALTER TABLE ecfDoc ADD COLUMN buyerApproval TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfDoc ADD COLUMN buyerApprovalNote TEXT NOT NULL DEFAULT '';
+ALTER TABLE ecfDoc ADD COLUMN buyerApprovalAt INTEGER;

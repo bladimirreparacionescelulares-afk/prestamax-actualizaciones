@@ -122,8 +122,14 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     /** Al arrancar: abre los negocios con facturación electrónica para que la nube siga enviando a la DGII. */
     fun startFiscal() {
         control.allBusinesses().filter { tenants.exists(it.id) }.forEach { b ->
-            runCatching { if (Modules.FISCAL in entitlements(b.id).modules) tenants.repo(b.id) }
+            runCatching { if (Modules.FISCAL in entitlements(b.id).modules) { tenants.repo(b.id); syncReceptor(b.id) } }
         }
+    }
+
+    /** Anota el RNC de la facturación del negocio para recibir facturas (si nadie más lo tiene). */
+    fun syncReceptor(businessId: Long) {
+        val rnc = tenants.repo(businessId).settings.value.fiscalRnc.filter(Char::isDigit)
+        if (rnc.length == 9 || rnc.length == 11) control.setReceptor(rnc, businessId)?.let { log.warn("El RNC {} del negocio {} ya lo tiene el negocio {}", rnc, businessId, it) }
     }
 
     fun epoch(repo: Repository): String = repo.metaGet("epoch") ?: Secure.token(9).also { repo.metaPut("epoch", it) }
@@ -349,7 +355,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         }
     }
 
+    val receptor = ReceptorService(s)
     routing {
+        // Servicios de receptor electrónico que pide la DGII (2.4b), uno por RNC.
+        receptorRoutes(receptor)
         // ================= Panel web administrativo (solo para el dueño de Vitrina POS) =================
         // Página y archivos del panel; los datos los pide a /admin/v1 con la clave del panel.
         val panelFiles = mapOf("" to ContentType.Text.Html, "app.js" to ContentType.Application.JavaScript, "app.css" to ContentType.Text.CSS)
@@ -534,8 +543,14 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (op is Op.SaveBranch && op.id == null && ent.maxBranches > 0 &&
                     repo.db.branchQueries.selectAll().executeAsList().count { it.active == 1L } >= ent.maxBranches)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxBranches} ${if (ent.maxBranches == 1) "sucursal" else "sucursales"}. Cambia de plan para agregar otra.")
+                // El RNC de la facturación electrónica recibe facturas en la nube: no puede tenerlo otro negocio.
+                val newRnc = (op as? Op.SaveSettings)?.values?.get("fiscalRnc")?.filter(Char::isDigit)
+                if (!newRnc.isNullOrBlank()) s.control.receptorBusiness(newRnc)?.let { other ->
+                    if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese RNC ya está registrado en otro negocio de Vitrina POS. Escríbenos si es tuyo.")
+                }
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
                 val result = repo.applyLocal(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)
+                if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
                 if (r.opId.isNotBlank()) repo.saveAppliedResult(r.opId, result.toString())
                 call.respond(ApiResponse(result = result, last = repo.maxSeq()))
             }
@@ -583,6 +598,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (size > 512L * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La base es demasiado grande (máximo 512 MB)")
                 s.tenants.replaceWith(c.business, call.receiveChannel().toByteArray())
                 s.tenants.repo(c.business).applyLocal(Op.LogEvent("Pasó los datos de un equipo a la nube", ""), "Dueño", "Nube")
+                s.syncReceptor(c.business)
                 call.respond(Message(message = "Datos subidos"))
             }
 

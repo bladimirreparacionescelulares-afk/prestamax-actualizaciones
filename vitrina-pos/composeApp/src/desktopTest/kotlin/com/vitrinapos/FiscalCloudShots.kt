@@ -81,8 +81,20 @@ class FiscalCloudShots {
         shoot(dir, g2, "real-03-panel", Screen.Fiscal, 1100)
         shoot(dir, g2, "real-04-certificado-en-la-nube", Screen.FiscalCert, 1100)
         shoot(dir, g2, "real-05-tramite", Screen.FiscalDgii, 1000)
+        g2.repo.db.ecfReceivedQueries.insert("131880600", "TECNOIMPORT SRL", "E310000004521", 31, "28-11-2026", 3840000, 691200, 4531200, SAMPLE_ECF, System.currentTimeMillis() - 3_600_000)
+        g2.repo.db.ecfReceivedQueries.insert("101000001", "DISTRIBUIDORA CARIBE SRL", "E310000000877", 31, "27-11-2026", 1100000, 198000, 1298000, "<ECF/>", System.currentTimeMillis() - 86_400_000)
+        val rid = g2.repo.db.ecfReceivedQueries.recent(5).executeAsList().first { it.encf == "E310000004521" }.id
+        shoot(dir, g2, "real-06-servicios", Screen.FiscalServices, 1100)
+        shoot(dir, g2, "real-07-recibidas", Screen.FiscalReceived, 1000)
+        shoot(dir, g2, "real-08-recibida", Screen.FiscalReceivedDetail(rid), 1100)
+        shoot(dir, g2, "real-pc-03-recibida", Screen.FiscalReceivedDetail(rid), 800, 1280)
         shoot(dir, g2, "real-pc-01-panel", Screen.Fiscal, 800, 1280)
         shoot(dir, g2, "real-pc-02-certificado", Screen.FiscalCert, 800, 1280)
         g2.repo.close()
     }
+
+    private val SAMPLE_ECF = """<ECF><Encabezado><IdDoc><TipoeCF>31</TipoeCF><eNCF>E310000004521</eNCF></IdDoc><Emisor><RNCEmisor>131880600</RNCEmisor><RazonSocialEmisor>TECNOIMPORT SRL</RazonSocialEmisor><FechaEmision>28-11-2026</FechaEmision></Emisor><Comprador><RNCComprador>101010632</RNCComprador></Comprador><Totales><TotalITBIS>6912.00</TotalITBIS><MontoTotal>45312.00</MontoTotal></Totales></Encabezado><DetallesItems>""" +
+        listOf("Cargador USB-C 20 W" to ("20.00" to "9000.00"), "Cable USB-C 1 m" to ("50.00" to "6000.00"), "Mica cristal A54" to ("30.00" to "2400.00"))
+            .joinToString("") { (n, qa) -> "<Item><NombreItem>$n</NombreItem><CantidadItem>${qa.first}</CantidadItem><MontoItem>${qa.second}</MontoItem></Item>" } +
+        "</DetallesItems></ECF>"
 }

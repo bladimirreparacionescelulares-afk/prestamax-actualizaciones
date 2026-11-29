@@ -385,8 +385,72 @@ class Fiscal(private val repo: Repository) {
                 if (e.retry) break
             }
         }
+        changed += sendAnswers(now)
         if (changed > 0) _sending.value = ""
         return changed
+    }
+
+    // ---------------- Receptor electrónico (2.4b) ----------------
+
+    /**
+     * Guarda una e-CF que llegó de un suplidor (en la nube, al recibirla). Devuelve null si ya estaba (envío duplicado).
+     */
+    fun storeReceived(r: com.vitrinapos.fiscal.Receptor.Received, xml: String, now: Long): Long? = synchronized(repo.writeLock) {
+        if (db.ecfReceivedQueries.byKey(r.issuerRnc, r.encf).executeAsOneOrNull() != null) return null
+        val id = db.transactionWithResult {
+            db.ecfReceivedQueries.insert(r.issuerRnc, r.issuerName, r.encf, r.type.toLong(), r.issuedOn, r.subtotal, r.tax, r.total, xml, now)
+            db.ecfReceivedQueries.lastId().executeAsOne()
+        }
+        id.also { repo.driver.notifyListeners("ecfReceived") }
+    }
+
+    /** Respuesta comercial de un cliente a una factura que emitió este negocio. Devuelve false si no es una factura de aquí. */
+    fun recordBuyerApproval(a: com.vitrinapos.fiscal.Receptor.Approval, now: Long): Boolean = synchronized(repo.writeLock) {
+        if (a.issuerRnc != emitter().rnc) return false
+        db.fiscalQueries.docByEncf(a.encf).executeAsOneOrNull() ?: return false
+        db.fiscalQueries.setBuyerApproval(if (a.approved) "APPROVED" else "REJECTED", a.reason.take(250), now, a.encf)
+        repo.driver.notifyListeners("ecfDoc")
+        true
+    }
+
+    /** Aprueba o rechaza una factura recibida (dentro de la operación): se arma y se firma la aprobación comercial. */
+    fun answerReceived(op: Op.AnswerReceivedEcf, now: Long) {
+        val r = db.ecfReceivedQueries.byId(op.id).executeAsOneOrNull() ?: throw FiscalException("Esa factura recibida no existe")
+        if (r.status != "PENDING") throw FiscalException("Ya respondiste esta factura (${if (r.status == "APPROVED") "aprobada" else "rechazada"}).")
+        if (!op.approve && op.reason.isBlank()) throw FiscalException("Escribe el motivo del rechazo")
+        val info = com.vitrinapos.fiscal.Receptor.readEcf(r.xml) ?: throw FiscalException("No se pudo leer la factura recibida")
+        val xml = com.vitrinapos.fiscal.Receptor.acecf(r.issuerRnc, r.encf, r.issuedOn, info.totalText, emitter().rnc, op.approve, op.reason, now)
+        val signed = sign(xml).xml
+        db.ecfReceivedQueries.answer(if (op.approve) "APPROVED" else "REJECTED", op.reason.take(250), now, op.user, signed, r.id)
+    }
+
+    /** Envía las respuestas comerciales pendientes: copia a la DGII y, si se puede, al suplidor. */
+    private fun sendAnswers(now: Long): Int {
+        var changed = 0
+        val buyer = emitter().rnc
+        for (r in db.ecfReceivedQueries.pendingAnswers().executeAsList()) {
+            val file = com.vitrinapos.fiscal.Receptor.fileName(buyer, r.encf)
+            try {
+                dgii().sendApproval(file, r.answerXml)
+            } catch (e: DgiiException) {
+                setAnswer(r.id, if (e.retry && r.answerAttempts < 20) "PENDING" else "ERROR", "DGII: ${e.message}")
+                if (e.retry) break else continue
+            }
+            // La DGII ya la tiene. Al suplidor se le entrega en su servicio publicado (si está en el directorio).
+            val note = runCatching {
+                val dir = dgii().directory(r.issuerRnc) ?: return@runCatching "El suplidor no está en el directorio de la DGII"
+                dgii().deliverApproval(dir, file, r.answerXml)
+                ""
+            }.getOrElse { "No se pudo entregar al suplidor: ${it.message}" }
+            setAnswer(r.id, "SENT", note)
+            changed++
+        }
+        return changed
+    }
+
+    private fun setAnswer(id: Long, state: String, note: String) {
+        synchronized(repo.writeLock) { db.ecfReceivedQueries.setAnswerState(state, note.take(300), id) }
+        repo.driver.notifyListeners("ecfReceived")
     }
 
     private fun sendOne(d: EcfDoc, now: Long) {
@@ -443,7 +507,8 @@ class Fiscal(private val repo: Repository) {
                         120_000L
                     } else if (active && repo.remote == null) {
                         val pending = db.fiscalQueries.pendingDocs().executeAsList()
-                        if (pending.isNotEmpty()) { sendPending(); 20_000L } else 30_000L
+                        val answers = db.ecfReceivedQueries.pendingAnswers().executeAsList()
+                        if (pending.isNotEmpty() || answers.isNotEmpty()) { sendPending(); 20_000L } else 30_000L
                     } else 60_000L
                 }.getOrDefault(60_000L)
                 delay(wait)

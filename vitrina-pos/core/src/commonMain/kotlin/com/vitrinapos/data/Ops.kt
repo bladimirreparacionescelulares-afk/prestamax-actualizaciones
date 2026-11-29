@@ -94,6 +94,10 @@ sealed class Op {
     @Serializable @SerialName("fiscalRangeDelete")
     data class DeleteFiscalRange(val id: Long) : Op()
 
+    /** Aprueba o rechaza comercialmente una factura recibida de un suplidor (2.4b). La firma y la envía la nube. */
+    @Serializable @SerialName("ecfAnswer")
+    data class AnswerReceivedEcf(val id: Long, val approve: Boolean, val reason: String, val user: String = "") : Op()
+
     @Serializable @SerialName("quote")
     data class SaveQuote(
         val id: Long?, val clientId: Long?, val clientName: String, val lines: List<CartLine>,
