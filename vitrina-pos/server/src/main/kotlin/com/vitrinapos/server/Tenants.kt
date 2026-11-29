@@ -80,7 +80,7 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
 
     /** La base del negocio (se crea la primera vez). */
     fun repo(businessId: Long): Repository = synchronized(open) {
-        open.getOrPut(businessId) { Repository(ServerPlatform(dir(businessId), masterKey)).also { r -> runCatching { onOpen(businessId, r) } } }
+        open.getOrPut(businessId) { Repository(ServerPlatform(dir(businessId), masterKey), keepLists = false).also { r -> runCatching { onOpen(businessId, r) } } }
     }
 
     override fun close() = synchronized(open) { open.values.forEach { runCatching { it.close() } }; open.clear() }
@@ -96,67 +96,122 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
      * Se revisa que sea una base de Vitrina POS, se pone al día su esquema, se quita lo propio de aquel equipo
      * y se anota cada fila para que los equipos de la nube la reciban.
      */
-    fun replaceWith(businessId: Long, bytes: ByteArray) {
-        require(bytes.size > 100 && String(bytes, 0, 15, Charsets.US_ASCII) == "SQLite format 3") { "El archivo no es una base de Vitrina POS" }
-        val dir = dir(businessId)
+    fun replaceWith(businessId: Long, upload: File) {
+        val head = upload.inputStream().use { it.readNBytes(16) }
+        require(upload.length() > 100 && String(head, 0, 15, Charsets.US_ASCII) == "SQLite format 3") { "El archivo no es una base de Vitrina POS" }
+        val dir = dir(businessId).apply { mkdirs() }
         val tmp = File(dir, "subida.db")
-        tmp.writeBytes(bytes)
+        if (upload.absoluteFile != tmp.absoluteFile) { upload.copyTo(tmp, overwrite = true) }
         try {
             JdbcSqliteDriver("jdbc:sqlite:${tmp.path}", Properties(), VitrinaDb.Schema).use { d ->
                 fun run(sql: String) = d.execute(null, sql, 0)
                 // Debe tener las tablas de la app.
                 d.executeQuery(null, "SELECT count(*) FROM product", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0)
                 listOf("meta", "outbox", "appliedOp", "device", "changeLog").forEach { run("DELETE FROM $it") }
-                com.vitrinapos.net.RowCodec.tables.values.forEach { t ->
-                    run("INSERT INTO changeLog(tbl, rowKey) SELECT '${t.name}', ${t.key} FROM ${t.name}")
-                }
+                rebuildChangeLog(d)
                 run("INSERT INTO meta(key, content) VALUES ('epoch', '${Secure.token(9)}')")
             }
         } catch (e: Exception) {
             tmp.delete()
             throw IllegalArgumentException("El archivo no es una base de Vitrina POS válida: ${e.message}")
         }
-        synchronized(open) {
-            open.remove(businessId)?.let { runCatching { it.close() } }
-            val db = File(dir, "negocio.db")
-            listOf("-wal", "-shm", "-journal").forEach { File(db.path + it).delete() }
-            if (!tmp.renameTo(db)) { tmp.copyTo(db, overwrite = true); tmp.delete() }
-        }
+        swapIn(businessId, tmp)
         log.info("Negocio {}: datos subidos desde un equipo", businessId)
     }
 
-    // ---------- Respaldos ----------
-
-    private val backupsRoot get() = File(root, "respaldos")
-
-    /** Copia consistente de la base del negocio (aunque se esté vendiendo en ese momento). */
-    fun backup(businessId: Long, day: LocalDate = LocalDate.now(ZONE)): File {
-        val dest = File(File(backupsRoot, "negocio-$businessId"), "$day.db")
-        dest.parentFile.mkdirs()
-        if (dest.exists()) dest.delete()
-        val r = repo(businessId)
-        synchronized(r.writeLock) {
-            r.driver.execute(null, "VACUUM INTO ?", 1) { bindString(0, dest.path) }
+    /** Anota cada fila como cambio, para que los equipos de la nube la reciban de nuevo. */
+    private fun rebuildChangeLog(d: SqlDriver) {
+        d.execute(null, "DELETE FROM changeLog", 0)
+        com.vitrinapos.net.RowCodec.tables.values.forEach { t ->
+            d.execute(null, "INSERT INTO changeLog(tbl, rowKey) SELECT '${t.name}', ${t.key} FROM ${t.name}", 0)
         }
+    }
+
+    /** Pone [file] como la base del negocio (cerrando la que estaba abierta). */
+    private fun swapIn(businessId: Long, file: File) = synchronized(open) {
+        open.remove(businessId)?.let { runCatching { it.close() } }
+        val db = File(dir(businessId), "negocio.db")
+        listOf("-wal", "-shm", "-journal").forEach { File(db.path + it).delete() }
+        if (!file.renameTo(db)) { file.copyTo(db, overwrite = true); file.delete() }
+    }
+
+    /**
+     * Restaura el negocio a [copy] (una copia ya revisada). Se conservan de la base actual: los comprobantes fiscales,
+     * las secuencias y las facturas recibidas posteriores (lo que ya conoce la DGII no puede volver atrás),
+     * y los datos propios de la nube (certificado, números usados). Los equipos vuelven a bajar todo (época nueva).
+     * Devuelve cuántos comprobantes fiscales posteriores se conservaron.
+     */
+    fun restore(businessId: Long, copy: File): Int = synchronized(open) {
+        // Se cierra la base abierta para que la actual quede completa en su archivo.
+        open.remove(businessId)?.let { runCatching { it.close() } }
+        val current = File(dir(businessId), "negocio.db")
+        var kept = 0
+        // Primero se pone el esquema de la copia al día; después, todo en una sola conexión (ATTACH vive en su conexión).
+        JdbcSqliteDriver("jdbc:sqlite:${copy.path}", Properties(), VitrinaDb.Schema).use { }
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${copy.path}").use { c ->
+            fun run(sql: String) = c.createStatement().use { it.execute(sql) }
+            fun count(sql: String) = c.createStatement().use { st -> st.executeQuery(sql).use { r -> r.next(); r.getLong(1) } }
+            fun cols(schema: String, table: String): List<String> = c.createStatement().use { st ->
+                st.executeQuery("PRAGMA $schema.table_info($table)").use { r -> buildList { while (r.next()) add(r.getString("name")) } }
+            }
+            run("ATTACH DATABASE '${current.path.replace("'", "''")}' AS cur")
+            try {
+                c.autoCommit = false
+                val before = count("SELECT count(*) FROM main.ecfDoc")
+                for (t in listOf("ecfDoc", "fiscalSequence", "ecfReceived")) {
+                    val cs = cols("main", t).intersect(cols("cur", t).toSet()).joinToString(",")
+                    if (cs.isNotEmpty()) run("INSERT OR IGNORE INTO main.$t($cs) SELECT $cs FROM cur.$t WHERE id NOT IN (SELECT id FROM main.$t)")
+                }
+                kept = (count("SELECT count(*) FROM main.ecfDoc") - before).toInt()
+                run("DELETE FROM main.meta")
+                run("INSERT INTO main.meta(key, content) SELECT key, content FROM cur.meta")
+                run("INSERT OR REPLACE INTO main.meta(key, content) VALUES ('epoch', '${Secure.token(9)}')")
+                // Los equipos vuelven a recibir cada fila.
+                run("DELETE FROM main.changeLog")
+                com.vitrinapos.net.RowCodec.tables.values.forEach { t ->
+                    run("INSERT INTO main.changeLog(tbl, rowKey) SELECT '${t.name}', ${t.key} FROM main.${t.name}")
+                }
+                c.commit()
+            } catch (e: Exception) {
+                c.rollback(); throw e
+            } finally {
+                c.autoCommit = true
+                run("DETACH DATABASE cur")
+            }
+        }
+        val tmp = File(dir(businessId), "restaurada.db")
+        copy.copyTo(tmp, overwrite = true)
+        val db = current
+        listOf("-wal", "-shm", "-journal").forEach { File(db.path + it).delete() }
+        if (!tmp.renameTo(db)) { tmp.copyTo(db, overwrite = true); tmp.delete() }
+        kept
+    }
+
+    // ---------- Copias ----------
+
+    /**
+     * Copia en caliente de la base del negocio (2.7a): con una conexión aparte y sin el candado de escritura,
+     * así no detiene las ventas (en WAL, leer no bloquea a quien escribe).
+     */
+    fun hotCopy(businessId: Long, dest: File) {
+        val src = File(dir(businessId), "negocio.db")
+        require(src.exists()) { "El negocio $businessId no tiene base" }
+        dest.parentFile?.mkdirs()
+        if (dest.exists()) dest.delete()
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${src.path}").use { c ->
+            c.createStatement().use { st -> st.execute("PRAGMA busy_timeout = 30000") }
+            c.prepareStatement("VACUUM INTO ?").use { st -> st.setString(1, dest.path); st.execute() }
+        }
+    }
+
+    /** Copia del momento para descargarla desde el panel. */
+    fun backup(businessId: Long): File {
+        val dest = File(File(root, "respaldos/descargas").apply { mkdirs() }, "negocio-$businessId-${System.currentTimeMillis()}.db")
+        hotCopy(businessId, dest)
         return dest
     }
 
-    /** Respaldo de todos los negocios; se guardan los últimos [keepDays] días. */
-    fun backupAll(ids: List<Long>, keepDays: Int = 30) {
-        val today = LocalDate.now(ZONE)
-        for (id in ids) {
-            if (!exists(id)) continue
-            runCatching { backup(id, today) }.onFailure { log.error("No se pudo respaldar el negocio $id", it) }
-            File(backupsRoot, "negocio-$id").listFiles()?.filter { f ->
-                val d = runCatching { LocalDate.parse(f.nameWithoutExtension) }.getOrNull()
-                d != null && d.isBefore(today.minusDays(keepDays.toLong()))
-            }?.forEach { it.delete() }
-        }
-    }
-
-    fun latestBackup(businessId: Long): File? = File(backupsRoot, "negocio-$businessId").listFiles()?.filter { it.extension == "db" }?.maxByOrNull { it.name }
-
-    /** Comprueba que una base esté sana (para revisar los respaldos). */
+    /** Comprueba que una base esté sana (para revisar las copias). */
     fun integrityOk(file: File): Boolean = runCatching {
         JdbcSqliteDriver("jdbc:sqlite:${file.path}").use { d ->
             d.executeQuery(null, "PRAGMA integrity_check", { c -> c.next(); QueryResult.Value(c.getString(0)) }, 0).value == "ok"

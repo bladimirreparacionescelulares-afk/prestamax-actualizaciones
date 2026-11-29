@@ -34,17 +34,27 @@ fun main() {
     val tenants = Tenants(config.dataDir, config.masterKey)
     val mailer: Mailer = env("RESEND_API_KEY")?.let { ResendMailer(it, env("MAIL_FROM") ?: "Vitrina POS <no-responder@facturaprord.online>") }
         ?: LogMailer().also { log.warn("Sin RESEND_API_KEY: los correos no se envían (solo se anotan)") }
-    val server = VitrinaServer(config, control, tenants, mailer)
+    // Copias (2.7a): cifradas con BACKUP_KEY y, si está configurado, también fuera del servidor (Spaces).
+    val backupKey = env("BACKUP_KEY")?.let { Base64.getDecoder().decode(it) }?.takeIf { it.size >= 32 }
+        ?: config.masterKey.also { log.warn("Sin BACKUP_KEY: las copias se cifran con MASTER_KEY (ejecuta vitrina-actualizar para crearla)") }
+    val spaces = Spaces.fromEnv(::env)
+    if (spaces == null) log.warn("Sin Spaces: las copias quedan solo en este servidor (configúralas con el comando vitrina-copias)")
+    val backups = Backups(config.dataDir, tenants, config.databaseUrl, backupKey, spaces)
+    val server = VitrinaServer(config, control, tenants, mailer, backups)
     Thread({ runCatching { server.startFiscal() }.onFailure { log.error("No se pudo arrancar el envío a la DGII", it) } }, "dgii").apply { isDaemon = true }.start()
 
-    // Respaldo de todos los negocios cada noche a las 3:00 a. m. (hora de República Dominicana).
-    val scheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "respaldos").apply { isDaemon = true } }
+    // Copias de todos los negocios y de la base central cada noche a las 3:00 a. m. (hora de República Dominicana).
+    val scheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "copias").apply { isDaemon = true } }
     val now = ZonedDateTime.now(Tenants.ZONE)
     var next = now.with(LocalTime.of(3, 0))
     if (!next.isAfter(now)) next = next.plusDays(1)
     scheduler.scheduleAtFixedRate({
-        runCatching { tenants.backupAll(control.allBusinesses().map { it.id }) }.onFailure { log.error("Falló el respaldo nocturno", it) }
+        runCatching { backups.runAll(control.allBusinesses().map { it.id }) }.onFailure { log.error("Fallaron las copias de la noche", it) }
     }, java.time.Duration.between(now, next).toMinutes(), 24 * 60, TimeUnit.MINUTES)
+    // Si el servidor estuvo apagado a esa hora y la última copia tiene más de un día, se hace una al arrancar.
+    if (System.currentTimeMillis() - backups.state().lastRun > 26 * 3_600_000L) scheduler.schedule({
+        runCatching { backups.runAll(control.allBusinesses().map { it.id }) }.onFailure { log.error("Fallaron las copias al arrancar", it) }
+    }, 5, TimeUnit.MINUTES)
 
     val port = env("PORT")?.toIntOrNull() ?: 8080
     log.info("Vitrina POS servidor {} en el puerto {}", AppInfo.VERSION, port)

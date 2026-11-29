@@ -57,6 +57,10 @@ RESEND_API_KEY=
 MAIL_FROM=Vitrina POS <no-responder@facturaprord.online>
 EOF
 fi
+# Llave de las copias de seguridad (2.7a): cifra las copias que salen del servidor. Se crea una sola vez.
+if ! grep -q '^BACKUP_KEY=' "$ENVF"; then
+  echo "BACKUP_KEY=$(openssl rand -base64 32)" >> "$ENVF"
+fi
 chown root:vitrina "$ENVF"
 chmod 640 "$ENVF"
 DBPASS=$(sed -n 's/^DB_PASSWORD=//p' "$ENVF")
@@ -80,6 +84,9 @@ mv "$APP/nuevo/vitrina-server" "$APP/actual"
 rm -rf "$APP/nuevo" "$TMP"
 
 paso "6/7 Servicio (arranca solo al prender el servidor)"
+# Memoria para Java: el 60 % del Droplet (mínimo 512 MB). Si se acaba, el servicio se reinicia solo en vez de quedarse trabado.
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+XMX=$(( MEM_MB * 60 / 100 )); [ "$XMX" -lt 512 ] && XMX=512
 cat > /etc/systemd/system/vitrina.service <<EOF
 [Unit]
 Description=Servidor de Vitrina POS
@@ -90,7 +97,7 @@ Requires=postgresql.service
 [Service]
 User=vitrina
 EnvironmentFile=$ENVF
-Environment=JAVA_OPTS=-Xmx768m
+Environment="JAVA_OPTS=-Xmx${XMX}m -XX:+ExitOnOutOfMemoryError"
 ExecStart=$APP/actual/bin/vitrina-server
 Restart=always
 RestartSec=5
@@ -123,6 +130,42 @@ cat > /usr/local/bin/vitrina-actualizar <<EOF
 curl -fsSL https://raw.githubusercontent.com/$REPO/claude/android-product-catalog-app-oef20t/vitrina-pos/server/instalar.sh | bash
 EOF
 chmod +x /usr/local/bin/vitrina-actualizar
+
+# Comando para configurar las copias fuera del servidor: "vitrina-copias" (pide las llaves de Spaces aquí, no en el chat).
+cat > /usr/local/bin/vitrina-copias <<'COPIAS'
+#!/usr/bin/env bash
+set -euo pipefail
+ENVF=/etc/vitrina/vitrina.env
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+printf '\n\033[1;32mCopias de Vitrina POS fuera del servidor (DigitalOcean Spaces)\033[0m\n\n'
+read -rp "Nombre del bucket [vitrina-copias]: " B; B=${B:-vitrina-copias}
+read -rp "Región del bucket [sfo3]: " R; R=${R:-sfo3}
+read -rp "Access Key ID: " K
+read -rsp "Secret Key (no se ve al escribirla): " S; echo
+[ -n "$K" ] && [ -n "$S" ] || { echo "Faltan las llaves. No se cambió nada."; exit 1; }
+for k in SPACES_BUCKET SPACES_REGION SPACES_KEY SPACES_SECRET; do sed -i "/^$k=/d" "$ENVF"; done
+printf 'SPACES_BUCKET=%s\nSPACES_REGION=%s\nSPACES_KEY=%s\nSPACES_SECRET=%s\n' "$B" "$R" "$K" "$S" >> "$ENVF"
+systemctl restart vitrina
+printf 'Reiniciando el servidor'
+for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
+TOKEN=$(sed -n 's/^ADMIN_TOKEN=//p' "$ENVF")
+if curl -fsS -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/admin/v1/copias/probar; then
+  echo
+  curl -fsS -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/admin/v1/copias/ahora >/dev/null && echo "Haciendo la primera copia ahora (míralo en el panel → Copias)."
+  printf '\n================================================================\n'
+  printf ' Guarda esta LLAVE DE LAS COPIAS en un lugar seguro (administrador\n'
+  printf ' de contraseñas). Sin ella no se pueden abrir las copias de Spaces\n'
+  printf ' si este servidor se pierde. NO la compartas con nadie:\n\n'
+  printf '   %s\n\n' "$(sed -n 's/^BACKUP_KEY=//p' "$ENVF")"
+  printf ' Guarda también la MASTER_KEY (abre los certificados de facturación):\n\n'
+  printf '   %s\n' "$(sed -n 's/^MASTER_KEY=//p' "$ENVF")"
+  printf '================================================================\n'
+else
+  printf '\n\033[1;31mSpaces no aceptó las llaves. Revisa el nombre, la región y las llaves y vuelve a ejecutar vitrina-copias.\033[0m\n'
+  exit 1
+fi
+COPIAS
+chmod +x /usr/local/bin/vitrina-copias
 
 printf 'Esperando a que arranque'
 for i in $(seq 1 60); do

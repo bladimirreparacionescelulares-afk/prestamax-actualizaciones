@@ -1,7 +1,7 @@
 # Imagen del servidor de Vitrina POS.
 # Se construye después de compilar: ./gradlew :server:installDist  (lo hace el flujo de GitHub)
 FROM eclipse-temurin:17-jre-jammy
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl postgresql-client && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --home /app vitrina && mkdir -p /datos && chown vitrina /datos
 COPY build/install/vitrina-server /app
 USER vitrina

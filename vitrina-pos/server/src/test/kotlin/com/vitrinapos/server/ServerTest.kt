@@ -212,7 +212,7 @@ class ServerTest {
         // Respaldo del negocio: base completa y sana.
         val f = server.tenants.backup(creds.businessId)
         assertTrue(server.tenants.integrityOk(f))
-        assertNotNull(server.tenants.latestBackup(creds.businessId))
+        f.delete()
         assertTrue(server.control.adminActivity().any { it.first == "Restableció una contraseña" })
     }
 }

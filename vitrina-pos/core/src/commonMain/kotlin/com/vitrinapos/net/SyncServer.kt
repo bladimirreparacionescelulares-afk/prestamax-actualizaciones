@@ -132,8 +132,7 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
                 ApiResponse(result = Json.parseToJsonElement(previous))
             } else {
                 val device = repo.db.syncQueries.deviceGet(deviceId).executeAsOneOrNull()?.name ?: ""
-                val result = repo.applyLocal(op, req.user, device)
-                if (req.opId.isNotBlank()) repo.saveAppliedResult(req.opId, result.toString())
+                val result = repo.applyLocal(op, req.user, device, opId = req.opId)
                 ApiResponse(result = result, last = repo.maxSeq())
             }
         }

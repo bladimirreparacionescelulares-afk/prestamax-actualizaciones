@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -248,7 +249,14 @@ object CashMoveType {
     fun sign(t: String) = if (t == IN) 1 else -1
 }
 
-class Repository(val platform: CorePlatform) {
+/**
+ * Datos de un negocio. [keepLists]: listas completas en memoria para las pantallas (productos, clientes…).
+ * La nube no tiene pantallas: con false no las carga y cada negocio abierto ocupa poca memoria (2.7a).
+ */
+class Repository(val platform: CorePlatform, private val keepLists: Boolean = true) {
+    /** Lista para las pantallas; en la nube queda vacía (ver [keepLists]). */
+    private fun <T> screenList(make: () -> StateFlow<List<T>>): StateFlow<List<T>> = if (keepLists) make() else MutableStateFlow(emptyList())
+
     private val scope = CoroutineScope(SupervisorJob() + platform.io)
     val driver: SqlDriver = platform.createDriver()
     val db = VitrinaDb(driver)
@@ -325,10 +333,12 @@ class Repository(val platform: CorePlatform) {
         m.filterKeys { it.startsWith("s.") }.mapKeys { it.key.removePrefix("s.") }
 
     /** Productos con la existencia de la sucursal de este equipo (en product.stock está el total del negocio). */
-    val products: StateFlow<List<Product>> = combine(
+    val products: StateFlow<List<Product>> = screenList {
+        combine(
         db.productQueries.selectActive().asFlow().mapToList(io), db.branchQueries.stockAll().asFlow().mapToList(io), meta,
     ) { ps, rows, m -> atBranch(ps, rows, branchOf(m)) }
         .stateIn(scope, SharingStarted.Eagerly, atBranch(db.productQueries.selectActive().executeAsList(), db.branchQueries.stockAll().executeAsList(), branchId))
+    }
 
     /** Sucursales del negocio. */
     val branches: StateFlow<List<Branch>> = db.branchQueries.selectAll().asFlow().mapToList(io)
@@ -388,20 +398,28 @@ class Repository(val platform: CorePlatform) {
     val categories: StateFlow<List<Category>> = db.categoryQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, db.categoryQueries.selectAll().executeAsList())
 
-    val clients: StateFlow<List<Client>> = db.clientQueries.selectAll().asFlow().mapToList(io)
+    val clients: StateFlow<List<Client>> = screenList {
+        db.clientQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, db.clientQueries.selectAll().executeAsList())
+    }
 
-    val suppliers: StateFlow<List<Supplier>> = db.supplierQueries.selectAll().asFlow().mapToList(io)
+    val suppliers: StateFlow<List<Supplier>> = screenList {
+        db.supplierQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, db.supplierQueries.selectAll().executeAsList())
+    }
 
     val users: StateFlow<List<AppUser>> = db.appUserQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, db.appUserQueries.selectAll().executeAsList())
 
-    val quotes: StateFlow<List<Quote>> = db.quoteQueries.selectAll().asFlow().mapToList(io)
+    val quotes: StateFlow<List<Quote>> = screenList {
+        db.quoteQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
 
-    val recentSales: StateFlow<List<Sale>> = db.saleQueries.selectRecent(200).asFlow().mapToList(io)
+    val recentSales: StateFlow<List<Sale>> = screenList {
+        db.saleQueries.selectRecent(200).asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
 
     val openCash: StateFlow<CashSession?> = db.cashSessionQueries.selectOpen(deviceId).asFlow().mapToOneOrNull(io)
         .stateIn(scope, SharingStarted.Eagerly, null)
@@ -437,11 +455,14 @@ class Repository(val platform: CorePlatform) {
      * Aplica una operación en la base de datos de este equipo (solo o principal).
      * [actor] y [device]: quién la hizo y desde qué equipo (por defecto, el usuario y el equipo de aquí).
      */
-    fun applyLocal(op: Op, actor: String? = null, device: String? = null, branch: Long = branchId): JsonElement {
+    fun applyLocal(op: Op, actor: String? = null, device: String? = null, branch: Long = branchId, opId: String = ""): JsonElement {
         val result = synchronized(writeLock) {
             opBranch = branch
             val now = Time.now()
             db.transactionWithResult<JsonElement> {
+                // Una operación reenviada (corte de red, reintento) que ya se aplicó devuelve el mismo resultado sin aplicarse otra vez.
+                // Se revisa y se anota dentro del mismo candado y la misma transacción: dos envíos iguales a la vez no pasan los dos (2.7a).
+                if (opId.isNotBlank()) db.syncQueries.appliedGet(opId).executeAsOneOrNull()?.let { return@transactionWithResult Json.parseToJsonElement(it) }
                 // Se describe antes de aplicar, para ver los valores anteriores (precio viejo, nombre de lo que se borra…).
                 val audit = runCatching { describe(op) }.getOrNull()
                 val r = when (op) {
@@ -700,6 +721,7 @@ class Repository(val platform: CorePlatform) {
                     )
                 }
                 if (audit != null) db.auditQueries.insert(audit.first, audit.second.take(400), actor ?: userName, device ?: localDeviceName, now)
+                if (opId.isNotBlank()) db.syncQueries.appliedPut(opId, r.toString(), now)
                 r
             }
         }
@@ -1498,7 +1520,6 @@ class Repository(val platform: CorePlatform) {
 
     fun appliedResult(opId: String): String? = db.syncQueries.appliedGet(opId).executeAsOneOrNull()
 
-    fun saveAppliedResult(opId: String, result: String) = synchronized(writeLock) { db.syncQueries.appliedPut(opId, result, Time.now()) }
 
     // ================= Configuración =================
 
@@ -1572,12 +1593,16 @@ class Repository(val platform: CorePlatform) {
     // ---------- Inventario (1.9) ----------
 
     /** IMEI en existencia en la sucursal de este equipo. */
-    val availableUnits: StateFlow<List<com.vitrinapos.db.ProductUnit>> = combine(db.inventoryQueries.availableUnits().asFlow().mapToList(io), meta) { us, m ->
+    val availableUnits: StateFlow<List<com.vitrinapos.db.ProductUnit>> = screenList {
+        combine(db.inventoryQueries.availableUnits().asFlow().mapToList(io), meta) { us, m ->
         val b = branchOf(m); us.filter { it.branchId == b }
     }.stateIn(scope, SharingStarted.Eagerly, db.inventoryQueries.availableUnits().executeAsList().filter { it.branchId == branchId })
+    }
 
-    val purchases: StateFlow<List<com.vitrinapos.db.Purchase>> = db.inventoryQueries.purchases(300).asFlow().mapToList(io)
+    val purchases: StateFlow<List<com.vitrinapos.db.Purchase>> = screenList {
+        db.inventoryQueries.purchases(300).asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
 
     suspend fun savePurchase(
         supplier: Supplier?, supplierName: String, supplierRnc: String, ncf: String, docDate: Long,
@@ -1713,12 +1738,16 @@ class Repository(val platform: CorePlatform) {
 
     // ================= Facturación electrónica =================
 
-    val ecfDocs: StateFlow<List<com.vitrinapos.db.EcfDoc>> = db.fiscalQueries.recentDocs(500).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val ecfDocs: StateFlow<List<com.vitrinapos.db.EcfDoc>> = screenList {
+        db.fiscalQueries.recentDocs(500).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
     val fiscalRanges: StateFlow<List<com.vitrinapos.db.FiscalSequence>> = db.fiscalQueries.ranges().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
     val fiscalBlocks: StateFlow<List<com.vitrinapos.db.FiscalSequence>> = db.fiscalQueries.allBlocks().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Facturas recibidas de los suplidores (2.4b). */
-    val ecfReceived: StateFlow<List<com.vitrinapos.db.EcfReceived>> = db.ecfReceivedQueries.recent(500).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val ecfReceived: StateFlow<List<com.vitrinapos.db.EcfReceived>> = screenList {
+        db.ecfReceivedQueries.recent(500).asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
 
     suspend fun answerReceivedEcf(id: Long, approve: Boolean, reason: String) { run(Op.AnswerReceivedEcf(id, approve, reason.trim(), userName)) }
 
@@ -1738,8 +1767,10 @@ class Repository(val platform: CorePlatform) {
     suspend fun setUserBranches(userId: Long, branchIds: List<Long>) { run(Op.SetUserBranches(userId, branchIds.distinct().joinToString(","))) }
 
     /** Transferencias (las más recientes primero). */
-    val transfers: StateFlow<List<com.vitrinapos.db.Transfer>> = db.transferQueries.selectAll().asFlow().mapToList(io)
+    val transfers: StateFlow<List<com.vitrinapos.db.Transfer>> = screenList {
+        db.transferQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, db.transferQueries.selectAll().executeAsList())
+    }
 
     suspend fun transferItems(id: Long) = withContext(io) { db.transferQueries.items(id).executeAsList() }
 
@@ -1879,8 +1910,10 @@ class Repository(val platform: CorePlatform) {
 
     // ================= Taller =================
 
-    val repairs: StateFlow<List<com.vitrinapos.db.RepairOrder>> = db.repairQueries.selectAll().asFlow().mapToList(io)
+    val repairs: StateFlow<List<com.vitrinapos.db.RepairOrder>> = screenList {
+        db.repairQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, db.repairQueries.selectAll().executeAsList())
+    }
 
     suspend fun saveRepair(d: RepairDraft, depositMethod: String = PaymentMethods.CASH): Long {
         val u = currentUser.value

@@ -42,6 +42,7 @@ import io.ktor.utils.io.toByteArray
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import io.ktor.utils.io.jvm.javaio.toInputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import org.slf4j.LoggerFactory
@@ -106,8 +107,12 @@ private class AdminFiscal(val on: Boolean, val env: String, val pending: Int, va
 
 // ================= Servidor =================
 
-class VitrinaServer(val config: Config, val control: ControlStore, val tenants: Tenants, val mailer: Mailer) {
+@Serializable data class RestoreRequest(val day: String, val fromCloud: Boolean = false, val confirm: String = "")
+
+class VitrinaServer(val config: Config, val control: ControlStore, val tenants: Tenants, val mailer: Mailer, val backups: Backups? = null) {
     private val log = LoggerFactory.getLogger("vitrina")
+
+    fun backupsOrFail(): Backups = backups ?: throw ApiError(HttpStatusCode.ServiceUnavailable, "Las copias no están activas en este servidor")
 
     fun entitlements(businessId: Long): Entitlements {
         val biz = control.business(businessId) ?: throw ApiError(HttpStatusCode.NotFound, "El negocio no existe")
@@ -549,9 +554,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese RNC ya está registrado en otro negocio de Vitrina POS. Escríbenos si es tuyo.")
                 }
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
-                val result = repo.applyLocal(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)
+                val result = repo.applyLocal(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
-                if (r.opId.isNotBlank()) repo.saveAppliedResult(r.opId, result.toString())
                 call.respond(ApiResponse(result = result, last = repo.maxSeq()))
             }
             get("/cambios") {
@@ -596,7 +600,13 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (!s.tenants.isFresh(c.business)) throw ApiError(HttpStatusCode.Conflict, "Este negocio ya tiene datos en la nube: no se pueden reemplazar")
                 val size = call.request.header("Content-Length")?.toLongOrNull() ?: throw ApiError(HttpStatusCode.LengthRequired, "Falta el tamaño del archivo")
                 if (size > 512L * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La base es demasiado grande (máximo 512 MB)")
-                s.tenants.replaceWith(c.business, call.receiveChannel().toByteArray())
+                // Se escribe a disco por partes (no se carga en memoria: puede pesar cientos de MB).
+                val upload = File(s.tenants.dir(c.business).apply { mkdirs() }, "subida.db")
+                try {
+                    upload.outputStream().use { out -> call.receiveChannel().toInputStream().use { it.copyTo(out, 1 shl 16) } }
+                    if (upload.length() > 512L * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La base es demasiado grande (máximo 512 MB)")
+                    s.tenants.replaceWith(c.business, upload)
+                } finally { if (upload.exists()) upload.delete() }
                 s.tenants.repo(c.business).applyLocal(Op.LogEvent("Pasó los datos de un equipo a la nube", ""), "Dueño", "Nube")
                 s.syncReceptor(c.business)
                 call.respond(Message(message = "Datos subidos"))
@@ -796,8 +806,41 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val id = call.parameters["id"]!!.toLong()
                 val f = s.tenants.backup(id)
                 s.control.adminLog("Descargó un respaldo", "negocio $id")
-                call.response.headers.append("Content-Disposition", "attachment; filename=\"negocio-$id-${f.nameWithoutExtension}.db\"")
-                call.respondBytes(f.readBytes(), ContentType.Application.OctetStream)
+                call.response.headers.append("Content-Disposition", "attachment; filename=\"negocio-$id-${java.time.LocalDate.now(Tenants.ZONE)}.db\"")
+                try { call.respondFile(f) } finally { f.delete() }
+            }
+            // ---------- Copias (2.7a) ----------
+            get("/copias") { s.requireAdmin(call); call.respond(s.backupsOrFail().state()) }
+            post("/copias/ahora") {
+                s.requireAdmin(call)
+                val b = s.backupsOrFail()
+                if (b.state().running) throw ApiError(HttpStatusCode.Conflict, "Ya se están haciendo las copias")
+                Thread({ runCatching { b.runAll(s.control.allBusinesses().map { it.id }) } }, "copias-ahora").apply { isDaemon = true }.start()
+                s.control.adminLog("Pidió hacer las copias ahora", "")
+                call.respond(Message(message = "Haciendo las copias: tarda unos minutos"))
+            }
+            post("/copias/probar") {
+                s.requireAdmin(call)
+                val msg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { s.backupsOrFail().testCloud() }.getOrElse { throw ApiError(HttpStatusCode.BadGateway, it.message ?: "Spaces no respondió") }
+                }
+                call.respond(Message(message = msg))
+            }
+            get("/negocios/{id}/copias") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!.toLong()
+                call.respond(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { s.backupsOrFail().list(id) })
+            }
+            post("/negocios/{id}/restaurar") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!.toLong()
+                val r = call.receive<RestoreRequest>()
+                if (r.confirm != "RESTAURAR") throw ApiError(HttpStatusCode.BadRequest, "Escribe RESTAURAR para confirmar")
+                val msg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { s.backupsOrFail().restore(id, r.day, r.fromCloud) }.getOrElse { throw ApiError(HttpStatusCode.BadRequest, it.message ?: "No se pudo restaurar") }
+                }
+                s.control.adminLog("Restauró un negocio", "negocio $id · copia del ${r.day}${if (r.fromCloud) " (Spaces)" else ""}")
+                call.respond(Message(message = msg))
             }
             post("/cuentas/{id}/restablecer") {
                 s.requireAdmin(call)
