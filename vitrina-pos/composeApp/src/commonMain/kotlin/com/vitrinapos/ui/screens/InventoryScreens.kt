@@ -152,7 +152,7 @@ fun InventoryScreen() {
             InvActions(buildList {
                 if (canBuy) add(Triple(Icons.Rounded.MoveToInbox, "Nueva compra", "Con su NCF; actualiza el costo") to { app.open(Screen.StockEntry()) })
                 if (canBuy) add(Triple(Icons.Rounded.ReceiptLong, "Compras", "${purchases.count { it.status == SaleStatus.OK }} registradas") to { app.open(Screen.Purchases) })
-                if (canStock) add(Triple(Icons.Rounded.Warehouse, "Almacenes", "Qué hay en cada lugar y mover mercancía") to { app.open(Screen.Warehouses) })
+                if (canStock) add(Triple(Icons.Rounded.Warehouse, "Almacenes", "Qué hay en cada lugar y mover mercancía") to { app.open(Screen.Warehouses()) })
                 if (canStock) add(Triple(Icons.Rounded.Checklist, "Conteo físico", if (app.repo.countDraft().isNotEmpty()) "Hay un conteo en curso" else "Cuenta con el escáner") to { app.open(Screen.StockCount) })
                 if (canStock) add(Triple(Icons.Rounded.RemoveShoppingCart, "Merma", "Dañado, vencido, pérdida…") to { loss = true })
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })

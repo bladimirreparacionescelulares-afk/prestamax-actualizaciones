@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -93,7 +94,7 @@ private fun hints(products: List<Product>, places: List<Branch>, stock: Map<Long
 
 /** Almacenes y sucursales: qué hay en cada lugar, su valor y qué conviene pasar a la tienda. */
 @Composable
-fun WarehousesScreen() {
+fun WarehousesScreen(initialTab: Int = 0) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val branches by app.repo.branches.collectAsState()
@@ -102,28 +103,31 @@ fun WarehousesScreen() {
     val stock by produceState(emptyMap<Long, Map<Long, Double>>(), products, branches) { value = app.repo.stockByPlace() }
     var query by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(initialTab) }
     val tracked = products.filter { it.trackStock == 1L }
     val hint = remember(tracked, places, stock) { hints(tracked, places, stock) }
     val canMove = app.can(Permission.ADJUST_STOCK)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Almacenes", subtitle = "${places.count { it.warehouse == 1L }} almacenes · ${places.count { it.warehouse == 0L }} que venden",
             onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
-            if (canMove && places.size > 1) TextButton(onClick = { app.open(Screen.MoveStock()) }) { Text("Mover mercancía") }
-            if (canMove) TextButton(onClick = { app.open(Screen.StockCount) }) { Text("Conteo") }
-            if (app.can(Permission.SETTINGS)) TextButton(onClick = { creating = true }) { Text("+ Almacén") }
+            if (app.can(Permission.SETTINGS)) com.vitrinapos.ui.components.SquareIconButton(androidx.compose.material.icons.Icons.Rounded.Add, "Nuevo almacén", primary = true) { creating = true }
+        }
+        if (canMove) Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (places.size > 1) Button(onClick = { app.open(Screen.MoveStock()) }, shape = RoundedCornerShape(12.dp)) { Text("Mover mercancía") }
+            OutlinedButton(onClick = { app.open(Screen.StockCount) }, shape = RoundedCornerShape(12.dp)) { Text("Conteo") }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val wide = maxWidth > 900.dp
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Una tarjeta por lugar: si vende o solo guarda, cuántos productos y cuánto vale.
-                val cols = if (wide) 3 else 1
-                places.chunked(cols).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val cols = if (wide) 3 else places.size
+                places.chunked(cols.coerceAtLeast(1)).forEach { row ->
+                    Row(if (wide) Modifier else Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { b ->
                             val items = stock.mapNotNull { (pid, m) -> (m[b.id] ?: 0.0).takeIf { it > 1e-9 }?.let { pid to it } }
                             val byId = products.associateBy { it.id }
                             val value = items.sumOf { (pid, q) -> ((byId[pid]?.cost ?: 0L) * q).toLong() }
-                            AppCard(Modifier.weight(1f), onClick = { app.open(Screen.BranchDetail(b.id)) }) {
+                            AppCard(if (wide) Modifier.weight(1f) else Modifier.width(250.dp), onClick = { app.open(Screen.BranchDetail(b.id)) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(b.name + if (b.id == 1L) " (Principal)" else "", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.weight(1f),
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -133,34 +137,40 @@ fun WarehousesScreen() {
                                 Text("${items.size} productos · valor ${Money.format(value, sym)}", fontSize = 13.sp, color = AppTheme.extra.muted)
                             }
                         }
-                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                        if (wide) repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
                 if (places.none { it.warehouse == 1L }) AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
                     Text("Agrega un almacén", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text("Un depósito o bodega donde guardas mercancía. No vende ni tiene caja, y no cuenta como sucursal de tu plan.", fontSize = 13.sp)
                 }
-                if (hint.isNotEmpty()) {
-                    SectionTitle("Para pasar a la tienda · ${hint.size}")
-                    AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-                        hint.values.take(8).forEachIndexed { i, h ->
+                // Una sola lista a la vez: las existencias o lo que hay que pasar a la tienda.
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Existencias · ${tracked.size}") }, shape = RoundedCornerShape(10.dp))
+                    FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Para pasar a la tienda · ${hint.size}") }, shape = RoundedCornerShape(10.dp))
+                }
+                if (tab == 1) {
+                    if (hint.isEmpty()) EmptyState(Icons.Rounded.Warehouse, "Todo al día", "Ningún producto está por debajo de su mínimo donde se vende (o no hay en el almacén para pasar).")
+                    else AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+                        hint.values.sortedBy { it.product.fullName.lowercase() }.forEachIndexed { i, h ->
                             if (i > 0) Divider()
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(h.product.fullName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text("En ${h.to.name}: ${(stock[h.product.id]?.get(h.to.id) ?: 0.0).fmtQty()} (mínimo ${h.product.minStock.fmtQty()})", fontSize = 12.sp, color = AppTheme.extra.danger)
+                                    Text("Hay ${(stock[h.product.id]?.get(h.from.id) ?: 0.0).fmtQty()} en ${h.from.name}", fontSize = 12.sp, color = AppTheme.extra.muted)
                                 }
-                                if (canMove) TextButton(onClick = { app.open(Screen.MoveStock(h.from.id, h.to.id, h.product.id, h.qty)) }) {
-                                    Text("Pasar ${h.qty.fmtQty()} de ${h.from.name}", fontSize = 13.sp)
+                                if (canMove) OutlinedButton(onClick = { app.open(Screen.MoveStock(h.from.id, h.to.id, h.product.id, h.qty)) }, shape = RoundedCornerShape(10.dp)) {
+                                    Text("Pasar ${h.qty.fmtQty()}", fontSize = 13.sp)
                                 }
                             }
                         }
                     }
                 }
-                SectionTitle("Existencias por lugar")
-                SearchBox(query, { query = it }, "Buscar producto", Modifier.fillMaxWidth())
+                if (tab == 0) {
+                SearchBox(query, { query = it }, "Buscar producto por nombre o código", Modifier.fillMaxWidth())
                 val list = tracked.filter { query.isBlank() || it.fullName.contains(query.trim(), true) || it.code.contains(query.trim(), true) }
-                    .sortedWith(compareBy<Product> { it.id !in hint }.thenBy { it.fullName.lowercase() }).take(200)
+                    .sortedBy { it.fullName.lowercase() }.take(200)
                 if (list.isEmpty()) EmptyState(Icons.Rounded.Warehouse, "Sin productos", "Los productos que llevan existencias salen aquí, con lo que hay en cada lugar.")
                 else if (wide) StockTable(list, places, stock, hint)
                 else AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
@@ -177,6 +187,8 @@ fun WarehousesScreen() {
                                 modifier = if (canMove) Modifier.clickable { app.open(Screen.MoveStock(h.from.id, h.to.id, p.id, h.qty)) } else Modifier) }
                         }
                     }
+                }
+                if (tracked.size > 200 && query.isBlank()) Text("Se muestran 200: busca para ver los demás.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
                 Text("Un almacén guarda mercancía pero no vende (sin caja ni ventas); la sucursal vende de lo suyo. Las compras entran al almacén que elijas y los traslados quedan en el kárdex.",
                     fontSize = 12.sp, color = AppTheme.extra.muted)

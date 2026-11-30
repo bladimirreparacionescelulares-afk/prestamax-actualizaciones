@@ -59,8 +59,10 @@ class WarehouseShots {
             p("Cable USB-C 1 m", "CBL-C1", 8_000, 25_000, 40.0, 15.0, 200.0, 30.0)
             p("Mica de vidrio A54", "MIC-54", 5_000, 25_000, 6.0, 12.0, 80.0, 10.0)
         }
-        shoot(dir, g, "almacen-pc-01", 860, 1440) { it.open(Screen.Warehouses) }
-        shoot(dir, g, "almacen-01", 1500, 412) { it.selectTab(Screen.More); it.open(Screen.Warehouses) }
+        shoot(dir, g, "almacen-pc-01", 860, 1440) { it.open(Screen.Warehouses()) }
+        shoot(dir, g, "almacen-pc-02-pasar", 860, 1440) { it.open(Screen.Warehouses(1)) }
+        shoot(dir, g, "almacen-01", 1300, 412) { it.selectTab(Screen.More); it.open(Screen.Warehouses()) }
+        shoot(dir, g, "almacen-01b-pasar", 1000, 412) { it.selectTab(Screen.More); it.open(Screen.Warehouses(1)) }
         shoot(dir, g, "almacen-02-mover", 900, 412) { it.selectTab(Screen.More); it.open(Screen.MoveStock(depot, 1, cargador, 7.0)) }
         repo.close()
     }

@@ -293,7 +293,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.GiftBatchDetail -> com.vitrinapos.ui.screens.GiftBatchDetailScreen(screen.id)
         is Screen.GiftRedeem -> com.vitrinapos.ui.screens.GiftRedeemScreen(screen.code)
         Screen.Payables -> com.vitrinapos.ui.screens.PayablesScreen()
-        Screen.Warehouses -> com.vitrinapos.ui.screens.WarehousesScreen()
+        is Screen.Warehouses -> com.vitrinapos.ui.screens.WarehousesScreen(screen.tab)
         is Screen.MoveStock -> com.vitrinapos.ui.screens.MoveStockScreen(screen.from, screen.to, screen.productId, screen.qty)
         is Screen.PayableDetail -> com.vitrinapos.ui.screens.PayableDetailScreen(screen.id)
         is Screen.PayableForm -> com.vitrinapos.ui.screens.PayableFormScreen(screen.id)
