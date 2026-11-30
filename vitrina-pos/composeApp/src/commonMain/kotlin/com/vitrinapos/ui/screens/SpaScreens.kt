@@ -175,7 +175,7 @@ fun SpaScreen(initialTab: Int = 0) {
     }
 }
 
-/** Paquetes, notas de salud y sesiones del cliente (en su ficha). */
+/** Ficha del cliente en el centro de masajes: cumpleaños, salud y consentimiento, paquetes, membresía y sesiones. */
 @Composable
 fun ClientSpaSection(client: Client) {
     val app = LocalAppState.current
@@ -183,55 +183,88 @@ fun ClientSpaSection(client: Client) {
     val sym = app.settings.currencySymbol
     val uses by app.repo.recentSessionUses.collectAsState()
     val active by app.repo.activePackages.collectAsState()
+    val version by app.repo.agendaVersion.collectAsState()
+    val products by app.repo.products.collectAsState()
     val packs by produceState(emptyList<ClientPackage>(), client.id, uses, active) { value = app.repo.packagesOfClient(client.id) }
     val history by produceState(emptyList<SessionUse>(), client.id, uses) { value = app.repo.sessionsOfClient(client.id) }
+    val visits by produceState(0, client.id, uses, version) {
+        value = app.repo.sessionsOfClient(client.id, 500).count { it.status == SpaStatus.OK } +
+            app.repo.appointmentsOfClient(client.id, 500).count { it.status == com.vitrinapos.data.AppointmentStatus.DONE && it.packageId == null }
+    }
     var using by remember { mutableStateOf<ClientPackage?>(null) }
-    if (client.healthNotes.isNotBlank()) AppCard(color = AppTheme.extra.warnSoft) {
+    var consent by remember { mutableStateOf(false) }
+    val line = listOfNotNull(
+        com.vitrinapos.data.Birthday.label(client.birthday).ifBlank { null }?.let { b ->
+            val d = com.vitrinapos.data.Birthday.daysUntil(client.birthday)
+            "🎂 cumple el $b" + when (d) { 0 -> " (¡hoy!)"; 1 -> " (mañana)"; in 2..7 -> " (en $d días)"; else -> "" }
+        },
+        if (visits > 0) "$visits ${if (visits == 1) "visita" else "visitas"}" else null,
+    )
+    if (line.isNotEmpty()) Text(line.joinToString(" · "), fontSize = 13.sp, color = AppTheme.extra.muted)
+    if (client.healthNotes.isNotBlank()) AppCard(color = AppTheme.extra.dangerSoft) {
         Row {
-            Icon(Icons.Rounded.WarningAmber, null, tint = AppTheme.extra.warn)
+            Icon(Icons.Rounded.WarningAmber, null, tint = AppTheme.extra.danger)
             Spacer(Modifier.width(8.dp))
             Column {
-                Text("Antes de empezar", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+                Text("Antes de empezar", fontWeight = FontWeight.Bold, color = AppTheme.extra.danger)
                 Text(client.healthNotes, fontSize = 13.sp)
             }
         }
     }
+    // Consentimiento y cuestionario de salud.
+    AppCard(onClick = if (app.can(Permission.CLIENTS)) ({ consent = true }) else null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Consentimiento y cuestionario de salud", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            val signed = client.consentAt
+            if (signed != null) Pill("Firmado ${Time.shortDate(signed)}", AppTheme.extra.ok, AppTheme.extra.okSoft)
+            else Pill("Falta", AppTheme.extra.warn, AppTheme.extra.warnSoft)
+        }
+        Text(client.consentNotes.ifBlank { "Toca para llenarlo con el cliente antes de su primera sesión." }, fontSize = 13.sp, color = AppTheme.extra.muted,
+            modifier = Modifier.padding(top = 4.dp))
+    }
     // Primero los que tienen sesiones por usar; luego los agotados o vencidos (para renovar).
     val shown = packs.filter { it.status == SpaStatus.OK }.sortedWith(compareBy<ClientPackage> { it.left() == 0L || it.expired() }.thenByDescending { it.createdAt })
-    if (shown.isEmpty()) return
-    SectionTitle("Paquetes")
-    shown.forEach { p ->
+    // De cada membresía, solo la más reciente (las anteriores ya se renovaron).
+    val latestMembership = shown.filter { it.membership == 1L }.groupBy { it.productId }.mapValues { (_, l) -> l.maxOf { it.createdAt } }
+    val visible = shown.filter { it.membership == 0L || latestMembership[it.productId] == it.createdAt }
+    if (visible.isNotEmpty()) SectionTitle("Paquetes y membresía")
+    visible.forEach { p ->
         val left = p.left()
         val expired = p.expired()
+        val member = p.membership == 1L
+        val product = p.productId?.let { id -> products.firstOrNull { it.id == id && it.active == 1L } }
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.name, fontWeight = FontWeight.Bold)
                     if (p.giftFrom.isNotBlank()) Text("🎁 Regalo de ${p.giftFrom}", fontSize = 12.sp, color = SpaColor, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable { app.open(Screen.GiftCard(p.id)) })
-                    Text("Comprado ${Time.date(p.createdAt)}" + (p.expiresAt?.takeIf { it > 0 }?.let { if (expired) " · venció ${Time.date(it)}" else " · vence ${Time.date(it)}" } ?: ""),
-                        fontSize = 12.sp, color = if (expired) AppTheme.extra.danger else AppTheme.extra.muted)
+                    val until = p.expiresAt?.takeIf { it > 0 }
+                    Text(
+                        if (member && until != null) (if (expired) "Venció el ${Time.date(until)}: renuévala" else "Se renueva el ${Time.date(until)}") + (product?.let { " · ${Money.format(it.price, sym)}" } ?: "")
+                        else "Comprado ${Time.date(p.createdAt)}" + (until?.let { if (expired) " · venció ${Time.date(it)}" else " · vence ${Time.date(it)}" } ?: ""),
+                        fontSize = 12.sp, color = if (expired) AppTheme.extra.danger else AppTheme.extra.muted,
+                    )
                 }
                 if (left > 0 && !expired) Column(horizontalAlignment = Alignment.End) {
-                    Text("$left", fontWeight = FontWeight.Bold, fontSize = 28.sp, color = SpaColor)
-                    Text(if (left == 1L) "disponible" else "disponibles", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text(if (member) "${p.used} de ${p.sessions}" else "$left", fontWeight = FontWeight.Bold, fontSize = if (member) 20.sp else 28.sp, color = SpaColor)
+                    Text(if (member) "usadas este mes" else if (left == 1L) "disponible" else "disponibles", fontSize = 12.sp, color = AppTheme.extra.muted)
                 } else Pill(if (expired && left > 0) "Vencido" else "Agotado", AppTheme.extra.muted, MaterialTheme.colorScheme.surfaceVariant)
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { if (p.sessions == 0L) 0f else p.used.toFloat() / p.sessions }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                 color = SpaColor, trackColor = SpaSoft)
-            Text("${p.used} usadas de ${p.sessions}", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
+            if (!member) Text("${p.used} usadas de ${p.sessions}", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(8.dp))
             if (left > 0 && !expired && app.can(Permission.SELL)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { using = p }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Usar 1 sesión") }
                 OutlinedButton(onClick = { app.open(Screen.AppointmentForm(clientId = client.id, packageId = p.id)) }, modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(14.dp)) { Text("Agendar") }
             }
-            val product = p.productId?.let { id -> app.repo.products.collectAsState().value.firstOrNull { it.id == id && it.active == 1L } }
-            if ((left <= 1 || expired) && product != null && app.can(Permission.SELL)) OutlinedButton(
+            if ((member || left <= 1 || expired) && product != null && app.can(Permission.SELL)) OutlinedButton(
                 onClick = { app.cart.add(CartLine.of(product)); app.cartClient = client; app.selectTab(Screen.Pos) },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(14.dp),
-            ) { Text("Comprar otro igual · ${Money.format(product.price, sym)}") }
+            ) { Text((if (member) "Renovar membresía · " else "Comprar otro igual · ") + Money.format(product.price, sym)) }
         }
     }
     ClientAppointments(client.id)
@@ -244,8 +277,10 @@ fun ClientSpaSection(client: Client) {
                 val p = byId[u.packageId]
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("${p?.name ?: "Paquete"} · sesión ${u.number} de ${p?.sessions ?: "?"}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(listOf(Time.dateTime(u.createdAt), u.therapist, u.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Text(listOf(Time.shortDate(u.createdAt), p?.name?.substringBefore(" · ") ?: "Sesión", u.therapist).filter { it.isNotBlank() }.joinToString(" · "), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        val extra = listOfNotNull(u.note.ifBlank { null }, if (u.tip > 0) "Propina ${Money.format(u.tip, sym)}." else null)
+                        Text(extra.joinToString(" ").ifBlank { "Sesión ${u.number} de ${p?.sessions ?: "?"}" + if (u.room.isNotBlank()) " · ${u.room}" else "" },
+                            fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
                     if (u.status == SpaStatus.VOID) Pill("Anulada", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
                     else TextButton(onClick = { app.open(Screen.SessionTicket(u.id)) }) { Text("Ticket", fontSize = 12.sp) }
@@ -253,7 +288,68 @@ fun ClientSpaSection(client: Client) {
             }
         }
     }
+    if (app.can(Permission.SELL)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { app.open(Screen.AppointmentForm(clientId = client.id)) }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Agendar cita") }
+        val usable = visible.firstOrNull { it.left() > 0 && !it.expired() }
+        if (usable != null) OutlinedButton(onClick = { using = usable }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Usar sesión") }
+    }
     using?.let { p -> UseSessionDialog(p, client) { id -> using = null; if (id != null) app.open(Screen.SessionTicket(id)) } }
+    if (consent) ConsentDialog(client) { consent = false }
+}
+
+/** Cuestionario de salud y consentimiento: se llena con el cliente y queda la fecha en que lo firmó. */
+@Composable
+private fun ConsentDialog(client: Client, onDone: () -> Unit) {
+    val app = LocalAppState.current
+    val scope = rememberSafeScope()
+    val old = client.consentNotes.split(" · ").associate { it.substringBefore(": ").trim() to it.substringAfter(": ", "").trim() }
+    val yesNo = listOf("Embarazo", "Presión alta", "Corazón o circulación")
+    val answers = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>().apply { yesNo.forEach { put(it, old[it] == "sí") } } }
+    var meds by remember { mutableStateOf(old["Medicamentos"]?.takeIf { it != "ninguno" } ?: "") }
+    var allergies by remember { mutableStateOf(old["Alergias"]?.takeIf { it != "ninguna" } ?: "") }
+    var injuries by remember { mutableStateOf(old["Lesiones"]?.takeIf { it != "ninguna" } ?: "") }
+    var signed by remember { mutableStateOf(client.consentAt != null) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDone() },
+        title = { Text("Cuestionario de salud") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(client.name, fontWeight = FontWeight.SemiBold)
+                yesNo.forEach { q ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(q, Modifier.weight(1f))
+                        FilterChip(selected = answers[q] == false, onClick = { answers[q] = false }, label = { Text("No") }, shape = RoundedCornerShape(10.dp))
+                        Spacer(Modifier.width(6.dp))
+                        FilterChip(selected = answers[q] == true, onClick = { answers[q] = true }, label = { Text("Sí") }, shape = RoundedCornerShape(10.dp))
+                    }
+                }
+                TextInput(meds, { meds = it }, "Medicamentos", placeholder = "Ninguno")
+                TextInput(allergies, { allergies = it }, "Alergias (aceites, cremas…)", placeholder = "Ninguna")
+                TextInput(injuries, { injuries = it }, "Lesiones o cirugías", placeholder = "Ninguna")
+                Row(Modifier.clickable { signed = !signed }, verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = signed, onCheckedChange = { signed = it })
+                    Text("El cliente leyó las respuestas y firmó el consentimiento", fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && signed, onClick = {
+                busy = true
+                val notes = (yesNo.map { "$it: ${if (answers[it] == true) "sí" else "no"}" } + listOf(
+                    "Medicamentos: ${meds.trim().ifBlank { "ninguno" }}", "Alergias: ${allergies.trim().ifBlank { "ninguna" }}", "Lesiones: ${injuries.trim().ifBlank { "ninguna" }}",
+                )).joinToString(" · ") { it.replace(" · ", ", ") }
+                // Lo importante pasa a las notas de salud (lo que ve el terapeuta antes de empezar), si no están ya.
+                val alerts = yesNo.filter { answers[it] == true } + listOf(allergies, injuries).map { it.trim() }.filter { it.isNotEmpty() }
+                val health = client.healthNotes.ifBlank { alerts.joinToString(". ") }
+                scope.launch {
+                    runCatching { app.repo.saveSpaFile(client, client.birthday, health, notes) }
+                        .onSuccess { app.toast("Cuestionario guardado"); onDone() }.onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDone) { Text("Cancelar") } },
+    )
 }
 
 /** Usar una sesión: terapeuta, cabina y nota. [onDone] recibe el id del uso (para el ticket) o null. */
@@ -267,6 +363,7 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
     val rooms = app.settings.spaRooms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     var room by remember { mutableStateOf(rooms.firstOrNull() ?: "") }
     var note by remember { mutableStateOf("") }
+    var tip by remember { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
     val left = pack.left()
     AlertDialog(
@@ -292,13 +389,14 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
                     }
                 }
                 TextInput(note, { note = it }, "Nota de la sesión (opcional)", placeholder = "Presión media, aceite de lavanda…")
+                com.vitrinapos.ui.components.MoneyInput(tip, { tip = it }, if (therapist.isNotBlank()) "Propina para $therapist (opcional)" else "Propina (opcional)")
             }
         },
         confirmButton = {
             Button(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
-                    runCatching { app.repo.useSession(pack.id, therapist, room, note) }
+                    runCatching { app.repo.useSession(pack.id, therapist, room, note, tip ?: 0) }
                         .onSuccess { id ->
                             // El ticket sale solo si hay impresora y se imprime al cobrar.
                             onDone(id)

@@ -9,6 +9,7 @@ import com.vitrinapos.data.SpaStatus
 import com.vitrinapos.data.Time
 import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.print.Ticket
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
@@ -182,6 +183,86 @@ class SpaTest {
         assertEquals(1L, r.prepaidSessions); assertEquals(375_000L, r.prepaidValue)
         assertEquals(listOf(laura.id), r.toRenew.map { it.first.id })
         assertTrue(r.expiring.isEmpty(), "vence en 90 días: todavía no sale en «vencen pronto»")
+        repo.close()
+    }
+
+    @Test
+    fun centroCompleto(): Unit = runBlocking {
+        val g = graph("centro")
+        val repo = g.repo
+        // "Prepara tu centro": servicios elegidos, cabinas, terapeutas con horario y almuerzo, y el horario del centro.
+        val presets = com.vitrinapos.data.SpaPreset.defaults
+        repo.setupSpa(presets.filter { it.sessions == 0 || it.membership }, listOf("Cabina 1", "Cabina 2"),
+            listOf(com.vitrinapos.data.Therapist("Ana", 30, 9 * 60, 17 * 60, 13 * 60), com.vitrinapos.data.Therapist("Luisa", 25, 12 * 60, 20 * 60)),
+            "09:00", "19:00", 10)
+        val st = kotlinx.coroutines.withTimeout(5_000) { repo.settings.first { it.spaSetupDone } }
+        assertTrue(st.spaSetupDone); assertEquals(10, st.spaBuffer); assertEquals("Cabina 1,Cabina 2", st.spaRooms)
+        val staff = com.vitrinapos.data.Therapists.parse(st.spaTherapists).associateBy { it.name }
+        assertEquals(13 * 60, staff["Ana"]!!.lunch); assertEquals(12 * 60, staff["Luisa"]!!.start); assertEquals(null, staff["Luisa"]!!.lunch)
+        // Lo viejo ("Ana:30") se sigue leyendo.
+        assertEquals(com.vitrinapos.data.Therapist("Ana", 30), com.vitrinapos.data.Therapists.parse("Ana:30").single())
+        val services = kotlinx.coroutines.withTimeout(5_000) { repo.products.first { l -> l.count { it.isService == 1L } == 5 } }.filter { it.isService == 1L }
+        assertEquals(5, services.size)
+        val member = services.single { it.membership == 1L }
+        assertEquals(4L, member.sessions); assertEquals(30L, member.sessionDays)
+        // Repetirlo no duplica los servicios.
+        repo.setupSpa(presets, listOf("Cabina 1", "Cabina 2"), emptyList(), "09:00", "19:00", 10)
+        kotlinx.coroutines.withTimeout(5_000) { repo.products.first { l -> l.count { it.isService == 1L } == 6 } }
+
+        val relax = services.first { it.name.startsWith("Masaje relajante") }
+        val c = g.client()
+        val day = Time.addDays(Time.startOfDay(), 1)
+        fun at(h: Int, m: Int = 0) = day + (h * 60L + m) * 60_000L
+        fun cita(start: Long, therapist: String, room: String, minutes: Int = 60) =
+            com.vitrinapos.data.Op.SaveAppointment(null, c.id, c.name, c.phone, relax.id, relax.name, null, therapist, room, start, minutes)
+        // Fuera del horario del centro, de la terapeuta o en su almuerzo, no.
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(8, 30), "Luisa", "Cabina 1")) }
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(18, 30), "Luisa", "Cabina 1")) }
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(10), "Luisa", "Cabina 1")) }
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(12, 30), "Ana", "Cabina 1")) }
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(16, 30), "Ana", "Cabina 1")) }
+        val a = repo.saveAppointment(cita(at(10), "Ana", "Cabina 1"))
+        // 10 minutos entre citas: a las 11:00 en la misma cabina no; a las 11:10 sí.
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(11), "Ana", "Cabina 2")) }
+        repo.saveAppointment(cita(at(11, 10), "Ana", "Cabina 2"))
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(12, 15), "Luisa", "Cabina 2")) }
+        repo.saveAppointment(cita(at(12, 20), "Luisa", "Cabina 2"))
+        // Mover una cita vieja sin cambiar la hora no revisa el horario de nuevo.
+        repo.updateSettings { it.copy(spaOpen = "10:30") }
+        kotlinx.coroutines.withTimeout(5_000) { repo.settings.first { it.spaOpen == "10:30" } }
+        repo.saveAppointment(cita(at(10), "Ana", "Cabina 1").copy(id = a, note = "Trae su aceite"))
+        assertFailsWith<IllegalStateException> { repo.saveAppointment(cita(at(10), "Ana", "Cabina 1").copy(id = a, startAt = at(10, 15))) }
+        repo.updateSettings { it.copy(spaOpen = "09:00") }
+        kotlinx.coroutines.withTimeout(5_000) { repo.settings.first { it.spaOpen == "09:00" } }
+
+        // Propina al terminar: sale en el reporte de la terapeuta.
+        repo.setAppointmentStatus(a, com.vitrinapos.data.AppointmentStatus.ARRIVED)
+        repo.setAppointmentStatus(a, com.vitrinapos.data.AppointmentStatus.DONE, tip = 30_000)
+        assertEquals(30_000L, repo.appointment(a)!!.tip)
+
+        // Membresía: al venderla queda marcada; la propina de una sesión también va al reporte.
+        g.sell(member, c)
+        val m = repo.packagesOfClient(c.id).single()
+        assertEquals(1L, m.membership)
+        assertTrue(m.expiresAt!! in Time.now() + 29 * 86_400_000L..Time.now() + 31 * 86_400_000L)
+        val use = repo.useSession(m.id, "Ana", "Cabina 2", "Tensión en hombros", tip = 20_000)
+        assertEquals(20_000L, repo.sessionUse(use)!!.tip)
+        val ana = repo.therapistReport(Time.startOfMonth(Time.startOfDay()), Long.MAX_VALUE).single { it.name == "Ana" }
+        assertEquals(50_000L, ana.tips)
+
+        // Cumpleaños y consentimiento en la ficha; el resumen del día los muestra.
+        assertEquals("12-04", com.vitrinapos.data.Birthday.normalize("4/12"))
+        assertEquals(null, com.vitrinapos.data.Birthday.normalize("31/2"))
+        assertEquals("4 dic", com.vitrinapos.data.Birthday.label("12-04"))
+        val soon = Time.local(Time.addDays(Time.startOfDay(), 3)).date
+        repo.saveSpaFile(c, "${soon.dayOfMonth}/${soon.monthNumber}", c.healthNotes, "Embarazo: no · Presión alta: no")
+        val c2 = repo.clientById(c.id)!!
+        assertTrue(c2.consentAt != null); assertEquals("Embarazo: no · Presión alta: no", c2.consentNotes)
+        assertEquals("Alergia al aceite de almendra", c2.healthNotes)
+        val today = repo.spaToday()
+        assertEquals(listOf(c.id), today.birthdays.map { it.first.id })
+        assertEquals(2, today.rooms)
+        assertFailsWith<IllegalStateException> { repo.saveClient(c.id, c.name, c.phone, "", "", "", "", birthday = "40/40") }
         repo.close()
     }
 }

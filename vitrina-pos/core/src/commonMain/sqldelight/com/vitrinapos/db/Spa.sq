@@ -13,7 +13,9 @@ CREATE TABLE clientPackage (
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
   -- Paquete de regalo: quién lo regaló (vacío = lo compró el mismo cliente).
-  giftFrom TEXT NOT NULL DEFAULT ''
+  giftFrom TEXT NOT NULL DEFAULT '',
+  -- Membresía: se renueva cada mes.
+  membership INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX clientPackage_client ON clientPackage(clientId);
@@ -31,7 +33,9 @@ CREATE TABLE sessionUse (
   userName TEXT NOT NULL DEFAULT '',
   deviceId TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  -- Propina para el terapeuta.
+  tip INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX sessionUse_package ON sessionUse(packageId);
@@ -85,6 +89,12 @@ SELECT * FROM sessionUse ORDER BY createdAt DESC, id DESC LIMIT ?;
 
 setUseStatus:
 UPDATE sessionUse SET status = ? WHERE id = ?;
+
+setMembership:
+UPDATE clientPackage SET membership = ? WHERE id = ?;
+
+setUseTip:
+UPDATE sessionUse SET tip = ? WHERE id = ?;
 
 setGiftFrom:
 UPDATE clientPackage SET giftFrom = ? WHERE id = ?;

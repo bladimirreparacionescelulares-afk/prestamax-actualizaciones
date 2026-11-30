@@ -16,6 +16,8 @@ import java.util.concurrent.TimeUnit
  * DATABASE_URL, DATA_DIR, TOKEN_SECRET, MASTER_KEY, ADMIN_TOKEN, PORT, HOST, RESEND_API_KEY, MAIL_FROM.
  */
 fun main() {
+    // Las reglas con hora local (horario del centro de masajes, cierres del día) usan la hora de República Dominicana.
+    if (System.getenv("TZ").isNullOrBlank()) java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(Tenants.ZONE))
     val log = LoggerFactory.getLogger("vitrina")
     fun env(k: String) = System.getenv(k)?.takeIf { it.isNotBlank() }
     fun required(k: String) = env(k) ?: error("Falta la variable de entorno $k")

@@ -50,6 +50,12 @@ data class AppSettings(
     val spaRooms: String = "Cabina 1,Cabina 2,Cabina 3",
     /** Terapeutas y su comisión: "Ana:30;Carlos:25". Vacío = los usuarios activos. */
     val spaTherapists: String = "",
+    /** Horario del centro ("09:00" a "19:00"; vacío = sin límite) y minutos entre citas para preparar la cabina. */
+    val spaOpen: String = "",
+    val spaClose: String = "",
+    val spaBuffer: Int = 0,
+    /** Ya pasó por "Prepara tu centro" (o lo hizo a mano). */
+    val spaSetupDone: Boolean = false,
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -164,6 +170,10 @@ data class AppSettings(
         "modSpa" to modSpa.toString(),
         "spaRooms" to spaRooms,
         "spaTherapists" to spaTherapists,
+        "spaOpen" to spaOpen,
+        "spaClose" to spaClose,
+        "spaBuffer" to spaBuffer.toString(),
+        "spaSetupDone" to spaSetupDone.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -274,6 +284,10 @@ data class AppSettings(
                 modSpa = b("modSpa", d.modSpa),
                 spaRooms = m["spaRooms"] ?: d.spaRooms,
                 spaTherapists = m["spaTherapists"] ?: d.spaTherapists,
+                spaOpen = m["spaOpen"] ?: d.spaOpen,
+                spaClose = m["spaClose"] ?: d.spaClose,
+                spaBuffer = i("spaBuffer", d.spaBuffer).coerceIn(0, 60),
+                spaSetupDone = b("spaSetupDone", d.spaSetupDone),
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),
@@ -343,11 +357,47 @@ enum class BusinessType(val title: String, val detail: String, val taller: Boole
     }
 }
 
-/** Lista de terapeutas del centro de masajes guardada en la configuración ("Ana:30;Carlos:25"). */
+/**
+ * Lista de terapeutas del centro de masajes guardada en la configuración: "Ana:30;Carlos:25", y con horario y
+ * almuerzo "Ana:30:09.00-17.00:13.00" (las horas con punto para no chocar con los dos puntos).
+ */
 object Therapists {
     fun parse(s: String): List<Therapist> = s.split(';').mapNotNull { e ->
-        val name = e.substringBefore(':').trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-        Therapist(name, e.substringAfter(':', "0").trim().toIntOrNull()?.coerceIn(0, 100) ?: 0)
+        val parts = e.split(':')
+        val name = parts[0].trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        val hours = parts.getOrNull(2)?.split('-')
+        Therapist(
+            name, parts.getOrNull(1)?.trim()?.toIntOrNull()?.coerceIn(0, 100) ?: 0,
+            start = hours?.getOrNull(0)?.let(Clock::parse), end = hours?.getOrNull(1)?.let(Clock::parse),
+            lunch = parts.getOrNull(3)?.let(Clock::parse),
+        )
     }
-    fun format(list: List<Therapist>) = list.filter { it.name.isNotBlank() }.joinToString(";") { "${it.name.replace(";", ",").replace(":", " ").trim()}:${it.pct}" }
+    fun format(list: List<Therapist>) = list.filter { it.name.isNotBlank() }.joinToString(";") { t ->
+        val base = "${t.name.replace(";", ",").replace(":", " ").trim()}:${t.pct}"
+        val hours = if (t.start != null && t.end != null) ":${Clock.format(t.start, '.')}-${Clock.format(t.end, '.')}" else if (t.lunch != null) ":" else ""
+        base + hours + (t.lunch?.let { ":${Clock.format(it, '.')}" } ?: "")
+    }
+}
+
+/** Horas del día en minutos (9:30 = 570): "09:30", "9.30", "9", "2:30 pm". */
+object Clock {
+    fun parse(text: String): Int? {
+        val t = text.trim().lowercase().replace(" ", "")
+        if (t.isEmpty()) return null
+        val pm = t.endsWith("pm"); val am = t.endsWith("am")
+        val parts = t.removeSuffix("pm").removeSuffix("am").split(':', '.')
+        var h = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        if (h !in 0..24 || m !in 0..59) return null
+        if (pm && h < 12) h += 12
+        if (am && h == 12) h = 0
+        return (h * 60 + m).coerceAtMost(24 * 60)
+    }
+    fun format(min: Int, sep: Char = ':') = "${(min / 60).toString().padStart(2, '0')}$sep${(min % 60).toString().padStart(2, '0')}"
+    /** 13:30 → "1:30 pm". */
+    fun label(min: Int): String {
+        val h = min / 60; val m = min % 60
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return "$h12${if (m > 0) ":" + m.toString().padStart(2, '0') else ""} ${if (h < 12 || h == 24) "am" else "pm"}"
+    }
 }

@@ -161,6 +161,8 @@ data class ProductDraft(
     /** Centro de masajes: paquete de sesiones (0 = no es paquete) y días que dura (0 = no vence). */
     val sessions: Int = 0,
     val sessionDays: Int = 0,
+    /** Membresía mensual: las sesiones se renuevan cada mes (se vende otra vez al renovar). */
+    val membership: Boolean = false,
 )
 
 @Serializable
@@ -209,11 +211,44 @@ data class SpaReport(
     val expiring: List<Pair<com.vitrinapos.db.ClientPackage, Client?>>, val toRenew: List<Pair<Client, Long>>,
 )
 
-/** Terapeuta y su comisión (en %). */
-data class Therapist(val name: String, val pct: Int)
+/** Terapeuta, su comisión (en %), su horario y su almuerzo (minutos del día; null = sin límite). El almuerzo dura una hora. */
+data class Therapist(val name: String, val pct: Int, val start: Int? = null, val end: Int? = null, val lunch: Int? = null) {
+    /** El terapeuta no trabaja en [from, to) (minutos del día): fuera de su horario o en el almuerzo. */
+    fun offDuring(from: Int, to: Int): String? {
+        if (start != null && from < start) return "entra a las ${Clock.label(start)}"
+        if (end != null && to > end) return "sale a las ${Clock.label(end)}"
+        if (lunch != null && from < lunch + LUNCH && to > lunch) return "almuerza de ${Clock.label(lunch)} a ${Clock.label(lunch + LUNCH)}"
+        return null
+    }
+    companion object { const val LUNCH = 60 }
+}
 
-/** Lo que hizo un terapeuta en un período: sesiones, su valor y la comisión. */
-data class TherapistReport(val name: String, val sessions: Int, val value: Long, val pct: Int, val commission: Long)
+/** Lo que hizo un terapeuta en un período: sesiones, su valor, la comisión y las propinas. */
+data class TherapistReport(val name: String, val sessions: Int, val value: Long, val pct: Int, val commission: Long, val tips: Long = 0)
+
+/** Servicio sugerido en "Prepara tu centro". */
+data class SpaPreset(
+    val name: String, val detail: String, val price: Long, val minutes: Int = 60,
+    val sessions: Int = 0, val days: Int = 0, val membership: Boolean = false,
+) {
+    companion object {
+        /** Los más comunes en RD (precios en centavos). */
+        val defaults = listOf(
+            SpaPreset("Masaje relajante 60 min", "Sesión suelta", 180_000),
+            SpaPreset("Masaje descontracturante 60 min", "Sesión suelta", 220_000),
+            SpaPreset("Piedras calientes 90 min", "Sesión suelta", 280_000, minutes = 90),
+            SpaPreset("Paquete relajante · 10 sesiones", "Vence en 6 meses · ahorra 2 sesiones", 1_440_000, sessions = 10, days = 180),
+            SpaPreset("Membresía mensual · 4 sesiones", "Se renueva cada mes", 600_000, sessions = 4, days = 30, membership = true),
+            SpaPreset("Limpieza facial 45 min", "Sesión suelta", 150_000, minutes = 45),
+        )
+    }
+}
+
+/** Resumen del día del centro de masajes (panel de la agenda y el inicio). */
+data class SpaToday(
+    val appointments: Int, val roomsFree: Int, val rooms: Int, val toConfirmTomorrow: Int,
+    val birthdays: List<Pair<Client, Long>>, val toRenew: List<Pair<Client, Long>>,
+)
 
 /** Estado de un paquete de sesiones o de una sesión usada (centro de masajes). */
 object SpaStatus {
@@ -664,6 +699,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         }.also { id ->
                             op.creditLimit?.let { db.clientQueries.setCreditLimit(it.coerceAtLeast(0), id) }
                             op.healthNotes?.let { db.clientQueries.setHealthNotes(it.trim(), id) }
+                            op.birthday?.let { db.clientQueries.setBirthday(Birthday.normalize(it) ?: throw RuleException("El cumpleaños no es válido: escríbelo como 4/12"), id) }
+                            op.consentNotes?.let { db.clientQueries.setConsent(op.consentAt ?: now, it.trim(), id) }
                         },
                     )
                     is Op.DeleteClient -> {
@@ -1026,6 +1063,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun saveExtras(d: ProductDraft, id: Long) {
         db.productQueries.setExtras(if (d.serialized) 1 else 0, d.variantGroup.trim(), d.variantName.trim(), id)
         db.productQueries.setSessions(d.sessions.coerceIn(0, 1000).toLong(), d.sessionDays.coerceIn(0, 3650).toLong(), id)
+        db.productQueries.setMembership(if (d.membership && d.sessions > 0) 1 else 0, id)
         val owner = d.variantGroup.removePrefix("g").toLongOrNull()
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
     }
@@ -1580,10 +1618,28 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.service.isBlank()) throw RuleException("Elige el servicio o el paquete")
         if (op.minutes !in 5..600) throw RuleException("La duración no es válida")
         val end = op.startAt + op.minutes * 60_000L
-        for (o in db.agendaQueries.overlapping(end, op.startAt, op.id ?: -1).executeAsList()) {
+        val s = currentSettings()
+        val old = op.id?.let { db.agendaQueries.byId(it).executeAsOneOrNull() }
+        // El horario solo se revisa si la cita es nueva o cambia de hora o de terapeuta (las viejas se pueden editar).
+        if (old == null || old.startAt != op.startAt || old.minutes != op.minutes.toLong() || old.therapist != op.therapist.trim()) {
+            val t = Time.local(op.startAt)
+            val from = t.hour * 60 + t.minute
+            val to = from + op.minutes
+            val open = Clock.parse(s.spaOpen); val close = Clock.parse(s.spaClose)
+            if (open != null && from < open) throw RuleException("El centro abre a las ${Clock.label(open)}")
+            if (close != null && to > close) throw RuleException("El centro cierra a las ${Clock.label(close)}: la cita terminaría a las ${Clock.label(to)}")
+            Therapists.parse(s.spaTherapists).firstOrNull { it.name == op.therapist.trim() }?.offDuring(from, to)?.let {
+                throw RuleException("${op.therapist.trim()} $it")
+            }
+        }
+        // Entre una cita y otra quedan [spaBuffer] minutos para preparar la cabina.
+        val gap = s.spaBuffer.coerceIn(0, 60) * 60_000L
+        for (o in db.agendaQueries.overlapping(end + gap, op.startAt - gap, op.id ?: -1).executeAsList()) {
             val range = "${Time.time(o.startAt)} a ${Time.time(o.startAt + o.minutes * 60_000L)}"
-            if (op.therapist.isNotBlank() && o.therapist == op.therapist) throw RuleException("${op.therapist} ya tiene una cita de $range (${o.clientName})")
-            if (op.room.isNotBlank() && o.room == op.room) throw RuleException("${op.room} está ocupada de $range (${o.clientName})")
+            val tight = o.startAt < end && o.startAt + o.minutes * 60_000L > op.startAt
+            val why = if (tight) "" else " y hacen falta ${s.spaBuffer} min entre citas"
+            if (op.therapist.isNotBlank() && o.therapist == op.therapist) throw RuleException("${op.therapist} ya tiene una cita de $range (${o.clientName})$why")
+            if (op.room.isNotBlank() && o.room == op.room) throw RuleException("${op.room} está ocupada de $range (${o.clientName})$why")
         }
         // Valor de la sesión para las comisiones: el precio del servicio, o el del paquete entre sus sesiones.
         val product = op.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
@@ -1593,7 +1649,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 op.startAt, op.minutes.toLong(), AppointmentStatus.PENDING, op.note.trim(), price, op.user, now, now)
             db.agendaQueries.lastId().executeAsOne().also { tagBranch("appointment", it) }
         } else {
-            val old = db.agendaQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La cita no existe")
+            old ?: throw RuleException("La cita no existe")
             if (old.status == AppointmentStatus.DONE) throw RuleException("Esta cita ya se terminó")
             db.agendaQueries.update(op.clientId, op.clientName.trim(), op.phone.trim(), op.productId, op.service.trim(), op.packageId, op.therapist.trim(), op.room.trim(),
                 op.startAt, op.minutes.toLong(), op.note.trim(), price, now, op.id)
@@ -1607,11 +1663,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val a = db.agendaQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La cita no existe")
         if (a.status == AppointmentStatus.DONE && op.status != AppointmentStatus.DONE) throw RuleException("Esta cita ya se terminó")
         if (op.status == AppointmentStatus.DONE && a.status != AppointmentStatus.DONE && a.packageId != null) {
-            val useId = useSessionLocal(Op.UseSession(a.packageId, a.therapist, a.room, a.note, op.deviceId, op.user), now)
+            val useId = useSessionLocal(Op.UseSession(a.packageId, a.therapist, a.room, a.note, op.deviceId, op.user, tip = op.tip), now)
             db.agendaQueries.setUse(useId, AppointmentStatus.DONE, now, a.id)
             return useId
         }
         db.agendaQueries.setStatus(op.status, now, a.id)
+        if (op.status == AppointmentStatus.DONE && op.tip > 0) db.agendaQueries.setTip(op.tip, now, a.id)
         return a.useId ?: 0
     }
 
@@ -1625,6 +1682,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val id = db.spaQueries.lastId().executeAsOne()
         tagBranch("sessionUse", id)
         db.spaQueries.setUsed(p.used + 1, p.id)
+        if (op.tip > 0) db.spaQueries.setUseTip(op.tip, id)
         return id
     }
 
@@ -1734,6 +1792,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 op.createdAt)
             val packId = db.spaQueries.lastId().executeAsOne()
             tagBranch("clientPackage", packId)
+            if (p.membership == 1L) db.spaQueries.setMembership(1, packId)
             if (op.giftClientId != null) db.spaQueries.setGiftFrom(op.giftFrom.trim().ifBlank { op.clientName }.ifBlank { "Un amigo" }, packId)
         }
         if (op.quoteId != null) db.quoteQueries.setStatus(QuoteStatus.SOLD, saleId, op.createdAt, op.quoteId)
@@ -2127,8 +2186,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Clientes y proveedores =================
 
-    suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String, healthNotes: String? = null): Long =
-        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes)).asId()
+    suspend fun saveClient(id: Long?, name: String, phone: String, email: String, docId: String, address: String, notes: String, healthNotes: String? = null, birthday: String? = null): Long =
+        run(Op.SaveClient(id, name, phone, email, docId, address, notes, healthNotes = healthNotes, birthday = birthday)).asId()
 
     suspend fun deleteClient(id: Long) { run(Op.DeleteClient(id)) }
 
@@ -2204,8 +2263,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun sessionUse(id: Long): com.vitrinapos.db.SessionUse? = withContext(io) { db.spaQueries.useById(id).executeAsOneOrNull() }
 
     /** Usa una sesión del paquete. Devuelve el id del uso (para imprimir el ticket). */
-    suspend fun useSession(packageId: Long, therapist: String, room: String, note: String = ""): Long =
-        run(Op.UseSession(packageId, therapist, room, note, deviceId, userName)).asId()
+    suspend fun useSession(packageId: Long, therapist: String, room: String, note: String = "", tip: Long = 0): Long =
+        run(Op.UseSession(packageId, therapist, room, note, deviceId, userName, tip = tip.coerceAtLeast(0))).asId()
 
     suspend fun voidSessionUse(id: Long, reason: String) { run(Op.VoidSessionUse(id, reason, userName)) }
 
@@ -2222,7 +2281,53 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun saveAppointment(op: Op.SaveAppointment): Long = run(op.copy(user = userName)).asId()
 
     /** Cambia el estado de una cita. Devuelve el id de la sesión usada (0 si no se usó ninguna). */
-    suspend fun setAppointmentStatus(id: Long, status: String): Long = run(Op.SetAppointmentStatus(id, status, deviceId, userName)).asId()
+    suspend fun setAppointmentStatus(id: Long, status: String, tip: Long = 0): Long =
+        run(Op.SetAppointmentStatus(id, status, deviceId, userName, tip.coerceAtLeast(0))).asId()
+
+    /** Cumpleaños, consentimiento y notas de salud del cliente (centro de masajes). */
+    suspend fun saveSpaFile(c: Client, birthday: String, healthNotes: String, consentNotes: String?) {
+        run(Op.SaveClient(c.id, c.name, c.phone, c.email, c.docId, c.address, c.notes, healthNotes = healthNotes, birthday = birthday, consentNotes = consentNotes))
+    }
+
+    /** Resumen del día para la agenda: citas, cabinas libres ahora, por confirmar mañana, cumpleaños y paquetes por renovar. */
+    suspend fun spaToday(now: Long = Time.now()): SpaToday = withContext(io) {
+        val day = Time.startOfDay(now)
+        val tomorrow = Time.addDays(day, 1)
+        val gone = setOf(AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW)
+        val today = db.agendaQueries.between(day, tomorrow).executeAsList().filter { it.status !in gone }
+        val rooms = currentSettings().spaRooms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val busy = today.filter { it.status != AppointmentStatus.DONE && it.startAt <= now && it.startAt + it.minutes * 60_000L > now }.map { it.room }.toSet()
+        val confirm = db.agendaQueries.between(tomorrow, Time.addDays(tomorrow, 1)).executeAsList().count { it.status == AppointmentStatus.PENDING && it.remindedAt == null }
+        val birthdays = db.clientQueries.withBirthday().executeAsList()
+            .mapNotNull { c -> Birthday.daysUntil(c.birthday, now)?.takeIf { it <= 7 }?.let { c to Time.addDays(day, it) } }.sortedBy { it.second }
+        // Paquetes por renovar: clientes cuyos paquetes vigentes suman 1 sesión o menos.
+        val clients = db.clientQueries.selectAll().executeAsList().associateBy { it.id }
+        val renew = db.spaQueries.allPackages().executeAsList().groupBy { it.clientId }.mapNotNull { (cid, packs) ->
+            val left = packs.filter { (it.expiresAt ?: 0) == 0L || it.expiresAt!! > now }.sumOf { it.sessions - it.used }
+            if (left <= 1) clients[cid]?.let { it to left } else null
+        }.sortedBy { it.second }
+        SpaToday(today.size, rooms.count { it !in busy }, rooms.size, confirm, birthdays, renew)
+    }
+
+    /**
+     * "Prepara tu centro": crea los servicios elegidos (con sus paquetes y membresías), las cabinas, los terapeutas y el
+     * horario, todo de una vez.
+     */
+    suspend fun setupSpa(services: List<SpaPreset>, rooms: List<String>, therapists: List<Therapist>, open: String, close: String, buffer: Int) {
+        val existing = products.value.map { it.name.lowercase() }.toSet()
+        for (p in services) {
+            if (p.name.lowercase() in existing) continue
+            saveProduct(ProductDraft(null, p.name, "", null, null, 0, p.price, 0.0, 0.0, "servicio", true, false, null, p.detail,
+                isService = true, sessions = p.sessions, sessionDays = p.days, membership = p.membership))
+        }
+        updateSettings {
+            it.copy(
+                spaRooms = rooms.map { r -> r.replace(",", " ").trim() }.filter { r -> r.isNotEmpty() }.joinToString(",").ifBlank { it.spaRooms },
+                spaTherapists = if (therapists.any { t -> t.name.isNotBlank() }) Therapists.format(therapists) else it.spaTherapists,
+                spaOpen = open, spaClose = close, spaBuffer = buffer.coerceIn(0, 60), spaSetupDone = true,
+            )
+        }
+    }
 
     suspend fun markReminded(id: Long) { run(Op.MarkReminded(id)) }
 
@@ -2274,16 +2379,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val pr = p.productId?.let { id -> products.getOrPut(id) { db.productQueries.selectById(id).executeAsOneOrNull() } } ?: return 0
             return if (pr.sessions > 0) pr.price / pr.sessions else 0
         }
-        val rows = mutableListOf<Pair<String, Long>>()
+        data class Row(val name: String, val value: Long, val tip: Long)
+        val rows = mutableListOf<Row>()
         db.spaQueries.usesBetween(from, to).executeAsList().filter { it.status == SpaStatus.OK && it.therapist.isNotBlank() }
-            .forEach { rows += it.therapist to perSession(it.packageId) }
+            .forEach { rows += Row(it.therapist, perSession(it.packageId), it.tip) }
         // Citas terminadas sin paquete (servicio suelto): su precio.
         db.agendaQueries.between(from, to).executeAsList().filter { it.status == AppointmentStatus.DONE && it.packageId == null && it.therapist.isNotBlank() }
-            .forEach { rows += it.therapist to it.price }
-        rows.groupBy { it.first }.map { (name, list) ->
-            val value = list.sumOf { it.second }
+            .forEach { rows += Row(it.therapist, it.price, it.tip) }
+        rows.groupBy { it.name }.map { (name, list) ->
+            val value = list.sumOf { it.value }
             val pct = rates[name] ?: 0
-            TherapistReport(name, list.size, value, pct, value * pct / 100)
+            TherapistReport(name, list.size, value, pct, value * pct / 100, list.sumOf { it.tip })
         }.sortedByDescending { it.sessions }
     }
 

@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Description
@@ -153,7 +156,13 @@ fun HomeScreen() {
 
             // Accesos rápidos
             // Accesos según los permisos del usuario.
-            val quick = listOf(
+            val spaHome = s.modSpa && s.businessType == com.vitrinapos.data.BusinessType.SPA.name
+            val quick = if (spaHome) listOf(
+                Triple(Icons.Rounded.CalendarMonth, "Nueva cita", Screen.AppointmentForm(day = today)),
+                Triple(Icons.Rounded.Spa, "Paquetes", Screen.Spa),
+                Triple(Icons.Rounded.People, "Clientes", Screen.Clients),
+                Triple(Icons.Rounded.PointOfSale, "Caja", Screen.Cash),
+            ).filter { app.allows(it.third) } else listOf(
                 Triple(Icons.Rounded.AddBox, "Nuevo producto", Screen.ProductForm()),
                 Triple(Icons.Rounded.Description, "Cotización", Screen.QuoteEditor()),
                 Triple(Icons.Rounded.Build, "Recibir equipo", Screen.RepairReceive()),
@@ -324,23 +333,58 @@ private fun OverdueCreditCard() {
     }
 }
 
-/** Centro de masajes: citas de hoy y la próxima. */
+/** Centro de masajes: la agenda de hoy primero (las próximas citas), y "Prepara tu centro" mientras no esté listo. */
 @Composable
 private fun TodayAppointmentsCard() {
     val app = LocalAppState.current
-    if (!app.settings.modSpa || !app.allows(Screen.Agenda)) return
-    val version by app.repo.agendaVersion.collectAsState()
-    val today = version.filter { it.startAt < Time.addDays(Time.startOfDay(), 1) && it.status !in setOf(com.vitrinapos.data.AppointmentStatus.CANCELLED) }
-    val next = today.filter { it.status !in setOf(com.vitrinapos.data.AppointmentStatus.DONE, com.vitrinapos.data.AppointmentStatus.NO_SHOW) }.minByOrNull { it.startAt }
-    AppCard(onClick = { app.open(Screen.Agenda) }) {
+    val st = app.settings
+    if (!st.modSpa || !app.allows(Screen.Agenda)) return
+    val products by app.repo.products.collectAsState()
+    // Recién creada la cuenta como centro de masajes (sin servicios todavía): el asistente sale solo una vez.
+    val canSetup = !st.spaSetupDone && app.can(com.vitrinapos.data.Permission.SETTINGS)
+    LaunchedEffect(canSetup) {
+        if (canSetup && !app.spaSetupLater && st.businessType == com.vitrinapos.data.BusinessType.SPA.name && products.none { it.isService == 1L }) {
+            app.spaSetupLater = true
+            app.open(Screen.SpaSetup)
+        }
+    }
+    if (canSetup) AppCard(onClick = { app.open(Screen.SpaSetup) }, color = MaterialTheme.colorScheme.primaryContainer) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Prepara tu centro", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("4 pasos: servicios y precios, cabinas, terapeutas con su comisión y el horario.", fontSize = 13.sp)
+            }
+            Pill("Empezar", MaterialTheme.colorScheme.onPrimary, MaterialTheme.colorScheme.primary)
+        }
+    }
+    val version by app.repo.agendaVersion.collectAsState()
+    val gone = setOf(com.vitrinapos.data.AppointmentStatus.CANCELLED, com.vitrinapos.data.AppointmentStatus.NO_SHOW)
+    val today = version.filter { it.startAt >= Time.startOfDay() && it.startAt < Time.addDays(Time.startOfDay(), 1) && it.status !in gone }.sortedBy { it.startAt }
+    val coming = today.filter { it.status != com.vitrinapos.data.AppointmentStatus.DONE && it.startAt + it.minutes * 60_000L > Time.now() }
+    AppCard(padding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { app.open(Screen.Agenda) }) {
             com.vitrinapos.ui.theme.AppIcon(Icons.Rounded.CalendarMonth, null, 24.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (today.isEmpty()) "Sin citas hoy" else "${today.size} ${if (today.size == 1) "cita" else "citas"} hoy", fontWeight = FontWeight.SemiBold)
-                Text(next?.let { "Próxima: ${Time.time(it.startAt)} · ${it.clientName} · ${it.service}" + if (it.therapist.isNotBlank()) " · ${it.therapist}" else "" } ?: "Toca para ver la agenda",
-                    style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted, maxLines = 1)
+                Text(if (today.isEmpty()) "Sin citas hoy" else "${today.size} ${if (today.size == 1) "cita" else "citas"} hoy", fontWeight = FontWeight.Bold)
+                Text(coming.firstOrNull()?.let { "Próxima a las ${Time.time(it.startAt)}" } ?: "Toca para ver la agenda", style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted)
+            }
+            androidx.compose.material3.TextButton(onClick = { app.open(Screen.AppointmentForm(day = Time.startOfDay())) }) { Text("+ Cita") }
+        }
+        coming.take(4).forEach { a ->
+            Divider()
+            val (fg, bg) = apptColors(a.status)
+            Row(Modifier.fillMaxWidth().clickable { app.open(Screen.AppointmentDetail(a.id)) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(Time.time(a.startAt).replace(". m.", "m"), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, modifier = Modifier.width(76.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(a.clientName, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(listOf(a.service, a.therapist, a.room).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
+                }
+                Pill(com.vitrinapos.data.AppointmentStatus.label(a.status), fg, bg)
             }
         }
+        if (coming.size > 4) Text("y ${coming.size - 4} más · ver la agenda", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { app.open(Screen.Agenda) }.padding(vertical = 8.dp))
+        else Spacer(Modifier.height(8.dp))
     }
 }

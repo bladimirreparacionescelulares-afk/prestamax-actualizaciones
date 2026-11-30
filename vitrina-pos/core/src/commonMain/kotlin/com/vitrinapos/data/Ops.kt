@@ -43,6 +43,11 @@ sealed class Op {
         val creditLimit: Long? = null,
         /** Centro de masajes: notas de salud (null = no se cambian). */
         val healthNotes: String? = null,
+        /** Cumpleaños "MM-DD" (null = no se cambia; "" = se borra). */
+        val birthday: String? = null,
+        /** Consentimiento firmado: respuestas del cuestionario de salud (null = no se cambia) y cuándo se firmó. */
+        val consentNotes: String? = null,
+        val consentAt: Long? = null,
     ) : Op()
 
     @Serializable @SerialName("clientDel")
@@ -104,6 +109,8 @@ sealed class Op {
     @Serializable @SerialName("sessionUse")
     data class UseSession(
         val packageId: Long, val therapist: String, val room: String, val note: String = "", val deviceId: String = "", val user: String = "",
+        /** Propina para el terapeuta. */
+        val tip: Long = 0,
     ) : Op()
 
     /** Cita del centro de masajes (nueva o cambiada). Devuelve su id. */
@@ -115,7 +122,7 @@ sealed class Op {
 
     /** Cambia el estado de una cita. Al terminarla con paquete, se usa la sesión (devuelve el id del uso, para el ticket). */
     @Serializable @SerialName("appointmentStatus")
-    data class SetAppointmentStatus(val id: Long, val status: String, val deviceId: String = "", val user: String = "") : Op()
+    data class SetAppointmentStatus(val id: Long, val status: String, val deviceId: String = "", val user: String = "", val tip: Long = 0) : Op()
 
     /** Se le envió el recordatorio de la cita al cliente. */
     @Serializable @SerialName("appointmentReminded")

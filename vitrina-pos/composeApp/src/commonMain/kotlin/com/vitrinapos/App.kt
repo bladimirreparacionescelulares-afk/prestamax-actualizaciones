@@ -283,6 +283,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.AppointmentDetail -> AppointmentDetailScreen(screen.id)
         Screen.AgendaReminders -> AgendaRemindersScreen()
         is Screen.GiftCard -> GiftCardScreen(screen.packageId)
+        Screen.SpaSetup -> com.vitrinapos.ui.screens.SpaSetupScreen()
         is Screen.SessionTicket -> SessionTicketScreen(screen.id)
         Screen.Receivables -> ReceivablesScreen()
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()

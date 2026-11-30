@@ -1,0 +1,8 @@
+-- Versión 19 -> 20: centro de masajes más completo (cumpleaños, consentimiento, propinas y membresías).
+ALTER TABLE client ADD COLUMN birthday TEXT NOT NULL DEFAULT '';
+ALTER TABLE client ADD COLUMN consentAt INTEGER;
+ALTER TABLE client ADD COLUMN consentNotes TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessionUse ADD COLUMN tip INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE appointment ADD COLUMN tip INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN membership INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE clientPackage ADD COLUMN membership INTEGER NOT NULL DEFAULT 0;

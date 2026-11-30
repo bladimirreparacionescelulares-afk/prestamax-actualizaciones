@@ -137,18 +137,21 @@ fun ClientFormScreen(id: Long?) {
     var address by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var health by remember { mutableStateOf("") }
+    var birthday by remember { mutableStateOf("") }
     var showErrors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     LaunchedEffect(id) {
         if (id != null) app.repo.clientById(id)?.let { c ->
-            name = c.name; phone = c.phone; email = c.email; docId = c.docId; address = c.address; notes = c.notes; health = c.healthNotes
+            name = c.name; phone = c.phone; email = c.email; docId = c.docId; address = c.address; notes = c.notes; health = c.healthNotes; birthday = com.vitrinapos.data.Birthday.input(c.birthday)
         }
     }
     fun save() {
         showErrors = true
         if (name.isBlank()) return
+        val spa = app.settingsNow.modSpa
+        if (spa && com.vitrinapos.data.Birthday.normalize(birthday) == null) return
         scope.launch {
-            val newId = app.repo.saveClient(id, name, phone, email, docId, address, notes, healthNotes = if (app.settingsNow.modSpa) health else null)
+            val newId = app.repo.saveClient(id, name, phone, email, docId, address, notes, healthNotes = if (spa) health else null, birthday = if (spa) birthday else null)
             // Si venía del cobro sin cliente, lo deja elegido.
             if (id == null && app.cart.isNotEmpty() && app.cartClient == null) app.cartClient = app.repo.clientById(newId)
             app.toast("Cliente guardado")
@@ -168,6 +171,8 @@ fun ClientFormScreen(id: Long?) {
         TextInput(address, { address = it }, "Dirección")
         TextInput(notes, { notes = it }, "Notas", singleLine = false, minLines = 2)
         if (app.settings.modSpa) {
+            TextInput(birthday, { birthday = it }, "Cumpleaños (día/mes)", placeholder = "4/12",
+                error = if (com.vitrinapos.data.Birthday.normalize(birthday) == null) "Escríbelo como día/mes: 4/12" else null)
             TextInput(health, { health = it }, "Notas de salud y preferencias", singleLine = false, minLines = 2,
                 placeholder = "Alergias, lesiones, embarazo, presión preferida…")
             Text("Se muestran al terapeuta antes de cada sesión.", fontSize = 12.sp, color = AppTheme.extra.muted)

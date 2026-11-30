@@ -10,7 +10,11 @@ CREATE TABLE client (
   -- Ventas a crédito: lo máximo que puede deber (0 = sin crédito).
   creditLimit INTEGER NOT NULL DEFAULT 0,
   -- Centro de masajes: alergias, lesiones y preferencias que se ven antes de cada sesión.
-  healthNotes TEXT NOT NULL DEFAULT ''
+  healthNotes TEXT NOT NULL DEFAULT '',
+  -- Cumpleaños (MM-DD) y consentimiento firmado con las respuestas del cuestionario de salud.
+  birthday TEXT NOT NULL DEFAULT '',
+  consentAt INTEGER,
+  consentNotes TEXT NOT NULL DEFAULT ''
 );
 
 selectAll:
@@ -27,6 +31,15 @@ UPDATE client SET name = ?, phone = ?, email = ?, docId = ?, address = ?, notes 
 
 setHealthNotes:
 UPDATE client SET healthNotes = ? WHERE id = ?;
+
+setBirthday:
+UPDATE client SET birthday = ? WHERE id = ?;
+
+setConsent:
+UPDATE client SET consentAt = ?, consentNotes = ? WHERE id = ?;
+
+withBirthday:
+SELECT * FROM client WHERE birthday != '';
 
 setCreditLimit:
 UPDATE client SET creditLimit = ? WHERE id = ?;
