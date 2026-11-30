@@ -52,6 +52,16 @@ object RowCodec {
             "giftCard", "id" to L, "code" to S, "batchId" to L, "status" to S, "balance" to L, "saleId" to L, "soldAt" to L, "clientId" to L,
             "packageId" to L, "toName" to S, "fromName" to S, "usedAt" to L, "updatedAt" to L, "createdAt" to L,
         ),
+        // Cuentas por pagar y sus pagos.
+        t(
+            "payable", "id" to L, "kind" to S, "supplierId" to L, "supplierName" to S, "concept" to S, "docNumber" to S, "purchaseId" to L,
+            "receivedId" to L, "amount" to L, "balance" to L, "dueAt" to L, "status" to S, "recurring" to S, "note" to S, "userName" to S,
+            "branchId" to L, "createdAt" to L, "updatedAt" to L,
+        ),
+        t(
+            "payablePayment", "id" to L, "payableId" to L, "amount" to L, "method" to S, "note" to S, "status" to S, "userName" to S,
+            "deviceId" to S, "branchId" to L, "createdAt" to L,
+        ),
         t("giftUse", "id" to L, "cardId" to L, "saleId" to L, "amount" to L, "status" to S, "userName" to S, "createdAt" to L),
         // Centro de masajes: paquetes de los clientes y sesiones usadas.
         t(

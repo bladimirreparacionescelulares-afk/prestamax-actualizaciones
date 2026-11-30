@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -263,6 +264,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
     var ncf by remember { mutableStateOf(prefill?.ncf.orEmpty()) }
     var date by remember { mutableStateOf(dateText(prefill?.date ?: Time.now())) }
     var payment by remember { mutableStateOf("Contado") }
+    var creditDays by remember { mutableStateOf(30) }
     var tax by remember { mutableStateOf<Long?>(prefill?.tax ?: 0) }
     var note by remember { mutableStateOf(prefill?.note.orEmpty()) }
     var tried by remember { mutableStateOf(false) }
@@ -307,6 +309,15 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                     TextInput(date, { date = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Fecha de la factura", Modifier.weight(1f),
                         error = if (docDate == null) "Usa día/mes/año" else null, placeholder = "dd/mm/aaaa")
                     DropdownField("Pago", payment, listOf("Contado", "Crédito", "Transferencia", "Tarjeta"), { it }, { payment = it ?: "Contado" }, Modifier.weight(1f), noneLabel = null)
+                }
+            }
+            // A crédito: queda en Cuentas por pagar con su vencimiento.
+            if (payment == PaymentMethods.CREDIT) item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Vence en", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    listOf(15, 30, 45, 60, 90).forEach { d ->
+                        androidx.compose.material3.FilterChip(selected = creditDays == d, onClick = { creditDays = d }, label = { Text("$d días") }, shape = RoundedCornerShape(10.dp))
+                    }
                 }
             }
             itemsIndexed(lines, key = { _, l -> l.product.id }) { i, l ->
@@ -378,6 +389,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                                         if (q <= 0) null else PurchaseLine(l.product.id, q, l.cost ?: 0, l.serials)
                                     },
                                     tax ?: 0, payment, note,
+                                    dueAt = if (payment == PaymentMethods.CREDIT) Time.addDays(Time.startOfDay(docDate), creditDays) + 86_399_000L else null,
                                 )
                             }.onSuccess { id -> app.toast("Compra registrada"); app.replace(Screen.PurchaseDetail(id)) }
                                 .onFailure { app.toast(it.message ?: "No se pudo guardar"); saving = false }

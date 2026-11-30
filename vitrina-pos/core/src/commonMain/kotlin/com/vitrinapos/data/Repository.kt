@@ -882,6 +882,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     }
                     is Op.SavePurchase -> JsonPrimitive(savePurchaseLocal(op, now))
                     is Op.VoidPurchase -> { voidPurchaseLocal(op, now); JsonNull }
+                    is Op.SavePayable -> JsonPrimitive(savePayableLocal(op, now))
+                    is Op.PayPayable -> JsonPrimitive(payPayableLocal(op, now))
+                    is Op.VoidPayablePayment -> { voidPayablePaymentLocal(op, now); JsonNull }
+                    is Op.VoidPayable -> { voidPayableLocal(op, now); JsonNull }
                     is Op.StockLoss -> { stockLossLocal(op, now); JsonNull }
                     is Op.ApplyCount -> JsonPrimitive(applyCountLocal(op, now))
                     is Op.ReturnSale -> JsonPrimitive(returnSaleLocal(op, now))
@@ -1138,13 +1142,102 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             sn.forEach { db.inventoryQueries.insertUnit(p.id, it, UnitStatus.AVAILABLE, l.unitCost, id, "", now, now); tagBranch("productUnit", lastRowId()) }
         }
+        // A crédito: queda en cuentas por pagar (si ya llegó su e-CF a crédito, se une con esa cuenta).
+        if (op.paymentMethod == PaymentMethods.CREDIT) {
+            val fromEcf = ncf.takeIf { it.isNotEmpty() }?.let { db.payableQueries.byDoc(it).executeAsList().firstOrNull() }
+            if (fromEcf != null) db.payableQueries.setPurchase(id, now, fromEcf.id)
+            else {
+                db.payableQueries.insert(Payables.PURCHASE, op.supplierId, op.supplierName.trim().ifBlank { "Suplidor" }, "Compra #$number", ncf, id, null,
+                    subtotal + op.tax, subtotal + op.tax, op.dueAt ?: (Time.startOfDay(now) + Payables.DEFAULT_DAYS * 86_400_000L + 86_399_000L), "", "", op.user, now, now)
+                tagBranch("payable", db.payableQueries.lastId().executeAsOne())
+            }
+        }
         return id
+    }
+
+    // ================= Cuentas por pagar =================
+
+    private fun savePayableLocal(op: Op.SavePayable, now: Long): Long {
+        val concept = op.concept.trim().ifBlank { throw RuleException("Escribe qué se paga (luz, alquiler…)") }
+        if (op.amount <= 0) throw RuleException("Escribe el monto")
+        if (op.kind != Payables.EXPENSE && op.kind != Payables.OTHER) throw RuleException("Tipo de cuenta no válido")
+        val recurring = if (op.recurring == Payables.MONTHLY) Payables.MONTHLY else ""
+        if (op.id == null) {
+            db.payableQueries.insert(op.kind, op.supplierId, op.supplierName.trim(), concept, op.docNumber.trim(), null, null, op.amount, op.amount, op.dueAt,
+                recurring, op.note.trim(), op.user, now, now)
+            return db.payableQueries.lastId().executeAsOne().also { tagBranch("payable", it) }
+        }
+        val p = db.payableQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La cuenta no existe")
+        if (p.status != Payables.OPEN) throw RuleException("Esta cuenta ya está ${if (p.status == Payables.PAID) "pagada" else "anulada"}")
+        val paid = p.amount - p.balance
+        if (op.amount < paid) throw RuleException("Ya se pagó ${Money.format(paid, currentSettings().currencySymbol)}: el monto no puede ser menor")
+        val auto = p.kind == Payables.PURCHASE || p.kind == Payables.ECF
+        db.payableQueries.update(op.supplierId ?: p.supplierId, op.supplierName.trim().ifBlank { p.supplierName }, if (auto) p.concept else concept,
+            if (auto) p.docNumber else op.docNumber.trim(), if (auto) p.amount else op.amount, if (auto) p.balance else op.amount - paid, op.dueAt,
+            if (auto) "" else recurring, op.note.trim(), now, op.id)
+        return op.id
+    }
+
+    private fun payPayableLocal(op: Op.PayPayable, now: Long): Long {
+        val p = db.payableQueries.byId(op.payableId).executeAsOneOrNull() ?: throw RuleException("La cuenta no existe")
+        if (p.status != Payables.OPEN) throw RuleException("Esta cuenta ya está ${if (p.status == Payables.PAID) "pagada" else "anulada"}")
+        val sym = currentSettings().currencySymbol
+        if (op.amount <= 0) throw RuleException("Escribe cuánto pagas")
+        if (op.amount > p.balance) throw RuleException("Se deben ${Money.format(p.balance, sym)}: no puedes pagar más")
+        if (op.method !in PaymentMethods.all) throw RuleException("Forma de pago no válida")
+        // En efectivo, el dinero sale de la caja abierta de este equipo.
+        if (op.method == PaymentMethods.CASH) {
+            val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
+            if (session == null && currentSettings().requireCash) throw RuleException("La caja de este equipo está cerrada. Ábrela para pagar en efectivo.")
+            if (session != null) db.cashSessionQueries.insertMove(session.id, CashMoveType.EXPENSE, op.amount,
+                "Pago a ${p.supplierName.ifBlank { p.concept }}" + if (p.supplierName.isNotBlank()) " · ${p.concept}" else "", op.user, now)
+        }
+        db.payableQueries.insertPayment(p.id, op.amount, op.method, op.note.trim(), op.user, op.deviceId, now)
+        val payId = db.payableQueries.lastId().executeAsOne()
+        tagBranch("payablePayment", payId)
+        val left = p.balance - op.amount
+        db.payableQueries.setBalance(left, if (left == 0L) Payables.PAID else Payables.OPEN, now, p.id)
+        // Gasto fijo: al pagarlo completo queda el del mes que viene.
+        if (left == 0L && p.recurring == Payables.MONTHLY) {
+            val due = Payables.nextMonth(p.dueAt ?: now)
+            db.payableQueries.insert(p.kind, p.supplierId, p.supplierName, p.concept, "", null, null, p.amount, p.amount, due, Payables.MONTHLY, p.note, op.user, now, now)
+            tagBranch("payable", db.payableQueries.lastId().executeAsOne())
+        }
+        return payId
+    }
+
+    private fun voidPayablePaymentLocal(op: Op.VoidPayablePayment, now: Long) {
+        if (op.reason.isBlank()) throw RuleException("Escribe el motivo")
+        val pay = db.payableQueries.paymentById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese pago no existe")
+        if (pay.status != CreditStatus.OK) throw RuleException("Ese pago ya está anulado")
+        val p = db.payableQueries.byId(pay.payableId).executeAsOneOrNull() ?: throw RuleException("La cuenta no existe")
+        if (p.status == Payables.VOID) throw RuleException("La cuenta está anulada")
+        db.payableQueries.setPaymentStatus(CreditStatus.VOID, pay.id)
+        db.payableQueries.setBalance(p.balance + pay.amount, Payables.OPEN, now, p.id)
+        if (pay.method == PaymentMethods.CASH) db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let {
+            db.cashSessionQueries.insertMove(it.id, CashMoveType.IN, pay.amount, "Anulación de pago a ${p.supplierName.ifBlank { p.concept }}", op.user, now)
+        }
+    }
+
+    private fun voidPayableLocal(op: Op.VoidPayable, now: Long) {
+        if (op.reason.isBlank()) throw RuleException("Escribe el motivo")
+        val p = db.payableQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La cuenta no existe")
+        if (p.status == Payables.VOID) return
+        if (db.payableQueries.paymentsOf(p.id).executeAsList().any { it.status == CreditStatus.OK }) throw RuleException("Esta cuenta tiene pagos: anúlalos primero")
+        if (p.kind == Payables.PURCHASE) throw RuleException("Es de una compra: anula la compra")
+        db.payableQueries.setStatus(Payables.VOID, now, p.id)
     }
 
     private fun voidPurchaseLocal(op: Op.VoidPurchase, now: Long) {
         val pu = db.inventoryQueries.purchaseById(op.id).executeAsOneOrNull() ?: throw RuleException("La compra no existe")
         if (pu.status != SaleStatus.OK) return
         if (op.reason.isBlank()) throw RuleException("Escribe el motivo")
+        // Su cuenta por pagar: con pagos no se anula; sin pagos, se anula con la compra (la de una e-CF solo se separa).
+        for (p in db.payableQueries.byPurchase(op.id).executeAsList()) {
+            if (p.kind == Payables.PURCHASE && db.payableQueries.paymentsOf(p.id).executeAsList().any { it.status == CreditStatus.OK })
+                throw RuleException("La compra tiene pagos a crédito: anúlalos primero en Cuentas por pagar")
+            if (p.kind == Payables.PURCHASE) db.payableQueries.setStatus(Payables.VOID, now, p.id) else db.payableQueries.setPurchase(null, now, p.id)
+        }
         val items = db.inventoryQueries.purchaseItems(op.id).executeAsList()
         // Primero se revisa que todo siga en existencia.
         for (it in items) {
@@ -2247,8 +2340,35 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun savePurchase(
         supplier: Supplier?, supplierName: String, supplierRnc: String, ncf: String, docDate: Long,
-        lines: List<PurchaseLine>, tax: Long, paymentMethod: String, note: String,
-    ): Long = run(Op.SavePurchase(supplier?.id, supplierName, supplierRnc, ncf, docDate, lines, tax, paymentMethod, note, userName)).asId()
+        lines: List<PurchaseLine>, tax: Long, paymentMethod: String, note: String, dueAt: Long? = null,
+    ): Long = run(Op.SavePurchase(supplier?.id, supplierName, supplierRnc, ncf, docDate, lines, tax, paymentMethod, note, userName, dueAt)).asId()
+
+    // ================= Cuentas por pagar =================
+
+    val openPayables: StateFlow<List<com.vitrinapos.db.Payable>> = screenList {
+        db.payableQueries.open().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+
+    fun payablesSummary(list: List<com.vitrinapos.db.Payable>, now: Long = Time.now()): PayablesSummary {
+        val overdue = list.filter { (it.dueAt ?: Long.MAX_VALUE) < now }
+        val week = list.filter { (it.dueAt ?: Long.MAX_VALUE) in now..(Time.addDays(Time.startOfDay(now), 7)) }
+        return PayablesSummary(overdue.sumOf { it.balance }, week.sumOf { it.balance }, list.sumOf { it.balance }, overdue.size, list.size)
+    }
+
+    suspend fun paidPayables(since: Long): List<com.vitrinapos.db.Payable> = withContext(io) { db.payableQueries.paidSince(since).executeAsList() }
+
+    suspend fun payable(id: Long): com.vitrinapos.db.Payable? = withContext(io) { db.payableQueries.byId(id).executeAsOneOrNull() }
+
+    suspend fun payablePayments(id: Long): List<com.vitrinapos.db.PayablePayment> = withContext(io) { db.payableQueries.paymentsOf(id).executeAsList() }
+
+    suspend fun savePayable(id: Long?, kind: String, supplier: Supplier?, supplierName: String, concept: String, docNumber: String, amount: Long, dueAt: Long?, recurring: String, note: String): Long =
+        run(Op.SavePayable(id, kind, supplier?.id, supplier?.name ?: supplierName, concept, docNumber, amount, dueAt, recurring, note, userName)).asId()
+
+    suspend fun payPayable(id: Long, amount: Long, method: String, note: String = ""): Long = run(Op.PayPayable(id, amount, method, note, deviceId, userName)).asId()
+
+    suspend fun voidPayablePayment(id: Long, reason: String) { run(Op.VoidPayablePayment(id, reason, deviceId, userName)) }
+
+    suspend fun voidPayable(id: Long, reason: String) { run(Op.VoidPayable(id, reason, userName)) }
 
     suspend fun voidPurchase(id: Long, reason: String) { run(Op.VoidPurchase(id, reason, userName)) }
 

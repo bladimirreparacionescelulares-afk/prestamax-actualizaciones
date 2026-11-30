@@ -1,0 +1,89 @@
+CREATE TABLE payable (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  supplierId INTEGER,
+  supplierName TEXT NOT NULL DEFAULT '',
+  concept TEXT NOT NULL DEFAULT '',
+  docNumber TEXT NOT NULL DEFAULT '',
+  purchaseId INTEGER,
+  receivedId INTEGER,
+  amount INTEGER NOT NULL,
+  balance INTEGER NOT NULL,
+  dueAt INTEGER,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  recurring TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX payable_status ON payable(status);
+CREATE INDEX payable_purchase ON payable(purchaseId);
+CREATE INDEX payable_received ON payable(receivedId);
+CREATE TABLE payablePayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payableId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX payablePayment_payable ON payablePayment(payableId);
+CREATE INDEX payablePayment_created ON payablePayment(createdAt);
+
+insert:
+INSERT INTO payable(kind, supplierId, supplierName, concept, docNumber, purchaseId, receivedId, amount, balance, dueAt, recurring, note, userName, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM payable WHERE id = ?;
+
+open:
+SELECT * FROM payable WHERE status = 'OPEN' ORDER BY coalesce(dueAt, 9223372036854775807), id;
+
+paidSince:
+SELECT * FROM payable WHERE status = 'PAID' AND updatedAt >= ? ORDER BY updatedAt DESC, id DESC;
+
+byPurchase:
+SELECT * FROM payable WHERE purchaseId = ? AND status != 'VOID';
+
+byReceived:
+SELECT * FROM payable WHERE receivedId = ? AND status != 'VOID';
+
+byDoc:
+SELECT * FROM payable WHERE docNumber = ? AND status != 'VOID' AND kind = 'ECF';
+
+setBalance:
+UPDATE payable SET balance = ?, status = ?, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE payable SET status = ?, updatedAt = ? WHERE id = ?;
+
+setPurchase:
+UPDATE payable SET purchaseId = ?, updatedAt = ? WHERE id = ?;
+
+update:
+UPDATE payable SET supplierId = ?, supplierName = ?, concept = ?, docNumber = ?, amount = ?, balance = ?, dueAt = ?, recurring = ?, note = ?, updatedAt = ? WHERE id = ?;
+
+insertPayment:
+INSERT INTO payablePayment(payableId, amount, method, note, userName, deviceId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+paymentById:
+SELECT * FROM payablePayment WHERE id = ?;
+
+paymentsOf:
+SELECT * FROM payablePayment WHERE payableId = ? ORDER BY createdAt, id;
+
+paymentsBetween:
+SELECT * FROM payablePayment WHERE createdAt >= ? AND createdAt < ? AND status = 'OK' ORDER BY createdAt, id;
+
+setPaymentStatus:
+UPDATE payablePayment SET status = ? WHERE id = ?;

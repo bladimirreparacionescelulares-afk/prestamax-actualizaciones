@@ -109,6 +109,7 @@ fun HomeScreen() {
             PlanBanner()
             FiscalAlertCards { app.open(Screen.Fiscal) }
             OverdueCreditCard()
+            OverduePayablesCard()
             TodayAppointmentsCard()
             IncomingTransfersBanner()
             // Resumen del día (solo para quien puede ver ventas o reportes)

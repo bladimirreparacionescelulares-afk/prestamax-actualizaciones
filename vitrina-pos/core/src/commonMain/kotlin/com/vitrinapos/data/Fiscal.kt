@@ -695,9 +695,18 @@ class Fiscal(private val repo: Repository) {
         if (db.ecfReceivedQueries.byKey(r.issuerRnc, r.encf).executeAsOneOrNull() != null) return null
         val id = db.transactionWithResult {
             db.ecfReceivedQueries.insert(r.issuerRnc, r.issuerName, r.encf, r.type.toLong(), r.issuedOn, r.subtotal, r.tax, r.total, xml, now)
-            db.ecfReceivedQueries.lastId().executeAsOne()
+            val id = db.ecfReceivedQueries.lastId().executeAsOne()
+            // Factura a crédito (tipo de pago 2): entra sola a cuentas por pagar, con su fecha límite (o a 30 días).
+            if (Regex("<TipoPago>\\s*2\\s*</TipoPago>").containsMatchIn(xml) && r.total > 0) {
+                val due = Payables.parseEcfDate(Regex("<FechaLimitePago>([^<]+)</FechaLimitePago>").find(xml)?.groupValues?.get(1))
+                    ?: (Time.startOfDay(now) + Payables.DEFAULT_DAYS * 86_400_000L + 86_399_000L)
+                val supplier = db.supplierQueries.selectAll().executeAsList().firstOrNull { it.docId.filter(Char::isDigit) == r.issuerRnc }
+                db.payableQueries.insert(Payables.ECF, supplier?.id, supplier?.name ?: r.issuerName.ifBlank { "RNC ${r.issuerRnc}" }, "e-CF recibido", r.encf,
+                    null, id, r.total, r.total, due, "", "", "", now, now)
+            }
+            id
         }
-        id.also { repo.driver.notifyListeners("ecfReceived") }
+        id.also { repo.driver.notifyListeners("ecfReceived"); repo.driver.notifyListeners("payable") }
     }
 
     /** Respuesta comercial de un cliente a una factura que emitió este negocio. Devuelve false si no es una factura de aquí. */
@@ -718,6 +727,10 @@ class Fiscal(private val repo: Repository) {
         val xml = com.vitrinapos.fiscal.Receptor.acecf(r.issuerRnc, r.encf, r.issuedOn, info.totalText, emitter().rnc, op.approve, op.reason, now)
         val signed = sign(xml).xml
         db.ecfReceivedQueries.answer(if (op.approve) "APPROVED" else "REJECTED", op.reason.take(250), now, op.user, signed, r.id)
+        // Rechazada: su cuenta por pagar (si no tiene pagos) se anula.
+        if (!op.approve) for (p in db.payableQueries.byReceived(r.id).executeAsList()) {
+            if (db.payableQueries.paymentsOf(p.id).executeAsList().none { it.status == CreditStatus.OK }) db.payableQueries.setStatus(Payables.VOID, now, p.id)
+        }
     }
 
     /** Envía las respuestas comerciales pendientes: copia a la DGII y, si se puede, al suplidor. */

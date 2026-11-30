@@ -243,7 +243,28 @@ sealed class Op {
     data class SavePurchase(
         val supplierId: Long?, val supplierName: String, val supplierRnc: String, val ncf: String, val docDate: Long,
         val lines: List<PurchaseLine>, val tax: Long, val paymentMethod: String, val note: String, val user: String,
+        /** Compra a crédito: cuándo vence (queda en cuentas por pagar). */
+        val dueAt: Long? = null,
     ) : Op()
+
+    /** Cuenta por pagar que se anota a mano: un gasto fijo (luz, alquiler…) u otra deuda. Devuelve su id. */
+    @Serializable @SerialName("payable")
+    data class SavePayable(
+        val id: Long?, val kind: String, val supplierId: Long?, val supplierName: String, val concept: String, val docNumber: String,
+        val amount: Long, val dueAt: Long?, val recurring: String, val note: String, val user: String = "",
+    ) : Op()
+
+    /** Pago (o abono) a una cuenta por pagar. Si es en efectivo, sale de la caja abierta del equipo. Devuelve el id del pago. */
+    @Serializable @SerialName("payablePay")
+    data class PayPayable(val payableId: Long, val amount: Long, val method: String, val note: String, val deviceId: String = "", val user: String = "") : Op()
+
+    /** Anula un pago: el saldo vuelve a la cuenta (y el efectivo, a la caja). */
+    @Serializable @SerialName("payablePayVoid")
+    data class VoidPayablePayment(val id: Long, val reason: String, val deviceId: String = "", val user: String = "") : Op()
+
+    /** Anula una cuenta por pagar que no tiene pagos. */
+    @Serializable @SerialName("payableVoid")
+    data class VoidPayable(val id: Long, val reason: String, val user: String = "") : Op()
 
     @Serializable @SerialName("purchaseVoid")
     data class VoidPurchase(val id: Long, val reason: String, val user: String) : Op()
