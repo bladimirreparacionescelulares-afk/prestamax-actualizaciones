@@ -47,6 +47,9 @@ class PooledDriverTest {
         db.transaction { db.categoryQueries.insert("A", 0); db.transaction { db.categoryQueries.insert("B", 0) } }
         assertEquals(402, db.categoryQueries.selectAll().executeAsList().size)
         d.close()
+        // Una consulta que llega después de cerrar no falla (una pantalla que todavía se dibuja) y no deja conexiones abiertas.
+        assertEquals(402, db.categoryQueries.selectAll().executeAsList().size)
+        assertEquals(0, d.openConnections())
     }
 
     @Test

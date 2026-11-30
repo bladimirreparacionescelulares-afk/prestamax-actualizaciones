@@ -28,8 +28,11 @@ class PooledSqliteDriver(private val url: String, private val properties: Proper
     private val listeners = LinkedHashMap<String, MutableSet<Query.Listener>>()
     @Volatile private var closed = false
 
+    /**
+     * Después de cerrar, una consulta que llegue tarde (una pantalla que todavía se dibuja, un aviso de cambios) no falla:
+     * usa una conexión de un solo uso que se cierra al devolverla, como hacía el controlador de SQLDelight.
+     */
     private fun borrow(): Connection = synchronized(idle) {
-        check(!closed) { "La base de datos está cerrada" }
         idle.removeLastOrNull() ?: DriverManager.getConnection(url, properties).also { all += it }
     }
 
