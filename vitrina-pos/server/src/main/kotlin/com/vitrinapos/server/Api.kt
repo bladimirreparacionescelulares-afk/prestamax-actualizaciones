@@ -655,8 +655,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = orphan)); return@post
                 }
                 // Sucursales que permite el plan.
-                if (op is Op.SaveBranch && op.id == null && ent.maxBranches > 0 &&
-                    repo.db.branchQueries.selectAll().executeAsList().count { it.active == 1L } >= ent.maxBranches)
+                // Los almacenes (solo guardan, no venden) no cuentan para el límite de sucursales del plan.
+                if (op is Op.SaveBranch && op.id == null && op.warehouse != true && ent.maxBranches > 0 &&
+                    repo.db.branchQueries.selectAll().executeAsList().count { it.active == 1L && it.warehouse == 0L } >= ent.maxBranches)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxBranches} ${if (ent.maxBranches == 1) "sucursal" else "sucursales"}. Cambia de plan para agregar otra.")
                 // El RNC de la facturación electrónica recibe facturas en la nube: no puede tenerlo otro negocio.
                 val newRnc = (op as? Op.SaveSettings)?.values?.get("fiscalRnc")?.filter(Char::isDigit)

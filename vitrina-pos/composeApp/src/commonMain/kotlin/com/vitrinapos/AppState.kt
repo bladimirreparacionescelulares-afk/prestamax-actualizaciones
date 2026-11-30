@@ -84,6 +84,9 @@ sealed interface Screen {
     data class GiftBatchForm(val id: Long? = null) : Screen
     data class GiftBatchDetail(val id: Long) : Screen
     data class GiftRedeem(val code: String = "") : Screen
+    /** Almacenes: existencias por lugar y mover mercancía. */
+    data object Warehouses : Screen
+    data class MoveStock(val from: Long? = null, val to: Long? = null, val productId: Long? = null, val qty: Double? = null) : Screen
     /** Cuentas por pagar. */
     data object Payables : Screen
     data class PayableDetail(val id: Long) : Screen
@@ -552,6 +555,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.PayPlan, Screen.SpaSetup -> listOf(Permission.SETTINGS)
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm -> listOf(Permission.PURCHASES)
+        Screen.Warehouses, is Screen.MoveStock -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Screen.GiftBatchForm -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard -> listOf(Permission.SELL, Permission.CLIENTS)
         is Screen.CreditReceipt -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)

@@ -882,6 +882,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     }
                     is Op.SavePurchase -> JsonPrimitive(savePurchaseLocal(op, now))
                     is Op.VoidPurchase -> { voidPurchaseLocal(op, now); JsonNull }
+                    is Op.MoveStock -> JsonPrimitive(moveStockLocal(op, now))
                     is Op.SavePayable -> JsonPrimitive(savePayableLocal(op, now))
                     is Op.PayPayable -> JsonPrimitive(payPayableLocal(op, now))
                     is Op.VoidPayablePayment -> { voidPayablePaymentLocal(op, now); JsonNull }
@@ -968,6 +969,51 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // El saldo del kardex es el de la sucursal donde pasó el movimiento.
         db.stockMoveQueries.insert(productId, type, qty, note, at, user, unitCost ?: p?.cost ?: 0, stockAt(productId, branch))
         tagBranch("stockMove", lastRowId(), branch)
+    }
+
+    /** Mueve mercancía entre almacenes o sucursales, al momento: queda como traslado recibido y en el kárdex de los dos. */
+    private fun moveStockLocal(op: Op.MoveStock, now: Long): Long {
+        if (op.fromBranch == op.toBranch) throw RuleException("Elige a dónde va la mercancía")
+        val from = db.branchQueries.selectById(op.fromBranch).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("El origen no existe o está desactivado")
+        val to = db.branchQueries.selectById(op.toBranch).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("El destino no existe o está desactivado")
+        val lines = op.lines.filter { it.qty > 0 }
+        if (lines.isEmpty()) throw RuleException("Agrega lo que vas a mover")
+        val products = lines.groupBy { it.productId }.map { (pid, ls) ->
+            val p = db.productQueries.selectById(pid).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("Un producto ya no existe")
+            if (p.trackStock != 1L) throw RuleException("${p.fullName} no lleva existencias")
+            val here = stockAt(pid, from.id)
+            if (ls.sumOf { it.qty } > here + 1e-9) throw RuleException("De ${p.fullName} solo hay ${here.fmtQty()} en ${from.name}")
+            if (p.serialized == 1L) ls.forEach { l ->
+                val sn = cleanSerials(l.serials)
+                if (sn.size.toDouble() != l.qty) throw RuleException("${p.fullName}: elige el IMEI de cada unidad")
+                sn.forEach { x ->
+                    val u = db.inventoryQueries.availableUnit(x).executeAsOneOrNull()
+                    if (u == null || u.productId != pid || u.branchId != from.id) throw RuleException("El IMEI $x no está en ${from.name}")
+                }
+            }
+            pid to p
+        }.toMap()
+        val number = db.transferQueries.nextNumber().executeAsOne()
+        db.transferQueries.insert(number, from.id, to.id, TransferStatus.RECEIVED, op.note.trim(), op.user, now)
+        val id = db.transferQueries.lastId().executeAsOne()
+        for (l in lines) {
+            val p = products.getValue(l.productId)
+            val sn = if (p.serialized == 1L) cleanSerials(l.serials) else emptyList()
+            db.transferQueries.insertItem(id, p.id, p.fullName, l.qty, sn.joinToString(","), p.cost)
+            addStockAt(p.id, -l.qty, now, from.id)
+            logMove(p.id, MoveType.TRANSFER_OUT, -l.qty, "Traslado #$number a ${to.name}", now, op.user, branch = from.id)
+            addStockAt(p.id, l.qty, now, to.id)
+            logMove(p.id, MoveType.TRANSFER_IN, l.qty, "Traslado #$number de ${from.name}", now, op.user, branch = to.id)
+            sn.forEach { x ->
+                db.inventoryQueries.availableUnit(x).executeAsOneOrNull()?.let { u ->
+                    db.inventoryQueries.setUnitStatus(UnitStatus.AVAILABLE, null, "Traslado #$number", now, u.id)
+                    driver.execute(null, "UPDATE productUnit SET branchId = ? WHERE id = ?", 2) { bindLong(0, to.id); bindLong(1, u.id) }
+                }
+            }
+        }
+        driver.execute(null, "UPDATE transfer SET receivedAt = ?, receivedBy = ? WHERE id = ?", 3) { bindLong(0, now); bindString(1, op.user); bindLong(2, id) }
+        driver.execute(null, "UPDATE transferItem SET received = qty WHERE transferId = ?", 1) { bindLong(0, id) }
+        return id
     }
 
     private fun branchName(id: Long) = db.branchQueries.selectById(id).executeAsOneOrNull()?.name ?: "otra sucursal"
@@ -1073,10 +1119,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (name.isBlank()) throw RuleException("Escribe el nombre de la sucursal")
         val all = db.branchQueries.selectAll().executeAsList()
         if (all.any { it.id != op.id && it.name.equals(name, true) }) throw RuleException("Ya hay una sucursal que se llama $name")
+        if (op.warehouse == true && op.id == MAIN_BRANCH) throw RuleException("La sucursal Principal vende: no puede ser un almacén")
         if (op.id == null) {
             db.branchQueries.insert(name, op.address.trim(), op.phone.trim(), 1, now)
-            return lastRowId()
+            return lastRowId().also { id -> if (op.warehouse == true) db.branchQueries.setWarehouse(1, id) }
         }
+        op.warehouse?.let { db.branchQueries.setWarehouse(if (it) 1 else 0, op.id) }
         if (!op.active && op.id == MAIN_BRANCH) throw RuleException("La sucursal Principal no se puede desactivar")
         if (!op.active && db.branchQueries.stockAll().executeAsList().any { it.branchId == op.id && it.qty > 1e-9 })
             throw RuleException("Esa sucursal todavía tiene mercancía. Pásala a otra sucursal antes de desactivarla.")
@@ -1104,6 +1152,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (it.unitCost < 0) throw RuleException("El costo no puede ser negativo")
         }
         if (op.tax < 0) throw RuleException("El ITBIS no puede ser negativo")
+        val target = op.branchId ?: opBranch
+        if (target != opBranch) db.branchQueries.selectById(target).executeAsOneOrNull()?.takeIf { it.active == 1L }
+            ?: throw RuleException("El almacén de la compra no existe o está desactivado")
         val ncf = op.ncf.trim().uppercase()
         ncfProblem(ncf)?.let { throw RuleException(it) }
         val rnc = op.supplierRnc.filter(Char::isDigit)
@@ -1126,7 +1177,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             op.paymentMethod, op.note.trim(), op.user, now,
         )
         val id = db.inventoryQueries.lastId().executeAsOne()
-        tagBranch("purchase", id)
+        tagBranch("purchase", id, target)
         val text = listOf("Compra #$number", op.supplierName.trim(), ncf).filter { it.isNotBlank() }.joinToString(" · ")
         for (l in lines) {
             val p = db.productQueries.selectById(l.productId).executeAsOne()
@@ -1137,10 +1188,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val avg = if (old + l.qty > 0) ((old * p.cost + l.qty * l.unitCost) / (old + l.qty)).roundToLong() else l.unitCost
             db.productQueries.setCost(avg, now, p.id)
             if (p.trackStock == 1L) {
-                addStockAt(p.id, l.qty, now)
-                logMove(p.id, MoveType.PURCHASE, l.qty, text, now, op.user, l.unitCost)
+                addStockAt(p.id, l.qty, now, target)
+                logMove(p.id, MoveType.PURCHASE, l.qty, text, now, op.user, l.unitCost, branch = target)
             }
-            sn.forEach { db.inventoryQueries.insertUnit(p.id, it, UnitStatus.AVAILABLE, l.unitCost, id, "", now, now); tagBranch("productUnit", lastRowId()) }
+            sn.forEach { db.inventoryQueries.insertUnit(p.id, it, UnitStatus.AVAILABLE, l.unitCost, id, "", now, now); tagBranch("productUnit", lastRowId(), target) }
         }
         // A crédito: queda en cuentas por pagar (si ya llegó su e-CF a crédito, se une con esa cuenta).
         if (op.paymentMethod == PaymentMethods.CREDIT) {
@@ -1967,6 +2018,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     private fun insertSale(op: Op.RecordSale, number: Long): Long {
+        if (db.branchQueries.selectById(opBranch).executeAsOneOrNull()?.warehouse == 1L)
+            throw RuleException("Este equipo está en un almacén: los almacenes guardan mercancía pero no venden. Cámbialo a una sucursal en Trabajo en red.")
         checkSaleRules(op)
         // Con IMEI, el costo es el de cada unidad (identificación específica).
         val lines = op.lines.map { l ->
@@ -2340,8 +2393,22 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun savePurchase(
         supplier: Supplier?, supplierName: String, supplierRnc: String, ncf: String, docDate: Long,
-        lines: List<PurchaseLine>, tax: Long, paymentMethod: String, note: String, dueAt: Long? = null,
-    ): Long = run(Op.SavePurchase(supplier?.id, supplierName, supplierRnc, ncf, docDate, lines, tax, paymentMethod, note, userName, dueAt)).asId()
+        lines: List<PurchaseLine>, tax: Long, paymentMethod: String, note: String, dueAt: Long? = null, branchId: Long? = null,
+    ): Long = run(Op.SavePurchase(supplier?.id, supplierName, supplierRnc, ncf, docDate, lines, tax, paymentMethod, note, userName, dueAt, branchId)).asId()
+
+    // ================= Almacenes =================
+
+    suspend fun moveStock(from: Long, to: Long, lines: List<TransferLine>, note: String = ""): Long = run(Op.MoveStock(from, to, lines, note, userName)).asId()
+
+    /** Existencias de cada producto en cada almacén o sucursal activa: producto → (lugar → cantidad). */
+    suspend fun stockByPlace(): Map<Long, Map<Long, Double>> = withContext(io) {
+        val rows = db.branchQueries.stockAll().executeAsList()
+        val out = HashMap<Long, HashMap<Long, Double>>()
+        for (r in rows) out.getOrPut(r.productId) { HashMap() }[r.branchId] = r.qty
+        // Productos sin filas por sucursal: lo suyo está en la Principal.
+        for (p in db.productQueries.selectActive().executeAsList()) if (p.trackStock == 1L && p.id !in out) out[p.id] = hashMapOf(MAIN_BRANCH to p.stock)
+        out
+    }
 
     // ================= Cuentas por pagar =================
 
@@ -2779,8 +2846,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Guarda los permisos de un usuario ("" vuelve a los de su rol). */
     // ---------- Sucursales (2.2) ----------
 
-    suspend fun saveBranch(id: Long?, name: String, address: String, phone: String, active: Boolean = true): Long =
-        run(Op.SaveBranch(id, name, address, phone, active)).asId()
+    suspend fun saveBranch(id: Long?, name: String, address: String, phone: String, active: Boolean = true, warehouse: Boolean? = null): Long =
+        run(Op.SaveBranch(id, name, address, phone, active, warehouse)).asId()
 
     /** Sucursales donde trabaja un usuario (vacío = todas). */
     suspend fun setUserBranches(userId: Long, branchIds: List<Long>) { run(Op.SetUserBranches(userId, branchIds.distinct().joinToString(","))) }

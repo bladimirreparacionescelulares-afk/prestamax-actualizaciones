@@ -156,22 +156,30 @@ private fun BranchList(selected: Long?, onOpen: (Long) -> Unit) {
 
 /** Crear o editar una sucursal. */
 @Composable
-fun BranchDialog(existing: Branch?, onDone: (Long?) -> Unit) {
+fun BranchDialog(existing: Branch?, warehouseDefault: Boolean = false, onDone: (Long?) -> Unit) {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var address by remember { mutableStateOf(existing?.address.orEmpty()) }
     var phone by remember { mutableStateOf(existing?.phone.orEmpty()) }
+    var warehouse by remember { mutableStateOf(existing?.warehouse?.let { it == 1L } ?: warehouseDefault) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDone(null) },
-        title = { Text(if (existing == null) "Nueva sucursal" else "Editar sucursal") },
+        title = { Text(if (existing == null) (if (warehouse) "Nuevo almacén" else "Nueva sucursal") else if (warehouse) "Editar almacén" else "Editar sucursal") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextInput(name, { name = it.take(40) }, "Nombre *", placeholder = "Sucursal Norte")
                 TextInput(address, { address = it.take(80) }, "Dirección")
-                TextInput(phone, { phone = it.take(20) }, "Teléfono (sale en el ticket)", keyboard = KeyboardType.Phone)
+                if (!warehouse) TextInput(phone, { phone = it.take(20) }, "Teléfono (sale en el ticket)", keyboard = KeyboardType.Phone)
+                if (existing?.id != 1L) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Es un almacén (solo guarda)", fontWeight = FontWeight.SemiBold)
+                        Text("No vende ni tiene caja, y no cuenta como sucursal de tu plan.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    androidx.compose.material3.Switch(checked = warehouse, onCheckedChange = { warehouse = it })
+                }
                 if (existing == null) Text("Su inventario empieza en cero. Luego registras una compra o una entrada en esa sucursal.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -180,8 +188,8 @@ fun BranchDialog(existing: Branch?, onDone: (Long?) -> Unit) {
             TextButton(enabled = !busy && name.isNotBlank(), onClick = {
                 busy = true; error = null
                 scope.launch {
-                    runCatching { app.repo.saveBranch(existing?.id, name, address, phone, existing?.active != 0L) }
-                        .onSuccess { app.toast(if (existing == null) "Sucursal creada" else "Sucursal guardada"); onDone(it) }
+                    runCatching { app.repo.saveBranch(existing?.id, name, address, phone, existing?.active != 0L, warehouse) }
+                        .onSuccess { app.toast(if (warehouse) "Almacén guardado" else if (existing == null) "Sucursal creada" else "Sucursal guardada"); onDone(it) }
                         .onFailure { error = cloudError(it) }
                     busy = false
                 }

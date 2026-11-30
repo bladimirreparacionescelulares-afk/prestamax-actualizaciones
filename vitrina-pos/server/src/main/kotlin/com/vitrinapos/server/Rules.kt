@@ -55,7 +55,7 @@ object Rules {
         is Op.SaveRepair, is Op.SetRepairStatus, is Op.DeliverRepair -> Modules.WORKSHOP
         is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> Modules.SPA
         is Op.AddUnits -> Modules.IMEI
-        is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer -> Modules.INVENTORY
+        is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES
         is Op.ReserveFiscalBlock, is Op.SaveFiscalRange, is Op.DeleteFiscalRange, is Op.AnswerReceivedEcf,
         is Op.ReissueEcf, is Op.ReleaseFiscalBlocks, is Op.RetryEcfVoid -> Modules.FISCAL
@@ -102,7 +102,7 @@ object Rules {
         is Op.ReleaseFiscalBlocks -> null
         is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches -> listOf(Permission.USERS)
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
-        is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer -> listOf(Permission.ADJUST_STOCK)
+        is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> listOf(Permission.ADJUST_STOCK)
         is Op.LogEvent -> null
     }
 
@@ -140,6 +140,7 @@ object Rules {
             is Op.UseSession -> op.copy(user = name, deviceId = deviceId)
             is Op.CreateGiftBatch -> op.copy(user = name)
             is Op.SavePayable -> op.copy(user = name)
+            is Op.MoveStock -> op.copy(user = name)
             is Op.PayPayable -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidPayablePayment -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidPayable -> op.copy(user = name)

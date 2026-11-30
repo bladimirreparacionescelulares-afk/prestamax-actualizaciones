@@ -245,6 +245,8 @@ sealed class Op {
         val lines: List<PurchaseLine>, val tax: Long, val paymentMethod: String, val note: String, val user: String,
         /** Compra a crédito: cuándo vence (queda en cuentas por pagar). */
         val dueAt: Long? = null,
+        /** Almacén o sucursal donde entra la mercancía (null = la de este equipo). */
+        val branchId: Long? = null,
     ) : Op()
 
     /** Cuenta por pagar que se anota a mano: un gasto fijo (luz, alquiler…) u otra deuda. Devuelve su id. */
@@ -300,7 +302,15 @@ sealed class Op {
 
     /** Crea o cambia una sucursal. */
     @Serializable @SerialName("branch")
-    data class SaveBranch(val id: Long?, val name: String, val address: String, val phone: String, val active: Boolean) : Op()
+    data class SaveBranch(
+        val id: Long?, val name: String, val address: String, val phone: String, val active: Boolean,
+        /** Almacén: solo guarda mercancía, no vende (null = no se cambia). */
+        val warehouse: Boolean? = null,
+    ) : Op()
+
+    /** Mueve mercancía de un almacén o sucursal a otro, al momento (sin "en camino"). Devuelve el id del traslado. */
+    @Serializable @SerialName("stockMove")
+    data class MoveStock(val fromBranch: Long, val toBranch: Long, val lines: List<TransferLine>, val note: String, val user: String = "") : Op()
 
     /** Sucursales donde trabaja un usuario: ids separados por coma ("" = todas). */
     @Serializable @SerialName("userBranches")

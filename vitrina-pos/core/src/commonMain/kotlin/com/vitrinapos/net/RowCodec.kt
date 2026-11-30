@@ -143,7 +143,7 @@ object RowCodec {
             "answerState" to S, "answerNote" to S, "answerAttempts" to L,
         ),
         // Sucursales (2.2) y existencia de cada producto en cada sucursal.
-        t("branch", "id" to L, "name" to S, "address" to S, "phone" to S, "active" to L, "createdAt" to L),
+        t("branch", "id" to L, "name" to S, "address" to S, "phone" to S, "active" to L, "createdAt" to L, "warehouse" to L),
         t("branchStock", "key" to S, "productId" to L, "branchId" to L, "qty" to D, key = "key"),
         // Transferencias entre sucursales (2.2b).
         t(

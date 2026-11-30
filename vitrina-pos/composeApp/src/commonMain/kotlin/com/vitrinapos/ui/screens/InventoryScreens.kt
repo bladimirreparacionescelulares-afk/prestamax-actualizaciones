@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
@@ -151,6 +152,7 @@ fun InventoryScreen() {
             InvActions(buildList {
                 if (canBuy) add(Triple(Icons.Rounded.MoveToInbox, "Nueva compra", "Con su NCF; actualiza el costo") to { app.open(Screen.StockEntry()) })
                 if (canBuy) add(Triple(Icons.Rounded.ReceiptLong, "Compras", "${purchases.count { it.status == SaleStatus.OK }} registradas") to { app.open(Screen.Purchases) })
+                if (canStock) add(Triple(Icons.Rounded.Warehouse, "Almacenes", "Qué hay en cada lugar y mover mercancía") to { app.open(Screen.Warehouses) })
                 if (canStock) add(Triple(Icons.Rounded.Checklist, "Conteo físico", if (app.repo.countDraft().isNotEmpty()) "Hay un conteo en curso" else "Cuenta con el escáner") to { app.open(Screen.StockCount) })
                 if (canStock) add(Triple(Icons.Rounded.RemoveShoppingCart, "Merma", "Dañado, vencido, pérdida…") to { loss = true })
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
@@ -265,6 +267,8 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
     var date by remember { mutableStateOf(dateText(prefill?.date ?: Time.now())) }
     var payment by remember { mutableStateOf("Contado") }
     var creditDays by remember { mutableStateOf(30) }
+    val places = app.repo.branches.collectAsState().value.filter { it.active == 1L }
+    var target by remember { mutableStateOf(app.repo.branchId) }
     var tax by remember { mutableStateOf<Long?>(prefill?.tax ?: 0) }
     var note by remember { mutableStateOf(prefill?.note.orEmpty()) }
     var tried by remember { mutableStateOf(false) }
@@ -309,6 +313,16 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                     TextInput(date, { date = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Fecha de la factura", Modifier.weight(1f),
                         error = if (docDate == null) "Usa día/mes/año" else null, placeholder = "dd/mm/aaaa")
                     DropdownField("Pago", payment, listOf("Contado", "Crédito", "Transferencia", "Tarjeta"), { it }, { payment = it ?: "Contado" }, Modifier.weight(1f), noneLabel = null)
+                }
+            }
+            // Almacenes: la mercancía entra al lugar que se elija.
+            if (places.size > 1) item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Entra a", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    places.forEach { b ->
+                        androidx.compose.material3.FilterChip(selected = target == b.id, onClick = { target = b.id },
+                            label = { Text(b.name + if (b.warehouse == 1L) " (almacén)" else "") }, shape = RoundedCornerShape(10.dp))
+                    }
                 }
             }
             // A crédito: queda en Cuentas por pagar con su vencimiento.
@@ -390,6 +404,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                                     },
                                     tax ?: 0, payment, note,
                                     dueAt = if (payment == PaymentMethods.CREDIT) Time.addDays(Time.startOfDay(docDate), creditDays) + 86_399_000L else null,
+                                    branchId = target.takeIf { it != app.repo.branchId },
                                 )
                             }.onSuccess { id -> app.toast("Compra registrada"); app.replace(Screen.PurchaseDetail(id)) }
                                 .onFailure { app.toast(it.message ?: "No se pudo guardar"); saving = false }
