@@ -40,6 +40,14 @@ fun main() {
         // Pantalla completa (2.6): F11 entra y sale, y al entrar se avisa cómo salir.
         var before by remember { mutableStateOf(WindowPlacement.Floating) }
         var notice by remember { mutableStateOf(0) }
+        // Se recuerda aquí si está en pantalla completa: en Windows la ventana a veces dice "maximizada" estando completa,
+        // y entonces el segundo F11 no salía.
+        var full by remember { mutableStateOf(false) }
+        fun leaveFull() {
+            full = false
+            state.placement = WindowPlacement.Floating
+            if (before == WindowPlacement.Maximized) state.placement = WindowPlacement.Maximized
+        }
         Window(
             onCloseRequest = { graph.repo.close(); exitApplication() },
             title = "Vitrina POS",
@@ -47,8 +55,11 @@ fun main() {
             state = state,
             onPreviewKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.F11) {
-                    if (state.placement == WindowPlacement.Fullscreen) state.placement = before
-                    else { before = state.placement; state.placement = WindowPlacement.Fullscreen; notice++ }
+                    if (full) leaveFull()
+                    else {
+                        before = state.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
+                        full = true; state.placement = WindowPlacement.Fullscreen; notice++
+                    }
                     true
                 } else false
             },
@@ -60,7 +71,7 @@ fun main() {
             }
             Box(Modifier.fillMaxSize()) {
                 App(graph)
-                FullScreenNotice(notice, state.placement == WindowPlacement.Fullscreen)
+                FullScreenNotice(notice, full)
             }
         }
     }
