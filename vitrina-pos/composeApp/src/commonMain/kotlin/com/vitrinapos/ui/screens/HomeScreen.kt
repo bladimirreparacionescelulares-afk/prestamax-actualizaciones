@@ -73,7 +73,7 @@ data class DayStats(val total: Long, val count: Int, val profit: Long)
 
 fun statsOf(sales: List<Sale>): DayStats {
     val ok = sales.filter { it.status == SaleStatus.OK }
-    return DayStats(ok.sumOf { it.total }, ok.size, ok.sumOf { it.total - it.tax - it.costTotal })
+    return DayStats(ok.sumOf { it.total - it.giftPaid }, ok.size, ok.sumOf { it.total - it.tax - it.costTotal })
 }
 
 @Composable

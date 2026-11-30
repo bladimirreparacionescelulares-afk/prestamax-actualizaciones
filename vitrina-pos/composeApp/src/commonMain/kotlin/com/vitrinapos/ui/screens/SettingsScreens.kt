@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Store
@@ -131,6 +132,7 @@ fun MoreScreen() {
         if (s.modSpa) add(MoreItem(Icons.Rounded.CalendarMonth, "Agenda", "Citas por terapeuta y cabina", Screen.Agenda))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Paquetes, sesiones y terapeutas", Screen.Spa))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))
+        add(MoreItem(Icons.Rounded.CardGiftcard, "Tarjetas de regalo", "Lotes para vender o regalar, imprimir y canjear", Screen.GiftCards))
         add(MoreItem(Icons.Rounded.BarChart, "Reportes", "Ventas y ganancias", Screen.Reports))
         add(MoreItem(Icons.Rounded.PointOfSale, "Caja", if (cash != null) "Abierta" else "Apertura y cierre", Screen.Cash))
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))

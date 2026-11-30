@@ -89,7 +89,29 @@ sealed class Op {
         /** Centro de masajes: los paquetes de esta venta son un regalo para este cliente, de parte de [giftFrom]. */
         val giftClientId: Long? = null,
         val giftFrom: String = "",
+        /** Tarjetas de regalo de monto con que se paga parte (o todo) de esta venta. */
+        val giftPays: List<GiftPay> = emptyList(),
     ) : Op()
+
+    /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
+    @Serializable @SerialName("giftBatch")
+    data class CreateGiftBatch(
+        val name: String, val kind: String, val amount: Long, val productId: Long?, val price: Long, val sold: Boolean,
+        val expiresAt: Long?, val template: String, val title: String, val message: String, val background: String?,
+        val codes: List<String>, val user: String = "",
+    ) : Op()
+
+    /** Cambia el nombre o el diseño de un lote (para volver a imprimir). */
+    @Serializable @SerialName("giftBatchDesign")
+    data class UpdateGiftBatch(val id: Long, val name: String, val template: String, val title: String, val message: String, val background: String?) : Op()
+
+    /** Canjea una tarjeta de servicio o paquete: queda en la ficha del cliente como paquete. Devuelve el id del paquete (0 si no hay). */
+    @Serializable @SerialName("giftRedeem")
+    data class RedeemGiftCard(val code: String, val clientId: Long?, val user: String = "") : Op()
+
+    /** Anula una tarjeta (perdida o dañada) que todavía no se ha usado. */
+    @Serializable @SerialName("giftVoid")
+    data class VoidGiftCard(val code: String, val reason: String, val user: String = "") : Op()
 
     /** Entrada o salida de efectivo en la caja abierta de un equipo. */
     @Serializable @SerialName("cashMove")

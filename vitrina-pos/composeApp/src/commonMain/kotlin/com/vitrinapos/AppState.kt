@@ -79,6 +79,11 @@ sealed interface Screen {
     data class GiftCard(val packageId: Long) : Screen
     /** "Prepara tu centro": servicios, cabinas, terapeutas y horario. */
     data object SpaSetup : Screen
+    /** Tarjetas de regalo: lotes, imprimir y canjear. */
+    data object GiftCards : Screen
+    data class GiftBatchForm(val id: Long? = null) : Screen
+    data class GiftBatchDetail(val id: Long) : Screen
+    data class GiftRedeem(val code: String = "") : Screen
     /** Ventas a crédito pendientes (cuentas por cobrar). */
     data object Receivables : Screen
     /** Pagar el plan de la nube (2.8). */
@@ -323,6 +328,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartQuoteId by mutableStateOf<Long?>(null)
     /** Forma de pago con la que abre el cobro (por ejemplo, "Venderle a crédito" desde la ficha del cliente). */
     var cartPayMethod by mutableStateOf<String?>(null)
+    /** Tarjetas de regalo de monto con que se paga esta venta. */
+    val cartGiftPays = mutableStateListOf<com.vitrinapos.data.GiftPay>()
 
     val cartCount: Double get() = cart.sumOf { it.qty }
 
@@ -417,7 +424,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear()
     }
 
     // ---------- Etiquetas ----------
@@ -539,6 +546,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         Screen.PayPlan, Screen.SpaSetup -> listOf(Permission.SETTINGS)
+        Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
+        is Screen.GiftBatchForm -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard -> listOf(Permission.SELL, Permission.CLIENTS)
         is Screen.CreditReceipt -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         is Screen.SaleDetail -> listOf(Permission.SALES_HISTORY, Permission.SELL)

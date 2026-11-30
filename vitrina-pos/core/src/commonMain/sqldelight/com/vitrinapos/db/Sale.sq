@@ -21,7 +21,9 @@ CREATE TABLE sale (
   branchId INTEGER NOT NULL DEFAULT 1,
   -- Venta a crédito: lo que falta por cobrar y cuándo vence (null = de contado).
   balance INTEGER NOT NULL DEFAULT 0,
-  dueAt INTEGER
+  dueAt INTEGER,
+  -- Lo que se pagó con tarjetas de regalo de monto (no entra a la caja).
+  giftPaid INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX sale_created ON sale(createdAt);
@@ -113,7 +115,7 @@ SELECT * FROM sale WHERE createdAt >= ? ORDER BY createdAt DESC, id DESC LIMIT ?
 
 -- Cuántas ventas y cuánto se vendió desde una fecha (lo calcula la base, sin cargar las ventas).
 summarySince:
-SELECT count(*) AS n, CAST(coalesce(sum(total), 0) AS INTEGER) AS amount FROM sale WHERE status = 'OK' AND createdAt >= ?;
+SELECT count(*) AS n, CAST(coalesce(sum(total - giftPaid), 0) AS INTEGER) AS amount FROM sale WHERE status = 'OK' AND createdAt >= ?;
 
 -- Más vendidos del periodo (y de una sucursal, si se elige): lo suma la base.
 topProducts:
@@ -130,3 +132,6 @@ SELECT * FROM sale WHERE createdAt < ? ORDER BY createdAt DESC, id DESC LIMIT ?;
 
 olderOfClient:
 SELECT * FROM sale WHERE clientId = ? AND createdAt < ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+setGiftPaid:
+UPDATE sale SET giftPaid = ? WHERE id = ?;

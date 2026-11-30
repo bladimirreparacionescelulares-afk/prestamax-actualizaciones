@@ -88,6 +88,7 @@ import com.vitrinapos.data.Totals
 import com.vitrinapos.data.fmtQty
 import com.vitrinapos.db.Product
 import com.vitrinapos.platform.rememberBarcodeScanner
+import com.vitrinapos.data.GiftCards
 import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.ClientPickerDialog
@@ -133,7 +134,9 @@ fun PosScreen(wide: Boolean) {
     var category by remember { mutableStateOf<Long?>(null) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val scanner = rememberBarcodeScanner { code ->
-        if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
+        if (GiftCards.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
+            app.open(Screen.GiftRedeem(GiftCards.normalize(code)))
+        } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
             scope.launch { app.openRepairByCode(code) }
         } else if (Ticket.parseSaleCode(code) != null && products.none { it.code.equals(code.trim(), true) }) {
             scope.launch { app.openSaleByCode(code) }
@@ -156,7 +159,10 @@ fun PosScreen(wide: Boolean) {
                     query, { query = it }, if (scanner != null) "Buscar por nombre o código" else "Buscar o escanear código (lector USB)",
                     Modifier.weight(1f),
                     onSubmit = {
-                        if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
+                        if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
+                            val q = query; query = ""
+                            app.open(Screen.GiftRedeem(GiftCards.normalize(q)))
+                        } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
                             scope.launch { app.openRepairByCode(q) }
                         } else if (Ticket.parseSaleCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
@@ -549,7 +555,11 @@ fun CheckoutScreen() {
     val buyerCheck = com.vitrinapos.fiscal.TaxId.check(buyerId)
     val needsRnc = s.fiscalEnabled && ecfType != com.vitrinapos.fiscal.EcfType.CONSUMO
     val totals = app.repo.totalsFor(app.cart, app.cartDiscount, s)
-    val change = (received ?: totals.total) - totals.total
+    // Tarjetas de regalo de monto: pagan parte (o todo); el resto se cobra con la forma de pago.
+    val giftTotal = app.cartGiftPays.sumOf { it.amount }.coerceAtMost(totals.total)
+    val due = totals.total - giftTotal
+    val payMethod = if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
+    val change = (received ?: due) - due
     val bigConsumo = s.fiscalEnabled && ecfType == com.vitrinapos.fiscal.EcfType.CONSUMO && totals.total >= com.vitrinapos.fiscal.Ecf.RFCE_LIMIT
     val fiscalOk = !s.fiscalEnabled || ((!needsRnc && !bigConsumo) || (buyerCheck.valid && buyerName.isNotBlank()))
     // Venta a crédito: cliente con límite, abono inicial opcional y plazo.
@@ -563,7 +573,7 @@ fun CheckoutScreen() {
     val down = (downPayment ?: 0L).coerceAtLeast(0)
     val creditLeft = totals.total - down
     val overLimit = creditClient != null && owedNow + creditLeft > creditClient.creditLimit
-    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total && !overLimit)
+    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total && !overLimit && giftTotal == 0L)
     // Centro de masajes: un paquete queda en la ficha del cliente, o de quien lo recibe si es un regalo.
     val allProducts by app.repo.products.collectAsState()
     val hasPackage = s.modSpa && app.cart.any { l -> (allProducts.firstOrNull { it.id == l.productId }?.sessions ?: 0L) > 0L }
@@ -572,7 +582,7 @@ fun CheckoutScreen() {
     var giftFrom by remember(app.cartClient) { mutableStateOf(app.cartClient?.name ?: "") }
     var pickGift by remember { mutableStateOf(false) }
     val packageOk = !hasPackage || (if (gift) giftTo != null else app.cartClient != null)
-    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && packageOk && (method != PaymentMethods.CASH || (received ?: totals.total) >= totals.total)
+    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && packageOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -590,11 +600,12 @@ fun CheckoutScreen() {
                     ecfType.code, if (buyerCheck.valid) buyerCheck.digits else "", if (buyerCheck.valid) buyerName.trim() else "",
                 ) else null
                 app.repo.recordSale(
-                    app.cart.toList(), app.cartClient, app.cartDiscount, method, if (credit) down else received ?: totals.total, app.cartQuoteId, fiscal,
+                    app.cart.toList(), app.cartClient, app.cartDiscount, payMethod, if (credit) down else received ?: due, app.cartQuoteId, fiscal,
                     allowNoStock = app.canSellNoStock,
                     dueAt = if (credit) com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), creditDays) + 86_399_000L else null,
                     downMethod = if (credit && down > 0) downMethod else "",
                     giftClientId = if (hasPackage && gift) giftTo?.id else null, giftFrom = if (hasPackage && gift) giftFrom.trim() else "",
+                    giftPays = app.cartGiftPays.toList(),
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -692,7 +703,10 @@ fun CheckoutScreen() {
                     com.vitrinapos.ui.components.TextInput(giftFrom, { giftFrom = it }, "De parte de")
                 } else if (app.cartClient == null) Text("Elige el cliente (arriba) para que el paquete quede en su ficha.", fontSize = 12.sp, color = AppTheme.extra.warn)
             }
-            Text("Forma de pago", style = MaterialTheme.typography.titleSmall)
+            CheckoutGiftCards(due)
+            if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
+            else Text("Forma de pago" + if (giftTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
+            if (payMethod != PaymentMethods.GIFT) {
             val methods = if (app.can(com.vitrinapos.data.Permission.SELL_CREDIT)) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 methods.forEachIndexed { i, m ->
@@ -720,15 +734,16 @@ fun CheckoutScreen() {
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(quickAmounts(totals.total)) { amount ->
+                    items(quickAmounts(due)) { amount ->
                         FilterChip(
                             selected = received == amount,
                             onClick = { received = amount },
-                            label = { Text(if (amount == totals.total) "Exacto" else Money.format(amount, s.currencySymbol)) },
+                            label = { Text(if (amount == due) "Exacto" else Money.format(amount, s.currencySymbol)) },
                             shape = RoundedCornerShape(12.dp),
                         )
                     }
                 }
+            }
             }
         }
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
@@ -743,7 +758,7 @@ fun CheckoutScreen() {
                 ) {
                     if (hasPrinter && s.autoPrint) { Icon(Icons.Rounded.Print, null); Spacer(Modifier.width(8.dp)) }
                     Text(
-                        (if (credit) "Vender a crédito · " else if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(totals.total, s.currencySymbol),
+                        (if (credit) "Vender a crédito · " else if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(if (credit) totals.total else due, s.currencySymbol),
                         fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     )
                 }

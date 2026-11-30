@@ -1,0 +1,114 @@
+CREATE TABLE giftBatch (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  productId INTEGER,
+  productName TEXT NOT NULL DEFAULT '',
+  price INTEGER NOT NULL DEFAULT 0,
+  sold INTEGER NOT NULL DEFAULT 1,
+  qty INTEGER NOT NULL,
+  expiresAt INTEGER,
+  template TEXT NOT NULL DEFAULT 'zen',
+  title TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  background TEXT,
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE TABLE giftCard (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  batchId INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  balance INTEGER NOT NULL DEFAULT 0,
+  saleId INTEGER,
+  soldAt INTEGER,
+  clientId INTEGER,
+  packageId INTEGER,
+  toName TEXT NOT NULL DEFAULT '',
+  fromName TEXT NOT NULL DEFAULT '',
+  usedAt INTEGER,
+  updatedAt INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX giftCard_batch ON giftCard(batchId);
+CREATE INDEX giftCard_sale ON giftCard(saleId);
+CREATE TABLE giftUse (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cardId INTEGER NOT NULL,
+  saleId INTEGER,
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+insertBatch:
+INSERT INTO giftBatch(name, kind, amount, productId, productName, price, sold, qty, expiresAt, template, title, message, background, userName, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateDesign:
+UPDATE giftBatch SET name = ?, template = ?, title = ?, message = ?, background = ? WHERE id = ?;
+
+setBatchStatus:
+UPDATE giftBatch SET status = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+batches:
+SELECT * FROM giftBatch ORDER BY createdAt DESC, id DESC;
+
+batchById:
+SELECT * FROM giftBatch WHERE id = ?;
+
+insertCard:
+INSERT INTO giftCard(code, batchId, status, balance, updatedAt, createdAt) VALUES (?, ?, ?, ?, ?, ?);
+
+cardByCode:
+SELECT * FROM giftCard WHERE code = ?;
+
+cardById:
+SELECT * FROM giftCard WHERE id = ?;
+
+cardsOfBatch:
+SELECT * FROM giftCard WHERE batchId = ? ORDER BY id;
+
+cardsOfSale:
+SELECT * FROM giftCard WHERE saleId = ?;
+
+allCards:
+SELECT * FROM giftCard;
+
+sellCard:
+UPDATE giftCard SET status = ?, balance = ?, saleId = ?, soldAt = ?, toName = ?, fromName = ?, updatedAt = ? WHERE id = ?;
+
+setCardState:
+UPDATE giftCard SET status = ?, balance = ?, usedAt = ?, updatedAt = ? WHERE id = ?;
+
+setCardRedeemed:
+UPDATE giftCard SET status = ?, clientId = ?, packageId = ?, usedAt = ?, updatedAt = ? WHERE id = ?;
+
+unsellCard:
+UPDATE giftCard SET status = ?, balance = ?, saleId = NULL, soldAt = NULL, updatedAt = ? WHERE id = ?;
+
+setNames:
+UPDATE giftCard SET toName = ?, fromName = ?, updatedAt = ? WHERE id = ?;
+
+insertUse:
+INSERT INTO giftUse(cardId, saleId, amount, userName, createdAt) VALUES (?, ?, ?, ?, ?);
+
+usesOfSale:
+SELECT * FROM giftUse WHERE saleId = ? AND status = 'OK';
+
+usesOfCard:
+SELECT * FROM giftUse WHERE cardId = ? ORDER BY createdAt, id;
+
+setUseStatus:
+UPDATE giftUse SET status = ? WHERE id = ?;
+
+usesBetween:
+SELECT * FROM giftUse WHERE createdAt >= ? AND createdAt < ? AND status = 'OK';

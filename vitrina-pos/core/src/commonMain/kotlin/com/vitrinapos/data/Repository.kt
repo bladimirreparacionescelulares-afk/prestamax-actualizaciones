@@ -65,6 +65,8 @@ data class CartLine(
     val service: Boolean = false,
     /** IMEI o números de serie de las unidades vendidas (productos con IMEI). */
     val serials: List<String> = emptyList(),
+    /** Tarjeta de regalo que se vende en esta línea (su código). */
+    val giftCode: String = "",
 ) {
     val amount: Long get() = LineInput(qty, price, taxable).amount
 
@@ -174,6 +176,8 @@ object PaymentMethods {
     const val TRANSFER = "Transferencia"
     /** Venta a crédito: el cliente paga después (con abonos). */
     const val CREDIT = "Crédito"
+    /** Toda la venta se pagó con tarjetas de regalo. */
+    const val GIFT = "Tarjeta de regalo"
     val all = listOf(CASH, CARD, TRANSFER)
 }
 
@@ -721,6 +725,22 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetAppointmentStatus -> JsonPrimitive(setAppointmentStatusLocal(op, now))
                     is Op.MarkReminded -> { db.agendaQueries.setReminded(now, now, op.id); JsonNull }
                     is Op.UseSession -> JsonPrimitive(useSessionLocal(op, now))
+                    is Op.CreateGiftBatch -> JsonPrimitive(createGiftBatchLocal(op, now))
+                    is Op.UpdateGiftBatch -> {
+                        db.giftQueries.batchById(op.id).executeAsOneOrNull() ?: throw RuleException("El lote no existe")
+                        db.giftQueries.updateDesign(op.name.trim().ifBlank { throw RuleException("Ponle nombre al lote") }, op.template, op.title.trim(), op.message.trim(), op.background, op.id)
+                        JsonNull
+                    }
+                    is Op.RedeemGiftCard -> JsonPrimitive(redeemGiftLocal(op, now))
+                    is Op.VoidGiftCard -> {
+                        if (op.reason.isBlank()) throw RuleException("Escribe el motivo")
+                        val c = db.giftQueries.cardByCode(GiftCards.normalize(op.code)).executeAsOneOrNull() ?: throw RuleException("Esa tarjeta no existe")
+                        val b = db.giftQueries.batchById(c.batchId).executeAsOneOrNull() ?: throw RuleException("El lote no existe")
+                        if (c.status == GiftCards.USED || c.status == GiftCards.VOID || (b.kind == GiftCards.AMOUNT && c.status == GiftCards.ACTIVE && c.balance < b.amount))
+                            throw RuleException("Esa tarjeta ya se usó o está anulada")
+                        db.giftQueries.setCardState(GiftCards.VOID, 0, now, now, c.id)
+                        JsonNull
+                    }
                     is Op.VoidSessionUse -> { voidSessionUseLocal(op); JsonNull }
                     is Op.ReceiveCreditPayment -> JsonPrimitive(receivePaymentLocal(op, now))
                     is Op.VoidCreditPayment -> { voidPaymentLocal(op, now); JsonNull }
@@ -738,8 +758,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             }
                             // Si la venta era de otro turno y se pagó en efectivo, el dinero sale de la caja de hoy.
                             val session = op.deviceId.takeIf { it.isNotBlank() }?.let { db.cashSessionQueries.selectOpen(it).executeAsOneOrNull() }
-                            if (session != null && sale.paymentMethod == PaymentMethods.CASH && sale.createdAt < session.openedAt && sale.total > 0)
-                                db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, sale.total, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
+                            if (session != null && sale.paymentMethod == PaymentMethods.CASH && sale.createdAt < session.openedAt && sale.total - sale.giftPaid > 0)
+                                db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, sale.total - sale.giftPaid, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
+                            voidSaleGiftCards(op.saleId, now)
                             // Paquetes de sesiones: si ya se usaron, no se anula; si no, quedan anulados.
                             val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
                             packs.firstOrNull { it.used > 0 }?.let { throw RuleException("${it.name}: el cliente ya usó ${it.used} sesiones. No se puede anular la venta.") }
@@ -1672,6 +1693,118 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return a.useId ?: 0
     }
 
+    // ================= Tarjetas de regalo =================
+
+    private fun giftInfo(code: String): GiftCardInfo? {
+        val c = db.giftQueries.cardByCode(GiftCards.normalize(code)).executeAsOneOrNull() ?: return null
+        val b = db.giftQueries.batchById(c.batchId).executeAsOneOrNull() ?: return null
+        return GiftCardInfo(c, b)
+    }
+
+    private fun createGiftBatchLocal(op: Op.CreateGiftBatch, now: Long): Long {
+        val name = op.name.trim().ifBlank { throw RuleException("Ponle nombre al lote") }
+        if (op.codes.isEmpty() || op.codes.size > GiftCards.MAX_BATCH) throw RuleException("Se pueden hacer de 1 a ${GiftCards.MAX_BATCH} tarjetas por lote")
+        if (op.codes.toSet().size != op.codes.size) throw RuleException("Hay códigos repetidos")
+        if (op.sold && op.price <= 0) throw RuleException("Ponle el precio de venta")
+        val product = when (op.kind) {
+            GiftCards.AMOUNT -> { if (op.amount <= 0) throw RuleException("Escribe el monto de la tarjeta"); null }
+            GiftCards.PRODUCT -> op.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: throw RuleException("Elige el servicio o el paquete")
+            else -> throw RuleException("Tipo de tarjeta no válido")
+        }
+        if (product != null && product.isService != 1L) throw RuleException("Las tarjetas de regalo son de un monto o de un servicio")
+        op.expiresAt?.let { if (it in 1..now) throw RuleException("La fecha de vencimiento ya pasó") }
+        db.giftQueries.insertBatch(name, op.kind, if (product == null) op.amount else 0, product?.id, product?.fullName ?: "", if (op.sold) op.price else 0,
+            if (op.sold) 1 else 0, op.codes.size.toLong(), op.expiresAt, op.template, op.title.trim(), op.message.trim(), op.background, op.user, now)
+        val id = db.giftQueries.lastId().executeAsOne()
+        tagBranch("giftBatch", id)
+        val status = if (op.sold) GiftCards.NEW else GiftCards.ACTIVE
+        for (code in op.codes) {
+            if (db.giftQueries.cardByCode(code).executeAsOneOrNull() != null) throw RuleException("El código $code ya existe")
+            db.giftQueries.insertCard(code, id, status, if (!op.sold && product == null) op.amount else 0, now, now)
+        }
+        return id
+    }
+
+    /** Revisa las tarjetas con que se paga (dentro de la transacción) y devuelve cuánto cubren. */
+    private fun checkGiftPays(op: Op.RecordSale, total: Long, now: Long): Long {
+        if (op.giftPays.isEmpty()) return 0
+        if (op.giftPays.map { GiftCards.normalize(it.code) }.toSet().size != op.giftPays.size) throw RuleException("Una tarjeta de regalo está dos veces")
+        var sum = 0L
+        for (p in op.giftPays) {
+            val g = giftInfo(p.code) ?: throw RuleException("La tarjeta ${p.code} no existe")
+            if (g.batch.kind != GiftCards.AMOUNT) throw RuleException("La tarjeta ${g.card.code} es de un servicio: se canjea en Tarjetas de regalo")
+            if (g.card.status != GiftCards.ACTIVE) throw RuleException("La tarjeta ${g.card.code} está ${GiftCards.statusLabel(g.card.status).lowercase()}")
+            g.batch.expiresAt?.takeIf { it in 1 until now }?.let { throw RuleException("La tarjeta ${g.card.code} venció el ${Time.date(it)}") }
+            if (p.amount <= 0 || p.amount > g.card.balance) throw RuleException("A la tarjeta ${g.card.code} le quedan ${Money.format(g.card.balance, currentSettings().currencySymbol)}")
+            sum += p.amount
+        }
+        if (sum > total) throw RuleException("Las tarjetas de regalo pagan más que el total")
+        if (sum == total && op.paymentMethod != PaymentMethods.GIFT) throw RuleException("Toda la venta se paga con tarjetas: la forma de pago es Tarjeta de regalo")
+        if (sum < total && op.paymentMethod == PaymentMethods.GIFT) throw RuleException("Falta cobrar ${Money.format(total - sum, currentSettings().currencySymbol)}")
+        return sum
+    }
+
+    /** Activa las tarjetas vendidas y descuenta las usadas para pagar (dentro de la transacción). */
+    private fun applyGiftCards(op: Op.RecordSale, lines: List<CartLine>, saleId: Long) {
+        val now = op.createdAt
+        for (l in lines.filter { it.giftCode.isNotBlank() }) {
+            val g = giftInfo(l.giftCode) ?: throw RuleException("La tarjeta ${l.giftCode} no existe")
+            if (g.batch.sold != 1L) throw RuleException("La tarjeta ${g.card.code} es de regalo: no se vende")
+            if (g.card.status != GiftCards.NEW) throw RuleException("La tarjeta ${g.card.code} ya se vendió")
+            if (l.qty != 1.0) throw RuleException("Cada tarjeta de regalo se vende una vez")
+            if (g.expired) throw RuleException("La tarjeta ${g.card.code} ya venció")
+            db.giftQueries.sellCard(GiftCards.ACTIVE, if (g.batch.kind == GiftCards.AMOUNT) g.batch.amount else 0, saleId, now,
+                if (op.giftClientId != null) op.clientName else "", op.giftFrom.trim(), now, g.card.id)
+        }
+        for (p in op.giftPays) {
+            val g = giftInfo(p.code) ?: continue
+            val left = g.card.balance - p.amount
+            db.giftQueries.setCardState(if (left <= 0) GiftCards.USED else GiftCards.ACTIVE, left.coerceAtLeast(0), if (left <= 0) now else null, now, g.card.id)
+            db.giftQueries.insertUse(g.card.id, saleId, p.amount, op.userName, now)
+        }
+    }
+
+    /** Al anular una venta: las tarjetas que se vendieron vuelven a quedar sin vender y lo pagado con tarjetas vuelve a ellas. */
+    private fun voidSaleGiftCards(saleId: Long, now: Long) {
+        for (c in db.giftQueries.cardsOfSale(saleId).executeAsList()) {
+            val b = db.giftQueries.batchById(c.batchId).executeAsOneOrNull() ?: continue
+            if (c.status == GiftCards.USED || (b.kind == GiftCards.AMOUNT && c.balance < b.amount) || c.packageId != null)
+                throw RuleException("La tarjeta ${c.code} ya se usó: no se puede anular la venta")
+            db.giftQueries.unsellCard(if (c.status == GiftCards.VOID) GiftCards.VOID else GiftCards.NEW, 0, now, c.id)
+        }
+        for (u in db.giftQueries.usesOfSale(saleId).executeAsList()) {
+            val c = db.giftQueries.cardById(u.cardId).executeAsOneOrNull() ?: continue
+            db.giftQueries.setCardState(GiftCards.ACTIVE, c.balance + u.amount, null, now, c.id)
+            db.giftQueries.setUseStatus(SpaStatus.VOID, u.id)
+        }
+    }
+
+    /** Canjea una tarjeta de servicio o paquete: en el centro de masajes queda como paquete en la ficha del cliente. */
+    private fun redeemGiftLocal(op: Op.RedeemGiftCard, now: Long): Long {
+        val g = giftInfo(op.code) ?: throw RuleException("Esa tarjeta no existe")
+        if (g.batch.kind != GiftCards.PRODUCT) throw RuleException("Esta tarjeta es de monto: se usa como pago en Vender")
+        when (g.card.status) {
+            GiftCards.NEW -> throw RuleException("Esta tarjeta no se ha vendido: cóbrala primero en Vender")
+            GiftCards.USED -> throw RuleException("Esta tarjeta ya se canjeó el ${Time.date(g.card.usedAt ?: g.card.updatedAt)}")
+            GiftCards.VOID -> throw RuleException("Esta tarjeta está anulada")
+        }
+        if (g.expired) throw RuleException("Esta tarjeta venció el ${Time.date(g.batch.expiresAt ?: 0)}")
+        val product = g.batch.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
+        var packId = 0L
+        if (currentSettings().modSpa && product != null) {
+            val clientId = op.clientId ?: throw RuleException("Elige el cliente que usa la tarjeta")
+            val sessions = product.sessions.coerceAtLeast(1)
+            val expires = listOfNotNull(g.batch.expiresAt?.takeIf { it > 0 }, product.sessionDays.takeIf { it > 0 }?.let { now + it * 86_400_000L }).maxOrNull()
+            db.spaQueries.insertPackage(clientId, product.id, null, product.fullName, sessions, expires, now)
+            packId = db.spaQueries.lastId().executeAsOne()
+            tagBranch("clientPackage", packId)
+            if (product.membership == 1L) db.spaQueries.setMembership(1, packId)
+            db.spaQueries.setGiftFrom(g.card.fromName.ifBlank { "Tarjeta ${g.card.code}" }, packId)
+        }
+        db.giftQueries.setCardRedeemed(GiftCards.USED, op.clientId, packId.takeIf { it > 0 }, now, now, g.card.id)
+        return packId
+    }
+
     /** Usa una sesión de un paquete (dentro de la transacción). Devuelve el id del uso. */
     private fun useSessionLocal(op: Op.UseSession, now: Long): Long {
         val p = db.spaQueries.packageById(op.packageId).executeAsOneOrNull() ?: throw RuleException("El paquete no existe")
@@ -1750,11 +1883,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         val totals = totalsFor(lines, op.discount)
         val cost = lines.sumOf { (it.qty * it.cost).roundToLong() }
+        // Lo que se paga con tarjetas de regalo no entra a la caja: el resto es lo que se cobra.
+        val giftPaid = checkGiftPays(op, totals.total, op.createdAt)
+        val due = totals.total - giftPaid
         val cash = op.paymentMethod == PaymentMethods.CASH
         val credit = op.paymentMethod == PaymentMethods.CREDIT
-        if (credit) checkCredit(op, totals.total)
-        val change = if (cash) (op.received - totals.total).coerceAtLeast(0) else 0
-        val paid = if (cash) op.received else if (credit) op.received.coerceIn(0, totals.total) else totals.total
+        if (credit) checkCredit(op, due)
+        val change = if (cash) (op.received - due).coerceAtLeast(0) else 0
+        val paid = if (cash) op.received else if (credit) op.received.coerceIn(0, due) else due
         db.saleQueries.insert(
             number, op.clientId, op.clientName, totals.gross, totals.discount, totals.tax, totals.total, cost,
             if (totals.taxIncluded) 1 else 0, op.paymentMethod, paid, change, op.quoteId, op.createdAt,
@@ -1762,9 +1898,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         )
         val saleId = db.saleQueries.lastId().executeAsOne()
         tagBranch("sale", saleId)
+        if (giftPaid > 0) db.saleQueries.setGiftPaid(giftPaid, saleId)
+        applyGiftCards(op, lines, saleId)
         // Venta a crédito: queda el saldo con su vencimiento; el abono inicial es el primer recibo.
         if (credit) {
-            db.saleQueries.setCredit(totals.total - paid, creditDue(op), saleId)
+            db.saleQueries.setCredit(due - paid, creditDue(op), saleId)
             if (paid > 0) {
                 db.creditQueries.insert(db.creditQueries.nextNumber().executeAsOne(), op.clientId, saleId, paid, op.downMethod.ifBlank { PaymentMethods.CASH },
                     "Abono inicial", op.userName, op.deviceId, op.createdAt)
@@ -2222,15 +2360,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         downMethod: String = "",
         giftClientId: Long? = null,
         giftFrom: String = "",
+        giftPays: List<GiftPay> = emptyList(),
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
-            giftClientId = giftClientId, giftFrom = giftFrom,
+            giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays,
         )
         val r = remote ?: return withContext(io) { applyLocal(op) }.asId()
         val opId = UUID.randomUUID().toString()
+        // Las tarjetas de regalo se revisan en la nube (o en el principal): sin conexión no se pueden vender ni usar.
+        val gifts = giftPays.isNotEmpty() || lines.any { it.giftCode.isNotBlank() }
+        val noGiftOffline = "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
+        if (r.knownOffline && gifts) throw RuleException(noGiftOffline)
         if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
         return try {
             r.execute(op, opId).asId()
@@ -2243,8 +2386,67 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 kotlinx.coroutines.delay(1_000)
                 try { return r.execute(op, opId).asId() } catch (e2: IOException) { if (e2 is com.vitrinapos.net.HttpStatusException) throw e2 }
             }
+            if (gifts) throw RuleException(if (uncertain) "Se cortó la conexión: revisa en Ventas si la venta entró antes de cobrarla otra vez." else noGiftOffline)
             withContext(io) { recordSaleOffline(op, opId, uncertain) }
         }
+    }
+
+    // ================= Tarjetas de regalo =================
+
+    val giftBatches: StateFlow<List<com.vitrinapos.db.GiftBatch>> = screenList {
+        db.giftQueries.batches().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+    /** Cambia cuando cambia cualquier tarjeta (las pantallas se actualizan sin leerlas todas). */
+    val giftTick: StateFlow<Long> = db.giftQueries.allCards().asFlow().map { System.nanoTime() }.stateIn(scope, SharingStarted.Eagerly, 0L)
+
+    suspend fun giftCard(code: String): GiftCardInfo? = withContext(io) { giftInfo(code) }
+
+    suspend fun giftCardsOfBatch(batchId: Long): List<com.vitrinapos.db.GiftCard> = withContext(io) { db.giftQueries.cardsOfBatch(batchId).executeAsList() }
+
+    suspend fun giftBatch(id: Long): com.vitrinapos.db.GiftBatch? = withContext(io) { db.giftQueries.batchById(id).executeAsOneOrNull() }
+
+    /** Lotes con lo hecho, vendido, usado y lo que falta por dar (en dinero). */
+    suspend fun giftStats(): List<GiftBatchStats> = withContext(io) {
+        val cards = db.giftQueries.allCards().executeAsList().groupBy { it.batchId }
+        db.giftQueries.batches().executeAsList().map { b ->
+            val list = cards[b.id].orEmpty()
+            val sold = list.count { it.saleId != null }
+            val used = list.count { it.status == GiftCards.USED }
+            val active = list.filter { it.status == GiftCards.ACTIVE }
+            val pending = if (b.kind == GiftCards.AMOUNT) active.sumOf { it.balance } else active.size * b.price
+            GiftBatchStats(b, list.size, sold, used, active.size, if (b.sold == 1L || b.kind == GiftCards.AMOUNT) pending else 0)
+        }
+    }
+
+    /** Crea un lote con [qty] tarjetas de código único. Devuelve su id. */
+    suspend fun createGiftBatch(
+        name: String, kind: String, amount: Long, productId: Long?, price: Long, sold: Boolean, qty: Int, expiresAt: Long?,
+        template: String, title: String, message: String, background: String?,
+    ): Long {
+        if (qty !in 1..GiftCards.MAX_BATCH) throw RuleException("Se pueden hacer de 1 a ${GiftCards.MAX_BATCH} tarjetas por lote")
+        val taken = withContext(io) { db.giftQueries.allCards().executeAsList().map { it.code }.toSet() }
+        val codes = GiftCards.newCodes(name, qty, taken)
+        return run(Op.CreateGiftBatch(name, kind, amount, productId, price, sold, expiresAt, template, title, message, background, codes, userName)).asId()
+    }
+
+    suspend fun updateGiftBatch(id: Long, name: String, template: String, title: String, message: String, background: String?) {
+        run(Op.UpdateGiftBatch(id, name, template, title, message, background))
+    }
+
+    /** Canjea una tarjeta de servicio o paquete. Devuelve el id del paquete que queda en la ficha (0 si no hay). */
+    suspend fun redeemGift(code: String, clientId: Long?): Long = run(Op.RedeemGiftCard(GiftCards.normalize(code), clientId, userName)).asId()
+
+    suspend fun voidGift(code: String, reason: String) { run(Op.VoidGiftCard(GiftCards.normalize(code), reason, userName)) }
+
+    /** Línea del carrito para vender una tarjeta: la de monto no lleva ITBIS (se cobra al usarla) ni ganancia. */
+    fun giftCartLine(g: GiftCardInfo): CartLine {
+        val product = g.batch.productId?.let { id -> products.value.firstOrNull { it.id == id } }
+        val amount = g.batch.kind == GiftCards.AMOUNT
+        return CartLine(
+            productId = null, name = "Tarjeta de regalo · ${g.what(settings.value.currencySymbol)}", code = g.card.code, qty = 1.0, price = g.batch.price,
+            cost = if (amount) g.batch.price else 0, taxable = if (amount) false else product?.taxable != 0L, imagePath = null, trackStock = false,
+            service = true, giftCode = g.card.code,
+        )
     }
 
     // ================= Centro de masajes =================
@@ -2598,7 +2800,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return session.openingAmount + sales.filter {
             it.status == SaleStatus.OK && it.paymentMethod == PaymentMethods.CASH &&
                 (session.deviceId.isBlank() || it.deviceId == session.deviceId)
-        }.sumOf { it.total } + moves.sumOf { CashMoveType.sign(it.type) * it.amount } + cashCollected(session)
+        }.sumOf { it.total - it.giftPaid } + moves.sumOf { CashMoveType.sign(it.type) * it.amount } + cashCollected(session)
     }
 
     /** Abonos a crédito cobrados en efectivo en esta caja. */
@@ -2619,7 +2821,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val sales = db.saleQueries.selectBetween(session.openedAt, session.closedAt ?: Long.MAX_VALUE).executeAsList()
             .filter { it.status == SaleStatus.OK && (session.deviceId.isBlank() || it.deviceId == session.deviceId) }
         val moves = db.cashSessionQueries.movesBySession(session.id).executeAsList()
-        fun by(m: String) = sales.filter { it.paymentMethod == m }.sumOf { it.total }
+        fun by(m: String) = sales.filter { it.paymentMethod == m }.sumOf { it.total - it.giftPaid }
         CashSummary(
             session.openingAmount, by(PaymentMethods.CASH), by(PaymentMethods.CARD), by(PaymentMethods.TRANSFER),
             moves.filter { it.type == CashMoveType.IN }.sumOf { it.amount },

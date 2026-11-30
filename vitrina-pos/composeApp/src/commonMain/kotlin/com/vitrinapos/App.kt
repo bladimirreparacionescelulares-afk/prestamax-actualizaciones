@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -113,6 +114,7 @@ private val sideItems = listOf(
     NavItem(Screen.Agenda, "Agenda", Icons.Rounded.CalendarMonth),
     NavItem(Screen.Spa, "Masajes", Icons.Rounded.Spa),
     NavItem(Screen.Receivables, "Por cobrar", Icons.Rounded.AccountBalanceWallet),
+    NavItem(Screen.GiftCards, "Tarjetas de regalo", Icons.Rounded.CardGiftcard),
     NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart),
     NavItem(Screen.Labels, "Etiquetas", Icons.Rounded.QrCode2),
     NavItem(Screen.Cash, "Caja", Icons.Rounded.PointOfSale),
@@ -284,6 +286,10 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.AgendaReminders -> AgendaRemindersScreen()
         is Screen.GiftCard -> GiftCardScreen(screen.packageId)
         Screen.SpaSetup -> com.vitrinapos.ui.screens.SpaSetupScreen()
+        Screen.GiftCards -> com.vitrinapos.ui.screens.GiftCardsScreen()
+        is Screen.GiftBatchForm -> com.vitrinapos.ui.screens.GiftBatchFormScreen(screen.id)
+        is Screen.GiftBatchDetail -> com.vitrinapos.ui.screens.GiftBatchDetailScreen(screen.id)
+        is Screen.GiftRedeem -> com.vitrinapos.ui.screens.GiftRedeemScreen(screen.code)
         is Screen.SessionTicket -> SessionTicketScreen(screen.id)
         Screen.Receivables -> ReceivablesScreen()
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()

@@ -405,7 +405,8 @@ fun ReportsScreen() {
     }
     val returns = extra?.first.orEmpty()
     val returned = returns.sumOf { it.total }
-    val total = sales.sumOf { it.total } - returned
+    // Lo pagado con tarjetas de regalo de monto ya se contó cuando se vendió la tarjeta.
+    val total = sales.sumOf { it.total - it.giftPaid } - returned
     val profit = sales.sumOf { it.total - it.tax - it.costTotal } - returns.sumOf { it.total - it.tax - it.cost } - (extra?.second ?: 0)
     val sym = s.currencySymbol
 
@@ -437,7 +438,7 @@ fun ReportsScreen() {
             // Comparación entre sucursales (solo con "Todas").
             if (multi && branchSel == null) {
                 SectionTitle("Por sucursal")
-                val perBranch = activeBranches.map { b -> b to allSales.filter { it.branchId == b.id }.sumOf { it.total } }
+                val perBranch = activeBranches.map { b -> b to allSales.filter { it.branchId == b.id }.sumOf { it.total - it.giftPaid } }
                 val maxB = perBranch.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
                 AppCard {
                     perBranch.forEach { (b, amount) ->
@@ -456,7 +457,7 @@ fun ReportsScreen() {
                 SectionTitle("Ventas por día")
                 AppCard {
                     val days = generateSequence(from) { Time.addDays(it, 1) }.takeWhile { it < to }.toList()
-                    val perDay = days.map { d -> d to sales.filter { it.createdAt >= d && it.createdAt < Time.addDays(d, 1) }.sumOf { it.total } }
+                    val perDay = days.map { d -> d to sales.filter { it.createdAt >= d && it.createdAt < Time.addDays(d, 1) }.sumOf { it.total - it.giftPaid } }
                     DayBars(perDay)
                 }
             }
@@ -465,8 +466,10 @@ fun ReportsScreen() {
             AppCard {
                 (PaymentMethods.all + PaymentMethods.CREDIT).forEach { m ->
                     val list = sales.filter { it.paymentMethod == m }
-                    if (m != PaymentMethods.CREDIT || list.isNotEmpty()) KeyValue("$m · ${list.size}", Money.format(list.sumOf { it.total }, sym))
+                    if (m != PaymentMethods.CREDIT || list.isNotEmpty()) KeyValue("$m · ${list.size}", Money.format(list.sumOf { it.total - it.giftPaid }, sym))
                 }
+                val gift = sales.filter { it.giftPaid > 0 }
+                if (gift.isNotEmpty()) KeyValue("Pagado con tarjetas de regalo · ${gift.size}", Money.format(gift.sumOf { it.giftPaid }, sym), valueColor = AppTheme.extra.muted)
                 val credit = sales.filter { it.paymentMethod == PaymentMethods.CREDIT }
                 if (credit.isNotEmpty()) KeyValue("De lo vendido a crédito, falta cobrar", Money.format(credit.sumOf { it.balance }, sym), valueColor = AppTheme.extra.warn)
                 Divider()

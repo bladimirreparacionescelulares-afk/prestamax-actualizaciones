@@ -366,6 +366,29 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
         }
 
         /** Tarjeta de regalo: un paquete de sesiones que alguien le regaló al cliente. */
+        /** Tarjeta de regalo de un lote, en la impresora de tickets: lo que regala, su QR y su código. */
+        fun forGiftCard(s: AppSettings, g: com.vitrinapos.data.GiftCardInfo, branch: com.vitrinapos.db.Branch? = null): Ticket {
+            val t = of(s)
+            header(t, s, branch = branch)
+            t.separator('=')
+            t.title(g.batch.title.ifBlank { "Tarjeta de regalo" }.uppercase())
+            t.blank()
+            t.center(g.what(s.currencySymbol), Style.Bold)
+            if (g.batch.kind == com.vitrinapos.data.GiftCards.AMOUNT && g.card.balance in 1 until g.batch.amount) t.center("Le quedan ${Money.format(g.card.balance, s.currencySymbol)}")
+            g.batch.expiresAt?.takeIf { it > 0 }?.let { t.center("Válida hasta el ${Time.date(it)}") }
+            t.blank()
+            t.center("Para: ________________")
+            t.center("De:   ________________")
+            t.blank()
+            t.qr(g.card.code)
+            t.center(g.card.code, Style.Bold)
+            t.separator('=')
+            if (g.batch.message.isNotBlank()) t.center(g.batch.message)
+            t.center("No se cambia por efectivo. Preséntela al usarla.")
+            footer(t, s)
+            return t
+        }
+
         fun forGift(s: AppSettings, pack: com.vitrinapos.db.ClientPackage, recipient: String, branch: com.vitrinapos.db.Branch? = null): Ticket {
             val t = of(s)
             header(t, s, branch = branch)

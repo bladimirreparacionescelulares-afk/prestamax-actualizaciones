@@ -315,6 +315,11 @@ class Fiscal(private val repo: Repository) {
             lines = Ecf.spreadDiscount(op.lines.map(::lineOf), op.discount), pricesIncludeTax = s.pricesIncludeTax, taxRate = s.taxRate,
             issuedAt = now, sequenceExpires = expires, payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total)),
         ).let { d ->
+            // Lo pagado con tarjetas de regalo va como "bonos o certificados de regalo".
+            val gift = op.giftPays.sumOf { it.amount }.coerceIn(0, total)
+            if (gift == 0L || op.paymentMethod == PaymentMethods.GIFT) d
+            else d.copy(payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total - gift), EcfPayment(EcfPay.GIFT, gift)).filter { it.amount > 0 })
+        }.let { d ->
             // Venta a crédito: tipo de pago "Crédito", fecha límite y plazo; el abono inicial va con su forma de pago (2.8).
             if (op.paymentMethod != PaymentMethods.CREDIT) d else {
                 val down = op.received.coerceIn(0, total)

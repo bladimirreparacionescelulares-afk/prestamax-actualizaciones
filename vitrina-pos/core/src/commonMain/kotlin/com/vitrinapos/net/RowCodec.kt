@@ -40,8 +40,19 @@ object RowCodec {
         t(
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
-            "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L,
+            "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L, "giftPaid" to L,
         ),
+        // Tarjetas de regalo: lotes, cada tarjeta y lo que se pagó con ellas.
+        t(
+            "giftBatch", "id" to L, "name" to S, "kind" to S, "amount" to L, "productId" to L, "productName" to S, "price" to L, "sold" to L,
+            "qty" to L, "expiresAt" to L, "template" to S, "title" to S, "message" to S, "background" to S, "status" to S, "userName" to S,
+            "branchId" to L, "createdAt" to L,
+        ),
+        t(
+            "giftCard", "id" to L, "code" to S, "batchId" to L, "status" to S, "balance" to L, "saleId" to L, "soldAt" to L, "clientId" to L,
+            "packageId" to L, "toName" to S, "fromName" to S, "usedAt" to L, "updatedAt" to L, "createdAt" to L,
+        ),
+        t("giftUse", "id" to L, "cardId" to L, "saleId" to L, "amount" to L, "status" to S, "userName" to S, "createdAt" to L),
         // Centro de masajes: paquetes de los clientes y sesiones usadas.
         t(
             "clientPackage", "id" to L, "clientId" to L, "productId" to L, "saleId" to L, "name" to S, "sessions" to L, "used" to L,
