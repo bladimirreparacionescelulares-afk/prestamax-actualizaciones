@@ -1,5 +1,11 @@
 package com.vitrinapos.ui.screens
 
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -225,8 +231,20 @@ fun PinPad(
         }
     }
     fun submit() { if (entered.length >= 4 && !locked) handle(check(entered, true), true) }
+    // También con el teclado de la computadora: números (arriba o del teclado numérico), Borrar y Enter.
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     EntryFrame { Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().focusRequester(focus).focusable().onKeyEvent { e ->
+            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onKeyEvent false
+            val c = e.utf16CodePoint.toChar()
+            when {
+                c in '0'..'9' -> { press(c.toString()); true }
+                e.key == androidx.compose.ui.input.key.Key.Backspace || e.key == androidx.compose.ui.input.key.Key.Delete -> { entered = entered.dropLast(1); true }
+                e.key == androidx.compose.ui.input.key.Key.Enter || e.key == androidx.compose.ui.input.key.Key.NumPadEnter -> { submit(); true }
+                else -> false
+            }
+        }.padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
