@@ -52,6 +52,8 @@ fun main() {
         runCatching { backups.runAll(control.allBusinesses().map { it.id }) }.onFailure { log.error("Fallaron las copias de la noche", it) }
         // Una vez al día, el despachador revisa todos los negocios con facturación (secuencias vencidas por anular, etc.).
         runCatching { server.markFiscalBusinesses() }
+        // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.
+        runCatching { server.compactAll() }.onFailure { log.error("Falló la compactación del registro de cambios", it) }
     }, java.time.Duration.between(now, next).toMinutes(), 24 * 60, TimeUnit.MINUTES)
     // Si el servidor estuvo apagado a esa hora y la última copia tiene más de un día, se hace una al arrancar.
     if (System.currentTimeMillis() - backups.state().lastRun > 26 * 3_600_000L) scheduler.schedule({

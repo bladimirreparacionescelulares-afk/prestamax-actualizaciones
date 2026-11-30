@@ -95,15 +95,19 @@ import kotlin.math.roundToLong
 private const val PAGE = 200
 
 @Composable
-fun SalesHistoryScreen() {
+fun SalesHistoryScreen(initialRange: Int = 0) {
     val app = LocalAppState.current
     val recent by app.repo.recentSales.collectAsState()
-    var range by remember { mutableIntStateOf(0) }
+    var range by remember { mutableIntStateOf(initialRange) }
     val ranges = listOf("Hoy", "7 días", "30 días", "Todo")
     val today = Time.startOfDay()
     val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); 2 -> Time.addDays(today, -29); else -> 0L }
     // De a poco (2.7e): las primeras 200 y más al llegar al final; los totales los calcula la base.
     var limit by remember(range) { mutableIntStateOf(PAGE) }
+    val scope = rememberCoroutineScope()
+    var fetching by remember { mutableStateOf(false) }
+    var noMore by remember(range) { mutableStateOf(false) }
+    var cloudBefore by remember(range) { mutableStateOf<Long?>(null) }
     val sales by produceState(emptyList<Sale>(), range, recent, limit) { value = app.repo.salesPage(from, limit) }
     val summary by produceState(0L to 0L, range, recent) { value = app.repo.salesSummary(from) }
     Column(Modifier.fillMaxSize()) {
@@ -129,6 +133,24 @@ fun SalesHistoryScreen() {
             if (sales.size >= limit) item(key = "más") {
                 LaunchedEffect(limit) { limit += PAGE }
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+            } else if (range == 3 && app.repo.keepsRecentOnly) item(key = "nube") {
+                // 2.7f: este equipo guarda 90 días; lo anterior se trae de la nube (o del principal) por partes.
+                Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Este equipo guarda las ventas de los últimos ${com.vitrinapos.data.History.DAYS} días.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    if (noMore) Text("No hay ventas anteriores.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    else OutlinedButton(onClick = {
+                        scope.launch {
+                            fetching = true
+                            runCatching { app.repo.fetchOlderSales(cloudBefore ?: com.vitrinapos.data.History.cutoff()) }
+                                .onSuccess { (n, oldest) -> if (n == 0) noMore = true else { cloudBefore = oldest; limit = sales.size + n } }
+                                .onFailure { app.toast(it.message ?: "No se pudieron traer las ventas") }
+                            fetching = false
+                        }
+                    }, enabled = !fetching) {
+                        if (fetching) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+                        Text(if (fetching) "Trayendo ventas…" else "Ver ventas anteriores")
+                    }
+                }
             }
         }
     }

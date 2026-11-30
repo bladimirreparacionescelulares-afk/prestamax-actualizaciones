@@ -208,9 +208,12 @@ class CloudClient(
     // ---------- Cambios ----------
 
     suspend fun pull() {
+        // Desde cero (equipo nuevo o datos reemplazados): sin el historial viejo; se pide al abrirlo (2.7f).
+        var recent = lastSeq == 0L
         while (true) {
             val since = lastSeq
-            val resp = get("/v1/cambios?desde=$since", ApiResponse.serializer())
+            if (since == 0L) recent = true
+            val resp = get("/v1/cambios?desde=$since" + if (recent) "&reciente=1" else "", ApiResponse.serializer())
             val again = apply(resp, since)
             if (!again && !resp.more) break
         }
@@ -281,6 +284,17 @@ class CloudClient(
         }
         runCatching { pull() }
         return resp.result
+    }
+
+    override suspend fun history(q: HistoryQuery): List<Change> {
+        val params = listOfNotNull(q.before?.let { "antes=$it" }, "limite=${q.limit}", q.saleId?.let { "venta=$it" }, q.number?.let { "numero=$it" }, q.clientId?.let { "cliente=$it" })
+        return try {
+            get("/v1/historial?" + params.joinToString("&"), ApiResponse.serializer(), timeoutMs = 30_000).changes
+        } catch (e: HttpStatusException) {
+            throw e
+        } catch (e: IOException) {
+            throw OfflineException("Sin conexión con la nube: las ventas anteriores se ven con internet.")
+        }
     }
 
     override suspend fun uploadImage(name: String, file: File) {

@@ -118,7 +118,8 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
 
     private fun answer(req: ApiRequest, deviceId: String = ""): ApiResponse = when (req.type) {
         "ping" -> ApiResponse(epoch = epoch, last = repo.maxSeq())
-        "changes" -> changes(req.since)
+        "changes" -> changes(req.since, req.recent)
+        "history" -> ApiResponse(changes = repo.historyRows(req.history ?: com.vitrinapos.net.HistoryQuery()))
         "wait" -> {
             if (repo.maxSeq() <= req.since) {
                 runBlocking { withTimeoutOrNull(25_000) { repo.changeSignal.first { it > req.since } } }
@@ -158,12 +159,11 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
         else -> ApiResponse(ok = false, error = "Pedido desconocido: ${req.type}")
     }
 
-    private fun changes(since: Long): ApiResponse {
+    private fun changes(since: Long, recent: Boolean = false): ApiResponse {
         val limit = 400L
-        val rows = repo.changesSince(since, limit)
-        val list = rows.map { Change(it.tbl, it.rowKey, repo.readRow(it.tbl, it.rowKey)) }
-        val last = rows.maxOfOrNull { it.seq ?: since } ?: since
-        return ApiResponse(epoch = epoch, last = last, more = rows.size.toLong() == limit, changes = list)
+        // Primera descarga de un equipo: sin el historial viejo (2.7f).
+        val page = repo.changesPage(since, limit, recent)
+        return ApiResponse(epoch = epoch, last = page.last, more = page.more, changes = page.changes)
     }
 
     // ---------- Para que los equipos encuentren al principal ----------

@@ -56,6 +56,11 @@ class CatalogTest {
         repo.adjustStock(ids[4], 7.0, "Conteo")
         settled(repo, "ajustar existencia")
         assertEquals(loadsBefore, repo.catalogFullLoads(), "ventas y precios se ponen al día sin leer todo")
+        // Compactar el registro de cambios (2.7f) no confunde al catálogo: queda el último cambio de cada producto.
+        assertTrue(repo.compactChangeLog() > 0)
+        repo.recordSale(listOf(CartLine.of(repo.productById(ids[1])!!, 3.0)), null, 0, PaymentMethods.CASH, 1_000_000, null)
+        settled(repo, "vender después de compactar")
+        assertEquals(loadsBefore, repo.catalogFullLoads())
 
         // Renombrar, crear y borrar cambian el orden: se lee todo y queda bien.
         repo.saveProduct(draft("AAA primero").copy(id = ids[10]))

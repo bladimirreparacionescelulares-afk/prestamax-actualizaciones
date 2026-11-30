@@ -218,6 +218,66 @@ class CloudEndToEndTest {
         assertTrue(Json.parseToJsonElement(admin("GET", "/actividad")).jsonArray.size >= 4)
     }
 
+    /**
+     * 2.7f: un equipo nuevo baja solo los últimos 90 días (más lo que falta por cobrar); una venta vieja se trae al abrirla,
+     * "Ver ventas anteriores" trae por partes, el equipo borra cada día lo que pasó de los 90 días y la nube compacta su registro.
+     */
+    @Test
+    fun historialRecienteYVentasViejas(): Unit = runBlocking {
+        val owner = CloudClient.signup(url, SignupRequest("historial@tienda.com", "Clave2026", "Ana", "Tienda Vieja", "COLMADO", "1234", "PC", "Windows"))
+        val cloud = server.tenants.repo(owner.businessId)
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        fun sale(n: Long, at: Long): Long {
+            cloud.db.saleQueries.insert(n, null, "Consumidor final", 10_000, 0, 1_525, 10_000, 5_000, 1, PaymentMethods.CASH, 10_000, 0, null, at, "eq-x", null, "Ana")
+            val id = cloud.db.saleQueries.lastId().executeAsOne()
+            cloud.db.saleQueries.insertItem(id, null, "Arroz", "A1", 1.0, 10_000, 5_000, 1, "")
+            return id
+        }
+        lateinit var ids: List<Long>
+        cloud.db.transaction {
+            ids = listOf(sale(1, now - 300 * day), sale(2, now - 250 * day), sale(3, now - 200 * day), sale(4, now - 150 * day), sale(5, now - 2 * day))
+            cloud.db.saleQueries.setCredit(4_000, now - 120 * day, ids[3])   // vieja, pero con saldo por cobrar
+            cloud.db.stockMoveQueries.insert(1, "ENTRY", 5.0, "Vieja", now - 200 * day, "Ana", 0, 5.0)
+            cloud.db.stockMoveQueries.insert(1, "ENTRY", 5.0, "Nueva", now - day, "Ana", 0, 10.0)
+            cloud.db.auditQueries.insert("Vieja", "", "Ana", "PC", now - 200 * day)
+        }
+        // Muchos cambios a la misma venta: la nube los compacta en uno y lo que ve un equipo no cambia.
+        repeat(5) { cloud.db.saleQueries.setCredit(4_000L + it, now - 120 * day, ids[3]) }
+        val before = cloud.changesSince(0, 10_000).map { it.tbl to it.rowKey }.toSet()
+        assertTrue(server.compactAll() >= 5)
+        assertEquals(before, cloud.changesSince(0, 10_000).map { it.tbl to it.rowKey }.toSet())
+
+        // Equipo nuevo: solo lo reciente y lo que falta por cobrar.
+        val creds = CloudClient.login(url, LoginRequest("historial@tienda.com", "Clave2026", "Celular", "Android"))
+        val (d, cd) = device(creds)
+        cd.pull()
+        assertEquals(setOf(ids[3], ids[4]), d.db.saleQueries.selectRecent(100).executeAsList().map { it.id }.toSet())
+        assertEquals(listOf("Nueva"), d.db.stockMoveQueries.selectByProduct(1).executeAsList().map { it.note })
+        assertTrue(d.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().none { it.action == "Vieja" })
+        assertEquals(4_004L, d.db.saleQueries.selectById(ids[3]).executeAsOne().balance)
+
+        // Abrir una venta vieja: se trae de la nube con sus artículos.
+        assertEquals(3L, d.saleById(ids[2])!!.number)
+        assertEquals(1, d.saleItems(ids[2]).size)
+        assertEquals(2L, d.saleByNumber(2)!!.number)
+        // "Ver ventas anteriores", por partes.
+        val (n1, oldest1) = d.fetchOlderSales(now - 90 * day, limit = 2)
+        assertEquals(2, n1)                       // la 4 (a crédito) y la 3
+        val (n2, _) = d.fetchOlderSales(oldest1!!, limit = 2)
+        assertEquals(2, n2)                       // la 2 y la 1
+        assertEquals(0, d.fetchOlderSales(now - 400 * day).first)
+        assertEquals(5, d.db.saleQueries.selectRecent(100).executeAsList().size)
+
+        // Mantenimiento del equipo: lo de más de 90 días se va, menos lo que falta por cobrar.
+        assertEquals(3L, d.pruneOldHistory())
+        assertEquals(setOf(ids[3], ids[4]), d.db.saleQueries.selectRecent(100).executeAsList().map { it.id }.toSet())
+        assertTrue(d.db.saleQueries.itemsBySale(ids[0]).executeAsList().isEmpty())
+        // La nube nunca borra nada.
+        assertEquals(0L, cloud.pruneOldHistory())
+        assertEquals(5, cloud.db.saleQueries.selectRecent(100).executeAsList().size)
+    }
+
     @Test
     fun variosNegociosYCerrarSesionDeLaCuenta(): Unit = runBlocking {
         val first = CloudClient.signup(url, SignupRequest("multi@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))

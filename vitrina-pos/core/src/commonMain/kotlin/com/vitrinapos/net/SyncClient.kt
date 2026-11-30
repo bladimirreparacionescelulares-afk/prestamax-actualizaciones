@@ -117,8 +117,11 @@ class SyncClient(
 
     /** Trae todos los cambios pendientes. */
     suspend fun pull() {
+        // Desde cero: sin el historial viejo; se pide al abrirlo (2.7f).
+        var recent = lastSeq == 0L
         while (true) {
-            val resp = call(ApiRequest("changes", since = lastSeq))
+            if (lastSeq == 0L) recent = true
+            val resp = call(ApiRequest("changes", since = lastSeq, recent = recent))
             apply(resp)
             if (!resp.more) break
         }
@@ -197,6 +200,14 @@ class SyncClient(
         // Trae enseguida el resultado para que la pantalla lo muestre.
         runCatching { pull() }
         return resp.result
+    }
+
+    override suspend fun history(q: HistoryQuery): List<Change> = try {
+        call(ApiRequest("history", history = q), timeoutMs = 30_000).changes
+    } catch (e: HttpStatusException) {
+        throw e
+    } catch (e: IOException) {
+        throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal: las ventas anteriores se ven conectado.")
     }
 
     override suspend fun uploadImage(name: String, file: File) {

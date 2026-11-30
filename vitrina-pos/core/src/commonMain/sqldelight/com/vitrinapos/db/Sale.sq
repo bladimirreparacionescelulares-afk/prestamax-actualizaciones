@@ -123,3 +123,10 @@ WHERE sale.status = 'OK' AND sale.createdAt >= :from AND sale.createdAt < :to AN
 GROUP BY coalesce(saleItem.productId, saleItem.name)
 ORDER BY amount DESC
 LIMIT :limit;
+
+-- Ventas anteriores a una fecha (para traerlas de la nube a un equipo con historial reciente, 2.7f).
+olderThan:
+SELECT * FROM sale WHERE createdAt < ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+olderOfClient:
+SELECT * FROM sale WHERE clientId = ? AND createdAt < ? ORDER BY createdAt DESC, id DESC LIMIT ?;

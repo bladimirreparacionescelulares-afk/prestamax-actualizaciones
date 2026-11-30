@@ -132,6 +132,11 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     /** Envío a la DGII de todos los negocios (2.7d). Null en las pruebas que envían a mano. */
     var dispatcher: FiscalDispatcher? = null
 
+    /** Compacta el registro de cambios de todos los negocios (cada noche, 2.7f). Devuelve cuántas filas quitó. */
+    fun compactAll(): Long = control.allBusinesses().filter { tenants.exists(it.id) }.sumOf { b ->
+        runCatching { tenants.use(b.id) { it.compactChangeLog() } }.getOrDefault(0L)
+    }.also { if (it > 0) log.info("Registro de cambios compactado: {} filas menos", it) }
+
     /** Un negocio tuvo movimiento: si tiene facturación electrónica, su envío a la DGII se atiende en la próxima vuelta. */
     fun fiscalPoke(businessId: Long) { dispatcher?.poke(businessId) }
 
@@ -629,9 +634,17 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     withTimeoutOrNull(25_000) { repo.changeSignal.first { it > since } }
                 }
                 val limit = 400L
-                val rows = repo.changesSince(since, limit)
-                val list = rows.map { Change(it.tbl, it.rowKey, repo.readRow(it.tbl, it.rowKey)) }
-                call.respond(ApiResponse(epoch = s.epoch(repo), last = rows.maxOfOrNull { it.seq ?: since } ?: since, more = rows.size.toLong() == limit, changes = list, result = JsonNull))
+                // Primera descarga de un equipo: sin el historial viejo (2.7f). Lo pide después, al abrirlo.
+                val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1")
+                call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = page.changes, result = JsonNull))
+            }
+            get("/historial") {
+                // Ventas viejas que el equipo ya no guarda (2.7f): una (id o número) o las anteriores a una fecha.
+                val ctx = s.device(call)
+                val p = call.request.queryParameters
+                val q = HistoryQuery(p["antes"]?.toLongOrNull(), p["limite"]?.toIntOrNull() ?: 200, p["venta"]?.toLongOrNull(), p["numero"]?.toLongOrNull(), p["cliente"]?.toLongOrNull())
+                val changes = s.tenants.use(ctx.claims.business) { it.historyRows(q) }
+                call.respond(ApiResponse(changes = changes, result = JsonNull))
             }
 
             // ---------- Fotos ----------

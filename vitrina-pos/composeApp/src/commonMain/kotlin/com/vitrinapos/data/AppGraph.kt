@@ -45,6 +45,8 @@ class AppGraph(val platform: Platform) {
         startNetwork()
         // En la nube (2.4) la nube firma y envía; el equipo solo mantiene su copia y sus números para cuando no haya internet.
         repo.startFiscal()
+        // Una vez al día: historial reciente en los equipos conectados, registro de cambios compacto en el resto (2.7f).
+        repo.startMaintenance()
     }
 
     val deviceName: String get() = repo.meta.value["deviceName"] ?: repo.metaGet("deviceName") ?: platform.defaultDeviceName

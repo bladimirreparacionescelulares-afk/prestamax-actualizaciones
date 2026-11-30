@@ -43,6 +43,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.IOException
@@ -272,7 +273,12 @@ interface RemoteGateway {
     suspend fun uploadImage(name: String, file: File)
     /** Ya se sabe que no hay conexión (la última vez falló la red): cobrar no espera, guarda la venta aquí (2.7e). */
     val knownOffline: Boolean get() = false
+    /** Ventas viejas que este equipo no guarda: se piden a la nube o al principal (2.7f). */
+    suspend fun history(q: com.vitrinapos.net.HistoryQuery): List<com.vitrinapos.net.Change> = emptyList()
 }
+
+/** Una página de cambios para un equipo: los cambios, hasta dónde llega y si hay más. */
+data class ChangesPage(val changes: List<com.vitrinapos.net.Change>, val last: Long, val more: Boolean)
 
 /** Sin conexión. [maybeApplied]: la petición salió y se cortó la respuesta; pudo haberse aplicado (2.7b). */
 class OfflineException(message: String, val maybeApplied: Boolean = false) : IOException(message)
@@ -1869,6 +1875,91 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     fun changesSince(since: Long, limit: Long) = db.syncQueries.changesSince(since, limit).executeAsList()
 
+    /**
+     * Una página de cambios para un equipo. [recent]: es su primera descarga y no lleva el historial viejo (2.7f · B3);
+     * esas filas se saltan, pero el cursor avanza igual.
+     */
+    fun changesPage(since: Long, limit: Long, recent: Boolean): ChangesPage {
+        val rows = changesSince(since, limit)
+        val filter = if (recent) History.Filter(db) else null
+        val list = rows.mapNotNull { r ->
+            val row = readRow(r.tbl, r.rowKey)
+            if (filter != null && filter.skip(r.tbl, row)) null else com.vitrinapos.net.Change(r.tbl, r.rowKey, row)
+        }
+        return ChangesPage(list, rows.maxOfOrNull { it.seq ?: since } ?: since, rows.size.toLong() == limit)
+    }
+
+    /**
+     * Compacta el registro de cambios (2.7f · B2): de cada registro queda solo su último cambio, que es lo único que piden
+     * los equipos. Por tramos, para no detener las ventas. El catálogo en memoria no se afecta: el último cambio de cada
+     * producto queda (ver Catalog). Devuelve cuántas filas quitó.
+     */
+    fun compactChangeLog(chunk: Long = 50_000): Long {
+        val max = maxSeq()
+        val before = db.syncQueries.changeLogCount().executeAsOne()
+        var from = 0L
+        while (from <= max) {
+            val to = from + chunk
+            locked { db.syncQueries.compactChangeLog(from, to) }
+            from = to
+        }
+        return before - db.syncQueries.changeLogCount().executeAsOne()
+    }
+
+    /**
+     * Mantenimiento de cada día (2.7f), en segundo plano y una vez cada 20 horas:
+     * un equipo conectado borra su historial de más de 90 días; el que guarda los datos (solo o principal) compacta su registro de cambios.
+     */
+    fun startMaintenance(firstDelayMs: Long = 60_000) {
+        scope.launch {
+            kotlinx.coroutines.delay(firstDelayMs)
+            while (true) {
+                runCatching {
+                    val last = metaGet("maint.at")?.toLongOrNull() ?: 0L
+                    if (Time.now() - last > 20 * 3_600_000L) {
+                        if (role == NetRole.CLIENT || role == NetRole.CLOUD) pruneOldHistory() else compactChangeLog()
+                        metaPut("maint.at", Time.now().toString())
+                    }
+                }
+                kotlinx.coroutines.delay(3_600_000L)
+            }
+        }
+    }
+
+    /** Ventas viejas para un equipo que las pide (en la nube o el principal). */
+    fun historyRows(q: com.vitrinapos.net.HistoryQuery) = History.rows(db, driver, q)
+
+    /** En un equipo conectado: borra el historial que pasó de los 90 días. Devuelve cuántas ventas quitó (2.7f). */
+    fun pruneOldHistory(cutoff: Long = History.cutoff()): Long {
+        // Solo un equipo conectado (a la nube o a un principal): la nube, el principal o un equipo solo guardan todo.
+        if (remote == null || (role != NetRole.CLIENT && role != NetRole.CLOUD)) return 0
+        val n = locked { db.transactionWithResult { History.prune(driver, cutoff).also { clearChangeLog() } } }
+        driver.notifyListeners("sale", "saleItem", "ecfDoc", "saleReturn", "saleReturnItem", "stockMove", "auditLog")
+        return n
+    }
+
+    /** Ventas anteriores a [before] traídas de la nube: cuántas llegaron y la fecha de la más vieja (para pedir las siguientes). */
+    suspend fun fetchOlderSales(before: Long, limit: Int = 200): Pair<Int, Long?> {
+        val r = remote ?: return 0 to null
+        val changes = r.history(com.vitrinapos.net.HistoryQuery(before = before, limit = limit))
+        if (changes.isEmpty()) return 0 to null
+        withContext(io) { applyRemoteChanges(changes.map { Triple(it.t, it.k, it.row) }) }
+        val sales = changes.filter { it.t == "sale" }
+        return sales.size to sales.mapNotNull { it.row?.get("createdAt")?.jsonPrimitive?.longOrNull }.minOrNull()
+    }
+
+    /** Este equipo guarda solo lo reciente (conectado a la nube o a un principal). */
+    val keepsRecentOnly: Boolean get() = remote != null && (role == NetRole.CLIENT || role == NetRole.CLOUD)
+
+    /** Trae de la nube (o del principal) ventas que este equipo ya no guarda y las deja aquí. Devuelve cuántas ventas llegaron. */
+    suspend fun fetchHistory(q: com.vitrinapos.net.HistoryQuery): Int {
+        val r = remote ?: return 0
+        val changes = r.history(q)
+        if (changes.isEmpty()) return 0
+        withContext(io) { applyRemoteChanges(changes.map { Triple(it.t, it.k, it.row) }) }
+        return changes.count { it.t == "sale" }
+    }
+
     fun readRow(table: String, key: String): JsonObject? = RowCodec.read(driver, table, key)
 
     fun appliedResult(opId: String): String? = db.syncQueries.appliedGet(opId).executeAsOneOrNull()
@@ -2337,10 +2428,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Una caja pide números al principal para poder facturar sin conexión. */
     suspend fun reserveFiscalBlock(type: Int) { run(Op.ReserveFiscalBlock(type, deviceId, settings.value.fiscalBlockSize)) }
 
+    /** La venta; en un equipo con historial reciente, si no está aquí se trae de la nube con lo suyo (2.7f). */
     suspend fun saleById(id: Long): Sale? = withContext(io) { db.saleQueries.selectById(id).executeAsOneOrNull() }
+        ?: if (id > 0 && remote != null && runCatching { fetchHistory(com.vitrinapos.net.HistoryQuery(saleId = id)) }.getOrDefault(0) > 0)
+            withContext(io) { db.saleQueries.selectById(id).executeAsOneOrNull() } else null
 
     /** Venta por su número (el del ticket y su código de barras, V0123). */
+    /** La venta por su número; en un equipo con historial reciente, si no está aquí se trae de la nube (2.7f). */
     suspend fun saleByNumber(n: Long): Sale? = withContext(io) { db.saleQueries.selectByNumber(n).executeAsOneOrNull() }
+        ?: if (remote != null && runCatching { fetchHistory(com.vitrinapos.net.HistoryQuery(number = n)) }.getOrDefault(0) > 0)
+            withContext(io) { db.saleQueries.selectByNumber(n).executeAsOneOrNull() } else null
 
     suspend fun saleItems(id: Long): List<SaleItem> = withContext(io) { db.saleQueries.itemsBySale(id).executeAsList() }
 

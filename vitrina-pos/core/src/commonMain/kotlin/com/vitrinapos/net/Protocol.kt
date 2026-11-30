@@ -26,7 +26,15 @@ data class ApiRequest(
     val data: String = "",
     /** Usuario que hizo la operación en el equipo (para la actividad). */
     val user: String = "",
+    /** Primera descarga de un equipo: sin el historial viejo (2.7f). */
+    val recent: Boolean = false,
+    /** Ventas viejas que el equipo pide al abrirlas (2.7f). */
+    val history: HistoryQuery? = null,
 )
+
+/** Pedido de ventas viejas: una venta (por id o número), o las anteriores a [before] (de un cliente o todas). */
+@Serializable
+data class HistoryQuery(val before: Long? = null, val limit: Int = 200, val saleId: Long? = null, val number: Long? = null, val clientId: Long? = null)
 
 @Serializable
 data class Change(val t: String, val k: String, val row: JsonObject? = null)

@@ -1,0 +1,2 @@
+-- Versión 18 -> 19: crecimiento (2.7f). Índice para compactar el registro de cambios.
+CREATE INDEX IF NOT EXISTS changeLog_key ON changeLog(tbl, rowKey, seq);

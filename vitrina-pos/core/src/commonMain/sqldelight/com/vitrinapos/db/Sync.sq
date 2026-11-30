@@ -11,6 +11,8 @@ CREATE TABLE changeLog (
   rowKey TEXT NOT NULL
 );
 
+CREATE INDEX changeLog_key ON changeLog(tbl, rowKey, seq);
+
 -- Ventas hechas sin conexión, pendientes de enviar al principal.
 CREATE TABLE outbox (
   opId TEXT NOT NULL PRIMARY KEY,
@@ -92,3 +94,11 @@ DELETE FROM device WHERE id = ?;
 -- Productos y existencias que cambiaron (para poner al día el catálogo en memoria sin volver a leerlo todo, 2.7e).
 catalogChanges:
 SELECT DISTINCT tbl, rowKey FROM changeLog WHERE seq > ? AND tbl IN ('product', 'branchStock') LIMIT ?;
+
+-- Compactar (2.7f · B2): de cada registro solo hace falta su último cambio. Se borra por tramos de seq.
+compactChangeLog:
+DELETE FROM changeLog WHERE seq >= ? AND seq < ?
+  AND seq < (SELECT MAX(c2.seq) FROM changeLog c2 WHERE c2.tbl = changeLog.tbl AND c2.rowKey = changeLog.rowKey);
+
+changeLogCount:
+SELECT COUNT(*) FROM changeLog;

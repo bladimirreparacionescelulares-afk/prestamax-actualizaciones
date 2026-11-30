@@ -201,3 +201,6 @@ SELECT * FROM stockCountItem WHERE countId = ? ORDER BY name COLLATE NOCASE;
 
 lastId:
 SELECT last_insert_rowid();
+
+returnById:
+SELECT * FROM saleReturn WHERE id = ?;
