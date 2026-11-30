@@ -29,10 +29,11 @@ enum class PlanState { TRIAL, ACTIVE, GRACE, READ_ONLY, SUSPENDED }
 
 
 object Rules {
-    const val GRACE_DAYS = 7
+    /** Días para seguir vendiendo después de vencer (se cambia en el panel → Cobros). */
+    const val GRACE_DAYS = 5
     private const val DAY = 86_400_000L
 
-    fun state(sub: Subscription?, suspended: Boolean, now: Long = System.currentTimeMillis()): PlanState {
+    fun state(sub: Subscription?, suspended: Boolean, now: Long = System.currentTimeMillis(), graceDays: Int = GRACE_DAYS): PlanState {
         if (suspended) return PlanState.SUSPENDED
         if (sub == null) return PlanState.READ_ONLY
         val paid = sub.paidUntil ?: 0
@@ -40,7 +41,7 @@ object Rules {
         return when {
             paid >= now -> PlanState.ACTIVE
             trial >= now -> PlanState.TRIAL
-            maxOf(paid, trial) + GRACE_DAYS * DAY >= now -> PlanState.GRACE
+            maxOf(paid, trial) + graceDays * DAY >= now -> PlanState.GRACE
             else -> PlanState.READ_ONLY
         }
     }

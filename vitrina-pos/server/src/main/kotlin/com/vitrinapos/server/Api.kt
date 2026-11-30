@@ -122,6 +122,9 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
 class VitrinaServer(val config: Config, val control: ControlStore, val tenants: Tenants, val mailer: Mailer, val backups: Backups? = null) {
     private val log = LoggerFactory.getLogger("vitrina")
 
+    /** Cobro del servicio (2.8). */
+    val billing by lazy { Billing(this) }
+
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
 
@@ -163,7 +166,7 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         val biz = control.business(businessId) ?: throw ApiError(HttpStatusCode.NotFound, "El negocio no existe")
         val sub = control.subscription(businessId)
         val plan = sub?.let { control.plan(it.planId) }
-        val state = Rules.state(sub, biz.suspended)
+        val state = Rules.state(sub, biz.suspended, graceDays = billing.graceDays())
         val modules = ((plan?.modules ?: listOf(Modules.SALES)) + control.extraModules(businessId)).distinct().sorted()
         val until = sub?.let { maxOf(it.paidUntil ?: 0, it.trialUntil ?: 0) }?.takeIf { it > 0 }
         return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1)
@@ -791,6 +794,16 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 call.respond(Message(message = "Se vuelve a enviar"))
             }
 
+            // ---------- Pagar el plan (2.8) ----------
+            get("/cobro") { call.respond(s.billing.view(s.manager(call))) }
+            post("/cobro/transferencia") {
+                val biz = s.manager(call)
+                if (call.request.header("Content-Length")?.toLongOrNull()?.let { it > 12L * 1024 * 1024 } == true) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 8 MB)")
+                val r = call.receive<TransferRequest>()
+                val bytes = runCatching { java.util.Base64.getDecoder().decode(r.image) }.getOrElse { throw ApiError(HttpStatusCode.BadRequest, "No se pudo leer la foto") }
+                call.respond(s.billing.transfer(biz, r.months, r.reference, bytes))
+            }
+
             // ---------- Equipos ----------
             get("/equipos") { call.respond(s.control.devices(s.manager(call))) }
             post("/equipos/{id}/quitar") {
@@ -1031,6 +1044,32 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.control.adminLog(if (r.include) "Agregó un módulo a un plan" else "Quitó un módulo de un plan", "$id · ${r.module}")
                 call.respond(s.control.plans())
             }
+            // ---------- Cobros (2.8) ----------
+            get("/cobros") { s.requireAdmin(call); call.respond(s.billing.admin()) }
+            get("/cobros/{id}/comprobante") {
+                s.requireAdmin(call)
+                val f = s.billing.receiptFile(call.parameters["id"]!!.toLong()) ?: throw ApiError(HttpStatusCode.NotFound, "No hay comprobante")
+                call.respondFile(f)
+            }
+            post("/cobros/{id}/aprobar") {
+                s.requireAdmin(call)
+                val p = s.billing.approve(call.parameters["id"]!!.toLong())
+                s.control.adminLog("Aprobó un pago", "${p.businessName} · ${Billing.money(p.amount)}")
+                call.respond(p)
+            }
+            post("/cobros/{id}/rechazar") {
+                s.requireAdmin(call)
+                val p = s.billing.reject(call.parameters["id"]!!.toLong(), call.receive<Message>().message)
+                s.control.adminLog("Rechazó un pago", "${p.businessName} · ${Billing.money(p.amount)}")
+                call.respond(p)
+            }
+            post("/cobros/ajustes") {
+                s.requireAdmin(call)
+                s.billing.saveSettings(call.receive<BillingSettings>())
+                s.control.adminLog("Cambió los ajustes de cobro", "")
+                call.respond(s.billing.admin())
+            }
+
             // ---------- Vigilancia (2.7g) ----------
             get("/vigilancia") { s.requireAdmin(call); call.respond(s.monitor.vigilance()) }
             post("/vigilancia/revisar") {

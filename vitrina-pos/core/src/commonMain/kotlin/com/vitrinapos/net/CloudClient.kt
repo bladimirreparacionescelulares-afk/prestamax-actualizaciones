@@ -330,6 +330,13 @@ class CloudClient(
 
     suspend fun devices(): List<Device> = get("/v1/equipos", ListSerializer(Device.serializer()))
 
+    /** Plan, montos, formas de pago y pagos del negocio (2.8). */
+    suspend fun billing(): BillingView = get("/v1/cobro", BillingView.serializer())
+
+    /** Pago por transferencia con la foto del comprobante: queda en revisión. */
+    suspend fun payByTransfer(r: TransferRequest): PaymentInfo =
+        json.decodeFromString(PaymentInfo.serializer(), send("POST", "/v1/cobro/transferencia", json.encodeToString(TransferRequest.serializer(), r), timeoutMs = 60_000))
+
     suspend fun revokeDevice(id: String) { send("POST", "/v1/equipos/${enc(id)}/quitar", "{}") }
 
     /** Cambia la sucursal de un equipo del negocio (el dueño o un administrador). */

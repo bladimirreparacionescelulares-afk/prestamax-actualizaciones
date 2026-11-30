@@ -79,9 +79,10 @@ async function load() {
 /** Números en las pestañas: problemas activos y errores sin resolver (2.7g). */
 async function loadBadges() {
   try {
-    const [v, errs] = await Promise.all([api("/vigilancia"), api("/errores")]);
+    const [v, errs, bill] = await Promise.all([api("/vigilancia"), api("/errores"), api("/cobros").catch(() => null)]);
     const setBadge = (id, n) => { const el = $(id); if (!el) return; el.textContent = n; el.classList.toggle("hidden", !n); };
     setBadge("vig-badge", v.health.problems.length); setBadge("err-badge", errs.length);
+    if (bill) setBadge("pay-badge", bill.pending.length);
   } catch (_) { /* un servidor anterior no tiene vigilancia */ }
 }
 
@@ -90,7 +91,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
 function show(tab) {
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   window.scrollTo(0, 0);
-  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, vigilancia: renderVigilance, errores: renderErrors, copias: renderBackups, actividad: renderActivity })[tab]();
+  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, cobros: renderBilling, vigilancia: renderVigilance, errores: renderErrors, copias: renderBackups, actividad: renderActivity })[tab]();
 }
 
 // ---------- Resumen ----------
@@ -605,6 +606,74 @@ function renderPlans() {
 window.addEventListener("resize", () => {
   if (document.querySelector(".tab.active")?.dataset.tab === "planes" && (window.innerWidth < 760) !== plansNarrow) renderPlans();
 });
+
+// ---------- Cobros (2.8) ----------
+const METHOD = { transferencia: "Transferencia", azul: "Tarjeta (Azul)", paypal: "PayPal", manual: "Registrado en el panel" };
+const monthsTxt = (m) => m === 12 ? "1 año" : m === 1 ? "1 mes" : m + " meses";
+const planName = (id) => plans.find((p) => p.id === id)?.name || id;
+
+async function renderBilling() {
+  $("view").innerHTML = `<p class="muted">Cargando…</p>`;
+  let b;
+  try { b = await api("/cobros"); } catch (err) { $("view").innerHTML = `<h2>Cobros</h2><p class="error">${esc(err.message)}</p>`; return; }
+  const st = b.settings;
+  $("view").innerHTML = `
+    <div class="health">
+      <div class="hcard"><div class="k">Cobrado este mes</div><div class="v">${money(b.paidMonth).replace(".00", "")}</div><div class="s">${b.paidMonthCount} ${b.paidMonthCount === 1 ? "pago" : "pagos"}</div></div>
+      <div class="hcard"><div class="k">Por cobrar este mes</div><div class="v">${money(b.dueMonth).replace(".00", "")}</div><div class="s">${b.dueMonthCount} ${b.dueMonthCount === 1 ? "negocio vence" : "negocios vencen"} este mes</div></div>
+      <div class="hcard"><div class="k">En período de gracia</div><div class="v">${b.inGrace}</div><div class="s">pueden vender ${st.graceDays} días después de vencer</div></div>
+      <div class="hcard"><div class="k">Comprobantes por revisar</div><div class="v" ${b.pending.length ? 'style="color:var(--warn)"' : ""}>${b.pending.length}</div><div class="s">transferencias</div></div>
+    </div>
+    <div class="cols2" style="margin-top:14px">
+      <div class="card">
+        <h2>Comprobantes por revisar</h2><p class="small muted">Al aprobar, el plan se extiende solo y al cliente le llega el recibo.</p>
+        ${b.pending.length ? b.pending.map((p) => `<div class="pend">
+          <button class="thumb" data-receipt="${p.id}" title="Ver el comprobante">${p.hasReceipt ? "Ver foto" : "—"}</button>
+          <div class="grow"><div class="t">${esc(p.businessName)} · ${money(p.amount)}</div><div class="small muted">${esc(METHOD[p.method] || p.method)}${p.reference ? " · ref. " + esc(p.reference) : ""} · ${planName(p.plan)} · ${monthsTxt(p.months)} · ${ago(p.at)}</div></div>
+          <button class="btn small" data-reject="${p.id}">Rechazar</button><button class="btn solid small" data-approve="${p.id}">Aprobar</button></div>`).join("")
+          : `<p class="muted">No hay comprobantes por revisar.</p>`}
+      </div>
+      <div class="card">
+        <h2>Cómo te pagan</h2><p class="small muted">Lo que ve el cliente al pagar.</p>
+        <div class="gw"><span class="${st.azul ? "dotok" : "dotbad"}"></span><div class="grow"><b>Tarjeta (Azul)</b><div class="small muted">${st.azul ? "Activa" : "Próximamente: en el servidor ejecutarás <b>vitrina-pagos</b> con las llaves de Azul."}</div></div></div>
+        <div class="gw"><span class="${st.paypal ? "dotok" : "dotbad"}"></span><div class="grow"><b>PayPal</b><div class="small muted">${st.paypal ? "Activo" : "Próximamente: también con <b>vitrina-pagos</b>."}</div></div></div>
+        <div class="gw"><span class="${st.accounts ? "dotok" : "dotwarn"}"></span><div class="grow"><b>Transferencia o depósito</b><div class="small muted">${st.accounts ? st.accounts.split("\n").filter((l) => l.trim()).length + " cuentas · el cliente sube el comprobante" : "Escribe tus cuentas para activarla"}</div></div></div>
+        <label>Tus cuentas (una por línea, así las ve el cliente)<textarea id="bs-accounts" rows="3" placeholder="Banco Popular · Ahorros · 812-345678-9 · A nombre de …">${esc(st.accounts)}</textarea></label>
+        <div class="sect">Avisos de vencimiento</div>
+        <label class="check"><input type="checkbox" id="bs-rem" ${st.reminders ? "checked" : ""}> En la app y por correo, 7, 3 y 1 día antes, y el día que vence</label>
+        <label class="check">Días de gracia después de vencer <input type="number" id="bs-grace" min="0" max="60" value="${st.graceDays}" style="width:80px;margin:0 0 0 8px"></label>
+        <div class="row-btns end"><button class="btn solid" id="bs-save">Guardar</button></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px"><h2>Últimos pagos</h2>
+      ${b.recent.length ? `<div class="tablewrap"><table><tr><th>Fecha</th><th>Negocio</th><th>Plan</th><th>Cómo</th><th>Monto</th><th>Estado</th><th>Hasta</th></tr>
+      ${b.recent.map((p) => `<tr><td>${date(p.at)}</td><td><b>${esc(p.businessName)}</b></td><td>${esc(planName(p.plan))} · ${monthsTxt(p.months)}</td><td>${esc(METHOD[p.method] || p.method)}</td>
+        <td>${money(p.amount)}</td><td>${p.state === "aprobado" ? '<span class="pill ACTIVE">Pagado</span>' : '<span class="pill READ_ONLY">Rechazado</span>'}</td><td>${date(p.until)}</td></tr>`).join("")}</table></div>`
+      : `<p class="muted">Todavía no hay pagos.</p>`}</div>`;
+  document.querySelectorAll("[data-approve]").forEach((btn) => btn.addEventListener("click", async () => {
+    const p = b.pending.find((x) => x.id === +btn.dataset.approve);
+    if (!confirm(`¿Aprobar ${money(p.amount)} de ${p.businessName}? Su plan se extiende ${monthsTxt(p.months)}.`)) return;
+    try { await api(`/cobros/${p.id}/aprobar`, { method: "POST", body: {} }); toast("Pago aprobado: se le envió el recibo"); await load(); renderBilling(); } catch (err) { toast(err.message); }
+  }));
+  document.querySelectorAll("[data-reject]").forEach((btn) => btn.addEventListener("click", async () => {
+    const note = prompt("¿Por qué lo rechazas? (le llega al cliente por correo)", "No encontramos la transferencia");
+    if (note === null) return;
+    try { await api(`/cobros/${btn.dataset.reject}/rechazar`, { method: "POST", body: { message: note } }); toast("Pago rechazado"); loadBadges(); renderBilling(); } catch (err) { toast(err.message); }
+  }));
+  document.querySelectorAll("[data-receipt]").forEach((btn) => btn.addEventListener("click", async () => {
+    try {
+      const res = await api(`/cobros/${btn.dataset.receipt}/comprobante`, { raw: true });
+      const url = URL.createObjectURL(await res.blob());
+      modal(`<h2>Comprobante</h2><img src="${url}" alt="Comprobante" style="width:100%;border-radius:12px;max-height:70vh;object-fit:contain"><div class="row-btns end"><button class="btn" data-close>Cerrar</button></div>`);
+    } catch (err) { toast(err.message); }
+  }));
+  $("bs-save").addEventListener("click", async () => {
+    try {
+      await api("/cobros/ajustes", { method: "POST", body: { accounts: $("bs-accounts").value, graceDays: +$("bs-grace").value || 0, reminders: $("bs-rem").checked } });
+      toast("Ajustes de cobro guardados"); renderBilling();
+    } catch (err) { toast(err.message); }
+  });
+}
 
 // ---------- Vigilancia (2.7g) ----------
 let vig = null;

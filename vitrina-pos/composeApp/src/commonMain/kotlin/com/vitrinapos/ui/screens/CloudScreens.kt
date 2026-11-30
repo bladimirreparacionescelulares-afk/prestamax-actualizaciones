@@ -781,6 +781,9 @@ fun CloudPanel() {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 p.modules.forEach { m -> Pill(MODULE_NAMES[m] ?: m, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer) }
             }
+            if (app.can(com.vitrinapos.data.Permission.SETTINGS)) Button(onClick = { app.open(com.vitrinapos.Screen.PayPlan) }, Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Pagar el plan")
+            }
             Text("Para cambiar de plan o agregar módulos, escríbenos.", fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
         }
     }
@@ -851,19 +854,27 @@ fun PlanBanner() {
     val cloud = app.graph.cloud ?: return
     val p = cloud.plan.collectAsState().value ?: return
     val ex = AppTheme.extra
+    // Aviso 7 días antes de que termine la prueba o lo pagado, con el botón para pagar (2.8).
+    val left = p.until?.let { kotlin.math.ceil((it - Time.now()) / 86_400_000.0).toInt() } ?: 99
+    val what = if (p.state == "TRIAL") "Tu prueba gratis" else "Tu plan"
     val (text, fg, bg) = when (p.state) {
-        "GRACE" -> Triple("El pago del plan está pendiente. ${planStateText(p)}.", ex.warn, ex.warnSoft)
-        "READ_ONLY" -> Triple("El plan venció: puedes consultar, pero no registrar ventas. Renueva para seguir vendiendo.", ex.danger, ex.dangerSoft)
+        "GRACE" -> Triple("El plan venció. ${planStateText(p)}.", ex.warn, ex.warnSoft)
+        "READ_ONLY" -> Triple("El plan venció: puedes consultar, pero no registrar ventas. Paga para seguir vendiendo.", ex.danger, ex.dangerSoft)
         "SUSPENDED" -> Triple("Este negocio está suspendido. Comunícate con Vitrina POS.", ex.danger, ex.dangerSoft)
-        "TRIAL" -> {
-            val left = p.until?.let { ((it - Time.now()) / 86_400_000L).toInt() } ?: 99
-            if (left > 5) return
-            Triple(if (left <= 0) "La prueba gratis termina hoy." else "La prueba gratis termina en $left ${if (left == 1) "día" else "días"}.", ex.warn, ex.warnSoft)
+        "TRIAL", "ACTIVE" -> {
+            if (left > 7) return
+            Triple(if (left <= 0) "$what termina hoy." else "$what termina en $left ${if (left == 1) "día" else "días"}.", ex.warn, ex.warnSoft)
         }
         else -> return
     }
-    Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(12.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+        if (p.state != "SUSPENDED" && app.can(com.vitrinapos.data.Permission.SETTINGS)) Button(
+            onClick = { app.open(com.vitrinapos.Screen.PayPlan) }, shape = RoundedCornerShape(12.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        ) { Text("Pagar", fontWeight = FontWeight.Bold) }
+    }
 }
 
 /** Negocio, sucursal y cuenta de este equipo (arriba de "¿Quién va a usar la app?"). */

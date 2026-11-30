@@ -282,6 +282,66 @@ class ServerTest {
         assertEquals(300_000L, admin("/negocios").body<List<AdminBusiness>>().single { it.id == creds.businessId }.photosBytes)
     }
 
+    /** 2.8: precios, pagar por transferencia con comprobante, aprobar (extiende el plan y manda el recibo), rechazar y avisos de vencimiento. */
+    @Test
+    fun cobroDelServicio() = testApplication {
+        val c = api()
+        suspend fun admin(path: String) = c.get("/admin/v1$path") { header("Authorization", "Bearer $adminToken") }
+        // Precios de lanzamiento y facturación electrónica en Negocio.
+        val plans = admin("/planes").body<List<PlanInfo>>().associateBy { it.id }
+        assertEquals(99000L, plans["esencial"]!!.monthly); assertEquals(349000L, plans["pro"]!!.monthly); assertEquals(3490000L, plans["pro"]!!.yearly)
+        assertTrue("facturacion" in plans["negocio"]!!.modules)
+
+        val creds = c.signup("paga@tienda.com")   // plan Pro de prueba (14 días)
+        val token = c.deviceToken(creds).token
+        val adminUser = server.tenants.repo(creds.businessId).db.appUserQueries.selectAll().executeAsList().first()
+        val user = c.userToken(token, adminUser.id, "1234").body<UserTokenResponse>().token
+        suspend fun cobro() = c.get("/v1/cobro") { header("Authorization", "Bearer $token"); header("X-Usuario", user) }.body<BillingView>()
+        // Sin cuentas no hay transferencia.
+        assertTrue(cobro().methods.isEmpty())
+        c.postJson("/admin/v1/cobros/ajustes", BillingSettings("Banco Popular · Ahorros · 812-345678-9", 5, true), adminToken)
+        c.postJson("/admin/v1/vigilancia/correo", AlertEmail("dueno@vitrina.com"), adminToken)
+        // Un extra de RD$ 500 al mes: entra en el total (el año, con 2 meses gratis).
+        c.postJson("/admin/v1/negocios/${creds.businessId}/modulos", ModuleChange("spa", true, 50000), adminToken)
+        val view = cobro()
+        assertEquals(listOf("transferencia"), view.methods)
+        assertEquals(349000L + 50000L, view.monthly)
+        assertEquals((349000L + 50000L) * 3, view.options.single { it.months == 3 }.amount)
+        assertEquals(3490000L + 50000L * 10, view.options.single { it.months == 12 }.amount)
+        val trialEnd = server.control.subscription(creds.businessId)!!.trialUntil!!
+        assertTrue(view.options.single { it.months == 1 }.until > trialEnd, "pagar en la prueba suma después de la prueba")
+
+        // Transferencia con comprobante: queda pendiente y se te avisa.
+        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(5_000) { it.toByte() })
+        val p = c.postJson("/v1/cobro/transferencia", TransferRequest(1, "458812", photo), token, user).body<PaymentInfo>()
+        assertEquals("pendiente", p.state); assertEquals(399000L, p.amount)
+        assertTrue(mailer.sent.any { it.first == "dueno@vitrina.com" && it.second.contains("Comprobante por revisar") })
+        val bill = admin("/cobros").body<AdminBilling>()
+        assertEquals(listOf(p.id), bill.pending.map { it.id })
+        assertEquals(5_000, admin("/cobros/${p.id}/comprobante").body<ByteArray>().size)
+
+        // Aprobar: el plan queda pagado un mes después de la prueba y al dueño le llega el recibo. Aprobar dos veces no suma dos veces.
+        c.postJson("/admin/v1/cobros/${p.id}/aprobar", Message(), adminToken)
+        c.postJson("/admin/v1/cobros/${p.id}/aprobar", Message(), adminToken)
+        val paid = server.control.subscription(creds.businessId)!!.paidUntil!!
+        assertTrue(paid in trialEnd + 27L * 86_400_000..trialEnd + 32L * 86_400_000, "un mes después de la prueba")
+        assertEquals(1, mailer.sent.count { it.first == "paga@tienda.com" && it.second.contains("Recibo") })
+        assertEquals("ACTIVE", c.deviceToken(creds).entitlements.state.let { if (it == "TRIAL") "ACTIVE" else it })
+        // Rechazar otro: el plan no cambia y al dueño se le explica.
+        val p2 = c.postJson("/v1/cobro/transferencia", TransferRequest(3, "", photo), token, user).body<PaymentInfo>()
+        c.postJson("/admin/v1/cobros/${p2.id}/rechazar", Message(message = "No encontramos la transferencia"), adminToken)
+        assertEquals(paid, server.control.subscription(creds.businessId)!!.paidUntil)
+        assertTrue(mailer.sent.any { it.first == "paga@tienda.com" && it.third.contains("No encontramos la transferencia") })
+        assertEquals(listOf("rechazado", "aprobado"), cobro().payments.map { it.state })
+
+        // Avisos de vencimiento: 7 días antes, una sola vez.
+        val now = paid - 6L * 86_400_000
+        val before = mailer.sent.size
+        assertTrue(server.billing.sendReminders(now) >= 1)
+        assertEquals(0, server.billing.sendReminders(now))
+        assertTrue(mailer.sent.drop(before).any { it.first == "paga@tienda.com" && it.second.contains("vence en") })
+    }
+
     @Test
     fun contrasenaPanelYEquipos() = testApplication {
         val c = api()

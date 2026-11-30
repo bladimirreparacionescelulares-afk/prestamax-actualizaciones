@@ -96,3 +96,26 @@ data class AppErrorReport(
     val type: String, val where: String = "", val screen: String = "", val stack: String = "", val version: String = "",
     val platform: String = "", val model: String = "", val at: Long = 0,
 )
+
+// ---------- Cobro del servicio (2.8) ----------
+
+/** Un pago del plan. Estados: pendiente, aprobado, rechazado. Métodos: transferencia, azul, paypal, manual. */
+@Serializable
+data class PaymentInfo(
+    val id: Long, val businessId: Long, val businessName: String, val plan: String, val months: Int, val amount: Long, val method: String,
+    val reference: String, val state: String, val hasReceipt: Boolean, val note: String, val until: Long?, val at: Long, val resolvedAt: Long?,
+)
+
+/** Una opción para pagar: meses, monto (centavos) y hasta cuándo queda pagado. */
+@Serializable data class PayOption(val months: Int, val amount: Long, val until: Long, val saving: Long = 0)
+
+/** Lo que ve el dueño en "Pagar tu plan". */
+@Serializable
+data class BillingView(
+    val plan: String, val planName: String, val state: String, val until: Long?, val monthly: Long, val planMonthly: Long,
+    val extras: List<Pair<String, Long>> = emptyList(), val options: List<PayOption> = emptyList(), val methods: List<String> = emptyList(),
+    val accounts: String = "", val graceDays: Int = 5, val payments: List<PaymentInfo> = emptyList(),
+)
+
+/** Pago por transferencia: meses, referencia y la foto del comprobante (base64). */
+@Serializable data class TransferRequest(val months: Int, val reference: String = "", val image: String)
