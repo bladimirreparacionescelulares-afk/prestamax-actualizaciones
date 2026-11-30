@@ -89,3 +89,10 @@ data class Entitlements(
 /** Un equipo autorizado del negocio. */
 @Serializable
 data class Device(val id: String, val businessId: Long, val name: String, val platform: String, val created: Long, val lastUse: Long?, val revoked: Boolean, val branchId: Long = 1, val memberUserId: Long? = null)
+
+/** Un error con el que se cerró la app en un equipo (2.7g): se manda a la nube al volver a abrirla. */
+@Serializable
+data class AppErrorReport(
+    val type: String, val where: String = "", val screen: String = "", val stack: String = "", val version: String = "",
+    val platform: String = "", val model: String = "", val at: Long = 0,
+)

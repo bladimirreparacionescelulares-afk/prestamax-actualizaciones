@@ -41,6 +41,8 @@ fun main() {
     if (spaces == null) log.warn("Sin Spaces: las copias quedan solo en este servidor (configúralas con el comando vitrina-copias)")
     val backups = Backups(config.dataDir, tenants, config.databaseUrl, backupKey, spaces)
     val server = VitrinaServer(config, control, tenants, mailer, backups)
+    // Vigilancia (2.7g): revisa cada 5 minutos y avisa por correo.
+    server.monitor.start()
     Thread({ runCatching { server.startFiscal() }.onFailure { log.error("No se pudo arrancar el envío a la DGII", it) } }, "dgii").apply { isDaemon = true }.start()
 
     // Copias de todos los negocios y de la base central cada noche a las 3:00 a. m. (hora de República Dominicana).

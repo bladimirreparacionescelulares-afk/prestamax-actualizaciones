@@ -185,6 +185,92 @@ fi
 COPIAS
 chmod +x /usr/local/bin/vitrina-copias
 
+# Vigía (2.7g): cada 5 minutos mira si el servidor responde. Si no, avisa por correo (al correo guardado en el
+# panel → Vigilancia), intenta reiniciarlo y avisa cuando vuelve. Un servidor caído no puede avisar de sí mismo.
+mkdir -p /var/lib/vitrina-vigia
+cat > /usr/local/bin/vitrina-vigia <<'VIGIA'
+#!/usr/bin/env bash
+ENVF=/etc/vitrina/vitrina.env
+DATOS=/var/lib/vitrina
+EST=/var/lib/vitrina-vigia
+mkdir -p "$EST"
+KEY=$(sed -n 's/^RESEND_API_KEY=//p' "$ENVF")
+FROM=$(sed -n 's/^MAIL_FROM=//p' "$ENVF"); FROM=${FROM:-Vitrina POS <no-responder@facturaprord.online>}
+TO=$(tr -d '[:space:]' < "$DATOS/vigia.correo" 2>/dev/null)
+correo() {
+  [ -n "$KEY" ] && [ -n "$TO" ] || return 0
+  curl -fsS -m 20 https://api.resend.com/emails -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+    -d "$(printf '{"from":"%s","to":["%s"],"subject":"%s","text":"%s"}' "$FROM" "$TO" "$1" "$2")" >/dev/null || true
+}
+if curl -fs -m 15 http://127.0.0.1:8080/salud >/dev/null; then
+  if [ -f "$EST/avisado" ]; then
+    DESDE=$(cat "$EST/caido" 2>/dev/null || date +%s%3N); AHORA=$(date +%s%3N)
+    correo "Vitrina POS · El servidor volvió a funcionar" "El servidor no respondía desde el $(date -d @$((DESDE/1000)) '+%d/%m a las %H:%M'). Ya responde otra vez."
+    TOKEN=$(sed -n 's/^ADMIN_TOKEN=//p' "$ENVF")
+    curl -fs -m 15 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"from\":$DESDE,\"to\":$AHORA}" http://127.0.0.1:8080/admin/v1/vigilancia/caida >/dev/null || true
+  fi
+  rm -f "$EST/fallas" "$EST/caido" "$EST/avisado"
+else
+  N=$(( $(cat "$EST/fallas" 2>/dev/null || echo 0) + 1 )); echo "$N" > "$EST/fallas"
+  [ -f "$EST/caido" ] || date +%s%3N > "$EST/caido"
+  if [ "$N" -ge 2 ] && [ ! -f "$EST/avisado" ]; then
+    touch "$EST/avisado"
+    correo "Vitrina POS · El servidor no responde" "El servidor de Vitrina POS no responde desde hace unos minutos. Se intentó reiniciar solo. Si sigue así, entra al servidor y mira el motivo con: journalctl -u vitrina -n 50"
+    systemctl restart vitrina || true
+  fi
+fi
+VIGIA
+chmod +x /usr/local/bin/vitrina-vigia
+cat > /etc/systemd/system/vitrina-vigia.service <<'EOF'
+[Unit]
+Description=Vigía de Vitrina POS (avisa si el servidor no responde)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/vitrina-vigia
+EOF
+cat > /etc/systemd/system/vitrina-vigia.timer <<'EOF'
+[Unit]
+Description=Revisa cada 5 minutos que el servidor de Vitrina POS responda
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now vitrina-vigia.timer >/dev/null
+
+# Comando para que el servidor pueda enviar correos (alertas y códigos): "vitrina-correo" (pide la llave aquí, no en el chat).
+cat > /usr/local/bin/vitrina-correo <<'CORREO'
+#!/usr/bin/env bash
+set -euo pipefail
+ENVF=/etc/vitrina/vitrina.env
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+printf '\n\033[1;32mCorreos de Vitrina POS (Resend)\033[0m\n\n'
+echo "Crea una llave en resend.com → API Keys (y verifica tu dominio en Domains para enviar desde él)."
+read -rsp "Llave de Resend (no se ve al escribirla): " K; echo
+K=$(printf '%s' "$K" | tr -d '[:space:]')
+[ -n "$K" ] || { echo "No se escribió la llave. No se cambió nada."; exit 1; }
+ACTUAL=$(sed -n 's/^MAIL_FROM=//p' "$ENVF"); ACTUAL=${ACTUAL:-Vitrina POS <no-responder@facturaprord.online>}
+read -rp "Remitente [$ACTUAL]: " F; F=${F:-$ACTUAL}
+for k in RESEND_API_KEY MAIL_FROM; do sed -i "/^$k=/d" "$ENVF"; done
+printf 'RESEND_API_KEY=%s\nMAIL_FROM=%s\n' "$K" "$F" >> "$ENVF"
+systemctl restart vitrina
+printf 'Reiniciando el servidor'
+for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
+TOKEN=$(sed -n 's/^ADMIN_TOKEN=//p' "$ENVF")
+if curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8080/admin/v1/vigilancia/prueba >/dev/null 2>&1; then
+  echo "Listo: se envió un correo de prueba al correo de las alertas. Revisa tu bandeja (y la de spam)."
+else
+  echo "Llave guardada. Ahora abre el panel → Vigilancia, guarda tu correo y toca «Enviar una prueba»."
+fi
+CORREO
+chmod +x /usr/local/bin/vitrina-correo
+
 printf 'Esperando a que arranque'
 for i in $(seq 1 60); do
   if curl -fs http://127.0.0.1:8080/salud >/dev/null; then break; fi

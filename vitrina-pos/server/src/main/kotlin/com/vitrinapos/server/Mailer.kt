@@ -13,6 +13,8 @@ import java.time.Duration
 /** Envía correos. Con RESEND_API_KEY usa Resend; sin ella, solo los anota en el registro (para pruebas). */
 interface Mailer {
     fun send(to: String, subject: String, text: String): Boolean
+    /** Puede enviar correos de verdad (tiene la llave de Resend). */
+    val configured: Boolean get() = false
 }
 
 class LogMailer : Mailer {
@@ -26,6 +28,7 @@ class LogMailer : Mailer {
 }
 
 class ResendMailer(private val apiKey: String, private val from: String) : Mailer {
+    override val configured: Boolean get() = true
     private val log = LoggerFactory.getLogger("correo")
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
 

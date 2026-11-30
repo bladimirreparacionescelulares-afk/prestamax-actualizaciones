@@ -17,6 +17,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -218,6 +219,67 @@ class ServerTest {
         c.postJson("/admin/v1/planes/spa/datos", PlanData("Centro de masajes", "", false), adminToken)
         assertTrue(c.get("/v1/planes").body<PublicPlans>().plans.none { it.id == "spa" })
         assertTrue("spa" in server.entitlements(spa.businessId).modules)
+    }
+
+    /** 2.7g: avisos por correo (sin repetir y con «resuelto»), errores de la app agrupados y cuota de fotos del plan. */
+    @Test
+    fun vigilanciaErroresYCuotaDeFotos() = testApplication {
+        val c = api()
+        suspend fun admin(path: String) = c.get("/admin/v1$path") { header("Authorization", "Bearer $adminToken") }
+        // Correo de las alertas desde el panel; uno mal escrito no se guarda.
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/admin/v1/vigilancia/correo", AlertEmail("no-es-correo"), adminToken).status)
+        c.postJson("/admin/v1/vigilancia/correo", AlertEmail("Dueno@Vitrina.com"), adminToken)
+        assertEquals("dueno@vitrina.com", admin("/vigilancia").body<Vigilance>().email)
+        assertEquals("dueno@vitrina.com", java.io.File(server.config.dataDir, "vigia.correo").readText())
+
+        // El disco "lleno": se abre un aviso y llega un correo; revisar otra vez no lo repite.
+        val m = server.monitor
+        m.diskLimit = 0.0
+        m.check(); m.check()
+        val disk = mailer.sent.filter { it.second.contains("disco") }
+        assertEquals(1, disk.size, "un solo correo por el mismo problema")
+        assertEquals("dueno@vitrina.com", disk.single().first)
+        assertTrue(m.vigilance().alerts.any { it.kind == "disco" && it.resolvedAt == null })
+        assertEquals(listOf("disco"), m.last.problems)
+        // Se arregla: se cierra y se avisa.
+        m.diskLimit = 1.1
+        m.check()
+        assertTrue(m.vigilance().alerts.single { it.kind == "disco" }.resolvedAt != null)
+        assertTrue(mailer.sent.any { it.second.startsWith("Vitrina POS · Resuelto") })
+        // Un aviso apagado se anota pero no se envía.
+        c.postJson("/admin/v1/vigilancia/avisos", AlertKind("disco", false), adminToken)
+        m.diskLimit = 0.0; val before = mailer.sent.size; m.check()
+        assertEquals(before, mailer.sent.size)
+        assertTrue(m.vigilance().alerts.first { it.kind == "disco" }.let { !it.sent && it.resolvedAt == null })
+        m.diskLimit = 1.1; m.check()
+
+        // Errores de la app: el mismo tipo en el mismo lugar se junta, de varios equipos.
+        val creds = c.signup("errores@tienda.com")
+        val token = c.deviceToken(creds).token
+        fun err(msg: String, where: String) = AppErrorReport("IndexOutOfBoundsException: $msg", where, "Pos", "java.lang.IndexOutOfBoundsException\n\tat ...", "1.34.0", "Android", "Samsung A14", System.currentTimeMillis())
+        c.postJson("/v1/errores", listOf(err("Index 12", "PosScreens.kt:612"), err("Index 3", "PosScreens.kt:612"), err("x", "Printer.kt:88")), token)
+        val groups = admin("/errores").body<List<AppErrorGroup>>()
+        assertEquals(2, groups.size)
+        val pos = groups.single { it.where == "PosScreens.kt:612" }
+        assertEquals(2, pos.count); assertEquals(listOf("Mi Tienda"), pos.businesses)
+        assertEquals("Samsung A14", admin("/errores/${pos.fingerprint}").body<AppErrorGroup>().models.single())
+        // Resuelto: sale de la lista; si vuelve a pasar, regresa.
+        c.postJson("/admin/v1/errores/${pos.fingerprint}/resolver", Message(), adminToken)
+        assertEquals(1, admin("/errores").body<List<AppErrorGroup>>().size)
+        assertEquals(1, admin("/errores?resueltos=1").body<List<AppErrorGroup>>().size)
+        Thread.sleep(20)
+        c.postJson("/v1/errores", listOf(err("Index 5", "PosScreens.kt:612")), token)
+        assertEquals(2, admin("/errores").body<List<AppErrorGroup>>().size)
+
+        // Cuota de fotos: con 1 MB en el plan, una foto de 2 MB no entra.
+        c.postJson("/admin/v1/planes/pro/limites", PlanLimits(10, 0, 0, maxPhotosMb = 1), adminToken)
+        val big = ByteArray(2 * 1024 * 1024)
+        val put = c.put("/v1/fotos/grande.jpg") { header("Authorization", "Bearer $token"); setBody(big) }
+        assertEquals(HttpStatusCode.PayloadTooLarge, put.status)
+        assertTrue(put.bodyAsText().contains("1 MB de fotos"))
+        val small = c.put("/v1/fotos/chica.jpg") { header("Authorization", "Bearer $token"); setBody(ByteArray(300_000)) }
+        assertEquals(HttpStatusCode.OK, small.status)
+        assertEquals(300_000L, admin("/negocios").body<List<AdminBusiness>>().single { it.id == creds.businessId }.photosBytes)
     }
 
     @Test

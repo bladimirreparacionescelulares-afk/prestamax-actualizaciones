@@ -16,6 +16,20 @@ data class PlanInfo(
     val description: String = "",
     /** Se ofrece al crear la cuenta. Un plan oculto sigue valiendo para los negocios que ya lo tienen. */
     val public: Boolean = true,
+    /** Espacio para fotos de cada negocio, en MB (0 = sin límite). */
+    val maxPhotosMb: Int = 500,
+)
+
+/** Un aviso que se le dio al dueño de Vitrina POS (2.7g). */
+@Serializable
+data class AlertInfo(val id: Long, val kind: String, val title: String, val detail: String, val at: Long, val resolvedAt: Long? = null, val sent: Boolean = false)
+
+/** Errores iguales juntos, para el panel. */
+@Serializable
+data class AppErrorGroup(
+    val fingerprint: String, val type: String, val where: String, val screen: String, val count: Int, val devices: Int,
+    val businesses: List<String>, val versions: List<String>, val platforms: List<String>, val first: Long, val last: Long,
+    val resolved: Boolean, val stack: String = "", val models: List<String> = emptyList(),
 )
 
 @Serializable
@@ -86,8 +100,8 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun plans(): List<PlanInfo> = cached("planes") { loadPlans() }
 
-    private fun loadPlans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales, descripcion, publico FROM plan WHERE activo ORDER BY orden, id") {
-        PlanInfo(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5), it.getInt(6), emptyList(), it.getInt(7), it.getString(8), it.getBoolean(9))
+    private fun loadPlans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales, descripcion, publico, max_fotos_mb FROM plan WHERE activo ORDER BY orden, id") {
+        PlanInfo(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5), it.getInt(6), emptyList(), it.getInt(7), it.getString(8), it.getBoolean(9), it.getInt(10))
     }.map { p -> p.copy(modules = q("SELECT modulo FROM plan_modulo WHERE plan_id = ? ORDER BY modulo", p.id) { it.getString(1) }) }
 
     fun plan(id: String): PlanInfo? = plans().firstOrNull { it.id == id }
@@ -99,6 +113,56 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     /** Todos los planes, también los inactivos (para no repetir un código). */
     fun allPlanIds(): Set<String> = q("SELECT id FROM plan") { it.getString(1) }.toSet()
+
+    fun setPlanPhotos(id: String, mb: Int) = u("UPDATE plan SET max_fotos_mb = ? WHERE id = ?", mb, id)
+
+    // ---------- Vigilancia (2.7g) ----------
+
+    fun setting(key: String): String? = cached("ajuste:$key") { q("SELECT valor FROM ajuste WHERE clave = ?", key) { it.getString(1) }.firstOrNull() }
+    fun setSetting(key: String, value: String) =
+        u("INSERT INTO ajuste(clave, valor) VALUES (?, ?) ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor", key, value)
+
+    fun addAlert(kind: String, title: String, detail: String, sent: Boolean): Long =
+        q("INSERT INTO alerta(tipo, titulo, detalle, enviada) VALUES (?, ?, ?, ?) RETURNING id", kind, title, detail, sent) { it.getLong(1) }.first().also { cache.clear() }
+    fun resolveAlert(id: Long) = u("UPDATE alerta SET resuelta = now() WHERE id = ? AND resuelta IS NULL", id)
+    /** Una caída que vio el vigía de afuera: se anota ya resuelta. */
+    fun addPastAlert(kind: String, title: String, detail: String, from: Long, to: Long) =
+        u("INSERT INTO alerta(tipo, titulo, detalle, creada, resuelta, enviada) VALUES (?, ?, ?, ?, ?, TRUE)", kind, title, detail, Timestamp(from), Timestamp(to))
+    fun alerts(limit: Int = 30): List<AlertInfo> =
+        q("SELECT id, tipo, titulo, detalle, creada, resuelta, enviada FROM alerta ORDER BY creada DESC, id DESC LIMIT ?", limit) {
+            AlertInfo(it.getLong(1), it.getString(2), it.getString(3), it.getString(4), it.getTimestamp(5).time, it.getTimestamp(6)?.time, it.getBoolean(7))
+        }
+    fun openAlerts(): List<AlertInfo> = alerts(200).filter { it.resolvedAt == null }
+
+    fun addAppError(fingerprint: String, business: Long?, device: String, e: AppErrorReport) = u(
+        "INSERT INTO error_app(huella, negocio_id, equipo_id, tipo, donde, pantalla, detalle, version, plataforma, modelo, ocurrio) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        fingerprint, business, device, e.type.take(300), e.where.take(200), e.screen.take(80), e.stack.take(8000), e.version.take(20), e.platform.take(30), e.model.take(60),
+        Timestamp(if (e.at in 1..System.currentTimeMillis() + 60_000) e.at else System.currentTimeMillis()),
+    )
+    fun errorsSince(since: Long): Int = q("SELECT COUNT(*) FROM error_app WHERE ocurrio >= ?", Timestamp(since)) { it.getInt(1) }.first()
+
+    /** Errores agrupados por huella (los últimos 90 días). [resolved]: los marcados como resueltos que no volvieron a pasar. */
+    fun appErrorGroups(resolved: Boolean): List<AppErrorGroup> = q("""
+        SELECT e.huella, MAX(e.tipo), MAX(e.donde), MAX(e.pantalla), COUNT(*), COUNT(DISTINCT e.equipo_id),
+               ARRAY_AGG(DISTINCT COALESCE(n.nombre, '')), ARRAY_AGG(DISTINCT e.version), ARRAY_AGG(DISTINCT e.plataforma),
+               MIN(e.ocurrio), MAX(e.ocurrio), MAX(r.resuelto)
+        FROM error_app e LEFT JOIN negocio n ON n.id = e.negocio_id LEFT JOIN error_resuelto r ON r.huella = e.huella
+        WHERE e.ocurrio > now() - interval '90 days'
+        GROUP BY e.huella ORDER BY MAX(e.ocurrio) DESC LIMIT 200""") {
+        val solved = it.getTimestamp(12)
+        @Suppress("UNCHECKED_CAST") fun arr(i: Int) = ((it.getArray(i).array as Array<Any?>).mapNotNull { v -> (v as? String)?.takeIf(String::isNotBlank) }).sorted()
+        AppErrorGroup(it.getString(1), it.getString(2), it.getString(3), it.getString(4), it.getInt(5), it.getInt(6), arr(7), arr(8), arr(9),
+            it.getTimestamp(10).time, it.getTimestamp(11).time, solved != null && solved.time >= it.getTimestamp(11).time)
+    }.filter { it.resolved == resolved }
+
+    fun appErrorDetail(fingerprint: String): AppErrorGroup? {
+        val g = (appErrorGroups(false) + appErrorGroups(true)).firstOrNull { it.fingerprint == fingerprint } ?: return null
+        val stack = q("SELECT detalle FROM error_app WHERE huella = ? ORDER BY ocurrio DESC LIMIT 1", fingerprint) { it.getString(1) }.firstOrNull().orEmpty()
+        val models = q("SELECT DISTINCT modelo FROM error_app WHERE huella = ? AND modelo <> ''", fingerprint) { it.getString(1) }
+        return g.copy(stack = stack, models = models)
+    }
+    fun resolveAppError(fingerprint: String) =
+        u("INSERT INTO error_resuelto(huella, resuelto) VALUES (?, now()) ON CONFLICT (huella) DO UPDATE SET resuelto = now()", fingerprint)
 
     fun setPlanInfo(id: String, name: String, description: String, public: Boolean) =
         u("UPDATE plan SET nombre = ?, descripcion = ?, publico = ? WHERE id = ?", name, description, public, id)
@@ -302,7 +366,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

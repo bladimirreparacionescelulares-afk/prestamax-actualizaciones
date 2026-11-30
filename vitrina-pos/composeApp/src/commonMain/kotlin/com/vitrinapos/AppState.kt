@@ -282,6 +282,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val stack = mutableStateListOf<Screen>()
     val current: Screen get() = stack.lastOrNull() ?: tab
 
+    init { com.vitrinapos.data.CrashLog.screen = { current::class.simpleName.orEmpty() } }
+
     fun open(s: Screen) { stack.add(s) }
 
     /** La pantalla actual tiene cambios sin guardar: al volver se pregunta antes de perderlos. */

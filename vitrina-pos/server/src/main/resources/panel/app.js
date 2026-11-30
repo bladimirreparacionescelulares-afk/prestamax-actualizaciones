@@ -73,6 +73,16 @@ $("logout").addEventListener("click", logout);
 async function load() {
   [businesses, plans] = await Promise.all([api("/negocios"), api("/planes")]);
   backups = await api("/copias").catch(() => null);
+  loadBadges();
+}
+
+/** Números en las pestañas: problemas activos y errores sin resolver (2.7g). */
+async function loadBadges() {
+  try {
+    const [v, errs] = await Promise.all([api("/vigilancia"), api("/errores")]);
+    const setBadge = (id, n) => { const el = $(id); if (!el) return; el.textContent = n; el.classList.toggle("hidden", !n); };
+    setBadge("vig-badge", v.health.problems.length); setBadge("err-badge", errs.length);
+  } catch (_) { /* un servidor anterior no tiene vigilancia */ }
 }
 
 // ---------- navegación ----------
@@ -80,7 +90,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
 function show(tab) {
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   window.scrollTo(0, 0);
-  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, copias: renderBackups, actividad: renderActivity })[tab]();
+  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, vigilancia: renderVigilance, errores: renderErrors, copias: renderBackups, actividad: renderActivity })[tab]();
 }
 
 // ---------- Resumen ----------
@@ -299,6 +309,8 @@ async function renderDetail(id) {
           <div><div class="small muted">Pagado hasta</div><b>${date(b.paidUntil)}</b></div>
           <div><div class="small muted">Puede vender hasta</div><b>${date(u)}</b></div>
         </div>
+        ${(() => { const q = plan?.maxPhotosMb || 0, used = (b.photosBytes || 0) / 1048576; const pct = q ? Math.min(100, used * 100 / q) : 0;
+          return `<div class="fotos"><span>Fotos</span><div class="bar ${pct >= 90 ? "warn" : ""}"><span style="width:${q ? pct.toFixed(1) : 0}%"></span></div><b>${used.toFixed(0)} MB${q ? " de " + q + " MB" : " (sin límite)"}</b></div>`; })()}
         <div class="total">
           <div class="ln"><span>Plan ${esc(plan?.name || b.plan)}</span><span>${money(plan?.monthly)}</span></div>
           ${b.extras.filter((k) => !plan?.modules.includes(k)).map((k) => `<div class="ln"><span>${esc(MODULES[k] || k)} (extra)</span><span>${money(prices[k])}</span></div>`).join("")}
@@ -448,7 +460,7 @@ function planDraft() {
   return draft;
 }
 
-const FIELDS = { monthly: "precio mensual", yearly: "precio anual", maxDevices: "equipos", maxUsers: "usuarios", maxBranches: "sucursales" };
+const FIELDS = { monthly: "precio mensual", yearly: "precio anual", maxDevices: "equipos", maxUsers: "usuarios", maxBranches: "sucursales", maxPhotosMb: "fotos (MB)" };
 const isMoney = (f) => f === "monthly" || f === "yearly";
 const fmtField = (f, v) => isMoney(f) ? money(v).replace(".00", "") : (v === 0 && f !== "maxDevices" ? "sin límite" : String(v));
 
@@ -506,7 +518,7 @@ function renderPlans() {
     body = `<div class="mxwrap"><table class="mx">
       <thead><tr><th></th>${cols}</tr></thead><tbody>
       ${grp("Precio")}${row("Mensual", [(p) => moneyIn(p, "monthly"), "monthly"])}${row("Anual", [(p) => moneyIn(p, "yearly"), "yearly"])}
-      ${grp("Límites")}${row("Equipos", [(p) => numIn(p, "maxDevices", 1), "maxDevices"])}${row("Usuarios", [(p) => numIn(p, "maxUsers", 0), "maxUsers"])}${row("Sucursales", [(p) => numIn(p, "maxBranches", 0), "maxBranches"])}
+      ${grp("Límites")}${row("Equipos", [(p) => numIn(p, "maxDevices", 1), "maxDevices"])}${row("Usuarios", [(p) => numIn(p, "maxUsers", 0), "maxUsers"])}${row("Sucursales", [(p) => numIn(p, "maxBranches", 0), "maxBranches"])}${row("Fotos (MB)", [(p) => numIn(p, "maxPhotosMb", 0), "maxPhotosMb"])}
       ${grp("Módulos")}${Object.entries(MODULES).map(([k, v]) => row(esc(v), [(p) => box(p, k), k])).join("")}
       </tbody></table></div>`;
   } else {
@@ -518,6 +530,7 @@ function renderPlans() {
         <p class="small muted">${esc(n.description || "Sin descripción")} · ${count(p.id)} ${count(p.id) === 1 ? "negocio" : "negocios"}</p>
         <div class="g2"><label data-cell="${esc(p.id)}:monthly">Mensual (RD$)${moneyIn(p, "monthly")}</label><label data-cell="${esc(p.id)}:yearly">Anual (RD$)${moneyIn(p, "yearly")}</label></div>
         <div class="g3"><label data-cell="${esc(p.id)}:maxDevices">Equipos${numIn(p, "maxDevices", 1)}</label><label data-cell="${esc(p.id)}:maxUsers">Usuarios${numIn(p, "maxUsers", 0)}</label><label data-cell="${esc(p.id)}:maxBranches">Sucursales${numIn(p, "maxBranches", 0)}</label></div>
+        <div class="g2"><label data-cell="${esc(p.id)}:maxPhotosMb">Fotos (MB)${numIn(p, "maxPhotosMb", 0)}</label></div>
         <div class="sect">Módulos</div>
         ${Object.entries(MODULES).map(([k, v]) => `<div class="mrow" data-cell="${esc(p.id)}:${k}"><span>${esc(v)}</span>${k === "ventas" ? '<span class="small muted">Siempre</span>'
           : `<label class="sw"><input type="checkbox" data-p="${esc(p.id)}" data-m="${k}" ${n.modules.includes(k) ? "checked" : ""}><span></span></label>`}</div>`).join("")}
@@ -564,8 +577,8 @@ function renderPlans() {
         if (n.name !== p.name || (n.description || "") !== (p.description || "") || n.public !== p.public)
           await api(`/planes/${id}/datos`, { method: "POST", body: { name: n.name, description: n.description || "", public: n.public } });
         if (n.monthly !== p.monthly || n.yearly !== p.yearly) await api(`/planes/${id}/precios`, { method: "POST", body: { monthly: n.monthly, yearly: n.yearly } });
-        if (n.maxDevices !== p.maxDevices || n.maxUsers !== p.maxUsers || n.maxBranches !== p.maxBranches)
-          await api(`/planes/${id}/limites`, { method: "POST", body: { maxDevices: Math.max(1, n.maxDevices), maxUsers: n.maxUsers, maxBranches: n.maxBranches } });
+        if (n.maxDevices !== p.maxDevices || n.maxUsers !== p.maxUsers || n.maxBranches !== p.maxBranches || n.maxPhotosMb !== p.maxPhotosMb)
+          await api(`/planes/${id}/limites`, { method: "POST", body: { maxDevices: Math.max(1, n.maxDevices), maxUsers: n.maxUsers, maxBranches: n.maxBranches, maxPhotosMb: n.maxPhotosMb ?? 500 } });
         for (const m of Object.keys(MODULES)) {
           const was = p.modules.includes(m), is = n.modules.includes(m);
           if (was !== is) await api(`/planes/${id}/modulos`, { method: "POST", body: { module: m, include: is } });
@@ -592,6 +605,101 @@ function renderPlans() {
 window.addEventListener("resize", () => {
   if (document.querySelector(".tab.active")?.dataset.tab === "planes" && (window.innerWidth < 760) !== plansNarrow) renderPlans();
 });
+
+// ---------- Vigilancia (2.7g) ----------
+let vig = null;
+const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? "hace un momento" : m < 60 ? `hace ${m} ${m === 1 ? "minuto" : "minutos"}` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+const gb = (b) => (b / 1e9).toLocaleString("es-DO", { maximumFractionDigits: 1 }) + " GB";
+const mbs = (b) => Math.round(b / 1048576) + " MB";
+const PROBLEM = { disco: "el disco", memoria: "la memoria", copias: "las copias", ecf: "la facturación electrónica", errores: "los errores de la app" };
+const ICON = { caida: "⏻", disco: "▤", memoria: "%", copias: "⧉", ecf: "!", errores: "⚠", prueba: "✓" };
+
+async function renderVigilance(fresh) {
+  if (!fresh) $("view").innerHTML = `<p class="muted">Cargando…</p>`;
+  try { vig = fresh || await api("/vigilancia"); } catch (err) { $("view").innerHTML = `<h2>Vigilancia</h2><p class="error">${esc(err.message)}</p>`; return; }
+  const h = vig.health, probs = h.problems;
+  const dot = (bad, warn) => `<span class="${bad ? "dotbad" : warn ? "dotwarn" : "dotok"}"></span>`;
+  const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
+  const disk = pct(h.diskUsed, h.diskTotal), mem = pct(h.memUsed, h.memMax);
+  const up = h.startedAt ? ago(h.startedAt).replace("hace ", "") : "—";
+  $("view").innerHTML = `
+    <div class="statusline ${probs.length ? "warn" : ""}">${dot(false, probs.length)}<div class="grow">${probs.length ? `${probs.length} ${probs.length === 1 ? "cosa" : "cosas"} por revisar: ${probs.map((p) => PROBLEM[p] || p).join(", ")}` : "Todo funciona bien"}
+      <small>· revisado ${h.checkedAt ? ago(h.checkedAt) : "al arrancar"} · versión ${esc(h.version)} · encendido ${up}</small></div><button class="btn small" id="vig-check">Revisar ahora</button></div>
+    <div class="health">
+      <div class="hcard"><div class="k">${dot(probs.includes("disco"), disk >= 70)}Disco</div><div class="v">${disk} %</div><div class="s">${gb(h.diskUsed)} de ${gb(h.diskTotal)} usados</div><div class="bar ${disk >= 70 ? "warn" : ""}"><span style="width:${disk}%"></span></div></div>
+      <div class="hcard"><div class="k">${dot(probs.includes("memoria"), mem >= 80)}Memoria de Java</div><div class="v">${mem} %</div><div class="s">${mbs(h.memUsed)} de ${mbs(h.memMax)} · ${h.openBusinesses} ${h.openBusinesses === 1 ? "negocio abierto" : "negocios abiertos"}</div><div class="bar ${mem >= 80 ? "warn" : ""}"><span style="width:${mem}%"></span></div></div>
+      <div class="hcard"><div class="k">${dot(probs.includes("copias"), !h.backupsOn)}Copias de la noche</div><div class="v">${!h.backupsOn ? "Apagadas" : !h.backupLastRun ? "Sin copias" : h.backupOk ? "Sanas" : "Con fallas"}</div>
+        <div class="s">${h.backupLastRun ? dateTime(h.backupLastRun) + " · " + h.backupCount + " copias" + (h.backupCloud ? " · en Spaces" : "") : "Todavía no se ha hecho ninguna"}${h.backupError ? " · " + esc(h.backupError) : ""}</div></div>
+      <div class="hcard"><div class="k">${dot(probs.includes("ecf"), false)}Facturación electrónica</div><div class="v">${h.ecfRejected}</div><div class="s">rechazados o por revisar · ${h.ecfStuck} atascados${h.ecfCheckedAt ? " · contado " + ago(h.ecfCheckedAt) : ""}</div></div>
+    </div>
+    <div class="cols2" style="margin-top:14px">
+      <div class="card">
+        <h2>Alertas por correo</h2><p class="small muted">Te escribimos cuando algo necesita atención, y otra vez cuando se arregla.</p>
+        <div class="mailrow"><label>Correo para las alertas<input id="vig-email" type="email" value="${esc(vig.email)}" placeholder="tucorreo@ejemplo.com"></label><button class="btn solid" id="vig-save">Guardar</button></div>
+        <div class="okline">${vig.mailConfigured ? `<span class="dotok"></span> El servidor puede enviar correos (Resend).` : `<span class="dotbad"></span> El servidor todavía no puede enviar correos: en el servidor ejecuta <b>vitrina-correo</b>.`}
+          <button class="linkbtn" id="vig-test" ${vig.email ? "" : "disabled"}>Enviar una prueba</button></div>
+        <div class="sect">Avisar cuando</div>
+        <div class="checks">${Object.entries({ caida: "El servidor no responde", disco: "El disco pasa del 85 %", copias: "Falla una copia de la noche", memoria: "La memoria pasa del 90 %", ecf: "Hay e-CF rechazados o atascados", errores: "La app da errores seguidos" })
+          .map(([k, t]) => `<label class="check"><input type="checkbox" data-kind="${k}" ${vig.kinds[k] ? "checked" : ""}> ${esc(t)}</label>`).join("")}</div>
+        <div class="tip">Si se apaga el Droplet completo, nadie dentro puede avisar. Para eso, crea un vigilante externo gratis (por ejemplo UptimeRobot) que abra <b>${esc(location.origin)}/salud</b> cada 5 minutos.</div>
+      </div>
+      <div class="card">
+        <h2>Avisos recientes</h2><p class="small muted">Lo que se te avisó por correo.</p>
+        ${vig.alerts.length ? vig.alerts.map((a) => `<div class="alrow">
+          <div class="alicon ${a.kind === "prueba" || a.resolvedAt && a.kind !== "caida" ? "ok" : a.kind === "memoria" || a.kind === "disco" ? "warn" : "bad"}">${ICON[a.kind] || "!"}</div>
+          <div class="grow"><div class="t">${esc(a.title)}</div><div class="small muted">${dateTime(a.at)}${a.resolvedAt ? (a.kind === "prueba" ? "" : " → se normalizó " + dateTime(a.resolvedAt)) : " · sigue pendiente"}${a.kind === "prueba" ? " · " + esc(a.detail) : ""}${!a.sent && a.kind !== "prueba" ? " · no se envió correo" : ""}</div></div>
+          ${a.kind === "prueba" ? "" : a.resolvedAt ? '<span class="pill ACTIVE">Resuelto</span>' : '<span class="pill READ_ONLY">Activo</span>'}</div>`).join("")
+          : `<p class="muted">Todavía no hay avisos.</p>`}
+      </div>
+    </div>`;
+  $("vig-check").addEventListener("click", async () => { $("vig-check").disabled = true; try { renderVigilance(await api("/vigilancia/revisar", { method: "POST", body: {} })); loadBadges(); } catch (err) { toast(err.message); $("vig-check").disabled = false; } });
+  $("vig-save").addEventListener("click", async () => { try { renderVigilance(await api("/vigilancia/correo", { method: "POST", body: { email: $("vig-email").value } })); toast("Correo de las alertas guardado"); } catch (err) { toast(err.message); } });
+  $("vig-test").addEventListener("click", async () => { $("vig-test").disabled = true; try { renderVigilance(await api("/vigilancia/prueba", { method: "POST", body: {} })); toast("Prueba enviada: revisa tu correo"); } catch (err) { toast(err.message); $("vig-test").disabled = false; } });
+  document.querySelectorAll("[data-kind]").forEach((c) => c.addEventListener("change", async () => {
+    try { vig = await api("/vigilancia/avisos", { method: "POST", body: { kind: c.dataset.kind, on: c.checked } }); toast(c.checked ? "Se avisará" : "Ya no se avisará"); } catch (err) { toast(err.message); c.checked = !c.checked; }
+  }));
+}
+
+// ---------- Errores de la app (2.7g) ----------
+let errFilter = false, errSel = null;
+async function renderErrors() {
+  $("view").innerHTML = `<p class="muted">Cargando…</p>`;
+  let list, other;
+  try { [list, other] = await Promise.all([api(`/errores${errFilter ? "?resueltos=1" : ""}`), api(`/errores${errFilter ? "" : "?resueltos=1"}`)]); }
+  catch (err) { $("view").innerHTML = `<h2>Errores de la app</h2><p class="error">${esc(err.message)}</p>`; return; }
+  const open = errFilter ? other.length : list.length, solved = errFilter ? list.length : other.length;
+  $("view").innerHTML = `
+    <div class="bhead" style="margin-top:0"><div class="grow"><h1>Errores de la app</h1><div class="muted">Cuando la app se cierra por un error en un equipo, lo reporta al abrirla otra vez. Los iguales se juntan.</div></div>
+      <div class="row-btns"><button class="chip ${errFilter ? "" : "on"}" data-ef="0">Sin resolver · ${open}</button><button class="chip ${errFilter ? "on" : ""}" data-ef="1">Resueltos · ${solved}</button></div></div>
+    <div class="card">${list.length ? `<div class="tablewrap"><table class="errtable">
+      <tr><th>Error</th><th>Veces</th><th>Negocios</th><th>Equipos</th><th>Última vez</th><th></th></tr>
+      ${list.map((e) => `<tr><td><div class="errmsg">${esc(e.type)}</div><div class="errwhere">${esc([e.where, e.screen].filter(Boolean).join(" · "))}</div></td>
+        <td><span class="count ${e.count < 3 ? "low" : ""}">${e.count}</span></td><td>${esc(e.businesses.join(", ") || "—")}</td>
+        <td><span class="plat">${esc(e.platforms.join(", "))} ${esc(e.versions.join(", "))} · ${e.devices} ${e.devices === 1 ? "equipo" : "equipos"}</span></td>
+        <td>${dateTime(e.last)}</td><td><button class="btn small" data-err="${esc(e.fingerprint)}">Ver</button></td></tr>`).join("")}</table></div>`
+      : `<p class="muted">${errFilter ? "No hay errores resueltos." : "Ningún error sin resolver. 🎉"}</p>`}</div>
+    <div id="err-detail"></div>`;
+  document.querySelectorAll("[data-ef]").forEach((b) => b.addEventListener("click", () => { errFilter = b.dataset.ef === "1"; errSel = null; renderErrors(); }));
+  document.querySelectorAll("[data-err]").forEach((b) => b.addEventListener("click", () => showError(b.dataset.err)));
+  if (errSel) showError(errSel);
+}
+
+async function showError(fp) {
+  errSel = fp;
+  const box = $("err-detail"); if (!box) return;
+  try {
+    const e = await api(`/errores/${encodeURIComponent(fp)}`);
+    box.innerHTML = `<div class="card" style="margin-top:14px">
+      <div class="title-row"><h2>${esc(e.type.split(":")[0])}${e.screen ? " en " + esc(e.screen) : ""}</h2>${e.resolved ? '<span class="pill ACTIVE">Resuelto</span>' : '<button class="btn small" id="err-solve">Marcar resuelto</button>'}</div>
+      <p class="small muted" style="margin:0">Primera vez: ${dateTime(e.first)} · ${e.count} veces · ${esc(e.platforms.join(", "))} ${esc(e.versions.join(", "))}${e.models.length ? " (" + esc(e.models.join(", ")) + ")" : ""} · ${esc(e.businesses.join(", ") || "—")}</p>
+      <div class="stack">${esc(e.stack)}</div></div>`;
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+    $("err-solve")?.addEventListener("click", async () => {
+      try { await api(`/errores/${encodeURIComponent(fp)}/resolver`, { method: "POST", body: {} }); errSel = null; toast("Marcado como resuelto: si vuelve a pasar, aparece otra vez"); renderErrors(); loadBadges(); }
+      catch (err) { toast(err.message); }
+    });
+  } catch (err) { box.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+}
 
 // ---------- Actividad ----------
 async function renderActivity() {

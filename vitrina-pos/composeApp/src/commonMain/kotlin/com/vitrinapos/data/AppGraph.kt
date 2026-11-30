@@ -42,6 +42,8 @@ class AppGraph(val platform: Platform) {
     val inCloud: Boolean get() = repo.role == NetRole.CLOUD
 
     init {
+        // Si la app se cierra por un error, queda anotado y se manda al panel al conectarse (2.7g).
+        CrashLog.install(platform.dataDir, platform.platformName, platform.defaultDeviceName)
         startNetwork()
         // En la nube (2.4) la nube firma y envía; el equipo solo mantiene su copia y sus números para cuando no haya internet.
         repo.startFiscal()

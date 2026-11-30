@@ -88,6 +88,7 @@ class CloudClient(
                     flushOutbox()
                     pull()
                     setOnline()
+                    sendCrashReports()
                     backoff = 1_000L
                     while (isActive) {
                         // Espera cambios de la nube (responde en cuanto hay algo nuevo, o a los 25 s).
@@ -258,6 +259,14 @@ class CloudClient(
     }
 
     private fun JsonObject.str(k: String): String? = this[k]?.jsonPrimitive?.contentOrNull
+
+    /** Errores con los que se cerró la app en este equipo: van al panel de Vitrina POS (2.7g). */
+    private suspend fun sendCrashReports() {
+        val list = com.vitrinapos.data.CrashLog.pending()
+        if (list.isEmpty()) return
+        runCatching { send("POST", "/v1/errores", json.encodeToString(kotlinx.serialization.builtins.ListSerializer(AppErrorReport.serializer()), list)) }
+            .onSuccess { com.vitrinapos.data.CrashLog.clear() }
+    }
 
     // ---------- RemoteGateway ----------
 

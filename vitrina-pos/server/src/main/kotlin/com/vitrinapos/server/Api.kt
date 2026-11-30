@@ -76,6 +76,8 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
     val trialUntil: Long?, val paidUntil: Long?, val devices: Int, val extras: List<String>, val suspended: Boolean,
     /** Precio mensual de cada módulo extra (centavos). */
     val extraPrices: Map<String, Long> = emptyMap(),
+    /** Lo que ocupan sus fotos (bytes). */
+    val photosBytes: Long = 0,
     // Para el panel: dueño, tamaño y uso.
     val ownerName: String = "", val branches: Int = 1, val users: Int = 0, val sales30: Long = 0, val sales30Count: Int = 0,
     val lastUse: Long? = null, val created: Long? = null,
@@ -84,7 +86,7 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
     val certHolder: String = "", val certUntil: Long? = null,
 )
 /** Facturación electrónica de un negocio, para el panel. */
-private class AdminFiscal(val on: Boolean, val env: String, val pending: Int, val rejected: Int, val accepted: Int, val holder: String, val until: Long?) {
+internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, val rejected: Int, val accepted: Int, val holder: String, val until: Long?) {
     companion object {
         fun of(repo: Repository): AdminFiscal {
             val st = repo.settings.value
@@ -97,7 +99,10 @@ private class AdminFiscal(val on: Boolean, val env: String, val pending: Int, va
         }
     }
 }
-@Serializable data class PlanLimits(val maxDevices: Int, val maxUsers: Int, val maxBranches: Int)
+@Serializable data class PlanLimits(val maxDevices: Int, val maxUsers: Int, val maxBranches: Int, val maxPhotosMb: Int = -1)
+@Serializable data class AlertEmail(val email: String)
+@Serializable data class AlertKind(val kind: String, val on: Boolean)
+@Serializable data class Outage(val from: Long, val to: Long)
 @Serializable data class PlanModule(val module: String, val include: Boolean)
 @Serializable data class PlanChange(val plan: String)
 @Serializable data class PaidUntil(val until: Long)
@@ -116,6 +121,41 @@ private class AdminFiscal(val on: Boolean, val env: String, val pending: Int, va
 
 class VitrinaServer(val config: Config, val control: ControlStore, val tenants: Tenants, val mailer: Mailer, val backups: Backups? = null) {
     private val log = LoggerFactory.getLogger("vitrina")
+
+    /** Vigilancia del servidor (2.7g). */
+    val monitor by lazy { Monitor(this) }
+
+    /** Lo que ocupan las fotos de cada negocio (se cuenta una vez y se va sumando). */
+    private val photoBytes = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    fun photosUsed(businessId: Long): Long = photoBytes.getOrPut(businessId) {
+        tenants.dir(businessId).resolve("images").listFiles()?.sumOf { it.length() } ?: 0L
+    }
+
+    /** Guarda una foto si cabe en la cuota del plan (2.7g · C8). */
+    fun savePhoto(businessId: Long, imagesDir: File, name: String, bytes: ByteArray) {
+        val quota = (entitlements(businessId).plan.let { control.plan(it)?.maxPhotosMb } ?: 0).toLong() * 1024 * 1024
+        val f = File(imagesDir, name)
+        val old = if (f.exists()) f.length() else 0L
+        val used = photosUsed(businessId)
+        if (quota > 0 && used - old + bytes.size > quota)
+            throw ApiError(HttpStatusCode.PayloadTooLarge, "Tu plan permite ${quota / (1024 * 1024)} MB de fotos y ya se usaron ${used / (1024 * 1024)} MB. Borra fotos que ya no uses o cambia de plan.")
+        f.writeBytes(bytes)
+        photoBytes[businessId] = used - old + bytes.size
+    }
+
+    /** Huella de un error: el mismo tipo en el mismo lugar del código es el mismo error. */
+    fun errorFingerprint(e: AppErrorReport) = Secure.sha256(e.type.substringBefore(':').trim() + "|" + e.where.trim()).take(16)
+
+    /** Errores que manda cada equipo (como mucho 60 por hora, por si un equipo entra en un ciclo de errores). */
+    private val errorLimit = RateLimiter(60, 3_600_000L)
+    fun recordErrors(business: Long, device: String, list: List<AppErrorReport>): Int {
+        var n = 0
+        for (e in list.take(20)) {
+            if (e.type.isBlank() || !errorLimit.allow("err:$device")) continue
+            control.addAppError(errorFingerprint(e), business, device, e); n++
+        }
+        return n
+    }
 
     fun backupsOrFail(): Backups = backups ?: throw ApiError(HttpStatusCode.ServiceUnavailable, "Las copias no están activas en este servidor")
 
@@ -319,12 +359,12 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 }
 
 /** Límite simple de pedidos por minuto (inicio de sesión, recuperar contraseña). */
-class RateLimiter(private val perMinute: Int) {
+class RateLimiter(private val perMinute: Int, private val windowMs: Long = 60_000) {
     private val hits = ConcurrentHashMap<String, ArrayDeque<Long>>()
     fun allow(key: String, now: Long = System.currentTimeMillis()): Boolean {
         val q = hits.getOrPut(key) { ArrayDeque() }
         synchronized(q) {
-            while (q.isNotEmpty() && now - q.first() > 60_000) q.removeFirst()
+            while (q.isNotEmpty() && now - q.first() > windowMs) q.removeFirst()
             if (q.size >= perMinute) return false
             q.addLast(now)
             return true
@@ -638,6 +678,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1")
                 call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = page.changes, result = JsonNull))
             }
+            post("/errores") {
+                // Errores con los que se cerró la app en este equipo (2.7g · D3); los manda al volver a abrirla.
+                val ctx = s.device(call)
+                val list = call.receive<List<AppErrorReport>>()
+                call.respond(Message(message = "${s.recordErrors(ctx.claims.business, ctx.device.id, list)} errores anotados"))
+            }
             get("/historial") {
                 // Ventas viejas que el equipo ya no guarda (2.7f): una (id o número) o las anteriores a una fecha.
                 val ctx = s.device(call)
@@ -664,7 +710,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (size > 8L * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 8 MB)")
                 val bytes = call.receiveChannel().toByteArray()
                 if (bytes.size > 8 * 1024 * 1024) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 8 MB)")
-                File(s.tenants.repo(ctx.claims.business).imagesDir, name).writeBytes(bytes)
+                s.savePhoto(ctx.claims.business, s.tenants.repo(ctx.claims.business).imagesDir, name, bytes)
                 call.respond(Message(message = "Foto guardada"))
             }
 
@@ -836,7 +882,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         fiscalOn = fiscal?.on ?: false, fiscalEnv = fiscal?.env.orEmpty(), ecfPending = fiscal?.pending ?: 0,
                         ecfRejected = fiscal?.rejected ?: 0, ecfAccepted = fiscal?.accepted ?: 0,
                         certHolder = fiscal?.holder.orEmpty(), certUntil = fiscal?.until,
-                        extraPrices = s.control.extraPrices(b.id),
+                        extraPrices = s.control.extraPrices(b.id), photosBytes = s.photosUsed(b.id),
                     )
                 }
                 call.respond(out)
@@ -950,6 +996,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val id = call.parameters["id"]!!; val r = call.receive<PlanLimits>()
                 if (r.maxDevices < 1 || r.maxUsers < 0 || r.maxBranches < 0) throw ApiError(HttpStatusCode.BadRequest, "Revisa los límites")
                 if (s.control.setPlanLimits(id, r.maxDevices, r.maxUsers, r.maxBranches) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese plan no existe")
+                if (r.maxPhotosMb >= 0) s.control.setPlanPhotos(id, r.maxPhotosMb)
                 s.control.adminLog("Cambió los límites de un plan", "$id: ${r.maxDevices} equipos, ${r.maxUsers} usuarios, ${r.maxBranches} sucursales")
                 call.respond(s.control.plans())
             }
@@ -983,6 +1030,50 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.control.setPlanModule(id, r.module, r.include)
                 s.control.adminLog(if (r.include) "Agregó un módulo a un plan" else "Quitó un módulo de un plan", "$id · ${r.module}")
                 call.respond(s.control.plans())
+            }
+            // ---------- Vigilancia (2.7g) ----------
+            get("/vigilancia") { s.requireAdmin(call); call.respond(s.monitor.vigilance()) }
+            post("/vigilancia/revisar") {
+                s.requireAdmin(call); s.monitor.refreshFiscal()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { s.monitor.check() }
+                call.respond(s.monitor.vigilance())
+            }
+            post("/vigilancia/correo") {
+                s.requireAdmin(call)
+                val r = call.receive<AlertEmail>()
+                s.monitor.setEmail(r.email); s.control.adminLog("Cambió el correo de las alertas", r.email.trim())
+                call.respond(s.monitor.vigilance())
+            }
+            post("/vigilancia/avisos") {
+                s.requireAdmin(call)
+                val r = call.receive<AlertKind>()
+                s.monitor.setKind(r.kind, r.on)
+                call.respond(s.monitor.vigilance())
+            }
+            post("/vigilancia/prueba") {
+                s.requireAdmin(call)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { s.monitor.sendTest() }
+                call.respond(s.monitor.vigilance())
+            }
+            post("/vigilancia/caida") {
+                // El vigía de afuera (instalador) anota una caída cuando el servidor vuelve.
+                s.requireAdmin(call)
+                val r = call.receive<Outage>()
+                s.control.addPastAlert("caida", "El servidor no respondía", "Volvió a funcionar.", r.from, r.to)
+                call.respond(Message(message = "Anotado"))
+            }
+            get("/errores") {
+                s.requireAdmin(call)
+                call.respond(s.control.appErrorGroups(resolved = call.request.queryParameters["resueltos"] == "1"))
+            }
+            get("/errores/{huella}") {
+                s.requireAdmin(call)
+                call.respond(s.control.appErrorDetail(call.parameters["huella"]!!) ?: throw ApiError(HttpStatusCode.NotFound, "Ese error no existe"))
+            }
+            post("/errores/{huella}/resolver") {
+                s.requireAdmin(call)
+                s.control.resolveAppError(call.parameters["huella"]!!)
+                call.respond(Message(message = "Marcado como resuelto"))
             }
             get("/actividad") {
                 s.requireAdmin(call)
