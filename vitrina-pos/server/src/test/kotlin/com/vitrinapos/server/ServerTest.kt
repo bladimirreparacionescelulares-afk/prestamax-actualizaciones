@@ -188,7 +188,8 @@ class ServerTest {
         assertTrue(offer.plans.all { it.description.isNotBlank() })
 
         // El cliente elige el plan al crear la cuenta: un centro de masajes llega con su plan y el módulo encendido.
-        val spa = c.postJson("/v1/cuentas", SignupRequest("spa@armonia.com", "Clave2026", "Laura", "Spa Armonía", "SPA", "1234", "Caja", "Android", plan = "spa")).body<DeviceCredentials>()
+        val spa = c.postJson("/v1/cuentas", SignupRequest("spa@armonia.com", "Clave2026", "Laura", "Spa Armonía", "SPA", "1234", "Caja", "Android", plan = "spa", period = "anual")).body<DeviceCredentials>()
+        assertEquals("anual", server.control.subscription(spa.businessId)!!.period)
         val t = c.deviceToken(spa)
         assertEquals("spa", t.entitlements.plan)
         assertTrue("spa" in t.entitlements.modules)

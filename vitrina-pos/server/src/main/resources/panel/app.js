@@ -7,6 +7,13 @@ const MODULES = {
   ventas: "Ventas y caja", inventario: "Inventario", taller: "Taller", imei: "IMEI y serie", variantes: "Variantes",
   cotizaciones: "Cotizaciones", etiquetas: "Etiquetas", facturacion: "Facturación electrónica", actividad: "Actividad", multiequipo: "Varios equipos", spa: "Centro de masajes",
 };
+const MOD_DESC = {
+  inventario: "Compras, conteos, mermas y transferencias", taller: "Órdenes de reparación y garantía", imei: "Control por número de serie",
+  variantes: "Tallas, colores y modelos", cotizaciones: "Cotizaciones que se vuelven venta", etiquetas: "Etiquetas con código de barras",
+  facturacion: "e-CF ante la DGII desde la nube", actividad: "Quién hizo qué y cuándo", multiequipo: "Varias cajas y celulares a la vez",
+  spa: "Paquetes, agenda y terapeutas",
+};
+const TYPES = { PHONES: "Celulares", REPAIR: "Taller", COLMADO: "Colmado", SUPER: "Supermercado", HARDWARE: "Ferretería", CLOTHES: "Ropa y calzado", PHARMACY: "Farmacia", SPA: "Centro de masajes", OTHER: "Otro" };
 const STATES = { TRIAL: "Prueba", ACTIVE: "Al día", GRACE: "Pago pendiente", READ_ONLY: "Vencido", SUSPENDED: "Suspendido" };
 const ENVS = { TEST: "Pruebas", CERT: "Certificación", PROD: "Producción" };
 
@@ -261,48 +268,60 @@ async function renderDetail(id) {
   if (!b) return renderBusinesses();
   const plan = plans.find((p) => p.id === b.plan);
   const u = until(b);
+  const left = days(u);
+  const stateText = { TRIAL: left > 0 ? `Prueba · quedan ${left} ${left === 1 ? "día" : "días"}` : "Prueba vencida", ACTIVE: "Al día · hasta " + date(b.paidUntil),
+    GRACE: "Pago pendiente", READ_ONLY: "Vencido: solo consulta", SUSPENDED: "Suspendido" }[b.state] || STATES[b.state] || b.state;
+  const extras = Object.keys(MODULES).filter((k) => k !== "ventas" && !plan?.modules.includes(k));
+  const prices = b.extraPrices || {};
+  const extraTotal = b.extras.filter((k) => !plan?.modules.includes(k)).reduce((t, k) => t + (prices[k] || 0), 0);
+  const initials = b.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+  const meta = [b.ownerName, b.email, TYPES[b.type] || "", `${b.devices} ${b.devices === 1 ? "equipo" : "equipos"}`, `${b.users} ${b.users === 1 ? "usuario" : "usuarios"}`,
+    b.branches > 1 ? `${b.branches} sucursales` : ""].filter(Boolean).join(" · ");
   $("view").innerHTML = `
-    <button class="btn ghost small" id="back">← Negocios</button>
-    <div class="detail-head" style="margin-top:10px">
-      <div class="grow">
-        <h1>${esc(b.name)}</h1>
-        <div class="muted">${esc(b.ownerName)} · ${esc(b.email)}</div>
-      </div>
-      <div>${pill(b.state)}</div>
+    <button class="crumb" id="back">← Negocios</button>
+    <div class="bhead">
+      <div class="avatar">${esc(initials)}</div>
+      <div class="grow"><h1>${esc(b.name)}</h1><div class="muted">${esc(meta)}</div>
+        <div class="small muted">Vendió ${money(b.sales30)} en 30 días (${b.sales30Count} ventas) · último uso ${dateTime(b.lastUse)}</div></div>
+      <span class="pill ${esc(b.state)}">${esc(stateText)}</span>
+      <button class="btn solid" id="pay">Registrar pago</button>
     </div>
-    <div class="grid">
-      ${stat(money(b.sales30), "Ventas en 30 días (" + b.sales30Count + ")")}
-      ${stat(b.devices, "Equipos")}
-      ${stat(b.branches, b.branches === 1 ? "Sucursal" : "Sucursales")}
-      ${stat(b.users, "Usuarios activos")}
-    </div>
-    <div class="cols" style="margin-top:12px">
+    <div class="cols2">
       <div class="card">
-        <h2>Plan y pago</h2>
-        <div class="kv"><span>Plan</span><b>${esc(plan?.name || b.plan)}</b></div>
-        <div class="kv"><span>Prueba hasta</span><span>${date(b.trialUntil)}</span></div>
-        <div class="kv"><span>Pagado hasta</span><span>${date(b.paidUntil)}</span></div>
-        <div class="kv"><span>Puede vender hasta</span><span>${date(u)}</span></div>
-        <div class="kv"><span>Último uso</span><span>${dateTime(b.lastUse)}</span></div>
-        <label>Cambiar de plan
-          <select id="plan">${plans.map((p) => `<option value="${esc(p.id)}" ${p.id === b.plan ? "selected" : ""}>${esc(p.name)} · ${money(p.monthly)}/mes</option>`).join("")}</select>
-        </label>
-        <div class="row-btns" style="margin-top:8px"><button class="btn small" id="save-plan">Guardar plan</button></div>
-        <h3>Registrar un pago</h3>
-        <p class="small muted">Suma los meses a partir de hoy o de la fecha pagada, la que sea más tarde.</p>
-        <div class="row-btns">${[1, 3, 6, 12].map((m) => `<button class="btn small" data-pay="${m}">${m} ${m === 1 ? "mes" : "meses"}</button>`).join("")}</div>
-        <h3>Extender la prueba</h3>
-        <div class="row-btns">${[7, 14, 30].map((d) => `<button class="btn small" data-trial="${d}">+${d} días</button>`).join("")}</div>
+        <h2>Suscripción</h2><p class="small muted">Lo que paga este negocio cada mes.</p>
+        <div class="plancur">
+          <div class="grow"><div class="small muted">Plan</div><div class="nm">${esc(plan?.name || b.plan)}</div></div>
+          <div class="right"><b>${money(plan?.monthly)}</b><div class="small muted">al mes</div></div>
+          <button class="btn" id="change-plan">Cambiar plan</button>
+        </div>
+        <div class="kv3">
+          <div><div class="small muted">Prueba hasta</div><b>${date(b.trialUntil)}</b></div>
+          <div><div class="small muted">Pagado hasta</div><b>${date(b.paidUntil)}</b></div>
+          <div><div class="small muted">Puede vender hasta</div><b>${date(u)}</b></div>
+        </div>
+        <div class="total">
+          <div class="ln"><span>Plan ${esc(plan?.name || b.plan)}</span><span>${money(plan?.monthly)}</span></div>
+          ${b.extras.filter((k) => !plan?.modules.includes(k)).map((k) => `<div class="ln"><span>${esc(MODULES[k] || k)} (extra)</span><span>${money(prices[k])}</span></div>`).join("")}
+          <div class="ln big"><span>Total al mes</span><span>${money((plan?.monthly || 0) + extraTotal)}</span></div>
+        </div>
+        <div class="sect">Pagos y prueba</div>
+        <div class="row-btns">${[1, 3, 6, 12].map((m) => `<button class="btn" data-pay="${m}">+${m} ${m === 1 ? "mes" : "meses"}</button>`).join("")}
+          <span class="gap"></span><button class="btn" id="trial">Extender prueba</button></div>
       </div>
       <div class="card">
-        <h2>Módulos</h2>
-        <p class="small muted">Los del plan vienen incluidos. Marca los extra que le vendes aparte y su precio al mes: al marcarlo, le aparece encendido en la app.</p>
-        ${Object.entries(MODULES).map(([k, v]) => {
-          const inPlan = plan?.modules.includes(k), extra = b.extras.includes(k);
-          const price = ((b.extraPrices || {})[k] || 0) / 100;
-          return `<div class="mod-row"><label class="check"><input type="checkbox" data-mod="${k}" ${inPlan || extra ? "checked" : ""} ${inPlan ? "disabled" : ""}> ${esc(v)} ${inPlan ? '<span class="small muted">(del plan)</span>' : extra ? '<span class="tag">extra</span>' : ""}</label>
-            ${extra && !inPlan ? `<label class="mod-price">RD$ <input type="number" min="0" step="1" data-mod-price="${k}" value="${price.toFixed(0)}"> /mes</label>` : ""}</div>`;
-        }).join("")}
+        <h2>Módulos</h2><p class="small muted">Lo que ve en la app. Al encender un extra, le aparece enseguida.</p>
+        <div class="sect">Incluidos en ${esc(plan?.name || "su plan")}</div>
+        <div class="mchips">${(plan?.modules || ["ventas"]).slice().sort((x, y) => Object.keys(MODULES).indexOf(x) - Object.keys(MODULES).indexOf(y))
+          .map((k) => `<span class="mchip">✓ ${esc(MODULES[k] || k)}</span>`).join("")}</div>
+        <div class="sect">Extras que le puedes vender</div>
+        ${extras.length ? extras.map((k) => {
+          const on = b.extras.includes(k);
+          return `<div class="xrow">
+            <div class="grow"><div class="nm">${esc(MODULES[k])}</div><div class="small muted">${esc(MOD_DESC[k] || "")}</div></div>
+            <div class="money ${on ? "" : "off"}"><span>RD$</span><input type="number" min="0" step="1" data-mod-price="${k}" value="${on ? ((prices[k] || 0) / 100).toFixed(0) : ""}" ${on ? "" : "disabled"} placeholder="—"></div>
+            <label class="sw"><input type="checkbox" data-mod="${k}" ${on ? "checked" : ""}><span></span></label>
+          </div>`;
+        }).join("") : `<p class="muted">Su plan ya trae todos los módulos.</p>`}
       </div>
     </div>
     <div class="card" style="margin-top:12px">
@@ -343,17 +362,44 @@ async function renderDetail(id) {
     </div>`;
 
   $("back").addEventListener("click", () => show("negocios"));
-  $("save-plan").addEventListener("click", () => act(id, () => api(`/negocios/${id}/plan`, { method: "POST", body: { plan: $("plan").value } }), "Plan cambiado"));
-  document.querySelectorAll("[data-pay]").forEach((btn) => btn.addEventListener("click", () => {
-    const months = +btn.dataset.pay, from = Math.max(Date.now(), b.paidUntil || 0);
-    const to = from + months * 30 * DAY;
+  const pay = (months) => {
+    const from = Math.max(Date.now(), b.paidUntil || 0), to = from + months * 30 * DAY;
     if (!confirm(`¿Registrar ${months} ${months === 1 ? "mes" : "meses"}? Quedará pagado hasta el ${date(to)}.`)) return;
     act(id, () => api(`/negocios/${id}/pagado`, { method: "POST", body: { until: to } }), "Pago registrado hasta el " + date(to));
+  };
+  document.querySelectorAll("[data-pay]").forEach((btn) => btn.addEventListener("click", () => pay(+btn.dataset.pay)));
+  $("pay").addEventListener("click", () => {
+    const total = (plan?.monthly || 0) + extraTotal;
+    modal(`<h2>Registrar pago</h2><p class="muted">${esc(b.name)} · ${money(total)} al mes. Se suman a partir de hoy o de la fecha pagada, la que sea más tarde.</p>
+      <div class="choices">${[1, 3, 6, 12].map((m) => `<button class="choice" data-m="${m}"><b>${m} ${m === 1 ? "mes" : "meses"}</b><span>${money(total * m)} · hasta ${date(Math.max(Date.now(), b.paidUntil || 0) + m * 30 * DAY)}</span></button>`).join("")}</div>
+      <div class="row-btns end"><button class="btn" data-close>Cancelar</button></div>`);
+    document.querySelectorAll(".choice[data-m]").forEach((c) => c.addEventListener("click", () => { closeModal(); pay(+c.dataset.m); }));
+  });
+  $("trial").addEventListener("click", () => {
+    modal(`<h2>Extender la prueba</h2><p class="muted">Hoy ${b.trialUntil ? "la prueba va hasta el " + date(b.trialUntil) : "no tiene prueba"}.</p>
+      <div class="choices">${[7, 14, 30].map((d) => `<button class="choice" data-d="${d}"><b>+${d} días</b><span>hasta ${date(Math.max(Date.now(), b.trialUntil || 0) + d * DAY)}</span></button>`).join("")}</div>
+      <div class="row-btns end"><button class="btn" data-close>Cancelar</button></div>`);
+    document.querySelectorAll(".choice[data-d]").forEach((c) => c.addEventListener("click", () => {
+      closeModal(); act(id, () => api(`/negocios/${id}/prueba`, { method: "POST", body: { days: +c.dataset.d } }), "Prueba extendida");
+    }));
+  });
+  $("change-plan").addEventListener("click", () => {
+    modal(`<h2>Cambiar el plan</h2><p class="muted">${esc(b.name)} pasa al plan que elijas. Los extras que le vendiste se mantienen.</p>
+      <div class="choices">${plans.map((p) => `<label class="choice radio"><input type="radio" name="np" value="${esc(p.id)}" ${p.id === b.plan ? "checked" : ""}>
+        <b>${esc(p.name)}${p.public ? "" : ' <span class="tag">Oculto</span>'}</b><span>${money(p.monthly)} al mes · ${p.maxDevices} ${p.maxDevices === 1 ? "equipo" : "equipos"} · ${p.modules.length} módulos</span></label>`).join("")}</div>
+      <div class="row-btns end"><button class="btn" data-close>Cancelar</button><button class="btn solid" id="np-save">Cambiar plan</button></div>`);
+    $("np-save").addEventListener("click", () => {
+      const v = document.querySelector('input[name="np"]:checked')?.value;
+      closeModal();
+      if (v && v !== b.plan) act(id, () => api(`/negocios/${id}/plan`, { method: "POST", body: { plan: v } }), "Plan cambiado");
+    });
+  });
+  document.querySelectorAll("[data-mod]").forEach((c) => c.addEventListener("change", () => {
+    const priceInput = document.querySelector(`[data-mod-price="${c.dataset.mod}"]`);
+    const monthly = Math.max(0, Math.round(+(priceInput?.value || 0) * 100));
+    act(id, () => api(`/negocios/${id}/modulos`, { method: "POST", body: { module: c.dataset.mod, add: c.checked, monthly } }),
+      c.checked ? MODULES[c.dataset.mod] + " encendido: ya le aparece en la app" : MODULES[c.dataset.mod] + " apagado");
   }));
-  document.querySelectorAll("[data-trial]").forEach((btn) => btn.addEventListener("click", () =>
-    act(id, () => api(`/negocios/${id}/prueba`, { method: "POST", body: { days: +btn.dataset.trial } }), "Prueba extendida")));
-  document.querySelectorAll("[data-mod]").forEach((c) => c.addEventListener("change", () =>
-    act(id, () => api(`/negocios/${id}/modulos`, { method: "POST", body: { module: c.dataset.mod, add: c.checked, monthly: 0 } }), c.checked ? "Módulo agregado: ya le aparece en la app" : "Módulo quitado")));
   document.querySelectorAll("[data-mod-price]").forEach((inp) => inp.addEventListener("change", () =>
     act(id, () => api(`/negocios/${id}/modulos`, { method: "POST", body: { module: inp.dataset.modPrice, add: true, monthly: Math.max(0, Math.round(+inp.value * 100)) } }), "Precio del módulo guardado")));
   $("suspend").addEventListener("click", () => {
@@ -394,54 +440,158 @@ async function renderDetail(id) {
 }
 
 // ---------- Planes ----------
-function renderPlans() {
-  $("view").innerHTML = `
-    <div class="title-row"><h2>Planes</h2><button class="btn" id="new-plan">+ Nuevo plan</button></div>
-    <p class="muted">Precios, límites y módulos de cada plan. Los cambios aplican a todos los negocios de ese plan (los equipos lo ven en menos de una hora). 0 usuarios o 0 sucursales = sin límite.
-      Los marcados con <b>Se ofrece al crear la cuenta</b> son los que el cliente ve y elige al registrarse (con la prueba gratis); los ocultos siguen valiendo para quien ya los tiene.</p>
-    <div class="cols">${plans.map((p) => `
-      <div class="card" data-plan="${esc(p.id)}">
-        <div class="title-row"><h2>${esc(p.name)}</h2>${p.public ? '<span class="tag ok">Se ofrece</span>' : '<span class="tag">Oculto</span>'}</div>
-        <label>Nombre<input type="text" maxlength="40" data-f="name" value="${esc(p.name)}"></label>
-        <label>Para quién es (lo ve el cliente al crear la cuenta)<textarea rows="2" maxlength="200" data-f="description">${esc(p.description || "")}</textarea></label>
-        <label class="check"><input type="checkbox" data-f="public" ${p.public ? "checked" : ""}> Se ofrece al crear la cuenta</label>
-        <div class="cols" style="grid-template-columns:1fr 1fr;gap:8px">
-          <label>Precio mensual (RD$)<input type="number" min="0" step="1" data-f="monthly" value="${(p.monthly / 100).toFixed(0)}"></label>
-          <label>Precio anual (RD$)<input type="number" min="0" step="1" data-f="yearly" value="${(p.yearly / 100).toFixed(0)}"></label>
-          <label>Equipos<input type="number" min="1" data-f="maxDevices" value="${p.maxDevices}"></label>
-          <label>Usuarios<input type="number" min="0" data-f="maxUsers" value="${p.maxUsers}"></label>
-          <label>Sucursales<input type="number" min="0" data-f="maxBranches" value="${p.maxBranches}"></label>
-        </div>
-        <h3>Módulos incluidos</h3>
-        ${Object.entries(MODULES).map(([k, v]) => `<label class="check"><input type="checkbox" data-pmod="${k}" ${p.modules.includes(k) ? "checked" : ""} ${k === "ventas" ? "disabled" : ""}> ${esc(v)}</label>`).join("")}
-        <div class="row-btns" style="margin-top:10px"><button class="btn" data-save-plan="${esc(p.id)}">Guardar ${esc(p.name)}</button></div>
-        <p class="small muted">${((n) => n === 1 ? "1 negocio" : n + " negocios")(businesses.filter((b) => b.plan === p.id).length)} en este plan.</p>
-      </div>`).join("")}</div>`;
-  document.querySelectorAll("[data-save-plan]").forEach((btn) => btn.addEventListener("click", async () => {
-    const id = btn.dataset.savePlan, card = document.querySelector(`[data-plan="${CSS.escape(id)}"]`);
-    const val = (f) => +card.querySelector(`[data-f="${f}"]`).value;
-    const p = plans.find((x) => x.id === id);
-    try {
-      btn.disabled = true;
-      await api(`/planes/${id}/datos`, { method: "POST", body: { name: card.querySelector('[data-f="name"]').value, description: card.querySelector('[data-f="description"]').value, public: card.querySelector('[data-f="public"]').checked } });
-      await api(`/planes/${id}/precios`, { method: "POST", body: { monthly: Math.round(val("monthly") * 100), yearly: Math.round(val("yearly") * 100) } });
-      await api(`/planes/${id}/limites`, { method: "POST", body: { maxDevices: val("maxDevices"), maxUsers: val("maxUsers"), maxBranches: val("maxBranches") } });
-      for (const c of card.querySelectorAll("[data-pmod]")) {
-        const had = p.modules.includes(c.dataset.pmod);
-        if (c.checked !== had) await api(`/planes/${id}/modulos`, { method: "POST", body: { module: c.dataset.pmod, include: c.checked } });
-      }
-      await load(); renderPlans(); toast("Plan " + p.name + " guardado");
-    } catch (err) { toast(err.message); btn.disabled = false; }
-  }));
-  $("new-plan").addEventListener("click", async () => {
-    const name = (prompt("Nombre del plan nuevo (por ejemplo: Taller, Farmacia, Anual):") || "").trim();
-    if (!name) return;
-    try {
-      await api("/planes", { method: "POST", body: { name } });
-      await load(); renderPlans(); toast("Plan creado: ajústale precio, límites y módulos, y márcalo para ofrecerlo");
-    } catch (err) { toast(err.message); }
+let draft = null, plansNarrow = null, plansSel = null;
+
+/** Copia editable de los planes: se cambia en pantalla y se guarda todo junto. */
+function planDraft() {
+  if (!draft) draft = Object.fromEntries(plans.map((p) => [p.id, { ...p, modules: [...p.modules] }]));
+  return draft;
+}
+
+const FIELDS = { monthly: "precio mensual", yearly: "precio anual", maxDevices: "equipos", maxUsers: "usuarios", maxBranches: "sucursales" };
+const isMoney = (f) => f === "monthly" || f === "yearly";
+const fmtField = (f, v) => isMoney(f) ? money(v).replace(".00", "") : (v === 0 && f !== "maxDevices" ? "sin límite" : String(v));
+
+/** Lo que cambió en pantalla y todavía no se guardó, en palabras. */
+function planChanges() {
+  const d = planDraft(), out = [];
+  for (const p of plans) {
+    const n = d[p.id]; if (!n) continue;
+    const label = p.name;
+    if (n.name !== p.name) out.push({ id: p.id, text: `${label}: nombre «${n.name}»` });
+    if ((n.description || "") !== (p.description || "")) out.push({ id: p.id, text: `${label}: descripción` });
+    if (n.public !== p.public) out.push({ id: p.id, text: `${label}: ${n.public ? "se ofrece al crear la cuenta" : "oculto al crear la cuenta"}` });
+    for (const f of Object.keys(FIELDS)) if (n[f] !== p[f]) out.push({ id: p.id, f, text: `${label}: ${FIELDS[f]} ${fmtField(f, p[f])} → ${fmtField(f, n[f])}` });
+    for (const m of Object.keys(MODULES)) {
+      const was = p.modules.includes(m), is = n.modules.includes(m);
+      if (was !== is) out.push({ id: p.id, m, text: `${label}: ${is ? "+" : "−"} ${MODULES[m]}` });
+    }
+  }
+  return out;
+}
+
+function updateSaveBar() {
+  const ch = planChanges(), bar = $("savebar");
+  if (!bar) return;
+  bar.classList.toggle("hidden", !ch.length);
+  $("sb-text").innerHTML = ch.length ? `<b>${ch.length} ${ch.length === 1 ? "cambio" : "cambios"} sin guardar</b> · ${esc(ch[0].text)}${ch.length > 1 ? ` <span class="sb-more">y ${ch.length - 1} más</span>` : ""}` : "";
+  document.querySelectorAll("[data-cell]").forEach((td) => {
+    const [pid, f] = td.dataset.cell.split(":");
+    td.classList.toggle("changed", ch.some((c) => c.id === pid && (c.f === f || c.m === f)));
   });
 }
+
+function renderPlans() {
+  plansNarrow = window.innerWidth < 760;
+  const d = planDraft();
+  const count = (id) => businesses.filter((b) => b.plan === id).length;
+  const head = `
+    <div class="bhead"><div class="grow"><h1>Planes</h1><div class="muted">${plansNarrow ? "Elige un plan y cambia lo que necesites." : "Todo en una tabla: toca una casilla o un número para cambiarlo y guarda al final."} Aplica a todos los negocios de ese plan; 0 = sin límite.</div></div>
+      <button class="btn solid" id="new-plan">+ Nuevo plan</button></div>`;
+  const moneyIn = (p, f) => `<span class="cellin pre"><span>RD$</span><input type="number" min="0" step="1" data-p="${esc(p.id)}" data-f="${f}" value="${(d[p.id][f] / 100).toFixed(0)}"></span>`;
+  const numIn = (p, f, min) => `<span class="cellin"><input type="number" min="${min}" step="1" data-p="${esc(p.id)}" data-f="${f}" value="${d[p.id][f]}"></span>`;
+  const box = (p, m) => m === "ventas" ? `<span class="box lock" title="Ventas va en todos los planes">🔒</span>`
+    : `<label class="box"><input type="checkbox" data-p="${esc(p.id)}" data-m="${m}" ${d[p.id].modules.includes(m) ? "checked" : ""}><span></span></label>`;
+  let body;
+  if (!plansNarrow) {
+    const cols = plans.map((p) => {
+      const n = d[p.id];
+      return `<th class="ph"><div class="nm"><span>${esc(n.name)}</span><button class="icon" data-edit="${esc(p.id)}" title="Nombre y descripción">✎</button></div>
+        <div class="d">${esc(n.description || "Sin descripción")}</div>
+        <span class="pill ${n.public ? "ACTIVE" : ""}">${n.public ? "Se ofrece" : "Oculto"}</span>
+        <div class="small muted" style="margin-top:6px">${((c) => c === 1 ? "1 negocio" : c + " negocios")(count(p.id))} en este plan</div></th>`;
+    }).join("");
+    const row = (label, cell) => `<tr><td>${label}</td>${plans.map((p) => `<td data-cell="${esc(p.id)}:${cell[1]}">${cell[0](p)}</td>`).join("")}</tr>`;
+    const grp = (t) => `<tr class="grp"><td colspan="${plans.length + 1}">${t}</td></tr>`;
+    body = `<div class="mxwrap"><table class="mx">
+      <thead><tr><th></th>${cols}</tr></thead><tbody>
+      ${grp("Precio")}${row("Mensual", [(p) => moneyIn(p, "monthly"), "monthly"])}${row("Anual", [(p) => moneyIn(p, "yearly"), "yearly"])}
+      ${grp("Límites")}${row("Equipos", [(p) => numIn(p, "maxDevices", 1), "maxDevices"])}${row("Usuarios", [(p) => numIn(p, "maxUsers", 0), "maxUsers"])}${row("Sucursales", [(p) => numIn(p, "maxBranches", 0), "maxBranches"])}
+      ${grp("Módulos")}${Object.entries(MODULES).map(([k, v]) => row(esc(v), [(p) => box(p, k), k])).join("")}
+      </tbody></table></div>`;
+  } else {
+    if (!plansSel || !d[plansSel]) plansSel = plans[0]?.id;
+    const p = plans.find((x) => x.id === plansSel), n = d[plansSel];
+    body = `<div class="pselect">${plans.map((x) => `<button class="${x.id === plansSel ? "on" : ""}" data-sel="${esc(x.id)}">${esc(d[x.id].name)}</button>`).join("")}</div>
+      ${p ? `<div class="card">
+        <div class="title-row"><h2 style="margin:0">${esc(n.name)}</h2><span class="pill ${n.public ? "ACTIVE" : ""}">${n.public ? "Se ofrece" : "Oculto"}</span><button class="icon" data-edit="${esc(p.id)}">✎</button></div>
+        <p class="small muted">${esc(n.description || "Sin descripción")} · ${count(p.id)} ${count(p.id) === 1 ? "negocio" : "negocios"}</p>
+        <div class="g2"><label data-cell="${esc(p.id)}:monthly">Mensual (RD$)${moneyIn(p, "monthly")}</label><label data-cell="${esc(p.id)}:yearly">Anual (RD$)${moneyIn(p, "yearly")}</label></div>
+        <div class="g3"><label data-cell="${esc(p.id)}:maxDevices">Equipos${numIn(p, "maxDevices", 1)}</label><label data-cell="${esc(p.id)}:maxUsers">Usuarios${numIn(p, "maxUsers", 0)}</label><label data-cell="${esc(p.id)}:maxBranches">Sucursales${numIn(p, "maxBranches", 0)}</label></div>
+        <div class="sect">Módulos</div>
+        ${Object.entries(MODULES).map(([k, v]) => `<div class="mrow" data-cell="${esc(p.id)}:${k}"><span>${esc(v)}</span>${k === "ventas" ? '<span class="small muted">Siempre</span>'
+          : `<label class="sw"><input type="checkbox" data-p="${esc(p.id)}" data-m="${k}" ${n.modules.includes(k) ? "checked" : ""}><span></span></label>`}</div>`).join("")}
+      </div>` : ""}`;
+  }
+  $("view").innerHTML = head + body + `
+    <div id="savebar" class="savebar hidden"><span class="dot"></span><div id="sb-text" class="grow"></div>
+      <button class="btn ghost" id="sb-discard">Descartar</button><button class="btn solid" id="sb-save">Guardar cambios</button></div>`;
+
+  document.querySelectorAll("input[data-f]").forEach((inp) => inp.addEventListener("input", () => {
+    const f = inp.dataset.f, n = d[inp.dataset.p];
+    const v = Math.max(0, Math.round(+inp.value || 0));
+    n[f] = isMoney(f) ? v * 100 : v;
+    updateSaveBar();
+  }));
+  document.querySelectorAll("input[data-m]").forEach((c) => c.addEventListener("change", () => {
+    const n = d[c.dataset.p], m = c.dataset.m;
+    n.modules = c.checked ? [...new Set([...n.modules, m])] : n.modules.filter((x) => x !== m);
+    updateSaveBar();
+  }));
+  document.querySelectorAll("[data-sel]").forEach((btn) => btn.addEventListener("click", () => { plansSel = btn.dataset.sel; renderPlans(); }));
+  document.querySelectorAll("[data-edit]").forEach((btn) => btn.addEventListener("click", () => {
+    const n = d[btn.dataset.edit];
+    modal(`<h2>${esc(n.name)}</h2>
+      <label>Nombre<input id="pe-name" maxlength="40" value="${esc(n.name)}"></label>
+      <label>Para quién es (lo ve el cliente al crear la cuenta)<textarea id="pe-desc" rows="3" maxlength="200">${esc(n.description || "")}</textarea></label>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="pe-pub" ${n.public ? "checked" : ""}> Se ofrece al crear la cuenta</label>
+      <p class="small muted">Un plan oculto sigue valiendo para los negocios que ya lo tienen.</p>
+      <div class="row-btns end"><button class="btn" data-close>Cancelar</button><button class="btn solid" id="pe-ok">Aplicar</button></div>`);
+    $("pe-ok").addEventListener("click", () => {
+      const name = $("pe-name").value.trim();
+      if (!name) return toast("Escribe el nombre del plan");
+      Object.assign(n, { name, description: $("pe-desc").value.trim(), public: $("pe-pub").checked });
+      closeModal(); renderPlans();
+    });
+  }));
+  $("sb-discard").addEventListener("click", () => { draft = null; renderPlans(); toast("Cambios descartados"); });
+  $("sb-save").addEventListener("click", async () => {
+    const ch = planChanges(), ids = [...new Set(ch.map((c) => c.id))];
+    $("sb-save").disabled = true;
+    try {
+      for (const id of ids) {
+        const p = plans.find((x) => x.id === id), n = d[id];
+        if (n.name !== p.name || (n.description || "") !== (p.description || "") || n.public !== p.public)
+          await api(`/planes/${id}/datos`, { method: "POST", body: { name: n.name, description: n.description || "", public: n.public } });
+        if (n.monthly !== p.monthly || n.yearly !== p.yearly) await api(`/planes/${id}/precios`, { method: "POST", body: { monthly: n.monthly, yearly: n.yearly } });
+        if (n.maxDevices !== p.maxDevices || n.maxUsers !== p.maxUsers || n.maxBranches !== p.maxBranches)
+          await api(`/planes/${id}/limites`, { method: "POST", body: { maxDevices: Math.max(1, n.maxDevices), maxUsers: n.maxUsers, maxBranches: n.maxBranches } });
+        for (const m of Object.keys(MODULES)) {
+          const was = p.modules.includes(m), is = n.modules.includes(m);
+          if (was !== is) await api(`/planes/${id}/modulos`, { method: "POST", body: { module: m, include: is } });
+        }
+      }
+      await load(); draft = null; renderPlans(); toast(ch.length === 1 ? "Cambio guardado" : `${ch.length} cambios guardados`);
+    } catch (err) { toast(err.message); $("sb-save").disabled = false; }
+  });
+  $("new-plan").addEventListener("click", () => {
+    if (planChanges().length && !confirm("Tienes cambios sin guardar en los planes. ¿Descartarlos y crear un plan nuevo?")) return;
+    modal(`<h2>Plan nuevo</h2><p class="muted">Empieza oculto, con Ventas, 1 equipo y 2 usuarios. Después le pones precio, límites y módulos, y lo marcas para ofrecerlo.</p>
+      <label>Nombre<input id="np-name" maxlength="40" placeholder="Por ejemplo: Taller, Farmacia, Mayorista"></label>
+      <div class="row-btns end"><button class="btn" data-close>Cancelar</button><button class="btn solid" id="np-ok">Crear plan</button></div>`);
+    $("np-name").focus();
+    $("np-ok").addEventListener("click", async () => {
+      const name = $("np-name").value.trim();
+      if (!name) return toast("Escribe el nombre del plan");
+      try { await api("/planes", { method: "POST", body: { name } }); closeModal(); await load(); draft = null; plansSel = null; renderPlans(); toast("Plan creado"); }
+      catch (err) { toast(err.message); }
+    });
+  });
+  updateSaveBar();
+}
+window.addEventListener("resize", () => {
+  if (document.querySelector(".tab.active")?.dataset.tab === "planes" && (window.innerWidth < 760) !== plansNarrow) renderPlans();
+});
 
 // ---------- Actividad ----------
 async function renderActivity() {

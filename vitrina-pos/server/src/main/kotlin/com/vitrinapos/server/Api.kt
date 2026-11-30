@@ -174,7 +174,7 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         if (control.accountByEmail(email) != null) throw ApiError(HttpStatusCode.Conflict, "Ya hay una cuenta con ese correo. Entra o recupera la contraseña.")
         val type = BusinessType.of(r.businessType)
         val plan = chosenPlan(r.plan)
-        val (accountId, businessId) = control.createAccount(email, Secure.hashPassword(r.password), r.name, r.businessName, type?.name ?: "", plan, config.trialDays)
+        val (accountId, businessId) = control.createAccount(email, Secure.hashPassword(r.password), r.name, r.businessName, type?.name ?: "", plan, config.trialDays, periodOf(r.period))
         seedBusiness(businessId, r.businessName, type, r.name, r.ownerPin, plan)
         log.info("Cuenta nueva {} · negocio {}", accountId, businessId)
         return if (r.deviceName.isNotBlank()) registerDevice(businessId, r.deviceName, r.platform, false) else null
@@ -184,6 +184,8 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     fun publicPlans() = PublicPlans(config.trialDays, control.plans().filter { it.public }.map {
         PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules)
     })
+
+    private fun periodOf(p: String) = if (p == "anual") "anual" else "mensual"
 
     /** El plan que eligió al crear la cuenta (tiene que estar en la lista que se ofrece); sin elegir, el de prueba. */
     private fun chosenPlan(id: String): String {
@@ -256,7 +258,7 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         if (control.businessesOf(acc.id).size >= MAX_BUSINESSES) throw ApiError(HttpStatusCode.Forbidden, "Esta cuenta ya tiene $MAX_BUSINESSES negocios")
         val type = BusinessType.of(r.businessType)
         val plan = chosenPlan(r.plan)
-        val id = control.createBusiness(acc.id, r.businessName, type?.name ?: "", plan, config.trialDays)
+        val id = control.createBusiness(acc.id, r.businessName, type?.name ?: "", plan, config.trialDays, periodOf(r.period))
         seedBusiness(id, r.businessName, type, r.ownerName, r.ownerPin, plan)
         log.info("Negocio nuevo {} para la cuenta {}", id, acc.id)
         return registerDevice(id, r.deviceName, r.platform, acc.mustChange)

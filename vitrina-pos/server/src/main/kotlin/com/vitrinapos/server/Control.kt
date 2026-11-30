@@ -140,19 +140,19 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         u("UPDATE cuenta SET hash_contrasena = ?, debe_cambiar = ?, intentos_fallidos = 0, bloqueada_hasta = NULL WHERE id = ?", hash, mustChange, accountId)
 
     /** Crea la cuenta, el negocio y la prueba gratis. Devuelve (cuenta, negocio). */
-    fun createAccount(email: String, passwordHash: String, name: String, businessName: String, type: String, trialPlan: String, trialDays: Int): Pair<Long, Long> = tx { c ->
+    fun createAccount(email: String, passwordHash: String, name: String, businessName: String, type: String, trialPlan: String, trialDays: Int, period: String = "mensual"): Pair<Long, Long> = tx { c ->
         val acc = c.q("INSERT INTO cuenta(correo, hash_contrasena, nombre) VALUES (?, ?, ?) RETURNING id", email.trim().lowercase(), passwordHash, name.trim()) { it.getLong(1) }.single()
         val biz = c.q("INSERT INTO negocio(cuenta_id, nombre, tipo) VALUES (?, ?, ?) RETURNING id", acc, businessName.trim(), type) { it.getLong(1) }.single()
-        c.u("INSERT INTO suscripcion(negocio_id, plan_id, prueba_hasta) VALUES (?, ?, now() + make_interval(days => ?))", biz, trialPlan, trialDays)
+        c.u("INSERT INTO suscripcion(negocio_id, plan_id, prueba_hasta, periodo) VALUES (?, ?, now() + make_interval(days => ?), ?)", biz, trialPlan, trialDays, period)
         acc to biz
     }
 
     // ---------- Negocios y suscripciones ----------
 
     /** Otro negocio para una cuenta que ya existe (con su prueba gratis). */
-    fun createBusiness(accountId: Long, businessName: String, type: String, trialPlan: String, trialDays: Int): Long = tx { c ->
+    fun createBusiness(accountId: Long, businessName: String, type: String, trialPlan: String, trialDays: Int, period: String = "mensual"): Long = tx { c ->
         val biz = c.q("INSERT INTO negocio(cuenta_id, nombre, tipo) VALUES (?, ?, ?) RETURNING id", accountId, businessName.trim(), type) { it.getLong(1) }.single()
-        c.u("INSERT INTO suscripcion(negocio_id, plan_id, prueba_hasta) VALUES (?, ?, now() + make_interval(days => ?))", biz, trialPlan, trialDays)
+        c.u("INSERT INTO suscripcion(negocio_id, plan_id, prueba_hasta, periodo) VALUES (?, ?, now() + make_interval(days => ?), ?)", biz, trialPlan, trialDays, period)
         biz
     }
 

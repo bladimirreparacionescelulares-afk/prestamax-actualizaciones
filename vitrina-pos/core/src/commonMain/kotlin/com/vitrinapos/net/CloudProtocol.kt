@@ -14,6 +14,8 @@ import kotlinx.serialization.Serializable
     val ownerPin: String, val deviceName: String = "", val platform: String = "",
     /** Plan elegido al crear la cuenta (vacío = el de prueba del servidor). */
     val plan: String = "",
+    /** "mensual" o "anual", como lo eligió al crear la cuenta. */
+    val period: String = "",
 )
 /** Un plan que se ofrece al crear la cuenta. Precios en centavos (0 = sin precio publicado). */
 @Serializable data class PublicPlan(
@@ -65,7 +67,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class NewBusinessRequest(
     val email: String, val password: String, val businessName: String, val businessType: String = "",
     val ownerName: String, val ownerPin: String, val deviceName: String = "", val platform: String = "",
-    val plan: String = "",
+    val plan: String = "", val period: String = "",
 )
 
 

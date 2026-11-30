@@ -68,7 +68,7 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 
-private fun BusinessType.icon(): ImageVector = when (this) {
+internal fun BusinessType.icon(): ImageVector = when (this) {
     BusinessType.PHONES -> Icons.Rounded.PhoneAndroid
     BusinessType.REPAIR -> Icons.Rounded.Build
     BusinessType.COLMADO -> Icons.Rounded.ShoppingBasket
