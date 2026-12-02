@@ -271,7 +271,7 @@ private fun MemberRowView(r: MemberRow, sym: String, onCharge: () -> Unit, onUse
                         com.vitrinapos.data.whatsappNumber(r.client.phone, app.settings.whatsappCountry)?.let { num ->
                             DropdownMenuItem(text = { Text("Recordar el cobro por WhatsApp") }, onClick = {
                                 menu = false
-                                val text = "Hola ${r.client.name.substringBefore(' ')}, le recordamos que su membresía ${r.plan?.name ?: ""} en ${app.settings.businessName} " +
+                                val text = "Hola ${r.client.name.substringBefore(' ')}, le recordamos que su membresía ${r.plan?.name ?: ""} en ${app.settingsNow.businessName} " +
                                     (if (r.overdue) "venció el ${Time.date(r.m.paidUntil)}" else "se renueva el ${Time.date(r.m.paidUntil)}") +
                                     " (${Money.format(r.plan?.price ?: 0, sym)}). ¡Le esperamos!"
                                 val url = "https://wa.me/$num?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
@@ -290,7 +290,7 @@ private fun MemberRowView(r: MemberRow, sym: String, onCharge: () -> Unit, onUse
 @Composable
 private fun SessionsBar(pk: com.vitrinapos.db.ClientPackage, paid: Boolean, modifier: Modifier) {
     Column(modifier) {
-        Text(if (paid) "Sesiones este mes · ${pk.used} de ${pk.sessions}" else "Sesiones · sin pagar este mes", fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1)
+        Text(if (paid) "Este mes: ${pk.used} de ${pk.sessions} sesiones" else "Mes sin pagar", fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1)
         LinearProgressIndicator(progress = { if (!paid || pk.sessions == 0L) 0f else pk.used.toFloat() / pk.sessions },
             modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)), color = SpaKinds.member, trackColor = AppTheme.extra.line)
     }

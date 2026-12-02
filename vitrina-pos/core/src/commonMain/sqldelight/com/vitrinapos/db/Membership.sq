@@ -13,7 +13,7 @@ CREATE TABLE membership (
 );
 CREATE INDEX membership_client ON membership(clientId);
 
-CREATE INDEX membership_client ON membership(clientId);
+
 
 insert:
 INSERT INTO membership(clientId, productId, status, startedAt, paidUntil, createdAt, updatedAt) VALUES (?, ?, 'ACTIVE', ?, ?, ?, ?);
