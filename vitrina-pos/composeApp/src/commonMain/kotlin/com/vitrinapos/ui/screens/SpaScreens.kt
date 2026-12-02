@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -233,7 +234,18 @@ fun ClientSpaSection(client: Client) {
         val expired = p.expired()
         val member = p.membership == 1L
         val product = p.productId?.let { id -> products.firstOrNull { it.id == id && it.active == 1L } }
-        AppCard {
+        // Cada cosa con su color: membresía (dorado), paquete (morado), tarjeta de regalo (rosado).
+        val gift = p.giftFrom.isNotBlank()
+        val (stripe, soft, ink) = when {
+            member -> Triple(SpaKinds.member, SpaKinds.memberSoft, SpaKinds.memberInk)
+            gift -> Triple(SpaKinds.gift, SpaKinds.giftSoft, SpaKinds.giftInk)
+            else -> Triple(SpaKinds.pack, SpaKinds.packSoft, SpaKinds.packInk)
+        }
+        AppCard(Modifier.clip(RoundedCornerShape(16.dp)).drawWithContent {
+            drawContent(); drawRect(stripe, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
+        }) {
+            Pill(if (member) "MEMBRESÍA" else if (gift) "TARJETA DE REGALO" else "PAQUETE", ink, soft)
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(p.name, fontWeight = FontWeight.Bold)
@@ -247,17 +259,18 @@ fun ClientSpaSection(client: Client) {
                     )
                 }
                 if (left > 0 && !expired) Column(horizontalAlignment = Alignment.End) {
-                    Text(if (member) "${p.used} de ${p.sessions}" else "$left", fontWeight = FontWeight.Bold, fontSize = if (member) 20.sp else 28.sp, color = SpaColor)
+                    Text(if (member) "${p.used} de ${p.sessions}" else "$left", fontWeight = FontWeight.Bold, fontSize = if (member) 20.sp else 28.sp, color = stripe)
                     Text(if (member) "usadas este mes" else if (left == 1L) "disponible" else "disponibles", fontSize = 12.sp, color = AppTheme.extra.muted)
                 } else Pill(if (expired && left > 0) "Vencido" else "Agotado", AppTheme.extra.muted, MaterialTheme.colorScheme.surfaceVariant)
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { if (p.sessions == 0L) 0f else p.used.toFloat() / p.sessions }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                color = SpaColor, trackColor = SpaSoft)
+                color = stripe, trackColor = soft)
             if (!member) Text("${p.used} usadas de ${p.sessions}", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(8.dp))
             if (left > 0 && !expired && app.can(Permission.SELL)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { using = p }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Usar 1 sesión") }
+                Button(onClick = { using = p }, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (member) SpaKinds.member else MaterialTheme.colorScheme.primary)) { Text("Usar 1 sesión") }
                 OutlinedButton(onClick = { app.open(Screen.AppointmentForm(clientId = client.id, packageId = p.id)) }, modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(14.dp)) { Text("Agendar") }
             }
@@ -265,6 +278,7 @@ fun ClientSpaSection(client: Client) {
                 onClick = { app.cart.add(CartLine.of(product)); app.cartClient = client; app.selectTab(Screen.Pos) },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(14.dp),
             ) { Text((if (member) "Renovar membresía · " else "Comprar otro igual · ") + Money.format(product.price, sym)) }
+            if (member) TextButton(onClick = { app.open(Screen.Memberships) }, modifier = Modifier.fillMaxWidth()) { Text("Ver en Membresías", color = SpaKinds.memberInk) }
         }
     }
     ClientAppointments(client.id)

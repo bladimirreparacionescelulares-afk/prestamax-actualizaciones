@@ -109,6 +109,10 @@ sealed class Op {
     @Serializable @SerialName("giftRedeem")
     data class RedeemGiftCard(val code: String, val clientId: Long?, val user: String = "") : Op()
 
+    /** Pausa, reanuda o cancela la membresía de un cliente. */
+    @Serializable @SerialName("membershipStatus")
+    data class SetMembership(val id: Long, val status: String, val note: String = "", val user: String = "") : Op()
+
     /** Anula una tarjeta (perdida o dañada) que todavía no se ha usado. */
     @Serializable @SerialName("giftVoid")
     data class VoidGiftCard(val code: String, val reason: String, val user: String = "") : Op()

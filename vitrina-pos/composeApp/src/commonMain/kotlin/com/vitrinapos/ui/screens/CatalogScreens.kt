@@ -244,6 +244,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var sessions by remember { mutableStateOf<Double?>(null) }
     var sessionDays by remember { mutableStateOf<Double?>(null) }
     var membership by remember { mutableStateOf(false) }
+    var rollover by remember { mutableStateOf(false) }
     var variantGroup by remember { mutableStateOf("") }
     var variantName by remember { mutableStateOf("") }
     var unitsWithImei by remember { mutableStateOf(0) }
@@ -265,7 +266,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
                 taxable = p.taxable == 1L; trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
-                sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L
+                sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
             }
             moves = app.repo.movesByProduct(id)
             unitsWithImei = app.repo.unitsOf(id).count { it.status == com.vitrinapos.data.UnitStatus.AVAILABLE }
@@ -319,7 +320,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     serialized = serialized && !isService, variantGroup = if (isService) "" else variantGroup,
                     variantName = if (isService) "" else variantName.trim(),
                     sessions = if (isService) (sessions ?: 0.0).toInt() else 0, sessionDays = if (isService) (if (membership) 30 else (sessionDays ?: 0.0).toInt()) else 0,
-                    membership = isService && membership,
+                    membership = isService && membership, rollover = isService && membership && rollover,
                 ),
             )
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -376,6 +377,13 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                         Text("Las sesiones son del mes (vence a los 30 días) y en la ficha del cliente sale “Renovar”.", fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
                     androidx.compose.material3.Switch(checked = membership, onCheckedChange = { membership = it; if (it) sessionDays = 30.0 })
+                }
+                if (membership && (sessions ?: 0.0) > 0) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Las sesiones que sobran pasan al mes siguiente", fontWeight = FontWeight.SemiBold)
+                        Text("Si no, cada mes empieza con las sesiones del plan.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    androidx.compose.material3.Switch(checked = rollover, onCheckedChange = { rollover = it })
                 }
             }
             // Foto

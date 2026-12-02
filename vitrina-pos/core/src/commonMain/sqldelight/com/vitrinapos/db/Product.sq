@@ -25,7 +25,9 @@ CREATE TABLE product (
   sessions INTEGER NOT NULL DEFAULT 0,
   sessionDays INTEGER NOT NULL DEFAULT 0,
   -- Membresía mensual: las sesiones se renuevan cada mes.
-  membership INTEGER NOT NULL DEFAULT 0
+  membership INTEGER NOT NULL DEFAULT 0,
+  -- Membresía: las sesiones que sobran pasan al mes siguiente.
+  rollover INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX product_code ON product(code);
@@ -69,7 +71,7 @@ setSessions:
 UPDATE product SET sessions = ?, sessionDays = ? WHERE id = ?;
 
 setMembership:
-UPDATE product SET membership = ? WHERE id = ?;
+UPDATE product SET membership = ?, rollover = ? WHERE id = ?;
 
 setService:
 UPDATE product SET isService = ? WHERE id = ?;

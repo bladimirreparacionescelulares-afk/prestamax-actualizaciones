@@ -5,6 +5,17 @@ import kotlin.math.roundToLong
 
 /** Todo el dinero se guarda en centavos (Long) para evitar errores de redondeo. */
 object Money {
+    /** Corto para gráficas: 35000.00 → "35k", 2800.00 → "2.8k", 950.00 → "950". */
+    fun short(cents: Long): String {
+        val v = cents / 100.0
+        return when {
+            v >= 1_000_000 -> "%.1fM".format(v / 1_000_000).replace(".0M", "M")
+            v >= 10_000 -> "${(v / 1000).toLong()}k"
+            v >= 1_000 -> "%.1fk".format(v / 1000).replace(".0k", "k")
+            else -> v.toLong().toString()
+        }
+    }
+
     fun format(cents: Long, symbol: String = "$"): String {
         val negative = cents < 0
         val value = abs(cents)

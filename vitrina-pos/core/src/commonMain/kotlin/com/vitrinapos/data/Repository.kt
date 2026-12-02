@@ -165,6 +165,8 @@ data class ProductDraft(
     val sessionDays: Int = 0,
     /** Membresía mensual: las sesiones se renuevan cada mes (se vende otra vez al renovar). */
     val membership: Boolean = false,
+    /** Membresía: las sesiones que sobran pasan al mes siguiente. */
+    val rollover: Boolean = false,
 )
 
 @Serializable
@@ -284,7 +286,9 @@ object MoveType {
     const val RETURN = "DEVOLUCION"
     const val TRANSFER_OUT = "TRASLADO_SALIDA"
     const val TRANSFER_IN = "TRASLADO_ENTRADA"
+    const val GIFT = "CANJE_REGALO"
     fun label(t: String) = when (t) {
+        GIFT -> "Entregado por tarjeta de regalo"
         TRANSFER_OUT -> "Enviado a otra sucursal"; TRANSFER_IN -> "Recibido de otra sucursal"
         SALE -> "Venta"; ENTRY -> "Entrada"; ADJUST -> "Ajuste"; VOID -> "Anulación"; INITIAL -> "Stock inicial"
         PURCHASE -> "Compra"; PURCHASE_VOID -> "Compra anulada"; LOSS -> "Merma"; COUNT -> "Conteo físico"; RETURN -> "Devolución"
@@ -732,6 +736,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonNull
                     }
                     is Op.RedeemGiftCard -> JsonPrimitive(redeemGiftLocal(op, now))
+                    is Op.SetMembership -> { setMembershipLocal(op, now); JsonNull }
                     is Op.VoidGiftCard -> {
                         if (op.reason.isBlank()) throw RuleException("Escribe el motivo")
                         val c = db.giftQueries.cardByCode(GiftCards.normalize(op.code)).executeAsOneOrNull() ?: throw RuleException("Esa tarjeta no existe")
@@ -765,6 +770,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
                             packs.firstOrNull { it.used > 0 }?.let { throw RuleException("${it.name}: el cliente ya usó ${it.used} sesiones. No se puede anular la venta.") }
                             packs.forEach { db.spaQueries.setPackageStatus(SpaStatus.VOID, it.id) }
+                            // Membresía: lo pagado vuelve a donde estaba (sin otro pago, queda cancelada).
+                            packs.filter { it.membership == 1L && it.productId != null }.forEach { pk ->
+                                val m = db.membershipQueries.of(pk.clientId, pk.productId!!).executeAsOneOrNull() ?: return@forEach
+                                val left = db.spaQueries.membershipPackages(pk.clientId, pk.productId).executeAsList().mapNotNull { it.expiresAt }.maxOrNull()
+                                if (left == null) db.membershipQueries.setStatus(Memberships.CANCELLED, null, m.paidUntil, "Se anuló el pago", now, m.id)
+                                else db.membershipQueries.setPaid(left, if (m.status == Memberships.CANCELLED) Memberships.ACTIVE else m.status, now, m.id)
+                            }
                             // Venta a crédito: se anulan sus abonos (el efectivo de otros turnos sale de la caja de hoy) y ya no se debe nada.
                             if (sale.paymentMethod == PaymentMethods.CREDIT) {
                                 val paidRows = db.creditQueries.bySale(op.saleId).executeAsList().filter { it.status == CreditStatus.OK }
@@ -1136,7 +1148,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun saveExtras(d: ProductDraft, id: Long) {
         db.productQueries.setExtras(if (d.serialized) 1 else 0, d.variantGroup.trim(), d.variantName.trim(), id)
         db.productQueries.setSessions(d.sessions.coerceIn(0, 1000).toLong(), d.sessionDays.coerceIn(0, 3650).toLong(), id)
-        db.productQueries.setMembership(if (d.membership && d.sessions > 0) 1 else 0, id)
+        db.productQueries.setMembership(if (d.membership && d.sessions > 0) 1 else 0, if (d.membership && d.rollover) 1 else 0, id)
         val owner = d.variantGroup.removePrefix("g").toLongOrNull()
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
     }
@@ -1837,6 +1849,30 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return a.useId ?: 0
     }
 
+    // ================= Membresías =================
+
+    /** Pausar congela lo pagado; al reanudar se corre la fecha (y la del paquete del mes) por los días de pausa. Cancelar la saca de la lista. */
+    private fun setMembershipLocal(op: Op.SetMembership, now: Long) {
+        val m = db.membershipQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La membresía no existe")
+        when (op.status) {
+            Memberships.PAUSED -> {
+                if (m.status != Memberships.ACTIVE) throw RuleException("Solo se pausa una membresía activa")
+                db.membershipQueries.setStatus(Memberships.PAUSED, now, m.paidUntil, op.note.trim(), now, m.id)
+            }
+            Memberships.ACTIVE -> {
+                if (m.status != Memberships.PAUSED) throw RuleException("Esta membresía no está pausada")
+                val paused = (now - (m.pausedAt ?: now)).coerceAtLeast(0)
+                val until = if (m.paidUntil > (m.pausedAt ?: now)) m.paidUntil + paused else m.paidUntil
+                db.spaQueries.membershipPackages(m.clientId, m.productId).executeAsList().firstOrNull()?.let { pk ->
+                    pk.expiresAt?.takeIf { it > (m.pausedAt ?: now) }?.let { db.spaQueries.setExpires(it + paused, pk.id) }
+                }
+                db.membershipQueries.setStatus(Memberships.ACTIVE, null, until, op.note.trim().ifBlank { m.note }, now, m.id)
+            }
+            Memberships.CANCELLED -> db.membershipQueries.setStatus(Memberships.CANCELLED, null, m.paidUntil, op.note.trim(), now, m.id)
+            else -> throw RuleException("Estado no válido")
+        }
+    }
+
     // ================= Tarjetas de regalo =================
 
     private fun giftInfo(code: String): GiftCardInfo? {
@@ -1855,7 +1891,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             GiftCards.PRODUCT -> op.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: throw RuleException("Elige el servicio o el paquete")
             else -> throw RuleException("Tipo de tarjeta no válido")
         }
-        if (product != null && product.isService != 1L) throw RuleException("Las tarjetas de regalo son de un monto o de un servicio")
+        if (product != null && product.active != 1L) throw RuleException("Ese producto está desactivado")
         op.expiresAt?.let { if (it in 1..now) throw RuleException("La fecha de vencimiento ya pasó") }
         db.giftQueries.insertBatch(name, op.kind, if (product == null) op.amount else 0, product?.id, product?.fullName ?: "", if (op.sold) op.price else 0,
             if (op.sold) 1 else 0, op.codes.size.toLong(), op.expiresAt, op.template, op.title.trim(), op.message.trim(), op.background, op.user, now)
@@ -1935,7 +1971,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (g.expired) throw RuleException("Esta tarjeta venció el ${Time.date(g.batch.expiresAt ?: 0)}")
         val product = g.batch.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
         var packId = 0L
-        if (currentSettings().modSpa && product != null) {
+        // Un producto: se entrega y sale del inventario (queda en el kárdex).
+        if (product != null && product.isService != 1L) {
+            if (product.trackStock == 1L) {
+                val here = stockAt(product.id)
+                if (here < 1 - 1e-9) throw RuleException("No hay ${product.fullName} en existencia para entregar")
+                addStockAt(product.id, -1.0, now)
+                logMove(product.id, MoveType.GIFT, -1.0, "Tarjeta de regalo ${g.card.code}", now, op.user)
+            }
+        } else if (currentSettings().modSpa && product != null) {
             val clientId = op.clientId ?: throw RuleException("Elige el cliente que usa la tarjeta")
             val sessions = product.sessions.coerceAtLeast(1)
             val expires = listOfNotNull(g.batch.expiresAt?.takeIf { it > 0 }, product.sessionDays.takeIf { it > 0 }?.let { now + it * 86_400_000L }).maxOrNull()
@@ -2072,8 +2116,25 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (p.sessions <= 0) continue
             // De regalo: el paquete queda en la ficha de quien lo recibe.
             val clientId = op.giftClientId ?: op.clientId ?: throw RuleException("Para vender el paquete ${p.name} elige el cliente")
-            db.spaQueries.insertPackage(clientId, p.id, saleId, p.name, p.sessions * Math.round(l.qty), p.sessionDays.takeIf { it > 0 }?.let { op.createdAt + it * 86_400_000L },
-                op.createdAt)
+            var sessions = p.sessions * Math.round(l.qty)
+            var expires = p.sessionDays.takeIf { it > 0 }?.let { op.createdAt + it * 86_400_000L }
+            // Membresía: el mes empieza donde terminó lo pagado (o hoy) y queda en el módulo de membresías.
+            if (p.membership == 1L) {
+                val m = db.membershipQueries.of(clientId, p.id).executeAsOneOrNull()?.takeIf { it.status != Memberships.CANCELLED }
+                val start = if (m != null && m.paidUntil > op.createdAt) m.paidUntil else op.createdAt
+                var until = start
+                repeat(Math.round(l.qty).toInt().coerceAtLeast(1)) { until = Payables.nextMonth(until) }
+                expires = until
+                if (p.rollover == 1L && m != null) for (old in db.spaQueries.membershipPackages(clientId, p.id).executeAsList()) {
+                    val live = (old.expiresAt ?: Long.MAX_VALUE) > op.createdAt && old.used < old.sessions
+                    if (live) { sessions += old.sessions - old.used; db.spaQueries.setExpires(op.createdAt, old.id) }
+                }
+                if (m == null) {
+                    db.membershipQueries.insert(clientId, p.id, op.createdAt, until, op.createdAt, op.createdAt)
+                    tagBranch("membership", db.membershipQueries.lastId().executeAsOne())
+                } else db.membershipQueries.setPaid(until, Memberships.ACTIVE, op.createdAt, m.id)
+            }
+            db.spaQueries.insertPackage(clientId, p.id, saleId, p.name, sessions, expires, op.createdAt)
             val packId = db.spaQueries.lastId().executeAsOne()
             tagBranch("clientPackage", packId)
             if (p.membership == 1L) db.spaQueries.setMembership(1, packId)
@@ -2578,6 +2639,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
     }
 
+    // ================= Membresías =================
+
+    /** Cambia cuando cambia una membresía o se usa una sesión (las pantallas se actualizan). */
+    val membershipTick: StateFlow<Long> = db.membershipQueries.all().asFlow().map { System.nanoTime() }.stateIn(scope, SharingStarted.Eagerly, 0L)
+
+    /** Cada membresía con su cliente, su plan y el paquete del mes. */
+    suspend fun memberships(): List<MemberRow> = withContext(io) {
+        val clients = db.clientQueries.selectAll().executeAsList().associateBy { it.id }
+        db.membershipQueries.all().executeAsList().mapNotNull { m ->
+            val c = clients[m.clientId] ?: return@mapNotNull null
+            val plan = db.productQueries.selectById(m.productId).executeAsOneOrNull()
+            val pk = db.spaQueries.membershipPackages(m.clientId, m.productId).executeAsList().firstOrNull()
+            MemberRow(m, c, plan, pk)
+        }
+    }
+
+    suspend fun setMembership(id: Long, status: String, note: String = "") { run(Op.SetMembership(id, status, note, userName)) }
+
     // ================= Tarjetas de regalo =================
 
     val giftBatches: StateFlow<List<com.vitrinapos.db.GiftBatch>> = screenList {
@@ -2631,7 +2710,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val amount = g.batch.kind == GiftCards.AMOUNT
         return CartLine(
             productId = null, name = "Tarjeta de regalo · ${g.what(settings.value.currencySymbol)}", code = g.card.code, qty = 1.0, price = g.batch.price,
-            cost = if (amount) g.batch.price else 0, taxable = if (amount) false else product?.taxable != 0L, imagePath = null, trackStock = false,
+            cost = if (amount) g.batch.price else if (product != null && product.isService != 1L) product.cost else 0, taxable = if (amount) false else product?.taxable != 0L, imagePath = null, trackStock = false,
             service = true, giftCode = g.card.code,
         )
     }

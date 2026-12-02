@@ -53,7 +53,7 @@ object Rules {
     fun moduleFor(op: Op): String? = when (op) {
         is Op.SavePurchase, is Op.VoidPurchase, is Op.StockLoss, is Op.ApplyCount, is Op.ReturnSale, is Op.MergeProducts -> Modules.INVENTORY
         is Op.SaveRepair, is Op.SetRepairStatus, is Op.DeliverRepair -> Modules.WORKSHOP
-        is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> Modules.SPA
+        is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetMembership -> Modules.SPA
         is Op.AddUnits -> Modules.IMEI
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES
@@ -86,7 +86,7 @@ object Rules {
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
-        is Op.RedeemGiftCard -> listOf(Permission.SELL)
+        is Op.RedeemGiftCard, is Op.SetMembership -> listOf(Permission.SELL)
         is Op.VoidGiftCard -> listOf(Permission.VOID_SALES)
         is Op.VoidCreditPayment -> listOf(Permission.VOID_SALES)
         is Op.VoidSale -> listOf(Permission.VOID_SALES)
@@ -141,6 +141,7 @@ object Rules {
             is Op.CreateGiftBatch -> op.copy(user = name)
             is Op.SavePayable -> op.copy(user = name)
             is Op.MoveStock -> op.copy(user = name)
+            is Op.SetMembership -> op.copy(user = name)
             is Op.PayPayable -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidPayablePayment -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidPayable -> op.copy(user = name)

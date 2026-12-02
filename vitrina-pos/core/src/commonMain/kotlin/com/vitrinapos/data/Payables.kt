@@ -44,3 +44,22 @@ object Payables {
 
 /** Resumen para la pantalla: lo vencido, lo que vence esta semana y el total. */
 data class PayablesSummary(val overdue: Long, val week: Long, val total: Long, val overdueCount: Int, val openCount: Int)
+
+/** Membresías del centro de masajes: el cliente, su plan (un servicio con "Membresía mensual") y hasta cuándo tiene pagado. */
+object Memberships {
+    const val ACTIVE = "ACTIVE"
+    const val PAUSED = "PAUSED"
+    const val CANCELLED = "CANCELLED"
+    /** Días antes del cobro en que sale "Por cobrar". */
+    const val SOON_DAYS = 7
+}
+
+/** Una membresía en la lista: con su cliente, su plan y el paquete del mes (sesiones). */
+data class MemberRow(
+    val m: com.vitrinapos.db.Membership, val client: com.vitrinapos.db.Client, val plan: com.vitrinapos.db.Product?, val pack: com.vitrinapos.db.ClientPackage?,
+) {
+    fun daysLeft(now: Long = Time.now()) = Math.floorDiv(Time.startOfDay(m.paidUntil) - Time.startOfDay(now), 86_400_000L).toInt()
+    val overdue get() = m.status == Memberships.ACTIVE && m.paidUntil < Time.now()
+    val due get() = m.status == Memberships.ACTIVE && !overdue && daysLeft() <= Memberships.SOON_DAYS
+    val upToDate get() = m.status == Memberships.ACTIVE && !overdue
+}

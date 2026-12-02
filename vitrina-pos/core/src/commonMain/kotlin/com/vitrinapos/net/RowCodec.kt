@@ -32,7 +32,7 @@ object RowCodec {
             "product", "id" to L, "name" to S, "code" to S, "categoryId" to L, "supplierId" to L, "cost" to L, "price" to L,
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
-            "sessions" to L, "sessionDays" to L, "membership" to L,
+            "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -51,6 +51,11 @@ object RowCodec {
         t(
             "giftCard", "id" to L, "code" to S, "batchId" to L, "status" to S, "balance" to L, "saleId" to L, "soldAt" to L, "clientId" to L,
             "packageId" to L, "toName" to S, "fromName" to S, "usedAt" to L, "updatedAt" to L, "createdAt" to L,
+        ),
+        // Membresías: el cliente, su plan y hasta cuándo tiene pagado.
+        t(
+            "membership", "id" to L, "clientId" to L, "productId" to L, "status" to S, "startedAt" to L, "paidUntil" to L, "pausedAt" to L,
+            "note" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
         ),
         // Cuentas por pagar y sus pagos.
         t(

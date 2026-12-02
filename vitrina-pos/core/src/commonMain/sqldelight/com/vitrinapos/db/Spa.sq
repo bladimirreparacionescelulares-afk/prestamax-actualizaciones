@@ -93,6 +93,12 @@ UPDATE sessionUse SET status = ? WHERE id = ?;
 setMembership:
 UPDATE clientPackage SET membership = ? WHERE id = ?;
 
+setExpires:
+UPDATE clientPackage SET expiresAt = ? WHERE id = ?;
+
+membershipPackages:
+SELECT * FROM clientPackage WHERE clientId = ? AND productId = ? AND membership = 1 AND status = 'OK' ORDER BY createdAt DESC, id DESC;
+
 setUseTip:
 UPDATE sessionUse SET tip = ? WHERE id = ?;
 

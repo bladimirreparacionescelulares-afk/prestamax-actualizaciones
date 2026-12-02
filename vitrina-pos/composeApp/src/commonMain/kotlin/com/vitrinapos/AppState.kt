@@ -87,6 +87,8 @@ sealed interface Screen {
     /** Almacenes: existencias por lugar y mover mercancía. */
     data class Warehouses(val tab: Int = 0) : Screen
     data class MoveStock(val from: Long? = null, val to: Long? = null, val productId: Long? = null, val qty: Double? = null) : Screen
+    /** Membresías del centro de masajes. */
+    data object Memberships : Screen
     /** Cuentas por pagar. */
     data object Payables : Screen
     data class PayableDetail(val id: Long) : Screen
@@ -238,7 +240,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn -> "inventario"
                 Screen.Activity -> "actividad"
-                Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup -> "spa"
+                Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships -> "spa"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
@@ -251,7 +253,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
-            Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup -> s.modSpa
+            Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships -> s.modSpa
             else -> true
         }
     }
@@ -555,6 +557,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.PayPlan, Screen.SpaSetup -> listOf(Permission.SETTINGS)
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm -> listOf(Permission.PURCHASES)
+        Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)
         is Screen.Warehouses, is Screen.MoveStock -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Screen.GiftBatchForm -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard -> listOf(Permission.SELL, Permission.CLIENTS)

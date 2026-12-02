@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -132,6 +133,7 @@ fun MoreScreen() {
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
         if (s.modSpa) add(MoreItem(Icons.Rounded.CalendarMonth, "Agenda", "Citas por terapeuta y cabina", Screen.Agenda))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Paquetes, sesiones y terapeutas", Screen.Spa))
+        if (s.modSpa) add(MoreItem(Icons.Rounded.CardMembership, "Membresías", "Clientes con plan mensual, cobros y sesiones", Screen.Memberships))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.ReceiptLong, "Cuentas por pagar", "Compras a crédito, facturas de suplidores y gastos fijos", Screen.Payables))
         add(MoreItem(Icons.Rounded.CardGiftcard, "Tarjetas de regalo", "Lotes para vender o regalar, imprimir y canjear", Screen.GiftCards))

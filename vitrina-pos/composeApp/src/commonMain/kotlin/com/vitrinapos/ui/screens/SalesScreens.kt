@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.drawText
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -390,12 +393,21 @@ fun ReportsScreen() {
     val sales = allSales.filter { inBranch(it.branchId) }
     // Más vendidos: los suma la base (no se cargan todos los artículos del periodo).
     val top by produceState(emptyList<Triple<String, Double, Long>>(), range, recent, branchSel) { value = app.repo.topProducts(from, to, branchSel) }
-    val extra by produceState<Triple<List<com.vitrinapos.db.SaleReturn>, Long, Long>?>(null, range, recent, branchSel) {
+    // Mermas (a costo) con su fecha, para las pérdidas de cada día.
+    val lossMoves by produceState(emptyList<Pair<Long, Long>>(), range, recent, branchSel) {
+        value = app.repo.lossesBetween(from, to).filter { inBranch(it.branchId) }.map { it.createdAt to (-it.qty * it.unitCost).roundToLong() }
+    }
+    val extra by produceState<Triple<List<com.vitrinapos.db.SaleReturn>, Long, Long>?>(null, range, recent, branchSel, lossMoves) {
         value = Triple(
             app.repo.returnsBetween(from, to).filter { inBranch(it.branchId) },
-            app.repo.lossesBetween(from, to).filter { inBranch(it.branchId) }.sumOf { (-it.qty * it.unitCost).roundToLong() },
+            lossMoves.sumOf { it.second },
             app.repo.purchasesBetween(from, to).filter { inBranch(it.branchId) }.sumOf { it.total },
         )
+    }
+    // El periodo anterior del mismo largo, para comparar.
+    val before by produceState<Long?>(null, range, recent, branchSel) {
+        val len = to - from
+        value = app.repo.salesBetween(from - len, from).filter { it.status == SaleStatus.OK && inBranch(it.branchId) }.sumOf { it.total - it.giftPaid }
     }
     // Existencias de la sucursal elegida (o de todas).
     val stockMap by produceState<Map<Long, Double>?>(null, branchSel, products) {
@@ -426,13 +438,22 @@ fun ReportsScreen() {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Pérdidas: mermas a costo y devoluciones. La ganancia neta les resta las pérdidas.
+            val losses = returned + (extra?.second ?: 0)
+            val grossProfit = profit + (extra?.second ?: 0) + returns.sumOf { it.total - it.tax - it.cost }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard(if (returned > 0) "Vendido (neto)" else "Vendido", Money.format(total, sym), Modifier.weight(1f), accent = true)
-                StatCard("Ganancia", Money.format(profit, sym), Modifier.weight(1f))
+                val cmp = before?.takeIf { it > 0 }?.let { b -> ((total + returned - b) * 100.0 / b).roundToInt() }
+                ReportCard("Vendido", Money.format(total + returned, sym), Modifier.weight(1f), MaterialTheme.colorScheme.primary,
+                    cmp?.let { (if (it >= 0) "▲ " else "▼ ") + "${kotlin.math.abs(it)} % vs periodo anterior" } ?: "${sales.size} ${if (sales.size == 1) "venta" else "ventas"}",
+                    if ((cmp ?: 0) < 0) AppTheme.extra.danger else MaterialTheme.colorScheme.primary, accent = true)
+                ReportCard("Ganancia", Money.format(grossProfit, sym), Modifier.weight(1f), null,
+                    if (total + returned > 0) "${(grossProfit * 100.0 / (total + returned)).roundToInt()} % de lo vendido · ${sales.size} ${if (sales.size == 1) "venta" else "ventas"}" else "${sales.size} ventas")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("Ventas", sales.size.toString(), Modifier.weight(1f))
-                StatCard("Ticket promedio", Money.format(if (sales.isEmpty()) 0 else total / sales.size, sym), Modifier.weight(1f))
+                ReportCard("Pérdidas", Money.format(losses, sym), Modifier.weight(1f), if (losses > 0) AppTheme.extra.danger else null,
+                    if (losses > 0) "mermas ${Money.format(extra?.second ?: 0, sym)} · devoluciones ${Money.format(returned, sym)}" else "Sin mermas ni devoluciones")
+                ReportCard("Ganancia neta", Money.format(grossProfit - losses, sym), Modifier.weight(1f), null,
+                    "ganancia menos pérdidas · ticket promedio ${Money.format(if (sales.isEmpty()) 0 else total / sales.size, sym)}")
             }
 
             // Comparación entre sucursales (solo con "Todas").
@@ -457,9 +478,21 @@ fun ReportsScreen() {
                 SectionTitle("Ventas por día")
                 AppCard {
                     val days = generateSequence(from) { Time.addDays(it, 1) }.takeWhile { it < to }.toList()
-                    val perDay = days.map { d -> d to sales.filter { it.createdAt >= d && it.createdAt < Time.addDays(d, 1) }.sumOf { it.total - it.giftPaid } }
-                    DayBars(perDay)
+                    val perDay = days.map { d ->
+                        val e = Time.addDays(d, 1)
+                        val list = sales.filter { it.createdAt >= d && it.createdAt < e }
+                        val sold = list.sumOf { it.total - it.giftPaid }
+                        val lost = returns.filter { it.createdAt >= d && it.createdAt < e }.sumOf { it.total } + lossMoves.filter { it.first >= d && it.first < e }.sumOf { it.second }
+                        DayTotals(d, list.size, sold, list.sumOf { it.total - it.tax - it.costTotal }, lost)
+                    }
+                    DayChart(perDay)
                 }
+                DayTable(perDay = generateSequence(from) { Time.addDays(it, 1) }.takeWhile { it < to }.toList().map { d ->
+                    val e = Time.addDays(d, 1)
+                    val list = sales.filter { it.createdAt >= d && it.createdAt < e }
+                    DayTotals(d, list.size, list.sumOf { it.total - it.giftPaid }, list.sumOf { it.total - it.tax - it.costTotal },
+                        returns.filter { it.createdAt >= d && it.createdAt < e }.sumOf { it.total } + lossMoves.filter { it.first >= d && it.first < e }.sumOf { it.second })
+                })
             }
 
             SectionTitle("Por forma de pago")
@@ -512,6 +545,126 @@ fun ReportsScreen() {
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(onClick = { app.open(Screen.Inventory) }, shape = RoundedCornerShape(12.dp)) {
                     Icon(Icons.Rounded.History, null); Spacer(Modifier.width(6.dp)); Text("Ir a Inventario")
+                }
+            }
+        }
+    }
+}
+
+/** Lo de un día en Reportes: ventas, lo vendido, la ganancia y las pérdidas (mermas a costo y devoluciones). */
+data class DayTotals(val day: Long, val count: Int, val sold: Long, val profit: Long, val losses: Long)
+
+@Composable
+private fun ReportCard(label: String, value: String, modifier: Modifier, valueColor: androidx.compose.ui.graphics.Color?, note: String,
+    noteColor: androidx.compose.ui.graphics.Color = AppTheme.extra.muted, accent: Boolean = false) {
+    AppCard(modifier, padding = PaddingValues(14.dp), color = if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+        Text(label, fontSize = 12.sp, color = AppTheme.extra.muted)
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = valueColor ?: MaterialTheme.colorScheme.onSurface)
+        Text(note, fontSize = 11.sp, color = noteColor, maxLines = 2, lineHeight = 14.sp)
+    }
+}
+
+/** Ventas por día: ganancia (verde fuerte) y costo e ITBIS (verde claro) hacia arriba, pérdidas (rojo) hacia abajo, y cuántas ventas. */
+@Composable
+private fun DayChart(data: List<DayTotals>) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val dark = AppTheme.extra.isDark
+    val profitC = MaterialTheme.colorScheme.primary
+    val costC = if (dark) androidx.compose.ui.graphics.Color(0xFF2F6E60) else androidx.compose.ui.graphics.Color(0xFF9ED8C8)
+    val lossC = androidx.compose.ui.graphics.Color(0xFFE0533D)
+    val countC = AppTheme.extra.cta
+    val grid = AppTheme.extra.line
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = AppTheme.extra.muted
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val best = data.maxByOrNull { it.sold }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(profitC to "Ganancia", costC to "Costo e ITBIS", lossC to "Pérdidas", countC to "Ventas").forEach { (c, l) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(c)); Spacer(Modifier.width(4.dp)); Text(l, fontSize = 11.sp, color = muted)
+                }
+            }
+        }
+    }
+    if (best != null && best.sold > 0) Text("Mejor día: ${Time.weekday(best.day)} ${Time.shortDate(best.day)} · ${Money.format(best.sold, sym)}", fontSize = 11.sp, color = muted,
+        modifier = Modifier.padding(top = 4.dp))
+    Spacer(Modifier.height(8.dp))
+    val maxUp = (data.maxOfOrNull { it.sold } ?: 0).coerceAtLeast(1)
+    val maxDown = data.maxOfOrNull { it.losses } ?: 0
+    Canvas(Modifier.fillMaxWidth().height(if (maxDown > 0) 200.dp else 170.dp)) {
+        val n = data.size.coerceAtLeast(1)
+        val labelH = 16.dp.toPx()
+        val downH = if (maxDown > 0) 34.dp.toPx() else 0f
+        val topPad = 18.dp.toPx()
+        val base = size.height - labelH - downH - 6.dp.toPx()
+        val upH = base - topPad
+        val slot = size.width / n
+        val bw = (slot * 0.56f).coerceAtMost(38.dp.toPx())
+        for (i in 0..3) { val y = base - upH * i / 3f; drawLine(grid, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1f) }
+        val small = androidx.compose.ui.text.TextStyle(fontSize = 9.sp, color = muted)
+        data.forEachIndexed { i, d ->
+            val cx = slot * i + slot / 2
+            if (d.sold > 0) {
+                val total = upH * d.sold / maxUp
+                val p = (upH * d.profit.coerceAtLeast(0) / maxUp).coerceAtMost(total)
+                drawRoundRect(costC, androidx.compose.ui.geometry.Offset(cx - bw / 2, base - total), androidx.compose.ui.geometry.Size(bw, total), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                drawRect(profitC, androidx.compose.ui.geometry.Offset(cx - bw / 2, base - p), androidx.compose.ui.geometry.Size(bw, p))
+                if (n <= 14) {
+                    val t = measurer.measure(Money.short(d.sold), androidx.compose.ui.text.TextStyle(fontSize = 9.sp, color = ink, fontWeight = FontWeight.Bold))
+                    drawText(t, topLeft = androidx.compose.ui.geometry.Offset(cx - t.size.width / 2f, base - total - t.size.height - 2f))
+                }
+                if (d.count > 0 && n <= 14) {
+                    val r = 7.dp.toPx()
+                    val c = androidx.compose.ui.geometry.Offset(cx + bw / 2 + r * 0.6f, base - total + r)
+                    drawCircle(countC, r, c)
+                    val t = measurer.measure("${d.count}", androidx.compose.ui.text.TextStyle(fontSize = 8.sp, color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold))
+                    drawText(t, topLeft = androidx.compose.ui.geometry.Offset(c.x - t.size.width / 2f, c.y - t.size.height / 2f))
+                }
+            }
+            if (d.losses > 0 && maxDown > 0) {
+                val h = (downH - 12.dp.toPx()) * d.losses / maxDown
+                drawRoundRect(lossC, androidx.compose.ui.geometry.Offset(cx - bw / 2, base + 2f), androidx.compose.ui.geometry.Size(bw, h.coerceAtLeast(3f)), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            }
+            if (n <= 14 || i % (n / 7 + 1) == 0) {
+                val t = measurer.measure(if (n <= 7) Time.weekday(d.day) else Time.local(d.day).dayOfMonth.toString(), small)
+                drawText(t, topLeft = androidx.compose.ui.geometry.Offset(cx - t.size.width / 2f, size.height - t.size.height))
+            }
+        }
+        drawLine(ink.copy(alpha = 0.5f), androidx.compose.ui.geometry.Offset(0f, base), androidx.compose.ui.geometry.Offset(size.width, base), 1.2f)
+    }
+}
+
+/** La tabla de cada día con movimiento (el más reciente arriba). */
+@Composable
+private fun DayTable(perDay: List<DayTotals>) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val rows = perDay.filter { it.count > 0 || it.losses > 0 }.reversed()
+    if (rows.isEmpty()) return
+    BoxWithConstraints {
+        val wide = maxWidth > 560.dp
+        AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            Row(Modifier.padding(vertical = 8.dp)) {
+                Text("Día", Modifier.weight(1.3f), fontSize = 11.sp, color = AppTheme.extra.muted)
+                if (wide) Text("Ventas", Modifier.weight(0.6f), fontSize = 11.sp, color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text("Vendido", Modifier.weight(1f), fontSize = 11.sp, color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text("Ganancia", Modifier.weight(1f), fontSize = 11.sp, color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text("Pérdidas", Modifier.weight(1f), fontSize = 11.sp, color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                if (wide) Text("Neto", Modifier.weight(1f), fontSize = 11.sp, color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+            rows.forEach { d ->
+                Divider()
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${Time.weekday(d.day).replaceFirstChar { it.uppercase() }} ${Time.shortDate(d.day)}", Modifier.weight(1.3f), fontSize = 12.5.sp, maxLines = 1)
+                    if (wide) Text("${d.count}", Modifier.weight(0.6f), fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    Text(if (d.sold > 0) Money.format(d.sold, sym) else "—", Modifier.weight(1f), fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
+                    Text(if (d.count > 0) Money.format(d.profit, sym) else "—", Modifier.weight(1f), fontSize = 12.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
+                    Text(if (d.losses > 0) Money.format(d.losses, sym) else "—", Modifier.weight(1f), fontSize = 12.5.sp, color = if (d.losses > 0) AppTheme.extra.danger else AppTheme.extra.muted,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
+                    if (wide) Text(Money.format(d.profit - d.losses, sym), Modifier.weight(1f), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
                 }
             }
         }
