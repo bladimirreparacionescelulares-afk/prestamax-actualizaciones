@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -590,7 +591,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     private suspend fun run(op: Op): JsonElement {
         val r = remote
-        return if (r == null) withContext(io) { applyLocal(op) } else r.execute(op, UUID.randomUUID().toString())
+        return if (r == null) withContext(io) { applyLocal(op) } else remoteWork { r.execute(op, UUID.randomUUID().toString()) }
+    }
+
+    /** Cuántas cosas se están guardando en la nube ahora mismo (la pantalla muestra que está trabajando). */
+    val working = MutableStateFlow(0)
+
+    private suspend fun <T> remoteWork(block: suspend () -> T): T {
+        working.update { it + 1 }
+        try { return block() } finally { working.update { it - 1 } }
     }
 
     private fun JsonElement.asId(): Long = jsonPrimitive.long
@@ -2398,9 +2407,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val dest = File(imagesDir, name)
         val ok = withContext(io) { platform.saveCompressedJpeg(temp, dest) }
         if (!ok) return null
-        remote?.uploadImage(name, dest)
+        // Sin internet la foto se queda aquí y se sube sola cuando vuelva la conexión.
+        try { remote?.uploadImage(name, dest) } catch (e: IOException) { if (e is com.vitrinapos.net.HttpStatusException) throw e; queuePhoto(name) }
         return name
     }
+
+    private val photoKey = "photos.pending"
+    private fun queuePhoto(name: String) = synchronized(photoKey) { metaPut(photoKey, (pendingPhotos() + name).distinct().joinToString(",")) }
+    /** Fotos que todavía no llegan a la nube (se eligieron sin conexión). */
+    fun pendingPhotos(): List<String> = metaGet(photoKey).orEmpty().split(',').filter { it.isNotBlank() }
+    fun photoSent(name: String) = synchronized(photoKey) { metaPut(photoKey, (pendingPhotos() - name).joinToString(",")) }
 
     fun deleteImage(name: String?) {
         if (remote != null) return // las imágenes compartidas las administra el principal
@@ -2624,13 +2640,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (r.knownOffline && gifts) throw RuleException(noGiftOffline)
         if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
         return try {
-            r.execute(op, opId).asId()
+            remoteWork { r.execute(op, opId) }.asId()
         } catch (e: IOException) {
             if (e is com.vitrinapos.net.HttpStatusException) throw e
             // Se cortó la respuesta: la venta pudo haber llegado. Se reintenta la misma (con el mismo identificador
             // no se duplica: si ya estaba, devuelve la que ya existe) antes de guardarla sin conexión (2.7b).
             val uncertain = (e as? OfflineException)?.maybeApplied == true
-            if (uncertain) {
+            // Si ya se sabe que no hay red, no se reintenta: se guarda aquí con el mismo identificador y al enviarse no se duplica.
+            if (uncertain && !r.knownOffline) {
                 kotlinx.coroutines.delay(1_000)
                 try { return r.execute(op, opId).asId() } catch (e2: IOException) { if (e2 is com.vitrinapos.net.HttpStatusException) throw e2 }
             }

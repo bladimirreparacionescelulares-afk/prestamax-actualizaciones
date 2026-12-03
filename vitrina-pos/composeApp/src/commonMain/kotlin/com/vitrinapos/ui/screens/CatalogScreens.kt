@@ -307,11 +307,13 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     androidx.compose.runtime.SideEffect { if (loaded && baseline == null) baseline = snapshot }
     com.vitrinapos.ui.components.TrackUnsaved(baseline != null && snapshot != baseline && !saved)
 
+    var saving by remember { mutableStateOf(false) }
     fun save(another: Boolean) {
         showErrors = true
-        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate) return
+        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || saving) return
+        saving = true
         scope.launch {
-            val newId = app.repo.saveProduct(
+            val newId = try { app.repo.saveProduct(
                 ProductDraft(
                     id = id, name = name, code = code, categoryId = categoryId, supplierId = supplierId,
                     cost = cost ?: 0, price = price ?: 0, initialStock = if (id == null) stock ?: 0.0 else 0.0,
@@ -322,7 +324,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     sessions = if (isService) (sessions ?: 0.0).toInt() else 0, sessionDays = if (isService) (if (membership) 30 else (sessionDays ?: 0.0).toInt()) else 0,
                     membership = isService && membership, rollover = isService && membership && rollover,
                 ),
-            )
+            ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
             saved = true
             app.unsaved = null
@@ -341,7 +343,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 Icon(Icons.Rounded.QrCode2, "Etiquetas", tint = MaterialTheme.colorScheme.primary)
             }
             if (id != null && app.can(com.vitrinapos.data.Permission.DELETE_RECORDS)) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = { save(false) }) { Text("Guardar", fontWeight = FontWeight.Bold) }
+            TextButton(onClick = { save(false) }, enabled = !saving) { Text(if (saving) "Guardando…" else "Guardar", fontWeight = FontWeight.Bold) }
         }
         if (!loaded) return@Column
         Column(
@@ -543,10 +545,12 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Row(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (id == null) {
-                    OutlinedButton(onClick = { save(true) }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(16.dp)) { Text("Guardar y otro") }
+                    OutlinedButton(onClick = { save(true) }, enabled = !saving, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(16.dp)) { Text("Guardar y otro") }
                 }
-                Button(onClick = { save(false) }, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(16.dp)) {
-                    Icon(Icons.Rounded.Check, null); Spacer(Modifier.width(6.dp)); Text(if (isService) "Guardar servicio" else "Guardar producto", fontWeight = FontWeight.Bold)
+                Button(onClick = { save(false) }, enabled = !saving, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(16.dp)) {
+                    if (saving) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    else Icon(Icons.Rounded.Check, null)
+                    Spacer(Modifier.width(6.dp)); Text(if (saving) "Guardando…" else if (isService) "Guardar servicio" else "Guardar producto", fontWeight = FontWeight.Bold)
                 }
             }
         }

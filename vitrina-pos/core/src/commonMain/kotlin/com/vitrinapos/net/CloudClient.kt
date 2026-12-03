@@ -10,6 +10,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,9 +34,24 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.UnknownHostException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+
+/** Una llamada en curso: permite cortarla desde afuera si la red se cae a mitad. */
+class Watch {
+    @Volatile var conn: HttpURLConnection? = null
+    @Volatile var asked = false
+    fun abort() { runCatching { conn?.disconnect() } }
+}
 
 /** Dirección del servidor de Vitrina POS en la nube. */
 object Cloud {
@@ -70,8 +88,8 @@ class CloudClient(
     private val _needPin = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val needPin: SharedFlow<String> = _needPin
 
-    private var deviceToken: String? = null
-    private var deviceTokenExp = 0L
+    @Volatile private var deviceToken: String? = null
+    @Volatile private var deviceTokenExp = 0L
     @Volatile private var userToken: Pair<Long, String>? = null
     private var userTokenExp = 0L
 
@@ -88,12 +106,13 @@ class CloudClient(
                     flushOutbox()
                     pull()
                     setOnline()
+                    flushPhotos()
                     sendCrashReports()
                     backoff = 1_000L
                     while (isActive) {
                         // Espera cambios de la nube (responde en cuanto hay algo nuevo, o a los 25 s).
                         val since = lastSeq
-                        val resp = get("/v1/cambios?desde=$since&esperar=1", ApiResponse.serializer(), timeoutMs = 35_000)
+                        val resp = json.decodeFromString(ApiResponse.serializer(), send("GET", "/v1/cambios?desde=$since&esperar=1", null, timeoutMs = 35_000, watch = false, holder = Watch().also { poll = it }))
                         if (apply(resp, since) || resp.more) pull()
                         setOnline()
                         if (repo.pendingSales.value > 0) flushOutbox()
@@ -107,11 +126,11 @@ class CloudClient(
                     }
                     _status.value = NetStatus(LinkState.OFFLINE, e.message ?: "Error de la nube", _status.value.lastSync)
                 } catch (e: Exception) {
-                    _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con la nube", _status.value.lastSync)
-                    netDown = true
+                    markOffline()
                 }
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(30_000)
+                // Se espera un poco antes de volver a probar; si alguien hace algo y la red ya llega, se prueba enseguida.
+                withTimeoutOrNull(backoff) { wake.receive() }
+                backoff = (backoff * 2).coerceAtMost(15_000)
             }
         }
     }
@@ -130,11 +149,70 @@ class CloudClient(
     @Volatile private var netDown = false
     override val knownOffline: Boolean get() = netDown
 
+    /** Despierta la vuelta de fondo para que pruebe la conexión ya (sin esperar su pausa). */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+
+    /** La espera de cambios en curso: si se sabe que se cayó la red, se corta para no quedarse esperando. */
+    @Volatile private var poll: Watch? = null
+
+    private fun markOffline() {
+        netDown = true
+        poll?.abort()
+        if (_status.value.state != LinkState.REVOKED) _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con la nube", _status.value.lastSync)
+    }
+
+    /**
+     * ¿Responde la nube? Una consulta mínima con espera corta (y la búsqueda del nombre acotada):
+     * sin internet, o con un Wi-Fi que no da salida, contesta en pocos segundos en vez de quedarse esperando.
+     */
+    suspend fun reachable(timeoutMs: Int = PROBE_MS): Boolean = withContext(repo.platform.io) {
+        try { http(baseUrl, "GET", "/salud", null, null, null, null, timeoutMs); true }
+        catch (e: HttpStatusException) { true }
+        catch (e: Exception) { false }
+    }
+
+    /**
+     * Antes de algo que pide la nube: si ya se sabe que no hay red, se revisa rápido si volvió.
+     * Si volvió, la vuelta de fondo se reconecta enseguida; si no, se avisa sin esperar.
+     */
+    private suspend fun checkLink() {
+        if (!netDown) return
+        if (!reachable()) throw IOException("Sin conexión con la nube")
+        wake.trySend(Unit)
+    }
+
+    /**
+     * Hace la llamada sin quedarse colgada: si tarda, se revisa aparte si la red todavía llega a la nube.
+     * Si no llega (se cayó el internet a mitad), se corta la llamada y se avisa en pocos segundos.
+     */
+    private suspend fun exchange(method: String, path: String, body: ByteArray?, contentType: String?, token: String?, user: String?, timeoutMs: Int): ByteArray {
+        val w = Watch()
+        val call = scope.async { http(baseUrl, method, path, body, contentType, token, user, timeoutMs, w) }
+        while (true) {
+            withTimeoutOrNull(WATCH_MS) { call.join() }
+            if (call.isCompleted) return call.await()
+            if (!reachable()) {
+                w.abort()
+                call.cancel()
+                markOffline()
+                if (w.asked && method != "GET") throw MaybeDeliveredException("Se cortó la conexión con la nube")
+                throw IOException("Sin conexión con la nube")
+            }
+        }
+    }
+
     // ---------- Sesiones ----------
 
     /** Pide (o renueva) la ficha del equipo con su llave. */
-    suspend fun ensureDeviceToken(): String = tokenLock.withLock {
-        deviceToken?.takeIf { Time.now() < deviceTokenExp - 5 * 60_000 }?.let { return@withLock it }
+    suspend fun ensureDeviceToken(): String {
+        // La ficha vigente se usa sin esperar el candado (mientras otra vuelta pide una nueva).
+        validToken()?.let { return it }
+        return tokenLock.withLock { validToken() ?: newDeviceToken() }
+    }
+
+    private fun validToken(): String? = deviceToken?.takeIf { Time.now() < deviceTokenExp - 5 * 60_000 }
+
+    private suspend fun newDeviceToken(): String {
         val r = try {
             send("POST", "/v1/sesion/ficha", json.encodeToString(TokenRequest.serializer(), TokenRequest(deviceId, deviceSecret)), auth = false, timeoutMs = 15_000)
                 .let { json.decodeFromString(TokenResponse.serializer(), it) }
@@ -149,7 +227,7 @@ class CloudClient(
         repo.metaPut("cloud.deviceName", r.deviceName)
         // La sucursal de este equipo la decide el dueño en la nube.
         if (repo.metaGet("branchId") != r.branchId.toString()) repo.metaPut("branchId", r.branchId.toString())
-        r.token
+        return r.token
     }
 
     /** El usuario entró con su PIN en este equipo: se pide su sesión en la nube (si hay conexión). */
@@ -189,18 +267,19 @@ class CloudClient(
 
     // ---------- HTTP ----------
 
-    private suspend fun <T> get(path: String, s: KSerializer<T>, timeoutMs: Int = 15_000): T =
-        json.decodeFromString(s, send("GET", path, null, timeoutMs = timeoutMs))
+    private suspend fun <T> get(path: String, s: KSerializer<T>, timeoutMs: Int = 15_000, watch: Boolean = true): T =
+        json.decodeFromString(s, send("GET", path, null, timeoutMs = timeoutMs, watch = watch))
 
-    private suspend fun send(method: String, path: String, body: String?, auth: Boolean = true, timeoutMs: Int = 15_000, retry: Boolean = true): String {
+    private suspend fun send(method: String, path: String, body: String?, auth: Boolean = true, timeoutMs: Int = 15_000, retry: Boolean = true, watch: Boolean = true, holder: Watch? = null): String {
         val token = if (auth) ensureDeviceToken() else null
         return try {
-            withContext(repo.platform.io) { http(baseUrl, method, path, body?.toByteArray(), "application/json", token, if (auth) userHeader() else null, timeoutMs) }.let { String(it) }
+            if (watch) exchange(method, path, body?.toByteArray(), "application/json", token, if (auth) userHeader() else null, timeoutMs).let { String(it) }
+            else withContext(repo.platform.io) { http(baseUrl, method, path, body?.toByteArray(), "application/json", token, if (auth) userHeader() else null, timeoutMs, holder) }.let { String(it) }
         } catch (e: HttpStatusException) {
             // La ficha del equipo venció antes de tiempo (por ejemplo, el servidor se reinició con otra firma): se pide otra una vez.
             if (e.code == 401 && auth && retry && e.message?.contains("sesión del equipo") == true) {
                 deviceToken = null
-                return send(method, path, body, auth, timeoutMs, retry = false)
+                return send(method, path, body, auth, timeoutMs, retry = false, watch = watch, holder = holder)
             }
             throw e
         }
@@ -273,6 +352,7 @@ class CloudClient(
     override suspend fun execute(op: Op, opId: String): JsonElement {
         val body = json.encodeToString(OpRequest.serializer(), OpRequest(opId, op))
         val resp = try {
+            checkLink()
             try {
                 json.decodeFromString(ApiResponse.serializer(), send("POST", "/v1/operaciones", body))
             } catch (e: HttpStatusException) {
@@ -287,9 +367,13 @@ class CloudClient(
             }
             throw e
         } catch (e: IOException) {
-            _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con la nube", _status.value.lastSync)
-            netDown = true
-            throw OfflineException("Sin conexión con la nube. Revisa el internet e intenta de nuevo.", maybeApplied = e is MaybeDeliveredException)
+            markOffline()
+            val maybe = e is MaybeDeliveredException
+            throw OfflineException(
+                if (maybe) "Se cortó el internet mientras se guardaba. Si el cambio llegó a la nube, aparecerá cuando vuelva la conexión."
+                else "Sin internet: esto se guarda en la nube y ahora no hay conexión. Las ventas sí se pueden hacer; lo demás, cuando vuelva el internet.",
+                maybeApplied = maybe,
+            )
         }
         runCatching { pull() }
         return resp.result
@@ -298,6 +382,7 @@ class CloudClient(
     override suspend fun history(q: HistoryQuery): List<Change> {
         val params = listOfNotNull(q.before?.let { "antes=$it" }, "limite=${q.limit}", q.saleId?.let { "venta=$it" }, q.number?.let { "numero=$it" }, q.clientId?.let { "cliente=$it" })
         return try {
+            checkLink()
             get("/v1/historial?" + params.joinToString("&"), ApiResponse.serializer(), timeoutMs = 30_000).changes
         } catch (e: HttpStatusException) {
             throw e
@@ -308,12 +393,24 @@ class CloudClient(
 
     override suspend fun uploadImage(name: String, file: File) {
         try {
+            checkLink()
             val token = ensureDeviceToken()
-            withContext(repo.platform.io) { http(baseUrl, "PUT", "/v1/fotos/" + enc(name), file.readBytes(), "image/jpeg", token, null, 60_000) }
+            exchange("PUT", "/v1/fotos/" + enc(name), withContext(repo.platform.io) { file.readBytes() }, "image/jpeg", token, null, 60_000)
         } catch (e: HttpStatusException) {
             throw e
         } catch (e: IOException) {
             throw OfflineException("Sin conexión con la nube: no se pudo enviar la foto.")
+        }
+    }
+
+    /** Fotos elegidas sin conexión: se suben al volver la red. */
+    private suspend fun flushPhotos() {
+        for (name in repo.pendingPhotos()) {
+            val f = repo.imageFile(name)
+            if (f == null) { repo.photoSent(name); continue }
+            val token = ensureDeviceToken()
+            exchange("PUT", "/v1/fotos/" + enc(name), withContext(repo.platform.io) { f.readBytes() }, "image/jpeg", token, null, 60_000)
+            repo.photoSent(name)
         }
     }
 
@@ -389,17 +486,43 @@ class CloudClient(
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
+        /** Cada cuánto se revisa la red mientras una llamada tarda en responder. */
+        const val WATCH_MS = 3_000L
+        /** Espera máxima de la revisión rápida de la red. */
+        const val PROBE_MS = 3_000
+        /** Espera máxima para encontrar la dirección del servidor. */
+        const val DNS_MS = 4_000L
+
+        private val dns = Executors.newCachedThreadPool { r -> Thread(r, "vitrina-dns").apply { isDaemon = true } }
+
+        /** Busca la dirección de [host] sin esperar más de [timeoutMs] (sin internet, el sistema puede tardar medio minuto). */
+        fun resolve(host: String, timeoutMs: Long): InetAddress {
+            val f = dns.submit<InetAddress> { InetAddress.getByName(host) }
+            return try {
+                f.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                f.cancel(true)
+                throw UnknownHostException("No se encontró la nube (sin internet)")
+            } catch (e: ExecutionException) {
+                throw (e.cause as? IOException) ?: IOException(e.cause)
+            }
+        }
+
         /**
          * Una llamada HTTP(S). Los errores del servidor llegan como [HttpStatusException] con su mensaje en español;
          * sin red, como IOException.
          */
-        fun http(base: String, method: String, path: String, body: ByteArray?, contentType: String?, token: String?, user: String?, timeoutMs: Int): ByteArray {
-            val c = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
+        fun http(base: String, method: String, path: String, body: ByteArray?, contentType: String?, token: String?, user: String?, timeoutMs: Int, watch: Watch? = null): ByteArray {
+            val url = URL(base.trimEnd('/') + path)
+            // Sin internet, buscar el nombre del servidor puede tardar mucho más que la espera de conexión: se acota.
+            resolve(url.host, minOf(DNS_MS, timeoutMs.toLong()))
+            val c = url.openConnection() as HttpURLConnection
+            watch?.conn = c
             // Desde que se pide la respuesta, la petición ya pudo llegar a la nube (2.7b).
             var asked = false
             try {
                 c.requestMethod = method
-                c.connectTimeout = minOf(6_000, timeoutMs)
+                c.connectTimeout = minOf(5_000, timeoutMs)
                 c.readTimeout = timeoutMs
                 c.setRequestProperty("Accept", "application/json")
                 c.setRequestProperty("User-Agent", "VitrinaPOS/${AppInfo.VERSION}")
@@ -413,6 +536,7 @@ class CloudClient(
                     c.outputStream.use { it.write(body) }
                 }
                 asked = true
+                watch?.asked = true
                 val code = c.responseCode
                 if (code in 200..299) return c.inputStream.use { it.readBytes() }
                 val err = runCatching { c.errorStream?.use { String(it.readBytes()) } }.getOrNull().orEmpty()

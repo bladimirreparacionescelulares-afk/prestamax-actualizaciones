@@ -62,6 +62,7 @@ class SyncClient(
                     flushOutbox()
                     pull()
                     setOnline()
+                    flushPhotos()
                     backoff = 1_000L
                     // Espera cambios del principal (responde en cuanto hay algo nuevo, o a los 25 s).
                     while (isActive) {
@@ -217,6 +218,16 @@ class SyncClient(
             throw e
         } catch (e: IOException) {
             throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal: no se pudo enviar la foto.")
+        }
+    }
+
+    /** Fotos elegidas sin conexión: se envían al volver la red. */
+    private suspend fun flushPhotos() {
+        for (name in repo.pendingPhotos()) {
+            val f = repo.imageFile(name)
+            if (f == null) { repo.photoSent(name); continue }
+            call(ApiRequest("imgPut", name = name, data = Base64.getEncoder().encodeToString(withContext(repo.platform.io) { f.readBytes() })), timeoutMs = 30_000)
+            repo.photoSent(name)
         }
     }
 

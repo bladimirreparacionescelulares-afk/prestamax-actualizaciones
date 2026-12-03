@@ -244,6 +244,36 @@ private fun MainShell(app: AppState) {
                         transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
                         label = "screen",
                     ) { screen -> ScreenContent(screen, wide) }
+                    WorkingBar(app)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Mientras algo se guarda en la nube (y tarda más de un instante), se ve arriba que está trabajando:
+ * la app nunca parece trabada. Sin internet avisa en pocos segundos.
+ */
+@Composable
+private fun WorkingBar(app: AppState) {
+    val n by app.repo.working.collectAsState()
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(n > 0) { if (n > 0) { kotlinx.coroutines.delay(400); show = true } else show = false }
+    Box(Modifier.fillMaxSize()) {
+        androidx.compose.animation.AnimatedVisibility(show, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+        }
+        // El aviso va abajo, sobre el contenido y sin tapar el título ni los botones de guardar.
+        androidx.compose.animation.AnimatedVisibility(show, Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp,
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                    Text("Guardando en la nube…", fontSize = 13.sp, color = MaterialTheme.colorScheme.inverseOnSurface)
                 }
             }
         }
