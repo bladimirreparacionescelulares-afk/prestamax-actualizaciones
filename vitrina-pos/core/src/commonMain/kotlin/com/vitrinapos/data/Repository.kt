@@ -45,6 +45,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.IOException
@@ -988,6 +989,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.ReturnSale -> JsonPrimitive(returnSaleLocal(op, now))
                     is Op.AddUnits -> { addUnitsLocal(op, now); JsonNull }
                     is Op.MergeProducts -> { mergeLocal(op, now); JsonNull }
+                    is Op.ImportProducts -> importLocal(op, now)
+                    is Op.UndoImport -> { undoImportLocal(op, now); JsonNull }
                     is Op.LogEvent -> JsonNull
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
                     is Op.SaveBranch -> JsonPrimitive(saveBranchLocal(op, now))
@@ -1578,6 +1581,100 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Une productos repetidos (por ejemplo, el mismo artículo creado una vez por proveedor). */
+    /**
+     * Importa una parte de un archivo de productos (dentro de una transacción). Los que ya existen se reconocen por el
+     * código (o por el nombre si la fila no trae código). Guarda lo que había antes para poder deshacerlo.
+     * Devuelve {"created": n, "updated": n, "skipped": n}.
+     */
+    private fun importLocal(op: Op.ImportProducts, now: Long): JsonElement {
+        if (op.items.size > 2_000) throw RuleException("Demasiadas filas en un solo envío")
+        db.importLogQueries.byBatch(op.batch).executeAsList().firstOrNull()?.let { if (it.status != "OK") throw RuleException("Esa importación se deshizo") }
+        val products = db.productQueries.selectActive().executeAsList()
+        val (byCode, byName) = ProductImport.indexes(products)
+        val cats = db.categoryQueries.selectAll().executeAsList().associateBy { it.name.trim().lowercase() }.toMutableMap()
+        fun category(name: String): Long? {
+            val n = name.trim().ifBlank { return null }
+            return cats[n.lowercase()]?.id ?: run {
+                db.categoryQueries.insert(n, 0xFF607D8B); val id = db.categoryQueries.lastId().executeAsOne()
+                cats[n.lowercase()] = db.categoryQueries.selectAll().executeAsList().first { it.id == id }; id
+            }
+        }
+        val undo = mutableListOf<ImportUndo>()
+        var created = 0; var updated = 0; var skipped = 0
+        val note = "Importación ${op.fileName}".trim()
+        for (it in op.items) {
+            val p = ProductImport.match(it, products, byCode, byName)
+            if (p == null) {
+                if (it.name.isBlank() || (it.price ?: 0) <= 0) { skipped++; continue }
+                val code = it.code.ifBlank { newCode() }
+                if (db.productQueries.selectByCode(code).executeAsOneOrNull() != null) { skipped++; continue }
+                val stock = it.stock ?: 0.0
+                db.productQueries.insert(it.name.trim(), code, category(it.category), null, it.cost ?: 0, it.price!!, stock, it.minStock ?: 0.0,
+                    it.unit.ifBlank { "und" }, if (it.taxable == false) 0 else 1, 1, null, "", now, now)
+                val id = db.productQueries.lastId().executeAsOne()
+                db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, stock)
+                if (stock != 0.0) logMove(id, MoveType.INITIAL, stock, note, now, op.user)
+                if (it.packQty != null && it.packQty >= 2) db.productQueries.setPacks(Packs.encode(listOf(packOf(it, it.price))), id)
+                undo += ImportUndo(id, created = true)
+                created++
+                continue
+            }
+            if (op.policy == ImportPolicy.SKIP) { skipped++; continue }
+            val price = it.price?.takeIf { v -> v > 0 } ?: p.price
+            val cost = it.cost ?: p.cost
+            val name = if (it.name.isNotBlank() && it.code.isNotBlank()) it.name.trim() else p.name
+            val cat = if (it.category.isNotBlank()) category(it.category) else p.categoryId
+            val min = it.minStock ?: p.minStock
+            val taxable = it.taxable?.let { t -> if (t) 1L else 0L } ?: p.taxable
+            val newPacks = if (it.packQty != null && it.packQty >= 2 && Packs.presentations(p).none { k -> k.qty == it.packQty })
+                Packs.encode(Packs.of(p) + packOf(it, price)) else null
+            var delta = 0.0
+            if (it.stock != null && p.trackStock == 1L && p.serialized != 1L) {
+                val here = stockAt(p.id)
+                delta = when (op.policy) { ImportPolicy.ADD_STOCK -> it.stock; ImportPolicy.SET_STOCK -> it.stock - here; else -> 0.0 }
+            }
+            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newPacks != null || delta != 0.0
+            if (!changed) { skipped++; continue }
+            undo += ImportUndo(p.id, created = false, name = p.name, cost = p.cost, price = p.price, categoryId = p.categoryId, minStock = p.minStock, stockDelta = delta,
+                packs = newPacks?.let { p.packs })
+            db.productQueries.update(name, p.code, cat, p.supplierId, cost, price, min, it.unit.ifBlank { p.unit }, taxable, p.trackStock, p.imagePath, p.description, now, p.id)
+            newPacks?.let { v -> db.productQueries.setPacks(v, p.id) }
+            if (delta != 0.0) { addStockAt(p.id, delta, now); logMove(p.id, MoveType.ADJUST, delta, note, now, op.user) }
+            updated++
+        }
+        db.importLogQueries.insert(op.batch, op.fileName.take(120), created.toLong(), updated.toLong(),
+            Op.json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ImportUndo.serializer()), undo), op.user, now)
+        return JsonObject(mapOf("created" to JsonPrimitive(created), "updated" to JsonPrimitive(updated), "skipped" to JsonPrimitive(skipped)))
+    }
+
+    private fun packOf(it: ImportItem, unitPrice: Long) = Pack(name = "Paquete", qty = it.packQty!!, price = it.packPrice?.takeIf { v -> v > 0 } ?: Math.round(unitPrice * it.packQty),
+        code = it.packCode.takeIf { c -> c.isNotBlank() && db.productQueries.selectByCode(c).executeAsOneOrNull() == null }.orEmpty())
+
+    /** Deshace una importación: los productos nuevos se quitan y los cambiados vuelven a como estaban (la existencia, restando lo que se sumó). */
+    private fun undoImportLocal(op: Op.UndoImport, now: Long) {
+        val parts = db.importLogQueries.byBatch(op.batch).executeAsList()
+        val first = parts.firstOrNull() ?: throw RuleException("Esa importación no existe")
+        if (first.status != "OK") throw RuleException("Esa importación ya se deshizo")
+        if (now - first.createdAt > ProductImport.UNDO_MS) throw RuleException("Ya pasaron 24 horas: esa importación no se puede deshacer")
+        val note = "Se deshizo la importación ${first.fileName}".trim()
+        for (part in parts.reversed()) {
+            val list = runCatching { Op.json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ImportUndo.serializer()), part.undo) }.getOrDefault(emptyList())
+            for (u in list.reversed()) {
+                val p = db.productQueries.selectById(u.id).executeAsOneOrNull() ?: continue
+                if (u.created) {
+                    val here = stockAt(p.id)
+                    if (here != 0.0 && p.trackStock == 1L) { addStockAt(p.id, -here, now); logMove(p.id, MoveType.ADJUST, -here, note, now, op.user) }
+                    db.productQueries.deactivate(now, p.id)
+                } else {
+                    db.productQueries.update(u.name, p.code, u.categoryId, p.supplierId, u.cost, u.price, u.minStock, p.unit, p.taxable, p.trackStock, p.imagePath, p.description, now, p.id)
+                    u.packs?.let { v -> db.productQueries.setPacks(v, p.id) }
+                    if (u.stockDelta != 0.0) { addStockAt(p.id, -u.stockDelta, now); logMove(p.id, MoveType.ADJUST, -u.stockDelta, note, now, op.user) }
+                }
+            }
+        }
+        db.importLogQueries.setStatus("UNDONE", op.batch)
+    }
+
     private fun mergeLocal(op: Op.MergeProducts, now: Long) {
         val keep = db.productQueries.selectById(op.keepId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("El producto no existe")
         val others = op.mergeIds.distinct().filter { it != keep.id }.mapNotNull { db.productQueries.selectById(it).executeAsOneOrNull()?.takeIf { p -> p.active == 1L } }
@@ -1715,6 +1812,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.ReleaseFiscalBlocks -> null
             is Op.RetryEcfVoid -> "Reintentó una anulación de e-NCF" to ""
             is Op.AddUnits -> prod(op.productId)?.let { "Registró IMEI" to "${op.serials.size} · ${it.fullName}" }
+            is Op.ImportProducts -> "Importó productos" to "${op.fileName} · ${op.items.size} filas"
+            is Op.UndoImport -> "Deshizo una importación de productos" to ""
             is Op.MergeProducts -> "Unió productos" to (listOf(op.keepId) + op.mergeIds).mapNotNull { prod(it)?.fullName }.joinToString(" + ")
             is Op.LogEvent -> op.action to op.detail
             else -> null
@@ -2662,6 +2761,29 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun addUnits(productId: Long, serials: List<String>) { run(Op.AddUnits(productId, serials, userName)) }
 
     suspend fun mergeProducts(keepId: Long, mergeIds: List<Long>, name: String) { run(Op.MergeProducts(keepId, mergeIds, name)) }
+
+    /** Resultado de importar: cuántos productos nuevos, cuántos cambiaron y cuántos no se tocaron. */
+    data class ImportResult(val batch: String, val created: Int, val updated: Int, val skipped: Int)
+
+    /** Importa las filas en partes de [ProductImport.CHUNK]; [progress] recibe cuántas van. */
+    suspend fun importProducts(fileName: String, policy: String, items: List<ImportItem>, progress: (Int) -> Unit = {}): ImportResult {
+        val batch = UUID.randomUUID().toString()
+        var c = 0; var u = 0; var s = 0; var done = 0
+        for (part in items.chunked(ProductImport.CHUNK)) {
+            val r = run(Op.ImportProducts(batch, fileName, policy, part, userName)) as? JsonObject
+            c += r?.get("created")?.jsonPrimitive?.intOrNull ?: 0
+            u += r?.get("updated")?.jsonPrimitive?.intOrNull ?: 0
+            s += r?.get("skipped")?.jsonPrimitive?.intOrNull ?: 0
+            done += part.size
+            progress(done)
+        }
+        return ImportResult(batch, c, u, s)
+    }
+
+    suspend fun undoImport(batch: String) { run(Op.UndoImport(batch, userName)) }
+
+    /** Importaciones de las últimas 24 horas (para deshacer). */
+    fun recentImports() = db.importLogQueries.recent(Time.now() - ProductImport.UNDO_MS).asFlow().mapToList(io)
 
     /** Anota algo en la actividad (si falla, no detiene lo que se estaba haciendo). */
     suspend fun logEvent(action: String, detail: String) { runCatching { run(Op.LogEvent(action, detail)) } }

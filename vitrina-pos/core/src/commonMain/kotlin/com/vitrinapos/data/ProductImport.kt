@@ -1,0 +1,209 @@
+package com.vitrinapos.data
+
+import com.vitrinapos.db.Product
+import kotlinx.serialization.Serializable
+
+/** Qué es cada columna del archivo al importar productos (2.9b). */
+enum class ImportField(val label: String, val keys: List<String>) {
+    CODE("Código", listOf("codigo", "código", "cod", "code", "barcode", "codigo de barras", "código de barras", "ean", "upc", "sku", "referencia", "ref")),
+    NAME("Nombre", listOf("nombre", "descripcion", "descripción", "producto", "articulo", "artículo", "name", "description", "detalle")),
+    COST("Costo", listOf("costo", "coste", "cost", "precio de compra", "costo unitario", "p. compra", "compra")),
+    PRICE("Precio", listOf("precio", "precio de venta", "pvp", "venta", "price", "p. venta", "precio venta", "precio unitario")),
+    STOCK("Existencia", listOf("existencia", "existencias", "cantidad", "cant", "cant.", "stock", "inventario", "qty", "unidades")),
+    CATEGORY("Categoría", listOf("categoria", "categoría", "departamento", "familia", "grupo", "category", "linea", "línea")),
+    MIN_STOCK("Mínimo", listOf("minimo", "mínimo", "stock minimo", "stock mínimo", "existencia minima", "min", "reorden")),
+    UNIT("Unidad", listOf("unidad", "unidad de medida", "um", "u/m", "medida")),
+    PACK_QTY("Unid. por paquete", listOf("unidades por paquete", "unid. por paquete", "unid por paquete", "pqte", "paquete", "por paquete", "caja", "fardo", "funda", "bulto", "presentacion", "presentación")),
+    PACK_PRICE("Precio del paquete", listOf("precio paquete", "precio del paquete", "precio caja", "precio fardo", "precio funda", "precio bulto")),
+    PACK_CODE("Código del paquete", listOf("codigo paquete", "código paquete", "codigo del paquete", "código del paquete", "codigo caja", "código caja")),
+    TAXABLE("ITBIS", listOf("itbis", "impuesto", "iva", "tax", "gravado")),
+    IGNORE("No importar", emptyList());
+}
+
+/** Qué hacer con un producto que ya existe (se reconoce por su código). */
+object ImportPolicy {
+    const val PRICES = "PRICES"
+    const val ADD_STOCK = "ADD_STOCK"
+    const val SET_STOCK = "SET_STOCK"
+    const val SKIP = "SKIP"
+}
+
+/** Una fila del archivo, ya leída. Los campos vacíos (null o "") no cambian lo que había. */
+@Serializable
+data class ImportItem(
+    val row: Int,
+    val code: String = "",
+    val name: String = "",
+    val cost: Long? = null,
+    val price: Long? = null,
+    val stock: Double? = null,
+    val category: String = "",
+    val minStock: Double? = null,
+    val unit: String = "",
+    val packQty: Double? = null,
+    val packPrice: Long? = null,
+    val packCode: String = "",
+    val taxable: Boolean? = null,
+)
+
+enum class ImportStatus { NEW, UPDATE, SAME, ERROR }
+
+/** Cómo queda cada fila en la revisión antes de importar. */
+data class ImportRowView(val row: Int, val cells: List<String>, val item: ImportItem?, val status: ImportStatus, val note: String)
+
+/** Lo que se guarda para poder deshacer una importación. */
+@Serializable
+data class ImportUndo(
+    val id: Long, val created: Boolean, val name: String = "", val cost: Long = 0, val price: Long = 0,
+    val categoryId: Long? = null, val minStock: Double = 0.0, val stockDelta: Double = 0.0, val packs: String? = null,
+)
+
+object ProductImport {
+    /** Hasta 24 horas después se puede deshacer. */
+    const val UNDO_MS = 24 * 3_600_000L
+    /** Filas por envío a la nube (miles de productos van en varios envíos). */
+    const val CHUNK = 400
+
+    private fun norm(s: String) = java.text.Normalizer.normalize(s.trim().lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}"), "").replace(Regex("\\s+"), " ")
+
+    /** La columna que mejor corresponde a cada encabezado (null = no se reconoció). */
+    fun guess(header: List<String>): List<ImportField?> {
+        val used = HashSet<ImportField>()
+        return header.map { h ->
+            val n = norm(h).trim(' ', ':', '.')
+            if (n.isEmpty()) return@map null
+            // Exacto primero; luego "contiene" (para "Precio de venta RD$").
+            val f = ImportField.entries.firstOrNull { f -> f !in used && f.keys.any { norm(it) == n } }
+                ?: ImportField.entries.firstOrNull { f -> f !in used && f != ImportField.IGNORE && f.keys.any { k -> norm(k).length >= 4 && n.contains(norm(k)) } }
+            f?.also { used += it }
+        }
+    }
+
+    /** ¿La primera fila es de títulos? (casi todo texto y se reconocen al menos dos columnas). */
+    fun hasHeader(rows: List<List<String>>): Boolean {
+        val first = rows.firstOrNull() ?: return false
+        return guess(first).count { it != null } >= 2 && first.count { it.isNotBlank() && parseNumber(it) == null } >= first.count { it.isNotBlank() } / 2
+    }
+
+    /** Número escrito como sea: "RD$ 1,200.50", "1.200,50", "45", "12 und". Null si no es número. */
+    fun parseNumber(raw: String): Double? {
+        var s = raw.trim().replace(Regex("[^0-9,.\\-]"), "")
+        if (s.isEmpty() || s == "-" || s.none { it.isDigit() }) return null
+        val lastComma = s.lastIndexOf(','); val lastDot = s.lastIndexOf('.')
+        s = when {
+            lastComma >= 0 && lastDot >= 0 -> if (lastComma > lastDot) s.replace(".", "").replace(',', '.') else s.replace(",", "")
+            lastComma >= 0 -> if (s.length - lastComma - 1 in 1..2 && s.count { it == ',' } == 1) s.replace(',', '.') else s.replace(",", "")
+            lastDot >= 0 && s.count { it == '.' } > 1 -> s.replace(".", "")
+            // "1.200" como en español (miles); "0.250" sigue siendo decimal.
+            lastDot >= 0 && s.length - lastDot - 1 == 3 && s.substring(0, lastDot).trimStart('-').let { it.isNotEmpty() && it != "0" } -> s.replace(".", "")
+            else -> s
+        }
+        return s.toDoubleOrNull()
+    }
+
+    fun parseMoney(raw: String): Long? = parseNumber(raw)?.let { Math.round(it * 100) }
+
+    private fun parseBool(raw: String): Boolean? = when (norm(raw)) {
+        "si", "sí", "s", "yes", "y", "1", "x", "true", "verdadero", "18", "18%", "16", "16%" -> true
+        "no", "n", "0", "false", "falso", "exento", "e" -> false
+        else -> null
+    }
+
+    /** Las filas del archivo como productos, con el problema de cada una si no se puede leer. */
+    fun items(rows: List<List<String>>, map: List<ImportField?>, header: Boolean): List<Pair<ImportItem?, String?>> =
+        rows.drop(if (header) 1 else 0).mapIndexedNotNull { i, r ->
+            if (r.all { it.isBlank() }) return@mapIndexedNotNull null
+            val n = i + (if (header) 2 else 1)
+            fun cell(f: ImportField) = map.indexOf(f).takeIf { it >= 0 }?.let { r.getOrNull(it)?.trim() }.orEmpty()
+            fun money(f: ImportField): Pair<Long?, String?> { val c = cell(f); if (c.isEmpty()) return null to null; val v = parseMoney(c); return v to (if (v == null || v < 0) "${f.label} no válido: $c" else null) }
+            fun qty(f: ImportField): Pair<Double?, String?> { val c = cell(f); if (c.isEmpty()) return null to null; val v = parseNumber(c); return v to (if (v == null || v < 0) "${f.label} no válido: $c" else null) }
+            val (cost, e1) = money(ImportField.COST); val (price, e2) = money(ImportField.PRICE); val (packPrice, e3) = money(ImportField.PACK_PRICE)
+            val (stock, e4) = qty(ImportField.STOCK); val (min, e5) = qty(ImportField.MIN_STOCK); val (pq, e6) = qty(ImportField.PACK_QTY)
+            val err = listOfNotNull(e1, e2, e3, e4, e5, e6).firstOrNull()
+            ImportItem(
+                row = n, code = cell(ImportField.CODE).removeSuffix(".0"), name = cell(ImportField.NAME).take(120), cost = cost, price = price, stock = stock,
+                category = cell(ImportField.CATEGORY).take(60), minStock = min, unit = cell(ImportField.UNIT).take(12), packQty = pq?.takeIf { it > 1 },
+                packPrice = packPrice, packCode = cell(ImportField.PACK_CODE).removeSuffix(".0"), taxable = cell(ImportField.TAXABLE).takeIf { it.isNotEmpty() }?.let(::parseBool),
+            ) to err
+        }
+
+    /** El producto que ya existe para esta fila: por código (o código alterno); sin código, por el nombre exacto. */
+    fun match(it: ImportItem, products: List<Product>, byCode: Map<String, Product>, byName: Map<String, Product>): Product? =
+        if (it.code.isNotBlank()) byCode[it.code.lowercase()] else byName[norm(it.name)]
+
+    fun indexes(products: List<Product>): Pair<Map<String, Product>, Map<String, Product>> {
+        val active = products.filter { it.active == 1L }
+        val byCode = HashMap<String, Product>()
+        for (p in active) {
+            p.altCodes.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { byCode.putIfAbsent(it.lowercase(), p) }
+        }
+        for (p in active) if (p.code.isNotBlank()) byCode[p.code.lowercase()] = p
+        val byName = active.groupBy { norm(it.name) }.filterValues { it.size == 1 }.mapValues { it.value.first() }
+        return byCode to byName
+    }
+
+    /** La revisión: qué pasa con cada fila (nuevo, se actualiza, sin cambios, error) sin guardar nada. */
+    fun preview(rows: List<List<String>>, map: List<ImportField?>, header: Boolean, products: List<Product>, policy: String, sym: String): List<ImportRowView> {
+        val (byCode, byName) = indexes(products)
+        val packCodes = HashMap<String, Product>()
+        products.filter { it.active == 1L && it.packs.isNotEmpty() }.forEach { p -> Packs.presentations(p).filter { it.code.isNotBlank() }.forEach { packCodes[it.code.lowercase()] = p } }
+        val seen = HashMap<String, Int>()
+        val dataRows = rows.drop(if (header) 1 else 0)
+        val parsed = items(rows, map, header)
+        var k = 0
+        return dataRows.mapIndexedNotNull { i, cells ->
+            if (cells.all { it.isBlank() }) return@mapIndexedNotNull null
+            val (it, err) = parsed[k++]
+            val n = i + (if (header) 2 else 1)
+            fun bad(msg: String) = ImportRowView(n, cells, it, ImportStatus.ERROR, msg)
+            if (it == null || err != null) return@mapIndexedNotNull bad(err ?: "No se pudo leer")
+            val key = it.code.ifBlank { "#" + norm(it.name) }.lowercase()
+            seen[key]?.let { first -> return@mapIndexedNotNull bad(if (it.code.isNotBlank()) "Código repetido (fila $first)" else "Nombre repetido (fila $first)") }
+            seen[key] = n
+            if (it.code.isNotBlank()) packCodes[it.code.lowercase()]?.let { return@mapIndexedNotNull bad("Es el código de una presentación de ${it.fullName}") }
+            if (it.packQty != null && it.packQty != Math.floor(it.packQty)) return@mapIndexedNotNull bad("Unidades por paquete deben ser enteras")
+            val p = match(it, products, byCode, byName)
+            if (p == null) {
+                if (it.name.isBlank()) return@mapIndexedNotNull bad("Falta el nombre")
+                if ((it.price ?: 0) <= 0) return@mapIndexedNotNull bad("Falta el precio")
+                return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.NEW, "Nuevo")
+            }
+            if (policy == ImportPolicy.SKIP) return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.SAME, "Ya existe: no se toca")
+            if (p.serialized == 1L && it.stock != null && policy != ImportPolicy.PRICES) return@mapIndexedNotNull bad("${p.fullName} se controla por IMEI: su existencia no se importa")
+            val changes = changes(p, it, policy, sym)
+            ImportRowView(n, cells, it, if (changes.isEmpty()) ImportStatus.SAME else ImportStatus.UPDATE, changes.ifEmpty { listOf("Sin cambios") }.joinToString(" · "))
+        }
+    }
+
+    /** "Precio 40 → 45 · Existencia +96". */
+    fun changes(p: Product, it: ImportItem, policy: String, sym: String): List<String> = buildList {
+        fun m(v: Long) = Money.plain(v).removeSuffix(".00")
+        if (it.name.isNotBlank() && it.code.isNotBlank() && it.name != p.name) add("Nombre")
+        it.price?.takeIf { v -> v > 0 && v != p.price }?.let { v -> add("Precio ${m(p.price)} → ${m(v)}") }
+        it.cost?.takeIf { v -> v != p.cost }?.let { v -> add("Costo ${m(p.cost)} → ${m(v)}") }
+        if (it.stock != null && p.trackStock == 1L) when (policy) {
+            ImportPolicy.ADD_STOCK -> if (it.stock != 0.0) add("Existencia +${it.stock.fmtQty()}")
+            ImportPolicy.SET_STOCK -> if (it.stock != p.stock) add("Existencia ${p.stock.fmtQty()} → ${it.stock.fmtQty()}")
+        }
+        it.minStock?.takeIf { v -> v != p.minStock }?.let { add("Mínimo") }
+        if (it.packQty != null && Packs.presentations(p).none { k -> k.qty == it.packQty }) add("Paquete de ${it.packQty.fmtQty()}")
+    }
+
+    // ---------- Exportar ----------
+
+    /** Columnas del archivo que se exporta (las mismas que se reconocen al importar). */
+    val exportHeader = listOf("Código", "Nombre", "Categoría", "Costo", "Precio", "Existencia", "Mínimo", "Unidad", "ITBIS",
+        "Unid. por paquete", "Precio del paquete", "Código del paquete", "Ofertas")
+
+    fun exportRow(p: Product, category: String, prices: Boolean, stock: Boolean, packs: Boolean): List<String> {
+        fun m(v: Long) = Money.plain(v).replace(",", "")
+        val big = Packs.presentations(p).maxByOrNull { it.qty }
+        val deals = Packs.deals(p).joinToString("; ") { "${it.qty.fmtQty()} por ${m(it.price)}" }
+        return listOf(
+            p.code, p.fullName, category, if (prices) m(p.cost) else "", if (prices) m(p.price) else "",
+            if (stock && p.trackStock == 1L) p.stock.fmtQty() else "", if (stock) p.minStock.fmtQty() else "", p.unit, if (p.taxable == 1L) "SI" else "NO",
+            if (packs) big?.qty?.fmtQty().orEmpty() else "", if (packs && big != null) m(big.price) else "", if (packs) big?.code.orEmpty() else "", if (packs) deals else "",
+        )
+    }
+}

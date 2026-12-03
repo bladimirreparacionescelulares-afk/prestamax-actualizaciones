@@ -1,0 +1,188 @@
+package com.vitrinapos.data
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Hojas de cálculo sin librerías externas (2.9b): lee Excel (.xlsx), CSV y TXT, y escribe .xlsx y CSV/TXT.
+ * Lo justo para listas de productos: la primera hoja, texto y números.
+ */
+object Sheets {
+    /** Lee el archivo como filas de texto (la primera fila suele ser el encabezado). */
+    fun read(fileName: String, bytes: ByteArray): List<List<String>> {
+        val isZip = bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+        val rows = if (isZip || fileName.endsWith(".xlsx", true)) readXlsx(bytes) else readText(decode(bytes))
+        // Sin filas vacías al final y todas del mismo ancho.
+        val clean = rows.map { r -> r.map { it.trim() } }.dropLastWhile { r -> r.all { it.isEmpty() } }
+        val w = clean.maxOfOrNull { it.size } ?: 0
+        return clean.map { if (it.size < w) it + List(w - it.size) { "" } else it }
+    }
+
+    // ---------- Texto (CSV y TXT) ----------
+
+    /** UTF-8 (con o sin BOM); si no es UTF-8 válido, Windows-1252 (Excel en español guarda así los CSV). */
+    private fun decode(b: ByteArray): String {
+        if (b.size >= 3 && b[0] == 0xEF.toByte() && b[1] == 0xBB.toByte() && b[2] == 0xBF.toByte()) return String(b, 3, b.size - 3, Charsets.UTF_8)
+        if (b.size >= 2 && b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) return String(b, 2, b.size - 2, Charsets.UTF_16LE)
+        val dec = Charsets.UTF_8.newDecoder()
+        return try { dec.decode(java.nio.ByteBuffer.wrap(b)).toString() } catch (e: java.nio.charset.CharacterCodingException) { String(b, charset("windows-1252")) }
+    }
+
+    /** Separador: tabulador, punto y coma o coma (el que más aparezca en las primeras líneas, fuera de comillas). */
+    fun guessSeparator(text: String): Char {
+        val sample = text.lineSequence().take(20).joinToString("\n")
+        fun count(c: Char): Int { var n = 0; var q = false; for (ch in sample) { if (ch == '"') q = !q else if (!q && ch == c) n++ }; return n }
+        return listOf('\t', ';', ',', '|').maxByOrNull { count(it) }?.takeIf { count(it) > 0 } ?: ','
+    }
+
+    fun readText(text: String, sep: Char = guessSeparator(text)): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        var row = mutableListOf<String>()
+        val cell = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                quoted && c == '"' && i + 1 < text.length && text[i + 1] == '"' -> { cell.append('"'); i++ }
+                c == '"' && (quoted || cell.isEmpty()) -> quoted = !quoted
+                !quoted && c == sep -> { row += cell.toString(); cell.clear() }
+                !quoted && (c == '\n' || c == '\r') -> {
+                    if (c == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                    row += cell.toString(); cell.clear(); rows += row; row = mutableListOf()
+                }
+                else -> cell.append(c)
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || row.isNotEmpty()) { row += cell.toString(); rows += row }
+        return rows
+    }
+
+    fun writeText(rows: List<List<String>>, sep: Char): ByteArray {
+        val sb = StringBuilder("﻿") // Excel reconoce los acentos con el BOM.
+        for (r in rows) {
+            sb.append(r.joinToString(sep.toString()) { v ->
+                if (v.contains(sep) || v.contains('"') || v.contains('\n')) "\"" + v.replace("\"", "\"\"") + "\"" else v
+            }).append("\r\n")
+        }
+        return sb.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    // ---------- Excel (.xlsx) ----------
+
+    private fun readXlsx(bytes: ByteArray): List<List<String>> {
+        val files = HashMap<String, String>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                val n = e.name
+                if (n == "xl/sharedStrings.xml" || n == "xl/workbook.xml" || n == "xl/_rels/workbook.xml.rels" || n.startsWith("xl/worksheets/sheet"))
+                    files[n] = String(z.readBytes(), Charsets.UTF_8)
+            }
+        }
+        val shared = files["xl/sharedStrings.xml"]?.let { xml ->
+            Regex("<si>(.*?)</si>", RegexOption.DOT_MATCHES_ALL).findAll(xml).map { si ->
+                Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL).findAll(si.groupValues[1]).joinToString("") { unescape(it.groupValues[1]) }
+            }.toList()
+        } ?: emptyList()
+        // La primera hoja del libro (por su relación), o sheet1.
+        val first = run {
+            val wb = files["xl/workbook.xml"] ?: return@run null
+            val rid = Regex("<sheet [^>]*r:id=\"([^\"]+)\"").find(wb)?.groupValues?.get(1) ?: return@run null
+            val rels = files["xl/_rels/workbook.xml.rels"] ?: return@run null
+            Regex("<Relationship [^>]*>").findAll(rels).map { it.value }.firstOrNull { it.contains("Id=\"$rid\"") }
+                ?.let { Regex("Target=\"([^\"]+)\"").find(it)?.groupValues?.get(1) }?.let { "xl/" + it.removePrefix("/xl/").removePrefix("xl/") }
+        }
+        val sheet = files[first ?: ""] ?: files["xl/worksheets/sheet1.xml"] ?: files.entries.firstOrNull { it.key.startsWith("xl/worksheets/sheet") }?.value
+            ?: throw IllegalStateException("El archivo de Excel no tiene hojas")
+        val rows = mutableListOf<List<String>>()
+        for (rm in Regex("<row[^>]*?(?:/>|>(.*?)</row>)", RegexOption.DOT_MATCHES_ALL).findAll(sheet)) {
+            val body = rm.groupValues[1]
+            val cells = sortedMapOf<Int, String>()
+            var next = 0
+            for (cm in Regex("<c([^>]*?)(?:/>|>(.*?)</c>)", RegexOption.DOT_MATCHES_ALL).findAll(body)) {
+                val attrs = cm.groupValues[1]
+                val inner = cm.groupValues[2]
+                val col = Regex("r=\"([A-Z]+)\\d+\"").find(attrs)?.groupValues?.get(1)?.let { colIndex(it) } ?: next
+                next = col + 1
+                val type = Regex("t=\"([^\"]+)\"").find(attrs)?.groupValues?.get(1)
+                val v = Regex("<v>(.*?)</v>", RegexOption.DOT_MATCHES_ALL).find(inner)?.groupValues?.get(1)?.let { unescape(it) }
+                cells[col] = when (type) {
+                    "s" -> v?.toIntOrNull()?.let { shared.getOrNull(it) } ?: ""
+                    "inlineStr" -> Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL).findAll(inner).joinToString("") { unescape(it.groupValues[1]) }
+                    "b" -> if (v == "1") "SI" else "NO"
+                    else -> v?.let { number(it) } ?: ""
+                }
+            }
+            val w = (cells.keys.maxOrNull() ?: -1) + 1
+            rows += List(w) { cells[it] ?: "" }
+        }
+        return rows
+    }
+
+    /** "1.2E3" → "1200"; "45.0" → "45"; los códigos de barras largos sin notación científica. */
+    private fun number(v: String): String {
+        val d = v.toDoubleOrNull() ?: return v
+        return if (d == Math.floor(d) && Math.abs(d) < 1e15) d.toLong().toString() else java.math.BigDecimal(v).stripTrailingZeros().toPlainString()
+    }
+
+    private fun colIndex(letters: String): Int = letters.fold(0) { acc, c -> acc * 26 + (c - 'A' + 1) } - 1
+
+    private fun colName(i: Int): String { var n = i + 1; val sb = StringBuilder(); while (n > 0) { val r = (n - 1) % 26; sb.insert(0, ('A' + r)); n = (n - 1) / 26 }; return sb.toString() }
+
+    private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        .filter { it == '\t' || it == '\n' || it >= ' ' }
+
+    /**
+     * Un .xlsx con una o varias hojas. Las columnas en [numeric] van como número (precios, cantidades);
+     * lo demás como texto (los códigos de barras no se convierten en 7.46E+12).
+     */
+    fun writeXlsx(sheets: List<Pair<String, List<List<String>>>>, numeric: Set<Int> = emptySet(), widths: List<Int> = emptyList()): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { z ->
+            fun put(name: String, text: String) { z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray(Charsets.UTF_8)); z.closeEntry() }
+            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""" +
+                sheets.indices.joinToString("") { """<Override PartName="/xl/worksheets/sheet${it + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""" } + "</Types>")
+            put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
+            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""" +
+                sheets.withIndex().joinToString("") { (i, s) -> """<sheet name="${escape(s.first.take(31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>""" } + "</sheets></workbook>")
+            put("xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
+                sheets.indices.joinToString("") { """<Relationship Id="rId${it + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${it + 1}.xml"/>""" } +
+                """<Relationship Id="rId${sheets.size + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
+            // Estilo 1: encabezado en negrita con fondo.
+            put("xl/styles.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCEFE9"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/></cellXfs></styleSheet>""")
+            sheets.forEachIndexed { si, (_, rows) ->
+                val sb = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
+                if (widths.isNotEmpty()) sb.append("<cols>").append(widths.withIndex().joinToString("") { (i, w) -> """<col min="${i + 1}" max="${i + 1}" width="$w" customWidth="1"/>""" }).append("</cols>")
+                sb.append("<sheetData>")
+                rows.forEachIndexed { r, row ->
+                    sb.append("""<row r="${r + 1}">""")
+                    row.forEachIndexed { c, v ->
+                        val ref = colName(c) + (r + 1)
+                        val num = r > 0 && c in numeric && v.isNotEmpty() && v.toDoubleOrNull() != null
+                        when {
+                            r == 0 -> sb.append("""<c r="$ref" t="inlineStr" s="1"><is><t>${escape(v)}</t></is></c>""")
+                            num -> sb.append("""<c r="$ref"><v>$v</v></c>""")
+                            v.isNotEmpty() -> sb.append("""<c r="$ref" t="inlineStr"><is><t xml:space="preserve">${escape(v)}</t></is></c>""")
+                        }
+                    }
+                    sb.append("</row>")
+                }
+                sb.append("</sheetData></worksheet>")
+                put("xl/worksheets/sheet${si + 1}.xml", sb.toString())
+            }
+        }
+        return out.toByteArray()
+    }
+}

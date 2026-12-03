@@ -52,6 +52,8 @@ object RowCodec {
             "giftCard", "id" to L, "code" to S, "batchId" to L, "status" to S, "balance" to L, "saleId" to L, "soldAt" to L, "clientId" to L,
             "packageId" to L, "toName" to S, "fromName" to S, "usedAt" to L, "updatedAt" to L, "createdAt" to L,
         ),
+        // Importaciones de productos (para deshacerlas).
+        t("importLog", "id" to L, "batch" to S, "fileName" to S, "created" to L, "updated" to L, "undo" to S, "status" to S, "userName" to S, "createdAt" to L),
         // Membresías: el cliente, su plan y hasta cuándo tiene pagado.
         t(
             "membership", "id" to L, "clientId" to L, "productId" to L, "status" to S, "startedAt" to L, "paidUntil" to L, "pausedAt" to L,

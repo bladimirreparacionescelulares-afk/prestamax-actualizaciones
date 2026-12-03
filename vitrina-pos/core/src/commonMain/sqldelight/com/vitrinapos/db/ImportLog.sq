@@ -1,0 +1,25 @@
+CREATE TABLE importLog (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch TEXT NOT NULL,
+  fileName TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL DEFAULT 0,
+  updated INTEGER NOT NULL DEFAULT 0,
+  undo TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX importLog_batch ON importLog(batch);
+
+insert:
+INSERT INTO importLog(batch, fileName, created, updated, undo, userName, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+byBatch:
+SELECT * FROM importLog WHERE batch = ? ORDER BY id;
+
+setStatus:
+UPDATE importLog SET status = ? WHERE batch = ?;
+
+recent:
+SELECT batch, MAX(fileName) AS fileName, SUM(created) AS created, SUM(updated) AS updated, MIN(status) AS status, MAX(userName) AS userName, MIN(createdAt) AS createdAt
+FROM importLog WHERE createdAt >= ? GROUP BY batch ORDER BY MIN(createdAt) DESC;

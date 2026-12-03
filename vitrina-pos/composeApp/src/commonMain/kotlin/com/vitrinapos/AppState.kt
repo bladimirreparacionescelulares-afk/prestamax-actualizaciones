@@ -54,6 +54,8 @@ sealed interface Screen {
     data object Inventory : Screen
     data object Activity : Screen
     data class MergeProducts(val productId: Long) : Screen
+    data object ImportProducts : Screen
+    data object ExportProducts : Screen
     data object Purchases : Screen
     data class PurchaseDetail(val id: Long) : Screen
     data object StockCount : Screen
@@ -346,6 +348,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Unidades del producto en el carrito (una funda de 300 cuenta 300). */
     fun qtyInCart(productId: Long): Double = cart.filter { it.productId == productId }.sumOf { it.units }
 
+    /** Archivo de productos que se abre en Importar (por ejemplo, el que se compartió con la app). */
+    var pendingImport by mutableStateOf<ByteArray?>(null)
+
     /** Producto con presentaciones al que se le elige cómo venderlo (abre "Vender rápido"). */
     var packPicker by mutableStateOf<Long?>(null)
 
@@ -597,7 +602,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> listOf(Permission.PURCHASES)
         Screen.Inventory -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.Activity -> listOf(Permission.AUDIT)
-        is Screen.MergeProducts -> listOf(Permission.CATALOG_EDIT)
+        is Screen.MergeProducts, Screen.ImportProducts, Screen.ExportProducts -> listOf(Permission.CATALOG_EDIT)
         Screen.ImeiSearch -> listOf(Permission.ADJUST_STOCK, Permission.SALES_HISTORY)
         is Screen.SaleReturn -> listOf(Permission.RETURNS)
         Screen.Clients, is Screen.ClientForm, is Screen.ClientDetail -> listOf(Permission.CLIENTS)

@@ -292,6 +292,14 @@ sealed class Op {
         val authorizedBy: String = "",
     ) : Op()
 
+    /** Importa productos de un archivo (una parte: los archivos grandes van en varios envíos con el mismo [batch]). */
+    @Serializable @SerialName("importProducts")
+    data class ImportProducts(val batch: String, val fileName: String, val policy: String, val items: List<ImportItem>, val user: String = "") : Op()
+
+    /** Deshace una importación (hasta 24 horas después). */
+    @Serializable @SerialName("undoImport")
+    data class UndoImport(val batch: String, val user: String = "") : Op()
+
     /** Une productos repetidos en uno: existencias, historial, IMEI y códigos. */
     @Serializable @SerialName("merge")
     data class MergeProducts(val keepId: Long, val mergeIds: List<Long>, val name: String) : Op()

@@ -345,6 +345,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Inventory -> com.vitrinapos.ui.screens.InventoryScreen()
         Screen.Activity -> com.vitrinapos.ui.screens.ActivityScreen()
         is Screen.MergeProducts -> com.vitrinapos.ui.screens.MergeProductsScreen(screen.productId)
+        Screen.ImportProducts -> com.vitrinapos.ui.screens.ImportProductsScreen()
+        Screen.ExportProducts -> com.vitrinapos.ui.screens.ExportProductsScreen()
         Screen.Purchases -> com.vitrinapos.ui.screens.PurchasesScreen()
         is Screen.PurchaseDetail -> com.vitrinapos.ui.screens.PurchaseDetailScreen(screen.id)
         Screen.StockCount -> com.vitrinapos.ui.screens.StockCountScreen()
