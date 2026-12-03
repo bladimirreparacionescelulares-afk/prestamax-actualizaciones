@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.LocalCarWash
 import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.SampleData
@@ -77,6 +78,7 @@ internal fun BusinessType.icon(): ImageVector = when (this) {
     BusinessType.CLOTHES -> Icons.Rounded.Checkroom
     BusinessType.PHARMACY -> Icons.Rounded.LocalPharmacy
     BusinessType.SPA -> Icons.Rounded.Spa
+    BusinessType.CARWASH -> Icons.Rounded.LocalCarWash
     BusinessType.OTHER -> Icons.Rounded.MoreHoriz
 }
 
@@ -180,7 +182,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                     Text("¿Qué tipo de negocio tienes?", style = MaterialTheme.typography.headlineSmall)
                     Text("Con esto preparamos la app. Lo puedes cambiar cuando quieras en Configuración.", color = AppTheme.extra.muted)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
-                        BusinessType.entries.filter { it != BusinessType.SPA || com.vitrinapos.Features.SPA }.forEach { t ->
+                        BusinessType.entries.filter { (it != BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }.forEach { t ->
                             val sel = type == t
                             Surface(
                                 onClick = { type = t; mods = t.apply(mods) },

@@ -446,7 +446,7 @@ fun SettingsScreen() {
             // ---- Módulos ----
             SectionTitle("Módulos del negocio")
             Text("Apagar un módulo solo lo esconde: sus datos se conservan y vuelven al encenderlo. Aplica a todos los equipos.", fontSize = 12.sp, color = AppTheme.extra.muted)
-            com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA }, { it.title },
+            com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { (it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != com.vitrinapos.data.BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }, { it.title },
                 { t -> d = if (t != null) t.apply(d) else d.copy(businessType = "") }, noneLabel = "Sin elegir")
             val openRepairs = app.repo.repairs.collectAsState().value.count { !com.vitrinapos.data.RepairStatus.isClosed(it.status) }
             SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }

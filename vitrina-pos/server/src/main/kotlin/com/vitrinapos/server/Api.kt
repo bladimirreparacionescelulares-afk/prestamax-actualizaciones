@@ -251,7 +251,10 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         val base = AppSettings(businessName = businessName.trim(), currencySymbol = "RD$", onboarded = true)
         val typed = type?.apply(base) ?: base
         val plan = control.plan(planId)
-        repo.saveSettings(if (plan != null && Modules.SPA in plan.modules) typed.copy(modSpa = true) else typed)
+        repo.saveSettings(typed.copy(
+            modSpa = typed.modSpa || (plan != null && Modules.SPA in plan.modules),
+            modCarwash = typed.modCarwash || (plan != null && Modules.CARWASH in plan.modules),
+        ))
         repo.saveUser(null, ownerName.trim(), ownerPin, Roles.ADMIN, true)
     }
 
@@ -349,7 +352,7 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     companion object {
         /** Módulo del plan → interruptor en Configuración → Módulos de la app. */
-        private val MODULE_SETTING = mapOf(Modules.SPA to "modSpa", Modules.WORKSHOP to "modTaller", Modules.IMEI to "modImei",
+        private val MODULE_SETTING = mapOf(Modules.SPA to "modSpa", Modules.CARWASH to "modCarwash", Modules.WORKSHOP to "modTaller", Modules.IMEI to "modImei",
             Modules.VARIANTS to "modVariants", Modules.QUOTES to "modQuotes", Modules.LABELS to "modLabels")
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
         fun isEmail(s: String) = EMAIL.matches(s)

@@ -21,7 +21,9 @@ object Modules {
     const val MULTI = "multiequipo"
     /** Centro de masajes: paquetes de sesiones. */
     const val SPA = "spa"
-    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA)
+    /** Lavadero de vehículos: turnos con ticket. */
+    const val CARWASH = "carwash"
+    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH)
 }
 
 /** Estado del pago de un negocio. */
@@ -76,6 +78,7 @@ object Rules {
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
         is Op.MergeProducts -> listOf(Permission.CATALOG_EDIT)
         is Op.ImportProducts, is Op.UndoImport -> listOf(Permission.CATALOG_EDIT)
+        is Op.SaveWashTicket, is Op.SetWashStatus -> listOf(Permission.SELL)
         is Op.AdjustStock, is Op.RegisterEntry, is Op.StockLoss, is Op.ApplyCount, is Op.AddUnits -> listOf(Permission.ADJUST_STOCK)
         is Op.SavePurchase, is Op.VoidPurchase -> listOf(Permission.PURCHASES)
         is Op.SavePayable, is Op.PayPayable -> listOf(Permission.PURCHASES)
@@ -143,6 +146,8 @@ object Rules {
             is Op.SavePayable -> op.copy(user = name)
             is Op.MoveStock -> op.copy(user = name)
             is Op.ImportProducts -> op.copy(user = name)
+            is Op.SaveWashTicket -> op.copy(user = name)
+            is Op.SetWashStatus -> op.copy(user = name)
             is Op.UndoImport -> op.copy(user = name)
             is Op.SetMembership -> op.copy(user = name)
             is Op.PayPayable -> op.copy(user = name, deviceId = deviceId)

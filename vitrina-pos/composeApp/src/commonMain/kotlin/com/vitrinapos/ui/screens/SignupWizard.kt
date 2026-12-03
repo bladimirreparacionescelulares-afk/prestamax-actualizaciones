@@ -142,7 +142,7 @@ fun WizardTitle(title: String, subtitle: String?, wide: Boolean) {
 /** Tipos de negocio en tarjetas con ícono (2 columnas en el celular, 3 en la computadora). */
 @Composable
 fun BusinessTypeGrid(selected: BusinessType?, columns: Int, onSelect: (BusinessType) -> Unit) {
-    val types = BusinessType.entries.filter { it != BusinessType.SPA || com.vitrinapos.Features.SPA }
+    val types = BusinessType.entries.filter { (it != BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         types.chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -10,4 +10,6 @@ object AppInfo {
 object Features {
     /** Centro de masajes: se enciende cuando el dueño apruebe sus pantallas. */
     const val SPA = true
+    /** Lavadero de vehículos: aparece al elegir el tipo de negocio cuando su Etapa 1 esté lista. */
+    const val CARWASH = true
 }

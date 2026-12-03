@@ -56,6 +56,14 @@ data class AppSettings(
     val spaBuffer: Int = 0,
     /** Ya pasó por "Prepara tu centro" (o lo hizo a mano). */
     val spaSetupDone: Boolean = false,
+    /** Lavadero de vehículos (módulo extra): turnos con ticket, bahías y lavadores. */
+    val modCarwash: Boolean = false,
+    /** Bahías del lavadero (cuántos vehículos se lavan a la vez). */
+    val washBays: Int = 2,
+    /** Lavadores y su comisión, como los terapeutas: "Pedro:20;Luis:20". */
+    val washers: String = "",
+    /** Ya pasó por "Prepara tu lavadero". */
+    val washSetupDone: Boolean = false,
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -174,6 +182,10 @@ data class AppSettings(
         "spaClose" to spaClose,
         "spaBuffer" to spaBuffer.toString(),
         "spaSetupDone" to spaSetupDone.toString(),
+        "modCarwash" to modCarwash.toString(),
+        "washBays" to washBays.toString(),
+        "washers" to washers,
+        "washSetupDone" to washSetupDone.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -288,6 +300,10 @@ data class AppSettings(
                 spaClose = m["spaClose"] ?: d.spaClose,
                 spaBuffer = i("spaBuffer", d.spaBuffer).coerceIn(0, 60),
                 spaSetupDone = b("spaSetupDone", d.spaSetupDone),
+                modCarwash = b("modCarwash", d.modCarwash),
+                washBays = i("washBays", d.washBays).coerceIn(1, 30),
+                washers = m["washers"] ?: d.washers,
+                washSetupDone = b("washSetupDone", d.washSetupDone),
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),
@@ -339,7 +355,7 @@ data class AppSettings(
 }
 
 /** Tipos de negocio y los módulos que traen encendidos. */
-enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false) {
+enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false, val carwash: Boolean = false) {
     PHONES("Celulares y accesorios", "Con taller de reparación", true, true, true, true, true),
     REPAIR("Taller de reparación", "Equipos, órdenes y garantía", true, true, false, true, true),
     COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true),
@@ -348,9 +364,10 @@ enum class BusinessType(val title: String, val detail: String, val taller: Boole
     CLOTHES("Ropa y calzado", "Tallas y colores", false, false, true, false, true),
     PHARMACY("Farmacia", "Medicamentos y productos", false, false, false, false, true),
     SPA("Centro de masajes o spa", "Paquetes de sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
+    CARWASH("Lavadero de vehículos", "Turnos con ticket, bahías, lavadores y reservas", false, false, false, false, false, carwash = true),
     OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true);
 
-    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa)
+    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash)
 
     companion object {
         fun of(name: String) = entries.firstOrNull { it.name == name }

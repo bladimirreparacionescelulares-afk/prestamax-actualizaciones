@@ -1,0 +1,70 @@
+CREATE TABLE washTicket (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  day TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  plate TEXT NOT NULL DEFAULT '',
+  vehicleType TEXT NOT NULL DEFAULT 'CARRO',
+  color TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '',
+  total INTEGER NOT NULL DEFAULT 0,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'QUEUE',
+  bay INTEGER NOT NULL DEFAULT 0,
+  washer TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  reservation TEXT NOT NULL DEFAULT '',
+  saleId INTEGER,
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  startedAt INTEGER,
+  readyAt INTEGER,
+  deliveredAt INTEGER,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX washTicket_day ON washTicket(day);
+CREATE INDEX washTicket_code ON washTicket(code);
+CREATE INDEX washTicket_plate ON washTicket(plate);
+
+insert:
+INSERT INTO washTicket(day, number, code, plate, vehicleType, color, model, clientId, clientName, phone, items, total, minutes, status, bay, washer, note, reservation, userName, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUE', ?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE washTicket SET plate = ?, vehicleType = ?, color = ?, model = ?, clientId = ?, clientName = ?, phone = ?, items = ?, total = ?, minutes = ?, bay = ?, washer = ?, note = ?, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE washTicket SET status = ?, bay = ?, washer = ?, startedAt = ?, readyAt = ?, deliveredAt = ?, updatedAt = ? WHERE id = ?;
+
+setSale:
+UPDATE washTicket SET saleId = ?, updatedAt = ? WHERE id = ?;
+
+clearSale:
+UPDATE washTicket SET saleId = NULL, updatedAt = ? WHERE saleId = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+maxNumber:
+SELECT COALESCE(MAX(number), 0) FROM washTicket WHERE day = ? AND branchId = ?;
+
+byId:
+SELECT * FROM washTicket WHERE id = ?;
+
+byCode:
+SELECT * FROM washTicket WHERE code = ? LIMIT 1;
+
+-- Lo de hoy y lo que quedó abierto de días anteriores (un carro que no se entregó ayer).
+board:
+SELECT * FROM washTicket WHERE (day = ? OR status IN ('QUEUE', 'WASHING', 'DETAIL', 'READY')) AND branchId = ? ORDER BY createdAt;
+
+between:
+SELECT * FROM washTicket WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;
+
+byPlate:
+SELECT * FROM washTicket WHERE plate = ? ORDER BY createdAt DESC LIMIT ?;

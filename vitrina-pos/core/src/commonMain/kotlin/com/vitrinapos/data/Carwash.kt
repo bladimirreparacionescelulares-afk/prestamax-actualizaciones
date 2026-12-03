@@ -1,0 +1,93 @@
+package com.vitrinapos.data
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+/** Lavadero de vehículos (módulo extra): tipos de vehículo, precios por tamaño y las etapas de un turno. */
+enum class VehicleType(val label: String, val icon: String) {
+    MOTO("Motor", "🏍️"),
+    CARRO("Carro", "🚗"),
+    YIPETA("Yipeta", "🚙"),
+    CAMIONETA("Camioneta", "🛻"),
+    CAMION("Camión", "🚚");
+
+    companion object {
+        fun of(name: String) = entries.firstOrNull { it.name == name } ?: CARRO
+    }
+}
+
+/** Etapas de un turno: en cola → lavando → detalles → listo → entregado (o cancelado). */
+object WashStatus {
+    const val QUEUE = "QUEUE"
+    const val WASHING = "WASHING"
+    const val DETAIL = "DETAIL"
+    const val READY = "READY"
+    const val DELIVERED = "DELIVERED"
+    const val CANCELLED = "CANCELLED"
+
+    val flow = listOf(QUEUE, WASHING, DETAIL, READY, DELIVERED)
+    val open = setOf(QUEUE, WASHING, DETAIL, READY)
+
+    fun label(s: String) = when (s) {
+        QUEUE -> "En cola"; WASHING -> "Lavando"; DETAIL -> "Secado y detalles"; READY -> "Listo para entregar"
+        DELIVERED -> "Entregado"; CANCELLED -> "Cancelado"; else -> s
+    }
+
+    /** La etapa que sigue (para el botón "Pasar a…"). */
+    fun next(s: String): String? = flow.getOrNull(flow.indexOf(s) + 1)?.takeIf { s in open }
+}
+
+/** Precio de un servicio de lavado según el tamaño del vehículo, y cuánto tarda (minutos). */
+@Serializable
+data class WashPrices(val prices: Map<String, Long> = emptyMap(), val minutes: Int = 0) {
+    /** El precio para este tipo de vehículo (o el del producto si no tiene uno propio). */
+    fun priceFor(type: VehicleType, base: Long): Long = prices[type.name]?.takeIf { it > 0 } ?: base
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+        fun parse(s: String): WashPrices? = if (s.isBlank()) null else runCatching { json.decodeFromString(serializer(), s) }.getOrNull()
+        fun encode(w: WashPrices): String = json.encodeToString(serializer(), w)
+    }
+}
+
+/** Un servicio dentro de un turno (con el precio que tenía al tomar el turno). */
+@Serializable
+data class WashItem(val productId: Long? = null, val name: String, val price: Long, val minutes: Int = 0, val qty: Double = 1.0)
+
+object WashItems {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val list = ListSerializer(WashItem.serializer())
+    fun parse(s: String): List<WashItem> = if (s.isBlank()) emptyList() else runCatching { json.decodeFromString(list, s) }.getOrDefault(emptyList())
+    fun encode(items: List<WashItem>): String = json.encodeToString(list, items)
+}
+
+object Washes {
+    /** "L-034" para el ticket y la pantalla. */
+    fun turn(number: Long) = "L-" + number.toString().padStart(3, '0')
+
+    /** Código del ticket para el código de barras: "L034-7K3P" (el turno y 4 letras al azar, sin letras que se confunden). */
+    fun newCode(number: Long, taken: (String) -> Boolean): String {
+        val alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+        val r = java.security.SecureRandom()
+        while (true) {
+            val c = "L" + number.toString().padStart(3, '0') + "-" + (1..4).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
+            if (!taken(c)) return c
+        }
+    }
+
+    /** Placa limpia: mayúsculas, sin espacios ni guiones ("a 123-456" → "A123456"). */
+    fun plate(s: String) = s.uppercase().filter { it.isLetterOrDigit() }.take(12)
+
+    /** ¿Lo que se escaneó o escribió parece el código de un ticket de lavadero? */
+    fun looksLikeCode(s: String) = Regex("^L\\d{3,}-[0-9A-Z]{4}$").matches(s.trim().uppercase())
+
+    /** Día del turno (los números empiezan de nuevo cada día). */
+    fun day(ms: Long) = Time.local(ms).date.toString()
+
+    /** Colores para elegir rápido (nombre y color en pantalla). */
+    val colors = listOf(
+        "Blanco" to 0xFFFFFFFF, "Negro" to 0xFF111111, "Gris" to 0xFF9AA3A8, "Plateado" to 0xFFC9CED2, "Rojo" to 0xFFC62828,
+        "Azul" to 0xFF1E4FA8, "Verde" to 0xFF2E7D32, "Beige" to 0xFFC9A66B, "Amarillo" to 0xFFF2C21B, "Vino" to 0xFF6D1A2B,
+    )
+}

@@ -91,6 +91,8 @@ sealed class Op {
         val giftFrom: String = "",
         /** Tarjetas de regalo de monto con que se paga parte (o todo) de esta venta. */
         val giftPays: List<GiftPay> = emptyList(),
+        /** Lavadero: el turno que se cobra con esta venta. */
+        val washTicketId: Long? = null,
     ) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
@@ -291,6 +293,18 @@ sealed class Op {
         val saleId: Long, val lines: List<ReturnLine>, val reason: String, val refundMethod: String, val deviceId: String, val user: String,
         val authorizedBy: String = "",
     ) : Op()
+
+    /** Lavadero: un turno nuevo (la nube le da su número del día y su código) o cambiar sus datos. Devuelve su id. */
+    @Serializable @SerialName("washTicket")
+    data class SaveWashTicket(
+        val id: Long?, val plate: String, val vehicleType: String, val color: String, val model: String,
+        val clientId: Long?, val clientName: String, val phone: String, val items: List<WashItem>, val note: String = "",
+        val bay: Int = 0, val washer: String = "", val reservation: String = "", val user: String = "",
+    ) : Op()
+
+    /** Lavadero: pasar el turno de etapa (lavando, detalles, listo, entregado o cancelado), con su bahía y lavador. */
+    @Serializable @SerialName("washStatus")
+    data class SetWashStatus(val id: Long, val status: String, val bay: Int = 0, val washer: String = "", val user: String = "") : Op()
 
     /** Importa productos de un archivo (una parte: los archivos grandes van en varios envíos con el mismo [batch]). */
     @Serializable @SerialName("importProducts")
