@@ -43,6 +43,12 @@ class UpdaterTest {
         assertEquals("abcdef", apk.sha256)
         assertEquals("https://x/a.msi", Updater.pick(releases, "msi", current = "1.10.1")!!.url)
         assertNull(Updater.pick(releases, "dmg", current = "1.10.1"))   // todavía sin versión para Mac
+        // Cada Mac toma el instalador de su tipo (chip de Apple o Intel).
+        val mac = """[{"tag_name":"vitrina-v1.41.0","draft":false,"prerelease":false,"body":"","assets":[
+          {"name":"Vitrina.POS-1.41.0-Mac-Apple.dmg","browser_download_url":"https://x/apple.dmg","size":1},
+          {"name":"Vitrina.POS-1.41.0-Mac-Intel.dmg","browser_download_url":"https://x/intel.dmg","size":1}]}]"""
+        assertEquals("https://x/apple.dmg", Updater.pick(mac, com.vitrinapos.platform.MAC_APPLE, current = "1.40.2")!!.url)
+        assertEquals("https://x/intel.dmg", Updater.pick(mac, com.vitrinapos.platform.MAC_INTEL, current = "1.40.2")!!.url)
         assertNull(Updater.pick(releases, "apk", current = "1.11.0"))   // ya está al día
         assertNull(Updater.pick("no es json", "apk"))
     }

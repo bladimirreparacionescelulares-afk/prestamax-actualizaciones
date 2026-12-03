@@ -58,7 +58,7 @@ object Updater {
             if (!tag.startsWith(TAG_PREFIX)) return@mapNotNull null
             val version = tag.removePrefix(TAG_PREFIX)
             val asset = (r["assets"] as? JsonArray)?.map { it.jsonObject }
-                ?.firstOrNull { it["name"]?.jsonPrimitive?.content?.endsWith(".$extension", ignoreCase = true) == true } ?: return@mapNotNull null
+                ?.firstOrNull { it["name"]?.jsonPrimitive?.content?.endsWith(if (extension.startsWith("-")) extension else ".$extension", ignoreCase = true) == true } ?: return@mapNotNull null
             val body = r["body"]?.jsonPrimitive?.content.orEmpty()
             AppUpdate(
                 version = version,

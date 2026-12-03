@@ -191,7 +191,8 @@ class DesktopPlatform : Platform {
 
     override val updateExtension: String = when {
         os.startsWith("windows") -> "msi"
-        os.contains("mac") -> "dmg"
+        // Hay un instalador para cada tipo de Mac: con chip de Apple (M1, M2…) y con procesador Intel.
+        os.contains("mac") -> if (System.getProperty("os.arch").orEmpty().contains("aarch64")) MAC_APPLE else MAC_INTEL
         else -> ""
     }
 
@@ -204,7 +205,7 @@ class DesktopPlatform : Platform {
             Thread { Thread.sleep(1500); kotlin.system.exitProcess(0) }.start()
             null
         }
-        "dmg" -> {
+        MAC_APPLE, MAC_INTEL -> {
             ProcessBuilder("open", file.absolutePath).start()
             "Arrastra Vitrina POS a la carpeta Aplicaciones (reemplázala) y vuelve a abrirla."
         }
@@ -342,3 +343,7 @@ private class PdfBoxCanvas(private val doc: PDDocument, private val size: PDRect
         s.drawImage(img, x + (w - dw) / 2, fy(y + (h + dh) / 2), dw, dh)
     }
 }
+
+/** Final del nombre del instalador de Mac según el tipo de Mac (lo usa la búsqueda de actualizaciones). */
+const val MAC_APPLE = "-Mac-Apple.dmg"
+const val MAC_INTEL = "-Mac-Intel.dmg"

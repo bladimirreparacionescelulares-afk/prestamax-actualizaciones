@@ -143,8 +143,18 @@ jobs:
           if-no-files-found: error
 
   mac:
-    name: Instalador de Mac
-    runs-on: macos-latest
+    # Un instalador para cada tipo de Mac: con chip de Apple (M1, M2…) y con procesador Intel.
+    # El de un tipo no abre en el otro ("no es compatible con esta Mac").
+    name: Instalador de Mac (${{ matrix.tipo }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tipo: Apple
+            maquina: macos-latest
+          - tipo: Intel
+            maquina: macos-15-intel
+    runs-on: ${{ matrix.maquina }}
     timeout-minutes: 40
     defaults:
       run:
@@ -159,10 +169,15 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Crear instalador .dmg
-        run: ./gradlew :composeApp:packageDmg --no-daemon
+        run: |
+          ./gradlew :composeApp:packageDmg --no-daemon
+          echo "Procesador de esta máquina: $(uname -m)"
+          cd composeApp/build/compose/binaries/main/dmg
+          for f in *.dmg; do mv "$f" "${f%.dmg}-Mac-${{ matrix.tipo }}.dmg"; done
+          ls -la
       - uses: actions/upload-artifact@v4
         with:
-          name: VitrinaPOS-mac
+          name: VitrinaPOS-mac-${{ matrix.tipo }}
           path: vitrina-pos/composeApp/build/compose/binaries/main/dmg/*.dmg
           if-no-files-found: error
 
