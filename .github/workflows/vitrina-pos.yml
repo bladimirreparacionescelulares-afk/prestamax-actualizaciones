@@ -213,7 +213,8 @@ jobs:
 
   publicar:
     name: Publicar la versión
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publicar }}
+    # Si GitHub no tiene máquina Mac libre, se publica igual lo de Android y Windows (el de Mac sale en la próxima).
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publicar && needs.android.result == 'success' && needs.windows.result == 'success' }}
     needs: [android, windows, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 10
