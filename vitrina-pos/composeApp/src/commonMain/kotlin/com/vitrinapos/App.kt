@@ -321,7 +321,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.GiftCard -> GiftCardScreen(screen.packageId)
         Screen.SpaSetup -> com.vitrinapos.ui.screens.SpaSetupScreen()
         Screen.GiftCards -> com.vitrinapos.ui.screens.GiftCardsScreen()
-        is Screen.GiftBatchForm -> com.vitrinapos.ui.screens.GiftBatchFormScreen(screen.id)
+        is Screen.GiftBatchForm -> com.vitrinapos.ui.screens.GiftBatchFormScreen(screen.id, screen.from)
         is Screen.GiftBatchDetail -> com.vitrinapos.ui.screens.GiftBatchDetailScreen(screen.id)
         is Screen.GiftRedeem -> com.vitrinapos.ui.screens.GiftRedeemScreen(screen.code)
         Screen.Payables -> com.vitrinapos.ui.screens.PayablesScreen()

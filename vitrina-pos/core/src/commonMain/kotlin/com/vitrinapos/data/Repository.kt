@@ -1957,15 +1957,28 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.sold && op.price <= 0) throw RuleException("Ponle el precio de venta")
         val product = when (op.kind) {
             GiftCards.AMOUNT -> { if (op.amount <= 0) throw RuleException("Escribe el monto de la tarjeta"); null }
-            GiftCards.PRODUCT -> op.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: throw RuleException("Elige el servicio o el paquete")
+            GiftCards.PRODUCT -> (op.productId ?: op.items.firstOrNull()?.productId)?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
+                ?: throw RuleException("Elige el producto, el servicio o el paquete")
             else -> throw RuleException("Tipo de tarjeta no válido")
         }
         if (product != null && product.active != 1L) throw RuleException("Ese producto está desactivado")
         op.expiresAt?.let { if (it in 1..now) throw RuleException("La fecha de vencimiento ya pasó") }
-        db.giftQueries.insertBatch(name, op.kind, if (product == null) op.amount else 0, product?.id, product?.fullName ?: "", if (op.sold) op.price else 0,
+        // Varios productos en una tarjeta: todos deben existir, estar activos y ser artículos (no servicios).
+        val items = if (op.kind == GiftCards.PRODUCT) op.items.filter { it.qty > 0 }.groupBy { it.productId }.map { (id, l) -> GiftItem(id, l.sumOf { it.qty }) } else emptyList()
+        val listed = items.map { i ->
+            val p = db.productQueries.selectById(i.productId).executeAsOneOrNull() ?: throw RuleException("Uno de los productos ya no existe")
+            if (p.active != 1L) throw RuleException("${p.fullName} está desactivado")
+            if (items.size > 1 && p.isService == 1L) throw RuleException("${p.fullName} es un servicio: una tarjeta con varios productos solo lleva artículos")
+            p to i.qty
+        }
+        val multi = listed.size > 1 || listed.singleOrNull()?.second?.let { it != 1.0 } == true
+        val first = listed.firstOrNull()?.first ?: product
+        val label = if (multi) GiftItems.describe(listed.map { it.first.fullName to it.second }) else first?.fullName ?: ""
+        db.giftQueries.insertBatch(name, op.kind, if (first == null) op.amount else 0, first?.id, label, if (op.sold) op.price else 0,
             if (op.sold) 1 else 0, op.codes.size.toLong(), op.expiresAt, op.template, op.title.trim(), op.message.trim(), op.background, op.user, now)
         val id = db.giftQueries.lastId().executeAsOne()
         tagBranch("giftBatch", id)
+        if (multi) db.giftQueries.setItems(GiftItems.encode(items), id)
         val status = if (op.sold) GiftCards.NEW else GiftCards.ACTIVE
         for (code in op.codes) {
             if (db.giftQueries.cardByCode(code).executeAsOneOrNull() != null) throw RuleException("El código $code ya existe")
@@ -2040,13 +2053,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (g.expired) throw RuleException("Esta tarjeta venció el ${Time.date(g.batch.expiresAt ?: 0)}")
         val product = g.batch.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
         var packId = 0L
-        // Un producto: se entrega y sale del inventario (queda en el kárdex).
+        // Productos: se entregan y salen del inventario (quedan en el kárdex). Primero se revisa que haya de todos.
         if (product != null && product.isService != 1L) {
-            if (product.trackStock == 1L) {
-                val here = stockAt(product.id)
-                if (here < 1 - 1e-9) throw RuleException("No hay ${product.fullName} en existencia para entregar")
-                addStockAt(product.id, -1.0, now)
-                logMove(product.id, MoveType.GIFT, -1.0, "Tarjeta de regalo ${g.card.code}", now, op.user)
+            val deliver = GiftItems.of(g.batch).mapNotNull { i -> db.productQueries.selectById(i.productId).executeAsOneOrNull()?.let { it to i.qty } }
+            for ((p, q) in deliver) if (p.trackStock == 1L && stockAt(p.id) < q - 1e-9)
+                throw RuleException("No hay suficiente ${p.fullName} en existencia para entregar (hacen falta ${q.fmtQty()})")
+            for ((p, q) in deliver) if (p.trackStock == 1L) {
+                addStockAt(p.id, -q, now)
+                logMove(p.id, MoveType.GIFT, -q, "Tarjeta de regalo ${g.card.code}", now, op.user)
             }
         } else if (currentSettings().modSpa && product != null) {
             val clientId = op.clientId ?: throw RuleException("Elige el cliente que usa la tarjeta")
@@ -2770,12 +2784,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Crea un lote con [qty] tarjetas de código único. Devuelve su id. */
     suspend fun createGiftBatch(
         name: String, kind: String, amount: Long, productId: Long?, price: Long, sold: Boolean, qty: Int, expiresAt: Long?,
-        template: String, title: String, message: String, background: String?,
+        template: String, title: String, message: String, background: String?, items: List<GiftItem> = emptyList(),
     ): Long {
         if (qty !in 1..GiftCards.MAX_BATCH) throw RuleException("Se pueden hacer de 1 a ${GiftCards.MAX_BATCH} tarjetas por lote")
         val taken = withContext(io) { db.giftQueries.allCards().executeAsList().map { it.code }.toSet() }
         val codes = GiftCards.newCodes(name, qty, taken)
-        val op = Op.CreateGiftBatch(name, kind, amount, productId, price, sold, expiresAt, template, title, message, background, codes, userName)
+        val op = Op.CreateGiftBatch(name, kind, amount, productId, price, sold, expiresAt, template, title, message, background, codes, userName, items)
         return run(op, op.copy(codes = emptyList())).asId()
     }
 
@@ -2794,7 +2808,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val amount = g.batch.kind == GiftCards.AMOUNT
         return CartLine(
             productId = null, name = "Tarjeta de regalo · ${g.what(settings.value.currencySymbol)}", code = g.card.code, qty = 1.0, price = g.batch.price,
-            cost = if (amount) g.batch.price else if (product != null && product.isService != 1L) product.cost else 0, taxable = if (amount) false else product?.taxable != 0L, imagePath = null, trackStock = false,
+            cost = if (amount) g.batch.price else if (product != null && product.isService != 1L)
+                GiftItems.of(g.batch).sumOf { i -> ((products.value.firstOrNull { it.id == i.productId }?.cost ?: 0) * i.qty).toLong() } else 0, taxable = if (amount) false else product?.taxable != 0L, imagePath = null, trackStock = false,
             service = true, giftCode = g.card.code,
         )
     }

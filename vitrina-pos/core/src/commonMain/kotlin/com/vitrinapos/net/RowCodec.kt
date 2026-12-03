@@ -46,7 +46,7 @@ object RowCodec {
         t(
             "giftBatch", "id" to L, "name" to S, "kind" to S, "amount" to L, "productId" to L, "productName" to S, "price" to L, "sold" to L,
             "qty" to L, "expiresAt" to L, "template" to S, "title" to S, "message" to S, "background" to S, "status" to S, "userName" to S,
-            "branchId" to L, "createdAt" to L,
+            "branchId" to L, "createdAt" to L, "items" to S,
         ),
         t(
             "giftCard", "id" to L, "code" to S, "batchId" to L, "status" to S, "balance" to L, "saleId" to L, "soldAt" to L, "clientId" to L,

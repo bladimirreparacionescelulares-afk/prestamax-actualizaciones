@@ -119,4 +119,32 @@ class GiftCardTest {
         assertFailsWith<IllegalStateException> { repo.voidSale(sale, "x") }
         repo.close()
     }
+
+    @Test
+    fun variosProductosEnUnaTarjeta(): Unit = runBlocking {
+        val g = graph("gift-varios")
+        val repo = g.repo
+        val cargador = repo.saveProduct(ProductDraft(null, "Cargador USB-C", "CRG-1", null, null, 30_000, 85_000, 5.0, 0.0, "und", true, true, null, ""))
+        val funda = repo.saveProduct(ProductDraft(null, "Funda A54", "FUN-1", null, null, 10_000, 30_000, 3.0, 0.0, "und", true, true, null, ""))
+        val items = listOf(com.vitrinapos.data.GiftItem(cargador, 1.0), com.vitrinapos.data.GiftItem(funda, 2.0))
+        val id = repo.createGiftBatch("Combo", GiftCards.PRODUCT, 0, cargador, 140_000, true, 2, null, "nav", "Feliz Navidad", "", null, items)
+        val b = repo.giftBatch(id)!!
+        assertEquals("Cargador USB-C + 2 × Funda A54", b.productName)
+        assertEquals(items, com.vitrinapos.data.GiftItems.of(b))
+        val cards = repo.giftCardsOfBatch(id)
+        // Se vende: el costo de la línea es el de todos los productos.
+        val line = repo.giftCartLine(repo.giftCard(cards[0].code)!!)
+        assertEquals(30_000L + 2 * 10_000L, line.cost)
+        repo.recordSale(listOf(line), null, 0, PaymentMethods.CASH, 140_000, null)
+        // Al canjearla salen todos del inventario.
+        repo.redeemGift(cards[0].code, null)
+        assertEquals(4.0, repo.productById(cargador)!!.stock)
+        assertEquals(1.0, repo.productById(funda)!!.stock)
+        // La segunda ya no tiene fundas suficientes: no se entrega nada a medias.
+        repo.recordSale(listOf(repo.giftCartLine(repo.giftCard(cards[1].code)!!)), null, 0, PaymentMethods.CASH, 140_000, null)
+        val e = runCatching { repo.redeemGift(cards[1].code, null) }.exceptionOrNull()
+        assertTrue(e?.message?.contains("Funda A54") == true, "$e")
+        assertEquals(4.0, repo.productById(cargador)!!.stock, "el cargador no salió")
+        repo.close()
+    }
 }

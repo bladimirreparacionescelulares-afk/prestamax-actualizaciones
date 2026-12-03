@@ -99,6 +99,8 @@ sealed class Op {
         val name: String, val kind: String, val amount: Long, val productId: Long?, val price: Long, val sold: Boolean,
         val expiresAt: Long?, val template: String, val title: String, val message: String, val background: String?,
         val codes: List<String>, val user: String = "",
+        /** Varios productos en una misma tarjeta (con su cantidad). Vacío: la tarjeta regala solo [productId]. */
+        val items: List<GiftItem> = emptyList(),
     ) : Op()
 
     /** Cambia el nombre o el diseño de un lote (para volver a imprimir). */

@@ -73,7 +73,7 @@ object GiftPdf {
         c.text(left + 33f * k, y + 30f * k, s.businessName, 9.5f, bold = true, color = t.ink.long())
         // Lo que regala.
         c.text(left, y + 62f * k, b.title.ifBlank { t.title }.uppercase(), 7.5f, bold = true, color = t.accent.long())
-        val what = if (b.kind == GiftCards.AMOUNT) Money.format(b.amount, sym) else b.productName
+        val what = if (b.kind == GiftCards.AMOUNT) Money.format(b.amount, sym) else com.vitrinapos.data.GiftItems.short(b.productName)
         // Al lado del QR (56 pt más su margen); si no cabe en una línea, la letra baja un poco.
         val room = CARD_W - (left - x) - 56f - 18f
         val size = if (c.textWidth(what, 15f, true) <= room) 15f else 13f
@@ -105,6 +105,10 @@ object GiftPdf {
         c.text(x + CARD_W / 2, ty, s.businessName, 10f, bold = true, align = PdfCanvas.TextAlign.Center)
         ty += 16f
         if (b.message.isNotBlank()) wrap(c, b.message, 9f, CARD_W - 30f).take(2).forEach { c.text(x + CARD_W / 2, ty, it, 9f, align = PdfCanvas.TextAlign.Center); ty += 12f }
+        // Varios productos: atrás se dice todo lo que incluye.
+        com.vitrinapos.data.GiftItems.contents(b.productName)?.let { all ->
+            wrap(c, "Incluye: $all", 8f, CARD_W - 30f).take(2).forEach { c.text(x + CARD_W / 2, ty, it, 8f, bold = true, align = PdfCanvas.TextAlign.Center); ty += 11f }
+        }
         ty += 4f
         val terms = listOfNotNull(
             b.expiresAt?.takeIf { it > 0 }?.let { "Válida hasta el ${Time.date(it)}." },

@@ -225,197 +225,6 @@ fun GiftCardsScreen() {
     }
 }
 
-/** Nuevo lote (qué regala, cuántas, si se venden) o cambiar el diseño de uno. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun GiftBatchFormScreen(id: Long?) {
-    val app = LocalAppState.current
-    val scope = rememberSafeScope()
-    val s = app.settings
-    val sym = s.currencySymbol
-    val products by app.repo.products.collectAsState()
-    val services = products.filter { it.isService == 1L && it.active == 1L }
-    var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf(if (s.modSpa) "service" else "amount") }
-    var amount by remember { mutableStateOf<Long?>(200_000) }
-    var productId by remember { mutableStateOf<Long?>(null) }
-    var qty by remember { mutableStateOf("20") }
-    var months by remember { mutableStateOf(6) }
-    var sold by remember { mutableStateOf(true) }
-    var price by remember { mutableStateOf<Long?>(null) }
-    var template by remember { mutableStateOf(if (Time.local(Time.now()).monthNumber >= 11) "nav" else if (s.modSpa) "zen" else "eleg") }
-    var title by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    var background by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        val b = id?.let { app.repo.giftBatch(it) } ?: return@LaunchedEffect
-        name = b.name; template = b.template; title = b.title; message = b.message; background = b.background
-    }
-    val editing = id != null
-    val t = GiftTemplates.of(template)
-    val bg = rememberImage(app.repo.imageFile(background), 1000)
-    val picker = rememberImagePicker { temp ->
-        if (temp != null) scope.launch {
-            val stored = app.repo.importImage(temp, "g")
-            temp.delete()
-            if (stored != null) { background = stored; template = "custom" } else app.toast("No se pudo leer la imagen")
-        }
-    }
-    var search by remember { mutableStateOf("") }
-    val goods = products.filter { it.isService != 1L && it.active == 1L }
-    val fullList = when (kind) { "package" -> services.filter { it.sessions > 0 }; "service" -> services.filter { it.sessions == 0L }; "product" -> goods; else -> emptyList() }
-    val kindList = fullList.filter { search.isBlank() || it.name.contains(search.trim(), true) || it.code.contains(search.trim(), true) }
-        .sortedByDescending { it.id == productId }.take(12)
-    val product = products.firstOrNull { it.id == productId && it.active == 1L }
-    LaunchedEffect(productId) { if (!editing && product != null && price == null) price = product.price }
-    LaunchedEffect(amount, kind) { if (!editing && kind == "amount") price = amount }
-    val n = qty.toIntOrNull() ?: 0
-    val what = when { kind == "amount" -> Money.format(amount ?: 0, sym); product != null -> product.name; kind == "product" -> "Elige el producto"; kind == "package" -> "Elige el paquete"; else -> "Elige el servicio" }
-    // Lo que falta para poder guardar (el botón lo dice).
-    val missing = buildList {
-        if (name.isBlank()) add("el nombre del lote")
-        if (!editing) {
-            if (kind == "amount" && (amount ?: 0) <= 0) add("el monto")
-            if (kind != "amount" && product == null) add(when (kind) { "product" -> "el producto"; "package" -> "el paquete"; else -> "el servicio" })
-            if (n !in 1..GiftCards.MAX_BATCH) add("cuántas (1 a ${GiftCards.MAX_BATCH})")
-            if (sold && (price ?: 0) <= 0) add("el precio de venta")
-        }
-    }
-    val ok = !busy && missing.isEmpty()
-    fun save() {
-        if (busy) return
-        busy = true
-        scope.launch {
-            runCatching {
-                if (editing) { app.repo.updateGiftBatch(id!!, name, template, title.ifBlank { t.title }, message, background); id }
-                else app.repo.createGiftBatch(
-                    name, if (kind == "amount") GiftCards.AMOUNT else GiftCards.PRODUCT, amount ?: 0, productId.takeIf { kind != "amount" }, if (sold) price ?: 0 else 0, sold, n,
-                    if (months > 0) Time.addDays(Time.startOfDay(), months * 30) + 86_399_000L else null, template, title.ifBlank { t.title }, message, background,
-                )
-            }.onSuccess { newId -> app.toast(if (editing) "Lote guardado" else "Se crearon $n tarjetas"); app.back(); if (!editing) app.open(Screen.GiftBatchDetail(newId)) }
-                .onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
-        }
-    }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(if (editing) "Cambiar el diseño" else "Nuevo lote", onBack = { app.back() }) {
-            TextButton(enabled = ok, onClick = ::save) { Text("Guardar") }
-        }
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val wide = maxWidth > 960.dp
-            Column(Modifier.fillMaxSize()) {
-            // La vista previa queda fija arriba mientras se llena el formulario.
-            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                GiftCardFace(t, title.ifBlank { t.title }, what, "${GiftCards.prefix(name.ifBlank { "Regalo" })}-7K3P-9QX2", if (months > 0) Time.addDays(Time.startOfDay(), months * 30) else null,
-                    if (wide) 380.dp else 250.dp, bg)
-            }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1180.dp).align(Alignment.CenterHorizontally)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AppCard {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                TextInput(name, { name = it }, "Nombre del lote", placeholder = "Navidad 2026")
-                                if (!editing) {
-                                    Text("¿Qué regala la tarjeta?", fontWeight = FontWeight.Bold)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf("amount" to "Un monto", "service" to "Un servicio", "package" to "Un paquete", "product" to "Un producto").forEach { (k, l) ->
-                                            FilterChip(selected = kind == k, onClick = { kind = k; productId = null; price = null; search = "" }, label = { Text(l) }, shape = RoundedCornerShape(10.dp))
-                                        }
-                                    }
-                                    if (kind != "amount" && fullList.size > 6) com.vitrinapos.ui.components.SearchBox(search, { search = it },
-                                        when (kind) { "product" -> "Buscar producto"; "package" -> "Buscar paquete"; else -> "Buscar servicio" }, Modifier.fillMaxWidth())
-                                    if (kind == "amount") MoneyInput(amount, { amount = it }, "Monto de la tarjeta")
-                                    else if (fullList.isEmpty()) Text(when (kind) {
-                                        "package" -> "No hay paquetes de sesiones: créalos en Catálogo (un servicio con “Paquete de sesiones”)."
-                                        "product" -> "No hay productos: créalos en Catálogo."
-                                        else -> "No hay servicios: créalos en Catálogo."
-                                    }, fontSize = 13.sp, color = AppTheme.extra.warn)
-                                    else if (kindList.isEmpty()) Text("Nada con “${search.trim()}”.", fontSize = 13.sp, color = AppTheme.extra.muted)
-                                    else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        kindList.forEach { p ->
-                                            FilterChip(selected = productId == p.id, onClick = { productId = p.id; price = p.price },
-                                                label = { Text("${p.name} · ${Money.format(p.price, sym)}") }, shape = RoundedCornerShape(10.dp))
-                                        }
-                                    }
-                                    TextInput(qty, { qty = it.filter(Char::isDigit).take(3) }, "Cuántas", Modifier.width(140.dp), keyboard = androidx.compose.ui.text.input.KeyboardType.Number,
-                                        error = if (n !in 1..GiftCards.MAX_BATCH) "1 a ${GiftCards.MAX_BATCH}" else null)
-                                    Text("Vencen en", fontWeight = FontWeight.Bold)
-                                    run {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            listOf(3 to "3 meses", 6 to "6 meses", 12 to "1 año", 0 to "No vence").forEach { (m, l) ->
-                                                FilterChip(selected = months == m, onClick = { months = m }, label = { Text(l) }, shape = RoundedCornerShape(10.dp))
-                                            }
-                                        }
-                                    }
-                                    Text("¿Se venden o se regalan?", fontWeight = FontWeight.Bold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        FilterChip(selected = sold, onClick = { sold = true }, label = { Text("Se venden") }, shape = RoundedCornerShape(10.dp))
-                                        FilterChip(selected = !sold, onClick = { sold = false }, label = { Text("Se regalan (promoción)") }, shape = RoundedCornerShape(10.dp))
-                                    }
-                                    if (sold) MoneyInput(price, { price = it }, "Precio de venta")
-                                    Text(if (sold) "Se activan al cobrarlas en Vender (escaneando el QR o escribiendo el código)." else "Ya salen activas: el cliente las usa sin pagarlas.",
-                                        fontSize = 12.sp, color = AppTheme.extra.muted)
-                                    if (kind == "product") Text("Al canjearla se entrega el producto: sale del inventario y queda en el kárdex.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                                }
-                            }
-                        }
-                        AppCard {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                TextInput(title, { title = it }, "Frase de arriba", placeholder = t.title)
-                                TextInput(message, { message = it }, "Mensaje de atrás (opcional)", singleLine = false, minLines = 2, placeholder = "¡Feliz Navidad! Un momento para ti.")
-                                Text("Atrás de la tarjeta van el mensaje, las condiciones y la dirección del negocio.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                            }
-                        }
-                        if (!wide) TemplatePicker(template, bg, { template = it }, { picker.pickFromGallery() }, 2)
-                        // Resumen de lo que se va a crear.
-                        if (!editing && missing.isEmpty()) AppCard(color = androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer) {
-                            Text("Se van a crear", fontWeight = FontWeight.Bold)
-                            Text("$n tarjetas de $what · " + (if (sold) "se venden a ${Money.format(price ?: 0, sym)}" else "de regalo") +
-                                (if (months > 0) " · vencen el ${Time.date(Time.addDays(Time.startOfDay(), months * 30))}" else " · no vencen") +
-                                " · diseño ${t.name} · ${GiftPdf.pages(n)} ${if (GiftPdf.pages(n) == 1) "hoja" else "hojas"} para imprimir", fontSize = 13.sp)
-                        }
-                        if (missing.isNotEmpty()) Text("Falta: ${missing.joinToString(", ")}", fontSize = 13.sp, color = AppTheme.extra.warn)
-                        Button(enabled = ok, onClick = ::save, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                            Text(if (busy) "Guardando…" else if (editing) "Guardar" else "Crear $n tarjetas", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (wide) Column(Modifier.weight(1.25f)) { TemplatePicker(template, bg, { template = it }, { picker.pickFromGallery() }, 3) }
-                }
-            }
-            }
-        }
-    }
-}
-
-/** Galería de diseños (y "Tu propio fondo"). */
-@Composable
-private fun TemplatePicker(selected: String, bg: ImageBitmap?, onPick: (String) -> Unit, onUpload: () -> Unit, cols: Int) {
-    SectionTitle("Diseño")
-    BoxWithConstraints {
-        val w = (maxWidth - 12.dp * (cols - 1)) / cols
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GiftTemplates.all.chunked(cols).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { t ->
-                        Column(Modifier.width(w).clickable { if (t.id == "custom" && bg == null) onUpload() else onPick(t.id) }) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(GiftTemplates.W / GiftTemplates.H).clip(RoundedCornerShape(10.dp))
-                                .then(if (selected == t.id) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)) {
-                                Canvas(Modifier.fillMaxSize()) { t.draw(this, if (t.id == "custom") bg else null) }
-                                Text(t.title.uppercase(), Modifier.padding(10.dp), color = t.accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, maxLines = 1)
-                                if (t.id == "custom" && bg == null) Text("+ Subir imagen", Modifier.align(Alignment.Center), color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(t.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
-                                if (t.id == "custom" && bg != null) Text("Cambiar", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable(onClick = onUpload))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** El PDF de un lote: hoja carta, 10 por hoja (y la de atrás si se pide). */
 suspend fun AppState.giftPdf(batchId: Long, back: Boolean, onlyNew: Boolean = false): File? {
     val b = repo.giftBatch(batchId) ?: return null
@@ -460,7 +269,10 @@ fun GiftBatchDetailScreen(id: Long) {
     }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(b?.name ?: "Lote", subtitle = b?.let { "${batchWhat(it, sym)} · ${cards.size} tarjetas" }, onBack = { app.back() }) {
-            if (b != null && (app.can(Permission.CATALOG_EDIT) || app.can(Permission.SETTINGS))) TextButton(onClick = { app.open(Screen.GiftBatchForm(id)) }) { Text("Cambiar diseño") }
+            if (b != null && (app.can(Permission.CATALOG_EDIT) || app.can(Permission.SETTINGS))) {
+                TextButton(onClick = { app.open(Screen.GiftBatchForm(from = id)) }) { Text("Hacer otro igual") }
+                TextButton(onClick = { app.open(Screen.GiftBatchForm(id)) }) { Text("Cambiar diseño") }
+            }
         }
         val x = b ?: return@Column
         val t = GiftTemplates.of(x.template)
@@ -469,7 +281,7 @@ fun GiftBatchDetailScreen(id: Long) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                GiftCardFace(t, x.title.ifBlank { t.title }, batchWhat(x, sym), cards.firstOrNull()?.code ?: "", x.expiresAt, 320.dp, bg)
+                GiftCardFace(t, x.title.ifBlank { t.title }, com.vitrinapos.data.GiftItems.short(batchWhat(x, sym)), cards.firstOrNull()?.code ?: "", x.expiresAt, 320.dp, bg)
             }
             AppCard {
                 Text("Imprimir", fontWeight = FontWeight.Bold)

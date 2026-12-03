@@ -16,7 +16,8 @@ CREATE TABLE giftBatch (
   status TEXT NOT NULL DEFAULT 'OK',
   userName TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  items TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE giftCard (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,6 +53,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateDesign:
 UPDATE giftBatch SET name = ?, template = ?, title = ?, message = ?, background = ? WHERE id = ?;
+
+setItems:
+UPDATE giftBatch SET items = ? WHERE id = ?;
 
 setBatchStatus:
 UPDATE giftBatch SET status = ? WHERE id = ?;

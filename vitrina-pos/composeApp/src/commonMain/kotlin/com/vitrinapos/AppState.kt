@@ -81,7 +81,8 @@ sealed interface Screen {
     data object SpaSetup : Screen
     /** Tarjetas de regalo: lotes, imprimir y canjear. */
     data object GiftCards : Screen
-    data class GiftBatchForm(val id: Long? = null) : Screen
+    /** [id]: cambiar el diseño de ese lote. [from]: un lote nuevo igual a ese (mismos productos, precio y diseño). */
+    data class GiftBatchForm(val id: Long? = null, val from: Long? = null) : Screen
     data class GiftBatchDetail(val id: Long) : Screen
     data class GiftRedeem(val code: String = "") : Screen
     /** Almacenes: existencias por lugar y mover mercancía. */

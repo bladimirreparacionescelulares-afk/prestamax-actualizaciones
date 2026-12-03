@@ -60,6 +60,33 @@ object GiftCards {
 }
 
 /** Una tarjeta con su lote (para mostrarla o canjearla). */
+/** Un producto dentro de una tarjeta que regala varios (por ejemplo, 2 fundas y un cargador). */
+@kotlinx.serialization.Serializable
+data class GiftItem(val productId: Long, val qty: Double = 1.0)
+
+/** Los productos de un lote: guardados como "id:cantidad;id:cantidad". */
+object GiftItems {
+    fun encode(items: List<GiftItem>): String = items.joinToString(";") { "${it.productId}:${if (it.qty == Math.floor(it.qty)) it.qty.toLong().toString() else it.qty.toString()}" }
+    fun parse(s: String): List<GiftItem> = s.split(';').mapNotNull { part ->
+        val (id, q) = part.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+        GiftItem(id.trim().toLongOrNull() ?: return@mapNotNull null, q.trim().toDoubleOrNull() ?: 1.0)
+    }
+    /** Los productos que entrega una tarjeta de producto (los de la lista o, en lotes viejos, el único). */
+    fun of(b: com.vitrinapos.db.GiftBatch): List<GiftItem> =
+        parse(b.items).ifEmpty { listOfNotNull(b.productId?.let { GiftItem(it, 1.0) }) }
+    /** Para el frente de la tarjeta (poco espacio): "Cargador USB-C y 2 más". [full] es la descripción completa. */
+    fun short(full: String): String {
+        val parts = full.split(" + ")
+        return if (parts.size <= 1) full else "${parts[0]} y ${parts.size - 1} más"
+    }
+    /** La descripción completa si la tarjeta lleva varios productos (va atrás de la tarjeta), o null. */
+    fun contents(full: String): String? = full.takeIf { it.contains(" + ") }
+
+    /** "Cargador USB-C + 2 × Funda A54". */
+    fun describe(items: List<Pair<String, Double>>): String =
+        items.joinToString(" + ") { (name, q) -> if (q == 1.0) name else "${q.fmtQty()} × $name" }
+}
+
 data class GiftCardInfo(val card: com.vitrinapos.db.GiftCard, val batch: com.vitrinapos.db.GiftBatch) {
     val expired: Boolean get() = (batch.expiresAt ?: 0) in 1 until Time.now()
     fun what(sym: String): String = if (batch.kind == GiftCards.AMOUNT) "Tarjeta de ${Money.format(batch.amount, sym)}" else batch.productName
