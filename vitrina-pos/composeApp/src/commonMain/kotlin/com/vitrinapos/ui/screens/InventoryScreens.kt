@@ -237,7 +237,11 @@ private fun DiffText(value: Long, sym: String) {
 
 // ================= Compras =================
 
-private data class PurchaseDraftLine(val product: Product, val qty: Double?, val cost: Long?, val serials: List<String> = emptyList())
+/** Una línea de la compra. [pack]: en qué se compra (la funda de 300); null = por unidad. Cantidad y costo van en esa presentación. */
+private data class PurchaseDraftLine(val product: Product, val qty: Double?, val cost: Long?, val serials: List<String> = emptyList(), val pack: com.vitrinapos.data.Pack? = null) {
+    val units: Double get() = (qty ?: 0.0) * (pack?.qty ?: 1.0)
+    val unitCost: Long get() = Math.round((cost ?: 0) / (pack?.qty ?: 1.0))
+}
 
 private fun parseDate(t: String): Long? {
     val m = Regex("(\\d{1,2})/(\\d{1,2})/(\\d{4})").matchEntire(t.trim()) ?: return null
@@ -282,8 +286,15 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
         else lines += PurchaseDraftLine(p, if (p.serialized == 1L) 0.0 else 1.0, p.cost)
         if (p.serialized == 1L) imeiFor = lines.indexOfFirst { it.product.id == p.id }
     }
+    fun addPack(p: Product, k: com.vitrinapos.data.Pack) {
+        val i = lines.indexOfFirst { it.product.id == p.id && it.pack == k }
+        if (i >= 0) lines[i] = lines[i].copy(qty = (lines[i].qty ?: 0.0) + 1)
+        else lines += PurchaseDraftLine(p, 1.0, Math.round(p.cost * k.qty), pack = k)
+    }
     val scanner = rememberBarcodeScanner { code ->
-        app.repo.productForCode(code, products)?.let { add(it) } ?: app.toast("No hay producto con el código $code")
+        // El código de la funda: entra la funda completa.
+        app.repo.packForCode(code, products)?.let { (p, k) -> addPack(p, k) }
+            ?: app.repo.productForCode(code, products)?.let { add(it) } ?: app.toast("No hay producto con el código $code")
     }
     val pickable = products.filter { it.isService == 0L }.let { list -> supplier?.let { sp -> list.sortedByDescending { it.supplierId == sp.id } } ?: list }
     val subtotal = lines.sumOf { ((it.qty ?: 0.0) * (it.cost ?: 0)).roundToLong() }
@@ -334,7 +345,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                     }
                 }
             }
-            itemsIndexed(lines, key = { _, l -> l.product.id }) { i, l ->
+            itemsIndexed(lines, key = { _, l -> "${l.product.id}:${l.pack?.qty ?: 1.0}" }) { i, l ->
                 AppCard(padding = PaddingValues(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ProductImage(l.product.imagePath, l.product.name, Modifier.size(48.dp), textSize = 14)
@@ -351,10 +362,26 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                             OutlinedButton(onClick = { imeiFor = i }, modifier = Modifier.weight(1f).height(56.dp), shape = RoundedCornerShape(14.dp)) {
                                 Text(if (l.serials.isEmpty()) "Agregar IMEI" else "${l.serials.size} IMEI")
                             }
-                        } else QtyInput(l.qty, { lines[i] = l.copy(qty = it) }, "Cantidad", Modifier.weight(1f))
-                        MoneyInput(l.cost, { lines[i] = l.copy(cost = it) }, "Costo unitario sin ${s.taxName}", Modifier.weight(1f))
+                        } else QtyInput(l.qty, { lines[i] = l.copy(qty = it) }, if (l.pack != null) "Cuántas ${l.pack.name.lowercase().ifBlank { "presentaciones" }}" else "Cantidad", Modifier.weight(1f))
+                        MoneyInput(l.cost, { lines[i] = l.copy(cost = it) }, if (l.pack != null) "Costo por ${l.pack.name.lowercase()} sin ${s.taxName}" else "Costo unitario sin ${s.taxName}", Modifier.weight(1f))
                     }
-                    val q = l.qty ?: 0.0; val c = l.cost ?: 0
+                    // Se compra por unidad o en una de sus presentaciones (al comprar fundas entran 300 cada una).
+                    val pres = if (l.product.serialized == 1L) emptyList() else com.vitrinapos.data.Packs.presentations(l.product)
+                    if (pres.isNotEmpty()) {
+                        Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Se compra por", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                            (listOf<com.vitrinapos.data.Pack?>(null) + pres).forEach { k ->
+                                androidx.compose.material3.FilterChip(selected = l.pack == k, onClick = {
+                                    // Al cambiar, el costo se pasa a la nueva presentación.
+                                    val unit = l.unitCost
+                                    lines[i] = l.copy(pack = k, cost = Math.round(unit * (k?.qty ?: 1.0)))
+                                }, label = { Text(k?.let { "${it.name} (${it.qty.fmtQty()})" } ?: "Unidad") }, shape = RoundedCornerShape(10.dp))
+                            }
+                        }
+                        if (l.pack != null && (l.qty ?: 0.0) > 0) Text("Entran ${l.units.fmtQty()} ${l.product.unit} · ${Money.format(l.unitCost, s.currencySymbol)} c/u",
+                            fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    val q = l.units; val c = l.unitCost
                     if (q > 0 && c != l.product.cost && l.product.stock > 0) {
                         val avg = ((l.product.stock * l.product.cost + q * c) / (l.product.stock + q)).roundToLong()
                         Text("Costo promedio nuevo: ${Money.format(avg, s.currencySymbol)}", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
@@ -399,8 +426,8 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                                 app.repo.savePurchase(
                                     supplier, supplier?.name ?: "", rnc, ncf, docDate,
                                     lines.mapNotNull { l ->
-                                        val q = if (l.product.serialized == 1L) l.serials.size.toDouble() else l.qty ?: 0.0
-                                        if (q <= 0) null else PurchaseLine(l.product.id, q, l.cost ?: 0, l.serials)
+                                        val q = if (l.product.serialized == 1L) l.serials.size.toDouble() else l.units
+                                        if (q <= 0) null else PurchaseLine(l.product.id, q, if (l.pack != null) l.unitCost else l.cost ?: 0, l.serials)
                                     },
                                     tax ?: 0, payment, note,
                                     dueAt = if (payment == PaymentMethods.CREDIT) Time.addDays(Time.startOfDay(docDate), creditDays) + 86_399_000L else null,

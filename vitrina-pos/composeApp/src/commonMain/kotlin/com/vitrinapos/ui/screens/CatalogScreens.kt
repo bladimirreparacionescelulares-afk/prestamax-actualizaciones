@@ -248,6 +248,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var variantGroup by remember { mutableStateOf("") }
     var variantName by remember { mutableStateOf("") }
     var unitsWithImei by remember { mutableStateOf(0) }
+    val packs = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.Pack>() }
     var imagePath by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf("") }
     var showErrors by remember { mutableStateOf(false) }
@@ -267,6 +268,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 taxable = p.taxable == 1L; trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
                 sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
+                packs.clear(); packs.addAll(com.vitrinapos.data.Packs.of(p))
             }
             moves = app.repo.movesByProduct(id)
             unitsWithImei = app.repo.unitsOf(id).count { it.status == com.vitrinapos.data.UnitStatus.AVAILABLE }
@@ -302,7 +304,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     val priceError = if (showErrors && price == null) "Escribe el precio" else if (price != null && price!! <= 0) "El precio debe ser mayor que cero" else null
     val codeError = if (duplicate) "Ya existe otro producto con este código" else null
 
-    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, isService, imagePath, description, serialized, variantName)
+    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, isService, imagePath, description, serialized, variantName, packs.toList())
+    val sellsByPack = !isService && !serialized
+    val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
     androidx.compose.runtime.SideEffect { if (loaded && baseline == null) baseline = snapshot }
     com.vitrinapos.ui.components.TrackUnsaved(baseline != null && snapshot != baseline && !saved)
@@ -310,7 +314,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var saving by remember { mutableStateOf(false) }
     fun save(another: Boolean) {
         showErrors = true
-        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || saving) return
+        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || saving || packProblem != null) return
         saving = true
         scope.launch {
             val newId = try { app.repo.saveProduct(
@@ -323,6 +327,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     variantName = if (isService) "" else variantName.trim(),
                     sessions = if (isService) (sessions ?: 0.0).toInt() else 0, sessionDays = if (isService) (if (membership) 30 else (sessionDays ?: 0.0).toInt()) else 0,
                     membership = isService && membership, rollover = isService && membership && rollover,
+                    packs = if (sellsByPack) packs.toList() else emptyList(),
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -458,6 +463,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 DropdownField("Proveedor", suppliers.firstOrNull { it.id == supplierId }, suppliers, { it.name }, { supplierId = it?.id }, Modifier.weight(1f))
             }
 
+            if (sellsByPack) PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null)
+
             if (!isService) SectionTitle("Inventario")
             if (!isService && !serialized) AppCard(onClick = { trackStock = !trackStock }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -504,6 +511,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                         ) {
                             Text("Stock actual", fontSize = 12.sp, color = AppTheme.extra.muted)
                             Text("${(original?.stock ?: 0.0).fmtQty()} $unit · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            original?.let { o -> com.vitrinapos.data.Packs.stockText(o.copy(packs = com.vitrinapos.data.Packs.encode(packs.toList()))) }?.let {
+                                Text(it, fontSize = 12.sp, color = AppTheme.extra.muted)
+                            }
                         }
                     }
                     QtyInput(minStock, { minStock = it }, "Avisar cuando queden", Modifier.weight(1f))

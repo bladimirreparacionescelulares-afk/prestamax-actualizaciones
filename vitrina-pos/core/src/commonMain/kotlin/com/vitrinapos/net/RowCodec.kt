@@ -32,7 +32,7 @@ object RowCodec {
             "product", "id" to L, "name" to S, "code" to S, "categoryId" to L, "supplierId" to L, "cost" to L, "price" to L,
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
-            "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L,
+            "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -88,7 +88,7 @@ object RowCodec {
             "creditPayment", "id" to L, "number" to L, "clientId" to L, "saleId" to L, "amount" to L, "method" to S, "note" to S,
             "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L,
         ),
-        t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S),
+        t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,

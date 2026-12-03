@@ -68,7 +68,14 @@ data class CartLine(
     val serials: List<String> = emptyList(),
     /** Tarjeta de regalo que se vende en esta línea (su código). */
     val giftCode: String = "",
+    /** Unidades que saca del inventario cada una de esta línea (una funda = 300). 1 = por unidad. */
+    val packQty: Double = 1.0,
+    /** La línea es una oferta por cantidad ("2 por 5") que el carrito puso solo. */
+    val deal: Boolean = false,
 ) {
+    /** Unidades del inventario que lleva la línea. */
+    val units: Double get() = qty * packQty
+
     val amount: Long get() = LineInput(qty, price, taxable).amount
 
     companion object {
@@ -76,6 +83,13 @@ data class CartLine(
             productId = p.id, name = p.fullName, code = p.code, qty = qty, price = p.price, cost = p.cost,
             taxable = p.taxable == 1L, imagePath = p.imagePath, trackStock = p.trackStock == 1L, service = p.isService == 1L,
             serials = serials,
+        )
+
+        /** [count] de una presentación u oferta del producto: precio y costo de la presentación completa. */
+        fun ofPack(p: Product, k: Pack, count: Double = 1.0, sym: String = "") = CartLine(
+            productId = p.id, name = "${p.fullName} · ${k.label(sym)}", code = k.code.ifBlank { p.code }, qty = count, price = k.price,
+            cost = Math.round(p.cost * k.qty), taxable = p.taxable == 1L, imagePath = p.imagePath, trackStock = p.trackStock == 1L,
+            packQty = k.qty, deal = k.deal,
         )
     }
 }
@@ -168,6 +182,8 @@ data class ProductDraft(
     val membership: Boolean = false,
     /** Membresía: las sesiones que sobran pasan al mes siguiente. */
     val rollover: Boolean = false,
+    /** Presentaciones y ofertas. null = no se tocan (pantallas que no las manejan). */
+    val packs: List<Pack>? = null,
 )
 
 @Serializable
@@ -700,6 +716,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         (db.productQueries.selectByCode(d.code.trim()).executeAsList() + db.productQueries.selectByAltCode(d.code.trim()).executeAsList())
                             .firstOrNull { it.active == 1L && it.id != d.id }
                             ?.let { throw RuleException("El código ${d.code.trim()} ya lo tiene \"${it.name}\"") }
+                        db.productQueries.selectActive().executeAsList()
+                            .firstOrNull { o -> o.id != d.id && o.packs.isNotEmpty() && Packs.presentations(o).any { it.code.equals(d.code.trim(), true) } }
+                            ?.let { throw RuleException("El código ${d.code.trim()} es de una presentación de \"${it.name}\"") }
                         if (d.id == null) {
                             db.productQueries.insert(
                                 d.name.trim(), d.code.trim(), d.categoryId, d.supplierId, d.cost, d.price, d.initialStock, d.minStock,
@@ -856,8 +875,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                 val pid = item.productId ?: continue
                                 val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
                                 if (p.trackStock == 1L) {
-                                    addStockAt(pid, item.qty, now, sale.branchId)
-                                    logMove(pid, MoveType.VOID, item.qty, "Anulación venta #${sale.number}", now, op.user, branch = sale.branchId)
+                                    addStockAt(pid, item.qty * item.packQty, now, sale.branchId)
+                                    logMove(pid, MoveType.VOID, item.qty * item.packQty, "Anulación venta #${sale.number}", now, op.user, branch = sale.branchId)
                                 }
                             }
                         }
@@ -1218,6 +1237,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.productQueries.setExtras(if (d.serialized) 1 else 0, d.variantGroup.trim(), d.variantName.trim(), id)
         db.productQueries.setSessions(d.sessions.coerceIn(0, 1000).toLong(), d.sessionDays.coerceIn(0, 3650).toLong(), id)
         db.productQueries.setMembership(if (d.membership && d.sessions > 0) 1 else 0, if (d.membership && d.rollover) 1 else 0, id)
+        d.packs?.let { packs ->
+            val clean = if (d.isService || d.serialized) emptyList() else packs.map { it.copy(name = it.name.trim(), code = it.code.trim()) }
+            Packs.problem(clean, d.price)?.let { throw RuleException(it) }
+            // El código de una presentación no puede ser el de otro producto (ni el de otra presentación).
+            for (k in clean.filter { it.code.isNotEmpty() }) {
+                if (k.code.equals(d.code.trim(), true)) throw RuleException("${k.name}: su código es el mismo del producto")
+                (db.productQueries.selectByCode(k.code).executeAsList() + db.productQueries.selectByAltCode(k.code).executeAsList())
+                    .firstOrNull { it.active == 1L && it.id != id }?.let { throw RuleException("El código ${k.code} ya lo tiene \"${it.name}\"") }
+                db.productQueries.selectActive().executeAsList().firstOrNull { o -> o.id != id && Packs.of(o).any { it.code.equals(k.code, true) } }
+                    ?.let { throw RuleException("El código ${k.code} ya lo tiene una presentación de \"${it.name}\"") }
+            }
+            db.productQueries.setPacks(Packs.encode(clean), id)
+        }
         val owner = d.variantGroup.removePrefix("g").toLongOrNull()
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
     }
@@ -1529,8 +1561,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val pid = r.item.productId ?: continue
             val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
             if (r.line.restock && p.trackStock == 1L) {
-                addStockAt(pid, r.line.qty, now)
-                logMove(pid, MoveType.RETURN, r.line.qty, "Devolución venta #${sale.number} · ${op.reason.trim()}", now, op.user, r.item.cost)
+                addStockAt(pid, r.line.qty * r.item.packQty, now)
+                logMove(pid, MoveType.RETURN, r.line.qty * r.item.packQty, "Devolución venta #${sale.number} · ${op.reason.trim()}", now, op.user, Math.round(r.item.cost / r.item.packQty))
             }
             r.serials.forEach { sn ->
                 db.inventoryQueries.unitBySerial(sn).executeAsList().firstOrNull { it.saleId == sale.id }?.let { u ->
@@ -1799,7 +1831,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (!op.allowNoStock) {
             op.lines.filter { it.productId != null && it.trackStock }.groupBy { it.productId!! }.forEach { (pid, ls) ->
                 val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: return@forEach
-                val want = ls.sumOf { it.qty }
+                val want = ls.sumOf { it.units }
                 val here = stockAt(pid)
                 if (p.trackStock == 1L && want > here + 1e-9)
                     throw RuleException(if (here <= 0) "${p.name}: no hay existencias en esta sucursal" else "${p.name}: solo quedan ${here.fmtQty()}")
@@ -2183,10 +2215,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
         }
         for (l in lines) {
-            db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","))
+            db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","), l.packQty)
             if (l.productId != null && l.trackStock) {
-                addStockAt(l.productId, -l.qty, op.createdAt)
-                logMove(l.productId, MoveType.SALE, -l.qty, "Venta #$number", op.createdAt, op.userName, l.cost)
+                addStockAt(l.productId, -l.units, op.createdAt)
+                logMove(l.productId, MoveType.SALE, -l.units, "Venta #$number", op.createdAt, op.userName, Math.round(l.cost / l.packQty))
             }
             for (sn in l.serials) {
                 val u = db.inventoryQueries.availableUnit(sn).executeAsOneOrNull() ?: continue
@@ -2281,13 +2313,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "id" to JsonPrimitive(pid * 1000 - i), "saleId" to JsonPrimitive(pid), "productId" to (l.productId?.let { JsonPrimitive(it) } ?: JsonNull),
                         "name" to JsonPrimitive(l.name), "code" to JsonPrimitive(l.code), "qty" to JsonPrimitive(l.qty), "price" to JsonPrimitive(l.price),
                         "cost" to JsonPrimitive(l.cost), "taxable" to JsonPrimitive(if (l.taxable) 1 else 0),
-                        "serials" to JsonPrimitive(l.serials.joinToString(",")),
+                        "serials" to JsonPrimitive(l.serials.joinToString(",")), "packQty" to JsonPrimitive(l.packQty),
                     )))
                     if (l.productId != null && l.trackStock) {
-                        addStockAt(l.productId, -l.qty, op.createdAt, branchId)
+                        addStockAt(l.productId, -l.units, op.createdAt, branchId)
                         RowCodec.upsert(driver, "stockMove", JsonObject(mapOf(
                             "id" to JsonPrimitive(pid * 1000 - 500 - i), "productId" to JsonPrimitive(l.productId), "type" to JsonPrimitive(MoveType.SALE),
-                            "qty" to JsonPrimitive(-l.qty), "note" to JsonPrimitive("Venta pendiente P${-number}"), "createdAt" to JsonPrimitive(op.createdAt),
+                            "qty" to JsonPrimitive(-l.units), "note" to JsonPrimitive("Venta pendiente P${-number}"), "createdAt" to JsonPrimitive(op.createdAt),
                             "userName" to JsonPrimitive(op.userName), "branchId" to JsonPrimitive(branchId),
                         )))
                     }
@@ -2643,6 +2675,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val c = code.trim()
         if (c.isEmpty()) return null
         return list.firstOrNull { it.code.equals(c, true) } ?: list.firstOrNull { p -> p.altCodes.split(',').any { it.trim().equals(c, true) } }
+    }
+
+    /** Presentación con ese código de barras (la funda de mentas), con su producto. */
+    fun packForCode(code: String, list: List<Product> = products.value): Pair<Product, Pack>? {
+        val c = code.trim()
+        if (c.isEmpty()) return null
+        for (p in list) if (p.packs.isNotEmpty()) Packs.presentations(p).firstOrNull { it.code.equals(c, true) }?.let { return p to it }
+        return null
     }
 
     suspend fun unitsOf(productId: Long) = withContext(io) { db.inventoryQueries.unitsByProduct(productId).executeAsList() }

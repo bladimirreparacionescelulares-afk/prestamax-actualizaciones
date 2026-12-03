@@ -113,6 +113,11 @@ import kotlin.math.ceil
 fun AppState.addByCode(code: String, products: List<Product>): Boolean {
     val c = code.trim()
     if (c.isEmpty()) return false
+    // El código de una presentación (la funda): se vende completa.
+    repo.packForCode(c, products)?.let { (owner, k) ->
+        if (addPack(owner, k)) toast("Agregado: ${owner.fullName} · ${k.label(settingsNow.currencySymbol)}")
+        return true
+    }
     val p = repo.productForCode(c, products)
     if (p == null) {
         // ¿Es el IMEI de un equipo en existencia?
@@ -201,7 +206,7 @@ fun PosScreen(wide: Boolean) {
                             val group = if (query.isBlank() && p.variantGroup.isNotBlank()) products.filter { it.variantGroup == p.variantGroup } else emptyList()
                             if (group.size > 1) ProductListRow(p, group.sumOf { app.qtyInCart(it.id) }, variants = group.size, onAdd = { app.variantPicker = p.variantGroup }, onEdit = {})
                             else ProductListRow(
-                                p, app.qtyInCart(p.id), onAdd = { app.addToCart(p) },
+                                p, app.qtyInCart(p.id), onAdd = { app.tapProduct(p) },
                                 onEdit = { if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
                                 onRemove = { app.removeOne(p.id) },
                             )
@@ -217,7 +222,7 @@ fun PosScreen(wide: Boolean) {
                             val group = if (query.isBlank() && p.variantGroup.isNotBlank()) products.filter { it.variantGroup == p.variantGroup } else emptyList()
                             if (group.size > 1) VariantTile(p, group, group.sumOf { app.qtyInCart(it.id) }) { app.variantPicker = p.variantGroup }
                             else ProductTile(
-                                p, app.qtyInCart(p.id), onAdd = { app.addToCart(p) },
+                                p, app.qtyInCart(p.id), onAdd = { app.tapProduct(p) },
                                 onEdit = { if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
                                 onRemove = { app.removeOne(p.id) },
                             )
@@ -463,7 +468,8 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
     var edit by remember { mutableStateOf(false) }
     val s = app.settings
     Row(Modifier.fillMaxWidth().clickable { edit = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        ProductImage(line.imagePath, line.name, Modifier.size(if (compact) 44.dp else 52.dp), textSize = 14)
+        // El color y las iniciales son los del producto (la funda y las ofertas se ven iguales a la unidad).
+        ProductImage(line.imagePath, line.name.substringBefore(" · "), Modifier.size(if (compact) 44.dp else 52.dp), textSize = 14)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(line.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)

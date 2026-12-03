@@ -343,7 +343,49 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     val cartCount: Double get() = cart.sumOf { it.qty }
 
-    fun qtyInCart(productId: Long): Double = cart.filter { it.productId == productId }.sumOf { it.qty }
+    /** Unidades del producto en el carrito (una funda de 300 cuenta 300). */
+    fun qtyInCart(productId: Long): Double = cart.filter { it.productId == productId }.sumOf { it.units }
+
+    /** Producto con presentaciones al que se le elige cómo venderlo (abre "Vender rápido"). */
+    var packPicker by mutableStateOf<Long?>(null)
+
+    /** Toque en un producto de Vender: si tiene presentaciones se elige cuál; si no, se agrega una unidad. */
+    fun tapProduct(p: Product) {
+        if (p.packs.isNotEmpty() && com.vitrinapos.data.Packs.presentations(p).isNotEmpty() && p.serialized != 1L) packPicker = p.id else addToCart(p)
+    }
+
+    /** Líneas sueltas del producto (por unidad al precio normal, o una oferta que puso el carrito). */
+    private fun CartLine.isLoose(p: Product) = productId == p.id && serials.isEmpty() && giftCode.isEmpty() && (deal || (packQty == 1.0 && price == p.price))
+
+    /**
+     * Ofertas por cantidad: junta las unidades sueltas del producto y las vuelve a repartir en la forma
+     * más barata para el cliente (7 mentas = 4 por 10 + 2 por 5 + 1). [units] = el nuevo total de sueltas.
+     */
+    private fun regroup(p: Product, units: Double) {
+        val deals = com.vitrinapos.data.Packs.deals(p)
+        val at = cart.indexOfFirst { it.isLoose(p) }.let { if (it < 0) cart.size else it }
+        cart.removeAll { it.isLoose(p) }
+        if (units <= 1e-9) return
+        val sym = settingsNow.currencySymbol
+        val (split, loose) = com.vitrinapos.data.Packs.bestSplit(units, p.price, deals)
+        val lines = split.map { (k, n) -> CartLine.ofPack(p, k, n.toDouble(), sym) } + (if (loose > 1e-9) listOf(CartLine.of(p, loose)) else emptyList())
+        cart.addAll(at.coerceAtMost(cart.size), lines)
+    }
+
+    private fun hasDeals(p: Product) = p.packs.isNotEmpty() && com.vitrinapos.data.Packs.deals(p).isNotEmpty()
+
+    private fun looseUnits(p: Product) = cart.filter { it.isLoose(p) }.sumOf { it.units }
+
+    /** Agrega [count] de una presentación (funda, caja…) sin pasar del stock. */
+    fun addPack(p: Product, k: com.vitrinapos.data.Pack, count: Double = 1.0): Boolean {
+        lastActivity = com.vitrinapos.data.Time.now()
+        if (k.deal) return addToCart(p, k.qty * count)
+        val limit = stockLimit(p.id)
+        if (limit != null && qtyInCart(p.id) + k.qty * count > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
+        val i = cart.indexOfFirst { it.productId == p.id && !it.deal && it.packQty == k.qty && it.price == k.price }
+        if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + count) else cart.add(CartLine.ofPack(p, k, count, settingsNow.currencySymbol))
+        return true
+    }
 
     /** Quien vende puede pasar del stock (permiso "Vender sin existencias"). */
     val canSellNoStock: Boolean get() {
@@ -391,7 +433,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (p.serialized == 1L) { unitPicker = p.id; return false }
         val limit = stockLimit(p.id)
         if (limit != null && qtyInCart(p.id) + qty > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
-        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.price }
+        if (hasDeals(p)) { regroup(p, looseUnits(p) + qty); return true }
+        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.price && it.packQty == 1.0 }
         val newQty = (if (i >= 0) cart[i].qty else 0.0) + qty
         if (i >= 0) cart[i] = cart[i].copy(qty = newQty) else cart.add(CartLine.of(p, qty))
         return true
@@ -409,13 +452,16 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             return
         }
         val limit = stockLimit(line.productId)
-        val others = cart.filterIndexed { i, l -> i != index && l.productId == line.productId && line.productId != null }.sumOf { it.qty }
-        if (limit != null && others + qty > limit + 1e-9) {
+        val others = cart.filterIndexed { i, l -> i != index && l.productId == line.productId && line.productId != null }.sumOf { it.units }
+        if (limit != null && others + qty * line.packQty > limit + 1e-9) {
             toast(stockMessage(line.name, limit))
-            val allowed = (limit - others).coerceAtLeast(0.0)
+            val allowed = Math.floor((limit - others) / line.packQty + 1e-9).coerceAtLeast(0.0)
             if (allowed <= 0) cart.removeAt(index) else cart[index] = line.copy(qty = allowed)
             return
         }
+        // Con ofertas, las sueltas se vuelven a repartir (al subir de 3 a 4 mentas entra "4 por 10").
+        val p = line.productId?.let { id -> repo.products.value.firstOrNull { it.id == id } }
+        if (p != null && hasDeals(p) && line.isLoose(p)) { regroup(p, looseUnits(p) - line.units + qty * line.packQty); return }
         cart[index] = line.copy(qty = qty)
     }
 
@@ -430,6 +476,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val i = cart.indexOfLast { it.productId == productId }
         if (i < 0) return
         val l = cart[i]
+        val p = repo.products.value.firstOrNull { it.id == productId }
+        if (p != null && hasDeals(p) && cart.any { it.isLoose(p) }) { regroup(p, (looseUnits(p) - 1).coerceAtLeast(0.0)); return }
         if (l.qty > 1) cart[i] = l.copy(qty = l.qty - 1, serials = l.serials.dropLast(1)) else cart.removeAt(i)
     }
 

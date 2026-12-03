@@ -77,6 +77,13 @@ fun ScannerScreen(mode: String) {
         if (code == lastCode && now - lastAt < 1_500) return
         lastCode = code
         lastAt = now
+        if (mode == ScanMode.SALE) app.repo.packForCode(code, products)?.let { (owner, k) ->
+            app.platform.scanFeedback(true)
+            unknown = null; last = owner
+            session[owner.id] = (session[owner.id] ?: 0) + 1
+            app.addPack(owner, k)
+            return
+        }
         val p = app.repo.productForCode(code, products)
         if (p == null && app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null) {
             app.platform.scanFeedback(true)

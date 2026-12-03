@@ -68,7 +68,7 @@ class PdfDocsTest {
 
         // Factura de una venta (sin e-CF).
         val sale = Sale(7, 123, null, "Ferretería La Esquina SRL", 300000, 0, 45763, 300000, 0, 1, "EFECTIVO", 500000, 200000, "OK", null, 1_795_000_000_000, "", null, "José", 1, 0, null, 0)
-        val sItems = listOf(SaleItem(1, 7, null, "Cargador USB-C 20 W", "CRG-020", 2.0, 85000, 0, 1, ""), SaleItem(2, 7, null, "Pantalla A54", "PNT-054", 1.0, 130000, 0, 1, "356789012345678"))
+        val sItems = listOf(SaleItem(1, 7, null, "Cargador USB-C 20 W", "CRG-020", 2.0, 85000, 0, 1, "", 1.0), SaleItem(2, 7, null, "Pantalla A54", "PNT-054", 1.0, 130000, 0, 1, "356789012345678", 1.0))
         val f2 = File(dir, SalePdf.fileName(sale, null))
         platform.writePdf(f2) { c -> SalePdf.draw(c, s, sale, sItems, null, null, logo) }
         assertEquals(1, pages(f2, "factura"))

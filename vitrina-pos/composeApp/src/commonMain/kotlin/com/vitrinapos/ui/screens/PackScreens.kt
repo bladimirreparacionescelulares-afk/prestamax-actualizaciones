@@ -1,0 +1,271 @@
+package com.vitrinapos.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.vitrinapos.LocalAppState
+import com.vitrinapos.data.CartLine
+import com.vitrinapos.data.Money
+import com.vitrinapos.data.Pack
+import com.vitrinapos.data.Packs
+import com.vitrinapos.data.fmtQty
+import com.vitrinapos.data.fullName
+import com.vitrinapos.data.parseQty
+import com.vitrinapos.db.Product
+import com.vitrinapos.ui.components.MoneyInput
+import com.vitrinapos.ui.components.ProductImage
+import com.vitrinapos.ui.components.QtyInput
+import com.vitrinapos.ui.components.SectionTitle
+import com.vitrinapos.ui.components.TextInput
+import com.vitrinapos.ui.theme.AppTheme
+
+// ================= Presentaciones y ofertas por cantidad (2.9a) =================
+
+/**
+ * "Cómo se vende" en la ficha del producto: la unidad, las presentaciones (funda, caja…) con su código,
+ * y las ofertas por cantidad que el carrito aplica solas.
+ */
+@Composable
+fun PacksEditor(packs: SnapshotStateList<Pack>, unitPrice: Long?, unit: String, stock: Double?, sym: String, error: String?) {
+    SectionTitle("Cómo se vende")
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // La unidad (su precio es el de arriba).
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Tag("Unidad", MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(10.dp))
+                Text("1 $unit", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(Money.format(unitPrice ?: 0, sym), fontWeight = FontWeight.Bold)
+            }
+            packs.forEachIndexed { i, k ->
+                Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
+                if (k.deal) DealRow(k, unitPrice, sym, { packs[i] = it }) { packs.removeAt(i) }
+                else PresentationRow(k, unitPrice, sym, { packs[i] = it }) { packs.removeAt(i) }
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.5.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { packs.add(Pack(name = "", qty = 12.0, price = 0)) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Presentación", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(onClick = {
+                    val next = ((packs.filter { it.deal }.maxOfOrNull { it.qty } ?: 1.0) * 2).coerceAtLeast(2.0)
+                    packs.add(Pack(qty = next, price = 0, deal = true))
+                }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Oferta", maxLines = 1, softWrap = false)
+                }
+            }
+            // Ejemplo con números de verdad para que se entienda.
+            val deals = packs.filter { it.deal && it.price > 0 && it.qty >= 2 }
+            val p = unitPrice ?: 0
+            val lines = buildList {
+                if (deals.isNotEmpty() && p > 0) {
+                    val n = (deals.maxOf { it.qty } + deals.minOf { it.qty } + 1).toInt()
+                    val (split, loose) = Packs.bestSplit(n.toDouble(), p, deals)
+                    val parts = split.map { (d, c) -> (if (c > 1) "$c × " else "") + "${d.qty.fmtQty()} por ${Money.format(d.price, sym)}" } +
+                        (if (loose > 0) listOf("${loose.fmtQty()} × ${Money.format(p, sym)}") else emptyList())
+                    add("Las ofertas se aplican solas: si se venden $n, el carrito cobra ${parts.joinToString(" + ")} = ${Money.format(Packs.bestPrice(n.toDouble(), p, deals), sym)} (siempre lo más barato para el cliente).")
+                }
+                packs.filter { !it.deal && it.qty >= 2 }.maxByOrNull { it.qty }?.let { big ->
+                    val nm = big.name.ifBlank { "presentación" }.lowercase()
+                    add("Al escanear el código de la $nm se venden ${big.qty.fmtQty()} de una vez; al comprar una $nm entran ${big.qty.fmtQty()}.")
+                }
+            }
+            lines.forEach { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.muted) }
+        }
+    }
+}
+
+@Composable
+private fun Tag(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = fg,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp))
+}
+
+@Composable
+private fun DealRow(k: Pack, unitPrice: Long?, sym: String, onChange: (Pack) -> Unit, onRemove: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tag("Oferta", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+            Spacer(Modifier.width(8.dp))
+            Text("Se aplica sola en el carrito", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f))
+            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Close, "Quitar", tint = AppTheme.extra.muted) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            QtyInput(k.qty, { onChange(k.copy(qty = it ?: 0.0)) }, "Cuántas", Modifier.weight(1f))
+            Text("por", color = AppTheme.extra.muted)
+            MoneyInput(k.price.takeIf { it > 0 }, { onChange(k.copy(price = it ?: 0)) }, "Precio", Modifier.weight(1.3f))
+        }
+        saving(k, unitPrice, sym)?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.ok) }
+    }
+}
+
+@Composable
+private fun PresentationRow(k: Pack, unitPrice: Long?, sym: String, onChange: (Pack) -> Unit, onRemove: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tag("Presentación", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+            Spacer(Modifier.width(8.dp))
+            Text("Tiene su precio y su código", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f))
+            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Close, "Quitar", tint = AppTheme.extra.muted) }
+        }
+        BoxWithConstraints {
+            val wide = maxWidth > 560.dp
+            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextInput(k.name, { onChange(k.copy(name = it.take(30))) }, "Nombre", Modifier.weight(1.2f), placeholder = "Funda, caja, fardo…")
+                QtyInput(k.qty, { onChange(k.copy(qty = it ?: 0.0)) }, "Trae", Modifier.weight(0.8f))
+                MoneyInput(k.price.takeIf { it > 0 }, { onChange(k.copy(price = it ?: 0)) }, "Precio", Modifier.weight(1f))
+                TextInput(k.code, { onChange(k.copy(code = it.trim().take(40))) }, "Código (opcional)", Modifier.weight(1.4f))
+            } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextInput(k.name, { onChange(k.copy(name = it.take(30))) }, "Nombre", Modifier.weight(1.3f), placeholder = "Funda, caja…")
+                    QtyInput(k.qty, { onChange(k.copy(qty = it ?: 0.0)) }, "Trae", Modifier.weight(0.7f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MoneyInput(k.price.takeIf { it > 0 }, { onChange(k.copy(price = it ?: 0)) }, "Precio", Modifier.weight(1f))
+                    TextInput(k.code, { onChange(k.copy(code = it.trim().take(40))) }, "Código (opcional)", Modifier.weight(1.2f))
+                }
+            }
+        }
+        saving(k, unitPrice, sym)?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.ok) }
+    }
+}
+
+/** "Sale a RD$2.50 c/u · ahorra RD$1.00" para ver si la oferta tiene sentido. */
+private fun saving(k: Pack, unitPrice: Long?, sym: String): String? {
+    val p = unitPrice ?: return null
+    if (k.qty < 2 || k.price <= 0 || p <= 0) return null
+    val each = k.price / k.qty
+    val save = p * k.qty - k.price
+    return if (save > 0) "Sale a ${Money.format(Math.round(each), sym)} c/u · ahorra ${Money.format(Math.round(save), sym)}"
+    else "Sale a ${Money.format(Math.round(each), sym)} c/u (no es más barato que por unidad)"
+}
+
+// ---------- Vender rápido ----------
+
+/** Elegir cómo se vende: por unidad (con las ofertas solas), una oferta o una presentación, y cuántas. */
+@Composable
+fun PackPickerDialog(productId: Long, onDismiss: () -> Unit) {
+    val app = LocalAppState.current
+    val products by app.repo.products.collectAsState()
+    val p = products.firstOrNull { it.id == productId } ?: return onDismiss()
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth(0.94f).widthIn(max = 520.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+            PackPickerContent(p, onDismiss)
+        }
+    }
+}
+
+@Composable
+fun PackPickerContent(p: Product, onDismiss: () -> Unit) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val all = Packs.of(p)
+    val deals = all.filter { it.deal }
+    // null = por unidad (con las ofertas solas).
+    var chosen by remember { mutableStateOf<Pack?>(null) }
+    var count by remember { mutableStateOf("1") }
+    val n = parseQty(count) ?: 0.0
+    val total = when {
+        chosen == null -> Packs.bestPrice(n, p.price, deals)
+        else -> Math.round(chosen!!.price * n)
+    }
+    val units = n * (chosen?.qty ?: 1.0)
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProductImage(p.imagePath, p.name, Modifier.size(48.dp), RoundedCornerShape(12.dp), maxSide = 160, textSize = 16)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(p.fullName, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (p.trackStock == 1L) Text("Hay " + (Packs.stockText(p) ?: "${p.stock.fmtQty()} ${p.unit}"), fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            }
+            IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Cerrar") }
+        }
+        // Opciones en botones grandes.
+        val options = listOf<Pack?>(null) + deals + all.filter { !it.deal }
+        BoxWithConstraints {
+            val cols = if (maxWidth > 420.dp) 3 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.chunked(cols).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { k ->
+                            val on = chosen == k
+                            Surface(onClick = { chosen = k; if (k?.deal == true) count = "1" }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                                color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line)) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Text(when { k == null -> "1 unidad"; k.deal -> "${k.qty.fmtQty()} por"; else -> "${k.name} · ${k.qty.fmtQty()}" },
+                                        fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(Money.format(k?.price ?: p.price, sym), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextInput(count, { count = it.filter { c -> c.isDigit() || c == '.' }.take(6) }, "Cuántas",
+                Modifier.weight(1f), keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
+            Button(enabled = n > 0, onClick = {
+                val ok = chosen?.let { app.addPack(p, it, n) } ?: app.addToCart(p, n)
+                if (ok) { app.toast("Agregado: ${p.fullName}"); onDismiss() }
+            }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(54.dp)) {
+                Text("Agregar · ${Money.format(total, sym)}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        }
+        Text(when {
+            chosen == null && deals.isNotEmpty() -> "Escribes cuántas y el precio sale solo, con la mejor oferta."
+            chosen != null && !chosen!!.deal -> "Salen ${units.fmtQty()} ${p.unit} del inventario."
+            else -> "Se cobra lo que marca la presentación elegida."
+        }, fontSize = 12.5.sp, color = AppTheme.extra.muted)
+    }
+}
+
+/** En el carrito: "4 por 10 · 2 por 5 · 1 × 3" o "Funda (300) · descuenta 300". */
+fun CartLine.packNote(sym: String): String? = when {
+    deal -> "Oferta ${packQty.fmtQty()} por ${Money.format(price, sym)}"
+    packQty != 1.0 -> "Descuenta ${(qty * packQty).fmtQty()} unidades"
+    else -> null
+}

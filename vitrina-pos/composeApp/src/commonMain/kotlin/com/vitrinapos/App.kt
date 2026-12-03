@@ -237,6 +237,7 @@ private fun MainShell(app: AppState) {
                 )
                 app.unitPicker?.let { com.vitrinapos.ui.screens.UnitPickerDialog(it) }
                 app.variantPicker?.let { com.vitrinapos.ui.screens.VariantPickerDialog(it) }
+                app.packPicker?.let { com.vitrinapos.ui.screens.PackPickerDialog(it) { app.packPicker = null } }
                 if (wide) SideBar(app)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(

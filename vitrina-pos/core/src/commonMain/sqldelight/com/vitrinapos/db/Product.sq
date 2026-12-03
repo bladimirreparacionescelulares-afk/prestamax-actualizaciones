@@ -27,13 +27,18 @@ CREATE TABLE product (
   -- Membresía mensual: las sesiones se renuevan cada mes.
   membership INTEGER NOT NULL DEFAULT 0,
   -- Membresía: las sesiones que sobran pasan al mes siguiente.
-  rollover INTEGER NOT NULL DEFAULT 0
+  rollover INTEGER NOT NULL DEFAULT 0,
+  -- Presentaciones (funda, caja…) y ofertas por cantidad: lista JSON de Pack (vacío = solo por unidad).
+  packs TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX product_code ON product(code);
 
 selectActive:
 SELECT * FROM product WHERE active = 1 ORDER BY name COLLATE NOCASE;
+
+setPacks:
+UPDATE product SET packs = ? WHERE id = ?;
 
 selectById:
 SELECT * FROM product WHERE id = ?;

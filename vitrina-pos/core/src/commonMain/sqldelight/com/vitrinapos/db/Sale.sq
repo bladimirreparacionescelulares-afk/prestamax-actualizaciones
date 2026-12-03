@@ -41,7 +41,8 @@ CREATE TABLE saleItem (
   price INTEGER NOT NULL,
   cost INTEGER NOT NULL,
   taxable INTEGER NOT NULL,
-  serials TEXT NOT NULL DEFAULT ''
+  serials TEXT NOT NULL DEFAULT '',
+  packQty REAL NOT NULL DEFAULT 1
 );
 
 CREATE INDEX saleItem_sale ON saleItem(saleId);
@@ -97,7 +98,7 @@ lastId:
 SELECT last_insert_rowid();
 
 insertItem:
-INSERT INTO saleItem(saleId, productId, name, code, qty, price, cost, taxable, serials) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO saleItem(saleId, productId, name, code, qty, price, cost, taxable, serials, packQty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 itemById:
 SELECT * FROM saleItem WHERE id = ?;
