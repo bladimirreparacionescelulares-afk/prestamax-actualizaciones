@@ -607,7 +607,13 @@ fun rememberSafeScope(): kotlinx.coroutines.CoroutineScope {
     val handler = remember(app) {
         kotlinx.coroutines.CoroutineExceptionHandler { _, e -> app.toast(e.message ?: "Ocurrió un error") }
     }
-    return androidx.compose.runtime.rememberCoroutineScope { handler }
+    val base = androidx.compose.runtime.rememberCoroutineScope { handler }
+    // Cada toque lleva su propia marca: así el núcleo reconoce un toque repetido del mismo botón y no lo repite.
+    return remember(base) {
+        object : kotlinx.coroutines.CoroutineScope {
+            override val coroutineContext get() = base.coroutineContext + com.vitrinapos.data.UiTap()
+        }
+    }
 }
 
 /** Pide el PIN de un administrador para algo fuera de los límites del usuario. */

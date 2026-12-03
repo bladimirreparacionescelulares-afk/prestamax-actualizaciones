@@ -254,6 +254,7 @@ fun MoveStockScreen(fromId: Long?, toId: Long?, productId: Long?, qty: Double?) 
     var busy by remember { mutableStateOf(false) }
     val ok = !busy && to != null && to != from && lines.isNotEmpty() && lines.all { (it.qty ?: 0.0) > 0 && (it.qty ?: 0.0) <= (stock[it.product.id]?.get(from) ?: 0.0) + 1e-9 }
     fun save() {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching { app.repo.moveStock(from, to!!, lines.map { TransferLine(it.product.id, it.qty ?: 0.0) }, note) }

@@ -88,7 +88,7 @@ fun PaymentStatePill(p: PaymentInfo) {
 fun PayPlanScreen(startTransfer: Boolean = false) {
     val app = LocalAppState.current
     val cloud = app.graph.cloud
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
     var view by remember { mutableStateOf<BillingView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var months by remember { mutableIntStateOf(1) }
@@ -193,6 +193,7 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                     Button(
                         onClick = {
                             val f = photo ?: return@Button app.toast("Falta la foto del comprobante")
+                            if (busy) return@Button
                             busy = true
                             scope.launch {
                                 runCatching {

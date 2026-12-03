@@ -236,6 +236,7 @@ fun LabelDesignerScreen() {
     val hasPrinter = saved.labelPrinterId.isNotBlank()
 
     fun printNow() {
+        if (busy) return
         busy = true
         app.requestPrinterPermission {
             scope.launch {
@@ -252,6 +253,7 @@ fun LabelDesignerScreen() {
     }
 
     fun create() {
+        if (busy) return
         busy = true
         scope.launch {
             try {

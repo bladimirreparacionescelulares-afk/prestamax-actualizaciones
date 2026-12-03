@@ -452,6 +452,7 @@ private fun FiscalCloudCertScreen() {
         Button(
             enabled = fileBytes != null && password.isNotEmpty() && !busy,
             onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     runCatching {
@@ -550,6 +551,7 @@ private fun FiscalLocalCertScreen() {
         }
         if (isClient) {
             OutlinedButton(onClick = {
+                if (busy) return@OutlinedButton
                 busy = true
                 scope.launch {
                     runCatching { app.graph.client!!.fetchFiscalCertificate() }
@@ -574,6 +576,7 @@ private fun FiscalLocalCertScreen() {
         Button(
             enabled = fileBytes != null && password.isNotEmpty() && !busy,
             onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     runCatching { withContext(app.platform.io) { app.repo.fiscal.installCertificate(fileBytes!!, password.toCharArray()) } }
@@ -968,6 +971,7 @@ fun FiscalReceivedDetailScreen(id: Long) {
     val info = remember(r.xml) { com.vitrinapos.fiscal.Receptor.readEcf(r.xml) }
 
     fun answer(approve: Boolean) {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching { app.repo.answerReceivedEcf(r.id, approve, reason) }
@@ -1148,6 +1152,7 @@ fun ReissueEcfDialog(doc: com.vitrinapos.db.EcfDoc, onDone: (String?) -> Unit) {
         },
         confirmButton = {
             Button(enabled = ok, onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     runCatching { app.repo.reissueEcf(doc.id, type.code, rnc, name) }

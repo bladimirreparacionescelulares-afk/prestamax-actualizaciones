@@ -76,6 +76,7 @@ fun SpaSetupScreen() {
     )
     val hoursOk = Clock.parse(open) != null && Clock.parse(close) != null && Clock.parse(open)!! < Clock.parse(close)!!
     fun finish() {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching {

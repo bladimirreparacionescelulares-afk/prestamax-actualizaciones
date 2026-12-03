@@ -411,6 +411,7 @@ private fun ConnectPanel(onCancel: () -> Unit, onDone: () -> Unit) {
     val hasData = app.repo.products.collectAsState().value.isNotEmpty() || app.repo.recentSales.collectAsState().value.isNotEmpty()
 
     fun connect(h: String, port: Int, secret: String) {
+        if (busy) return
         busy = true
         error = null
         scope.launch {
@@ -563,6 +564,7 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var role by remember { mutableStateOf(existing?.role ?: if (firstUser) Roles.ADMIN else Roles.SELLER) }
     var pin by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf(existing?.active != 0L) }
     val otherAdmins = users.count { it.active == 1L && it.role == Roles.ADMIN && it.id != existing?.id }
     val lastAdmin = existing != null && existing.role == Roles.ADMIN && otherAdmins == 0
@@ -606,10 +608,13 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
         },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && (name.trim() == existing?.name || com.vitrinapos.data.userNameProblem(name) == null) && pinOk && !pinTaken,
+                enabled = !saving && name.isNotBlank() && (name.trim() == existing?.name || com.vitrinapos.data.userNameProblem(name) == null) && pinOk && !pinTaken,
                 onClick = {
+                    if (saving) return@TextButton
+                    saving = true
                     scope.launch {
-                        val id = app.repo.saveUser(existing?.id, name, pin.ifBlank { null }, if (lastAdmin) Roles.ADMIN else role, active || lastAdmin)
+                        val id = try { app.repo.saveUser(existing?.id, name, pin.ifBlank { null }, if (lastAdmin) Roles.ADMIN else role, active || lastAdmin) }
+                            finally { saving = false }
                         // Quien crea el primer usuario entra con él, para no quedarse fuera.
                         if (firstUser) app.repo.users.value.firstOrNull { it.id == id }?.let { app.repo.currentUser.value = it }
                             ?: run { app.repo.currentUser.value = app.repo.db.appUserQueries.selectById(id).executeAsOneOrNull() }
@@ -617,7 +622,7 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
                         onDismiss()
                     }
                 },
-            ) { Text("Guardar") }
+            ) { Text(if (saving) "Guardando…" else "Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
@@ -767,6 +772,7 @@ private fun MemberAccessSection(u: AppUser) {
                 TextInput(email, { email = it.trim().take(80) }, "Correo de ${u.name}", keyboard = androidx.compose.ui.text.input.KeyboardType.Email, placeholder = i?.email ?: "nombre@gmail.com")
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
+                    if (busy) return@Button
                     busy = true
                     scope.launch {
                         runCatching { cloud.inviteMember(u.id, email.ifBlank { i?.email.orEmpty() }) }

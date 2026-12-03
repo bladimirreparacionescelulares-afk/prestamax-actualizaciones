@@ -349,6 +349,7 @@ private fun ConsentDialog(client: Client, onDone: () -> Unit) {
         },
         confirmButton = {
             Button(enabled = !busy && signed, onClick = {
+                if (busy) return@Button
                 busy = true
                 val notes = (yesNo.map { "$it: ${if (answers[it] == true) "sí" else "no"}" } + listOf(
                     "Medicamentos: ${meds.trim().ifBlank { "ninguno" }}", "Alergias: ${allergies.trim().ifBlank { "ninguna" }}", "Lesiones: ${injuries.trim().ifBlank { "ninguna" }}",
@@ -408,6 +409,7 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
         },
         confirmButton = {
             Button(enabled = !busy, onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     runCatching { app.repo.useSession(pack.id, therapist, room, note, tip ?: 0) }

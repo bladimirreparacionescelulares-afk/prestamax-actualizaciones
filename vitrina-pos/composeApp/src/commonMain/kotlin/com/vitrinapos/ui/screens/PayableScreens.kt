@@ -202,6 +202,7 @@ fun PayPayableDialog(p: Payable, onDone: () -> Unit) {
         },
         confirmButton = {
             Button(enabled = ok, onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     runCatching { app.repo.payPayable(p.id, amount ?: 0, method, note) }
@@ -335,6 +336,7 @@ fun PayableFormScreen(id: Long?) {
     val dueAt = parseDay(due)
     val ok = !busy && concept.isNotBlank() && (amount ?: 0) > 0 && (due.isBlank() || dueAt != null)
     fun save() {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching {

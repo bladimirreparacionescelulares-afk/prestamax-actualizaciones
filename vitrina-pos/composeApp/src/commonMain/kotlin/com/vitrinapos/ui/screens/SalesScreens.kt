@@ -107,7 +107,7 @@ fun SalesHistoryScreen(initialRange: Int = 0) {
     val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); 2 -> Time.addDays(today, -29); else -> 0L }
     // De a poco (2.7e): las primeras 200 y más al llegar al final; los totales los calcula la base.
     var limit by remember(range) { mutableIntStateOf(PAGE) }
-    val scope = rememberCoroutineScope()
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
     var fetching by remember { mutableStateOf(false) }
     var noMore by remember(range) { mutableStateOf(false) }
     var cloudBefore by remember(range) { mutableStateOf<Long?>(null) }

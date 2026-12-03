@@ -143,6 +143,7 @@ private fun TransferCard(t: Transfer, canReceive: Boolean = false, canCancel: Bo
         val canStock = app.can(com.vitrinapos.data.Permission.ADJUST_STOCK)
         if (canReceive && canStock) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     runCatching { app.repo.receiveTransfer(t.id) }.onSuccess { app.toast("Transferencia recibida: ya está en el inventario de $to") }.onFailure { app.toast(cloudError(it)) }
@@ -205,6 +206,7 @@ private fun ReceiveDifferentDialog(t: Transfer, items: List<com.vitrinapos.db.Tr
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
+                if (busy) return@TextButton
                 busy = true; error = null
                 scope.launch {
                     runCatching { app.repo.receiveTransfer(t.id, got.toMap(), note) }
@@ -285,6 +287,7 @@ fun NewTransferScreen() {
             Button(
                 onClick = {
                     val dest = to ?: return@Button
+                    if (busy) return@Button
                     busy = true; error = null
                     scope.launch {
                         runCatching { app.repo.sendTransfer(dest, lines.map { TransferLine(it.p.id, it.qty, it.serials) }, note) }

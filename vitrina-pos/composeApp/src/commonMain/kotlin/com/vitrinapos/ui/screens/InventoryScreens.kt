@@ -1081,6 +1081,7 @@ fun SaleReturnScreen(saleId: Long) {
     val tooBig = rules.approvalAmount > 0 && amount > rules.approvalAmount
     var needAuth by remember { mutableStateOf(false) }
     fun send(by: String) {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching {

@@ -387,6 +387,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
     val step2Ok = d.problem.isNotBlank()
 
     fun save() {
+        if (busy) return
         busy = true
         scope.launch {
             try {

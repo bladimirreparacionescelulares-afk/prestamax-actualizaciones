@@ -428,6 +428,7 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
     val ok = !busy && name.isNotBlank() && service.isNotBlank() && parsed != null
     fun save() {
         val start = date + (parsed ?: return)
+        if (busy) return
         busy = true
         scope.launch {
             runCatching {
@@ -538,6 +539,7 @@ fun AppointmentDetailScreen(id: Long) {
     var busy by remember { mutableStateOf(false) }
     var tip by remember { mutableStateOf<Long?>(null) }
     fun set(status: String) {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching { app.repo.setAppointmentStatus(id, status, if (status == AppointmentStatus.DONE) tip ?: 0 else 0) }

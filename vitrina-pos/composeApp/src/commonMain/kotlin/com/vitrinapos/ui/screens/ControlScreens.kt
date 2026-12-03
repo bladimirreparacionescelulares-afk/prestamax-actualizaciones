@@ -177,6 +177,7 @@ fun MergeProductsScreen(productId: Long) {
     if (confirm) ConfirmDialog(
         "Unir productos", "${picked.joinToString(", ") { it.fullName }} se unen a \"${name.trim()}\". Esto no se puede deshacer.", "Unir",
         onConfirm = {
+            if (busy) return@ConfirmDialog
             busy = true
             scope.launch {
                 runCatching { app.repo.mergeProducts(keep.id, picked.map { it.id }, name) }

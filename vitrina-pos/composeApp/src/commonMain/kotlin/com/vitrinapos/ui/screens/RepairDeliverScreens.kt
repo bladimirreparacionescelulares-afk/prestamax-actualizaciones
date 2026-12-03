@@ -211,6 +211,7 @@ fun RepairDeliverScreen(id: Long) {
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Button(
                 onClick = {
+                    if (busy) return@Button
                     busy = true
                     scope.launch {
                         try {

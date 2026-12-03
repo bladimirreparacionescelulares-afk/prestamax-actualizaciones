@@ -195,6 +195,7 @@ fun CreditPaymentDialog(clientId: Long?, clientName: String, saleId: Long?, owed
         },
         confirmButton = {
             Button(enabled = ok, onClick = {
+                if (busy) return@Button
                 busy = true
                 scope.launch {
                     runCatching { app.repo.receiveCreditPayment(clientId, saleId, a, method, note) }

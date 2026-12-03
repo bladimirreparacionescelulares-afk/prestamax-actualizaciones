@@ -593,6 +593,7 @@ fun CheckoutScreen() {
     )
 
     fun pay(print: Boolean) {
+        if (busy) return
         busy = true
         scope.launch {
             val saleId = runCatching {

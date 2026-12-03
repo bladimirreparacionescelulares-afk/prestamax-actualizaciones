@@ -678,6 +678,7 @@ fun ChangePasswordDialog(email: String, current: String?, title: String = "Cambi
             TextButton(enabled = !busy, onClick = {
                 tried = true
                 if (problem != null || old.isBlank()) return@TextButton
+                if (busy) return@TextButton
                 busy = true
                 scope.launch {
                     runCatching { withContext(app.platform.io) { CloudClient.changePassword(app.graph.cloudUrl, ChangePasswordRequest(email, old, new1)) } }
@@ -950,6 +951,7 @@ fun CloseAccountDialog() {
         },
         confirmButton = {
             if (pending > 0) TextButton(enabled = !busy, onClick = {
+                if (busy) return@TextButton
                 busy = true; error = null
                 scope.launch {
                     pending = withContext(app.platform.io) { app.graph.sendPendingNow() }
@@ -958,6 +960,7 @@ fun CloseAccountDialog() {
                 }
             }) { Text("Enviar ahora") }
             else TextButton(enabled = !busy, onClick = {
+                if (busy) return@TextButton
                 busy = true; error = null
                 scope.launch {
                     runCatching { withContext(app.platform.io) { app.graph.signOutAccount() } }

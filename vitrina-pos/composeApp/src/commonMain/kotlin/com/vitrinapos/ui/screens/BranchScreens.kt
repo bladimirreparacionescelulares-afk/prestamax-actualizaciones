@@ -186,6 +186,7 @@ fun BranchDialog(existing: Branch?, warehouseDefault: Boolean = false, onDone: (
         },
         confirmButton = {
             TextButton(enabled = !busy && name.isNotBlank(), onClick = {
+                if (busy) return@TextButton
                 busy = true; error = null
                 scope.launch {
                     runCatching { app.repo.saveBranch(existing?.id, name, address, phone, existing?.active != 0L, warehouse) }

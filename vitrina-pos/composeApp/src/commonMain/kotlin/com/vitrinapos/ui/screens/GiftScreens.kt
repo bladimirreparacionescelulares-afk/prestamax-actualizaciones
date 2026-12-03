@@ -284,6 +284,7 @@ fun GiftBatchFormScreen(id: Long?) {
     }
     val ok = !busy && missing.isEmpty()
     fun save() {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching {
@@ -449,6 +450,7 @@ fun GiftBatchDetailScreen(id: Long) {
     var voiding by remember { mutableStateOf<String?>(null) }
     var reason by remember { mutableStateOf("") }
     fun print() {
+        if (busy) return
         busy = true
         scope.launch {
             val f = runCatching { app.giftPdf(id, back) }.getOrNull()
@@ -548,6 +550,7 @@ fun GiftRedeemScreen(initial: String) {
     var busy by remember { mutableStateOf(false) }
     val clients by app.repo.clients.collectAsState()
     fun redeem(clientId: Long?, then: String) {
+        if (busy) return
         busy = true
         scope.launch {
             runCatching { app.repo.redeemGift(normalized, clientId) }

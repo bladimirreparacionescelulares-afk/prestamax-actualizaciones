@@ -327,6 +327,17 @@ data class ChangesPage(val changes: List<com.vitrinapos.net.Change>, val last: L
 /** Sin conexión. [maybeApplied]: la petición salió y se cortó la respuesta; pudo haberse aplicado (2.7b). */
 class OfflineException(message: String, val maybeApplied: Boolean = false) : IOException(message)
 
+/** Marca el trabajo que sale de un toque en pantalla (cada toque, el suyo): ver Repository.once. */
+class UiTap : kotlin.coroutines.AbstractCoroutineContextElement(UiTap) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<UiTap>
+}
+
+/** Un toque repetido del mismo botón: se detiene sin hacer nada (como una cancelación, no muestra error). */
+class RepeatedTap : kotlinx.coroutines.CancellationException("")
+
+/** Ventana en la que la misma operación, ya hecha, se toma como toque repetido. */
+const val REPEAT_MS = 2_500L
+
 /** Una regla del negocio impide la operación (caja cerrada, sin stock…). El mensaje se muestra tal cual. */
 class RuleException(message: String) : IllegalStateException(message)
 
@@ -589,10 +600,55 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Ejecutar operaciones =================
 
-    private suspend fun run(op: Op): JsonElement {
+    private suspend fun run(op: Op, key: Any = op): JsonElement = once(key) {
         val r = remote
-        return if (r == null) withContext(io) { applyLocal(op) } else remoteWork { r.execute(op, UUID.randomUUID().toString()) }
+        if (r == null) withContext(io) { applyLocal(op) }
+        else {
+            // Si se cortó la conexión mientras se guardaba y la persona lo intenta otra vez igual, se manda con el mismo
+            // identificador: si la primera vez sí llegó, la nube no lo hace dos veces.
+            val opId = synchronized(running) { uncertain.remove(key) } ?: UUID.randomUUID().toString()
+            try {
+                remoteWork { r.execute(op, opId) }
+            } catch (e: OfflineException) {
+                if (e.maybeApplied) synchronized(running) { uncertain[key] = opId }
+                throw e
+            }
+        }
     }
+
+    /** Operaciones que pudieron llegar a la nube cuando se cortó la red: su identificador, para reintentarlas sin duplicar. */
+    private val uncertain = HashMap<Any, String>()
+
+    /**
+     * Un toque repetido no repite lo que hace el botón (doble clic, equipo o internet lentos). Solo cuenta para lo que
+     * sale de un toque en pantalla ([UiTap]): la misma operación pedida por otro toque mientras se guarda, o en los
+     * [keepMs] siguientes a que salió bien, no se ejecuta otra vez. Ese toque repetido se detiene en silencio
+     * ([RepeatedTap]): sin mensajes ni pantallas de más; la pantalla del primero sigue normal.
+     * Lo que la app hace por sí sola (o un mismo toque que repite algo a propósito) no se toca.
+     */
+    private suspend fun <T> once(key: Any, keepMs: Long = REPEAT_MS, block: suspend () -> T): T {
+        val tap = kotlin.coroutines.coroutineContext[UiTap] ?: return block()
+        val repeated = synchronized(running) {
+            val now = System.currentTimeMillis()
+            done.entries.removeIf { now - it.value.second > REPEAT_MS }
+            val other = running[key]?.let { it != tap } == true || done[key]?.let { it.first != tap } == true
+            if (!other) running[key] = tap
+            other
+        }
+        if (repeated) throw RepeatedTap()
+        var ok = false
+        try {
+            return block().also { ok = true }
+        } finally {
+            synchronized(running) {
+                if (running[key] == tap) running.remove(key)
+                if (ok && keepMs > 0) done[key] = tap to System.currentTimeMillis()
+            }
+        }
+    }
+
+    private val running = HashMap<Any, UiTap>()
+    private val done = HashMap<Any, Pair<UiTap, Long>>()
 
     /** Cuántas cosas se están guardando en la nube ahora mismo (la pantalla muestra que está trabajando). */
     val working = MutableStateFlow(0)
@@ -929,6 +985,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             // El nombre es de la persona: sin letras parece un PIN y se mostraría en pantalla.
                             val oldName = op.id?.let { db.appUserQueries.selectById(it).executeAsOneOrNull()?.name }
                             if (op.name.trim() != oldName) userNameProblem(op.name)?.let { throw RuleException(it) }
+                            // Dos usuarios con el mismo nombre se confunden al elegir quién entra.
+                            db.appUserQueries.selectAll().executeAsList()
+                                .firstOrNull { it.id != op.id && it.active == 1L && it.name.trim().equals(op.name.trim(), ignoreCase = true) }
+                                ?.let { throw RuleException("Ya hay un usuario llamado ${it.name}. Usa otro nombre (por ejemplo, con el apellido).") }
                         }.let {
                         if (op.id == null) {
                             db.appUserQueries.insert(op.name.trim(), op.pinHash ?: "", op.role, if (op.active) 1 else 0, now)
@@ -2632,6 +2692,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays,
         )
+        // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
+        return once(op.copy(createdAt = 0), keepMs = 0) { recordSaleOp(op) }
+    }
+
+    private suspend fun recordSaleOp(op: Op.RecordSale): Long {
+        val lines = op.lines; val giftPays = op.giftPays
         val r = remote ?: return withContext(io) { applyLocal(op) }.asId()
         val opId = UUID.randomUUID().toString()
         // Las tarjetas de regalo se revisan en la nube (o en el principal): sin conexión no se pueden vender ni usar.
@@ -2709,7 +2775,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (qty !in 1..GiftCards.MAX_BATCH) throw RuleException("Se pueden hacer de 1 a ${GiftCards.MAX_BATCH} tarjetas por lote")
         val taken = withContext(io) { db.giftQueries.allCards().executeAsList().map { it.code }.toSet() }
         val codes = GiftCards.newCodes(name, qty, taken)
-        return run(Op.CreateGiftBatch(name, kind, amount, productId, price, sold, expiresAt, template, title, message, background, codes, userName)).asId()
+        val op = Op.CreateGiftBatch(name, kind, amount, productId, price, sold, expiresAt, template, title, message, background, codes, userName)
+        return run(op, op.copy(codes = emptyList())).asId()
     }
 
     suspend fun updateGiftBatch(id: Long, name: String, template: String, title: String, message: String, background: String?) {
@@ -3153,8 +3220,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Usuarios =================
 
-    suspend fun saveUser(id: Long?, name: String, pin: String?, role: String, active: Boolean): Long =
-        run(Op.SaveUser(id, name, pin?.takeIf { it.isNotBlank() }?.let { Crypto.pinHash(it) }, role, active)).asId()
+    suspend fun saveUser(id: Long?, name: String, pin: String?, role: String, active: Boolean): Long {
+        // El PIN se guarda con sal (cada vez distinto): el toque repetido se reconoce por lo que escribió la persona.
+        val key = listOf("usuario", id, name.trim(), pin, role, active)
+        val hash = pin?.takeIf { it.isNotBlank() }?.let { withContext(io) { Crypto.pinHash(it) } }
+        return run(Op.SaveUser(id, name, hash, role, active), key).asId()
+    }
 
     fun checkPin(user: AppUser, pin: String): Boolean = Crypto.verifyPin(user.pinHash, pin)
 

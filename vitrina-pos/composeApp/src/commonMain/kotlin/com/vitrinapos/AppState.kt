@@ -456,6 +456,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val snackbar = SnackbarHostState()
 
     fun toast(msg: String) {
+        // Un toque repetido se detiene sin mensaje (queda vacío o solo con el comienzo "No se pudo…:").
+        if (msg.isBlank() || msg.trimEnd().endsWith(":")) return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(msg)
