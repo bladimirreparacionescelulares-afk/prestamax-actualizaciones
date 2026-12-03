@@ -486,6 +486,25 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (l.qty > 1) cart[i] = l.copy(qty = l.qty - 1, serials = l.serials.dropLast(1)) else cart.removeAt(i)
     }
 
+    /**
+     * Quita el producto de la línea del carrito (el zafacón rojo). Si el producto va con ofertas por cantidad,
+     * se quitan todas sus unidades sueltas. Aparece "Deshacer" por si se tocó sin querer.
+     */
+    fun removeLine(index: Int) {
+        val line = cart.getOrNull(index) ?: return
+        val p = line.productId?.let { id -> repo.products.value.firstOrNull { it.id == id } }
+        val gone = if (p != null && hasDeals(p) && line.isLoose(p)) cart.filter { it.isLoose(p) } else listOf(line)
+        val at = cart.indexOf(gone.first()).coerceAtLeast(0)
+        cart.removeAll { l -> gone.any { it === l } }
+        lastActivity = com.vitrinapos.data.Time.now()
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val name = line.name.substringBefore(" · ")
+            val r = snackbar.showSnackbar("Se quitó $name", actionLabel = "Deshacer", duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) cart.addAll(at.coerceAtMost(cart.size), gone)
+        }
+    }
+
     fun clearCart() {
         cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear()
     }

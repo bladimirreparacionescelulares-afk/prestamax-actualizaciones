@@ -482,6 +482,12 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
             if (line.serials.isNotEmpty()) Text("IMEI " + line.serials.joinToString(", "), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 3)
         }
         QtyStepper(line.qty, { app.setLineQty(index, it) })
+        // Zafacón rojo: quita el producto del carrito de una vez.
+        Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(AppTheme.extra.dangerSoft).clickable(onClickLabel = "Quitar del carrito") { app.removeLine(index) },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Delete, "Quitar del carrito", tint = AppTheme.extra.danger, modifier = Modifier.size(20.dp)) }
     }
     var pendingPrice by remember { mutableStateOf<Pair<Double, Long>?>(null) }
     fun apply(qty: Double, price: Long) {

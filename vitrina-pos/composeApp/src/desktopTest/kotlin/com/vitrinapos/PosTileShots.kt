@@ -32,6 +32,24 @@ class PosTileShots {
                 .forEach { (n, c, p) -> repo.saveProduct(ProductDraft(null, n, c, null, null, p / 3, p, 8.0, 1.0, "und", true, true, null, "")) }
             repo.products.first { it.size >= 6 }
         }
+        // El carrito con el zafacón rojo: en la computadora (al lado) y en el celular (Cobrar), claro y oscuro.
+        for ((name, w, h, dark) in listOf(Quad("carrito-pc", 1280, 800, false), Quad("cobrar-cel", 412, 880, true), Quad("cobrar-cel-claro", 412, 880, false))) {
+            runBlocking { repo.updateSettings { it.copy(posView = "GRID", themeMode = if (dark) com.vitrinapos.ui.theme.ThemeModes.DARK else com.vitrinapos.ui.theme.ThemeModes.LIGHT) } }
+            ImageComposeScene(w * 2, h * 2, Density(2f)) {
+                App(g) { app ->
+                    app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first()
+                    val ps = app.repo.products.value
+                    app.addToCart(ps.first { it.code == "AUD-210" }); app.addToCart(ps.first { it.code == "AUD-305" }); app.addToCart(ps.first { it.code == "CBL-002" }, 2.0)
+                    app.selectTab(Screen.Pos)
+                    if (w < 600) app.open(Screen.Checkout)
+                }
+            }.use { sc ->
+                var t = 0L
+                repeat(40) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            }
+        }
+        runBlocking { repo.updateSettings { it.copy(themeMode = com.vitrinapos.ui.theme.ThemeModes.DARK) } }
         for (view in listOf("GRID", "LIST")) {
             runBlocking { repo.updateSettings { it.copy(posView = view) } }
             ImageComposeScene(412 * 2, 880 * 2, Density(2f)) {
@@ -49,3 +67,5 @@ class PosTileShots {
         }
     }
 }
+
+private data class Quad(val a: String, val b: Int, val c: Int, val d: Boolean)
