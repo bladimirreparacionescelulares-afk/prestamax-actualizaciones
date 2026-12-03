@@ -331,7 +331,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Entra a", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     places.forEach { b ->
-                        androidx.compose.material3.FilterChip(selected = target == b.id, onClick = { target = b.id },
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = target == b.id, onClick = { target = b.id },
                             label = { Text(b.name + if (b.warehouse == 1L) " (almacén)" else "") }, shape = RoundedCornerShape(10.dp))
                     }
                 }
@@ -341,7 +341,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Vence en", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     listOf(15, 30, 45, 60, 90).forEach { d ->
-                        androidx.compose.material3.FilterChip(selected = creditDays == d, onClick = { creditDays = d }, label = { Text("$d días") }, shape = RoundedCornerShape(10.dp))
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = creditDays == d, onClick = { creditDays = d }, label = { Text("$d días") }, shape = RoundedCornerShape(10.dp))
                     }
                 }
             }
@@ -371,7 +371,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Se compra por", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                             (listOf<com.vitrinapos.data.Pack?>(null) + pres).forEach { k ->
-                                androidx.compose.material3.FilterChip(selected = l.pack == k, onClick = {
+                                com.vitrinapos.ui.components.FlatFilterChip(selected = l.pack == k, onClick = {
                                     // Al cambiar, el costo se pasa a la nueva presentación.
                                     val unit = l.unitCost
                                     lines[i] = l.copy(pack = k, cost = Math.round(unit * (k?.qty ?: 1.0)))

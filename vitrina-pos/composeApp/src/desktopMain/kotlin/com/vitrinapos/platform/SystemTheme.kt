@@ -47,6 +47,22 @@ object SystemTheme {
         fun DwmSetWindowAttribute(hwnd: WinDef.HWND, attribute: Int, value: IntByReference, size: Int): Int
     }
 
+    /**
+     * Pantalla completa de verdad en Windows 11: sin las esquinas redondeadas ni el borde fino que pone el sistema
+     * (por las esquinas se veía el fondo del escritorio). Al salir vuelven a ser las de siempre.
+     */
+    fun fullscreenLook(window: java.awt.Window, full: Boolean) {
+        if (!windows) return
+        runCatching {
+            val dwm = Native.load("dwmapi", Dwm::class.java)
+            val hwnd = WinDef.HWND(Native.getWindowPointer(window))
+            // 33 = DWMWA_WINDOW_CORNER_PREFERENCE: 1 = sin redondear, 0 = lo normal.
+            dwm.DwmSetWindowAttribute(hwnd, 33, IntByReference(if (full) 1 else 0), 4)
+            // 34 = DWMWA_BORDER_COLOR: 0xFFFFFFFE = sin borde, 0xFFFFFFFF = el normal.
+            dwm.DwmSetWindowAttribute(hwnd, 34, IntByReference(if (full) 0xFFFFFFFE.toInt() else 0xFFFFFFFF.toInt()), 4)
+        }
+    }
+
     /** Barra de título oscura o clara, según el tema de la app (Windows 10/11 y Mac). */
     fun applyToWindow(window: java.awt.Window, dark: Boolean) {
         runCatching {

@@ -297,8 +297,8 @@ fun SaleDetailScreen(id: Long) {
                         EcfDeliveryBlock(d)
                     }
                     if (creditNote != null) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.FilterChip(selected = !showCreditNote, onClick = { showCreditNote = false }, label = { Text("Factura") })
-                        androidx.compose.material3.FilterChip(selected = showCreditNote, onClick = { showCreditNote = true }, label = { Text("Nota de crédito") })
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = !showCreditNote, onClick = { showCreditNote = false }, label = { Text("Factura") })
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = showCreditNote, onClick = { showCreditNote = true }, label = { Text("Nota de crédito") })
                     }
                 }
             }

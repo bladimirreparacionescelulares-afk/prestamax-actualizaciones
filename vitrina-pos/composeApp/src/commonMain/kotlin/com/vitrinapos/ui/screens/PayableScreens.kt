@@ -111,7 +111,7 @@ fun PayablesScreen() {
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Por pagar · ${open.size}", "Vencidas · ${sum.overdueCount}", "Pagadas", "Por proveedor").forEachIndexed { i, l ->
-                    FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }, shape = RoundedCornerShape(10.dp))
                 }
             }
             val list = when (tab) { 0 -> open; 1 -> open.filter { (it.dueAt ?: Long.MAX_VALUE) < now }; 2 -> paid; else -> emptyList() }
@@ -194,7 +194,7 @@ fun PayPayableDialog(p: Payable, onDone: () -> Unit) {
                 Text("${p.supplierName.ifBlank { p.concept }} · se deben ${Money.format(p.balance, sym)}", fontWeight = FontWeight.SemiBold)
                 MoneyInput(amount, { amount = it }, "Cuánto pagas", error = if ((amount ?: 0) > p.balance) "Es más de lo que se debe" else null)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PaymentMethods.all.forEach { m -> FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) }, shape = RoundedCornerShape(10.dp)) }
+                    PaymentMethods.all.forEach { m -> com.vitrinapos.ui.components.FlatFilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) }, shape = RoundedCornerShape(10.dp)) }
                 }
                 if (method == PaymentMethods.CASH) Text("El efectivo sale de la caja abierta de este equipo.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 TextInput(note, { note = it }, "Nota (opcional)", placeholder = "Transferencia #4521")
@@ -354,8 +354,8 @@ fun PayableFormScreen(id: Long?) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!auto) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = kind == Payables.EXPENSE, onClick = { kind = Payables.EXPENSE }, label = { Text("Gasto fijo (luz, alquiler…)") }, shape = RoundedCornerShape(10.dp))
-                FilterChip(selected = kind == Payables.OTHER, onClick = { kind = Payables.OTHER }, label = { Text("Otra cuenta") }, shape = RoundedCornerShape(10.dp))
+                com.vitrinapos.ui.components.FlatFilterChip(selected = kind == Payables.EXPENSE, onClick = { kind = Payables.EXPENSE }, label = { Text("Gasto fijo (luz, alquiler…)") }, shape = RoundedCornerShape(10.dp))
+                com.vitrinapos.ui.components.FlatFilterChip(selected = kind == Payables.OTHER, onClick = { kind = Payables.OTHER }, label = { Text("Otra cuenta") }, shape = RoundedCornerShape(10.dp))
             }
             if (!auto) TextInput(concept, { concept = it }, "Qué se paga *", placeholder = if (kind == Payables.EXPENSE) "Luz, alquiler del local, internet…" else "Préstamo, mercancía…")
             if (!auto) TextInput(supplierName, { supplierName = it }, "A quién (opcional)", placeholder = "Edesur, Claro, dueño del local…")

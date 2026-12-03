@@ -484,7 +484,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                     TextInput(d.brand, { d = d.copy(brand = it) }, "Marca")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DeviceTypes.brands[d.deviceType].orEmpty().forEach { b ->
-                            FilterChip(selected = d.brand == b, onClick = { d = d.copy(brand = b) }, label = { Text(b, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
+                            com.vitrinapos.ui.components.FlatFilterChip(selected = d.brand == b, onClick = { d = d.copy(brand = b) }, label = { Text(b, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
                         }
                     }
                     TextInput(d.model, { d = d.copy(model = it) }, "Modelo", error = if (showErrors && d.brand.isBlank() && d.model.isBlank()) "Escribe la marca o el modelo" else null)
@@ -538,7 +538,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                     val acc = d.accessories.split(',').filter { it.isNotBlank() }.toSet()
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Accessories.all.forEach { a ->
-                            FilterChip(selected = a in acc, onClick = {
+                            com.vitrinapos.ui.components.FlatFilterChip(selected = a in acc, onClick = {
                                 d = d.copy(accessories = (if (a in acc) acc - a else acc + a).joinToString(","))
                             }, label = { Text(a) }, shape = RoundedCornerShape(10.dp))
                         }
@@ -584,15 +584,15 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                     SectionTitle("Entrega estimada")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0 to "Hoy", 1 to "Mañana", 2 to "2 días", 3 to "3 días", 7 to "1 semana", 15 to "15 días").forEach { (n, t) ->
-                            FilterChip(selected = etaDays == n, onClick = { etaDays = n }, label = { Text(t) }, shape = RoundedCornerShape(10.dp))
+                            com.vitrinapos.ui.components.FlatFilterChip(selected = etaDays == n, onClick = { etaDays = n }, label = { Text(t) }, shape = RoundedCornerShape(10.dp))
                         }
                     }
                     val eta = etaDays?.let { Time.addDays(Time.startOfDay(), it) } ?: d.estimatedAt
                     eta?.let { Text("${Time.weekday(it).replaceFirstChar { c -> c.uppercase() }} ${Time.longDate(it)}", fontSize = 13.sp, color = AppTheme.extra.muted) }
                     SectionTitle("Técnico")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = d.technician.isBlank(), onClick = { d = d.copy(technician = "") }, label = { Text("Sin asignar") }, shape = RoundedCornerShape(10.dp))
-                        techs.forEach { u -> FilterChip(selected = d.technician == u.name, onClick = { d = d.copy(technician = u.name) }, label = { Text(u.name) }, shape = RoundedCornerShape(10.dp)) }
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = d.technician.isBlank(), onClick = { d = d.copy(technician = "") }, label = { Text("Sin asignar") }, shape = RoundedCornerShape(10.dp))
+                        techs.forEach { u -> com.vitrinapos.ui.components.FlatFilterChip(selected = d.technician == u.name, onClick = { d = d.copy(technician = u.name) }, label = { Text(u.name) }, shape = RoundedCornerShape(10.dp)) }
                     }
                     if (techs.isEmpty()) TextInput(d.technician, { d = d.copy(technician = it) }, "Nombre del técnico (opcional)")
                     TextInput(d.warrantyDays.toString(), { d = d.copy(warrantyDays = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) }, "Días de garantía de la reparación", keyboard = KeyboardType.Number)

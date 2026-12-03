@@ -187,7 +187,7 @@ private fun ColumnScope.HoursStep(open: String, onOpen: (String) -> Unit, close:
             Text("Minutos para preparar la cabina entre citas", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0, 5, 10, 15).forEach { m ->
-                    FilterChip(selected = buffer == m, onClick = { onBuffer(m) }, label = { Text(if (m == 0) "Nada" else "$m min") }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = buffer == m, onClick = { onBuffer(m) }, label = { Text(if (m == 0) "Nada" else "$m min") }, shape = RoundedCornerShape(10.dp))
                 }
             }
         }

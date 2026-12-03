@@ -337,14 +337,14 @@ fun LabelDesignerScreen() {
                 Text("Tamaño de la etiqueta (mm)", fontWeight = FontWeight.SemiBold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LabelSize.presets.forEach { sz ->
-                        FilterChip(
+                        com.vitrinapos.ui.components.FlatFilterChip(
                             selected = opts.widthMm == sz.w && opts.heightMm == sz.h,
                             onClick = { opts = opts.copy(widthMm = sz.w, heightMm = sz.h) },
                             label = { Text(sz.text) }, shape = RoundedCornerShape(12.dp),
                         )
                     }
                     val isCustom = LabelSize.presets.none { it.w == opts.widthMm && it.h == opts.heightMm }
-                    FilterChip(
+                    com.vitrinapos.ui.components.FlatFilterChip(
                         selected = isCustom, onClick = { custom = true },
                         label = { Text(if (isCustom) "${fmt(opts.widthMm)} × ${fmt(opts.heightMm)}" else "Otro tamaño…") }, shape = RoundedCornerShape(12.dp),
                     )

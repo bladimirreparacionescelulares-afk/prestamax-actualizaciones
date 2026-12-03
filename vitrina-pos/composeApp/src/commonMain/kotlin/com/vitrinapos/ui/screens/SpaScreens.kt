@@ -101,10 +101,10 @@ fun SpaScreen(initialTab: Int = 0) {
             if (app.can(Permission.CATALOG_EDIT)) SquareIconButton(Icons.Rounded.Add, "Nuevo paquete", primary = true) { app.open(Screen.ProductForm()) }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Clientes · ${active.size}") }, shape = RoundedCornerShape(10.dp))
-            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Paquetes · ${packs.size}") }, shape = RoundedCornerShape(10.dp))
-            FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Terapeutas") }, shape = RoundedCornerShape(10.dp))
-            FilterChip(selected = tab == 3, onClick = { tab = 3 }, label = { Text("Reportes") }, shape = RoundedCornerShape(10.dp))
+            com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Clientes · ${active.size}") }, shape = RoundedCornerShape(10.dp))
+            com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Paquetes · ${packs.size}") }, shape = RoundedCornerShape(10.dp))
+            com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Terapeutas") }, shape = RoundedCornerShape(10.dp))
+            com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 3, onClick = { tab = 3 }, label = { Text("Reportes") }, shape = RoundedCornerShape(10.dp))
         }
         if (tab == 0) SearchBox(query, { query = it }, "Buscar cliente", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         LazyColumn(
@@ -333,9 +333,9 @@ private fun ConsentDialog(client: Client, onDone: () -> Unit) {
                 yesNo.forEach { q ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(q, Modifier.weight(1f))
-                        FilterChip(selected = answers[q] == false, onClick = { answers[q] = false }, label = { Text("No") }, shape = RoundedCornerShape(10.dp))
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = answers[q] == false, onClick = { answers[q] = false }, label = { Text("No") }, shape = RoundedCornerShape(10.dp))
                         Spacer(Modifier.width(6.dp))
-                        FilterChip(selected = answers[q] == true, onClick = { answers[q] = true }, label = { Text("Sí") }, shape = RoundedCornerShape(10.dp))
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = answers[q] == true, onClick = { answers[q] = true }, label = { Text("Sí") }, shape = RoundedCornerShape(10.dp))
                     }
                 }
                 TextInput(meds, { meds = it }, "Medicamentos", placeholder = "Ninguno")
@@ -394,13 +394,13 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
                 if (names.isNotEmpty()) {
                     Text("Terapeuta", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        names.forEach { n -> FilterChip(selected = therapist == n, onClick = { therapist = n }, label = { Text(n) }, shape = RoundedCornerShape(10.dp)) }
+                        names.forEach { n -> com.vitrinapos.ui.components.FlatFilterChip(selected = therapist == n, onClick = { therapist = n }, label = { Text(n) }, shape = RoundedCornerShape(10.dp)) }
                     }
                 } else TextInput(therapist, { therapist = it }, "Terapeuta")
                 if (rooms.isNotEmpty()) {
                     Text("Cabina", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        rooms.forEach { r -> FilterChip(selected = room == r, onClick = { room = r }, label = { Text(r) }, shape = RoundedCornerShape(10.dp)) }
+                        rooms.forEach { r -> com.vitrinapos.ui.components.FlatFilterChip(selected = room == r, onClick = { room = r }, label = { Text(r) }, shape = RoundedCornerShape(10.dp)) }
                     }
                 }
                 TextInput(note, { note = it }, "Nota de la sesión (opcional)", placeholder = "Presión media, aceite de lavanda…")

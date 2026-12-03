@@ -147,7 +147,7 @@ fun MembershipsScreen() {
                 if (now < 0) Unit
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                tabs.forEachIndexed { i, (l, _) -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }, shape = RoundedCornerShape(10.dp)) }
+                tabs.forEachIndexed { i, (l, _) -> com.vitrinapos.ui.components.FlatFilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }, shape = RoundedCornerShape(10.dp)) }
             }
             val list = tabs[tab].second.sortedWith(compareBy<MemberRow> { !it.overdue }.thenBy { !it.due }.thenBy { it.client.name.lowercase() })
             if (list.isEmpty()) EmptyState(Icons.Rounded.CardMembership, if (rows.isEmpty()) "Todavía no hay miembros" else "Nadie aquí",
@@ -311,7 +311,7 @@ private fun EnrollDialog(plans: List<Product>, clients: List<Client>, onDone: ()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (plans.isEmpty()) Text("No hay planes: crea un servicio con “Membresía mensual” encendido (Planes → Nuevo plan).", fontSize = 13.sp)
                 plans.forEach { p ->
-                    FilterChip(selected = plan?.id == p.id, onClick = { plan = p }, label = { Text("${p.name} · ${Money.format(p.price, sym)}") }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = plan?.id == p.id, onClick = { plan = p }, label = { Text("${p.name} · ${Money.format(p.price, sym)}") }, shape = RoundedCornerShape(10.dp))
                 }
                 OutlinedButton(onClick = { pick = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text(client?.name ?: "Elegir cliente") }
                 Text("Se cobra el primer mes en Vender; al pagar, queda en Membresías con sus sesiones.", fontSize = 12.sp, color = AppTheme.extra.muted)

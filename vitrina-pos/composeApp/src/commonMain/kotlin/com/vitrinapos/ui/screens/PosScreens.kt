@@ -244,7 +244,7 @@ fun PosScreen(wide: Boolean) {
 
 @Composable
 fun CategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
+    com.vitrinapos.ui.components.FlatFilterChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
@@ -686,7 +686,7 @@ fun CheckoutScreen() {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.vitrinapos.fiscal.EcfType.forSale.forEach { t ->
                         val label = if (t == com.vitrinapos.fiscal.EcfType.GUBERNAMENTAL) "Gobierno" else t.short
-                        FilterChip(selected = ecfType == t, onClick = { ecfType = t }, label = { Text("$label ${t.prefix}", fontSize = 12.sp, maxLines = 1) }, shape = RoundedCornerShape(10.dp))
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = ecfType == t, onClick = { ecfType = t }, label = { Text("$label ${t.prefix}", fontSize = 12.sp, maxLines = 1) }, shape = RoundedCornerShape(10.dp))
                     }
                 }
                 if (needsRnc || bigConsumo || buyerId.isNotBlank()) {
@@ -750,7 +750,7 @@ fun CheckoutScreen() {
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(quickAmounts(due)) { amount ->
-                        FilterChip(
+                        com.vitrinapos.ui.components.FlatFilterChip(
                             selected = received == amount,
                             onClick = { received = amount },
                             label = { Text(if (amount == due) "Exacto" else Money.format(amount, s.currencySymbol)) },
@@ -875,14 +875,14 @@ private fun CheckoutCreditCard(
         MoneyInput(down, onDown, "Abono inicial (opcional)", error = if (d >= total) "Si paga todo, cóbrala de contado" else null)
         if (d > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
             PaymentMethods.all.forEach { m ->
-                FilterChip(selected = downMethod == m, onClick = { onDownMethod(m) }, label = { Text(m, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
+                com.vitrinapos.ui.components.FlatFilterChip(selected = downMethod == m, onClick = { onDownMethod(m) }, label = { Text(m, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
             }
         }
         Spacer(Modifier.height(8.dp))
         Text("Plazo para pagar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(7, 15, 30, 45, 60, 90).forEach { n ->
-                FilterChip(selected = days == n, onClick = { onDays(n) }, label = { Text("$n días", fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
+                com.vitrinapos.ui.components.FlatFilterChip(selected = days == n, onClick = { onDays(n) }, label = { Text("$n días", fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
             }
         }
         Text("Vence el ${com.vitrinapos.data.Time.date(com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), days))}", fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -917,7 +917,7 @@ fun DiscountDialog(gross: Long, current: Long, symbol: String, maxFree: Long = g
                 Text("O un porcentaje:", style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(5, 10, 15, 20).forEach { pct ->
-                        FilterChip(selected = false, onClick = { amount = gross * pct / 100 }, label = { Text("$pct %") })
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = false, onClick = { amount = gross * pct / 100 }, label = { Text("$pct %") })
                     }
                 }
                 if ((amount ?: 0) > gross) Text("El descuento no puede ser mayor que ${Money.format(gross, symbol)}", color = MaterialTheme.colorScheme.error)

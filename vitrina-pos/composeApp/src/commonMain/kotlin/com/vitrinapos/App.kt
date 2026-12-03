@@ -133,7 +133,10 @@ private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || th
 
 @Composable
 fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
-    val scope = rememberCoroutineScope()
+    // Lo que la app hace por su cuenta (avisos, revisiones) nunca la cierra: si falla, se anota y sigue.
+    val scope = rememberCoroutineScope {
+        kotlinx.coroutines.CoroutineExceptionHandler { _, e -> runCatching { com.vitrinapos.data.CrashLog.record(e) }; e.printStackTrace() }
+    }
     val app = remember(graph) { AppState(graph, scope).also(onReady) }
     app.requestPrinterPermission = rememberPrinterPermission()
     // Tema (2.5): el que eligió este equipo, o el del sistema al día aunque la app esté abierta.

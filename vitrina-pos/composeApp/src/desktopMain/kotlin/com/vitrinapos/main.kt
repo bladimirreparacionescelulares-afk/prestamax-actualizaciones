@@ -31,6 +31,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.vitrinapos.data.AppGraph
 import com.vitrinapos.platform.DesktopPlatform
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main() {
     // En Mac, la barra de título sigue la apariencia (se ajusta con el tema de la app).
     System.setProperty("apple.awt.application.appearance", "system")
@@ -43,8 +44,29 @@ fun main() {
         // Se recuerda aquí si está en pantalla completa: en Windows la ventana a veces dice "maximizada" estando completa,
         // y entonces el segundo F11 no salía.
         var full by remember { mutableStateOf(false) }
+        var awtWindow: java.awt.Window? = null
+        // La app nunca se cierra sola: si algo falla dentro de la ventana, el error se anota (va al panel) y la ventana
+        // se vuelve a abrir limpia, en la pantalla del PIN. Solo se cierra cuando la persona la cierra.
+        var restarts by remember { mutableStateOf(0) }
+        var lastRestart by remember { mutableStateOf(0L) }
+        val survive = remember {
+            androidx.compose.ui.window.WindowExceptionHandlerFactory { _ ->
+                androidx.compose.ui.window.WindowExceptionHandler { e ->
+                    runCatching { com.vitrinapos.data.CrashLog.record(e) }
+                    e.printStackTrace()
+                    val now = System.currentTimeMillis()
+                    // Si fallara una y otra vez sin parar, se espera un momento entre intentos.
+                    val wait = if (now - lastRestart < 5_000) 2_000L else 0L
+                    lastRestart = now
+                    javax.swing.Timer(wait.toInt().coerceAtLeast(1)) { restarts++ }.apply { isRepeats = false; start() }
+                }
+            }
+        }
+        CompositionLocalProvider(androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides survive) {
+        key(restarts) {
         fun leaveFull() {
             full = false
+            awtWindow?.let { com.vitrinapos.platform.SystemTheme.fullscreenLook(it, false) }
             state.placement = WindowPlacement.Floating
             if (before == WindowPlacement.Maximized) state.placement = WindowPlacement.Maximized
         }
@@ -65,6 +87,16 @@ fun main() {
             },
         ) {
             window.minimumSize = java.awt.Dimension(420, 640)
+            awtWindow = window
+            // En pantalla completa la ventana ocupa toda la pantalla donde está (con la barra de tareas y los bordes).
+            LaunchedEffect(full) {
+                if (!full) return@LaunchedEffect
+                com.vitrinapos.platform.SystemTheme.fullscreenLook(window, true)
+                delay(350)
+                val screen = window.graphicsConfiguration?.bounds
+                if (screen != null && window.bounds != screen) window.bounds = screen
+                com.vitrinapos.platform.SystemTheme.fullscreenLook(window, true)
+            }
             // Barra de título oscura en modo oscuro (2.5).
             androidx.compose.runtime.LaunchedEffect(com.vitrinapos.ui.theme.ThemeState.dark) {
                 com.vitrinapos.platform.SystemTheme.applyToWindow(window, com.vitrinapos.ui.theme.ThemeState.dark)
@@ -73,6 +105,8 @@ fun main() {
                 App(graph)
                 FullScreenNotice(notice, full)
             }
+        }
+        }
         }
     }
 }

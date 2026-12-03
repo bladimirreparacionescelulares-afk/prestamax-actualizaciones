@@ -121,8 +121,8 @@ fun ReceivablesScreen() {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !onlyLate, onClick = { onlyLate = false }, label = { Text("Todos · ${byClient.size}") }, shape = RoundedCornerShape(10.dp))
-                    FilterChip(selected = onlyLate, onClick = { onlyLate = true }, label = { Text("Vencidos · ${byClient.count { it.third > 0 }}") }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = !onlyLate, onClick = { onlyLate = false }, label = { Text("Todos · ${byClient.size}") }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = onlyLate, onClick = { onlyLate = true }, label = { Text("Vencidos · ${byClient.count { it.third > 0 }}") }, shape = RoundedCornerShape(10.dp))
                 }
             }
             if (shown.isEmpty()) item {
@@ -178,7 +178,7 @@ fun CreditPaymentDialog(clientId: Long?, clientName: String, saleId: Long?, owed
                 MoneyInput(amount, { amount = it }, "Monto del abono", error = if (a > owed) "Debe ${Money.format(owed, sym)}" else null)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(owed to "Todo", owed / 2 to "La mitad").filter { it.first > 0 }.forEach { (v, l) ->
-                        FilterChip(selected = amount == v, onClick = { amount = v }, label = { Text(l) }, shape = RoundedCornerShape(10.dp))
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = amount == v, onClick = { amount = v }, label = { Text(l) }, shape = RoundedCornerShape(10.dp))
                     }
                 }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -289,7 +289,7 @@ fun CreditLimitDialog(client: Client, onDone: () -> Unit) {
                 MoneyInput(limit, { limit = it }, "Límite de crédito")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(500_000L, 1_000_000L, 2_500_000L).forEach { v ->
-                        FilterChip(selected = limit == v, onClick = { limit = v }, label = { Text(Money.format(v, sym)) }, shape = RoundedCornerShape(10.dp))
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = limit == v, onClick = { limit = v }, label = { Text(Money.format(v, sym)) }, shape = RoundedCornerShape(10.dp))
                     }
                 }
             }

@@ -323,7 +323,7 @@ fun WhatsAppDialog(r: RepairOrder, onDismiss: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         options.forEachIndexed { i, o ->
-                            FilterChip(selected = choice == i, onClick = { choice = i; text = o.text }, label = { Text(o.title) }, shape = RoundedCornerShape(10.dp))
+                            com.vitrinapos.ui.components.FlatFilterChip(selected = choice == i, onClick = { choice = i; text = o.text }, label = { Text(o.title) }, shape = RoundedCornerShape(10.dp))
                         }
                     }
                 }

@@ -146,8 +146,8 @@ fun WarehousesScreen(initialTab: Int = 0) {
                 }
                 // Una sola lista a la vez: las existencias o lo que hay que pasar a la tienda.
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Existencias · ${tracked.size}") }, shape = RoundedCornerShape(10.dp))
-                    FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Para pasar a la tienda · ${hint.size}") }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Existencias · ${tracked.size}") }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Para pasar a la tienda · ${hint.size}") }, shape = RoundedCornerShape(10.dp))
                 }
                 if (tab == 1) {
                     if (hint.isEmpty()) EmptyState(Icons.Rounded.Warehouse, "Todo al día", "Ningún producto está por debajo de su mínimo donde se vende (o no hay en el almacén para pasar).")
@@ -269,11 +269,11 @@ fun MoveStockScreen(fromId: Long?, toId: Long?, productId: Long?, qty: Double?) 
         ) {
             Text("De", fontWeight = FontWeight.Bold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                places.forEach { b -> FilterChip(selected = from == b.id, onClick = { from = b.id; if (to == b.id) to = null }, label = { Text(b.name) }, shape = RoundedCornerShape(10.dp)) }
+                places.forEach { b -> com.vitrinapos.ui.components.FlatFilterChip(selected = from == b.id, onClick = { from = b.id; if (to == b.id) to = null }, label = { Text(b.name) }, shape = RoundedCornerShape(10.dp)) }
             }
             Text("A", fontWeight = FontWeight.Bold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                places.filter { it.id != from }.forEach { b -> FilterChip(selected = to == b.id, onClick = { to = b.id }, label = { Text(b.name) }, shape = RoundedCornerShape(10.dp)) }
+                places.filter { it.id != from }.forEach { b -> com.vitrinapos.ui.components.FlatFilterChip(selected = to == b.id, onClick = { to = b.id }, label = { Text(b.name) }, shape = RoundedCornerShape(10.dp)) }
             }
             SectionTitle("Productos")
             lines.forEachIndexed { i, l ->

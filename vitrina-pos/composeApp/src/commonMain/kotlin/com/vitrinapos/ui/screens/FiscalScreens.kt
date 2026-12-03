@@ -713,7 +713,7 @@ fun FiscalSequencesScreen() {
         SectionTitle("Registrar un rango autorizado")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(EcfType.CONSUMO, EcfType.CREDITO_FISCAL, EcfType.NOTA_CREDITO, EcfType.NOTA_DEBITO, EcfType.GUBERNAMENTAL).forEach { t ->
-                FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.prefix, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
+                com.vitrinapos.ui.components.FlatFilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.prefix, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
             }
         }
         Text(type.title, fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -934,7 +934,7 @@ fun FiscalReceivedScreen() {
     Page("Facturas recibidas", "De tus suplidores · e-CF") {
         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("PENDING" to "Por responder (${received.count { it.status == "PENDING" }})", "APPROVED" to "Aprobadas", "REJECTED" to "Rechazadas").forEach { (k, t) ->
-                FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t, fontSize = 12.sp, maxLines = 1, softWrap = false) })
+                com.vitrinapos.ui.components.FlatFilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t, fontSize = 12.sp, maxLines = 1, softWrap = false) })
             }
         }
         if (list.isEmpty()) Text(
@@ -1142,7 +1142,7 @@ fun ReissueEcfDialog(doc: com.vitrinapos.db.EcfDoc, onDone: (String?) -> Unit) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     EcfType.forSale.forEach { t ->
                         val label = if (t == EcfType.GUBERNAMENTAL) "Gobierno" else t.short
-                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text("$label ${t.prefix}", fontSize = 12.sp, maxLines = 1) }, shape = RoundedCornerShape(10.dp))
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = type == t, onClick = { type = t }, label = { Text("$label ${t.prefix}", fontSize = 12.sp, maxLines = 1) }, shape = RoundedCornerShape(10.dp))
                     }
                 }
                 TextInput(rnc, { rnc = it }, if (needs) "RNC o cédula del cliente *" else "RNC o cédula (opcional)", keyboard = KeyboardType.Number,

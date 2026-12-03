@@ -143,7 +143,7 @@ fun AgendaScreen() {
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { day = Time.addDays(day, if (week) -7 else -1) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (week) "Semana anterior" else "Día anterior") }
-            FilterChip(selected = today, onClick = { day = Time.startOfDay() }, label = { Text("Hoy") }, shape = RoundedCornerShape(10.dp))
+            com.vitrinapos.ui.components.FlatFilterChip(selected = today, onClick = { day = Time.startOfDay() }, label = { Text("Hoy") }, shape = RoundedCornerShape(10.dp))
             IconButton(onClick = { day = Time.addDays(day, if (week) 7 else 1) }) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, if (week) "Semana siguiente" else "Día siguiente") }
             Row(Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(10.dp))) {
                 listOf(false to "Día", true to "Semana").forEach { (w, label) ->
@@ -152,8 +152,8 @@ fun AgendaScreen() {
                 }
             }
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = who == null, onClick = { who = null }, label = { Text("Todos") }, shape = RoundedCornerShape(10.dp))
-                therapists.forEach { t -> FilterChip(selected = who == t, onClick = { who = if (who == t) null else t }, label = { Text(t) }, shape = RoundedCornerShape(10.dp)) }
+                com.vitrinapos.ui.components.FlatFilterChip(selected = who == null, onClick = { who = null }, label = { Text("Todos") }, shape = RoundedCornerShape(10.dp))
+                therapists.forEach { t -> com.vitrinapos.ui.components.FlatFilterChip(selected = who == t, onClick = { who = if (who == t) null else t }, label = { Text(t) }, shape = RoundedCornerShape(10.dp)) }
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -464,7 +464,7 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
                 Text("Paquetes del cliente", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     packs.forEach { p ->
-                        FilterChip(selected = pack == p.id, onClick = { pack = p.id; productId = p.productId; service = p.name; minutesIn(p.name)?.let { minutes = it } },
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = pack == p.id, onClick = { pack = p.id; productId = p.productId; service = p.name; minutesIn(p.name)?.let { minutes = it } },
                             label = { Text("${p.name} · quedan ${p.sessions - p.used}") }, shape = RoundedCornerShape(10.dp))
                     }
                 }
@@ -472,7 +472,7 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
             Text(if (packs.isNotEmpty()) "O un servicio suelto (se cobra al terminar)" else "Servicio (se cobra al terminar)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 services.filter { it.sessions == 0L }.forEach { p ->
-                    FilterChip(selected = pack == null && productId == p.id, onClick = { pack = null; productId = p.id; service = p.name; minutesIn(p.name)?.let { minutes = it } },
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = pack == null && productId == p.id, onClick = { pack = null; productId = p.id; service = p.name; minutesIn(p.name)?.let { minutes = it } },
                         label = { Text("${p.name} · ${Money.format(p.price, app.settings.currencySymbol)}") }, shape = RoundedCornerShape(10.dp))
                 }
             }
@@ -480,21 +480,21 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (0..6).forEach { i ->
                     val d = Time.addDays(Time.startOfDay(), i)
-                    FilterChip(selected = date == d, onClick = { date = d }, label = { Text(when (i) { 0 -> "Hoy"; 1 -> "Mañana"; else -> "${Time.weekday(d).take(3)} ${Time.shortDate(d)}" }) }, shape = RoundedCornerShape(10.dp))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = date == d, onClick = { date = d }, label = { Text(when (i) { 0 -> "Hoy"; 1 -> "Mañana"; else -> "${Time.weekday(d).take(3)} ${Time.shortDate(d)}" }) }, shape = RoundedCornerShape(10.dp))
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextInput(time, { time = it }, "Hora (ej. 2:30 pm)", Modifier.weight(1f), error = if (parsed == null) "Escribe la hora como 10:00 o 2:30 pm" else null)
                 Row(Modifier.weight(1.4f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(30, 45, 60, 90, 120).forEach { m -> FilterChip(selected = minutes == m, onClick = { minutes = m }, label = { Text("$m min") }, shape = RoundedCornerShape(10.dp)) }
+                    listOf(30, 45, 60, 90, 120).forEach { m -> com.vitrinapos.ui.components.FlatFilterChip(selected = minutes == m, onClick = { minutes = m }, label = { Text("$m min") }, shape = RoundedCornerShape(10.dp)) }
                 }
             }
             SectionTitle("Terapeuta y cabina")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                app.repo.therapists().forEach { t -> FilterChip(selected = therapist == t.name, onClick = { therapist = if (therapist == t.name) "" else t.name }, label = { Text(t.name) }, shape = RoundedCornerShape(10.dp)) }
+                app.repo.therapists().forEach { t -> com.vitrinapos.ui.components.FlatFilterChip(selected = therapist == t.name, onClick = { therapist = if (therapist == t.name) "" else t.name }, label = { Text(t.name) }, shape = RoundedCornerShape(10.dp)) }
             }
             if (rooms.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                rooms.forEach { r -> FilterChip(selected = room == r, onClick = { room = if (room == r) "" else r }, label = { Text(r) }, shape = RoundedCornerShape(10.dp)) }
+                rooms.forEach { r -> com.vitrinapos.ui.components.FlatFilterChip(selected = room == r, onClick = { room = if (room == r) "" else r }, label = { Text(r) }, shape = RoundedCornerShape(10.dp)) }
             }
             TextInput(note, { note = it }, "Nota (opcional)")
             Button(enabled = ok, onClick = ::save, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {

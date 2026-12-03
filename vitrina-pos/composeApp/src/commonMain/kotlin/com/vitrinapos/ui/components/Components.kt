@@ -656,3 +656,27 @@ fun TrackUnsaved(dirty: Boolean) {
     androidx.compose.runtime.SideEffect { if (dirty) app.unsaved = screen else if (app.unsaved == screen) app.unsaved = null }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.unsaved == screen) app.unsaved = null } }
 }
+
+/**
+ * FilterChip sin la sombra que el sistema le pone al pasar el mouse: como el fondo del chip es transparente,
+ * la sombra se veía por dentro y el texto parecía sombreado (modo claro, Windows y Mac).
+ */
+@Composable
+fun FlatFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    shape: Shape = androidx.compose.material3.FilterChipDefaults.shape,
+    colors: androidx.compose.material3.SelectableChipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(),
+    border: BorderStroke? = androidx.compose.material3.FilterChipDefaults.filterChipBorder(enabled, selected),
+) = androidx.compose.material3.FilterChip(
+    selected = selected, onClick = onClick, label = label, modifier = modifier, enabled = enabled, leadingIcon = leadingIcon,
+    trailingIcon = trailingIcon, shape = shape, colors = colors, border = border,
+    elevation = androidx.compose.material3.FilterChipDefaults.filterChipElevation(
+        elevation = 0.dp, pressedElevation = 0.dp, focusedElevation = 0.dp, hoveredElevation = 0.dp, draggedElevation = 0.dp, disabledElevation = 0.dp,
+    ),
+)
