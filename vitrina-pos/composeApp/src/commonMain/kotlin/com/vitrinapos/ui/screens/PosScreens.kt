@@ -276,11 +276,11 @@ fun ProductTile(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Uni
                 if (inCart > 0) CountBadge(inCart.fmtQty())
             }
             Text(p.fullName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp, modifier = Modifier.height(34.dp))
+            // El precio va solo en su línea (completo aunque aparezcan los botones de quitar y agregar).
+            Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
-                    if (p.code.isNotBlank()) Text(p.code, fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1)
-                }
+                Text(p.code, fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 // Si ya está en el carrito, se puede quitar uno sin ir al cobro.
                 if (inCart > 0 && onRemove != null) {
                     Box(
@@ -332,10 +332,8 @@ fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> 
             .combinedClickable(onClick = onAdd, onLongClick = onEdit).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box {
-            ProductImage(p.imagePath, p.name, Modifier.size(44.dp), RoundedCornerShape(10.dp), textSize = 15)
-            if (inCart > 0) CountBadge(inCart.fmtQty())
-        }
+        // La cantidad va entre − y + (no encima de la foto, que tapaba las iniciales).
+        ProductImage(p.imagePath, p.name, Modifier.size(44.dp), RoundedCornerShape(10.dp), textSize = 15)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(if (variants > 0) p.name else p.fullName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 17.sp,
@@ -344,15 +342,19 @@ fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> 
                 variants > 0 -> "$variants opciones"
                 else -> listOfNotNull(p.code.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} ${if (p.stock == 1.0) "unidad" else "und"}" else null).joinToString(" · ")
             }
-            if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, color = if (p.trackStock == 1L && p.stock <= 0 && variants == 0) AppTheme.extra.danger else AppTheme.extra.muted, maxLines = 1)
+            // El precio bajo el nombre: así el nombre usa todo el ancho aunque aparezcan − cantidad +.
+            Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+            if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, color = if (p.trackStock == 1L && p.stock <= 0 && variants == 0) AppTheme.extra.danger else AppTheme.extra.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(8.dp))
-        Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
         Spacer(Modifier.width(8.dp))
         if (inCart > 0 && onRemove != null) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onRemove),
                 contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Remove, "Quitar uno", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) }
-            Spacer(Modifier.width(6.dp))
+            Text(inCart.fmtQty(), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AppTheme.extra.cta, maxLines = 1,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(min = 28.dp).padding(horizontal = 2.dp))
+        } else if (inCart > 0) {
+            Text(inCart.fmtQty(), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AppTheme.extra.cta, modifier = Modifier.padding(end = 6.dp))
         }
         Box(
             Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
