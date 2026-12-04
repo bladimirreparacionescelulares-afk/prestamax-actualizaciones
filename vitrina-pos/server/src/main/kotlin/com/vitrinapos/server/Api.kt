@@ -127,6 +127,9 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     /** Cobro del servicio (2.8). */
     val billing by lazy { Billing(this) }
 
+    /** Set de pruebas de la certificación con la DGII. */
+    val certTests by lazy { CertTestRunner(tenants) }
+
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
 
@@ -815,6 +818,39 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     com.vitrinapos.data.CertWizard.reviewLocal(st, repo.fiscal.emitter(st), System.currentTimeMillis(), DgiiSchemas::validate)
                 }
                 call.respond(checks)
+            }
+            post("/fiscal/pruebas/archivo") {
+                // Excel del portal de certificación: se revisa cada caso con los esquemas antes de enviar nada.
+                val (biz, _) = s.fiscalManager(call)
+                val r = call.receive<CertTestUpload>()
+                val bytes = runCatching { java.util.Base64.getDecoder().decode(r.data) }.getOrNull()
+                    ?: throw ApiError(HttpStatusCode.BadRequest, "El archivo no es válido")
+                if (bytes.isEmpty() || bytes.size > 15 * 1024 * 1024) throw ApiError(HttpStatusCode.BadRequest, "El archivo no parece el Excel de la DGII")
+                val set = try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { s.certTests.load(biz, r.name.take(120), bytes) }
+                } catch (e: IllegalArgumentException) { throw ApiError(HttpStatusCode.BadRequest, e.message ?: "No se pudo leer el archivo") }
+                catch (e: IllegalStateException) { throw ApiError(HttpStatusCode.Conflict, e.message ?: "No se pudo cargar") }
+                call.respond(CertTestReply(set.light()))
+            }
+            get("/fiscal/pruebas/{tipo}") {
+                val (biz, _) = s.fiscalManager(call)
+                val kind = call.parameters["tipo"].orEmpty()
+                call.respond(CertTestReply(s.certTests.state(biz, kind)?.light()))
+            }
+            post("/fiscal/pruebas/{tipo}/enviar") {
+                val (biz, _) = s.fiscalManager(call)
+                val kind = call.parameters["tipo"].orEmpty()
+                val mode = call.receive<CertTestSend>().mode.takeIf { it in setOf("pendientes", "todo", "consultar") } ?: "pendientes"
+                val set = try { s.certTests.start(biz, kind, mode) }
+                catch (e: IllegalArgumentException) { throw ApiError(HttpStatusCode.BadRequest, e.message ?: "No se pudo enviar") }
+                catch (e: IllegalStateException) { throw ApiError(HttpStatusCode.Conflict, e.message ?: "No se pudo enviar") }
+                call.respond(CertTestReply(set.light()))
+            }
+            get("/fiscal/pruebas-e32") {
+                // Los E32 menores de RD$250 mil firmados: se suben en el portal de certificación.
+                val (biz, _) = s.fiscalManager(call)
+                val zip = s.certTests.signedE32Zip(biz) ?: throw ApiError(HttpStatusCode.NotFound, "Todavía no hay facturas de consumo firmadas")
+                call.respond(CertCopyData(java.util.Base64.getEncoder().encodeToString(zip)))
             }
             post("/fiscal/reentregar/{id}") {
                 // Vuelve a intentar la entrega de una e-CF al receptor electrónico del cliente (2.4c).

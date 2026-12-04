@@ -212,3 +212,65 @@ object CertWizard {
         return try { c.responseCode.also { runCatching { (if (it < 400) c.inputStream else c.errorStream)?.close() } } } finally { c.disconnect() }
     }
 }
+
+/** Un caso del set de pruebas de la DGII (una fila del Excel del portal de certificación). */
+@Serializable
+data class CertTestCase(
+    val n: Int,
+    val type: Int,
+    val encf: String,
+    val total: String,
+    /** Columna y valor de la fila, tal cual vinieron (solo los que tienen dato). */
+    val fields: List<List<String>> = emptyList(),
+    /** Fila de la hoja RFCE para las facturas de consumo menores de RD$250 mil. */
+    val rfce: List<List<String>>? = null,
+    val status: String = CertTests.PENDING,
+    val trackId: String = "",
+    val message: String = "",
+    val securityCode: String = "",
+    /** E32 menor de RD$250 mil ya firmado: no se envía, se sube en el portal. */
+    val signedE32: String = "",
+    val sentAt: Long = 0,
+) {
+    /** Va como resumen (RFCE): la factura de consumo menor de RD$250 mil. */
+    val viaRfce: Boolean get() = type == 32 && (total.toBigDecimalOrNull()?.let { it < java.math.BigDecimal(250_000) } ?: false)
+}
+
+/** El set cargado: de comprobantes ("ecf") o de aprobaciones comerciales ("acecf"). */
+@Serializable
+data class CertTestSet(
+    val kind: String,
+    val fileName: String,
+    val loadedAt: Long,
+    val rnc: String,
+    val cases: List<CertTestCase>,
+    val running: Boolean = false,
+) {
+    fun count(st: String) = cases.count { it.status == st }
+    val accepted get() = cases.count { it.status == CertTests.ACCEPTED || it.status == CertTests.CONDITIONAL }
+    val waiting get() = cases.count { it.status == CertTests.SENT }
+    val failed get() = cases.count { it.status == CertTests.REJECTED || it.status == CertTests.ERROR }
+    /** Sin los datos de cada fila: lo que necesita ver la app. */
+    fun light() = copy(cases = cases.map { it.copy(fields = emptyList(), rfce = null, signedE32 = if (it.signedE32.isBlank()) "" else "1") })
+}
+
+object CertTests {
+    const val ECF = "ecf"
+    const val ACECF = "acecf"
+    const val PENDING = "PENDIENTE"
+    const val SENT = "EN_PROCESO"
+    const val ACCEPTED = "ACEPTADO"
+    const val CONDITIONAL = "CONDICIONAL"
+    const val REJECTED = "RECHAZADO"
+    const val ERROR = "ERROR"
+    fun label(st: String) = when (st) {
+        PENDING -> "Sin enviar"; SENT -> "En proceso"; ACCEPTED -> "Aceptado"; CONDITIONAL -> "Aceptado condicional"
+        REJECTED -> "Rechazado"; else -> "Por corregir"
+    }
+    /** Nombre corto del tipo de e-CF. */
+    fun typeName(t: Int) = when (t) {
+        31 -> "Crédito fiscal"; 32 -> "Consumo"; 33 -> "Nota de débito"; 34 -> "Nota de crédito"; 41 -> "Compras"
+        43 -> "Gastos menores"; 44 -> "Regímenes especiales"; 45 -> "Gubernamental"; 46 -> "Exportaciones"; 47 -> "Pagos al exterior"
+        else -> "Tipo $t"
+    }
+}

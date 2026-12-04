@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,6 +36,9 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.CERT_REMIND_KEY
+import com.vitrinapos.data.CertTestCase
+import com.vitrinapos.data.CertTestSet
+import com.vitrinapos.data.CertTests
 import com.vitrinapos.data.CertWizard
 import com.vitrinapos.data.CloudCert
 import com.vitrinapos.data.FiscalSteps
@@ -559,48 +563,191 @@ private fun StepReview(w: Wiz) {
 // ---------------- 4 y 5. Pruebas con la DGII ----------------
 
 @Composable
-private fun ComingCard(w: Wiz) {
-    AppCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer) {
-        Text(if (w.hasCert) "Esta parte se activa en la próxima actualización de Vitrina" else "Se activa cuando subas el certificado", fontWeight = FontWeight.Bold)
-        Text(
-            if (w.hasCert) "Subirás aquí el Excel del portal y Vitrina armará, firmará y enviará cada caso. Mientras tanto, si ya lo hiciste por otro medio, márcalo como hecho."
-            else "Vitrina armará, firmará y enviará cada caso con tu certificado. Mientras tanto adelanta la revisión previa.", fontSize = 13.sp,
-        )
-    }
-}
-
-@Composable
 private fun StepTests(w: Wiz) {
-    StepTitle(w, "Set de pruebas", "En el portal de certificación de la DGII: “Pruebas de datos e-CF” y luego “Pruebas de simulación”.")
+    StepTitle(w, "Set de pruebas", "En el portal de certificación de la DGII: “Pruebas de datos e-CF”. Subes su Excel y Vitrina arma, firma y envía cada caso.")
     AppCard(Modifier.fillMaxWidth(), color = AppTheme.extra.warnSoft) {
         Text("⚠ Descarga el Excel del portal una sola vez: cada descarga nueva cambia los datos y las pruebas ya enviadas dejan de valer.", fontSize = 13.sp, color = AppTheme.extra.warn)
     }
+    TestSetPanel(w, CertTests.ECF, FiscalSteps.TESTS_DONE)
     AppCard(Modifier.fillMaxWidth()) {
-        CardTitle("Cómo funciona")
-        listOf(
-            "En el portal descargas el Excel con los casos (unos 25 comprobantes y los resúmenes de consumo).",
-            "Lo subes aquí: Vitrina arma cada caso, lo firma con tu certificado y lo envía al ambiente de Certificación.",
-            "Ves cuáles fueron aceptados, cuáles siguen en proceso y cuáles fueron rechazados, con el motivo en palabras claras.",
-            "Si uno es rechazado, la DGII reinicia el set: se corrige y se envía de nuevo.",
-            "Después vienen las pruebas de simulación: un comprobante de cada tipo como si fuera real.",
-        ).forEachIndexed { i, t -> Text("${i + 1}. $t", fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+        MarkRow(w, FiscalSteps.TESTS_DONE, "Set de pruebas terminado", "Cuando el portal lo marque como completado (luego siguen las pruebas de simulación)", "Ya lo terminé")
     }
-    ComingCard(w)
-    AppCard(Modifier.fillMaxWidth()) { MarkRow(w, FiscalSteps.TESTS_DONE, "Set de pruebas terminado", "Cuando el portal lo marque como completado", "Ya lo terminé") }
     Actions(w) { Next(w, "Seguir: aprobaciones comerciales", 5) }
 }
 
 @Composable
 private fun StepApprovals(w: Wiz) {
-    StepTitle(w, "Aprobaciones comerciales", "En el portal: “Pruebas de datos aprobación comercial”.")
-    AppCard(Modifier.fillMaxWidth()) {
-        CardTitle("Cómo funciona")
-        Text("El portal te da un segundo Excel: cada fila es una aprobación comercial (aceptar o rechazar una factura recibida). Vitrina la arma, la firma y la envía a la DGII.", fontSize = 14.sp)
-        Text("Con tus clientes reales esto pasa solo: cuando te aprueban o rechazan una factura, la nube lo recibe y lo anota.", fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
-    }
-    ComingCard(w)
+    StepTitle(w, "Aprobaciones comerciales", "En el portal: “Pruebas de datos aprobación comercial”. Aquí tu negocio hace de comprador y acepta o rechaza facturas.")
+    TestSetPanel(w, CertTests.ACECF, CertWizard.APPROVALS)
     AppCard(Modifier.fillMaxWidth()) { MarkRow(w, CertWizard.APPROVALS, "Aprobaciones comerciales enviadas", "Cuando el portal lo marque como completado", "Ya lo terminé") }
     Actions(w) { Next(w, "Seguir: representación impresa", 6) }
+}
+
+/** Solo para las capturas de pantalla de las pruebas: un set ya cargado, sin nube. */
+internal object CertTestPreview { var sets: Map<String, CertTestSet> = emptyMap() }
+
+/** Subir el Excel del portal, ver cada caso y enviarlos (la nube firma y envía al ambiente de Certificación). */
+@Composable
+private fun TestSetPanel(w: Wiz, kind: String, doneKey: String) {
+    val app = w.app
+    val ex = AppTheme.extra
+    val files = com.vitrinapos.platform.rememberFileExchange()
+    val preview = CertTestPreview.sets[kind]
+    if (!w.cloud && preview == null) {
+        AppCard(Modifier.fillMaxWidth(), color = ex.warnSoft) {
+            Text("Esta parte se hace con la nube", fontWeight = FontWeight.Bold)
+            Text("La nube firma con tu certificado y habla con la DGII. Actívala en Trabajo en red → En la nube.", fontSize = 13.sp)
+        }
+        return
+    }
+    var set by remember { mutableStateOf(preview) }
+    var loaded by remember { mutableStateOf(preview != null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    suspend fun refresh() { runCatching { app.graph.cloud?.certTestState(kind) }.onSuccess { set = it }; loaded = true }
+    LaunchedEffect(kind) { if (preview == null) refresh() }
+    // Mientras la nube envía, se pregunta cada 3 segundos.
+    val running = set?.running == true
+    LaunchedEffect(running) { while (set?.running == true) { kotlinx.coroutines.delay(3_000); refresh() } }
+    // Todo aceptado: el paso queda marcado.
+    val s = set
+    LaunchedEffect(s?.accepted, s?.cases?.size) { if (s != null && s.cases.isNotEmpty() && s.accepted == s.cases.size && doneKey !in w.marked) w.mark(doneKey, true) }
+    fun send(mode: String) {
+        if (busy) return
+        busy = true
+        w.scope.launch {
+            runCatching { app.graph.cloud?.certTestSend(kind, mode) ?: error("Sin conexión con la nube") }
+                .onSuccess { set = it; error = null }.onFailure { error = it.message }
+            busy = false
+        }
+    }
+    fun upload() {
+        var bytes: ByteArray? = null
+        files.open(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv", "application/octet-stream", "*/*"), read = { bytes = it.readBytes() }) { ok ->
+            val b = bytes
+            if (!ok || b == null) return@open
+            busy = true
+            w.scope.launch {
+                runCatching { app.graph.cloud?.certTestUpload(if (kind == CertTests.ECF) "SetDePruebas.xlsx" else "AprobacionComercial.xlsx", b) ?: error("Sin conexión con la nube") }
+                    .onSuccess { set = it; error = null; app.toast("Archivo revisado: ${it?.cases?.size ?: 0} casos") }
+                    .onFailure { error = it.message }
+                busy = false
+            }
+        }
+    }
+    if (!loaded) { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return }
+    error?.let { e -> AppCard(Modifier.fillMaxWidth(), color = ex.dangerSoft) { Text(e, color = ex.danger, fontSize = 13.sp) } }
+    if (s == null) {
+        AppCard(Modifier.fillMaxWidth()) {
+            CardTitle(if (kind == CertTests.ECF) "Cómo funciona" else "Cómo funciona")
+            (if (kind == CertTests.ECF) listOf(
+                "En el portal descargas el Excel con los casos (unos 25 comprobantes y los resúmenes de consumo).",
+                "Lo subes aquí: la nube revisa cada caso con los esquemas de la DGII antes de enviar nada.",
+                "Con “Enviar”, la nube firma cada caso con tu certificado y lo envía al ambiente de Certificación.",
+                "Las facturas de consumo menores de RD$250 mil van como resumen; sus E32 firmados se suben en el portal.",
+                "Ves cuáles fueron aceptados, cuáles siguen en proceso y cuáles fueron rechazados, con el motivo.",
+            ) else listOf(
+                "En el portal descargas el Excel de aprobaciones comerciales.",
+                "Lo subes aquí: cada fila es una factura que aceptas o rechazas como comprador.",
+                "Con “Enviar”, la nube firma cada aprobación con tu certificado y la envía a la DGII.",
+            )).forEachIndexed { i, t -> Text("${i + 1}. $t", fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+            Button(onClick = { upload() }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                else { Icon(Icons.Rounded.UploadFile, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Subir el Excel del portal", fontWeight = FontWeight.Bold) }
+            }
+        }
+        return
+    }
+    val stats = listOf(
+        Triple("Casos", "${s.cases.size}", Color.Unspecified), Triple("Aceptados", "${s.accepted}", ex.ok),
+        Triple("Esperando a la DGII", "${s.waiting}", if (s.waiting > 0) ex.warn else ex.muted),
+        Triple(if (kind == CertTests.ECF) "Rechazados" else "Con error", "${s.failed}", if (s.failed > 0) ex.danger else ex.muted),
+    )
+    if (w.wide) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        stats.forEach { (k, v, c) -> AppCard(Modifier.weight(1f)) { Text(k, fontSize = 12.sp, color = ex.muted, maxLines = 1); Text(v, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c) } }
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        stats.forEach { (k, v, c) -> AppCard(Modifier.weight(1f), padding = PaddingValues(10.dp)) { Text(k.substringBefore(" "), fontSize = 11.sp, color = ex.muted, maxLines = 1); Text(v, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = c) } }
+    }
+    val pending = s.cases.count { it.status == CertTests.PENDING }
+    val types = s.cases.map { it.type }.distinct().sorted().joinToString(", ")
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(s.fileName, fontWeight = FontWeight.Bold)
+                Text("Cargado ${Time.dateTime(s.loadedAt)} · tipos $types", fontSize = 12.sp, color = ex.muted)
+            }
+            if (w.wide) TextButton(onClick = { upload() }, enabled = !busy && !s.running) { Text("Cambiar archivo") }
+        }
+        if (s.running) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp))
+            Text("La nube está enviando… ${s.cases.size - pending} de ${s.cases.size}", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+        }
+        if (!w.hasCert) Text("Sube el certificado digital para poder enviar.", fontSize = 12.sp, color = ex.warn, modifier = Modifier.padding(top = 6.dp))
+        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val toSend = s.cases.count { it.status == CertTests.PENDING || it.status == CertTests.REJECTED || it.status == CertTests.ERROR }
+            Button(onClick = { send("pendientes") }, enabled = w.hasCert && !busy && !s.running && toSend > 0, shape = RoundedCornerShape(12.dp)) {
+                Text(if (pending == s.cases.size) "Enviar a la DGII" else "Enviar los pendientes ($toSend)")
+            }
+            if (s.waiting > 0) OutlinedButton(onClick = { send("consultar") }, enabled = !busy && !s.running, shape = RoundedCornerShape(12.dp)) { Text("Volver a consultar") }
+            if (s.failed > 0) OutlinedButton(onClick = { send("todo") }, enabled = w.hasCert && !busy && !s.running, shape = RoundedCornerShape(12.dp)) { Text("Enviar todo de nuevo") }
+            if (!w.wide) OutlinedButton(onClick = { upload() }, enabled = !busy && !s.running, shape = RoundedCornerShape(12.dp)) { Text("Cambiar archivo") }
+        }
+    }
+    if (s.cases.isNotEmpty() && s.accepted == s.cases.size) AppCard(Modifier.fillMaxWidth(), color = ex.okSoft) {
+        Text("¡Todos aceptados!", fontWeight = FontWeight.Bold, color = ex.ok)
+        Text("Revisa en el portal que el paso quede completado.", fontSize = 13.sp)
+    }
+    if (s.cases.any { it.status == CertTests.REJECTED }) AppCard(Modifier.fillMaxWidth(), color = ex.warnSoft) {
+        Text("La DGII rechazó ${s.count(CertTests.REJECTED)}", fontWeight = FontWeight.Bold, color = ex.warn)
+        Text("Lee el motivo de cada uno. Si el portal reinicia el set, usa “Enviar todo de nuevo”.", fontSize = 13.sp)
+    }
+    val e32 = s.cases.count { it.signedE32.isNotBlank() }
+    if (kind == CertTests.ECF && e32 > 0) AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Facturas de consumo menores de RD$250 mil", fontWeight = FontWeight.Bold)
+                Text(if (e32 == 1) "Su resumen ya se envió. Sube en el portal este E32 firmado." else "Su resumen ya se envió. Sube en el portal estos $e32 E32 firmados.", fontSize = 13.sp, color = ex.muted)
+            }
+            OutlinedButton(onClick = {
+                w.scope.launch {
+                    val zip = runCatching { app.graph.cloud?.certTestE32() }.getOrNull()
+                    if (zip == null) app.toast("No se pudieron traer") else files.saveAs("E32 firmados.zip", "application/zip", { it.write(zip) }) { ok -> if (ok) app.toast("Guardado") }
+                }
+            }, shape = RoundedCornerShape(12.dp)) { Text("Guardar (.zip)") }
+        }
+    }
+    AppCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+        s.cases.forEachIndexed { i, c ->
+            if (i > 0) HorizontalDivider(color = ex.line)
+            CaseRow(w, c)
+        }
+    }
+}
+
+@Composable
+private fun CaseRow(w: Wiz, c: CertTestCase) {
+    val ex = AppTheme.extra
+    val sym = w.s.currencySymbol
+    val (fg, bg) = when (c.status) {
+        CertTests.ACCEPTED, CertTests.CONDITIONAL -> ex.ok to ex.okSoft
+        CertTests.SENT -> ex.warn to ex.warnSoft
+        CertTests.PENDING -> ex.muted to MaterialTheme.colorScheme.surfaceVariant
+        else -> ex.danger to ex.dangerSoft
+    }
+    val total = c.total.toBigDecimalOrNull()?.let { Money.format(it.movePointRight(2).toLong(), if (c.type == 46 || c.type == 47) "" else sym) } ?: c.total
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${c.n}", fontWeight = FontWeight.Bold, color = ex.muted, modifier = Modifier.width(28.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${c.type} · ${CertTests.typeName(c.type)}" + if (c.viaRfce) " (resumen)" else "", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (w.wide) c.encf else "${c.encf} · $total", fontSize = 12.sp, color = ex.muted, fontFamily = FontFamily.Monospace)
+            }
+            if (w.wide) Text(total, fontSize = 14.sp, modifier = Modifier.padding(end = 12.dp))
+            Pill(CertTests.label(c.status), fg, bg)
+        }
+        if (c.message.isNotBlank() && c.status != CertTests.ACCEPTED && !c.message.equals(CertTests.label(c.status), true)) Text(c.message.take(240), fontSize = 12.sp, color = if (c.status == CertTests.SENT) ex.muted else ex.danger,
+            modifier = Modifier.padding(start = 28.dp, top = 2.dp))
+    }
 }
 
 // ---------------- 6. Representación impresa ----------------

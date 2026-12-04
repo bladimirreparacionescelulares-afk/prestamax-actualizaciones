@@ -75,11 +75,25 @@ object Sheets {
     // ---------- Excel (.xlsx) ----------
 
     private fun readXlsx(bytes: ByteArray): List<List<String>> {
+        val book = openXlsx(bytes)
+        val sheet = book.sheets.firstOrNull()?.second ?: throw IllegalStateException("El archivo de Excel no tiene hojas")
+        return parseSheet(sheet, book.shared)
+    }
+
+    /** Todas las hojas del libro, en orden, con su nombre (el set de pruebas de la DGII trae varias). */
+    fun readXlsxSheets(bytes: ByteArray): List<Pair<String, List<List<String>>>> {
+        val book = openXlsx(bytes)
+        return book.sheets.map { (name, xml) -> name to parseSheet(xml, book.shared).map { r -> r.map { it.trim() } } }
+    }
+
+    private class Book(val shared: List<String>, val sheets: List<Pair<String, String>>)
+
+    private fun openXlsx(bytes: ByteArray): Book {
         val files = HashMap<String, String>()
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
-                val n = e.name
+                val n = e.name.removePrefix("/")
                 if (n == "xl/sharedStrings.xml" || n == "xl/workbook.xml" || n == "xl/_rels/workbook.xml.rels" || n.startsWith("xl/worksheets/sheet"))
                     files[n] = String(z.readBytes(), Charsets.UTF_8)
             }
@@ -89,16 +103,27 @@ object Sheets {
                 Regex("<t[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL).findAll(si.groupValues[1]).joinToString("") { unescape(it.groupValues[1]) }
             }.toList()
         } ?: emptyList()
-        // La primera hoja del libro (por su relación), o sheet1.
-        val first = run {
-            val wb = files["xl/workbook.xml"] ?: return@run null
-            val rid = Regex("<sheet [^>]*r:id=\"([^\"]+)\"").find(wb)?.groupValues?.get(1) ?: return@run null
-            val rels = files["xl/_rels/workbook.xml.rels"] ?: return@run null
-            Regex("<Relationship [^>]*>").findAll(rels).map { it.value }.firstOrNull { it.contains("Id=\"$rid\"") }
-                ?.let { Regex("Target=\"([^\"]+)\"").find(it)?.groupValues?.get(1) }?.let { "xl/" + it.removePrefix("/xl/").removePrefix("xl/") }
+        // Las hojas en el orden del libro, por su relación; si falta algo, las que haya.
+        val wb = files["xl/workbook.xml"].orEmpty()
+        val rels = files["xl/_rels/workbook.xml.rels"].orEmpty()
+        val targets = Regex("<Relationship [^>]*>").findAll(rels).mapNotNull { m ->
+            val id = Regex("Id=\"([^\"]+)\"").find(m.value)?.groupValues?.get(1)
+            val t = Regex("Target=\"([^\"]+)\"").find(m.value)?.groupValues?.get(1)
+            if (id == null || t == null) null else id to "xl/" + t.removePrefix("/xl/").removePrefix("xl/")
+        }.toMap()
+        val named = Regex("<sheet [^>]*>").findAll(wb).mapNotNull { m ->
+            val name = Regex("name=\"([^\"]*)\"").find(m.value)?.groupValues?.get(1)?.let { unescape(it) } ?: return@mapNotNull null
+            val rid = Regex("r:id=\"([^\"]+)\"").find(m.value)?.groupValues?.get(1) ?: return@mapNotNull null
+            targets[rid]?.let { files[it] }?.let { name to it }
+        }.toList()
+        val sheets = named.ifEmpty {
+            files.entries.filter { it.key.startsWith("xl/worksheets/sheet") }.sortedBy { it.key.filter(Char::isDigit).toIntOrNull() ?: 0 }
+                .map { it.key.substringAfterLast('/').removeSuffix(".xml") to it.value }
         }
-        val sheet = files[first ?: ""] ?: files["xl/worksheets/sheet1.xml"] ?: files.entries.firstOrNull { it.key.startsWith("xl/worksheets/sheet") }?.value
-            ?: throw IllegalStateException("El archivo de Excel no tiene hojas")
+        return Book(shared, sheets)
+    }
+
+    private fun parseSheet(sheet: String, shared: List<String>): List<List<String>> {
         val rows = mutableListOf<List<String>>()
         for (rm in Regex("<row[^>]*?(?:/>|>(.*?)</row>)", RegexOption.DOT_MATCHES_ALL).findAll(sheet)) {
             val body = rm.groupValues[1]

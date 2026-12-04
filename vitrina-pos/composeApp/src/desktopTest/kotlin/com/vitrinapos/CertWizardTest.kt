@@ -79,11 +79,29 @@ class CertWizardTest {
                 CertWizard.reviewNetwork("https://api.facturaprord.online", s.fiscalRnc, false) { 200 }
             repo.metaPut("cert.review", Json.encodeToString(CertWizard.Review.serializer(), CertWizard.Review(checks, Time.now())))
         }
+        fun c(n: Int, t: Int, e: String, tot: String, st: String, msg: String = "", e32: String = "") =
+            com.vitrinapos.data.CertTestCase(n, t, e, tot, status = st, message = msg, signedE32 = e32)
+        com.vitrinapos.ui.screens.CertTestPreview.sets = mapOf(
+            com.vitrinapos.data.CertTests.ECF to com.vitrinapos.data.CertTestSet("ecf", "SetDePruebas.xlsx", Time.now(), "130000001", listOf(
+                c(1, 31, "E310000000001", "11800.00", "ACEPTADO"), c(2, 31, "E310000000002", "4720.00", "ACEPTADO"),
+                c(3, 32, "E320000000005", "312400.00", "EN_PROCESO", "En proceso"), c(4, 32, "E320000000008", "1180.00", "ACEPTADO", e32 = "1"),
+                c(5, 33, "E330000000001", "590.00", "PENDIENTE"),
+                c(6, 34, "E340000000001", "2360.00", "RECHAZADO", "La fecha del comprobante modificado no coincide con la del e-CF original."),
+                c(7, 41, "E410000000001", "25000.00", "ACEPTADO"), c(8, 43, "E430000000001", "1500.00", "ACEPTADO"),
+                c(9, 46, "E460000000001", "1200.00", "PENDIENTE"),
+            )),
+            com.vitrinapos.data.CertTests.ACECF to com.vitrinapos.data.CertTestSet("acecf", "AprobacionComercial.xlsx", Time.now(), "130000001", listOf(
+                c(1, 31, "E310000000123", "1180.00", "ACEPTADO"), c(2, 31, "E310000000124", "500.00", "ACEPTADO"),
+            )),
+        )
         val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
             Triple("dgii-inicio-pc", 1360 to 900) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgii) },
             Triple("dgii-lista-cel", 412 to 880) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgii) },
             Triple("dgii-revision-pc", 1360 to 900) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(3)) },
             Triple("dgii-cert-cel", 412 to 880) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(2)) },
+            Triple("dgii-pruebas-pc", 1360 to 1000) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(4)) },
+            Triple("dgii-pruebas-cel", 412 to 1400) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(4)) },
+            Triple("dgii-aprobaciones-pc", 1360 to 900) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(5)) },
             Triple("dgii-impresa-pc", 1360 to 900) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(6)) },
         )
         runBlocking {
@@ -100,5 +118,6 @@ class CertWizardTest {
                 File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }
+        com.vitrinapos.ui.screens.CertTestPreview.sets = emptyMap()
     }
 }

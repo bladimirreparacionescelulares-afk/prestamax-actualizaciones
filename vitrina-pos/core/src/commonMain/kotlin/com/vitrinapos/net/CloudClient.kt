@@ -482,6 +482,21 @@ class CloudClient(
         json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(com.vitrinapos.data.CertWizard.Check.serializer()),
             send("POST", "/v1/fiscal/revision", "{}", timeoutMs = 60_000))
 
+    /** Sube el Excel del set de pruebas de la DGII; la nube revisa cada caso. */
+    suspend fun certTestUpload(name: String, bytes: ByteArray): com.vitrinapos.data.CertTestSet? =
+        json.decodeFromString(CertTestReply.serializer(), send("POST", "/v1/fiscal/pruebas/archivo",
+            json.encodeToString(CertTestUpload.serializer(), CertTestUpload(name, java.util.Base64.getEncoder().encodeToString(bytes))), timeoutMs = 90_000)).set
+
+    /** Cómo va el set de pruebas ("ecf" o "acecf"). */
+    suspend fun certTestState(kind: String): com.vitrinapos.data.CertTestSet? = get("/v1/fiscal/pruebas/$kind", CertTestReply.serializer(), watch = false).set
+
+    /** Envía el set ("pendientes", "todo" o "consultar"); la nube lo hace en segundo plano. */
+    suspend fun certTestSend(kind: String, mode: String): com.vitrinapos.data.CertTestSet? =
+        json.decodeFromString(CertTestReply.serializer(), send("POST", "/v1/fiscal/pruebas/$kind/enviar", json.encodeToString(CertTestSend.serializer(), CertTestSend(mode)))).set
+
+    /** ZIP con los E32 menores de RD$250 mil firmados (para subirlos en el portal). */
+    suspend fun certTestE32(): ByteArray = java.util.Base64.getDecoder().decode(get("/v1/fiscal/pruebas-e32", CertCopyData.serializer(), timeoutMs = 60_000).data)
+
     /** Vuelve a intentar la entrega de una e-CF al cliente. */
     suspend fun retryDelivery(id: Long) { send("POST", "/v1/fiscal/reentregar/$id", "{}") }
 

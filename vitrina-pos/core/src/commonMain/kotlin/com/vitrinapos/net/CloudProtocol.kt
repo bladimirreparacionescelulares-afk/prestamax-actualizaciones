@@ -57,6 +57,10 @@ import kotlinx.serialization.Serializable
 @Serializable data class CertUpload(val p12: String, val password: String)
 /** Copia del certificado para firmar sin internet (contraseña y .p12, en base64). */
 @Serializable data class CertCopyData(val data: String)
+/** Excel del set de pruebas de la DGII (base64) y cómo enviarlo. */
+@Serializable data class CertTestUpload(val name: String, val data: String)
+@Serializable data class CertTestSend(val mode: String)
+@Serializable data class CertTestReply(val set: com.vitrinapos.data.CertTestSet? = null)
 @Serializable data class MemberInfo(val userId: Long, val email: String, val status: String, val since: Long)
 
 /** Una sucursal del negocio, para elegir en cuál está el equipo al entrar. */
