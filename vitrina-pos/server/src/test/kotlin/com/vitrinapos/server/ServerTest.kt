@@ -158,7 +158,7 @@ class ServerTest {
         c.postJson("/admin/v1/negocios/${creds.businessId}/plan", PlanChange("esencial"), adminToken)
         val buy = c.op(Op.SavePurchase(null, "", "", "", 0, listOf(PurchaseLine(1, 1.0, 100)), 0, "Contado", "", ""), t.token, ut.token)
         assertEquals(HttpStatusCode.Forbidden, buy.status)
-        assertTrue(buy.bodyAsText().contains("inventario"))
+        assertTrue(buy.bodyAsText().contains("módulo de Inventario"))
         val second = c.postJson("/v1/sesion/equipo", LoginRequest("dueno@mitienda.com", "Clave2026", "Caja 2"))
         assertEquals(HttpStatusCode.Forbidden, second.status)
         assertTrue(second.bodyAsText().contains("1 equipo"))
