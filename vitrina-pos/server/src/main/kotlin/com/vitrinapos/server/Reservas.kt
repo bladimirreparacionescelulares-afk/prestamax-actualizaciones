@@ -87,11 +87,12 @@ class Reservas(private val s: VitrinaServer) {
         val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de reservas no existe")
         val ent = s.entitlements(id)
         val state = PlanState.valueOf(ent.state)
-        if (!taking) { val repo = s.tenants.repo(id); return Biz(id, repo.settings.value.businessName.ifBlank { b.name }, repo, repo.settings.value, emptyList()) }
+        // Se lee la tabla, no el flujo: un cambio recién guardado (la clave de la TV) se ve al instante.
+        if (!taking) { val repo = s.tenants.repo(id); val st = repo.currentSettings(); return Biz(id, st.businessName.ifBlank { b.name }, repo, st, emptyList()) }
         if (b.suspended || state == PlanState.SUSPENDED || state == PlanState.READ_ONLY)
             throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         val repo = s.tenants.repo(id)
-        val st = repo.settings.value
+        val st = repo.currentSettings()
         if (!st.bookingOn || st.bookingSlug != clean) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         val kinds = buildList {
             if (st.modCarwash && Modules.CARWASH in ent.modules) add(BookingKind.WASH)
