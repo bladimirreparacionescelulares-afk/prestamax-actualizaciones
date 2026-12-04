@@ -806,6 +806,16 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 call.respond(Message(message = msg))
             }
+            post("/fiscal/revision") {
+                // Revisión previa del asistente de certificación: ensayo de cada tipo validado con los esquemas de la DGII.
+                val (biz, _) = s.fiscalManager(call)
+                val repo = s.tenants.repo(biz)
+                val st = repo.settings.value
+                val checks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.vitrinapos.data.CertWizard.reviewLocal(st, repo.fiscal.emitter(st), System.currentTimeMillis(), DgiiSchemas::validate)
+                }
+                call.respond(checks)
+            }
             post("/fiscal/reentregar/{id}") {
                 // Vuelve a intentar la entrega de una e-CF al receptor electrónico del cliente (2.4c).
                 val (biz, _) = s.fiscalManager(call)

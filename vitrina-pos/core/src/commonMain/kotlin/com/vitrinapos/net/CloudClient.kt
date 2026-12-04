@@ -477,6 +477,11 @@ class CloudClient(
     /** La nube pide un token a la DGII con el certificado. */
     suspend fun testDgii(): Message = json.decodeFromString(Message.serializer(), send("POST", "/v1/fiscal/probar", "{}", timeoutMs = 60_000))
 
+    /** Revisión previa del asistente DGII, hecha en la nube con los esquemas oficiales. */
+    suspend fun certReview(): List<com.vitrinapos.data.CertWizard.Check> =
+        json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(com.vitrinapos.data.CertWizard.Check.serializer()),
+            send("POST", "/v1/fiscal/revision", "{}", timeoutMs = 60_000))
+
     /** Vuelve a intentar la entrega de una e-CF al cliente. */
     suspend fun retryDelivery(id: Long) { send("POST", "/v1/fiscal/reentregar/$id", "{}") }
 

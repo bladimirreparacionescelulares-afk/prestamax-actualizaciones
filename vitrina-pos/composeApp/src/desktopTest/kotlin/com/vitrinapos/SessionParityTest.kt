@@ -437,9 +437,9 @@ class SessionParityTest {
             val graph = soloGraph()
             var state: AppState? = null
             run(graph, phone = phone, { state = it; it.selectTab(Screen.Pos) }) {
-                onNode(hasContentDescription("Ver en lista")).performClick(); settle()
+                onNode(hasContentDescription("Ver en lista")).performClick(); settleUntil { state!!.repo.metaGet("s.posView") == "LIST" }
                 assertTrue(state!!.repo.metaGet("s.posView") == "LIST", "pasa a lista")
-                onNode(hasContentDescription("Ver en cuadrícula")).performClick(); settle()
+                onNode(hasContentDescription("Ver en cuadrícula")).performClick(); settleUntil { state!!.repo.metaGet("s.posView") == "GRID" }
                 assertTrue(state!!.repo.metaGet("s.posView") == "GRID", "vuelve a cuadrícula")
             }
             graph.repo.close()

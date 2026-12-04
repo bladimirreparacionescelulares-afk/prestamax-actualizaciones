@@ -131,6 +131,9 @@ object FiscalSteps {
  * Facturación electrónica: certificado de este equipo, números e-NCF, emisión y firma de e-CF,
  * y envío a la DGII (solo en el equipo principal o en un equipo que trabaja solo).
  */
+/** Fecha en que el asistente recuerda subir el certificado. */
+const val CERT_REMIND_KEY = "cert.remind"
+
 class Fiscal(private val repo: Repository) {
     private val db get() = repo.db
     // Se lee de la base (no del flujo de la pantalla): tras recibir cambios de la nube, el flujo se pone al día un instante después.
@@ -527,6 +530,11 @@ class Fiscal(private val repo: Repository) {
 
     /** Avisos para el administrador: certificado o secuencias que vencen en 30 días o menos, o con el 10 % de números o menos. */
     fun alerts(now: Long = Time.now()): List<FiscalAlert> {
+        // "Recordármelo en 3 días" del asistente de certificación, mientras no haya certificado.
+        val remind = repo.metaGet(CERT_REMIND_KEY)?.toLongOrNull()
+        val noCert = if (cloudMode) cloudCert == null else cached == null
+        if (remind != null && now >= remind && noCert) return listOf(FiscalAlert(false, "¿Ya tienes tu certificado digital?",
+            "Súbelo en Facturación electrónica → Certificarme con la DGII para seguir con las pruebas."))
         if (!active) return emptyList()
         val out = mutableListOf<FiscalAlert>()
         val certEnd = if (cloudMode) cloudCert?.notAfter else cached?.notAfter

@@ -99,9 +99,10 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-private const val URL_VIAFIRMA = "https://www.viafirma.do/certificado-procesos-tributarios/"
-private const val URL_DIGIFIRMA = "https://digi.camarasantodomingo.do/"
-private const val URL_OFV = "https://dgii.gov.do/OFV/home.aspx"
+internal const val URL_VIAFIRMA = "https://www.viafirma.do/certificado-procesos-tributarios/"
+internal const val URL_DIGIFIRMA = "https://digi.camarasantodomingo.do/"
+internal const val URL_NOVOFIRMA = "https://novofirma.com/"
+internal const val URL_OFV = "https://dgii.gov.do/OFV/home.aspx"
 private const val URL_DOCS = "https://dgii.gov.do/cicloContribuyente/facturacion/comprobantesFiscalesElectronicosE-CF/Paginas/documentacionSobreE-CF.aspx"
 
 @Composable
@@ -183,8 +184,8 @@ fun FiscalScreen() {
             badge = if (cloudCert == null) "Agregar" else null) { app.open(Screen.FiscalCert) }
         else StepRow(cert != null, "Certificado digital", cert?.let { "${it.holder} · vence ${Time.date(it.notAfter)}" } ?: "Cómo conseguirlo y agregarlo en este equipo",
             badge = if (cert == null) "Agregar" else null) { app.open(Screen.FiscalCert) }
-        StepRow(FiscalSteps.AUTHORIZED in steps, "Trámite con la DGII", "${steps.size} de 7 pasos marcados",
-            badge = if (FiscalSteps.AUTHORIZED in steps) null else "En proceso", badgeWarn = true) { app.open(Screen.FiscalDgii) }
+        StepRow(FiscalSteps.AUTHORIZED in steps, "Certificarme con la DGII", "Asistente paso a paso: pruebas, formulario y producción",
+            badge = if (FiscalSteps.AUTHORIZED in steps) null else "Asistente", badgeWarn = true) { app.open(Screen.FiscalDgii) }
         StepRow(ranges.isNotEmpty(), "Secuencias e-NCF", if (ranges.isEmpty()) "Los rangos de números que autoriza la DGII" else ranges.groupBy { it.type }.keys.joinToString(" · ") { "E$it" }) {
             app.open(Screen.FiscalSequences)
         }
@@ -358,6 +359,7 @@ private fun CertProviders(juridica: Boolean) {
     }
     ProviderCard("Avansi · Viafirma", "RD$2,360 por año (precio publicado)", URL_VIAFIRMA)
     ProviderCard("Digifirma · Cámara de Comercio de Santo Domingo", "US$29.95 por 1 año · US$45 por 2 años (precio publicado)", URL_DIGIFIRMA)
+    ProviderCard("Novofirma", "Precio en su página", URL_NOVOFIRMA)
     Text("La compra y la verificación de identidad se hacen en la página de la entidad. Al final descargas un archivo .p12 y eliges su contraseña. El certificado gratuito de la DGII solo sirve en su facturador.",
         fontSize = 12.sp, color = AppTheme.extra.muted)
 }
@@ -545,6 +547,7 @@ private fun FiscalLocalCertScreen() {
             }
             ProviderCard("Avansi · Viafirma", "RD$2,360 por año (precio publicado)", URL_VIAFIRMA)
             ProviderCard("Digifirma · Cámara de Comercio de Santo Domingo", "US$29.95 por 1 año · US$45 por 2 años (precio publicado)", URL_DIGIFIRMA)
+    ProviderCard("Novofirma", "Precio en su página", URL_NOVOFIRMA)
             Text("La compra y la verificación de identidad se hacen en la página de la entidad. Al final descargas un archivo .p12 y eliges su contraseña. El certificado gratuito de la DGII solo sirve en su facturador.",
                 fontSize = 12.sp, color = AppTheme.extra.muted)
             SectionTitle("2. Agregarlo aquí")
@@ -605,64 +608,6 @@ private fun ProviderCard(name: String, price: String, url: String) {
                 Text(price, fontSize = 12.sp, color = AppTheme.extra.muted)
             }
             Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Abrir", tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-// ================= Trámite con la DGII =================
-
-@Composable
-fun FiscalDgiiScreen() {
-    val app = LocalAppState.current
-    val s = app.settings
-    val scope = rememberSafeScope()
-    val done = FiscalSteps.parse(s.fiscalSteps)
-    val juridica = s.fiscalKind == "JURIDICA"
-    fun toggle(k: String) = scope.launch {
-        app.repo.updateSettings { it.copy(fiscalSteps = FiscalSteps.format(FiscalSteps.parse(it.fiscalSteps).let { st -> if (k in st) st - k else st + k })) }
-    }
-    val steps = listOf(
-        Triple(FiscalSteps.CERT_BOUGHT, "Comprar el certificado digital", if (juridica) "A nombre del representante legal o de quien firmará." else "A tu nombre, con tu cédula."),
-        Triple(FiscalSteps.OFV_ACCESS, "Entrar a la Oficina Virtual (OFV)", "Con el usuario y la clave de la DGII del negocio."),
-        Triple(FiscalSteps.REQUEST_SENT, "Solicitar ser emisor electrónico", "En la OFV, solicitud de facturación electrónica. Indica que usas un sistema propio (Vitrina POS)."),
-        Triple(FiscalSteps.SIGNER_ROLE, "Asignar los roles", if (juridica) "Delegar a la persona del certificado como Firmante y Aprobador comercial; ella acepta desde su buzón de la OFV." else "Asignarte como Firmante y Aprobador comercial."),
-        Triple(FiscalSteps.TESTS_DONE, "Set de pruebas", "Pon el ambiente en Certificación y factura los casos que indique la DGII; Vitrina los firma y los envía."),
-        Triple(FiscalSteps.SWORN, "Declaración jurada", "Se firma en la OFV al terminar las pruebas."),
-        Triple(FiscalSteps.AUTHORIZED, "Autorización y secuencias", "Pide las secuencias e-NCF en la OFV, regístralas en Vitrina y cambia a Producción."),
-    )
-    Page("Trámite con la DGII", "${done.size} de ${steps.size} pasos") {
-        Text("Estos pasos se hacen en la página de la DGII; aquí vas marcando lo que ya hiciste. La DGII no tiene un servicio para hacerlos desde otra aplicación.",
-            fontSize = 13.sp, color = AppTheme.extra.muted)
-        Button(onClick = { if (!app.platform.openUrl(URL_OFV)) app.toast("Abre $URL_OFV en el navegador") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Abrir la Oficina Virtual de la DGII")
-        }
-        AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-            steps.forEachIndexed { i, (key, title, detail) ->
-                if (i > 0) Divider()
-                Row(Modifier.fillMaxWidth().clickable { toggle(key) }.padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
-                    Box(
-                        Modifier.size(26.dp).clip(CircleShape).background(if (key in done) AppTheme.extra.ok else MaterialTheme.colorScheme.surfaceContainer),
-                        contentAlignment = Alignment.Center,
-                    ) { if (key in done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) else Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(title, fontWeight = FontWeight.SemiBold)
-                        Text(detail, fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                }
-            }
-        }
-        if (app.repo.fiscal.cloudMode) AppCard(color = AppTheme.extra.okSoft, onClick = { app.open(Screen.FiscalServices) }) {
-            Text("Servicios en internet: listos en la nube", fontWeight = FontWeight.SemiBold)
-            Text("Las tres direcciones que pide la DGII (autenticación, recepción y aprobación comercial) para tu solicitud en la Oficina Virtual.", fontSize = 12.sp)
-            Text("Ver las direcciones →", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-        } else AppCard(color = AppTheme.extra.warnSoft) {
-            Text("Servicios en internet", fontWeight = FontWeight.SemiBold)
-            Text(
-                if (app.repo.fiscal.cloudMode) "Para las pruebas de comunicación, la DGII exige que el emisor publique en internet tres direcciones (autenticación, recepción y aprobación comercial) para recibir facturas de sus suplidores. Como tu negocio ya está en la nube, Vitrina las publica: llegan en la próxima actualización y aparecerán aquí listas para copiar."
-                else "Para las pruebas de comunicación, la DGII exige que el emisor publique en internet tres direcciones (autenticación, recepción y aprobación comercial) para recibir facturas de sus suplidores. Esa parte necesita trabajar con la nube (Trabajo en red → En la nube).",
-                fontSize = 12.sp,
-            )
         }
     }
 }

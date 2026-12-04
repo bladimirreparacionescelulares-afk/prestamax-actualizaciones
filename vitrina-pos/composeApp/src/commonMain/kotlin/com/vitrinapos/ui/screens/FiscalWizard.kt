@@ -1,0 +1,755 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package com.vitrinapos.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vitrinapos.AppInfo
+import com.vitrinapos.AppState
+import com.vitrinapos.LocalAppState
+import com.vitrinapos.Screen
+import com.vitrinapos.data.CERT_REMIND_KEY
+import com.vitrinapos.data.CertWizard
+import com.vitrinapos.data.CloudCert
+import com.vitrinapos.data.FiscalSteps
+import com.vitrinapos.data.Money
+import com.vitrinapos.data.Time
+import com.vitrinapos.fiscal.DgiiEnv
+import com.vitrinapos.fiscal.Ecf
+import com.vitrinapos.fiscal.EcfIssued
+import com.vitrinapos.fiscal.EcfType
+import com.vitrinapos.fiscal.TaxId
+import com.vitrinapos.pdf.DocPdf
+import com.vitrinapos.ui.components.AppCard
+import com.vitrinapos.ui.components.ConfirmDialog
+import com.vitrinapos.ui.components.KeyValue
+import com.vitrinapos.ui.components.Pill
+import com.vitrinapos.ui.components.ScreenHeader
+import com.vitrinapos.ui.components.rememberSafeScope
+import com.vitrinapos.ui.theme.AppTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+private const val REVIEW_KEY = "cert.review"
+private val reviewJson = Json { ignoreUnknownKeys = true }
+
+/** Lo que comparten los pasos del asistente. */
+private class Wiz(
+    val app: AppState,
+    val scope: CoroutineScope,
+    val wide: Boolean,
+    val marked: Set<String>,
+    val steps: List<CertWizard.Step>,
+    val hasCert: Boolean,
+    val review: CertWizard.Review?,
+    val setReview: (CertWizard.Review) -> Unit,
+    val go: (Int) -> Unit,
+    val s: com.vitrinapos.data.AppSettings,
+) {
+    val cloud get() = app.repo.fiscal.cloudMode
+    fun mark(key: String, on: Boolean) = scope.launch {
+        app.repo.updateSettings { st -> st.copy(fiscalSteps = FiscalSteps.format(FiscalSteps.parse(st.fiscalSteps).let { if (on) it + key else it - key })) }
+    }
+    fun openUrl(url: String) { if (!app.platform.openUrl(url)) app.toast("Abre $url en el navegador") }
+}
+
+/** Asistente de certificación con la DGII: 9 pasos; en la computadora con barra lateral, en el celular como lista. */
+@Composable
+fun FiscalWizardScreen(start: Int? = null) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    val cert by app.repo.fiscal.certificate.collectAsState()
+    val cloud = app.repo.fiscal.cloudMode
+    val cc = remember(s.fiscalCloudCert) { CloudCert.parse(s.fiscalCloudCert) }
+    val hasCert = if (cloud) cc != null else cert != null
+    val marked = FiscalSteps.parse(s.fiscalSteps)
+    val missing = app.repo.fiscal.missing(s)
+    val emitterOk = missing.none { it.startsWith("RNC") || it.startsWith("Razón") || it.startsWith("Dirección") }
+    var review by remember { mutableStateOf<CertWizard.Review?>(null) }
+    LaunchedEffect(Unit) {
+        review = withContext(app.platform.io) {
+            runCatching { app.repo.metaGet(REVIEW_KEY)?.takeIf { it.isNotBlank() }?.let { reviewJson.decodeFromString(CertWizard.Review.serializer(), it) } }.getOrNull()
+        }
+    }
+    val steps = CertWizard.steps(CertWizard.Input(marked, emitterOk, hasCert, if (cloud) cc?.notAfter else cert?.notAfter, DgiiEnv.of(s.fiscalEnv), review))
+    var sel by remember { mutableStateOf(start) }
+    val done = CertWizard.doneCount(steps)
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 860.dp
+        val current = sel ?: if (wide) CertWizard.current(steps) else null
+        val w = Wiz(app, scope, wide, marked, steps, hasCert, review, { r ->
+            review = r
+            scope.launch { withContext(app.platform.io) { runCatching { app.repo.metaPut(REVIEW_KEY, reviewJson.encodeToString(CertWizard.Review.serializer(), r)) } } }
+        }, { sel = it }, s)
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader(
+                if (!wide && current != null) steps[current - 1].title else "Certificación DGII",
+                subtitle = if (!wide && current != null) "Paso $current de 9" else "$done de 9 listos · tu avance se guarda solo",
+                onBack = { if (!wide && sel != null) sel = null else app.back() },
+            )
+            if (wide) Row(Modifier.fillMaxSize()) {
+                WizSidebar(steps, current ?: 1, done) { sel = it }
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp)) {
+                    Column(Modifier.widthIn(max = 980.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { StepBody(w, current ?: 1) }
+                }
+            } else if (current == null) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                        if (done > 0) Box(Modifier.fillMaxWidth(done / 9f).fillMaxHeight().clip(RoundedCornerShape(99.dp)).background(MaterialTheme.colorScheme.primary))
+                    }
+                    steps.forEach { st -> PhoneStepCard(st) { sel = st.n } }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StepBody(w, current)
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Barra lateral y lista ----------------
+
+@Composable
+private fun WizSidebar(steps: List<CertWizard.Step>, current: Int, done: Int, onPick: (Int) -> Unit) {
+    val brand = MaterialTheme.colorScheme.primary
+    Column(Modifier.width(280.dp).fillMaxHeight().background(brand).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 18.dp)) {
+        Text("Paso $current de 9", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth(done / 9f).fillMaxHeight().clip(RoundedCornerShape(99.dp)).background(Color.White))
+        }
+        Spacer(Modifier.height(16.dp))
+        steps.forEach { st ->
+            val on = st.n == current
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                    .clickable { onPick(st.n) }.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                val (bg, fg, label) = when (st.state) {
+                    CertWizard.State.DONE -> Triple(Color.White.copy(alpha = 0.25f), Color.White, "✓")
+                    CertWizard.State.WAIT -> Triple(Color(0xFFFFD98A), Color(0xFF6B4A07), "!")
+                    else -> if (on) Triple(Color.White, brand, "${st.n}") else Triple(Color.Transparent, Color.White, "${st.n}")
+                }
+                Box(
+                    Modifier.size(28.dp).clip(CircleShape).background(bg)
+                        .then(if (bg == Color.Transparent) Modifier.border(2.dp, Color.White.copy(alpha = 0.55f), CircleShape) else Modifier),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp) }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f).then(if (st.state == CertWizard.State.LOCKED) Modifier.background(Color.Transparent) else Modifier)) {
+                    val alpha = if (st.state == CertWizard.State.LOCKED) 0.6f else 1f
+                    Text(st.title, color = Color.White.copy(alpha = alpha), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(st.hint, color = Color.White.copy(alpha = 0.8f * alpha), fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneStepCard(st: CertWizard.Step, onClick: () -> Unit) {
+    val ex = AppTheme.extra
+    val wait = st.state == CertWizard.State.WAIT
+    AppCard(Modifier.fillMaxWidth(), onClick = onClick, color = if (wait) ex.warnSoft else MaterialTheme.colorScheme.surface) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val (bg, fg, label) = when (st.state) {
+                CertWizard.State.DONE -> Triple(ex.okSoft, ex.ok, "✓")
+                CertWizard.State.WAIT -> Triple(Color.White, ex.warn, "!")
+                CertWizard.State.NOW -> Triple(MaterialTheme.colorScheme.primary, Color.White, "${st.n}")
+                else -> Triple(MaterialTheme.colorScheme.surfaceVariant, ex.muted, "${st.n}")
+            }
+            Box(Modifier.size(30.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+                Text(label, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(st.title, fontWeight = FontWeight.Bold)
+                Text(st.hint, fontSize = 12.sp, color = ex.muted)
+            }
+            when (st.state) {
+                CertWizard.State.LOCKED -> Icon(Icons.Rounded.Lock, "Necesita el certificado", tint = ex.muted, modifier = Modifier.size(18.dp))
+                CertWizard.State.WAIT -> Text("Cómo sacarlo", color = ex.warn, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                else -> {}
+            }
+        }
+    }
+}
+
+// ---------------- Piezas comunes ----------------
+
+@Composable
+private fun StepTitle(w: Wiz, title: String, sub: String, action: (@Composable () -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            if (w.wide) Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(sub, color = AppTheme.extra.muted, fontSize = 14.sp)
+        }
+        if (action != null) { Spacer(Modifier.width(10.dp)); action() }
+    }
+}
+
+/** Dos tarjetas lado a lado en la computadora; una debajo de otra en el celular. */
+@Composable
+private fun Pair2(w: Wiz, a: @Composable ColumnScope.() -> Unit, b: @Composable ColumnScope.() -> Unit) {
+    if (w.wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AppCard(Modifier.weight(1f)) { a() }
+        AppCard(Modifier.weight(1f)) { b() }
+    } else {
+        AppCard(Modifier.fillMaxWidth()) { a() }
+        AppCard(Modifier.fillMaxWidth()) { b() }
+    }
+}
+
+@Composable
+private fun CardTitle(t: String) { Text(t, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp)) }
+
+@Composable
+private fun CheckRow(level: CertWizard.Level?, title: String, detail: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    val ex = AppTheme.extra
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        val (bg, fg, label) = when (level) {
+            CertWizard.Level.OK -> Triple(ex.okSoft, ex.ok, "✓")
+            CertWizard.Level.WARN -> Triple(ex.warnSoft, ex.warn, "!")
+            CertWizard.Level.FAIL -> Triple(ex.dangerSoft, ex.danger, "✕")
+            null -> Triple(MaterialTheme.colorScheme.surfaceVariant, ex.muted, "○")
+        }
+        Box(Modifier.size(24.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            Text(label, color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp)
+            if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, color = ex.muted)
+        }
+        if (action != null && onAction != null) OutlinedButton(onClick = onAction, shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), modifier = Modifier.height(34.dp)) { Text(action, fontSize = 13.sp) }
+    }
+}
+
+/** Un paso que se hace en la página de la DGII: se marca cuando ya se hizo. */
+@Composable
+private fun MarkRow(w: Wiz, key: String, title: String, detail: String, doneLabel: String) {
+    val on = key in w.marked
+    CheckRow(if (on) CertWizard.Level.OK else null, title, detail, if (on) "Deshacer" else doneLabel) { w.mark(key, !on) }
+}
+
+@Composable
+private fun CopyRow(label: String, value: String) {
+    val app = LocalAppState.current
+    val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { clip.setText(androidx.compose.ui.text.AnnotatedString(value)); app.toast("Copiado: $label") }.padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 12.sp, color = AppTheme.extra.muted)
+            Text(value, fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.ContentCopy, "Copiar $label", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun Actions(w: Wiz, content: @Composable RowScope.() -> Unit) {
+    if (w.wide) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) { content() }
+    else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { content() } }
+}
+
+@Composable
+private fun Next(w: Wiz, label: String, to: Int) {
+    Button(onClick = { w.go(to) }, shape = RoundedCornerShape(12.dp)) {
+        Text(label); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun OfvButton(w: Wiz, label: String = "Abrir la Oficina Virtual") {
+    OutlinedButton(onClick = { w.openUrl(URL_OFV) }, shape = RoundedCornerShape(12.dp)) {
+        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(label)
+    }
+}
+
+/** Aviso de que falta el certificado, con dónde sacarlo. */
+@Composable
+private fun CertMissing(w: Wiz, full: Boolean) {
+    val ex = AppTheme.extra
+    AppCard(Modifier.fillMaxWidth(), color = ex.warnSoft) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Key, null, tint = ex.warn, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+            Text(if (full) "Aún no tienes el certificado digital" else "Te falta el certificado digital (lo necesitas desde el paso 4)", fontWeight = FontWeight.Bold, color = ex.warn)
+        }
+        @Composable fun num(n: Int, text: @Composable () -> Unit) {
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White).border(1.5.dp, ex.warn.copy(alpha = 0.35f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text("$n", color = ex.warn, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                }
+                Spacer(Modifier.width(10.dp)); Column(Modifier.weight(1f)) { text() }
+            }
+        }
+        num(1) {
+            Text("Dónde sacarlo: en una entidad autorizada por INDOTEL. Hoy son tres: Viafirma (Avansi), Digifirma (Cámara de Comercio y Producción de Santo Domingo) y Novofirma.", fontSize = 14.sp)
+            Text("Se tramita en línea, con tu cédula.", fontSize = 12.sp, color = ex.muted)
+        }
+        num(2) {
+            Text("Qué pedir: “Certificado digital para procedimiento tributario”, a nombre del dueño o del representante, en archivo .p12 (o .pfx) con su contraseña.", fontSize = 14.sp)
+            if (full) Text("Esa persona debe aparecer en el RNC del negocio como representante, socio, administrador, contador o apoderado. El certificado gratis de la DGII solo sirve en su facturador.", fontSize = 12.sp, color = ex.muted)
+        }
+        num(3) { Text("Cuando lo tengas: lo subes aquí en el paso 2. Nunca lo envíes por WhatsApp ni por correo.", fontSize = 14.sp) }
+        if (full) FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Viafirma (Avansi)" to URL_VIAFIRMA, "Digifirma" to URL_DIGIFIRMA, "Novofirma" to URL_NOVOFIRMA).forEach { (n, u) ->
+                OutlinedButton(onClick = { w.openUrl(u) }, shape = RoundedCornerShape(10.dp)) {
+                    Text(n, fontSize = 13.sp); Spacer(Modifier.width(4.dp)); Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(14.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepBody(w: Wiz, n: Int) {
+    when (n) {
+        1 -> StepBefore(w)
+        2 -> StepCert(w)
+        3 -> StepReview(w)
+        4 -> StepTests(w)
+        5 -> StepApprovals(w)
+        6 -> StepPrinted(w)
+        7 -> StepUrls(w)
+        8 -> StepSworn(w)
+        else -> StepProd(w)
+    }
+}
+
+// ---------------- 1. Antes de empezar ----------------
+
+@Composable
+private fun StepBefore(w: Wiz) {
+    val app = w.app
+    val s = w.s
+    val e = app.repo.fiscal.emitter(s)
+    val idOk = TaxId.check(e.rnc).valid || (s.fiscalKind == "FISICA" && e.rnc.length == 11)
+    StepTitle(w, "Antes de empezar", "Te guiamos paso a paso. Lo que no depende del certificado lo puedes adelantar desde hoy.") {
+        if (w.wide) OfvButton(w)
+    }
+    if (!w.hasCert) CertMissing(w, full = false)
+    Pair2(w, {
+        CardTitle("Lo que ya comprobamos")
+        if (idOk) CheckRow(CertWizard.Level.OK, "${if (e.rnc.length == 11) "Cédula" else "RNC"} ${TaxId.format(e.rnc)}", "Número válido (dígito verificador correcto)")
+        else CheckRow(CertWizard.Level.FAIL, "Falta el RNC del negocio", "Como aparece en la DGII", "Corregir") { app.open(Screen.FiscalEmitter) }
+        if (e.name.isNotBlank()) CheckRow(CertWizard.Level.OK, "Razón social", e.name)
+        else CheckRow(CertWizard.Level.FAIL, "Falta la razón social", "Exactamente como en el RNC", "Corregir") { app.open(Screen.FiscalEmitter) }
+        if (e.address.isNotBlank()) CheckRow(CertWizard.Level.OK, "Dirección del negocio", e.address)
+        else CheckRow(CertWizard.Level.WARN, "Falta la dirección del negocio", "Sale en cada comprobante", "Corregir") { app.open(Screen.FiscalEmitter) }
+        MarkRow(w, FiscalSteps.OFV_ACCESS, "Entrar a la Oficina Virtual (OFV)", "Con el usuario y la clave de la DGII del negocio", "Ya entré")
+        MarkRow(w, FiscalSteps.SIGNER_ROLE, "Usuario administrador de e-CF",
+            if (s.fiscalKind == "JURIDICA") "En la OFV: asígnalo y delega Firmante y Aprobador comercial a la persona del certificado" else "En la OFV: Facturación electrónica → asígnate como Firmante y Aprobador comercial", "Ya lo hice")
+        MarkRow(w, FiscalSteps.REQUEST_SENT, "Solicitud para ser emisor electrónico", "Formulario de postulación en la OFV (abajo, los datos)", "Ya la envié")
+    }, {
+        CardTitle("Datos para el formulario de la OFV")
+        Text("Tócalos para copiarlos tal cual.", fontSize = 13.sp, color = AppTheme.extra.muted)
+        CopyRow("Tipo de software", "EXTERNO (de un proveedor)")
+        CopyRow("Nombre del software", "Vitrina POS")
+        CopyRow("Versión", AppInfo.VERSION)
+        val rnc = TaxId.digits(s.fiscalRnc)
+        if (w.cloud && (rnc.length == 9 || rnc.length == 11)) {
+            val base = CertWizard.receptorBase(app.graph.cloudUrl, rnc)
+            CopyRow("URL de recepción", "$base/fe/recepcion/api/ecf")
+            CopyRow("URL de aprobación comercial", "$base/fe/aprobacioncomercial/api/ecf")
+            CopyRow("URL de autenticación", "$base/fe/autenticacion/api/semilla")
+        } else Text(
+            if (!w.cloud) "Las direcciones de recepción y aprobación comercial necesitan la nube (Trabajo en red → En la nube)."
+            else "Las direcciones aparecen cuando pongas el RNC del negocio.", fontSize = 12.sp, color = AppTheme.extra.warn,
+        )
+    })
+    Actions(w) {
+        if (!w.wide) OfvButton(w, "Abrir la OFV")
+        if (!w.hasCert) OutlinedButton(onClick = { w.go(2) }, shape = RoundedCornerShape(12.dp)) { Text("Ya tengo el certificado") }
+        Next(w, "Hacer la revisión previa", 3)
+    }
+}
+
+// ---------------- 2. Certificado ----------------
+
+@Composable
+private fun StepCert(w: Wiz) {
+    val app = w.app
+    val s = w.s
+    val ex = AppTheme.extra
+    if (!w.hasCert) {
+        StepTitle(w, "Certificado digital", "Con él se firman los comprobantes. Lo compras una vez al año en una entidad autorizada.")
+        CertMissing(w, full = true)
+        AppCard(Modifier.fillMaxWidth()) {
+            CardTitle("Mientras tanto")
+            CheckRow(if (CertWizard.REVIEW in w.marked) CertWizard.Level.OK else null, "Revisión previa", "Se hace sin certificado", if (CertWizard.REVIEW in w.marked) null else "Hacerla") { w.go(3) }
+            CheckRow(if (FiscalSteps.REQUEST_SENT in w.marked) CertWizard.Level.OK else null, "Datos del formulario de la OFV", "Listos para copiar", "Abrir") { w.go(1) }
+        }
+        Actions(w) {
+            OutlinedButton(onClick = {
+                w.scope.launch {
+                    withContext(app.platform.io) { runCatching { app.repo.metaPut(CERT_REMIND_KEY, (Time.now() + 3 * 86_400_000L).toString()) } }
+                    app.toast("Te lo recordamos en 3 días en el inicio")
+                }
+            }, shape = RoundedCornerShape(12.dp)) { Text("Recordármelo en 3 días") }
+            Button(onClick = { app.open(Screen.FiscalCert) }, shape = RoundedCornerShape(12.dp)) { Text("Ya lo tengo: subir certificado") }
+        }
+        return
+    }
+    val cc = remember(s.fiscalCloudCert) { CloudCert.parse(s.fiscalCloudCert) }
+    val local by app.repo.fiscal.certificate.collectAsState()
+    val holder = if (w.cloud) cc?.holder else local?.holder
+    val holderId = if (w.cloud) cc?.holderId else local?.holderId
+    val issuer = if (w.cloud) cc?.issuer else local?.issuer
+    val notAfter = (if (w.cloud) cc?.notAfter else local?.notAfter) ?: 0L
+    var testing by remember { mutableStateOf(false) }
+    var test by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    StepTitle(w, "Certificado digital", if (w.cloud) "Guardado en tu nube: sirve para todas tus cajas." else "Guardado en este equipo.")
+    Pair2(w, {
+        CardTitle("Certificado válido")
+        KeyValue("Titular", holder ?: "")
+        if (!holderId.isNullOrBlank()) KeyValue("Identificación", TaxId.format(holderId))
+        KeyValue("Emitido por", issuer ?: "")
+        val days = ((notAfter - Time.now()) / 86_400_000L).toInt()
+        KeyValue("Válido hasta", Time.date(notAfter), valueColor = if (days < 30) ex.danger else Color.Unspecified)
+        if (days < 30) Text(if (days < 0) "Venció: renuévalo para seguir." else "Vence en $days días: renuévalo a tiempo.", fontSize = 12.sp, color = ex.danger)
+        if (holderId?.length == 9) Text("Ojo: la DGII pide un certificado de persona física. Este parece de empresa.", fontSize = 12.sp, color = ex.warn)
+    }, {
+        CardTitle("Pruebas")
+        CheckRow(CertWizard.Level.OK, "La contraseña abre el certificado", "")
+        CheckRow(CertWizard.Level.OK, "Firma de prueba correcta", "")
+        val t = test
+        if (t == null) CheckRow(null, "La DGII acepta la firma", "Pide una sesión al ambiente de ${DgiiEnv.of(s.fiscalEnv).title}", if (testing) "Probando…" else "Probar") {
+            if (testing) return@CheckRow
+            testing = true
+            w.scope.launch {
+                test = runCatching {
+                    if (w.cloud) app.graph.cloud?.testDgii()?.message ?: error("Sin conexión con la nube")
+                    else withContext(app.platform.io) { app.repo.fiscal.testConnection() }
+                }.fold({ true to it }, { false to (it.message ?: "No se pudo probar") })
+                testing = false
+            }
+        } else CheckRow(if (t.first) CertWizard.Level.OK else CertWizard.Level.FAIL, if (t.first) "La DGII aceptó la firma" else "La DGII no aceptó la firma", t.second,
+            "Repetir") { test = null }
+        if (w.cloud) CheckRow(CertWizard.Level.OK, "Guardado cifrado en tu nube", "Nadie más ve la contraseña")
+    })
+    Text("Te avisamos 30 días antes de que venza para que lo renueves a tiempo.", fontSize = 12.sp, color = ex.muted)
+    Actions(w) {
+        OutlinedButton(onClick = { app.open(Screen.FiscalCert) }, shape = RoundedCornerShape(12.dp)) { Text("Reemplazar o renovar") }
+        Next(w, if (CertWizard.REVIEW in w.marked) "Seguir al set de pruebas" else "Seguir a la revisión previa", if (CertWizard.REVIEW in w.marked) 4 else 3)
+    }
+}
+
+// ---------------- 3. Revisión previa ----------------
+
+@Composable
+private fun StepReview(w: Wiz) {
+    val app = w.app
+    val ex = AppTheme.extra
+    var busy by remember { mutableStateOf(false) }
+    fun run() {
+        if (busy) return
+        busy = true
+        w.scope.launch {
+            val s = app.settingsNow
+            val r = runCatching {
+                withContext(app.platform.io) {
+                    val local = (if (w.cloud) runCatching { app.graph.cloud?.certReview() }.getOrNull() else null)
+                        ?: CertWizard.reviewLocal(s, app.repo.fiscal.emitter(s), Time.now())
+                    val net = CertWizard.reviewNetwork(if (w.cloud) app.graph.cloudUrl else null, s.fiscalRnc, w.hasCert)
+                    CertWizard.Review(local + net, Time.now())
+                }
+            }
+            busy = false
+            r.onSuccess { rv ->
+                w.setReview(rv)
+                val clean = rv.fails == 0 && rv.warns == 0
+                if (clean != (CertWizard.REVIEW in w.marked)) w.mark(CertWizard.REVIEW, clean)
+                app.toast(if (clean) "Todo bien: ${rv.checks.size} de ${rv.checks.size}" else "Hay ${rv.fails + rv.warns} cosas por corregir")
+            }.onFailure { app.toast(it.message ?: "No se pudo revisar") }
+        }
+    }
+    StepTitle(w, "Revisión previa", "Armamos un ensayo de cada tipo de comprobante y lo revisamos con las reglas de la DGII. Así llegas a las pruebas sin sorpresas.") {
+        Button(onClick = { run() }, enabled = !busy, shape = RoundedCornerShape(12.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White) else Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+            if (w.wide) { Spacer(Modifier.width(6.dp)); Text(if (w.review == null) "Revisar ahora" else "Revisar de nuevo") }
+        }
+    }
+    val r = w.review
+    if (r == null) {
+        AppCard(Modifier.fillMaxWidth()) {
+            Text("Qué se revisa", fontWeight = FontWeight.Bold)
+            listOf(
+                "Los datos del negocio que pide la DGII.",
+                "Un ensayo de cada tipo de e-CF (31, 32, 33, 34 y 45) y del resumen de consumo, revisado con los esquemas oficiales de la DGII.",
+                "Que los impuestos y redondeos cuadren al centavo.",
+                "Que tus servicios en la nube respondan y que la DGII conteste.",
+            ).forEach { Text("• $it", fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+            Text("No se envía nada a la DGII.", fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 6.dp))
+            Button(onClick = { run() }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                Text(if (busy) "Revisando…" else "Hacer la revisión previa", fontWeight = FontWeight.Bold)
+            }
+        }
+        return
+    }
+    val stats = listOf(
+        Triple("Revisiones", "${r.checks.size}", Color.Unspecified), Triple("Bien", "${r.ok}", ex.ok),
+        Triple("Por corregir", "${r.fails + r.warns}", if (r.fails + r.warns > 0) ex.warn else ex.muted), Triple("Enviado a la DGII", "Nada", ex.muted),
+    )
+    if (w.wide) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        stats.forEach { (k, v, c) -> AppCard(Modifier.weight(1f)) { Text(k, fontSize = 12.sp, color = ex.muted); Text(v, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c) } }
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        stats.take(3).forEach { (k, v, c) -> AppCard(Modifier.weight(1f)) { Text(k, fontSize = 11.sp, color = ex.muted, maxLines = 1); Text(v, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = c) } }
+    }
+    fun fix(f: String?): (() -> Unit)? = when (f) {
+        CertWizard.Fix.EMITTER -> ({ app.open(Screen.FiscalEmitter) })
+        CertWizard.Fix.TAX -> ({ app.open(Screen.Settings) })
+        CertWizard.Fix.CLOUD -> ({ app.open(if (w.cloud) Screen.FiscalServices else Screen.Network) })
+        CertWizard.Fix.CERT -> ({ w.go(2) })
+        else -> null
+    }
+    Pair2(w, {
+        CardTitle("Tus datos y comprobantes")
+        r.checks.filter { it.group == CertWizard.GROUP_DATA }.forEach { c ->
+            val f = fix(c.fix)
+            CheckRow(c.level, c.title, c.detail, if (f != null && c.level != CertWizard.Level.OK) "Corregir" else null, f)
+        }
+    }, {
+        CardTitle("Tu nube, lista para la DGII")
+        r.checks.filter { it.group == CertWizard.GROUP_CLOUD }.forEach { c ->
+            val f = fix(c.fix)
+            CheckRow(c.level, c.title, c.detail, if (f != null && c.level != CertWizard.Level.OK) "Corregir" else null, f)
+        }
+    })
+    Text("Revisado ${Time.dateTime(r.at)}. Corrige lo que falte y vuelve a revisar.", fontSize = 12.sp, color = ex.muted)
+    Actions(w) { Next(w, if (w.hasCert) "Seguir al set de pruebas" else "Seguir: certificado", if (w.hasCert) 4 else 2) }
+}
+
+// ---------------- 4 y 5. Pruebas con la DGII ----------------
+
+@Composable
+private fun ComingCard(w: Wiz) {
+    AppCard(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer) {
+        Text(if (w.hasCert) "Esta parte se activa en la próxima actualización de Vitrina" else "Se activa cuando subas el certificado", fontWeight = FontWeight.Bold)
+        Text(
+            if (w.hasCert) "Subirás aquí el Excel del portal y Vitrina armará, firmará y enviará cada caso. Mientras tanto, si ya lo hiciste por otro medio, márcalo como hecho."
+            else "Vitrina armará, firmará y enviará cada caso con tu certificado. Mientras tanto adelanta la revisión previa.", fontSize = 13.sp,
+        )
+    }
+}
+
+@Composable
+private fun StepTests(w: Wiz) {
+    StepTitle(w, "Set de pruebas", "En el portal de certificación de la DGII: “Pruebas de datos e-CF” y luego “Pruebas de simulación”.")
+    AppCard(Modifier.fillMaxWidth(), color = AppTheme.extra.warnSoft) {
+        Text("⚠ Descarga el Excel del portal una sola vez: cada descarga nueva cambia los datos y las pruebas ya enviadas dejan de valer.", fontSize = 13.sp, color = AppTheme.extra.warn)
+    }
+    AppCard(Modifier.fillMaxWidth()) {
+        CardTitle("Cómo funciona")
+        listOf(
+            "En el portal descargas el Excel con los casos (unos 25 comprobantes y los resúmenes de consumo).",
+            "Lo subes aquí: Vitrina arma cada caso, lo firma con tu certificado y lo envía al ambiente de Certificación.",
+            "Ves cuáles fueron aceptados, cuáles siguen en proceso y cuáles fueron rechazados, con el motivo en palabras claras.",
+            "Si uno es rechazado, la DGII reinicia el set: se corrige y se envía de nuevo.",
+            "Después vienen las pruebas de simulación: un comprobante de cada tipo como si fuera real.",
+        ).forEachIndexed { i, t -> Text("${i + 1}. $t", fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+    }
+    ComingCard(w)
+    AppCard(Modifier.fillMaxWidth()) { MarkRow(w, FiscalSteps.TESTS_DONE, "Set de pruebas terminado", "Cuando el portal lo marque como completado", "Ya lo terminé") }
+    Actions(w) { Next(w, "Seguir: aprobaciones comerciales", 5) }
+}
+
+@Composable
+private fun StepApprovals(w: Wiz) {
+    StepTitle(w, "Aprobaciones comerciales", "En el portal: “Pruebas de datos aprobación comercial”.")
+    AppCard(Modifier.fillMaxWidth()) {
+        CardTitle("Cómo funciona")
+        Text("El portal te da un segundo Excel: cada fila es una aprobación comercial (aceptar o rechazar una factura recibida). Vitrina la arma, la firma y la envía a la DGII.", fontSize = 14.sp)
+        Text("Con tus clientes reales esto pasa solo: cuando te aprueban o rechazan una factura, la nube lo recibe y lo anota.", fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
+    }
+    ComingCard(w)
+    AppCard(Modifier.fillMaxWidth()) { MarkRow(w, CertWizard.APPROVALS, "Aprobaciones comerciales enviadas", "Cuando el portal lo marque como completado", "Ya lo terminé") }
+    Actions(w) { Next(w, "Seguir: representación impresa", 6) }
+}
+
+// ---------------- 6. Representación impresa ----------------
+
+@Composable
+private fun StepPrinted(w: Wiz) {
+    val app = w.app
+    var making by remember { mutableStateOf<EcfType?>(null) }
+    StepTitle(w, "Representación impresa", "En el portal: “Simulación de representación impresa”. Subes el PDF de cada tipo que pediste y la DGII los revisa.")
+    AppCard(Modifier.fillMaxWidth()) {
+        CardTitle("Tus PDF de ejemplo")
+        Text("Cada uno lleva el código QR de consulta, el código de seguridad y la fecha de firma, como pide la DGII. Ábrelo y guárdalo para subirlo.", fontSize = 13.sp, color = AppTheme.extra.muted)
+        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(EcfType.CREDITO_FISCAL, EcfType.CONSUMO, EcfType.NOTA_DEBITO, EcfType.NOTA_CREDITO, EcfType.GUBERNAMENTAL).forEach { t ->
+                OutlinedButton(onClick = {
+                    if (making != null) return@OutlinedButton
+                    making = t
+                    w.scope.launch {
+                        val f = runCatching { app.sampleEcfPdf(t) }.getOrNull()
+                        making = null
+                        if (f == null) app.toast("No se pudo hacer el PDF") else app.openPdf(f, "Ejemplo E${t.code}")
+                    }
+                }, shape = RoundedCornerShape(10.dp)) {
+                    if (making == t) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp)); Text("E${t.code} · ${t.short}", fontSize = 13.sp)
+                }
+            }
+        }
+        Text("Sube solo los tipos que pediste en tu solicitud (máximo 10 MB entre todos).", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
+    }
+    AppCard(Modifier.fillMaxWidth()) {
+        MarkRow(w, CertWizard.PRINTED, "PDF subidos y validados", "La DGII los revisa en “Validación representación impresa”", "Ya los subí")
+    }
+    Actions(w) { Next(w, "Seguir: URL y recepción", 7) }
+}
+
+/** PDF de ejemplo de un tipo de e-CF con los datos del negocio, para la representación impresa. */
+internal suspend fun AppState.sampleEcfPdf(type: EcfType): java.io.File = sampleEcfPdf(repo, platform, settingsNow, type)
+
+internal suspend fun sampleEcfPdf(repo: com.vitrinapos.data.Repository, platform: com.vitrinapos.platform.Platform, s: com.vitrinapos.data.AppSettings, type: EcfType): java.io.File {
+    val now = Time.now()
+    val emitter = repo.fiscal.emitter(s)
+    val d = CertWizard.samples(emitter, s.taxRate, now).first { it.type == type }
+    val t = Ecf.totals(d)
+    val code = "A1B2C3"
+    val issued = EcfIssued(type.code, d.encf, "", code, now, t.total, d.buyer.rnc)
+    val rows = d.lines.map { DocPdf.Row(it.code, it.name, it.qty, it.price, it.amount, exempt = !it.taxable) }
+    val doc = DocPdf.Doc(
+        title = type.title.uppercase(), number = "e-NCF ${d.encf}", shortTitle = "e-NCF ${d.encf}",
+        partyLabel = "CLIENTE", partyName = d.buyer.name.ifBlank { "Consumidor final" },
+        partyLines = listOfNotNull(d.buyer.rnc.takeIf { it.isNotBlank() }?.let { "RNC ${TaxId.format(it)}" }),
+        meta = listOf(Triple("Fecha", Time.dateTime(now), false), Triple("Forma de pago", "Efectivo", false)),
+        rows = rows,
+        // Los descuentos ya van en cada línea: el desglose sale igual que en el XML (exento y gravado exactos).
+        amounts = DocPdf.amounts(s, d.lines.sumOf { it.amount }, 0, t.itbis, t.total, t.exempt),
+        total = Money.format(t.total, s.currencySymbol),
+        notesTitle = "Pago", notes = "Efectivo.",
+        fiscal = DocPdf.Fiscal(
+            qr = Ecf.qrUrl(DgiiEnv.CERT, emitter.rnc, issued, now),
+            lines = listOfNotNull(
+                "Código de seguridad: $code",
+                "Fecha de firma: ${Ecf.stamp(now)}",
+                d.sequenceExpires?.let { "Vence la secuencia: ${Ecf.day(it)}" },
+                d.reference?.let { "Modifica el comprobante ${it.encf}" },
+                "Consulte este comprobante en la DGII con el código QR.",
+            ),
+        ),
+    )
+    val issuerSettings = s.copy(
+        taxId = s.fiscalRnc.ifBlank { s.taxId }, address = s.fiscalAddress.ifBlank { s.address },
+        businessTagline = s.fiscalName.takeIf { it.isNotBlank() && it != s.businessName } ?: s.businessTagline,
+    )
+    return withContext(platform.io) {
+        val file = java.io.File(repo.docsDir, "Ejemplo E${type.code}.pdf")
+        platform.writePdf(file) { c -> DocPdf.draw(c, issuerSettings, repo.imageFile(s.logoPath), doc) }
+        file
+    }
+}
+
+// ---------------- 7. URL y recepción ----------------
+
+@Composable
+private fun StepUrls(w: Wiz) {
+    val app = w.app
+    val received by app.repo.ecfReceived.collectAsState()
+    val rnc = TaxId.digits(w.s.fiscalRnc)
+    StepTitle(w, "URL y recepción", "En el portal: “URL servicios prueba”, recepción de e-CF y de aprobaciones comerciales, y “URL servicios producción”.")
+    Pair2(w, {
+        CardTitle("Tus direcciones")
+        if (w.cloud && (rnc.length == 9 || rnc.length == 11)) {
+            val base = CertWizard.receptorBase(app.graph.cloudUrl, rnc)
+            Text("Son las mismas para pruebas y para producción.", fontSize = 13.sp, color = AppTheme.extra.muted)
+            CopyRow("Recepción", "$base/fe/recepcion/api/ecf")
+            CopyRow("Aprobación comercial", "$base/fe/aprobacioncomercial/api/ecf")
+            CopyRow("Autenticación", "$base/fe/autenticacion/api/semilla")
+        } else Text(if (!w.cloud) "Necesitan la nube (Trabajo en red → En la nube)." else "Pon el RNC del negocio para verlas.", fontSize = 13.sp, color = AppTheme.extra.warn)
+    }, {
+        CardTitle("Qué pasa en estas pruebas")
+        Text("1. Registras las direcciones en el portal.", fontSize = 14.sp)
+        Text("2. La DGII te envía facturas de prueba: la nube las recibe y responde el acuse de recibo firmado, sola.", fontSize = 14.sp)
+        Text("3. La DGII te envía aprobaciones comerciales: la nube las recibe y las anota.", fontSize = 14.sp)
+        Text("4. Registras las direcciones de producción (las mismas).", fontSize = 14.sp)
+        Text(if (received.isEmpty()) "Todavía no ha llegado ninguna factura." else "Tu nube ha recibido ${received.size} ${if (received.size == 1) "factura" else "facturas"}.",
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+    })
+    AppCard(Modifier.fillMaxWidth()) { MarkRow(w, CertWizard.URLS, "Pruebas de recepción terminadas", "Cuando el portal lo marque como completado", "Listo") }
+    Actions(w) {
+        if (w.cloud) OutlinedButton(onClick = { app.open(Screen.FiscalReceived) }, shape = RoundedCornerShape(12.dp)) { Text("Ver facturas recibidas") }
+        Next(w, "Seguir: declaración jurada", 8)
+    }
+}
+
+// ---------------- 8. Declaración jurada ----------------
+
+@Composable
+private fun StepSworn(w: Wiz) {
+    StepTitle(w, "Declaración jurada", "En el portal: genera la declaración, fírmala y súbela. La DGII revisa al representante.")
+    AppCard(Modifier.fillMaxWidth()) {
+        CardTitle("Cómo se hace")
+        Text("1. En el portal de certificación, en “Declaración jurada”, genera el documento.", fontSize = 14.sp)
+        Text("2. Fírmalo con el certificado digital y súbelo.", fontSize = 14.sp)
+        Text("3. La DGII verifica que la persona del certificado esté en el RNC del negocio (“Verificación estatus”).", fontSize = 14.sp)
+        Spacer(Modifier.height(6.dp))
+        MarkRow(w, FiscalSteps.SWORN, "Declaración jurada firmada y subida", "", "Ya la subí")
+    }
+    Actions(w) { OfvButton(w); Next(w, "Seguir: producción", 9) }
+}
+
+// ---------------- 9. Producción ----------------
+
+@Composable
+private fun StepProd(w: Wiz) {
+    val app = w.app
+    val s = w.s
+    val ranges by app.repo.fiscalRanges.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    val prod = DgiiEnv.of(s.fiscalEnv) == DgiiEnv.PROD
+    StepTitle(w, "Pasar a producción", "Cuando el portal diga “Finalizado”, ya eres emisor electrónico.")
+    AppCard(Modifier.fillMaxWidth()) {
+        MarkRow(w, FiscalSteps.AUTHORIZED, "La DGII te autorizó", "El portal muestra “Finalizado”", "Ya me autorizó")
+        CheckRow(if (ranges.isNotEmpty()) CertWizard.Level.OK else null, "Secuencias e-NCF registradas",
+            if (ranges.isEmpty()) "Pídelas en la OFV y regístralas aquí" else ranges.map { it.type }.distinct().joinToString(" · ") { "E$it" }, "Abrir") { app.open(Screen.FiscalSequences) }
+        CheckRow(if (prod) CertWizard.Level.OK else null, "Ambiente de producción", if (prod) "Las facturas tienen validez fiscal" else "Hoy: ${DgiiEnv.of(s.fiscalEnv).title}",
+            if (prod) null else "Pasar") { confirm = true }
+        CheckRow(if (s.fiscalEnabled) CertWizard.Level.OK else null, "Facturar con e-CF", if (s.fiscalEnabled) "Activo" else "Se activa en Facturación electrónica", "Abrir") { app.open(Screen.Fiscal) }
+    }
+    if (confirm) ConfirmDialog(
+        "Pasar a producción", "Úsalo solo cuando la DGII ya te autorizó y registraste las secuencias reales. Desde ahí las facturas tienen validez fiscal.", "Pasar a producción",
+        onConfirm = { w.scope.launch { app.repo.updateSettings { it.copy(fiscalEnv = DgiiEnv.PROD.name) }; app.toast("Ambiente: Producción") } },
+        onDismiss = { confirm = false },
+    )
+}

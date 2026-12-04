@@ -40,6 +40,8 @@ sealed interface Screen {
     data object FiscalEmitter : Screen
     data object FiscalCert : Screen
     data object FiscalDgii : Screen
+    /** El asistente de certificación abierto en un paso. */
+    data class FiscalDgiiStep(val n: Int) : Screen
     data object FiscalSequences : Screen
     data object FiscalDocs : Screen
     /** Servicios que pide la DGII para recibir facturas (2.4b). */
@@ -273,7 +275,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
                 Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
-                Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
+                Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
             }
@@ -809,7 +811,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Branches, is Screen.BranchDetail -> listOf(Permission.SETTINGS, Permission.REPORTS)
         Screen.Transfers, Screen.NewTransfer -> listOf(Permission.ADJUST_STOCK)
         Screen.Users, is Screen.UserDetail -> listOf(Permission.USERS)
-        Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
+        Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.FiscalSequences,
         Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> listOf(Permission.FISCAL)
         Screen.FiscalDocs -> listOf(Permission.FISCAL, Permission.SALES_HISTORY)
         else -> emptyList()
