@@ -50,6 +50,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.foundation.horizontalScroll
 
 /** Lo que dice un plan en una línea por renglón (para la tarjeta). */
 private fun planLines(app: AppState, p: WashPlan, services: List<Product>): List<String> = buildList {
@@ -105,6 +107,28 @@ fun WashPlansScreen() {
                     planLines(app, plan, services).forEach { Text("✓ $it", fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }
                 }
             }
+            RenewMessageCard(app)
+        }
+    }
+}
+
+/** El mensaje de WhatsApp con que se avisa la renovación (con sus datos entre llaves). */
+@Composable
+private fun RenewMessageCard(app: AppState) {
+    val scope = rememberSafeScope()
+    val saved = app.settings.washRenewMsg.ifBlank { WashMembers.DEFAULT_RENEW }
+    var text by remember(saved) { mutableStateOf(saved) }
+    AppCard(Modifier.widthIn(min = 260.dp, max = 700.dp)) {
+        Text("Mensaje de renovación por WhatsApp", fontWeight = FontWeight.Bold)
+        Text("Se cambia solo: {nombre}, {plan}, {negocio}, {placa}, {fecha}, {precio} y {enlace} (el carnet del socio).", fontSize = 12.sp, color = AppTheme.extra.muted)
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.material3.OutlinedTextField(text, { text = it.take(600) }, Modifier.fillMaxWidth().heightIn(min = 120.dp), shape = RoundedCornerShape(12.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { text = WashMembers.DEFAULT_RENEW }) { Text("El de siempre") }
+            Button(enabled = text != saved && text.isNotBlank(), onClick = {
+                val v = if (text.trim() == WashMembers.DEFAULT_RENEW) "" else text.trim()
+                scope.launch { runCatching { app.repo.updateSettings { it.copy(washRenewMsg = v) } }.onSuccess { app.toast("Mensaje guardado") }.onFailure { app.toast(it.message ?: "No se pudo guardar") } }
+            }, shape = RoundedCornerShape(12.dp)) { Text("Guardar") }
         }
     }
 }
@@ -211,17 +235,32 @@ fun WashMembersScreen() {
     val now = remember { Time.now() }
     val members by remember { app.repo.washMembers() }.collectAsState(emptyList())
     val products by app.repo.products.collectAsState()
+    val scope = rememberSafeScope()
     val plans = remember(products) { app.repo.washPlans(products) }
     var selling by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<WashMember?>(null) }
     var filter by remember { mutableStateOf("live") }
+    var remindQueue by remember { mutableStateOf<List<WashMember>?>(null) }
+    remindQueue?.let { q -> RemindAllDialog(app, q, products) { remindQueue = null } }
     if (selling) SellPlanDialog(app, plans) { selling = false }
     shown?.let { m -> MemberDialog(app, m) { shown = null } }
     val live = members.filter { it.status == WashMembers.ACTIVE }
+    // Si hay socios por renovar o vencidos, se abre en esa lista (una sola vez).
+    var picked by remember { mutableStateOf(false) }
+    LaunchedEffect(members.isNotEmpty()) {
+        if (!picked && members.isNotEmpty()) {
+            picked = true
+            if (live.any { WashMembers.state(it, now) in setOf("SOON", "EXPIRED") }) filter = "due"
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 900.dp
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Membresías", subtitle = "Socios, lo que han usado y cuándo renuevan", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+                if (app.allows(Screen.WashMembersReport)) {
+                    if (wide) OutlinedButton(onClick = { app.open(Screen.WashMembersReport) }, shape = RoundedCornerShape(12.dp)) { Text("Reporte") }
+                    else IconButton(onClick = { app.open(Screen.WashMembersReport) }) { Icon(Icons.Rounded.BarChart, "Reporte de membresías") }
+                }
                 if (wide && app.allows(Screen.WashPlans)) OutlinedButton(onClick = { app.open(Screen.WashPlans) }, shape = RoundedCornerShape(12.dp)) { Text("Planes y paquetes") }
                 Button(onClick = { if (plans.isEmpty()) app.open(Screen.WashPlans) else selling = true }, shape = RoundedCornerShape(12.dp)) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(if (wide) "Vender plan" else "Vender")
@@ -245,9 +284,10 @@ fun WashMembersScreen() {
                         Triple("Lavados usados", live.sumOf { it.used }.toString(), Color.Unspecified),
                     ).forEach { (k, v, c) -> AppCard(Modifier.widthIn(min = 160.dp)) { Text(k, fontSize = 12.sp, color = ex.muted); Text(v, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c) } }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val due = live.filter { WashMembers.state(it, now) in setOf("SOON", "EXPIRED") }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlatFilterChip(selected = filter == "live", onClick = { filter = "live" }, label = { Text("Activas") })
-                    FlatFilterChip(selected = filter == "due", onClick = { filter = "due" }, label = { Text("Por renovar y vencidas") })
+                    FlatFilterChip(selected = filter == "due", onClick = { filter = "due" }, label = { Text("Por renovar y vencidas" + if (due.isNotEmpty()) " · ${due.size}" else "") })
                     FlatFilterChip(selected = filter == "all", onClick = { filter = "all" }, label = { Text("Todas") })
                 }
                 val list = members.filter { m ->
@@ -257,11 +297,24 @@ fun WashMembersScreen() {
                         else -> true
                     }
                 }
+                // Los que renuevan en 3 días o menos y no se les avisó hoy: un toque para avisarles a todos.
+                val toRemind = live.filter { it.monthly == 1L && it.paidUntil in now..(now + 3 * 86_400_000L) && !it.remindedToday(now) && whatsappNumber(it.phone, s.whatsappCountry) != null }
+                if (filter == "due" && toRemind.isNotEmpty()) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("🔔", fontSize = 22.sp); Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("${toRemind.size} ${if (toRemind.size == 1) "socio renueva" else "socios renuevan"} en los próximos 3 días", fontWeight = FontWeight.Bold)
+                        Text("Se abre WhatsApp con el mensaje listo; al volver, pasa al siguiente.", fontSize = 12.sp, color = ex.muted)
+                    }
+                    WhatsAppButton(if (wide) "Avisar a ${if (toRemind.size == 1) "1" else "los ${toRemind.size}"} por WhatsApp" else "Avisar") { remindQueue = toRemind }
+                }
                 AppCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                     if (list.isEmpty()) Text("Nada en esta lista.", color = ex.muted, modifier = Modifier.padding(12.dp))
-                    list.forEach { m -> MemberRow(app, m, now, wide) { shown = m } }
+                    list.forEach { m -> MemberRow(app, m, now, wide, onRemind = if (filter == "due") ({ scope.launch { app.remindMember(m, products) } }) else null) { shown = m } }
                 }
-                Text("🔔 Cuando falten 3 días o menos para renovar, toca “WhatsApp” para avisarle. Si no renueva, la membresía queda vencida: sus turnos se cobran normal hasta que pague.",
+                Text("🔔 En “Por renovar” avisas por WhatsApp con un toque; el aviso lleva el enlace a su carnet. Si no renueva, la membresía queda vencida: sus turnos se cobran normal hasta que pague.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp))
             }
@@ -270,19 +323,25 @@ fun WashMembersScreen() {
 }
 
 @Composable
-private fun MemberRow(app: AppState, m: WashMember, now: Long, wide: Boolean, onOpen: () -> Unit) {
+private fun MemberRow(app: AppState, m: WashMember, now: Long, wide: Boolean, onRemind: (() -> Unit)? = null, onOpen: () -> Unit) {
     val ex = AppTheme.extra
     val state = WashMembers.state(m, now)
     val (label, fg, bg) = when (state) {
         "OK" -> Triple("Al día", ex.ok, ex.okSoft)
-        "SOON" -> Triple("Renueva en ${((m.paidUntil - now) / 86_400_000L).coerceAtLeast(0)} días", ex.warn, ex.warnSoft)
+        "SOON" -> {
+            val d = ((m.paidUntil - now) / 86_400_000L).coerceAtLeast(0)
+            val txt = when (d) { 0L -> "Hoy"; 1L -> "Mañana"; else -> "$d días" }
+            Triple(if (wide) (if (d <= 1) "Renueva ${txt.lowercase()}" else "Renueva en $txt") else txt, ex.warn, ex.warnSoft)
+        }
         "EXPIRED" -> Triple("Vencida", ex.danger, ex.dangerSoft)
         else -> Triple("Cancelada", ex.muted, MaterialTheme.colorScheme.surfaceVariant)
     }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpen).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val reminded = onRemind != null && m.remindedToday(now)
         Column(Modifier.weight(1.3f)) {
             Text(m.clientName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (wide) m.phone else m.planName, fontSize = 12.sp, color = ex.muted, maxLines = 1)
+            if (!wide && reminded) Text("✓ Avisado hoy", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            else Text(if (wide) m.phone else m.planName, fontSize = 12.sp, color = ex.muted, maxLines = 1)
         }
         if (wide) {
             Row(Modifier.weight(1.2f), horizontalArrangement = Arrangement.spacedBy(4.dp)) { WashMembers.platesOf(m).forEach { PlateTag(it) } }
@@ -296,6 +355,13 @@ private fun MemberRow(app: AppState, m: WashMember, now: Long, wide: Boolean, on
                 } else Text("${m.used} lavados", fontSize = 13.sp)
             }
             Text((if (m.monthly == 1L) "" else "vence ") + Time.shortDate(m.paidUntil), modifier = Modifier.weight(0.8f), fontSize = 13.sp)
+        }
+        if (onRemind != null) {
+            if (reminded) { if (wide) Text("✓ Avisado hoy ${Time.time(m.remindedAt ?: now)}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(end = 8.dp)) }
+            else if (whatsappNumber(m.phone, app.settings.whatsappCountry) != null) {
+                WhatsAppButton(if (state == "EXPIRED") "Recordar" else "WhatsApp", onRemind); Spacer(Modifier.width(8.dp))
+            }
         }
         Pill(label, fg, bg)
     }
@@ -363,6 +429,8 @@ private fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
     val plans = remember(products) { app.repo.washPlans(products) }
     var renew by remember { mutableStateOf(false) }
     var cancel by remember { mutableStateOf(false) }
+    var showCard by remember { mutableStateOf(false) }
+    if (showCard) { MemberCardDialog(app, m) { showCard = false }; return }
     val now = Time.now()
     val state = WashMembers.state(m, now)
     if (renew) { SellPlanDialog(app, plans, m) { renew = false; onDone() }; return }
@@ -384,15 +452,9 @@ private fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (m.status == WashMembers.ACTIVE && plans.any { it.id == m.productId }) Button(onClick = { renew = true }, shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta)) { Text(if (state == "EXPIRED") "Cobrar renovación" else "Renovar") }
-                    whatsappNumber(m.phone, s.whatsappCountry)?.let { number ->
-                        OutlinedButton(onClick = {
-                            val price = products.firstOrNull { it.id == m.productId }?.let { Money.format(it.price, s.currencySymbol) } ?: ""
-                            val text = "Hola ${m.clientName.substringBefore(' ')}, tu ${m.planName} en ${s.businessName} " +
-                                (if (state == "EXPIRED") "venció el ${Time.date(m.paidUntil)}" else "se renueva el ${Time.date(m.paidUntil)}") +
-                                (if (price.isNotBlank()) ": $price." else ".") + (if (m.washes > 0) " Usaste ${m.used} de tus ${m.washes} lavados." else "") + " ¡Gracias por ser socio!"
-                            val url = "https://wa.me/$number?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
-                            if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Membresía"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
-                        }, shape = RoundedCornerShape(12.dp)) { Text("WhatsApp") }
+                    if (m.status == WashMembers.ACTIVE) OutlinedButton(onClick = { showCard = true }, shape = RoundedCornerShape(12.dp)) { Text("Carnet") }
+                    if (whatsappNumber(m.phone, s.whatsappCountry) != null) OutlinedButton(onClick = { scope.launch { app.remindMember(m, products) } }, shape = RoundedCornerShape(12.dp)) {
+                        Text(if (m.remindedToday(now)) "WhatsApp (avisado hoy)" else "Avisar por WhatsApp")
                     }
                     WashMembers.platesOf(m).firstOrNull()?.let { pl -> OutlinedButton(onClick = { onDone(); app.open(Screen.WashVehicle(pl)) }, shape = RoundedCornerShape(12.dp)) { Text("Ver vehículo") } }
                     if (m.status == WashMembers.ACTIVE && app.can(com.vitrinapos.data.Permission.VOID_SALES)) TextButton(onClick = { cancel = true }) { Text("Cancelar", color = MaterialTheme.colorScheme.error) }

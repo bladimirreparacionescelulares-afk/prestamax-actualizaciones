@@ -217,6 +217,21 @@ class ReservasTest {
         assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/lavadero-bladi/t/L999-XXXX").status)
         assertEquals(HttpStatusCode.OK, c.get("/reservas/lavadero-bladi/t/${ticket.code}").status)
 
+        // Carnet del socio: con su clave muestra su plan; sin ella, nada.
+        val now0 = System.currentTimeMillis()
+        repo.db.washMemberQueries.insert(1, "Carlos Gómez", "8095550111", 1, "Club Oro", 1, "L554433", 4, now0 + 10L * 86_400_000L, null, now0, now0)
+        val mid = repo.db.washMemberQueries.lastId().executeAsOne()
+        repo.db.washMemberQueries.setCard("S-7K3P", "clave-del-socio-1", now0, mid)
+        val card: PubCard = c.get("/v1/reservas/lavadero-bladi/s/S-7K3P?k=clave-del-socio-1").body()
+        assertEquals("Club Oro", card.plan)
+        assertEquals(listOf("L554433"), card.plates)
+        assertEquals(4, card.washes)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/lavadero-bladi/s/S-7K3P?k=mala").status)
+        val qr = c.get("/v1/reservas/lavadero-bladi/s/S-7K3P/qr.svg?k=clave-del-socio-1")
+        assertEquals(HttpStatusCode.OK, qr.status)
+        assertTrue(qr.bodyAsText().startsWith("<svg"))
+        assertEquals(HttpStatusCode.OK, c.get("/reservas/lavadero-bladi/s/S-7K3P?k=clave-del-socio-1").status)
+
         // Si el negocio apaga las reservas, la página ya no recibe (pero el cliente sigue viendo la suya).
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingOn" to "false"))).status)
         assertEquals(HttpStatusCode.Gone, c.get("/v1/reservas/lavadero-bladi/datos").status)

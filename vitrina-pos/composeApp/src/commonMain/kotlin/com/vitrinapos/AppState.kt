@@ -116,6 +116,7 @@ sealed interface Screen {
     /** Membresías y paquetes de lavados: los socios y los planes que se venden. */
     data object WashMembers : Screen
     data object WashPlans : Screen
+    data object WashMembersReport : Screen
     /** Reservas en línea (lavadero y masajes): ajustes de la página y las reservas que llegan. */
     data object Bookings : Screen
     /** Reserva del mostrador (por teléfono o en persona). */
@@ -275,7 +276,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
-                Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans -> "carwash"
+                Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.PurchaseEcf, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
@@ -291,7 +292,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
             Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
             Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
-            Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans -> s.modCarwash
+            Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             else -> true
         }
@@ -655,6 +656,14 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             bookingShown = b.id
             return true
         }
+        com.vitrinapos.data.WashMembers.codeIn(c)?.let { card ->
+            val m = repo.washMemberByCode(card) ?: run { toast("No se encontró ese carnet"); return false }
+            val plate = com.vitrinapos.data.WashMembers.platesOf(m).firstOrNull() ?: run { toast("El carnet de ${m.clientName} no tiene placa"); return false }
+            platform.scanFeedback(true)
+            toast("Carnet de ${m.clientName} · ${m.planName}")
+            open(Screen.WashTicketForm(plate = plate))
+            return true
+        }
         val t = repo.washByCode(c) ?: run {
             // También sirve la placa de un vehículo que está hoy en el lavadero.
             val plate = com.vitrinapos.data.Washes.plate(c)
@@ -794,7 +803,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)
         Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, Screen.Bookings, is Screen.BookingForm, Screen.WashTv -> listOf(Permission.SELL)
         Screen.WashServices -> listOf(Permission.CATALOG_EDIT)
-        Screen.WashWashers, Screen.WashReports -> listOf(Permission.REPORTS)
+        Screen.WashWashers, Screen.WashReports, Screen.WashMembersReport -> listOf(Permission.REPORTS)
         Screen.WashVehicles, is Screen.WashVehicle, Screen.WashMembers -> listOf(Permission.SELL)
         Screen.WashPlans -> listOf(Permission.CATALOG_EDIT)
         Screen.WashSetup -> listOf(Permission.SETTINGS)

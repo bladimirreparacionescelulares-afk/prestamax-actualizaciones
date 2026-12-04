@@ -73,6 +73,27 @@ class WashMembersTest {
             val today = Time.startOfDay()
             assertEquals(12_000L, repo.washerReport(today, Time.addDays(today, 1)).first { it.name == "Pedro" }.commission)
 
+            // Carnet: código "S-XXXX" y clave desde que se vende; se encuentra por lo escaneado (el código solo o su enlace).
+            val card = repo.washMemberCard(m.id)
+            assertTrue(Regex("S-[2-9A-HJ-NP-Z]{4}").matches(card.first) && card.second.length >= 12, card.toString())
+            assertEquals(card, repo.washMemberCard(m.id), "el carnet no cambia al volver a pedirlo")
+            assertEquals(card.first, WashMembers.codeIn("https://reservas.ejemplo.do/lavadero/s/${card.first}?k=${card.second}"))
+            assertEquals(card.first, WashMembers.codeIn(card.first.lowercase()))
+            assertEquals(null, WashMembers.codeIn("L034-7K3P"))
+            assertEquals(m.id, repo.washMemberByCode(card.first)!!.id)
+            // Aviso de renovación: se anota y el mensaje lleva sus datos.
+            assertEquals(null, repo.washMemberById(m.id)!!.remindedAt)
+            repo.markWashReminded(m.id)
+            assertTrue((repo.washMemberById(m.id)!!.remindedAt ?: 0) >= Time.startOfDay())
+            val msg = WashMembers.renewMessage("", "María", "Club Oro", "Lavadero", "A123456", "4/1/2027", "RD$1,800.00", "Tu carnet: x/s/${card.first}")
+            assertTrue("María" in msg && "Club Oro" in msg && "A123456" in msg && "RD$1,800.00" in msg && card.first in msg, msg)
+            // Reporte del mes: lo vendido en planes, el socio nuevo y los lavados cubiertos con su valor normal.
+            val rep = repo.washMembersReport(Time.startOfMonth(Time.now()), Time.addDays(Time.startOfDay(), 1))
+            assertEquals(180_000L, rep.income)
+            assertEquals(1, rep.newMembers)
+            assertEquals(1, rep.washesUsed)
+            assertTrue(rep.coveredValue > 0)
+
             // Renovar: el mes se suma desde donde terminaba y el uso vuelve a 0.
             val before = repo.washMemberById(m.id)!!
             val sale2 = repo.recordSale(listOf(CartLine.of(plan)), client, 0, PaymentMethods.CASH, 180_000, null, washPlan = WashPlanSale(oro, emptyList(), m.id))

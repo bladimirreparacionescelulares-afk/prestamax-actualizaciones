@@ -240,7 +240,7 @@ private fun MainShell(app: AppState) {
         androidx.compose.runtime.DisposableEffect(Unit) {
             com.vitrinapos.ui.moduleScan = { app.washScanOpen = true }
             val stop = com.vitrinapos.ui.ScanWedge.listen { code ->
-                if (!com.vitrinapos.data.Washes.looksLikeCode(code) && !com.vitrinapos.data.Bookings.looksLikeCode(code)) false
+                if (!com.vitrinapos.data.Washes.looksLikeCode(code) && !com.vitrinapos.data.Bookings.looksLikeCode(code) && com.vitrinapos.data.WashMembers.codeIn(code) == null) false
                 else { scanScope.launch { if (app.openWashByCode(code)) app.washScanOpen = false }; true }
             }
             onDispose { stop(); com.vitrinapos.ui.moduleScan = null }
@@ -417,6 +417,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.WashReports -> com.vitrinapos.ui.screens.WashReportsScreen()
         Screen.WashMembers -> com.vitrinapos.ui.screens.WashMembersScreen()
         Screen.WashPlans -> com.vitrinapos.ui.screens.WashPlansScreen()
+        Screen.WashMembersReport -> com.vitrinapos.ui.screens.WashMembersReportScreen()
         is Screen.BookingForm -> com.vitrinapos.ui.screens.BookingFormScreen(screen.kind)
         is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)
         is Screen.SupplierForm -> SupplierFormScreen(screen.id)

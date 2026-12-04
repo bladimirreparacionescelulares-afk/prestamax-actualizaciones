@@ -71,6 +71,12 @@ import javax.crypto.spec.SecretKeySpec
     val leftMin: Int, val ready: Boolean, val delivered: Boolean, val cancelled: Boolean, val business: String, val whatsapp: String,
 )
 
+/** Carnet del socio del lavadero (su enlace, con clave). */
+@Serializable data class PubCard(
+    val code: String, val business: String, val plan: String, val name: String, val plates: List<String>, val monthly: Boolean,
+    val washes: Int, val used: Int, val paidUntil: Long, val untilText: String, val state: String, val whatsapp: String,
+)
+
 /** Los negocios que reciben reservas y lo que se puede reservar en cada uno. */
 class Reservas(private val s: VitrinaServer) {
     private val pageLimit = RateLimiter(90)
@@ -289,6 +295,25 @@ class Reservas(private val s: VitrinaServer) {
         )
     }
 
+    /** Carnet del socio: solo con su clave. */
+    fun memberCard(slug: String, code: String, key: String): PubCard {
+        val b = washBiz(slug)
+        val m = b.repo.db.washMemberQueries.byCode(code.trim().uppercase()).executeAsOneOrNull()
+        if (m == null || m.secret.isBlank() || !Secure.same(m.secret, key)) throw ApiError(HttpStatusCode.NotFound, "No encontramos ese carnet")
+        val now = Time.now()
+        return PubCard(
+            m.code, b.name, m.planName, m.clientName, com.vitrinapos.data.WashMembers.platesOf(m), m.monthly == 1L, m.washes.toInt(), m.used.toInt(),
+            m.paidUntil, Time.date(m.paidUntil), com.vitrinapos.data.WashMembers.state(m, now),
+            com.vitrinapos.data.whatsappNumber(b.settings.phone, b.settings.whatsappCountry) ?: "",
+        )
+    }
+
+    /** QR del carnet: su propio enlace (con la cámara del celular abre el carnet; en la caja, el lector toma el código). */
+    fun memberQr(slug: String, code: String, key: String, base: String): String {
+        val c = memberCard(slug, code, key)
+        return qrSvg("$base/$slug/s/${c.code}?k=$key")
+    }
+
     // ---------- Dirección pública ----------
 
     @Volatile private var baseChecked = 0L
@@ -353,6 +378,11 @@ fun Route.reservasRoutes(s: VitrinaServer, r: Reservas) {
     // Pantalla de turnos (TV) y seguimiento del ticket: la misma página, en otro modo.
     get("/reservas/{slug}/pantalla") { call.securePage(r.page(), ContentType.Text.Html) }
     get("/reservas/{slug}/t/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    get("/reservas/{slug}/s/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    get("/{slug}/s/{code}") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage(r.page(), ContentType.Text.Html)
+    }
     get("/{slug}/pantalla") {
         if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
         call.securePage(r.page(), ContentType.Text.Html)
@@ -409,6 +439,17 @@ fun Route.reservasApi(s: VitrinaServer, r: Reservas) {
         call.guard()
         call.response.headers.append("Cache-Control", "no-store")
         call.respond(r.ticket(call.parameters["slug"]!!, call.parameters["code"]!!))
+    }
+    get("/reservas/{slug}/s/{code}") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(r.memberCard(call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty()))
+    }
+    get("/reservas/{slug}/s/{code}/qr.svg") {
+        call.guard()
+        val svg = r.memberQr(call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty(), r.baseUrl(call.request.host()))
+        call.response.headers.append("Cache-Control", "private, max-age=3600")
+        call.respondText(svg, ContentType.Image.SVG)
     }
     post("/reservas/{slug}/r/{code}/cancelar") {
         call.guard()

@@ -597,6 +597,25 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
         }
 
         /** Cartel para el mostrador: "Reserva desde tu celular" con el QR de la página de reservas. */
+        /** Carnet del socio del lavadero, impreso: su plan, su placa y el QR que se escanea al llegar. */
+        fun forMemberCard(s: AppSettings, m: com.vitrinapos.db.WashMember, code: String, qr: String): Ticket {
+            val t = of(s)
+            header(t, s)
+            t.separator()
+            t.center("CARNET DE SOCIO", Style.Bold)
+            t.center(m.clientName, Style.Big)
+            t.center(m.planName + if (m.washes > 0) " · ${m.washes} lavados" else " · ilimitado")
+            t.center(com.vitrinapos.data.WashMembers.platesOf(m).joinToString("  "), Style.Bold)
+            t.blank()
+            t.qr(qr)
+            t.center(code, Style.Bold)
+            t.center((if (m.monthly == 1L) "Renueva el " else "Vence el ") + com.vitrinapos.data.Time.date(m.paidUntil))
+            t.blank()
+            t.center("Muéstralo al llegar: el turno se")
+            t.center("abre con tu placa y tu plan.")
+            return t
+        }
+
         fun forBookingPoster(s: AppSettings, url: String, what: String): Ticket {
             val t = of(s)
             header(t, s)

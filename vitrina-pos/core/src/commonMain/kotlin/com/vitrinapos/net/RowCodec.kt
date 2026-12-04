@@ -65,6 +65,7 @@ object RowCodec {
             "washMember", "id" to L, "clientId" to L, "clientName" to S, "phone" to S, "productId" to L, "planName" to S, "monthly" to L,
             "plates" to S, "washes" to L, "used" to L, "paidUntil" to L, "status" to S, "saleId" to L, "prevPaidUntil" to L, "prevUsed" to L,
             "prevWashes" to L, "prevSaleId" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            "code" to S, "secret" to S, "remindedAt" to L,
         ),
         // Reservas en línea (lavadero y masajes).
         t(

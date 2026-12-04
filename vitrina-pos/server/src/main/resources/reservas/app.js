@@ -8,8 +8,8 @@
   var slug = (parts[0] || '').toLowerCase();
   var code = parts[1] === 'r' ? decodeURIComponent(parts[2] || '') : '';
   // Otros modos de la misma página: la pantalla de turnos de la TV y el seguimiento de un ticket del lavadero.
-  var mode = parts[1] === 'pantalla' ? 'tv' : parts[1] === 't' ? 'ticket' : 'reserva';
-  var ticketCode = mode === 'ticket' ? decodeURIComponent(parts[2] || '') : '';
+  var mode = parts[1] === 'pantalla' ? 'tv' : parts[1] === 't' ? 'ticket' : parts[1] === 's' ? 'socio' : 'reserva';
+  var ticketCode = mode === 'ticket' || mode === 'socio' ? decodeURIComponent(parts[2] || '') : '';
   var secret = new URLSearchParams(location.search).get('k') || '';
   var api = '/v1/reservas/' + encodeURIComponent(slug);
   var base = location.pathname.indexOf('/reservas/') === 0 ? '/reservas/' + slug : '/' + slug;
@@ -126,6 +126,32 @@
       });
     };
     loadTicket();
+    return;
+  }
+
+  // ---------- Carnet del socio del lavadero (el QR del carnet y el enlace del aviso de renovación) ----------
+  if (mode === 'socio') {
+    var drawCard = function (c) {
+      clear(root);
+      var stateText = c.state === 'EXPIRED' ? 'Vencida: renuévala para seguir' : c.state === 'CANCELLED' ? 'Membresía cancelada' :
+        c.state === 'SOON' ? 'Renueva pronto' : 'Al día';
+      add(root, h('div', { class: 'head' }, h('div', { class: 'row' }, h('div', { class: 'logo', text: '🚿' }),
+        h('div', null, h('h1', { text: c.business }), h('p', { text: 'Carnet de socio' })))));
+      add(root, h('div', { class: 'socio' + (c.state === 'EXPIRED' || c.state === 'CANCELLED' ? ' off' : '') },
+        h('small', { text: c.plan.toUpperCase() }), h('h2', { text: c.name }),
+        h('div', { class: 'plates' }, c.plates.map(function (p) { return h('span', { class: 'plate', text: p }); })),
+        h('div', { class: 'qr' }, h('img', { src: api + '/s/' + encodeURIComponent(c.code) + '/qr.svg?k=' + encodeURIComponent(secret), alt: 'Código del carnet' })),
+        h('div', { class: 'code', text: c.code })));
+      add(root, h('div', { class: 'card' }, h('div', { class: 'live' },
+        h('div', null, h('small', { text: c.monthly ? 'Lavados este mes' : 'Lavados del paquete' }),
+          h('b', { text: c.washes > 0 ? (Math.max(c.washes - c.used, 0) + ' de ' + c.washes) : 'Ilimitados' })),
+        h('div', null, h('small', { text: c.monthly ? 'Renueva' : 'Vence' }), h('b', { text: c.untilText })),
+        h('div', null, h('small', { text: 'Estado' }), h('b', { text: stateText })))));
+      add(root, h('p', { class: 'foot', text: 'Muéstralo al llegar: el turno se abre con tu placa y tu plan.' }));
+      if (c.whatsapp) add(root, h('div', { class: 'foot' }, h('a', { href: 'https://wa.me/' + c.whatsapp, target: '_blank', rel: 'noopener', text: '¿Preguntas? Escríbenos por WhatsApp' })));
+      add(root, h('div', { class: 'powered', text: 'Vitrina POS' }));
+    };
+    req('GET', api + '/s/' + encodeURIComponent(ticketCode) + '?k=' + encodeURIComponent(secret)).then(drawCard).catch(function (e) { fail(e.message); });
     return;
   }
 

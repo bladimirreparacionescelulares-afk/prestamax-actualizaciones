@@ -57,7 +57,7 @@ object Rules {
         is Op.SaveRepair, is Op.SetRepairStatus, is Op.DeliverRepair -> Modules.WORKSHOP
         is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetMembership -> Modules.SPA
         is Op.AddUnits -> Modules.IMEI
-        is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.CancelWashMember, is Op.SetWashMemberPlates -> Modules.CARWASH
+        is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.CancelWashMember, is Op.SetWashMemberPlates, is Op.WashMemberCard, is Op.MarkWashReminded -> Modules.CARWASH
         is Op.CreateBooking -> if (op.kind == com.vitrinapos.data.BookingKind.SPA) Modules.SPA else Modules.CARWASH
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES
@@ -81,7 +81,7 @@ object Rules {
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
         is Op.MergeProducts -> listOf(Permission.CATALOG_EDIT)
         is Op.ImportProducts, is Op.UndoImport -> listOf(Permission.CATALOG_EDIT)
-        is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.SetWashMemberPlates -> listOf(Permission.SELL)
+        is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.SetWashMemberPlates, is Op.WashMemberCard, is Op.MarkWashReminded -> listOf(Permission.SELL)
         is Op.CancelWashMember -> listOf(Permission.VOID_SALES)
         is Op.CreateBooking, is Op.SetBookingStatus, is Op.MoveBooking, is Op.ArriveBooking -> listOf(Permission.SELL)
         is Op.AdjustStock, is Op.RegisterEntry, is Op.StockLoss, is Op.ApplyCount, is Op.AddUnits -> listOf(Permission.ADJUST_STOCK)
@@ -158,6 +158,8 @@ object Rules {
             is Op.SetWashPhotos -> op.copy(user = name)
             is Op.CancelWashMember -> op.copy(user = name)
             is Op.SetWashMemberPlates -> op.copy(user = name)
+            is Op.WashMemberCard -> op.copy(user = name)
+            is Op.MarkWashReminded -> op.copy(user = name)
             // Desde un equipo del negocio: es del mostrador (las de la página pública entran por otra puerta).
             is Op.CreateBooking -> op.copy(user = name, source = com.vitrinapos.data.BookingSource.COUNTER)
             is Op.SetBookingStatus -> op.copy(user = name, by = name)

@@ -87,6 +87,29 @@ data class WashPlan(
 data class WashPlanSale(val productId: Long, val plates: List<String>, val memberId: Long? = null)
 
 object WashMembers {
+    /** Código del carnet: "S-7K3P" (sin letras que se confunden). */
+    fun newCode(taken: (String) -> Boolean): String {
+        val alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+        val r = java.security.SecureRandom()
+        while (true) {
+            val c = "S-" + (1..4).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
+            if (!taken(c)) return c
+        }
+    }
+
+    private val codeRe = Regex("(?i)\\bS-?([2-9A-HJ-NP-Z]{4})\\b")
+
+    /** El código de carnet dentro de lo escaneado: "S-7K3P" solo o dentro del enlace del carnet. */
+    fun codeIn(text: String): String? = codeRe.find(text.substringBefore('?'))?.groupValues?.get(1)?.uppercase()?.let { "S-$it" }
+
+    /** Mensaje de renovación con sus datos ({nombre}, {plan}, {negocio}, {placa}, {fecha}, {precio}, {enlace}). */
+    fun renewMessage(template: String, name: String, plan: String, business: String, plate: String, date: String, price: String, link: String): String =
+        template.ifBlank { DEFAULT_RENEW }.replace("{nombre}", name).replace("{plan}", plan).replace("{negocio}", business).replace("{placa}", plate)
+            .replace("{fecha}", date).replace("{precio}", price).replace("{enlace}", link).replace(Regex("\\n{3,}"), "\n\n").trim()
+
+    const val DEFAULT_RENEW = "Hola {nombre} 👋, tu membresía {plan} de {negocio} para el vehículo {placa} vence el {fecha}.\n\n" +
+        "Renuévala por {precio} y sigue disfrutando tus lavados. ¡Te esperamos! 🚗✨\n\n{enlace}"
+
     const val ACTIVE = "ACTIVE"
     const val CANCELLED = "CANCELLED"
 
@@ -193,4 +216,21 @@ object Washes {
         "Blanco" to 0xFFFFFFFF, "Negro" to 0xFF111111, "Gris" to 0xFF9AA3A8, "Plateado" to 0xFFC9CED2, "Rojo" to 0xFFC62828,
         "Azul" to 0xFF1E4FA8, "Verde" to 0xFF2E7D32, "Beige" to 0xFFC9A66B, "Amarillo" to 0xFFF2C21B, "Vino" to 0xFF6D1A2B,
     )
+}
+
+/** Reporte de membresías del lavadero. */
+data class WashMembersReport(
+    val income: Long,
+    val plans: List<Plan>,
+    val active: Int,
+    val newMembers: Int,
+    val renewed: Int,
+    val notRenewed: List<com.vitrinapos.db.WashMember>,
+    val washesUsed: Int,
+    /** Lo que habrían costado los lavados cubiertos a precio normal. */
+    val coveredValue: Long,
+    /** Lavados que les quedan a los socios al día. */
+    val pending: Int,
+) {
+    data class Plan(val name: String, val count: Int, val amount: Long)
 }

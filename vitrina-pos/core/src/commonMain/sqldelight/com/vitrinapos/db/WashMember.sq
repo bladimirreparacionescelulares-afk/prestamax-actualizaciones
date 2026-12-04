@@ -19,9 +19,13 @@ CREATE TABLE washMember (
   prevSaleId INTEGER,
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  code TEXT NOT NULL DEFAULT '',
+  secret TEXT NOT NULL DEFAULT '',
+  remindedAt INTEGER
 );
 CREATE INDEX washMember_client ON washMember(clientId);
+CREATE INDEX washMember_code ON washMember(code);
 
 insert:
 INSERT INTO washMember(clientId, clientName, phone, productId, planName, monthly, plates, washes, used, paidUntil, status, saleId, createdAt, updatedAt)
@@ -57,3 +61,24 @@ UPDATE washMember SET status = ?, updatedAt = ? WHERE id = ?;
 
 setPlates:
 UPDATE washMember SET plates = ?, updatedAt = ? WHERE id = ?;
+
+-- Carnet: código ("S-7K3P") y clave del enlace público.
+setCard:
+UPDATE washMember SET code = ?, secret = ?, updatedAt = ? WHERE id = ?;
+
+byCode:
+SELECT * FROM washMember WHERE code = ? LIMIT 1;
+
+-- Último aviso de renovación por WhatsApp.
+setReminded:
+UPDATE washMember SET remindedAt = ?, updatedAt = ? WHERE id = ?;
+
+-- Reporte de membresías: lo vendido en planes del lavadero (ventas no anuladas) entre dos fechas.
+planSales:
+SELECT si.productId, si.name, si.qty, si.price, s.createdAt, s.clientId
+FROM saleItem si JOIN sale s ON s.id = si.saleId JOIN product p ON p.id = si.productId
+WHERE p.washPlan != '' AND s.status = 'OK' AND s.createdAt >= ? AND s.createdAt < ?;
+
+-- Turnos cubiertos por una membresía entre dos fechas.
+memberTickets:
+SELECT * FROM washTicket WHERE memberId IS NOT NULL AND status != 'CANCELLED' AND createdAt >= ? AND createdAt < ?;

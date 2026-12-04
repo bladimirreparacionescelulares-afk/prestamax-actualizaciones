@@ -5,6 +5,9 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import com.vitrinapos.data.AppGraph
+import com.vitrinapos.ui.screens.washCardLink
+import com.vitrinapos.ui.screens.memberCardPdf
+import com.vitrinapos.ui.screens.renewText
 import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.VehicleType
@@ -232,6 +235,12 @@ class WashShots {
                 repo.recordSale(listOf(com.vitrinapos.data.CartLine.of(repo.db.productQueries.selectById(oro).executeAsOne())), c, 0,
                     com.vitrinapos.data.PaymentMethods.CASH, 180_000, null, washPlan = com.vitrinapos.data.WashPlanSale(oro, listOf(plate)))
             }
+            // Carlos renueva en 2 días; María ya fue avisada hoy (para ver los avisos de renovación).
+            repo.db.washMemberQueries.all().executeAsList().forEach { m ->
+                repo.db.washMemberQueries.renew(m.washes, if (m.clientName.startsWith("Carlos")) 3 else 1, Time.now() + (if (m.clientName.startsWith("Carlos")) 2 else 1) * 86_400_000L + 3_600_000L,
+                    m.saleId, m.paidUntil, m.used, m.washes, Time.now(), m.id)
+                if (m.clientName.startsWith("María")) repo.markWashReminded(m.id)
+            }
             // Propinas para el reporte de lavadores.
             repo.washBoard().first().filter { it.status == WashStatus.READY }.forEach { repo.setWashTip(it.id, 10_000) }
             // Un turno ya pagado (para ver "Pagado").
@@ -260,6 +269,8 @@ class WashShots {
             Triple("lav-nuevo-sellos-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
             Triple("lav-planes-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.WashPlans) },
             Triple("lav-socios-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.WashMembers) },
+            Triple("lav-socios-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.open(Screen.WashMembers) },
+            Triple("lav-reporte-socios-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.WashMembersReport) },
             Triple("lav-nuevo-socio-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
             Triple("lav-lavadores-pc", 1280 to 860) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
             Triple("lav-lavadores-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
@@ -275,6 +286,17 @@ class WashShots {
                 repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
                 File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
+        }
+        // El carnet en PDF y en el ticket.
+        runBlocking {
+            val m = repo.db.washMemberQueries.all().executeAsList().first { it.clientName.startsWith("Carlos") }
+            val (code, secret) = repo.washMemberCard(m.id)
+            val st = AppState(g, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
+            st.bookingBaseUrl = "https://reservas.facturaprord.online"
+            val link = st.washCardLink(code, secret) ?: code
+            st.memberCardPdf(repo.washMemberById(m.id)!!, code, link).copyTo(File(dir, "lav-carnet.pdf"), overwrite = true)
+            File(dir, "lav-carnet-ticket.txt").writeText(com.vitrinapos.print.Ticket.forMemberCard(repo.settings.value, repo.washMemberById(m.id)!!, code, link).preview())
+            File(dir, "lav-aviso.txt").writeText(st.renewText(repo.washMemberById(m.id)!!, repo.products.first(), link))
         }
         // El ticket impreso (texto).
         val t = runBlocking { repo.washById(ticket.id)!! }

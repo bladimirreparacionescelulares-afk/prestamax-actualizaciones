@@ -1033,6 +1033,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         db.washMemberQueries.setStatus(WashMembers.CANCELLED, now, op.id); JsonNull
                     }
                     is Op.SetWashMemberPlates -> { setMemberPlatesLocal(op, now); JsonNull }
+                    is Op.WashMemberCard -> JsonPrimitive(memberCardLocal(op.id, now))
+                    is Op.MarkWashReminded -> {
+                        db.washMemberQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Esa membresía no existe")
+                        db.washMemberQueries.setReminded(now, now, op.id); JsonNull
+                    }
                     is Op.CreateBooking -> JsonPrimitive(createBookingLocal(op, now))
                     is Op.SetBookingStatus -> { setBookingStatusLocal(op, now); JsonNull }
                     is Op.MoveBooking -> { moveBookingLocal(op, now); JsonNull }
@@ -1902,8 +1907,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val plates = cleanMemberPlates(wp.plates, plan, -1)
             db.washMemberQueries.insert(clientId, client.name, client.phone, p.id, p.name, if (plan.monthly) 1 else 0, plates,
                 if (plan.washes == 0) 0 else plan.washes.toLong() * (if (plan.monthly) 1 else qty), until(now), saleId, now, now)
-            tagBranch("washMember", db.washMemberQueries.lastId().executeAsOne())
+            val id = db.washMemberQueries.lastId().executeAsOne()
+            tagBranch("washMember", id)
+            memberCardLocal(id, now)
         }
+    }
+
+    /** Carnet del socio: código ("S-7K3P") y clave del enlace; se crean la primera vez. Devuelve "código|clave". */
+    private fun memberCardLocal(id: Long, now: Long): String {
+        val m = db.washMemberQueries.byId(id).executeAsOneOrNull() ?: throw RuleException("Esa membresía no existe")
+        if (m.code.isNotBlank() && m.secret.isNotBlank()) return "${m.code}|${m.secret}"
+        val code = WashMembers.newCode { db.washMemberQueries.byCode(it).executeAsOneOrNull() != null }
+        val secret = Bookings.newSecret()
+        db.washMemberQueries.setCard(code, secret, now, id)
+        return "$code|$secret"
     }
 
     private fun setWashPhotosLocal(op: Op.SetWashPhotos, now: Long) {
@@ -2192,6 +2209,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
             is Op.CashMove -> "${CashMoveType.label(op.kind)} de caja" to join(m(op.amount), op.note, if (op.ecf43) "con E43" else "")
+            is Op.WashMemberCard -> "Carnet de socio" to ""
+            is Op.MarkWashReminded -> "Aviso de renovación" to ""
             is Op.IssuePurchaseEcf -> "Comprobante de compras (E41)" to join(op.name, m(op.lines.sumOf { it.amount }))
             is Op.IssueDebitNote -> "Nota de débito" to join(op.concept, m(op.amount))
             is Op.SetUserPermissions -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió permisos" to it.name }
@@ -3965,6 +3984,35 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Devuelve el e-NCF del comprobante de gasto menor, si se emitió. */
     suspend fun cashMove(kind: String, amount: Long, note: String, ecf43: Boolean = false): String? =
         (run(Op.CashMove(deviceId, kind, amount, note, userName, ecf43)) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** Carnet del socio: (código, clave). */
+    suspend fun washMemberCard(id: Long): Pair<String, String> =
+        (run(Op.WashMemberCard(id, userName)) as JsonPrimitive).content.split('|').let { it[0] to it.getOrElse(1) { "" } }
+
+    suspend fun markWashReminded(id: Long) { run(Op.MarkWashReminded(id, userName)) }
+
+    /** Reporte de membresías entre [from] y [to]. */
+    suspend fun washMembersReport(from: Long, to: Long, now: Long = Time.now()): WashMembersReport = withContext(platform.io) {
+        val sales = db.washMemberQueries.planSales(from, to).executeAsList()
+        val members = db.washMemberQueries.all().executeAsList()
+        val tickets = db.washMemberQueries.memberTickets(from, to).executeAsList()
+        val byPlan = sales.groupBy { it.productId ?: 0L }.map { (_, l) ->
+            WashMembersReport.Plan(l.first().name, l.sumOf { Math.round(it.qty).toInt() }, l.sumOf { Math.round(it.qty * it.price) })
+        }.sortedByDescending { it.amount }
+        val newOnes = members.count { it.createdAt in from until to }
+        val sold = sales.sumOf { Math.round(it.qty).toInt() }
+        // Vencieron en el período y siguen sin renovar.
+        val lost = members.filter { it.status == WashMembers.ACTIVE && it.monthly == 1L && it.paidUntil in from until minOf(to, now) }
+        val covered = tickets.sumOf { t -> WashItems.parse(t.items).filter { it.price == 0L }.sumOf { it.listPrice ?: 0L } }
+        WashMembersReport(
+            income = byPlan.sumOf { it.amount }, plans = byPlan, active = members.count { it.status == WashMembers.ACTIVE && it.paidUntil >= now },
+            newMembers = newOnes, renewed = (sold - newOnes).coerceAtLeast(0), notRenewed = lost, washesUsed = tickets.size, coveredValue = covered,
+            pending = members.filter { it.status == WashMembers.ACTIVE && it.paidUntil >= now && it.washes > 0 }.sumOf { (it.washes - it.used).coerceAtLeast(0) }.toInt(),
+        )
+    }
+
+    /** Socio por el código de su carnet (lo que se escanea). */
+    fun washMemberByCode(code: String): com.vitrinapos.db.WashMember? = db.washMemberQueries.byCode(code.trim().uppercase()).executeAsOneOrNull()
 
     suspend fun issuePurchaseEcf(supplierId: Long?, name: String, idNumber: String, lines: List<PurchaseEcfLine>, itbisPct: Int, isrPct: Int, payMethod: String): String =
         (run(Op.IssuePurchaseEcf(supplierId, name, idNumber, lines, itbisPct, isrPct, payMethod, deviceId, userName)) as JsonPrimitive).content

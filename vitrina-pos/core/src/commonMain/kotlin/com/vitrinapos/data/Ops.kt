@@ -343,6 +343,14 @@ sealed class Op {
     @Serializable @SerialName("washMemberPlates")
     data class SetWashMemberPlates(val id: Long, val plates: List<String>, val user: String = "") : Op()
 
+    /** Lavadero: el carnet del socio (le da código y clave si todavía no tiene). Devuelve "código|clave". */
+    @Serializable @SerialName("washMemberCard")
+    data class WashMemberCard(val id: Long, val user: String = "") : Op()
+
+    /** Lavadero: se le avisó al socio por WhatsApp que su membresía vence (para no repetirlo el mismo día). */
+    @Serializable @SerialName("washMemberReminded")
+    data class MarkWashReminded(val id: Long, val user: String = "") : Op()
+
     /** Lavadero: la propina del turno (para su lavador). */
     @Serializable @SerialName("washTip")
     data class SetWashTip(val id: Long, val tip: Long, val user: String = "") : Op()
