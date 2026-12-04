@@ -413,7 +413,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

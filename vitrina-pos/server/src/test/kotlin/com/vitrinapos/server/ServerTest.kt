@@ -182,7 +182,12 @@ class ServerTest {
         val c = api()
         val offer = c.get("/v1/planes").body<PublicPlans>()
         assertEquals(14, offer.trialDays)
-        assertEquals(listOf("esencial", "negocio", "pro", "spa"), offer.plans.map { it.id })
+        assertEquals(listOf("esencial", "negocio", "pro", "spa", "lavadero"), offer.plans.map { it.id })
+        // El plan Lavadero se ofrece con su módulo y el mismo precio del Centro de masajes.
+        val lav = offer.plans.first { it.id == "lavadero" }
+        val spaPlan = offer.plans.first { it.id == "spa" }
+        assertTrue("carwash" in lav.modules)
+        assertEquals(spaPlan.monthly to spaPlan.yearly, lav.monthly to lav.yearly)
         // Centro de masajes es un plan propio; ya no viene en los demás (se vende aparte).
         assertTrue("spa" in offer.plans.first { it.id == "spa" }.modules)
         assertTrue(offer.plans.filter { it.id != "spa" }.none { "spa" in it.modules })

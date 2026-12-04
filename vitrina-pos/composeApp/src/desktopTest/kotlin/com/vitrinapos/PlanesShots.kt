@@ -46,6 +46,7 @@ class PlanesShots {
         assertEquals("pro", recommendedPlan(BusinessType.PHONES, offer.plans)?.id)
         assertEquals("negocio", recommendedPlan(BusinessType.CLOTHES, offer.plans)?.id)
         assertEquals("esencial", recommendedPlan(BusinessType.COLMADO, offer.plans)?.id)
+        assertEquals("lavadero", recommendedPlan(BusinessType.CARWASH, offer.plans)?.id)
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -80,7 +81,9 @@ class PlanesShots {
         shot("1-celular-negocio", 412, 900, BusinessType.SPA, 0, "Spa Armonía")
         shot("2-celular-plan", 412, 1000, BusinessType.SPA, 1, "Spa Armonía")
         shot("3-celular-cuenta", 412, 900, BusinessType.SPA, 2, "Spa Armonía")
-        shot("2b-celular-plan-lavadero", 412, 1000, BusinessType.CARWASH, 1, "Lavadero Bladi")
+        shot("2b-celular-plan-lavadero", 412, 880, BusinessType.CARWASH, 1, "Lavadero Bladi")
+        shot("2c-celular-plan-tienda", 412, 880, BusinessType.CLOTHES, 1, "Boutique Ana")
+        shot("5b-pc-plan-lavadero", 1280, 860, BusinessType.CARWASH, 1, "Lavadero Bladi")
         shot("4-pc-negocio", 1280, 800, BusinessType.PHONES, 0, "Cell Center RD")
         shot("5-pc-plan", 1280, 820, BusinessType.PHONES, 1, "Cell Center RD")
         shot("6-pc-cuenta", 1280, 800, BusinessType.PHONES, 2, "Cell Center RD")
