@@ -429,10 +429,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         .map { rows -> rows.associate { it.key to it.content } }
         .stateIn(scope, SharingStarted.Eagerly, db.syncQueries.metaAll().executeAsList().associate { it.key to it.content })
 
-    fun metaGet(key: String): String? = db.syncQueries.metaAll().executeAsList().firstOrNull { it.key == key }?.content
+    /**
+     * Ya se cerró (al cambiar de negocio, cerrar la sesión de la cuenta o restaurar una copia la base se cierra y se
+     * borra del equipo). Una pantalla que todavía lea de este negocio en ese instante recibe "nada" en vez de un error.
+     */
+    @Volatile var closed = false
+        private set
+
+    fun metaGet(key: String): String? =
+        if (closed) null else db.syncQueries.metaAll().executeAsList().firstOrNull { it.key == key }?.content
 
     /** Toda escritura va con el candado: en WAL, dos conexiones escribiendo a la vez dan "database is locked". */
-    fun metaPut(key: String, value: String) = synchronized(writeLock) { db.syncQueries.metaPut(key, value) }
+    fun metaPut(key: String, value: String) { if (!closed) synchronized(writeLock) { db.syncQueries.metaPut(key, value) } }
 
     val deviceId: String = metaGet("deviceId") ?: UUID.randomUUID().toString().also { metaPut("deviceId", it) }
 
@@ -613,9 +621,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun unsentFiscalDocs(): Long = db.fiscalQueries.pendingDocs().executeAsList().count { it.status == EcfStatus.SIGNED }.toLong()
 
     fun close() {
+        if (closed) return
+        closed = true
         fiscal.stopWorker()
         scope.cancel()
-        driver.close()
+        // Lo que estaba leyendo o guardando en ese momento termina antes de cerrar la base (como mucho 3 s).
+        val job = scope.coroutineContext[kotlinx.coroutines.Job]
+        val until = System.currentTimeMillis() + 3_000
+        while (job != null && !job.isCompleted && System.currentTimeMillis() < until) Thread.sleep(20)
+        synchronized(writeLock) { driver.close() }
     }
 
     // ================= Ejecutar operaciones =================

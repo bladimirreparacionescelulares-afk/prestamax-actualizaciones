@@ -60,6 +60,22 @@ class BookingShots {
         }
     }
 
+    /** Al cambiar de negocio la base vieja se cierra y se borra: lo que todavía la lea no da error (error del panel "no such table: meta"). */
+    @Test
+    fun baseCerradaNoDaError() {
+        val g = graph("cerrada")
+        val old = g.repo
+        old.metaPut("x", "1")
+        assertEquals("1", old.metaGet("x"))
+        old.close()
+        val db = g.platform.databaseFile
+        listOf("", "-wal", "-shm", "-journal").forEach { File(db.path + it).delete() }
+        assertEquals(null, old.metaGet("x"))
+        old.metaPut("x", "2")
+        old.close()
+        assertTrue(!File(db.path).exists() || File(db.path).length() == 0L)
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun capturas() {
