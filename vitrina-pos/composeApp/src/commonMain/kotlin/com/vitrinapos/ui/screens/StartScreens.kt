@@ -1,5 +1,7 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.WorkSchedule
+
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -7,6 +9,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -125,8 +128,25 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
     // Al cerrar sesión siempre se elige quién entra; solo el bloqueo por inactividad vuelve directo al mismo usuario.
     var selected by remember { mutableStateOf(users.firstOrNull { it.id == app.lockedUserId }) }
     var lastPin by remember { mutableStateOf("") }
+    // Ponchar (Empleados): quién y qué marca; el resultado se le muestra antes de volver a la lista.
+    var punching by remember { mutableStateOf(EmployeesPreview.punch) }
+    var punch by remember { mutableStateOf<Pair<com.vitrinapos.db.AppUser, String>?>(null) }
+    var punchResult by remember { mutableStateOf<String?>(null) }
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val chosen = selected
-    if (chosen == null) EntryFrame {
+    val punchNow = punch
+    if (chosen == null && punchNow != null) {
+        val (pu, kind) = punchNow
+        PinPad(
+            title = pu.name, photo = pu.photo, subtitle = com.vitrinapos.data.Attendance.label(kind) + " · escribe tu PIN",
+            check = { pin, final -> app.repo.pinAttempt(pu, pin, final) },
+            onSuccess = {
+                punch = null
+                scope.launch { punchResult = runCatching { app.punch(pu, kind) }.getOrElse { it.message ?: "No se pudo ponchar" } }
+            },
+            onBack = { punch = null },
+        )
+    } else if (chosen == null) EntryFrame {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -143,7 +163,20 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
                 (if (app.graph.cloud == null) app.settings.businessName + " · " else "") + "Cada persona entra con su PIN.",
                 color = AppTheme.extra.muted, textAlign = TextAlign.Center,
             )
-            Column(Modifier.widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (showsPunch(users)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(false to "Entrar a la app", true to "⏱ Ponchar").forEach { (p, label) ->
+                    val on = punching == p
+                    Box(
+                        Modifier.clip(RoundedCornerShape(99.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                            .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(99.dp))
+                            .clickable { punching = p }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) { Text(label, fontWeight = FontWeight.Bold, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+                }
+            }
+            if (punching && showsPunch(users)) Column(Modifier.widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val member = app.graph.memberUserId
+                PunchList(users.filter { it.active == 1L && WorkSchedule.parse(it.schedule).isSet && app.repo.worksAt(it) && (member == null || it.id == member) }) { u, k -> punch = u to k }
+            } else Column(Modifier.widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Solo los usuarios de la sucursal de este equipo (los administradores, en todas).
                 // En el celular propio de un empleado solo sale él.
                 val member = app.graph.memberUserId
@@ -190,9 +223,22 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
                 app.repo.currentUser.value = chosen
                 // En la nube, el mismo PIN abre la sesión del usuario en el servidor.
                 app.graph.cloud?.userEntered(chosen.id, lastPin)
+                // Ponchar obligatorio: al entrar con su PIN se le poncha la entrada (si no la tiene).
+                if (chosen.clockRequired == 1L && com.vitrinapos.data.Attendance.IN in com.vitrinapos.data.Attendance.nextKinds(app.repo.lastClock(chosen.id), com.vitrinapos.data.Time.now()))
+                    scope.launch { runCatching { app.toast(app.punch(chosen, com.vitrinapos.data.Attendance.IN)) } }
             },
             onBack = { selected = null; app.lockedUserId = null },
         )
+    }
+    punchResult?.let { msg ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { punchResult = null },
+            title = { Text("Ponchado") },
+            text = { Text(msg, fontSize = 16.sp) },
+            confirmButton = { androidx.compose.material3.Button(onClick = { punchResult = null }, shape = RoundedCornerShape(12.dp)) { Text("Listo") } },
+        )
+        // Se cierra solo para el siguiente empleado.
+        androidx.compose.runtime.LaunchedEffect(msg) { kotlinx.coroutines.delay(6_000); punchResult = null }
     }
 }
 

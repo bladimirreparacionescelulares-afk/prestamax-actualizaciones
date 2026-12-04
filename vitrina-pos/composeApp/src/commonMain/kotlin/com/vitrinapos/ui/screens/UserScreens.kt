@@ -471,6 +471,8 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
             Text("En los equipos de las demás sucursales, ${u.name} no aparece en \"¿Quién va a usar la app?\".", fontSize = 12.sp, color = AppTheme.extra.muted)
         }
     }
+    // Horario, ponchado y comisión (Empleados).
+    WorkSection(u)
     // Acceso con su propio correo (solo en la nube y para quien maneja los usuarios).
     if (app.graph.cloud != null) MemberAccessSection(u)
     SectionTitle("Qué puede ver y hacer")

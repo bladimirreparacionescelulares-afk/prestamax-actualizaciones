@@ -1,0 +1,29 @@
+-- Empleados fase 1: horario, ponchado obligatorio y comisión por ventas del usuario; entradas y salidas; comisiones pagadas.
+ALTER TABLE appUser ADD COLUMN schedule TEXT NOT NULL DEFAULT '';
+ALTER TABLE appUser ADD COLUMN clockRequired INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE appUser ADD COLUMN salesPct REAL NOT NULL DEFAULT 0;
+CREATE TABLE timeClock (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  userName TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX timeClock_user ON timeClock(userId, at);
+CREATE TABLE commissionPay (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER,
+  name TEXT NOT NULL,
+  fromAt INTEGER NOT NULL,
+  toAt INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  paidAt INTEGER NOT NULL
+);

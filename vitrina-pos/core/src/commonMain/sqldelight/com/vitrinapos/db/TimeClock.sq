@@ -1,0 +1,51 @@
+CREATE TABLE timeClock (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  userName TEXT NOT NULL DEFAULT '',
+  -- IN (entra), LUNCH (sale a almorzar), BACK (vuelve), OUT (sale)
+  kind TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  -- Día de trabajo (aaaa-mm-dd, hora del negocio)
+  day TEXT NOT NULL,
+  -- Corrección: motivo y quién la hizo
+  note TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX timeClock_user ON timeClock(userId, at);
+
+CREATE TABLE commissionPay (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER,
+  name TEXT NOT NULL,
+  fromAt INTEGER NOT NULL,
+  toAt INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  paidAt INTEGER NOT NULL
+);
+
+insert:
+INSERT INTO timeClock(userId, userName, kind, at, day, note, byUser, device, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+between:
+SELECT * FROM timeClock WHERE voided = 0 AND at >= ? AND at < ? ORDER BY at, id;
+
+lastOf:
+SELECT * FROM timeClock WHERE voided = 0 AND userId = ? ORDER BY at DESC, id DESC LIMIT 1;
+
+voidDay:
+UPDATE timeClock SET voided = 1 WHERE userId = ? AND day = ? AND voided = 0;
+
+payInsert:
+INSERT INTO commissionPay(userId, name, fromAt, toAt, amount, note, byUser, paidAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+paysFor:
+SELECT * FROM commissionPay WHERE fromAt = ? AND toAt = ? ORDER BY paidAt;
+
+setWork:
+UPDATE appUser SET schedule = ?, clockRequired = ?, salesPct = ? WHERE id = ?;

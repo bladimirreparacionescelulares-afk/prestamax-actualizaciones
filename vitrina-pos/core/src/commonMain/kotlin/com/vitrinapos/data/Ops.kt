@@ -473,6 +473,22 @@ sealed class Op {
     @Serializable @SerialName("user")
     data class SaveUser(val id: Long?, val name: String, val pinHash: String?, val role: String, val active: Boolean) : Op()
 
+    /** Ponchar: entrada, almuerzo, vuelta o salida (con la hora del equipo, por si estaba sin internet). */
+    @Serializable @SerialName("clock")
+    data class ClockPunch(val userId: Long, val kind: String, val at: Long, val device: String = "") : Op()
+
+    /** Corrige la asistencia de un día (olvidó ponchar): reemplaza lo de ese día. [inAt] null = no trabajó. */
+    @Serializable @SerialName("clockFix")
+    data class ClockFix(val userId: Long, val day: String, val inAt: Long?, val outAt: Long?, val lunchMin: Int, val reason: String, val by: String = "") : Op()
+
+    /** Horario, ponchado obligatorio y comisión por ventas del empleado. */
+    @Serializable @SerialName("userWork")
+    data class SetUserWork(val id: Long, val schedule: String, val clockRequired: Boolean, val salesPct: Double) : Op()
+
+    /** Comisión de la quincena pagada a un empleado. */
+    @Serializable @SerialName("commissionPaid")
+    data class MarkCommissionPaid(val userId: Long?, val name: String, val from: Long, val to: Long, val amount: Long, val note: String = "", val by: String = "") : Op()
+
     /** Ficha del usuario como empleado (foto, contacto y datos básicos). Aparte de [SaveUser] para que los equipos viejos no la borren. */
     @Serializable @SerialName("userProfile")
     data class SetUserProfile(

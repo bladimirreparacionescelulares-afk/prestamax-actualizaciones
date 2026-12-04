@@ -1081,6 +1081,23 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.LogEvent -> JsonNull
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
                     is Op.SetUserProfile -> { setUserProfileLocal(op); JsonNull }
+                    is Op.ClockPunch -> { clockLocal(op, now); JsonNull }
+                    is Op.ClockFix -> { clockFixLocal(op, now); JsonNull }
+                    is Op.SetUserWork -> {
+                        db.appUserQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
+                        if (op.salesPct !in 0.0..50.0) throw RuleException("La comisión por ventas va de 0 a 50 %")
+                        val s = WorkSchedule.parse(op.schedule)
+                        if (op.schedule.isNotBlank() && !s.isSet) throw RuleException("Revisa el horario: los días, la hora de entrada y la de salida")
+                        if (s.isSet && s.end!! <= s.start!!) throw RuleException("La hora de salida va después de la de entrada")
+                        if (op.clockRequired && !s.isSet) throw RuleException("Para que ponchar sea obligatorio, ponle su horario")
+                        db.timeClockQueries.setWork(s.format(), if (op.clockRequired) 1 else 0, Math.round(op.salesPct * 100) / 100.0, op.id)
+                        JsonNull
+                    }
+                    is Op.MarkCommissionPaid -> {
+                        if (op.amount < 0 || op.to <= op.from) throw RuleException("Revisa el período y el monto")
+                        db.timeClockQueries.payInsert(op.userId, op.name.trim(), op.from, op.to, op.amount, op.note.take(200), op.by, now)
+                        JsonNull
+                    }
                     is Op.SaveBranch -> JsonPrimitive(saveBranchLocal(op, now))
                     is Op.SendTransfer -> JsonPrimitive(sendTransferLocal(op, now))
                     is Op.ReceiveTransfer -> { receiveTransferLocal(op, now); JsonNull }
@@ -1970,6 +1987,47 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return "$code|$secret"
     }
 
+    private fun clockLocal(op: Op.ClockPunch, now: Long) {
+        val u = db.appUserQueries.selectById(op.userId).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
+        if (u.active == 0L) throw RuleException("${u.name} está inactivo")
+        if (op.at > now + 10 * 60_000L) throw RuleException("La hora del equipo está adelantada: revísala para poder ponchar")
+        val last = db.timeClockQueries.lastOf(op.userId).executeAsOneOrNull()
+        if (last != null && last.kind == op.kind && op.at - last.at in 0..60_000L) throw RuleException("Ya ponchaste hace un momento")
+        if (op.kind !in Attendance.nextKinds(last, op.at)) throw RuleException(
+            when (op.kind) {
+                Attendance.IN -> "${u.name} ya está trabajando"
+                Attendance.BACK -> "${u.name} no salió a almorzar"
+                else -> "${u.name} no ha ponchado la entrada"
+            },
+        )
+        db.timeClockQueries.insert(op.userId, u.name, op.kind, op.at, Attendance.dayOf(op.at), "", "", op.device.take(60), now)
+    }
+
+    private fun clockFixLocal(op: Op.ClockFix, now: Long) {
+        val u = db.appUserQueries.selectById(op.userId).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
+        if (op.reason.isBlank()) throw RuleException("Escribe el motivo de la corrección")
+        val inAt = op.inAt
+        val outAt = op.outAt
+        if (inAt != null && Attendance.dayOf(inAt) != op.day) throw RuleException("La entrada no es de ese día")
+        if (inAt != null && outAt != null && outAt <= inAt) throw RuleException("La salida va después de la entrada")
+        if (inAt != null && outAt != null && op.lunchMin * 60_000L >= outAt - inAt) throw RuleException("El almuerzo es más largo que el día")
+        db.timeClockQueries.voidDay(op.userId, op.day)
+        fun put(kind: String, at: Long) = db.timeClockQueries.insert(op.userId, u.name, kind, at, op.day, op.reason.trim().take(200), op.by.ifBlank { userName }, "", now)
+        if (inAt == null) {
+            // "No trabajó": queda una marca vacía para que no salga como falta sin explicación.
+            put("FIX", Time.startOfDay(kotlinx.datetime.LocalDate.parse(op.day)))
+            return
+        }
+        put(Attendance.IN, inAt)
+        if (outAt != null) {
+            if (op.lunchMin > 0) {
+                val mid = inAt + (outAt - inAt - op.lunchMin * 60_000L) / 2
+                put(Attendance.LUNCH, mid); put(Attendance.BACK, mid + op.lunchMin * 60_000L)
+            }
+            put(Attendance.OUT, outAt)
+        }
+    }
+
     private fun setUserProfileLocal(op: Op.SetUserProfile) {
         db.appUserQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
         userProfileProblem(op)?.let { throw RuleException(it) }
@@ -2393,6 +2451,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.IssuePurchaseEcf -> "Comprobante de compras (E41)" to join(op.name, m(op.lines.sumOf { it.amount }))
             is Op.IssueDebitNote -> "Nota de débito" to join(op.concept, m(op.amount))
             is Op.SetUserPermissions -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió permisos" to it.name }
+            is Op.ClockPunch -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { "Ponchó: ${Attendance.label(op.kind).lowercase()}" to it.name }
+            is Op.ClockFix -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { "Corrigió la asistencia" to "${it.name} · ${op.day} · ${op.reason}" }
+            is Op.SetUserWork -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió el horario o la comisión" to it.name }
+            is Op.MarkCommissionPaid -> "Pagó comisión" to "${op.name} · ${Money.format(op.amount, currentSettings().currencySymbol)}"
             // Sin los datos personales en la actividad: solo quién.
             is Op.SetUserProfile -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió la ficha de un usuario" to it.name }
             is Op.SaveBranch -> if (op.id == null) "Creó una sucursal" to op.name.trim()
@@ -4393,6 +4455,65 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     // ================= Usuarios =================
 
     suspend fun setUserProfile(p: Op.SetUserProfile) { run(p) }
+
+    // ---------- Empleados: ponchado y comisiones ----------
+
+    suspend fun clock(userId: Long, kind: String) { run(Op.ClockPunch(userId, kind, Time.now(), localDeviceName)) }
+    suspend fun clockFix(userId: Long, day: String, inAt: Long?, outAt: Long?, lunchMin: Int, reason: String) {
+        run(Op.ClockFix(userId, day, inAt, outAt, lunchMin, reason, userName))
+    }
+    suspend fun setUserWork(id: Long, schedule: WorkSchedule, clockRequired: Boolean, salesPct: Double) {
+        run(Op.SetUserWork(id, schedule.format(), clockRequired, salesPct))
+    }
+    suspend fun markCommissionPaid(r: CommissionRow, from: Long, to: Long, note: String = "") {
+        run(Op.MarkCommissionPaid(r.userId, r.name, from, to, r.total, note, userName))
+    }
+    fun lastClock(userId: Long) = db.timeClockQueries.lastOf(userId).executeAsOneOrNull()
+    /** Marcas entre [from] y [to] (se actualiza al ponchar en cualquier equipo). */
+    fun clockFlow(from: Long, to: Long) = db.timeClockQueries.between(from, to).asFlow().mapToList(io)
+    suspend fun clockEntries(from: Long, to: Long) = withContext(io) { db.timeClockQueries.between(from, to).executeAsList() }
+
+    /** El lavador o terapeuta de Configuración que es este usuario (por el nombre completo o el primer nombre). */
+    fun crewName(u: AppUser, names: List<String>): String? {
+        fun norm(x: String) = x.trim().lowercase()
+        names.firstOrNull { norm(it) == norm(u.name) }?.let { return it }
+        val first = norm(u.name).substringBefore(' ')
+        val others = users.value.filter { it.active == 1L && it.id != u.id }
+        return names.firstOrNull { n -> norm(n) == first && others.none { o -> norm(o.name).substringBefore(' ') == first || norm(o.name) == norm(n) } }
+    }
+
+    /** Comisiones de [from, to): ventas de cada usuario, lavados, sesiones y propinas, con lo ya pagado. */
+    suspend fun commissions(from: Long, to: Long): List<CommissionRow> {
+        val s = currentSettings()
+        val people = users.value.filter { it.active == 1L }
+        val sales = salesBetween(from, to).filter { it.status != SaleStatus.VOID }.groupBy { it.userName }
+        val washers = if (s.modCarwash) washerReport(from, to) else emptyList()
+        val therapists = if (s.modSpa) therapistReport(from, to) else emptyList()
+        val paid = withContext(io) { db.timeClockQueries.paysFor(from, to).executeAsList() }
+        val usedCrew = mutableSetOf<String>()
+        val rows = people.map { u ->
+            val sold = sales[u.name].orEmpty().sumOf { it.total }
+            val w = crewName(u, washers.map { it.name })?.let { n -> washers.first { it.name == n } }
+            val t = crewName(u, therapists.map { it.name })?.let { n -> therapists.first { it.name == n } }
+            w?.let { usedCrew += "w:" + it.name }; t?.let { usedCrew += "t:" + it.name }
+            CommissionRow(
+                u.id, u.name, u.jobTitle.ifBlank { Roles.label(u.role) }, u.salesPct, sold, Math.round(sold * u.salesPct / 100.0),
+                (w?.washes ?: 0) + (t?.sessions ?: 0),
+                listOfNotNull(w?.let { "${it.washes} lavados" }, t?.let { "${it.sessions} sesiones" }).joinToString(" · "),
+                (w?.services ?: 0) + (t?.value ?: 0), w?.pct ?: t?.pct ?: 0, (w?.commission ?: 0) + (t?.commission ?: 0), (w?.tips ?: 0) + (t?.tips ?: 0),
+                paid.lastOrNull { it.userId == u.id }?.paidAt,
+            )
+        }
+        // Lavadores y terapeutas que no tienen usuario: también se les paga.
+        val crew = washers.filter { "w:" + it.name !in usedCrew && it.washes > 0 }.map {
+            CommissionRow(null, it.name, "Lavador", 0.0, 0, 0, it.washes, "${it.washes} lavados", it.services, it.pct, it.commission, it.tips,
+                paid.lastOrNull { p -> p.userId == null && p.name == it.name }?.paidAt)
+        } + therapists.filter { "t:" + it.name !in usedCrew && it.sessions > 0 }.map {
+            CommissionRow(null, it.name, "Terapeuta", 0.0, 0, 0, it.sessions, "${it.sessions} sesiones", it.value, it.pct, it.commission, it.tips,
+                paid.lastOrNull { p -> p.userId == null && p.name == it.name }?.paidAt)
+        }
+        return (rows.filter { it.total > 0 || it.salesPct > 0 || it.services > 0 } + crew)
+    }
 
     suspend fun saveUser(id: Long?, name: String, pin: String?, role: String, active: Boolean): Long {
         // El PIN se guarda con sal (cada vez distinto): el toque repetido se reconoce por lo que escribió la persona.

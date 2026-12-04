@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -155,6 +156,7 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.Lan, "Trabajo en red", netText, Screen.Network))
         val branchList = app.repo.branches.collectAsState().value.filter { it.active == 1L }
         add(MoreItem(Icons.Rounded.Store, "Sucursales", if (branchList.size > 1) "${branchList.size} sucursales · aquí: ${app.repo.thisBranch?.name ?: "Principal"}" else "Locales del negocio", Screen.Branches))
+        add(MoreItem(Icons.Rounded.Groups, "Empleados", "Asistencia, ponchado y comisiones", Screen.Employees))
         add(MoreItem(Icons.Rounded.Badge, "Usuarios", if (users.isEmpty()) "Sin usuarios" else "${users.count { it.active == 1L }} activos", Screen.Users))
         if (admin && app.graph.client == null && app.graph.cloud == null) add(MoreItem(Icons.Rounded.CloudUpload, "Respaldo", if (s.lastBackupAt > 0) "Último: ${Time.shortDate(s.lastBackupAt)}" else "Nunca", Screen.Settings))
         add(MoreItem(Icons.Rounded.Settings, "Configuración", if (admin) "Negocio, impuestos" else "Impresora de este equipo", Screen.Settings))
