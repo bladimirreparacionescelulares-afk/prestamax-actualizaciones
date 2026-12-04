@@ -7,6 +7,9 @@
   if (parts[0] === 'reservas') parts.shift();
   var slug = (parts[0] || '').toLowerCase();
   var code = parts[1] === 'r' ? decodeURIComponent(parts[2] || '') : '';
+  // Otros modos de la misma página: la pantalla de turnos de la TV y el seguimiento de un ticket del lavadero.
+  var mode = parts[1] === 'pantalla' ? 'tv' : parts[1] === 't' ? 'ticket' : 'reserva';
+  var ticketCode = mode === 'ticket' ? decodeURIComponent(parts[2] || '') : '';
   var secret = new URLSearchParams(location.search).get('k') || '';
   var api = '/v1/reservas/' + encodeURIComponent(slug);
   var base = location.pathname.indexOf('/reservas/') === 0 ? '/reservas/' + slug : '/' + slug;
@@ -58,6 +61,73 @@
   }
 
   if (!slug) return fail('Abre el enlace que te dio el negocio.');
+
+  // ---------- Pantalla de turnos (TV): grande, oscura, se actualiza sola ----------
+  if (mode === 'tv') {
+    document.body.className = 'tvbody';
+    document.documentElement.style.background = '#0b1620';
+    var tvTimer = null;
+    var drawTv = function (d) {
+      clear(root);
+      root.className = 'app tv';
+      function col(title, cls, list, empty) {
+        return h('div', { class: 'tvcol ' + cls }, h('h2', { text: title }),
+          list.length ? list.slice(0, 6).map(function (t) {
+            return h('div', { class: 'tvrow' + (t.late ? ' late' : '') }, h('b', { text: t.turn }),
+              h('div', null, h('span', { class: 'plate', text: t.plate }), h('small', { text: t.detail })));
+          }) : h('p', { class: 'tvempty', text: empty }),
+          list.length > 6 ? h('p', { class: 'tvempty', text: '+ ' + (list.length - 6) + ' más' }) : null);
+      }
+      add(root, h('div', { class: 'tvhead' }, h('div', { text: '🚿 ' + d.name + ' · Turnos' }), h('div', { class: 'clock', text: d.clock })));
+      add(root, h('div', { class: 'tvcols' },
+        col('Lavando ahora', 'wash', d.washing, 'Nadie en las bahías'),
+        col('Siguientes', 'next', d.next, 'No hay espera'),
+        col('Listos · pase a caja', 'ready', d.ready, '—')));
+    };
+    var loadTv = function () {
+      req('GET', api + '/pantalla?k=' + encodeURIComponent(secret)).then(function (d) { drawTv(d); tvTimer = setTimeout(loadTv, 10000); })
+        .catch(function (e) {
+          // Si se va el internet un momento, la pantalla sigue con lo último y vuelve a intentar.
+          if (!root.querySelector('.tvcols')) fail(e.message);
+          tvTimer = setTimeout(loadTv, 15000);
+        });
+    };
+    loadTv();
+    return;
+  }
+
+  // ---------- Seguimiento de un ticket del lavadero (el QR del ticket impreso) ----------
+  if (mode === 'ticket') {
+    var drawTicket = function (t) {
+      clear(root);
+      var steps = ['En cola', 'Lavando', 'Detalles', 'Listo'];
+      var title = t.cancelled ? 'Este turno se canceló' : t.delivered ? '¡Gracias por su visita!' : t.ready ? '¡Su vehículo está listo!' :
+        ['Su vehículo está en cola', 'Están lavando su vehículo', 'Su vehículo está en secado y detalles'][t.step] || t.stage;
+      add(root, h('div', { class: 'head' }, h('div', { class: 'row' }, h('div', { class: 'logo', text: '🚿' }),
+        h('div', null, h('h1', { text: t.business }), h('p', { text: 'Seguimiento en vivo' })))));
+      add(root, h('div', { class: 'done' + (t.ready ? '' : t.cancelled ? ' cancel' : ' wait') },
+        h('div', { class: 'code', text: t.turn }), h('div', { class: 'when', text: [t.vehicle, t.plate].filter(Boolean).join(' · ') }),
+        h('h2', { text: title }),
+        !t.delivered && !t.cancelled ? h('div', { class: 'track' }, steps.map(function (s, i) {
+          return h('div', { class: i <= t.step ? 'on' : '' }, h('i'), h('span', { text: s }));
+        })) : null));
+      if (!t.delivered && !t.cancelled && !t.ready) add(root, h('div', { class: 'card' }, h('div', { class: 'live' },
+        t.step === 0 ? h('div', null, h('small', { text: 'Delante' }), h('b', { text: String(t.ahead) })) : null,
+        t.step === 0 ? h('div', null, h('small', { text: 'Espera aprox.' }), h('b', { text: t.waitMin > 0 ? t.waitMin + ' min' : 'Es el siguiente' })) : null,
+        t.step > 0 ? h('div', null, h('small', { text: 'Falta aprox.' }), h('b', { text: t.leftMin > 0 ? t.leftMin + ' min' : 'Casi listo' })) : null)));
+      if (t.ready) add(root, h('p', { class: 'foot', text: 'Pase a caja con su ticket para recogerlo.' }));
+      if (t.whatsapp) add(root, h('div', { class: 'foot' }, h('a', { href: 'https://wa.me/' + t.whatsapp, target: '_blank', rel: 'noopener', text: '¿Preguntas? Escríbanos por WhatsApp' })));
+      add(root, h('div', { class: 'powered', text: 'Vitrina POS' }));
+      if (!t.delivered && !t.cancelled) setTimeout(loadTicket, t.ready ? 60000 : 20000);
+    };
+    var loadTicket = function () {
+      req('GET', api + '/t/' + encodeURIComponent(ticketCode)).then(drawTicket).catch(function (e) {
+        if (!root.querySelector('.track, .done')) fail(e.message); else setTimeout(loadTicket, 30000);
+      });
+    };
+    loadTicket();
+    return;
+  }
 
   // ---------- Estado ----------
   var info = null;

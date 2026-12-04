@@ -102,6 +102,8 @@ sealed interface Screen {
     data class WashTicketDetail(val id: Long) : Screen
     data object WashServices : Screen
     data object WashSetup : Screen
+    /** Pantalla de turnos para la TV (a pantalla completa, sin menús). */
+    data object WashTv : Screen
     /** Reservas en línea (lavadero y masajes): ajustes de la página y las reservas que llegan. */
     data object Bookings : Screen
     /** Reserva del mostrador (por teléfono o en persona). */
@@ -258,7 +260,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn -> "inventario"
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
-                Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup -> "carwash"
+                Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
@@ -273,7 +275,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
             Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
-            Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup -> s.modCarwash
+            Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             else -> true
         }
@@ -577,6 +579,22 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Reservas por atender (nuevas por internet o esperando confirmación): el número en "Reservas". */
     var bookingsNew by mutableStateOf(0)
+    /** Dirección pública de las reservas (https://reservas.… o https://api…/reservas); vacía sin nube. */
+    var bookingBaseUrl by mutableStateOf("")
+    suspend fun loadBookingBase() { graph.cloud?.let { c -> runCatching { c.bookingBase() }.getOrNull()?.let { bookingBaseUrl = it } } }
+
+    /** Enlace del seguimiento en vivo de un ticket del lavadero (para el QR del ticket y el aviso por WhatsApp). */
+    fun washLiveLink(code: String): String? {
+        val slug = settingsNow.bookingSlug
+        return if (bookingBaseUrl.isBlank() || slug.isBlank()) null else "$bookingBaseUrl/$slug/t/$code"
+    }
+
+    /** Enlace de la pantalla de turnos para la TV (con su clave). */
+    fun washScreenLink(): String? {
+        val s = settingsNow
+        return if (bookingBaseUrl.isBlank() || s.bookingSlug.isBlank() || s.washScreenKey.isBlank()) null else "$bookingBaseUrl/${s.bookingSlug}/pantalla?k=${s.washScreenKey}"
+    }
+
     /** Reserva abierta en la ventana de la reserva (al escanear su código o tocarla en la lista). */
     var bookingShown by mutableStateOf<Long?>(null)
 
@@ -746,7 +764,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)
-        Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, Screen.Bookings, is Screen.BookingForm -> listOf(Permission.SELL)
+        Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, Screen.Bookings, is Screen.BookingForm, Screen.WashTv -> listOf(Permission.SELL)
         Screen.WashServices -> listOf(Permission.CATALOG_EDIT)
         Screen.WashSetup -> listOf(Permission.SETTINGS)
         is Screen.Warehouses, is Screen.MoveStock -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)

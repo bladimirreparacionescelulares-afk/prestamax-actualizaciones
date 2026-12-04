@@ -531,6 +531,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
          */
         fun forWash(
             s: AppSettings, w: com.vitrinapos.db.WashTicket, ahead: Int = 0, waitMin: Int = 0, branch: com.vitrinapos.db.Branch? = null,
+            liveUrl: String? = null,
         ): Ticket {
             val t = of(s)
             val sym = s.currencySymbol
@@ -555,6 +556,11 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             t.separator()
             t.barcode(w.code)
             t.center("Presente este ticket al recoger su vehículo.")
+            // Seguimiento en vivo: el cliente escanea el QR con su celular y ve en qué etapa va.
+            if (liveUrl != null && w.status in com.vitrinapos.data.WashStatus.open) {
+                t.blank(); t.qr(liveUrl); t.center("Escanee para ver en vivo")
+                t.center("cuándo está listo su vehículo.")
+            }
             if (w.phone.isNotBlank()) t.center("Le avisamos por WhatsApp cuando esté listo.")
             footer(t, s)
             return t

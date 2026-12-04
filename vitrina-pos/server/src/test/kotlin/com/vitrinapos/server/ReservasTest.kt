@@ -197,6 +197,26 @@ class ReservasTest {
         val live: PubBooking = c.get("/v1/reservas/lavadero-bladi/r/${b2.code}?k=${b2.secret}").body()
         assertEquals("L-001", live.live!!.turn)
 
+        // Pantalla de turnos para la TV: solo con su clave, con la placa tapada y sin nombres.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/lavadero-bladi/pantalla?k=").status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("washScreenKey" to "clave-de-la-tele-2026"))).status)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/lavadero-bladi/pantalla?k=mala").status)
+        val tvText = c.get("/v1/reservas/lavadero-bladi/pantalla?k=clave-de-la-tele-2026").bodyAsText()
+        val tv: PubScreen = json.decodeFromString(PubScreen.serializer(), tvText)
+        assertEquals(listOf("L-001"), tv.next.map { it.turn })
+        assertEquals("A12•••6", tv.next.single().plate)
+        assertTrue("María" !in tvText && "A123456" !in tvText)
+        assertEquals(HttpStatusCode.OK, c.get("/reservas/lavadero-bladi/pantalla?k=clave-de-la-tele-2026").status)
+        // Seguimiento en vivo del ticket (el QR del ticket impreso).
+        val tk: PubTicket = c.get("/v1/reservas/lavadero-bladi/t/${ticket.code}").body()
+        assertEquals("L-001", tk.turn)
+        assertEquals(0, tk.step)
+        repo.setWashStatus(ticket.id, WashStatus.WASHING, 1, "Pedro")
+        val tk2: PubTicket = c.get("/v1/reservas/lavadero-bladi/t/${ticket.code}").body()
+        assertEquals(1, tk2.step)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/lavadero-bladi/t/L999-XXXX").status)
+        assertEquals(HttpStatusCode.OK, c.get("/reservas/lavadero-bladi/t/${ticket.code}").status)
+
         // Si el negocio apaga las reservas, la página ya no recibe (pero el cliente sigue viendo la suya).
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingOn" to "false"))).status)
         assertEquals(HttpStatusCode.Gone, c.get("/v1/reservas/lavadero-bladi/datos").status)

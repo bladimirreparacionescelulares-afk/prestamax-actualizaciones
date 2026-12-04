@@ -107,6 +107,16 @@ object Washes {
         return list to acc / b
     }
 
+    /** La placa para la pantalla de la TV: solo el principio y el final ("A123456" → "A12•••6"). */
+    fun maskPlate(p: String): String = if (p.length <= 4) p else p.take(3) + "•••" + p.takeLast(1)
+
+    /** Clave nueva para el enlace de la pantalla de turnos. */
+    fun newScreenKey(): String {
+        val alphabet = "abcdefghijkmnpqrstuvwxyz23456789"
+        val r = java.security.SecureRandom()
+        return (1..20).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
+    }
+
     /** Colores para elegir rápido (nombre y color en pantalla). */
     val colors = listOf(
         "Blanco" to 0xFFFFFFFF, "Negro" to 0xFF111111, "Gris" to 0xFF9AA3A8, "Plateado" to 0xFFC9CED2, "Rojo" to 0xFFC62828,

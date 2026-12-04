@@ -201,7 +201,31 @@ private fun advance(app: AppState, scope: kotlinx.coroutines.CoroutineScope, t: 
     val next = WashStatus.next(t.status) ?: return
     if (next == WashStatus.WASHING) return askStart(t)
     if (next == WashStatus.DELIVERED && t.saleId == null) return app.chargeWash(t)
-    scope.launch { runCatching { app.repo.setWashStatus(t.id, next) }.onFailure { app.toast(it.message ?: "No se pudo cambiar") } }
+    scope.launch {
+        runCatching { app.repo.setWashStatus(t.id, next) }.onFailure { app.toast(it.message ?: "No se pudo cambiar"); return@launch }
+        // Listo: enseguida se ofrece avisarle al cliente por WhatsApp (con el enlace para ver que ya está listo).
+        if (next == WashStatus.READY && app.settingsNow.washNotifyReady && whatsappNumber(t.phone, app.settingsNow.whatsappCountry) != null) {
+            app.snackbar.currentSnackbarData?.dismiss()
+            val r = app.snackbar.showSnackbar("${Washes.turn(t.number)} está listo", actionLabel = "Avisar por WhatsApp", duration = SnackbarDuration.Long)
+            if (r == SnackbarResult.ActionPerformed) sendWashWhatsApp(app, app.repo.washById(t.id) ?: t)
+        }
+    }
+}
+
+/** Mensaje al cliente por WhatsApp: que su vehículo ya está listo, o en qué va (con el enlace en vivo si hay nube). */
+fun sendWashWhatsApp(app: AppState, x: WashTicket) {
+    val s = app.settingsNow
+    val number = whatsappNumber(x.phone, s.whatsappCountry) ?: return app.toast("Este turno no tiene un teléfono válido")
+    val name = x.clientName.substringBefore(' ').ifBlank { "" }
+    val vehicle = listOf(x.model, x.color.lowercase()).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "vehículo" }
+    val live = app.washLiveLink(x.code)
+    val text = if (x.status == WashStatus.READY)
+        "Hola${if (name.isNotBlank()) " $name" else ""}, su $vehicle (placa ${x.plate}) ya está listo en ${s.businessName}. Turno ${Washes.turn(x.number)}" +
+            (if (x.saleId == null) ". Total: ${Money.format(x.total, s.currencySymbol)}" else "") + ". ¡Le esperamos!"
+    else "Hola${if (name.isNotBlank()) " $name" else ""}, su $vehicle (placa ${x.plate}) está en el turno ${Washes.turn(x.number)} de ${s.businessName}: " +
+        WashStatus.label(x.status).lowercase() + ". Le avisamos cuando esté listo." + (live?.let { " Véalo en vivo aquí: $it" } ?: "")
+    val url = "https://wa.me/$number?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+    if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Aviso"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
 }
 
 private fun nextLabel(status: String) = when (WashStatus.next(status)) {
@@ -619,7 +643,7 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
             }.onSuccess { newId ->
                 app.unsaved = null
                 val t = app.repo.washById(newId)
-                if (print && t != null) app.print(Ticket.forWash(app.settingsNow, t, ahead, wait, app.repo.thisBranch))
+                if (print && t != null) app.print(Ticket.forWash(app.settingsNow, t, ahead, wait, app.repo.thisBranch, app.washLiveLink(t.code)))
                 app.toast(if (id == null) "Turno ${t?.let { Washes.turn(it.number) } ?: ""} creado" else "Cambios guardados")
                 app.back()
             }.onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
@@ -817,7 +841,7 @@ fun WashTicketDetailScreen(id: Long) {
         ScreenHeader("Turno ${Washes.turn(x.number)}", subtitle = WashStatus.label(x.status), onBack = { app.back() }) {
             IconButton(onClick = {
                 val ahead = board.count { it.status == WashStatus.QUEUE && it.createdAt < x.createdAt }
-                app.print(Ticket.forWash(app.settingsNow, x, ahead, waits[x.id] ?: 0, app.repo.thisBranch))
+                app.print(Ticket.forWash(app.settingsNow, x, ahead, waits[x.id] ?: 0, app.repo.thisBranch, app.washLiveLink(x.code)))
             }) { Icon(Icons.Rounded.Print, "Reimprimir ticket") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Más opciones") }
@@ -920,17 +944,7 @@ fun WashTicketDetailScreen(id: Long) {
                     onClick = { advance(app, scope, x) { starting = it } }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp),
                 ) { Text(nextLabel(x.status), fontWeight = FontWeight.Bold) }
                 val number = whatsappNumber(x.phone, s.whatsappCountry)
-                if (isOpen && number != null) OutlinedButton(onClick = {
-                    val name = x.clientName.substringBefore(' ').ifBlank { "" }
-                    val vehicle = listOf(x.model, x.color.lowercase()).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "vehículo" }
-                    val text = if (x.status == WashStatus.READY)
-                        "Hola${if (name.isNotBlank()) " $name" else ""}, su $vehicle (placa ${x.plate}) ya está listo en ${s.businessName}. Turno ${Washes.turn(x.number)}" +
-                            (if (x.saleId == null) ". Total: ${Money.format(x.total, sym)}" else "") + ". ¡Le esperamos!"
-                    else "Hola${if (name.isNotBlank()) " $name" else ""}, su $vehicle (placa ${x.plate}) está en el turno ${Washes.turn(x.number)} de ${s.businessName}: " +
-                        WashStatus.label(x.status).lowercase() + ". Le avisamos cuando esté listo."
-                    val url = "https://wa.me/$number?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
-                    if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Aviso"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
-                }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp)) {
+                if (isOpen && number != null) OutlinedButton(onClick = { sendWashWhatsApp(app, x) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp)) {
                     Text(if (x.status == WashStatus.READY) "Avisar por WhatsApp" else "Escribir por WhatsApp", fontWeight = FontWeight.Bold)
                 }
                 if (isOpen && x.saleId == null) Button(onClick = { app.chargeWash(x) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp),

@@ -426,7 +426,7 @@ fun BookingDialog(app: AppState, id: Long) {
                             val target = app.repo.arriveBooking(x.id)
                             app.bookingShown = null
                             if (x.kind == BookingKind.WASH) {
-                                app.repo.washById(target)?.let { t -> app.print(Ticket.forWash(app.settingsNow, t, 0, 0, app.repo.thisBranch)) }
+                                app.repo.washById(target)?.let { t -> app.print(Ticket.forWash(app.settingsNow, t, 0, 0, app.repo.thisBranch, app.washLiveLink(t.code))) }
                                 app.toast("Pasó a la cola con su turno"); app.open(Screen.WashTicketDetail(target))
                             } else { app.toast("Llegó"); if (target > 0) app.open(Screen.AppointmentDetail(target)) }
                         }

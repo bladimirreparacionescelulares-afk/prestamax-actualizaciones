@@ -234,6 +234,7 @@ private fun MainShell(app: AppState) {
     }
     if (app.workspace == com.vitrinapos.ui.Workspace.CARWASH) {
         LaunchedEffect(Unit) { app.watchWashOpen() }
+        LaunchedEffect(app.graph.cloud) { app.loadBookingBase() }
         // En el lavadero, el lector de códigos abre el turno del ticket sin tocar "Escanear".
         val scanScope = rememberCoroutineScope()
         androidx.compose.runtime.DisposableEffect(Unit) {
@@ -292,10 +293,12 @@ private fun MainShell(app: AppState) {
                 app.variantPicker?.let { com.vitrinapos.ui.screens.VariantPickerDialog(it) }
                 app.packPicker?.let { com.vitrinapos.ui.screens.PackPickerDialog(it) { app.packPicker = null } }
                 val ws = app.workspace
+                // La pantalla de turnos para la TV ocupa todo (sin menús).
+                val kiosk = app.current == Screen.WashTv
                 // En un módulo: su menú siempre a la vista y el del programa escondido (sale por el borde o con "Menú").
-                if (wide && (ws == null || app.menuPinned)) SideBar(app)
-                if (wide && ws != null && !app.menuPinned) com.vitrinapos.ui.EdgeReveal(app)
-                if (wide && ws != null) com.vitrinapos.ui.ModuleSideBar(app, ws)
+                if (!kiosk && wide && (ws == null || app.menuPinned)) SideBar(app)
+                if (!kiosk && wide && ws != null && !app.menuPinned) com.vitrinapos.ui.EdgeReveal(app)
+                if (!kiosk && wide && ws != null) com.vitrinapos.ui.ModuleSideBar(app, ws)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(
                         targetState = app.current,
@@ -306,7 +309,7 @@ private fun MainShell(app: AppState) {
                 }
             }
             // El menú del programa por encima (en la computadora desde el borde; en el celular desde "Menú").
-            if (app.workspace != null && !(wide && app.menuPinned)) Box(Modifier.fillMaxSize().padding(pad)) {
+            if (app.workspace != null && !(wide && app.menuPinned) && app.current != Screen.WashTv) Box(Modifier.fillMaxSize().padding(pad)) {
                 val ws = app.workspace
                 if (!wide && ws != null) com.vitrinapos.ui.ModuleMenuOverlay(app, ws)
                 com.vitrinapos.ui.MainMenuOverlay(app) { SideBar(app) }
@@ -405,6 +408,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.WashServices -> com.vitrinapos.ui.screens.WashServicesScreen()
         Screen.WashSetup -> com.vitrinapos.ui.screens.WashSetupScreen()
         Screen.Bookings -> com.vitrinapos.ui.screens.BookingsScreen()
+        Screen.WashTv -> com.vitrinapos.ui.screens.WashTvScreen()
         is Screen.BookingForm -> com.vitrinapos.ui.screens.BookingFormScreen(screen.kind)
         is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)
         is Screen.SupplierForm -> SupplierFormScreen(screen.id)

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalCarWash
@@ -88,6 +89,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Nuevo turno", Icons.Rounded.Add, action = { it.open(Screen.WashTicketForm()) }),
         ModuleItem("Escanear ticket", Icons.Rounded.QrCodeScanner, action = { moduleScan?.invoke() ?: it.toast("Pasa el ticket por el lector o usa la cámara del celular") }),
         ModuleItem("Reservas", Icons.Rounded.EventAvailable, Screen.Bookings, count = { it.bookingsNew }),
+        ModuleItem("Pantalla de turnos", Icons.Rounded.Tv, action = { it.open(Screen.WashTv) }),
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
         ModuleItem("Servicios y precios", Icons.Rounded.Sell, Screen.WashServices),

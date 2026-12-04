@@ -130,6 +130,8 @@ class WashShots {
             Triple("lav-nuevo-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
             Triple("lav-detalle-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketDetail(washing.id)) },
             Triple("lav-menu-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.mainMenuOpen = true },
+            Triple("lav-tv-pc", 1600 to 900) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTv) },
+            Triple("lav-tv-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTv) },
         )
         for ((name, size, setup) in shots) {
             val (w, h) = size

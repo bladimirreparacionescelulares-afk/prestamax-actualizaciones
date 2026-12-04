@@ -87,6 +87,10 @@ data class AppSettings(
     val bookingPerPhone: Int = 2,
     /** Enlace de Google Maps para "Cómo llegar". */
     val bookingMapsUrl: String = "",
+    /** Lavadero: clave del enlace de la pantalla de turnos para la TV (vacía = apagada). */
+    val washScreenKey: String = "",
+    /** Lavadero: al marcar un vehículo listo, ofrecer avisarle al cliente por WhatsApp. */
+    val washNotifyReady: Boolean = true,
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -222,6 +226,8 @@ data class AppSettings(
         "bookingHidden" to bookingHidden,
         "bookingPerPhone" to bookingPerPhone.toString(),
         "bookingMapsUrl" to bookingMapsUrl,
+        "washScreenKey" to washScreenKey,
+        "washNotifyReady" to washNotifyReady.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -353,6 +359,8 @@ data class AppSettings(
                 bookingHidden = s("bookingHidden", d.bookingHidden),
                 bookingPerPhone = i("bookingPerPhone", d.bookingPerPhone).coerceIn(1, 10),
                 bookingMapsUrl = s("bookingMapsUrl", d.bookingMapsUrl),
+                washScreenKey = s("washScreenKey", d.washScreenKey),
+                washNotifyReady = b("washNotifyReady", d.washNotifyReady),
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),

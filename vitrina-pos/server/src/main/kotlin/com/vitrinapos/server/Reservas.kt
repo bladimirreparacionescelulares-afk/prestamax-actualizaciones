@@ -62,6 +62,14 @@ import javax.crypto.spec.SecretKeySpec
     val live: PubLive? = null, val canChange: Boolean, val business: String, val whatsapp: String, val currency: String, val slug: String,
 )
 @Serializable data class PubMove(val startAt: Long)
+/** Un turno en la pantalla de la TV: sin nombres y con la placa tapada. */
+@Serializable data class PubTurn(val turn: String, val plate: String, val detail: String, val late: Boolean = false)
+@Serializable data class PubScreen(val name: String, val clock: String, val washing: List<PubTurn>, val next: List<PubTurn>, val ready: List<PubTurn>)
+/** Seguimiento en vivo de un ticket del lavadero (el QR del ticket impreso). */
+@Serializable data class PubTicket(
+    val turn: String, val plate: String, val vehicle: String, val stage: String, val step: Int, val ahead: Int, val waitMin: Int,
+    val leftMin: Int, val ready: Boolean, val delivered: Boolean, val cancelled: Boolean, val business: String, val whatsapp: String,
+)
 
 /** Los negocios que reciben reservas y lo que se puede reservar en cada uno. */
 class Reservas(private val s: VitrinaServer) {
@@ -224,6 +232,62 @@ class Reservas(private val s: VitrinaServer) {
         )
     }
 
+    // ---------- Pantalla de turnos (TV) y seguimiento del ticket ----------
+
+    /** El lavadero del enlace, si su plan lo incluye y no está suspendido (para la TV y el ticket no hace falta tener reservas). */
+    private fun washBiz(slug: String): Biz {
+        val b = biz(slug, taking = false)
+        val ent = s.entitlements(b.id)
+        val state = PlanState.valueOf(ent.state)
+        if (state == PlanState.SUSPENDED || state == PlanState.READ_ONLY || Modules.CARWASH !in ent.modules || !b.settings.modCarwash)
+            throw ApiError(HttpStatusCode.Gone, "Este lavadero no tiene la pantalla de turnos activa")
+        return b
+    }
+
+    private fun board(b: Biz, now: Long) = b.repo.db.washQueries.board(Washes.day(now), MAIN_BRANCH).executeAsList()
+
+    fun screen(slug: String, key: String): PubScreen {
+        val b = washBiz(slug)
+        val st = b.settings
+        if (st.washScreenKey.isBlank() || !Secure.same(st.washScreenKey, key)) throw ApiError(HttpStatusCode.NotFound, "Este enlace de pantalla no es válido. Pide el nuevo en el programa.")
+        val now = Time.now()
+        val all = board(b, now).filter { it.status in WashStatus.open }.sortedBy { it.createdAt }
+        val (waits, _) = Washes.waits(all.map { Triple(it.status, it.minutes, it.startedAt) }, st.washBays, now)
+        val queue = all.filter { it.status == WashStatus.QUEUE }
+        return PubScreen(
+            b.name, Time.time(now),
+            all.filter { it.status == WashStatus.WASHING || it.status == WashStatus.DETAIL }.map { t ->
+                val left = Washes.remaining(t.minutes, t.startedAt, now)
+                val where = listOfNotNull(t.bay.takeIf { it > 0 }?.let { "Bahía $it" }, if (t.status == WashStatus.DETAIL) "detalles" else null).joinToString(" · ")
+                PubTurn(Washes.turn(t.number), Washes.maskPlate(t.plate), listOf(where, if (t.minutes > 0) (if (left > 0) "faltan $left min" else "casi listo") else "").filter { it.isNotBlank() }.joinToString(" · "))
+            },
+            queue.mapIndexed { i, t -> PubTurn(Washes.turn(t.number), Washes.maskPlate(t.plate), if ((waits.getOrNull(i) ?: 0) <= 0) "es el siguiente" else "~ ${waits[i]} min") },
+            all.filter { it.status == WashStatus.READY }.sortedBy { it.readyAt ?: it.updatedAt }.map { t ->
+                val ago = ((now - (t.readyAt ?: now)) / 60_000).toInt()
+                PubTurn(Washes.turn(t.number), Washes.maskPlate(t.plate), if (ago <= 0) "¡Listo!" else "Listo hace $ago min", late = ago >= 30)
+            },
+        )
+    }
+
+    fun ticket(slug: String, code: String): PubTicket {
+        val b = washBiz(slug)
+        val st = b.settings
+        val t = b.repo.db.washQueries.byCode(code.trim().uppercase()).executeAsOneOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese ticket")
+        val now = Time.now()
+        val open = board(b, now).filter { it.status in WashStatus.open }.sortedBy { it.createdAt }
+        val (waits, _) = Washes.waits(open.map { Triple(it.status, it.minutes, it.startedAt) }, st.washBays, now)
+        val queue = open.filter { it.status == WashStatus.QUEUE }
+        val qi = queue.indexOfFirst { it.id == t.id }
+        val step = when (t.status) { WashStatus.QUEUE -> 0; WashStatus.WASHING -> 1; WashStatus.DETAIL -> 2; WashStatus.READY -> 3; else -> 4 }
+        return PubTicket(
+            Washes.turn(t.number), Washes.maskPlate(t.plate), VehicleType.of(t.vehicleType).label, WashStatus.label(t.status), step,
+            if (qi >= 0) qi else 0, if (qi >= 0) waits.getOrElse(qi) { 0 } else 0,
+            if (t.status == WashStatus.WASHING || t.status == WashStatus.DETAIL) Washes.remaining(t.minutes, t.startedAt, now) else 0,
+            t.status == WashStatus.READY, t.status == WashStatus.DELIVERED, t.status == WashStatus.CANCELLED, b.name,
+            com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "",
+        )
+    }
+
     // ---------- Dirección pública ----------
 
     @Volatile private var baseChecked = 0L
@@ -285,6 +349,17 @@ fun Route.reservasRoutes(s: VitrinaServer, r: Reservas) {
     // La página: api.…/reservas/<enlace> siempre; y reservas.…/<enlace> en su propio dominio.
     get("/reservas/{slug}") { call.securePage(r.page(), ContentType.Text.Html) }
     get("/reservas/{slug}/r/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    // Pantalla de turnos (TV) y seguimiento del ticket: la misma página, en otro modo.
+    get("/reservas/{slug}/pantalla") { call.securePage(r.page(), ContentType.Text.Html) }
+    get("/reservas/{slug}/t/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    get("/{slug}/pantalla") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage(r.page(), ContentType.Text.Html)
+    }
+    get("/{slug}/t/{code}") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage(r.page(), ContentType.Text.Html)
+    }
     get("/{slug}") {
         if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
         call.securePage(r.page(), ContentType.Text.Html)
@@ -323,6 +398,16 @@ fun Route.reservasApi(s: VitrinaServer, r: Reservas) {
         val svg = r.qr(call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty())
         call.response.headers.append("Cache-Control", "private, max-age=3600")
         call.respondText(svg, ContentType.Image.SVG)
+    }
+    get("/reservas/{slug}/pantalla") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(r.screen(call.parameters["slug"]!!, call.request.queryParameters["k"].orEmpty()))
+    }
+    get("/reservas/{slug}/t/{code}") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(r.ticket(call.parameters["slug"]!!, call.parameters["code"]!!))
     }
     post("/reservas/{slug}/r/{code}/cancelar") {
         call.guard()
