@@ -91,7 +91,8 @@ class CertTestRunnerTest {
         runner.pollDelays = listOf(10L)
         runner.start(1, CertTests.ECF, "pendientes")
         var st = runner.state(1, CertTests.ECF)!!
-        val end = System.currentTimeMillis() + 30_000
+        // En una máquina lenta (la de GitHub) compilar los esquemas y firmar tarda: se espera hasta 2 minutos.
+        val end = System.currentTimeMillis() + 120_000
         while ((st.running || st.cases.any { it.status == CertTests.PENDING }) && System.currentTimeMillis() < end) { Thread.sleep(50); st = runner.state(1, CertTests.ECF)!! }
         assertEquals(emptyList(), st.cases.filter { it.status != CertTests.ACCEPTED }.map { "${it.encf}: ${it.status} ${it.message}" })
         // El E32 menor de 250 mil va como resumen; las notas, al final.
@@ -118,8 +119,9 @@ class CertTestRunnerTest {
         assertEquals(emptyList(), aset.cases.filter { it.status != CertTests.PENDING }.map { it.message })
         runner.start(1, CertTests.ACECF, "pendientes")
         var a = runner.state(1, CertTests.ACECF)!!
-        while ((a.running || a.cases.any { it.status == CertTests.PENDING }) && System.currentTimeMillis() < end) { Thread.sleep(50); a = runner.state(1, CertTests.ACECF)!! }
-        assertEquals(2, a.accepted)
+        val end2 = System.currentTimeMillis() + 120_000
+        while ((a.running || a.cases.any { it.status == CertTests.PENDING }) && System.currentTimeMillis() < end2) { Thread.sleep(50); a = runner.state(1, CertTests.ACECF)!! }
+        assertEquals(2, a.accepted, a.cases.joinToString { "${it.encf}: ${it.status} ${it.message}" })
         assertEquals(2, dgii.approvals.size)
         tenants.close()
     }
