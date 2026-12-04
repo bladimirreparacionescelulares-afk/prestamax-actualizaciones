@@ -300,11 +300,17 @@ sealed class Op {
         val id: Long?, val plate: String, val vehicleType: String, val color: String, val model: String,
         val clientId: Long?, val clientName: String, val phone: String, val items: List<WashItem>, val note: String = "",
         val bay: Int = 0, val washer: String = "", val reservation: String = "", val user: String = "",
+        /** Usar los sellos: el lavado más caro del turno sale gratis (se revisa que la placa los tenga). */
+        val reward: Boolean = false,
     ) : Op()
 
     /** Lavadero: pasar el turno de etapa (lavando, detalles, listo, entregado o cancelado), con su bahía y lavador. */
     @Serializable @SerialName("washStatus")
     data class SetWashStatus(val id: Long, val status: String, val bay: Int = 0, val washer: String = "", val user: String = "") : Op()
+
+    /** Lavadero: las fotos del vehículo al recibirlo (rayones, golpes), separadas por coma. */
+    @Serializable @SerialName("washPhotos")
+    data class SetWashPhotos(val id: Long, val photos: String, val user: String = "") : Op()
 
     /** Lavadero: la propina del turno (para su lavador). */
     @Serializable @SerialName("washTip")

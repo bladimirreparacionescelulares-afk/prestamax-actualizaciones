@@ -1012,6 +1012,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SaveWashTicket -> JsonPrimitive(saveWashLocal(op, now))
                     is Op.SetWashStatus -> { setWashStatusLocal(op, now); JsonNull }
                     is Op.SetWashTip -> { setWashTipLocal(op, now); JsonNull }
+                    is Op.SetWashPhotos -> { setWashPhotosLocal(op, now); JsonNull }
                     is Op.CreateBooking -> JsonPrimitive(createBookingLocal(op, now))
                     is Op.SetBookingStatus -> { setBookingStatusLocal(op, now); JsonNull }
                     is Op.MoveBooking -> { moveBookingLocal(op, now); JsonNull }
@@ -1682,7 +1683,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Lavadero: guarda un turno (dentro de la transacción). El número es el siguiente del día en esta sucursal. */
     private fun saveWashLocal(op: Op.SaveWashTicket, now: Long): Long {
-        val items = op.items.filter { it.name.isNotBlank() && it.price >= 0 }
+        var items = op.items.filter { it.name.isNotBlank() && it.price >= 0 }
         if (items.isEmpty()) throw RuleException("Elige al menos un servicio")
         val plate = Washes.plate(op.plate)
         val type = VehicleType.of(op.vehicleType).name
@@ -1698,13 +1699,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 WashItems.encode(items), total, minutes, op.bay.toLong(), op.washer.trim().take(40), op.note.trim().take(300), now, op.id)
             return op.id
         }
+        // Sellos: el lavado más caro (de los de lavado) sale gratis, hasta el tope si hay uno.
+        if (op.reward) {
+            val s = currentSettings()
+            if (plate.isBlank() || !Washes.rewardDue(db.washQueries.byPlate(plate, 500).executeAsList(), s.washStampsEvery))
+                throw RuleException("Este vehículo todavía no tiene los sellos para un lavado gratis")
+            val i = items.indices.filter { idx -> items[idx].productId?.let { db.productQueries.selectById(it).executeAsOneOrNull()?.washPrices?.isNotBlank() } == true }
+                .maxByOrNull { items[it].price } ?: throw RuleException("Elige un servicio de lavado para el lavado gratis")
+            val free = if (s.washStampCap > 0) minOf(items[i].price, s.washStampCap) else items[i].price
+            items = items.toMutableList().also { it[i] = it[i].copy(name = it[i].name + " (gratis por sellos)", price = it[i].price - free) }
+        }
         val day = Washes.day(now)
         val number = db.washQueries.maxNumber(day, opBranch).executeAsOne() + 1
         val code = Washes.newCode(number) { db.washQueries.byCode(it).executeAsOneOrNull() != null }
         db.washQueries.insert(day, number, code, plate, type, op.color.trim().take(30), op.model.trim().take(60), op.clientId, op.clientName.trim().take(80),
-            op.phone.trim().take(30), WashItems.encode(items), total, minutes, op.bay.toLong(), op.washer.trim().take(40), op.note.trim().take(300),
-            op.reservation.trim().take(20), op.user, now, now)
+            op.phone.trim().take(30), WashItems.encode(items), items.sumOf { Math.round(it.price * it.qty) }, minutes, op.bay.toLong(), op.washer.trim().take(40),
+            op.note.trim().take(300), op.reservation.trim().take(20), op.user, now, now)
         val id = db.washQueries.lastId().executeAsOne()
+        if (op.reward) db.washQueries.setReward(1, now, id)
         tagBranch("washTicket", id)
         return id
     }
@@ -1730,6 +1742,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         db.washQueries.setStatus(op.status, (if (op.bay > 0) op.bay else t.bay.toInt()).toLong(), washer, pct,
             if (op.status == WashStatus.QUEUE) null else started, if (back && op.status != WashStatus.READY) null else ready, delivered, now, op.id)
+        // Al terminar el lavado se descuentan los insumos que gasta cada servicio (una sola vez por turno).
+        if ((op.status == WashStatus.READY || op.status == WashStatus.DELIVERED) && t.suppliesUsed == 0L) {
+            for (i in WashItems.parse(t.items)) {
+                val service = i.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: continue
+                for (sup in WashPrices.parse(service.washPrices)?.supplies.orEmpty()) {
+                    val p = db.productQueries.selectById(sup.productId).executeAsOneOrNull()?.takeIf { it.trackStock == 1L } ?: continue
+                    val qty = sup.qty * i.qty
+                    if (qty <= 0) continue
+                    addStockAt(p.id, -qty, now)
+                    logMove(p.id, MoveType.LOSS, -qty, "Insumo del lavado ${Washes.turn(t.number)} (${service.name})", now, op.user)
+                }
+            }
+            db.washQueries.setSuppliesUsed(1, now, t.id)
+        }
+    }
+
+    private fun setWashPhotosLocal(op: Op.SetWashPhotos, now: Long) {
+        val t = db.washQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese turno no existe")
+        val list = op.photos.split(',').map { it.trim() }.filter { it.isNotBlank() }
+        if (list.size > 12) throw RuleException("Se pueden guardar hasta 12 fotos por turno")
+        db.washQueries.setPhotos(list.joinToString(","), now, t.id)
     }
 
     /** Lavadero: la propina del turno (para el lavador). */
@@ -3187,12 +3220,22 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun saveWashTicket(
         id: Long?, plate: String, type: VehicleType, color: String, model: String, client: Client?, clientName: String, phone: String,
-        items: List<WashItem>, note: String = "", bay: Int = 0, washer: String = "", reservation: String = "",
+        items: List<WashItem>, note: String = "", bay: Int = 0, washer: String = "", reservation: String = "", reward: Boolean = false,
     ): Long = run(Op.SaveWashTicket(id, plate, type.name, color, model, client?.id, client?.name ?: clientName, client?.phone?.ifBlank { null } ?: phone,
-        items, note, bay, washer, reservation, userName)).asId()
+        items, note, bay, washer, reservation, userName, reward)).asId()
+
+    /** Los vehículos que han venido: placa, visitas, gasto y la última vez. */
+    suspend fun washVehicles(limit: Long = 500) = withContext(io) { db.washQueries.vehicles(limit).executeAsList() }
 
     suspend fun setWashStatus(id: Long, status: String, bay: Int = 0, washer: String = "") { run(Op.SetWashStatus(id, status, bay, washer, userName)) }
     suspend fun setWashTip(id: Long, tip: Long) { run(Op.SetWashTip(id, tip, userName)) }
+    suspend fun setWashPhotos(id: Long, photos: List<String>) { run(Op.SetWashPhotos(id, photos.joinToString(","), userName)) }
+
+    /** Insumos del lavadero que se están acabando (los que gastan los servicios y ya llegaron a su mínimo). */
+    fun lowWashSupplies(list: List<Product> = products.value): List<Product> {
+        val ids = washServices(list).flatMap { WashPrices.parse(it.washPrices)?.supplies.orEmpty() }.map { it.productId }.toSet()
+        return list.filter { it.id in ids && it.trackStock == 1L && it.stock <= it.minStock }.sortedBy { it.name.lowercase() }
+    }
 
     /**
      * Lo de cada lavador en un período (para pagarle): lavados, lo cobrado en servicios, su comisión (con el porcentaje

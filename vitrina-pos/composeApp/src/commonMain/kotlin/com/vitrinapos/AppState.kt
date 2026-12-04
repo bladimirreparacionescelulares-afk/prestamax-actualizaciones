@@ -106,6 +106,11 @@ sealed interface Screen {
     data object WashTv : Screen
     /** Lavadores: lavados, comisiones, propinas y lo que hay que pagarle a cada uno. */
     data object WashWashers : Screen
+    /** Vehículos que han venido (por placa) y la ficha de cada uno. */
+    data object WashVehicles : Screen
+    data class WashVehicle(val plate: String) : Screen
+    /** Reportes del lavadero: por servicio, tipo de vehículo, hora y día. */
+    data object WashReports : Screen
     /** Reservas en línea (lavadero y masajes): ajustes de la página y las reservas que llegan. */
     data object Bookings : Screen
     /** Reserva del mostrador (por teléfono o en persona). */
@@ -262,7 +267,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn -> "inventario"
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
-                Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers -> "carwash"
+                Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
+                Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
@@ -277,7 +283,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
             Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
-            Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers -> s.modCarwash
+            Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
+            Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             else -> true
         }
@@ -768,7 +775,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)
         Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, Screen.Bookings, is Screen.BookingForm, Screen.WashTv -> listOf(Permission.SELL)
         Screen.WashServices -> listOf(Permission.CATALOG_EDIT)
-        Screen.WashWashers -> listOf(Permission.REPORTS)
+        Screen.WashWashers, Screen.WashReports -> listOf(Permission.REPORTS)
+        Screen.WashVehicles, is Screen.WashVehicle -> listOf(Permission.SELL)
         Screen.WashSetup -> listOf(Permission.SETTINGS)
         is Screen.Warehouses, is Screen.MoveStock -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Screen.GiftBatchForm -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)

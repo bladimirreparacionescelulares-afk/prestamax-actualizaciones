@@ -325,7 +325,7 @@ class CloudClient(
             val row = c.row ?: return@mapNotNull null
             when (c.t) {
                 "product", "quoteItem" -> row.str("imagePath")
-                "repairOrder" -> row.str("photos")
+                "repairOrder", "washTicket" -> row.str("photos")
                 "setting" -> if (row.str("key") == "logoPath") row.str("content") else null
                 else -> null
             }
@@ -335,7 +335,7 @@ class CloudClient(
             val bytes = withContext(repo.platform.io) { http(baseUrl, "GET", "/v1/fotos/" + enc(File(n).name), null, null, token, null, 30_000) }
             File(repo.imagesDir, File(n).name).writeBytes(bytes)
         }
-        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder")
+        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder", "washTicket")
     }
 
     private fun JsonObject.str(k: String): String? = this[k]?.jsonPrimitive?.contentOrNull

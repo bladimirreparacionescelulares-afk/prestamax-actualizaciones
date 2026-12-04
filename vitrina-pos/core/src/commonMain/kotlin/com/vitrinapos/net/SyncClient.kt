@@ -156,7 +156,7 @@ class SyncClient(
             val row = c.row ?: return@mapNotNull null
             when (c.t) {
                 "product", "quoteItem" -> row.str("imagePath")
-                "repairOrder" -> row.str("photos")
+                "repairOrder", "washTicket" -> row.str("photos")
                 "setting" -> if (row.str("key") == "logoPath") row.str("content") else null
                 else -> null
             }
@@ -167,7 +167,7 @@ class SyncClient(
                 if (resp.data.isNotBlank()) File(repo.imagesDir, File(n).name).writeBytes(Base64.getDecoder().decode(resp.data))
             }
         }
-        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder")
+        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder", "washTicket")
     }
 
     private fun JsonObject.str(k: String): String? = this[k]?.jsonPrimitive?.contentOrNull

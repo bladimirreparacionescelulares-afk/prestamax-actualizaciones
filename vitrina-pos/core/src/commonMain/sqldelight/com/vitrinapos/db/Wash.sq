@@ -27,7 +27,10 @@ CREATE TABLE washTicket (
   deliveredAt INTEGER,
   updatedAt INTEGER NOT NULL,
   tip INTEGER NOT NULL DEFAULT 0,
-  washerPct INTEGER NOT NULL DEFAULT -1
+  washerPct INTEGER NOT NULL DEFAULT -1,
+  reward INTEGER NOT NULL DEFAULT 0,
+  suppliesUsed INTEGER NOT NULL DEFAULT 0,
+  photos TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX washTicket_day ON washTicket(day);
 CREATE INDEX washTicket_code ON washTicket(code);
@@ -77,3 +80,17 @@ SELECT * FROM washTicket WHERE createdAt >= ? AND createdAt < ? ORDER BY created
 
 byPlate:
 SELECT * FROM washTicket WHERE plate = ? ORDER BY createdAt DESC LIMIT ?;
+
+setReward:
+UPDATE washTicket SET reward = ?, updatedAt = ? WHERE id = ?;
+
+setSuppliesUsed:
+UPDATE washTicket SET suppliesUsed = ?, updatedAt = ? WHERE id = ?;
+
+setPhotos:
+UPDATE washTicket SET photos = ?, updatedAt = ? WHERE id = ?;
+
+-- Los vehículos que han venido (para la lista de vehículos): visitas, gasto y la última vez.
+vehicles:
+SELECT plate, COUNT(*) AS visits, SUM(total) AS spent, MAX(createdAt) AS lastAt
+FROM washTicket WHERE plate != '' AND status != 'CANCELLED' GROUP BY plate ORDER BY MAX(createdAt) DESC LIMIT ?;

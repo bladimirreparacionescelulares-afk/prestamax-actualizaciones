@@ -281,6 +281,16 @@ fun WashHomeScreen() {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Nuevo turno")
                 }
             }
+            val low = remember(products) { app.repo.lowWashSupplies(products) }
+            if (low.isNotEmpty()) AppCard(color = ex.warnSoft, onClick = { app.open(if (app.allows(Screen.Purchases)) Screen.Purchases else Screen.Catalog) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Warning, null, tint = ex.warn)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Se están acabando: " + low.take(3).joinToString(" · ") { "${it.name} (quedan ${it.stock.fmtQty()} ${it.unit})" } +
+                        (if (low.size > 3) " y ${low.size - 3} más" else ""), modifier = Modifier.weight(1f), fontSize = 14.sp)
+                    Text("Pedir", color = ex.warn, fontWeight = FontWeight.Bold)
+                }
+            }
             if (services.isEmpty() || !s.washSetupDone) AppCard(color = ex.warnSoft, onClick = { app.open(Screen.WashSetup) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.LocalCarWash, null, tint = ex.warn)
@@ -587,6 +597,7 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
     var busy by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<List<WashTicket>>(emptyList()) }
     var autoFilled by remember { mutableStateOf(false) }
+    var useReward by remember { mutableStateOf(true) }
 
     LaunchedEffect(id) {
         if (id == null) return@LaunchedEffect
@@ -604,7 +615,7 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
     // Al escribir la placa: si ya vino antes, se llenan solos el vehículo y el cliente.
     LaunchedEffect(plate) {
         delay(300)
-        history = runCatching { app.repo.plateHistory(plate) }.getOrDefault(emptyList())
+        history = runCatching { app.repo.plateHistory(plate, 500) }.getOrDefault(emptyList())
         val last = history.firstOrNull()
         if (last != null && !autoFilled && id == null) {
             autoFilled = true
@@ -625,7 +636,11 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
     fun priceOf(p: Product) = WashPrices.parse(p.washPrices)?.priceFor(type, p.price) ?: p.price
     fun minutesOf(p: Product) = WashPrices.parse(p.washPrices)?.minutes ?: 0
     val items = services.filter { it.id in chosen }.map { WashItem(it.id, it.name, priceOf(it), minutesOf(it)) } + extras
-    val total = items.sumOf { Math.round(it.price * it.qty) }
+    // Sellos: si a esta placa le toca el lavado gratis, se descuenta el servicio de lavado más caro (hasta el tope).
+    val rewardDue = id == null && plate.length >= 3 && Washes.rewardDue(history.filter { it.plate == plate }, s.washStampsEvery)
+    val rewardOff = if (rewardDue && useReward) items.filter { it.productId != null && services.any { p -> p.id == it.productId } }.maxOfOrNull { it.price }
+        ?.let { if (s.washStampCap > 0) minOf(it, s.washStampCap) else it } ?: 0L else 0L
+    val total = items.sumOf { Math.round(it.price * it.qty) } - rewardOff
     val (_, wait) = remember(board, now, s.washBays) { waitsOf(board, s.washBays, now) }
     val ahead = board.count { it.status == WashStatus.QUEUE && it.id != id }
     val turnLabel = original?.let { Washes.turn(it.number) } ?: Washes.turn((board.filter { it.day == Washes.day(now) }.maxOfOrNull { it.number } ?: 0) + 1)
@@ -639,11 +654,12 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
             val o = original
             runCatching {
                 app.repo.saveWashTicket(id, plate, type, color, model, client, clientName, phone, items, note,
-                    bay = o?.bay?.toInt() ?: 0, washer = o?.washer ?: "", reservation = o?.reservation ?: "")
+                    bay = o?.bay?.toInt() ?: 0, washer = o?.washer ?: "", reservation = o?.reservation ?: "", reward = rewardDue && useReward && rewardOff > 0)
             }.onSuccess { newId ->
                 app.unsaved = null
                 val t = app.repo.washById(newId)
-                if (print && t != null) app.print(Ticket.forWash(app.settingsNow, t, ahead, wait, app.repo.thisBranch, app.washLiveLink(t.code)))
+                if (print && t != null) app.print(Ticket.forWash(app.settingsNow, t, ahead, wait, app.repo.thisBranch, app.washLiveLink(t.code),
+                    stampLine(app, runCatching { app.repo.plateHistory(t.plate, 500) }.getOrDefault(emptyList()))))
                 app.toast(if (id == null) "Turno ${t?.let { Washes.turn(it.number) } ?: ""} creado" else "Cambios guardados")
                 app.back()
             }.onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
@@ -690,6 +706,21 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
                         (if (last.clientName.isNotBlank()) " · cliente: ${last.clientName}" else "") + " · última vez ${Time.relativeDay(last.createdAt).lowercase()}",
                         color = ex.ok, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 } else if (plate.length >= 3) Text("Vehículo nuevo", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                if (s.washStampsEvery > 0 && plate.length >= 3 && id == null) {
+                    val mine = history.filter { it.plate == plate }
+                    if (rewardDue) Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(12.dp)).background(ex.cta.copy(alpha = 0.12f)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("🎁", fontSize = 22.sp); Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("¡Le toca su lavado gratis!", fontWeight = FontWeight.Bold, color = ex.cta)
+                            Text("Completó ${s.washStampsEvery - 1} sellos" + (if (s.washStampCap > 0) " · cubre hasta ${Money.format(s.washStampCap, sym)}" else ""), fontSize = 12.sp)
+                        }
+                        Switch(checked = useReward, onCheckedChange = { useReward = it })
+                    } else Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sellos: ", fontSize = 13.sp, color = ex.muted)
+                        StampDots(Washes.stamps(mine, s.washStampsEvery), s.washStampsEvery)
+                    }
+                }
             }
             AppCard {
                 Text("Tipo de vehículo (el precio cambia solo)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ex.muted)
@@ -776,7 +807,7 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
                 val sum: @Composable (Modifier) -> Unit = { m ->
                     Column(m) {
                         if (id == null) Text(if (ahead == 0) "Es el siguiente" else "Espera aprox. $wait min · $ahead delante", fontSize = 12.sp, color = ex.muted, maxLines = 1)
-                        Text(Money.format(total, sym), fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(Money.format(total, sym) + (if (rewardOff > 0) "  🎁" else ""), fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
                 val buttons: @Composable RowScope.() -> Unit = {
@@ -893,7 +924,7 @@ fun WashTicketDetailScreen(id: Long) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(Washes.turn(x.number), color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.width(12.dp))
-                    PlateTag(x.plate, big = true)
+                    Box(Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = x.plate.isNotBlank()) { app.open(Screen.WashVehicle(x.plate)) }) { PlateTag(x.plate, big = true) }
                     Spacer(Modifier.weight(1f))
                     Icon(vehicleIcon(x.vehicleType), null, tint = Color.White, modifier = Modifier.size(40.dp))
                 }
@@ -958,6 +989,7 @@ fun WashTicketDetailScreen(id: Long) {
                 if (x.note.isNotBlank()) Text("Nota: ${x.note}", fontSize = 13.sp, color = ex.warn, modifier = Modifier.padding(top = 8.dp))
                 Text("Ticket ${x.code}" + (if (x.userName.isNotBlank()) " · lo recibió ${x.userName}" else ""), fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
             }
+            WashPhotos(app, x)
             // Acciones
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 val next = WashStatus.next(x.status)
@@ -1049,6 +1081,14 @@ private fun WashServiceDialog(app: AppState, p: Product?, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     val ok = name.isNotBlank() && (prices[VehicleType.CARRO] ?: 0) > 0
+    // Insumos que gasta en cada lavado (se descuentan de las existencias al terminar el lavado).
+    val supplies = remember { mutableStateListOf<com.vitrinapos.data.WashSupply>().apply { addAll(w.supplies) } }
+    val supplyQty = remember { mutableStateMapOf<Long, String>().apply { w.supplies.forEach { put(it.productId, it.qty.fmtQty()) } } }
+    var pickSupply by remember { mutableStateOf(false) }
+    val allProducts by app.repo.products.collectAsState()
+    if (pickSupply) ProductPickerDialog(allProducts.filter { it.active == 1L && it.isService == 0L && it.id !in supplies.map { s -> s.productId } }, onPick = { pr ->
+        supplies += com.vitrinapos.data.WashSupply(pr.id, 1.0); supplyQty[pr.id] = "1"; pickSupply = false
+    }, onDismiss = { pickSupply = false }, title = "Insumo que gasta")
     if (delete && p != null) ConfirmDialog("Quitar “${p.name}”", "Ya no saldrá al crear turnos. Las ventas de antes no cambian.", "Quitar",
         onConfirm = { delete = false; scope.launch { runCatching { app.repo.deleteProduct(p.id) }.onSuccess { onDone() }.onFailure { app.toast(it.message ?: "No se pudo") } } },
         onDismiss = { delete = false }, destructive = true)
@@ -1067,6 +1107,20 @@ private fun WashServiceDialog(app: AppState, p: Product?, onDone: () -> Unit) {
                         MoneyInput(prices[v], { prices[v] = it }, v.label, Modifier.weight(1f))
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Insumos por lavado (opcional)", fontWeight = FontWeight.SemiBold)
+                Text("Se descuentan solos de las existencias al terminar cada lavado.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                supplies.toList().forEach { sup ->
+                    val pr = allProducts.firstOrNull { it.id == sup.productId }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(pr?.name ?: "Producto borrado", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedTextField(supplyQty[sup.productId] ?: "", { t -> supplyQty[sup.productId] = t.filter { c -> c.isDigit() || c == '.' }.take(8) },
+                            singleLine = true, modifier = Modifier.width(96.dp), suffix = { Text(pr?.unit ?: "", fontSize = 12.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                        IconButton(onClick = { supplies.remove(sup) }) { Icon(Icons.Rounded.Delete, "Quitar", tint = AppTheme.extra.danger) }
+                    }
+                }
+                TextButton(onClick = { pickSupply = true }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Agregar insumo") }
             }
         },
         confirmButton = {
@@ -1074,7 +1128,8 @@ private fun WashServiceDialog(app: AppState, p: Product?, onDone: () -> Unit) {
                 busy = true
                 val base = prices[VehicleType.CARRO] ?: 0
                 val map = prices.mapNotNull { (k, v) -> v?.takeIf { it > 0 }?.let { k.name to it } }.toMap()
-                val wp = WashPrices(map, minutes.toIntOrNull() ?: 0)
+                val wp = WashPrices(map, minutes.toIntOrNull() ?: 0, supplies.mapNotNull { sup ->
+                    supplyQty[sup.productId]?.toDoubleOrNull()?.takeIf { it > 0 }?.let { com.vitrinapos.data.WashSupply(sup.productId, it) } })
                 scope.launch {
                     runCatching {
                         app.repo.saveProduct(ProductDraft(
@@ -1109,9 +1164,11 @@ fun WashSetupScreen() {
     val products by app.repo.products.collectAsState()
     val services = remember(products) { app.repo.washServices(products) }
     var bays by remember { mutableStateOf(s.washBays) }
+    var stampsEvery by remember { mutableStateOf(s.washStampsEvery) }
+    var stampCap by remember { mutableStateOf(s.washStampCap) }
     val washers = remember { mutableStateListOf<Therapist>().apply { addAll(Therapists.parse(s.washers).ifEmpty { listOf(Therapist("", 0)) }) } }
     var busy by remember { mutableStateOf(false) }
-    val dirty = bays != s.washBays || Therapists.format(washers) != s.washers || !s.washSetupDone
+    val dirty = bays != s.washBays || Therapists.format(washers) != s.washers || !s.washSetupDone || stampsEvery != s.washStampsEvery || stampCap != s.washStampCap
     TrackUnsaved(dirty && !busy)
 
     fun save() {
@@ -1120,7 +1177,8 @@ fun WashSetupScreen() {
         scope.launch {
             runCatching {
                 if (services.isEmpty()) app.repo.seedWashServices()
-                app.repo.updateSettings { it.copy(washBays = bays.coerceIn(1, 30), washers = Therapists.format(washers), washSetupDone = true) }
+                app.repo.updateSettings { it.copy(washBays = bays.coerceIn(1, 30), washers = Therapists.format(washers), washSetupDone = true,
+                    washStampsEvery = stampsEvery, washStampCap = stampCap) }
             }.onSuccess { app.unsaved = null; app.toast("Listo: tu lavadero está preparado"); if (app.stack.isNotEmpty()) app.back() else app.selectTab(Screen.WashHome) }
                 .onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
         }
@@ -1161,6 +1219,18 @@ fun WashSetupScreen() {
                 TextButton(onClick = { washers += Therapist("", washers.lastOrNull()?.pct ?: 0) }) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Agregar lavador")
                 }
+            }
+            AppCard {
+                Text("Sellos de fidelidad", fontWeight = FontWeight.Bold)
+                Text("Cada vehículo junta un sello por lavado; al completarlos, el siguiente lavado sale gratis (el servicio de lavado más caro del turno).",
+                    fontSize = 13.sp, color = ex.muted)
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Apagado", 5 to "El 5.º gratis", 8 to "El 8.º", 10 to "El 10.º", 12 to "El 12.º").forEach { (n, l) ->
+                        FlatFilterChip(selected = stampsEvery == n, onClick = { stampsEvery = n }, label = { Text(l) })
+                    }
+                }
+                if (stampsEvery > 0) MoneyInput(stampCap.takeIf { it > 0 }, { stampCap = it ?: 0 }, "Cubre hasta (opcional; vacío = el servicio completo)", Modifier.fillMaxWidth().padding(top = 8.dp))
             }
             AppCard(onClick = { app.open(Screen.WashServices) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1286,6 +1356,55 @@ fun SpaHomeScreen() {
                             AppointmentStatus.IN_ROOM -> "En cabina"; AppointmentStatus.DONE -> "Terminada"; AppointmentStatus.NO_SHOW -> "No vino"; else -> a.status
                         }, if (done) ex.ok else MaterialTheme.colorScheme.primary, if (done) ex.okSoft else MaterialTheme.colorScheme.primaryContainer)
                     }
+                }
+            }
+        }
+    }
+}
+
+
+/** Fotos del vehículo al recibirlo (rayones, golpes): se toman con la cámara o se eligen, y quedan en el turno. */
+@Composable
+private fun WashPhotos(app: AppState, x: WashTicket) {
+    val ex = AppTheme.extra
+    val scope = rememberSafeScope()
+    val photos = x.photos.split(',').filter { it.isNotBlank() }
+    var busy by remember { mutableStateOf(false) }
+    var big by remember { mutableStateOf<String?>(null) }
+    val picker = com.vitrinapos.platform.rememberImagePicker { temp ->
+        if (temp == null) return@rememberImagePicker
+        busy = true
+        scope.launch {
+            runCatching {
+                val name = app.repo.importImage(temp, "w") ?: throw IllegalStateException("No se pudo guardar la foto")
+                app.repo.setWashPhotos(x.id, photos + name)
+            }.onFailure { app.toast(it.message ?: "No se pudo guardar la foto") }
+            busy = false
+        }
+    }
+    big?.let { name ->
+        AlertDialog(onDismissRequest = { big = null }, confirmButton = { TextButton(onClick = { big = null }) { Text("Cerrar") } },
+            dismissButton = { TextButton(onClick = {
+                big = null
+                scope.launch { runCatching { app.repo.setWashPhotos(x.id, photos - name) }.onFailure { app.toast(it.message ?: "No se pudo") } }
+            }) { Text("Quitar foto", color = MaterialTheme.colorScheme.error) } },
+            text = { com.vitrinapos.ui.components.ProductImage(name, "Foto", Modifier.fillMaxWidth().heightIn(max = 520.dp).aspectRatio(4f / 3f), maxSide = 1400) })
+    }
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Fotos del vehículo", fontWeight = FontWeight.Bold)
+                Text("Al recibirlo: rayones, golpes u objetos de valor. Quedan guardadas con el turno.", fontSize = 12.sp, color = ex.muted)
+            }
+            if (photos.size < 12 && x.status != WashStatus.CANCELLED) {
+                if (picker.canTakePhoto) TextButton(onClick = { picker.takePhoto() }, enabled = !busy) { Icon(Icons.Rounded.PhotoCamera, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Tomar") }
+                TextButton(onClick = { picker.pickFromGallery() }, enabled = !busy) { Text(if (picker.canTakePhoto) "Elegir" else "Agregar foto") }
+            }
+        }
+        if (photos.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            photos.forEach { n ->
+                Box(Modifier.size(92.dp).clip(RoundedCornerShape(10.dp)).clickable { big = n }) {
+                    com.vitrinapos.ui.components.ProductImage(n, "Foto", Modifier.fillMaxSize(), maxSide = 300)
                 }
             }
         }

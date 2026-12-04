@@ -91,6 +91,10 @@ data class AppSettings(
     val washScreenKey: String = "",
     /** Lavadero: al marcar un vehículo listo, ofrecer avisarle al cliente por WhatsApp. */
     val washNotifyReady: Boolean = true,
+    /** Lavadero: sellos de fidelidad, cada cuántos lavados uno es gratis (0 = apagado). */
+    val washStampsEvery: Int = 0,
+    /** Lavadero: lo más que cubre el lavado gratis (centavos; 0 = el servicio completo). */
+    val washStampCap: Long = 0,
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -228,6 +232,8 @@ data class AppSettings(
         "bookingMapsUrl" to bookingMapsUrl,
         "washScreenKey" to washScreenKey,
         "washNotifyReady" to washNotifyReady.toString(),
+        "washStampsEvery" to washStampsEvery.toString(),
+        "washStampCap" to washStampCap.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -361,6 +367,8 @@ data class AppSettings(
                 bookingMapsUrl = s("bookingMapsUrl", d.bookingMapsUrl),
                 washScreenKey = s("washScreenKey", d.washScreenKey),
                 washNotifyReady = b("washNotifyReady", d.washNotifyReady),
+                washStampsEvery = i("washStampsEvery", d.washStampsEvery).coerceIn(0, 50),
+                washStampCap = m["washStampCap"]?.toLongOrNull()?.coerceAtLeast(0) ?: d.washStampCap,
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),

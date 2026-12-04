@@ -11,6 +11,8 @@ import com.vitrinapos.data.VehicleType
 import com.vitrinapos.data.WashItem
 import com.vitrinapos.data.WashPrices
 import com.vitrinapos.data.WashStatus
+import com.vitrinapos.data.WashItems
+import com.vitrinapos.data.Washes
 import com.vitrinapos.data.Time
 import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.ui.ScanWedge
@@ -60,6 +62,74 @@ class WashShots {
         assertEquals("R-RPP8", b.normalize("rrpp8"))
         assertEquals("R-7K3P", b.normalize(" r-7k3p "))
         assertTrue(b.looksLikeCode("R-RRRR") && b.looksLikeCode("r7k3p") && !b.looksLikeCode("L034-7K3P"))
+    }
+
+    @Test
+    fun sellos() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("sellos").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        runBlocking {
+            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true, washStampsEvery = 3)))
+            repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
+            repo.seedWashServices()
+            val sv = repo.washServices(repo.products.first { it.size >= 5 })
+            val completo = sv.first { it.name == "Lavado completo" }; val encerado = sv.first { it.name == "Encerado" }
+            fun item(p: com.vitrinapos.db.Product) = WashItem(p.id, p.name, WashPrices.parse(p.washPrices)!!.priceFor(VehicleType.CARRO, p.price), 20)
+            suspend fun wash(reward: Boolean = false): Long {
+                val id = repo.saveWashTicket(null, "A123456", VehicleType.CARRO, "", "", null, "", "", listOf(item(completo), item(encerado)), reward = reward)
+                repo.setWashStatus(id, WashStatus.WASHING, 1, ""); repo.setWashStatus(id, WashStatus.READY)
+                return id
+            }
+            // Con 1 lavado no le toca todavía.
+            wash()
+            assertTrue(runCatching { repo.saveWashTicket(null, "A123456", VehicleType.CARRO, "", "", null, "", "", listOf(item(completo)), reward = true) }.isFailure)
+            wash()
+            // Con 2 (cada 3), el tercero es gratis: el servicio más caro (completo RD$500) sale en 0; el encerado se cobra.
+            val free = repo.washById(wash(reward = true))!!
+            assertEquals(1L, free.reward)
+            assertEquals(40_000L, free.total)
+            assertTrue(WashItems.parse(free.items).any { it.name.endsWith("(gratis por sellos)") && it.price == 0L })
+            // Los sellos vuelven a empezar.
+            assertEquals(0, Washes.stamps(repo.plateHistory("A123456", 500), 3))
+            assertTrue(runCatching { repo.saveWashTicket(null, "A123456", VehicleType.CARRO, "", "", null, "", "", listOf(item(completo)), reward = true) }.isFailure)
+        }
+    }
+
+    @Test
+    fun insumosYFotos() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("insumos").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        runBlocking {
+            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true)))
+            repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
+            val shampoo = repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Shampoo", "", null, null, 30_000, 45_000, 4.0, 2.0, "gal", true, true, null, ""))
+            val prices = WashPrices(mapOf("CARRO" to 50_000L), 30, listOf(com.vitrinapos.data.WashSupply(shampoo, 0.5)))
+            val svc = repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Lavado completo", "", null, null, 0, 50_000, 0.0, 0.0, "servicio", true, false, null, "",
+                isService = true, washPrices = prices))
+            suspend fun stock() = repo.db.productQueries.selectById(shampoo).executeAsOne().stock
+            val id = repo.saveWashTicket(null, "A1", VehicleType.CARRO, "", "", null, "", "", listOf(WashItem(svc, "Lavado completo", 50_000, 30)))
+            repo.setWashStatus(id, WashStatus.WASHING, 0, "")
+            assertEquals(4.0, stock())
+            repo.setWashStatus(id, WashStatus.READY)
+            assertEquals(3.5, stock())
+            // Volver atrás y marcar listo otra vez no descuenta de nuevo; entregar tampoco.
+            repo.setWashStatus(id, WashStatus.DETAIL); repo.setWashStatus(id, WashStatus.READY); repo.setWashStatus(id, WashStatus.DELIVERED)
+            assertEquals(3.5, stock())
+            for (p in listOf("B2", "C3", "D4")) {
+                val t = repo.saveWashTicket(null, p, VehicleType.CARRO, "", "", null, "", "", listOf(WashItem(svc, "Lavado completo", 50_000, 30)))
+                repo.setWashStatus(t, WashStatus.WASHING, 0, ""); repo.setWashStatus(t, WashStatus.READY)
+            }
+            assertEquals(2.0, stock())
+            // Llegó a su mínimo: sale en "Se están acabando".
+            assertEquals(listOf("Shampoo"), repo.lowWashSupplies(repo.products.first { list -> list.any { it.id == shampoo && it.stock == 2.0 } }).map { it.name })
+            // Fotos del vehículo.
+            repo.setWashPhotos(id, listOf("w_1.jpg", "w_2.jpg"))
+            assertEquals("w_1.jpg,w_2.jpg", repo.washById(id)!!.photos)
+        }
     }
 
     @Test
@@ -123,7 +193,7 @@ class WashShots {
         val repo = g.repo
         runBlocking {
             repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero Bladi", onboarded = true, currencySymbol = "RD$",
-                requireCash = false, washBays = 3, washers = "Pedro:20;Luis:20;Ana:25", washSetupDone = true, whatsappCountry = "1")))
+                requireCash = false, washBays = 3, washStampsEvery = 2, washers = "Pedro:20;Luis:20;Ana:25", washSetupDone = true, whatsappCountry = "1")))
             repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.seedWashServices()
@@ -171,6 +241,9 @@ class WashShots {
             Triple("lav-nuevo-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
             Triple("lav-detalle-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketDetail(washing.id)) },
             Triple("lav-menu-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.mainMenuOpen = true },
+            Triple("lav-vehiculo-pc", 1280 to 860) { it.selectTab(Screen.WashHome); it.open(Screen.WashVehicle("A123456")) },
+            Triple("lav-reportes-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.WashReports) },
+            Triple("lav-nuevo-sellos-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
             Triple("lav-lavadores-pc", 1280 to 860) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
             Triple("lav-lavadores-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
             Triple("lav-tv-pc", 1600 to 900) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTv) },

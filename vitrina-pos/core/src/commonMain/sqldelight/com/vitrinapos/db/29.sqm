@@ -1,3 +1,6 @@
--- Versión 29 -> 30: lavadores (propina del turno y la comisión que tenía el lavador al lavarlo).
+-- Versión 29 -> 30: lavadores (propina, comisión al lavar), sellos de fidelidad, insumos usados y fotos del vehículo.
 ALTER TABLE washTicket ADD COLUMN tip INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE washTicket ADD COLUMN washerPct INTEGER NOT NULL DEFAULT -1;
+ALTER TABLE washTicket ADD COLUMN reward INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE washTicket ADD COLUMN suppliesUsed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE washTicket ADD COLUMN photos TEXT NOT NULL DEFAULT '';

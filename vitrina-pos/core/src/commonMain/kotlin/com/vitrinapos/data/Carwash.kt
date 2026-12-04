@@ -38,9 +38,13 @@ object WashStatus {
     fun next(s: String): String? = flow.getOrNull(flow.indexOf(s) + 1)?.takeIf { s in open }
 }
 
-/** Precio de un servicio de lavado según el tamaño del vehículo, y cuánto tarda (minutos). */
+/** Insumo que gasta un servicio en cada lavado (shampoo, cera…): el producto y cuánto. */
 @Serializable
-data class WashPrices(val prices: Map<String, Long> = emptyMap(), val minutes: Int = 0) {
+data class WashSupply(val productId: Long, val qty: Double)
+
+/** Precio de un servicio de lavado según el tamaño del vehículo, cuánto tarda (minutos) y los insumos que gasta. */
+@Serializable
+data class WashPrices(val prices: Map<String, Long> = emptyMap(), val minutes: Int = 0, val supplies: List<WashSupply> = emptyList()) {
     /** El precio para este tipo de vehículo (o el del producto si no tiene uno propio). */
     fun priceFor(type: VehicleType, base: Long): Long = prices[type.name]?.takeIf { it > 0 } ?: base
 
@@ -114,6 +118,19 @@ object Washes {
         }
         return list to acc / b
     }
+
+    /**
+     * Sellos de fidelidad de una placa: [history] son sus turnos (cualquier orden). Cuenta los lavados terminados después
+     * del último que salió gratis. Con [every] = 10, al tener 9 el próximo es gratis.
+     */
+    fun stamps(history: List<com.vitrinapos.db.WashTicket>, every: Int): Int {
+        if (every <= 0) return 0
+        val sorted = history.sortedBy { it.createdAt }
+        val lastReward = sorted.indexOfLast { it.reward == 1L }
+        return sorted.drop(lastReward + 1).count { it.status == WashStatus.READY || it.status == WashStatus.DELIVERED }
+    }
+
+    fun rewardDue(history: List<com.vitrinapos.db.WashTicket>, every: Int) = every > 0 && stamps(history, every) >= every - 1
 
     /** La placa para la pantalla de la TV: solo el principio y el final ("A123456" → "A12•••6"). */
     fun maskPlate(p: String): String = if (p.length <= 4) p else p.take(3) + "•••" + p.takeLast(1)

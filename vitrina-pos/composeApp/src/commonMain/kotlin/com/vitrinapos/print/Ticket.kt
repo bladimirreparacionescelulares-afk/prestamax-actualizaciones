@@ -531,7 +531,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
          */
         fun forWash(
             s: AppSettings, w: com.vitrinapos.db.WashTicket, ahead: Int = 0, waitMin: Int = 0, branch: com.vitrinapos.db.Branch? = null,
-            liveUrl: String? = null,
+            liveUrl: String? = null, stampLine: String? = null,
         ): Ticket {
             val t = of(s)
             val sym = s.currencySymbol
@@ -553,6 +553,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             }
             t.pair("TOTAL", Money.format(w.total, sym), Style.Bold)
             if (w.saleId != null) t.center("PAGADO")
+            if (w.reward == 1L) t.center("¡Lavado gratis por sus sellos!", Style.Bold)
+            else if (stampLine != null) t.center(stampLine)
             t.separator()
             t.barcode(w.code)
             t.center("Presente este ticket al recoger su vehículo.")

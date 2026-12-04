@@ -92,12 +92,13 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Reservas", Icons.Rounded.EventAvailable, Screen.Bookings, count = { it.bookingsNew }),
         ModuleItem("Pantalla de turnos", Icons.Rounded.Tv, action = { it.open(Screen.WashTv) }),
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
+        ModuleItem("Vehículos", Icons.Rounded.DirectionsCar, Screen.WashVehicles),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
         ModuleItem("Servicios y precios", Icons.Rounded.Sell, Screen.WashServices),
         ModuleItem("Lavadores y pagos", Icons.Rounded.Payments, Screen.WashWashers),
         ModuleItem("Bahías y lavadores", Icons.Rounded.Groups, Screen.WashSetup),
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
-        ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),
+        ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.WashReports),
     )
     Workspace.SPA -> listOf(
         ModuleItem("Inicio", Icons.Rounded.Home, Screen.SpaHome),
