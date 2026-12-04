@@ -95,6 +95,8 @@ data class AppSettings(
     val washStampsEvery: Int = 0,
     /** Mensaje de WhatsApp para avisar la renovación de una membresía (vacío = el de siempre). */
     val washRenewMsg: String = "",
+    /** Reportes DGII: tipos de gasto del 606 por suplidor y por línea, e ITBIS escritos a mano. */
+    val dgii606: String = "",
     /** Lavadero: lo más que cubre el lavado gratis (centavos; 0 = el servicio completo). */
     val washStampCap: Long = 0,
     val modImei: Boolean = true,
@@ -236,6 +238,7 @@ data class AppSettings(
         "washNotifyReady" to washNotifyReady.toString(),
         "washStampsEvery" to washStampsEvery.toString(),
         "washRenewMsg" to washRenewMsg,
+        "dgii606" to dgii606,
         "washStampCap" to washStampCap.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
@@ -372,6 +375,7 @@ data class AppSettings(
                 washNotifyReady = b("washNotifyReady", d.washNotifyReady),
                 washStampsEvery = i("washStampsEvery", d.washStampsEvery).coerceIn(0, 50),
                 washRenewMsg = s("washRenewMsg", d.washRenewMsg).take(600),
+                dgii606 = s("dgii606", d.dgii606).take(60_000),
                 washStampCap = m["washStampCap"]?.toLongOrNull()?.coerceAtLeast(0) ?: d.washStampCap,
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),

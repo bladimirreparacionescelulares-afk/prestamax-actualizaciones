@@ -237,6 +237,7 @@ fun FiscalScreen() {
             StepRow(received.isNotEmpty(), "Facturas recibidas", if (received.isEmpty()) "Las e-CF que te envían tus suplidores" else "${received.size} recibidas · $waiting por responder",
                 badge = if (waiting > 0) "$waiting por responder" else null, badgeWarn = true) { app.open(Screen.FiscalReceived) }
         }
+        if (app.allows(Screen.DgiiReports)) StepRow(true, "Reportes para la DGII", "606, ayuda para el IT-1 y el IR-17, y las fechas del mes") { app.open(Screen.DgiiReports) }
         StepRow(docs.isNotEmpty(), "Comprobantes emitidos", "${docs.count { it.status == EcfStatus.ACCEPTED }} aceptados · ${docs.count { it.status == EcfStatus.SIGNED || it.status == EcfStatus.SENT }} pendientes") {
             app.open(Screen.FiscalDocs)
         }

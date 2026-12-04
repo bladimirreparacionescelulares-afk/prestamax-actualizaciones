@@ -166,3 +166,7 @@ UPDATE ecfDoc SET deliveryState = ?, deliveryNote = ?, deliveryAt = ?, deliveryA
 
 retryDelivery:
 UPDATE ecfDoc SET deliveryState = '', deliveryNote = '', deliveryAttempts = 0 WHERE id = ? AND deliveryState IN ('ERROR', 'NOT_RECEIVED', 'NOT_ELECTRONIC');
+
+-- Reportes para la DGII: comprobantes emitidos en un mes.
+docsBetween:
+SELECT * FROM ecfDoc WHERE signedAt >= ? AND signedAt < ? ORDER BY signedAt;

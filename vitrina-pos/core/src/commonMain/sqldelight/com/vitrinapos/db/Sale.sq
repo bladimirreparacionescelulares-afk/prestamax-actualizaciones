@@ -136,3 +136,7 @@ SELECT * FROM sale WHERE clientId = ? AND createdAt < ? ORDER BY createdAt DESC,
 
 setGiftPaid:
 UPDATE sale SET giftPaid = ? WHERE id = ?;
+
+-- Reportes para la DGII: ITBIS de las ventas de un mes.
+taxBetween:
+SELECT coalesce(sum(tax), 0) FROM sale WHERE status = 'OK' AND createdAt >= ? AND createdAt < ?;

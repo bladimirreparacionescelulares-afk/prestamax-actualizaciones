@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
+import androidx.compose.ui.use
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -81,6 +82,67 @@ class FiscalExtrasTest {
         assertTrue("<NCFModificado>E320000000001</NCFModificado>" in d33.xml)
         val moves = repo.db.cashSessionQueries.movesBySession(repo.db.cashSessionQueries.selectOpen(repo.deviceId).executeAsOne().id).executeAsList()
         assertTrue(moves.any { it.type == CashMoveType.IN && it.amount == 11_800L && it.note.startsWith("Nota de débito E330000000001") })
+        // Reportes para la DGII: el 606 del mes con la compra, el gasto fijo, el E41 y el E43.
+        val prod = repo.db.productQueries.selectActive().executeAsList().first()
+        repo.savePurchase(null, "Distribuidora Caribe", "131880681", "B0100004521", System.currentTimeMillis(),
+            listOf(com.vitrinapos.data.PurchaseLine(prod.id, 10.0, 4_500)), 8_100, PaymentMethods.CASH, "")
+        repo.savePayable(null, Payables.EXPENSE, null, "EDESUR", "Luz", "B0100877120", 482_000, null, "", "")
+        val now = java.time.LocalDate.now(com.vitrinapos.fiscal.Ecf.zone)
+        var month = repo.dgiiMonth(now.year, now.monthValue)
+        val bySrc = month.rows.groupBy { it.source }
+        assertEquals(1, bySrc[com.vitrinapos.data.Dgii606.PURCHASE]?.size)
+        assertEquals(1, bySrc[com.vitrinapos.data.Dgii606.E41]?.size)
+        assertEquals(1, bySrc[com.vitrinapos.data.Dgii606.E43]?.size)
+        val fixed = bySrc[com.vitrinapos.data.Dgii606.PAYABLE]!!.single()
+        assertTrue(fixed.itbisUnknown && fixed.type.isBlank())
+        val e41row = bySrc[com.vitrinapos.data.Dgii606.E41]!!.single()
+        assertEquals(90_000, e41row.itbisRet); assertEquals(50_000, e41row.isrRet)
+        assertEquals(500_000, e41row.services); assertEquals(150_000, e41row.goods)
+        assertEquals("09", bySrc[com.vitrinapos.data.Dgii606.PURCHASE]!!.single().type)
+        // El negocio elige el tipo y escribe el ITBIS: queda listo, y el tipo se recuerda para ese suplidor.
+        repo.setDgii606Type(fixed, "02")
+        repo.setDgii606Itbis(fixed, 0)
+        assertEquals("Falta el RNC o la cédula del suplidor", repo.dgiiMonth(now.year, now.monthValue).rows.first { it.key == fixed.key }.problem)
+        repo.setDgii606Rnc(fixed, "101821256")
+        month = repo.dgiiMonth(now.year, now.monthValue)
+        assertEquals(0, month.pending, month.rows.filter { it.problem != null }.toString())
+        assertTrue("k:${fixed.key}" in repo.currentSettings().dgii606)
+        assertEquals(140_000, month.itbisRetained + month.isrRetained)
+        // El TXT: encabezado, 23 campos por línea, separados por "|", CRLF y sin salto al final.
+        val txt = com.vitrinapos.data.Dgii606.txt("101010632", "202612", month.rows)
+        val lines = txt.split("\r\n")
+        assertEquals("606|101010632|202612|${month.rows.size}", lines[0])
+        assertTrue(lines.drop(1).all { it.split('|').size == 23 }, txt)
+        assertTrue(!txt.endsWith("\n"))
+        val l41 = lines.first { "|E410000000001|" in it }.split('|')
+        assertEquals(listOf("00112345678", "2", "02", "E410000000001"), l41.take(4))
+        assertEquals("5000.00", l41[7]); assertEquals("1500.00", l41[8]); assertEquals("6500.00", l41[9])
+        assertEquals("900.00", l41[11]); assertEquals("02", l41[16]); assertEquals("500.00", l41[17]); assertEquals("01", l41[22])
+        // Capturas de las pantallas (solo con -Dscreenshots).
+        System.getProperty("screenshots")?.let { path ->
+            val dir = File(path).apply { mkdirs() }
+            repo.saveSettings(repo.currentSettings().copy(onboarded = true, businessName = "Mi Tienda", currencySymbol = "RD$"))
+            if (repo.db.appUserQueries.selectAll().executeAsList().isEmpty()) repo.saveUser(null, "Bladimir", "2468", com.vitrinapos.data.Roles.ADMIN, true)
+            // Una factura de suplidor sin tipo todavía, para ver "Elegir tipo".
+            repo.savePurchase(null, "Ferretería Ochoa", "101010672", "B0100000077", System.currentTimeMillis(), listOf(com.vitrinapos.data.PurchaseLine(prod.id, 2.0, 1_600)), 576, PaymentMethods.CARD, "")
+            repo.setDgii606Type(repo.dgiiMonth(now.year, now.monthValue).rows.first { it.ncf == "B0100000077" }, "02")
+            repo.savePayable(null, Payables.EXPENSE, null, "Inversiones del Sol", "Alquiler del local", "B0100000312", 2_500_000, null, "", "")
+            for ((name, size, screen) in listOf(
+                Triple("dgii-reportes-pc", 1360 to 900, Screen.DgiiReports),
+                Triple("dgii-reportes-cel", 412 to 1500, Screen.DgiiReports),
+                Triple("dgii-606-pc", 1440 to 800, Screen.Dgii606(now.year, now.monthValue)),
+                Triple("dgii-606-cel", 412 to 1100, Screen.Dgii606(now.year, now.monthValue)),
+            )) {
+                val (w, h) = size
+                androidx.compose.ui.ImageComposeScene(w * 2, h * 2, androidx.compose.ui.unit.Density(2f)) {
+                    App(g) { app -> repo.db.appUserQueries.selectAll().executeAsList().firstOrNull()?.let { app.repo.currentUser.value = it }; app.selectTab(Screen.Reports); app.open(screen) }
+                }.use { sc ->
+                    var t = 0L
+                    repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                    File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+                }
+            }
+        }
         g.repo.close()
     }
 }

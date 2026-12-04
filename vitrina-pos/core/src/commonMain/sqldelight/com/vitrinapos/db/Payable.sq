@@ -87,3 +87,7 @@ SELECT * FROM payablePayment WHERE createdAt >= ? AND createdAt < ? AND status =
 
 setPaymentStatus:
 UPDATE payablePayment SET status = ? WHERE id = ?;
+
+-- Reportes para la DGII: cuentas con número de comprobante anotadas en un mes.
+withDocBetween:
+SELECT * FROM payable WHERE status != 'VOID' AND docNumber != '' AND createdAt >= ? AND createdAt < ? ORDER BY createdAt;

@@ -51,3 +51,7 @@ UPDATE ecfReceived SET answerState = ?, answerNote = ?, answerAttempts = answerA
 
 lastReceivedAt:
 SELECT max(receivedAt) AS last FROM ecfReceived;
+
+-- Reportes para la DGII: facturas recibidas desde una fecha (se filtran por su fecha de emisión).
+receivedSince:
+SELECT * FROM ecfReceived WHERE receivedAt >= ? ORDER BY receivedAt;

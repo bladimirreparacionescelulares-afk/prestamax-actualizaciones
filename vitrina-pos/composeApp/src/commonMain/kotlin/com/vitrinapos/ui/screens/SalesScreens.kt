@@ -430,7 +430,9 @@ fun ReportsScreen() {
     val sym = s.currencySymbol
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Reportes", subtitle = "Ventas, ganancias e inventario", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
+        ScreenHeader("Reportes", subtitle = "Ventas, ganancias e inventario", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            if (app.allows(Screen.DgiiReports)) OutlinedButton(onClick = { app.open(Screen.DgiiReports) }, shape = RoundedCornerShape(12.dp)) { Text("Reportes DGII") }
+        }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
         }

@@ -141,6 +141,9 @@ sealed interface Screen {
     data class QuoteEditor(val id: Long? = null, val clientId: Long? = null) : Screen
     data object Settings : Screen
     data object Reports : Screen
+    /** Reportes para la DGII (606, IT-1, IR-17). */
+    data object DgiiReports : Screen
+    data class Dgii606(val year: Int, val month: Int) : Screen
     data object Categories : Screen
     /** Nueva compra. Desde una factura recibida (2.4b) llega con el RNC, el NCF, la fecha y el ITBIS del suplidor. */
     data class StockEntry(
@@ -812,7 +815,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard -> listOf(Permission.SELL, Permission.CLIENTS)
         is Screen.CreditReceipt -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         is Screen.SaleDetail -> listOf(Permission.SALES_HISTORY, Permission.SELL)
-        Screen.Reports -> listOf(Permission.REPORTS)
+        Screen.Reports, Screen.DgiiReports, is Screen.Dgii606 -> listOf(Permission.REPORTS)
         Screen.Cash -> listOf(Permission.CASH)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)
         is Screen.RepairDeliver -> listOf(Permission.WORKSHOP_DELIVER)

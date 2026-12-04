@@ -3070,7 +3070,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (changed.isNotEmpty()) run(Op.SaveSettings(changed))
     }
 
-    suspend fun updateSettings(change: (AppSettings) -> AppSettings) = saveSettings(change(settings.value))
+    // Se parte de lo guardado (no del flujo de la pantalla, que se pone al día un instante después): dos cambios seguidos no se pisan.
+    suspend fun updateSettings(change: (AppSettings) -> AppSettings) = saveSettings(change(withContext(platform.io) { currentSettings() }))
 
     // ================= Imágenes =================
 
@@ -4009,6 +4010,120 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             newMembers = newOnes, renewed = (sold - newOnes).coerceAtLeast(0), notRenewed = lost, washesUsed = tickets.size, coveredValue = covered,
             pending = members.filter { it.status == WashMembers.ACTIVE && it.paidUntil >= now && it.washes > 0 }.sumOf { (it.washes - it.used).coerceAtLeast(0) }.toInt(),
         )
+    }
+
+    // ================= Reportes para la DGII =================
+
+    /** El 606 del mes (compras, e-CF recibidos, E41, E43 y gastos con comprobante) y la ayuda para el IT-1 y el IR-17. */
+    suspend fun dgiiMonth(year: Int, month: Int): DgiiMonth = withContext(platform.io) {
+        val zone = com.vitrinapos.fiscal.Ecf.zone
+        val from = java.time.LocalDate.of(year, month, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = java.time.LocalDate.of(year, month, 1).plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val s = currentSettings()
+        val prefs = Dgii606.parsePrefs(s.dgii606)
+        val own = com.vitrinapos.fiscal.TaxId.digits(s.fiscalRnc)
+        fun type(key: String, rnc: String, default: String) = prefs["k:$key"] ?: prefs["s:$rnc"] ?: default
+        fun xmlDoc(xml: String) = runCatching { com.vitrinapos.fiscal.XmlSigner.parse(xml) }.getOrNull()
+        fun cents(v: String?) = v?.trim()?.takeIf { it.isNotEmpty() }?.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0L
+        fun text(d: org.w3c.dom.Document?, tag: String) = d?.getElementsByTagName(tag)?.item(0)?.textContent
+        /** Bienes y servicios del XML (por el indicador de cada línea), repartidos sobre [base]. */
+        fun split(d: org.w3c.dom.Document?, base: Long): Pair<Long, Long> {
+            val items = d?.getElementsByTagName("Item") ?: return 0L to base
+            var svc = 0L; var all = 0L
+            for (i in 0 until items.length) {
+                val e = items.item(i) as org.w3c.dom.Element
+                val amount = cents(e.getElementsByTagName("MontoItem").item(0)?.textContent)
+                all += amount
+                if (e.getElementsByTagName("IndicadorBienoServicio").item(0)?.textContent?.trim() == "2") svc += amount
+            }
+            if (all <= 0) return 0L to base
+            val services = Math.round(base * svc.toDouble() / all)
+            return services to (base - services)
+        }
+        fun forms(d: org.w3c.dom.Document?): List<Int> {
+            val l = d?.getElementsByTagName("FormaPago") ?: return emptyList()
+            return (0 until l.length).mapNotNull { l.item(it).textContent.trim().toIntOrNull() }
+        }
+        val rows = ArrayList<Dgii606.Row>()
+        // Compras de inventario con su comprobante.
+        val purchases = db.inventoryQueries.purchasesBetween(from, to).executeAsList().filter { it.ncf.isNotBlank() }
+        purchases.forEach { p ->
+            val rnc = com.vitrinapos.fiscal.TaxId.digits(p.supplierRnc)
+            val key = "p:${p.id}"
+            rows += Dgii606.Row(key, Dgii606.PURCHASE, p.docDate, p.supplierName, rnc, p.ncf.trim().uppercase(), services = 0, goods = p.subtotal, itbis = p.tax,
+                payForm = Dgii606.payForm(p.paymentMethod), type = type(key, rnc, "09"))
+        }
+        val seen = rows.map { it.ncf }.toMutableSet()
+        // Facturas electrónicas que te enviaron tus suplidores.
+        val dayFmt = java.time.format.DateTimeFormatter.ofPattern("d-M-yyyy")
+        db.ecfReceivedQueries.receivedSince(from - 62L * 86_400_000L).executeAsList().forEach { r ->
+            if (r.status == "REJECTED" || r.encf in seen) return@forEach
+            val date = runCatching { java.time.LocalDate.parse(r.issuedOn.trim(), dayFmt).atStartOfDay(zone).toInstant().toEpochMilli() }.getOrNull() ?: r.receivedAt
+            if (date !in from until to) return@forEach
+            val d = xmlDoc(r.xml)
+            val (svc, goods) = split(d, r.subtotal)
+            val rnc = com.vitrinapos.fiscal.TaxId.digits(r.issuerRnc)
+            val key = "r:${r.id}"
+            rows += Dgii606.Row(key, Dgii606.RECEIVED, date, r.issuerName.ifBlank { rnc }, rnc, r.encf, text(d, "NCFModificado")?.trim().orEmpty(),
+                services = svc, goods = goods, itbis = r.tax, payForm = Dgii606.payFormFromEcf(forms(d)), type = type(key, rnc, if (svc > goods) "02" else "09"))
+            seen += r.encf
+        }
+        // Tus E41 (compras sin comprobante) y E43 (gastos menores).
+        db.fiscalQueries.docsBetween(from, to).executeAsList().filter { (it.type == 41L || it.type == 43L) && it.status != EcfStatus.REJECTED && it.replacedBy.isBlank() }.forEach { e ->
+            val d = xmlDoc(e.xml)
+            val key = "e:${e.id}"
+            if (e.type == 41L) {
+                val itbis = cents(text(d, "TotalITBIS"))
+                val (svc, goods) = split(d, e.total - itbis)
+                val itbisRet = cents(text(d, "TotalITBISRetenido"))
+                val isrRet = cents(text(d, "TotalISRRetencion"))
+                rows += Dgii606.Row(key, Dgii606.E41, e.signedAt, e.buyerName, e.buyerRnc, e.encf, services = svc, goods = goods, itbis = itbis,
+                    itbisRet = itbisRet, isrRet = isrRet, isrType = if (isrRet > 0) "02" else "", payDate = if (itbisRet + isrRet > 0) e.signedAt else null,
+                    payForm = Dgii606.payFormFromEcf(forms(d)), type = type(key, e.buyerRnc, if (svc > 0) "02" else "09"))
+            } else {
+                rows += Dgii606.Row(key, Dgii606.E43, e.signedAt, e.buyerName.ifBlank { "Gasto menor" }, own, e.encf, services = e.total, goods = 0, itbis = 0,
+                    payForm = "01", type = type(key, "", "02"))
+            }
+            seen += e.encf
+        }
+        // Gastos fijos y otras cuentas con número de comprobante (luz, alquiler…): el ITBIS lo escribe el negocio.
+        db.payableQueries.withDocBetween(from, to).executeAsList().filter {
+            it.kind != Payables.PURCHASE && it.kind != Payables.ECF && it.supplierName != "DGII" && it.docNumber.trim().uppercase() !in seen && ncfProblem(it.docNumber) == null
+        }.forEach { a ->
+            val rnc = a.supplierId?.let { db.supplierQueries.selectById(it).executeAsOneOrNull()?.docId }?.let { com.vitrinapos.fiscal.TaxId.digits(it) }?.takeIf { it.isNotEmpty() }
+                ?: prefs["n:${a.supplierName.trim().lowercase()}"] ?: ""
+            val key = "a:${a.id}"
+            val itbis = prefs["i:$key"]?.toLongOrNull()
+            val pays = db.payableQueries.paymentsOf(a.id).executeAsList().filter { it.status == "OK" }.map { it.method }.distinct()
+            rows += Dgii606.Row(key, Dgii606.PAYABLE, a.createdAt, a.supplierName.ifBlank { a.concept }, rnc, a.docNumber.trim().uppercase(),
+                services = a.amount - (itbis ?: 0), goods = 0, itbis = itbis ?: 0, itbisUnknown = itbis == null,
+                payForm = when { a.balance > 0 && pays.isEmpty() -> "04"; pays.size == 1 -> Dgii606.payForm(pays.first()); else -> "07" },
+                type = type(key, rnc, ""))
+        }
+        val salesItbis = db.saleQueries.taxBetween(from, to).executeAsOne()
+        DgiiMonth(rows.sortedBy { it.date }, salesItbis, 0)
+    }
+
+    /** Tipo de gasto de una línea del 606 (y, para ese suplidor, desde ahora). */
+    suspend fun setDgii606Type(row: Dgii606.Row, code: String) = updateSettings { st ->
+        val m = Dgii606.parsePrefs(st.dgii606).toMutableMap()
+        m["k:${row.key}"] = code
+        if (row.rnc.isNotBlank()) m["s:${row.rnc}"] = code
+        st.copy(dgii606 = Dgii606.encodePrefs(m))
+    }
+
+    /** RNC de un gasto con comprobante cuyo suplidor no lo tiene anotado (se recuerda por su nombre). */
+    suspend fun setDgii606Rnc(row: Dgii606.Row, rnc: String) = updateSettings { st ->
+        val m = Dgii606.parsePrefs(st.dgii606).toMutableMap()
+        m["n:${row.name.trim().lowercase()}"] = com.vitrinapos.fiscal.TaxId.digits(rnc)
+        st.copy(dgii606 = Dgii606.encodePrefs(m))
+    }
+
+    /** ITBIS de un gasto con comprobante (para el 606). */
+    suspend fun setDgii606Itbis(row: Dgii606.Row, cents: Long) = updateSettings { st ->
+        val m = Dgii606.parsePrefs(st.dgii606).toMutableMap()
+        m["i:${row.key}"] = cents.toString()
+        st.copy(dgii606 = Dgii606.encodePrefs(m))
     }
 
     /** Socio por el código de su carnet (lo que se escanea). */
