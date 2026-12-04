@@ -36,6 +36,8 @@ class PlanesShots {
             listOf("ventas", "etiquetas", "inventario", "cotizaciones", "variantes", "actividad", "multiequipo", "imei", "taller", "facturacion")),
         PublicPlan("spa", "Centro de masajes", "Paquetes de sesiones, agenda, terapeutas, cabinas y comisiones.", 189_000, 1_890_000, 3, 6, 1,
             listOf("ventas", "etiquetas", "inventario", "cotizaciones", "actividad", "multiequipo", "spa")),
+        PublicPlan("lavadero", "Lavadero", "Turnos, bahías, lavadores, reservas en línea, membresías y pantalla de turnos.", 189_000, 1_890_000, 3, 6, 1,
+            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "actividad", "multiequipo", "carwash")),
     ))
 
     @Test
@@ -78,6 +80,7 @@ class PlanesShots {
         shot("1-celular-negocio", 412, 900, BusinessType.SPA, 0, "Spa Armonía")
         shot("2-celular-plan", 412, 1000, BusinessType.SPA, 1, "Spa Armonía")
         shot("3-celular-cuenta", 412, 900, BusinessType.SPA, 2, "Spa Armonía")
+        shot("2b-celular-plan-lavadero", 412, 1000, BusinessType.CARWASH, 1, "Lavadero Bladi")
         shot("4-pc-negocio", 1280, 800, BusinessType.PHONES, 0, "Cell Center RD")
         shot("5-pc-plan", 1280, 820, BusinessType.PHONES, 1, "Cell Center RD")
         shot("6-pc-cuenta", 1280, 800, BusinessType.PHONES, 2, "Cell Center RD")
