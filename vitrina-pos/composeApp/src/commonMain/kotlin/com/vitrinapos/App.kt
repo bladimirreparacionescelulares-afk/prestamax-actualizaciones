@@ -1,5 +1,6 @@
 package com.vitrinapos
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -113,6 +115,8 @@ private val sideItems = listOf(
     NavItem(Screen.Quotes, "Cotizaciones", Icons.Rounded.Description),
     NavItem(Screen.Suppliers, "Proveedores", Icons.Rounded.LocalShipping),
     NavItem(Screen.SalesHistory, "Ventas", Icons.AutoMirrored.Rounded.ReceiptLong),
+    NavItem(Screen.WashHome, "Lavadero", Icons.Rounded.LocalCarWash),
+    NavItem(Screen.SpaHome, "Masajes", Icons.Rounded.Spa),
     NavItem(Screen.Agenda, "Agenda", Icons.Rounded.CalendarMonth),
     NavItem(Screen.Spa, "Masajes", Icons.Rounded.Spa),
     NavItem(Screen.Memberships, "Membresías", Icons.Rounded.CardMembership),
@@ -129,7 +133,17 @@ private val sideItems = listOf(
 )
 
 /** Pantallas que ocupan todo el alto (sin barra de pestañas). */
-private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || this is Screen.Pos || this is Screen.Taller || this is Screen.More
+private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || this is Screen.Pos || this is Screen.Taller || this is Screen.More ||
+    this is Screen.WashHome || this is Screen.WashBoard || this is Screen.SpaHome || this is Screen.Agenda
+
+/** Lo que un negocio de un solo módulo no usa: no se muestra en su menú (queda en "Otras funciones" si es un módulo). */
+private fun hiddenFor(type: String, s: Screen): Boolean =
+    // Agenda, paquetes y membresías están dentro del módulo Masajes (en su propio menú).
+    s == Screen.Agenda || s == Screen.Spa || s == Screen.Memberships || when (type) {
+        com.vitrinapos.data.BusinessType.CARWASH.name -> s == Screen.Taller || s == Screen.Quotes || s == Screen.Labels || s == Screen.GiftCards
+        com.vitrinapos.data.BusinessType.SPA.name -> s == Screen.Taller || s == Screen.Labels
+        else -> false
+    }
 
 @Composable
 fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
@@ -214,9 +228,31 @@ private fun MainShell(app: AppState) {
     PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.tab != Screen.Home) { app.back() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); app.autoCheckUpdates() }
     val mods = app.settings
-    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei) {
+    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa) {
         if (!app.moduleOn(app.tab)) app.selectTab(Screen.Home)
         if (app.stack.any { !app.moduleOn(it) }) app.selectTab(Screen.Home)
+    }
+    if (app.workspace == com.vitrinapos.ui.Workspace.CARWASH) {
+        LaunchedEffect(Unit) { app.watchWashOpen() }
+        // En el lavadero, el lector de códigos abre el turno del ticket sin tocar "Escanear".
+        val scanScope = rememberCoroutineScope()
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            com.vitrinapos.ui.moduleScan = { app.washScanOpen = true }
+            val stop = com.vitrinapos.ui.ScanWedge.listen { code ->
+                if (!com.vitrinapos.data.Washes.looksLikeCode(code)) false
+                else { scanScope.launch { if (app.openWashByCode(code)) app.washScanOpen = false }; true }
+            }
+            onDispose { stop(); com.vitrinapos.ui.moduleScan = null }
+        }
+    }
+    if (app.washScanOpen) com.vitrinapos.ui.screens.WashScanDialog(app)
+    // Un lavadero (o un centro de masajes) abre directo en su módulo.
+    LaunchedEffect(app.user?.id) {
+        if (app.tab != Screen.Home || app.stack.isNotEmpty()) return@LaunchedEffect
+        when {
+            mods.businessType == com.vitrinapos.data.BusinessType.CARWASH.name && mods.modCarwash && app.allows(Screen.WashHome) -> app.selectTab(Screen.WashHome)
+            mods.businessType == com.vitrinapos.data.BusinessType.SPA.name && mods.modSpa && app.allows(Screen.SpaHome) -> app.selectTab(Screen.SpaHome)
+        }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
@@ -225,7 +261,8 @@ private fun MainShell(app: AppState) {
             snackbarHost = { SnackbarHost(app.snackbar) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
-                if (!wide && app.current.isTab()) BottomBar(app)
+                val ws = app.workspace
+                if (!wide && app.current.isTab()) { if (ws != null) com.vitrinapos.ui.ModuleBottomBar(app, ws) else BottomBar(app) }
             },
         ) { pad ->
             // En el celular, la barra de pestañas ya deja espacio para la barra del sistema.
@@ -241,7 +278,11 @@ private fun MainShell(app: AppState) {
                 app.unitPicker?.let { com.vitrinapos.ui.screens.UnitPickerDialog(it) }
                 app.variantPicker?.let { com.vitrinapos.ui.screens.VariantPickerDialog(it) }
                 app.packPicker?.let { com.vitrinapos.ui.screens.PackPickerDialog(it) { app.packPicker = null } }
-                if (wide) SideBar(app)
+                val ws = app.workspace
+                // En un módulo: su menú siempre a la vista y el del programa escondido (sale por el borde o con "Menú").
+                if (wide && (ws == null || app.menuPinned)) SideBar(app)
+                if (wide && ws != null && !app.menuPinned) com.vitrinapos.ui.EdgeReveal(app)
+                if (wide && ws != null) com.vitrinapos.ui.ModuleSideBar(app, ws)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(
                         targetState = app.current,
@@ -250,6 +291,10 @@ private fun MainShell(app: AppState) {
                     ) { screen -> ScreenContent(screen, wide) }
                     WorkingBar(app)
                 }
+            }
+            // El menú del programa por encima (en la computadora desde el borde; en el celular desde "Menú").
+            if (app.workspace != null && !(wide && app.menuPinned)) Box(Modifier.fillMaxSize().padding(pad)) {
+                com.vitrinapos.ui.MainMenuOverlay(app) { SideBar(app) }
             }
         }
     }
@@ -337,6 +382,13 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.SessionTicket -> SessionTicketScreen(screen.id)
         Screen.Receivables -> ReceivablesScreen()
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()
+        Screen.SpaHome -> com.vitrinapos.ui.screens.SpaHomeScreen()
+        Screen.WashHome -> com.vitrinapos.ui.screens.WashHomeScreen()
+        Screen.WashBoard -> com.vitrinapos.ui.screens.WashBoardScreen()
+        is Screen.WashTicketForm -> com.vitrinapos.ui.screens.WashTicketFormScreen(screen.id, screen.plate)
+        is Screen.WashTicketDetail -> com.vitrinapos.ui.screens.WashTicketDetailScreen(screen.id)
+        Screen.WashServices -> com.vitrinapos.ui.screens.WashServicesScreen()
+        Screen.WashSetup -> com.vitrinapos.ui.screens.WashSetupScreen()
         is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)
         is Screen.SupplierForm -> SupplierFormScreen(screen.id)
         Screen.Quotes -> QuotesScreen()
@@ -461,7 +513,8 @@ private fun SideBar(app: AppState) {
                 }
                 Spacer(Modifier.height(6.dp))
             }
-            sideItems.filter { (s.modTaller || it.screen != Screen.Taller) && (s.modQuotes || it.screen != Screen.Quotes) && (s.modLabels || it.screen != Screen.Labels) && app.allows(it.screen) }.forEach { item ->
+            sideItems.filter { (s.modTaller || it.screen != Screen.Taller) && (s.modQuotes || it.screen != Screen.Quotes) && (s.modLabels || it.screen != Screen.Labels) &&
+                !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }.forEach { item ->
                 val selected = app.tab == item.screen
                 val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ex.muted
                 Row(
@@ -478,6 +531,26 @@ private fun SideBar(app: AppState) {
                         Text(app.cart.size.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 7.dp, vertical = 2.dp))
                     }
+                }
+            }
+            // Lo que el plan no incluye: con candado, para que sepan que existe y cómo activarlo.
+            val locked = com.vitrinapos.ui.lockedFeatures(app)
+            if (locked.isNotEmpty()) {
+                var ask by remember { mutableStateOf<com.vitrinapos.ui.LockedFeature?>(null) }
+                Text("OTRAS FUNCIONES", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ex.muted.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp))
+                locked.forEach { f -> com.vitrinapos.ui.LockedRow(f) { ask = f } }
+                ask?.let { f ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { ask = null },
+                        icon = { Icon(Icons.Rounded.Lock, null) },
+                        title = { Text(f.label) },
+                        text = { Text("Esta función no está incluida en tu plan. Puedes ver cuánto cuesta y activarla cuando quieras.") },
+                        confirmButton = {
+                            androidx.compose.material3.Button(onClick = { ask = null; app.mainMenuOpen = false; app.open(Screen.PayPlan) }) { Text("Ver precio y activar") }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = null }) { Text("Ahora no") } },
+                    )
                 }
             }
         }

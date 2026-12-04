@@ -13,6 +13,16 @@ class VitrinaApp : Application() {
 }
 
 class MainActivity : ComponentActivity() {
+    /** Lector de códigos USB o Bluetooth (escribe como un teclado): se reconoce sin tocar "Escanear". */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val enter = event.keyCode == android.view.KeyEvent.KEYCODE_ENTER || event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (enter) { if (com.vitrinapos.ui.ScanWedge.enter(event.eventTime)) return true }
+            else event.unicodeChar.takeIf { it != 0 }?.let { com.vitrinapos.ui.ScanWedge.char(it.toChar(), event.eventTime) }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

@@ -2995,7 +2995,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Las líneas para cobrar un turno en Vender (sin tocar existencias: son servicios). */
     fun washCartLines(t: WashTicket): List<CartLine> = WashItems.parse(t.items).map { i ->
         val p = i.productId?.let { id -> products.value.firstOrNull { it.id == id } }
-        (p?.let { CartLine.of(it) } ?: CartLine(null, i.name, "", 1.0, i.price, 0, true, null, false, service = true))
+        // Un producto que se vende con el lavado (ambientador) sí rebaja su existencia; los servicios no.
+        if (p != null && p.washPrices.isBlank() && p.isService == 0L) CartLine.of(p).copy(qty = i.qty, price = i.price)
+        else (p?.let { CartLine.of(it) } ?: CartLine(null, i.name, "", 1.0, i.price, 0, true, null, false, service = true))
             .copy(name = i.name, qty = i.qty, price = i.price, trackStock = false, service = true)
     }
 

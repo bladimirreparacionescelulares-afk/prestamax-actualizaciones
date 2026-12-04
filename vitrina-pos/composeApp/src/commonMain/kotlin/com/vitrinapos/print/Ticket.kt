@@ -525,6 +525,41 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /**
+         * Ticket del turno del lavadero: el número grande, cuántos hay delante, el vehículo, los servicios
+         * y el código de barras que se escanea al recoger el vehículo.
+         */
+        fun forWash(
+            s: AppSettings, w: com.vitrinapos.db.WashTicket, ahead: Int = 0, waitMin: Int = 0, branch: com.vitrinapos.db.Branch? = null,
+        ): Ticket {
+            val t = of(s)
+            val sym = s.currencySymbol
+            header(t, s, branch = branch)
+            t.separator()
+            t.center("SU TURNO")
+            t.center(com.vitrinapos.data.Washes.turn(w.number), Style.Big)
+            if (ahead > 0) t.center("$ahead ${if (ahead == 1) "vehículo" else "vehículos"} delante" + (if (waitMin > 0) " · aprox. $waitMin min" else ""))
+            else if (w.status == com.vitrinapos.data.WashStatus.QUEUE) t.center("¡Es el siguiente!")
+            t.separator()
+            t.pair("Fecha", Time.dateTime(w.createdAt))
+            if (w.plate.isNotBlank()) t.pair("Placa", w.plate, Style.Bold)
+            val vehicle = listOf(com.vitrinapos.data.VehicleType.of(w.vehicleType).label, w.model, w.color.lowercase()).filter { it.isNotBlank() }.joinToString(" ")
+            t.kv("Vehículo", vehicle)
+            if (w.clientName.isNotBlank()) t.kv("Cliente", w.clientName)
+            t.separator()
+            com.vitrinapos.data.WashItems.parse(w.items).forEach { i ->
+                t.pair(if (i.qty != 1.0) "${i.qty.fmtQty()} x ${i.name}" else i.name, Money.plain(Math.round(i.price * i.qty)))
+            }
+            t.pair("TOTAL", Money.format(w.total, sym), Style.Bold)
+            if (w.saleId != null) t.center("PAGADO")
+            t.separator()
+            t.barcode(w.code)
+            t.center("Presente este ticket al recoger su vehículo.")
+            if (w.phone.isNotBlank()) t.center("Le avisamos por WhatsApp cuando esté listo.")
+            footer(t, s)
+            return t
+        }
+
         /** Ticket de prueba: sirve también de muestra del diseño elegido (con un artículo y los totales). */
         fun test(s: AppSettings): Ticket {
             val t = of(s)

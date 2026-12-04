@@ -179,7 +179,7 @@ class Billing(private val s: VitrinaServer) {
     companion object {
         val MODULE_NAMES = mapOf("inventario" to "Inventario", "taller" to "Taller", "imei" to "IMEI y serie", "variantes" to "Variantes",
             "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas", "facturacion" to "Facturación electrónica", "actividad" to "Actividad",
-            "multiequipo" to "Varios equipos", "spa" to "Centro de masajes")
+            "multiequipo" to "Varios equipos", "spa" to "Centro de masajes", "carwash" to "Lavadero")
         val METHOD = mapOf("transferencia" to "Transferencia o depósito", "azul" to "Tarjeta (Azul)", "paypal" to "PayPal", "manual" to "Registrado en el panel")
         fun money(c: Long) = "RD$ " + String.format(java.util.Locale.US, "%,.2f", c / 100.0)
         fun months(m: Int) = if (m == 12) "1 año" else if (m == 1) "1 mes" else "$m meses"

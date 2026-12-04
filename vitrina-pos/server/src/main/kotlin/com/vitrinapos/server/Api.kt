@@ -224,6 +224,11 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         val plan = chosenPlan(r.plan)
         val (accountId, businessId) = control.createAccount(email, Secure.hashPassword(r.password), r.name, r.businessName, type?.name ?: "", plan, config.trialDays, periodOf(r.period))
         seedBusiness(businessId, r.businessName, type, r.name, r.ownerPin, plan)
+        // Lavadero o centro de masajes: su módulo es extra (no viene en los planes) y se activa solo al elegir ese negocio.
+        val planModules = control.plan(plan)?.modules.orEmpty()
+        for ((wanted, module) in listOf(type?.carwash to Modules.CARWASH, type?.spa to Modules.SPA)) {
+            if (wanted == true && module !in planModules) control.addExtraModule(businessId, module, control.setting("extra.precio.$module")?.toLongOrNull() ?: 0)
+        }
         log.info("Cuenta nueva {} · negocio {}", accountId, businessId)
         return if (r.deviceName.isNotBlank()) registerDevice(businessId, r.deviceName, r.platform, false) else null
     }

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Cloud
@@ -131,9 +132,8 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.People, "Clientes", "${clients.size} registrados", Screen.Clients))
         add(MoreItem(Icons.Rounded.LocalShipping, "Proveedores", "${suppliers.size} registrados", Screen.Suppliers))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
-        if (s.modSpa) add(MoreItem(Icons.Rounded.CalendarMonth, "Agenda", "Citas por terapeuta y cabina", Screen.Agenda))
-        if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Paquetes, sesiones y terapeutas", Screen.Spa))
-        if (s.modSpa) add(MoreItem(Icons.Rounded.CardMembership, "Membresías", "Clientes con plan mensual, cobros y sesiones", Screen.Memberships))
+        if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
+        if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.ReceiptLong, "Cuentas por pagar", "Compras a crédito, facturas de suplidores y gastos fijos", Screen.Payables))
         add(MoreItem(Icons.Rounded.CardGiftcard, "Tarjetas de regalo", "Lotes para vender o regalar, imprimir y canjear", Screen.GiftCards))
@@ -194,7 +194,7 @@ fun MoreScreen() {
                 }
             }
             items(items) { item ->
-                AppCard(Modifier.height(128.dp), onClick = { app.open(item.screen) }, padding = PaddingValues(14.dp)) {
+                AppCard(Modifier.height(128.dp), onClick = { if (item.screen == Screen.WashHome || item.screen == Screen.SpaHome) app.selectTab(item.screen) else app.open(item.screen) }, padding = PaddingValues(14.dp)) {
                     com.vitrinapos.ui.theme.IconTile(item.icon)
                     Spacer(Modifier.height(10.dp))
                     Text(item.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

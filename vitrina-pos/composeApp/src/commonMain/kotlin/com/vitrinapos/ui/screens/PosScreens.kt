@@ -621,6 +621,7 @@ fun CheckoutScreen() {
                     downMethod = if (credit && down > 0) downMethod else "",
                     giftClientId = if (hasPackage && gift) giftTo?.id else null, giftFrom = if (hasPackage && gift) giftFrom.trim() else "",
                     giftPays = app.cartGiftPays.toList(),
+                    washTicketId = app.cartWashId,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -628,7 +629,12 @@ fun CheckoutScreen() {
                 busy = false; return@launch
             }
             val wasGift = hasPackage && gift
+            val washId = app.cartWashId
             app.clearCart()
+            // Lavadero: si el vehículo ya estaba listo, al cobrarlo se entrega.
+            if (washId != null) runCatching {
+                if (app.repo.washById(washId)?.status == com.vitrinapos.data.WashStatus.READY) app.repo.setWashStatus(washId, com.vitrinapos.data.WashStatus.DELIVERED)
+            }
             if (print) {
                 val sale = app.repo.saleById(saleId)
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()

@@ -22,6 +22,7 @@ import com.vitrinapos.platform.PrinterDevice
 import com.vitrinapos.print.Ticket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 sealed interface Screen {
@@ -92,6 +93,15 @@ sealed interface Screen {
     data class MoveStock(val from: Long? = null, val to: Long? = null, val productId: Long? = null, val qty: Double? = null) : Screen
     /** Membresías del centro de masajes. */
     data object Memberships : Screen
+    /** Inicio del centro de masajes (su espacio de trabajo). */
+    data object SpaHome : Screen
+    /** Lavadero: inicio, tablero de turnos, turno nuevo o a editar, un turno, servicios y precios, bahías y lavadores. */
+    data object WashHome : Screen
+    data object WashBoard : Screen
+    data class WashTicketForm(val id: Long? = null, val plate: String = "") : Screen
+    data class WashTicketDetail(val id: Long) : Screen
+    data object WashServices : Screen
+    data object WashSetup : Screen
     /** Cuentas por pagar. */
     data object Payables : Screen
     data class PayableDetail(val id: Long) : Screen
@@ -243,7 +253,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn -> "inventario"
                 Screen.Activity -> "actividad"
-                Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships -> "spa"
+                Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
+                Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup -> "carwash"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
@@ -256,7 +267,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
-            Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships -> s.modSpa
+            Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
+            Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup -> s.modCarwash
             else -> true
         }
     }
@@ -319,7 +331,30 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return false
     }
 
-    fun selectTab(t: Screen) { stack.clear(); unsaved = null; tab = t }
+    fun selectTab(t: Screen) { stack.clear(); unsaved = null; tab = t; workspace = com.vitrinapos.ui.workspaceOf(t, workspace); mainMenuOpen = false }
+
+    /** Espacio de trabajo de un módulo (Lavadero, Masajes): su propio menú y el del programa escondido. */
+    var workspace by mutableStateOf<com.vitrinapos.ui.Workspace?>(null)
+    /** El menú del programa se ve encima (al llevar el mouse al borde o tocar ☰). */
+    var mainMenuOpen by mutableStateOf(false)
+    /** El menú del programa queda fijo aunque se esté en un módulo (se guarda en este equipo). */
+    var menuPinned by mutableStateOf(repo.metaGet("ui.menuPinned") == "1")
+    /** Turnos del lavadero sin entregar hoy (el número en "Turnos"). */
+    var washOpen by mutableStateOf(0)
+    /** Mientras se está en el lavadero, mantiene al día los turnos abiertos (cambia de día a medianoche). */
+    suspend fun watchWashOpen() = kotlinx.coroutines.coroutineScope {
+        var day = ""
+        var job: kotlinx.coroutines.Job? = null
+        while (true) {
+            val d = com.vitrinapos.data.Washes.day(com.vitrinapos.data.Time.now())
+            if (d != day) {
+                day = d; job?.cancel()
+                job = launch { repo.washBoard(d).collect { l -> washOpen = l.count { it.status in com.vitrinapos.data.WashStatus.open } } }
+            }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    fun pinMenu(on: Boolean) { menuPinned = on; mainMenuOpen = false; runCatching { repo.metaPut("ui.menuPinned", if (on) "1" else "0") } }
 
     /** Filtro inicial del catálogo cuando se llega desde otra pantalla (por ejemplo "low" = stock bajo). */
     var catalogPreset by mutableStateOf<String?>(null)
@@ -506,7 +541,44 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear()
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartWashId = null
+    }
+
+    // ---------- Lavadero ----------
+
+    /** El turno del lavadero que se está cobrando (la venta queda unida a él). */
+    var cartWashId by mutableStateOf<Long?>(null)
+    /** Ventana "Escanear ticket" del lavadero (lector o cámara). */
+    var washScanOpen by mutableStateOf(false)
+
+    /** Lleva el turno a cobrar: sus servicios al carrito y su cliente, y abre el cobro. */
+    fun chargeWash(t: com.vitrinapos.db.WashTicket) {
+        if (t.saleId != null) { toast("Ese turno ya se cobró"); return }
+        if (cart.isEmpty()) cartWashId = null
+        if (cartWashId == t.id) { open(Screen.Checkout); return }
+        if (cartWashId != null) { toast("Ya hay otro turno en el carrito: cóbralo primero o vacía el carrito"); return }
+        cart.addAll(repo.washCartLines(t))
+        cartWashId = t.id
+        scope.launch {
+            if (cartClient == null) t.clientId?.let { id -> repo.clientById(id) }?.let { cartClient = it }
+            open(Screen.Checkout)
+        }
+    }
+
+    /** Abre el turno de un ticket escaneado (o escrito). false si no es de un turno. */
+    suspend fun openWashByCode(code: String): Boolean {
+        val c = code.trim().uppercase()
+        val t = repo.washByCode(c) ?: run {
+            // También sirve la placa de un vehículo que está hoy en el lavadero.
+            val plate = com.vitrinapos.data.Washes.plate(c)
+            if (plate.length < 3) null
+            else repo.washBoard().first().lastOrNull { it.plate == plate && it.status in com.vitrinapos.data.WashStatus.open }
+        }
+        if (t == null) { if (com.vitrinapos.data.Washes.looksLikeCode(c)) toast("Ese ticket no es de esta sucursal o no existe"); return false }
+        platform.scanFeedback(true)
+        val screen = Screen.WashTicketDetail(t.id)
+        if (current != screen) open(screen)
+        return true
     }
 
     // ---------- Etiquetas ----------
@@ -633,6 +705,9 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)
+        Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome -> listOf(Permission.SELL)
+        Screen.WashServices -> listOf(Permission.CATALOG_EDIT)
+        Screen.WashSetup -> listOf(Permission.SETTINGS)
         is Screen.Warehouses, is Screen.MoveStock -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Screen.GiftBatchForm -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
         Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard -> listOf(Permission.SELL, Permission.CLIENTS)

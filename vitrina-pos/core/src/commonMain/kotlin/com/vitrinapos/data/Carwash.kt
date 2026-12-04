@@ -85,6 +85,28 @@ object Washes {
     /** Día del turno (los números empiezan de nuevo cada día). */
     fun day(ms: Long) = Time.local(ms).date.toString()
 
+    /** Minutos que le faltan a un vehículo que se está lavando (0 si ya pasó el tiempo calculado). */
+    fun remaining(minutes: Long, startedAt: Long?, now: Long): Int =
+        if (startedAt == null) minutes.toInt() else (minutes - (now - startedAt) / 60_000).coerceAtLeast(0).toInt()
+
+    /**
+     * Espera aproximada (minutos) de cada turno en cola, en orden, y la de uno nuevo al final:
+     * lo que les falta a los que se están lavando más los de la cola, repartido entre las bahías.
+     * [open]: (estado, minutos, empezó) de los turnos abiertos en el orden en que llegaron.
+     */
+    fun waits(open: List<Triple<String, Long, Long?>>, bays: Int, now: Long): Pair<List<Int>, Int> {
+        val b = bays.coerceAtLeast(1)
+        val busy = open.filter { it.first == WashStatus.WASHING || it.first == WashStatus.DETAIL }
+            .sumOf { remaining(it.second.coerceAtLeast(10), it.third, now) }
+        var acc = busy
+        val list = open.filter { it.first == WashStatus.QUEUE }.map { q ->
+            val w = acc / b
+            acc += q.second.toInt().coerceAtLeast(10)
+            w
+        }
+        return list to acc / b
+    }
+
     /** Colores para elegir rápido (nombre y color en pantalla). */
     val colors = listOf(
         "Blanco" to 0xFFFFFFFF, "Negro" to 0xFF111111, "Gris" to 0xFF9AA3A8, "Plateado" to 0xFFC9CED2, "Rojo" to 0xFFC62828,

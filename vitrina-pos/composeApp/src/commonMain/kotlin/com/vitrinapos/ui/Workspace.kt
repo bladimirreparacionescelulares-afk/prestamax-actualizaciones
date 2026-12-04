@@ -1,0 +1,299 @@
+package com.vitrinapos.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CardMembership
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalCarWash
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.ViewKanban
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vitrinapos.AppState
+import com.vitrinapos.Screen
+
+/**
+ * Espacio de trabajo de un módulo (Lavadero, Masajes): el módulo tiene su propio menú siempre a la vista y el menú
+ * del programa queda escondido; sale al llevar el mouse al borde izquierdo o al tocar "Menú del programa".
+ */
+enum class Workspace(val title: String, val icon: ImageVector, val dark: Color, val accent: Color, val home: Screen) {
+    CARWASH("Lavadero", Icons.Rounded.LocalCarWash, Color(0xFF0D2A40), Color(0xFF36C2F0), Screen.WashHome),
+    SPA("Masajes", Icons.Rounded.Spa, Color(0xFF3D2438), Color(0xFFE79BB8), Screen.SpaHome),
+}
+
+/** Una opción del menú del módulo: una pantalla o una acción (escanear, nuevo turno). */
+class ModuleItem(val label: String, val icon: ImageVector, val screen: Screen? = null, val count: (AppState) -> Int = { 0 }, val action: ((AppState) -> Unit)? = null)
+
+/** Acción de escanear del módulo (la cámara del celular o de la computadora); la pone la pantalla del módulo. */
+var moduleScan: (() -> Unit)? = null
+
+fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
+    Workspace.CARWASH -> listOf(
+        ModuleItem("Inicio", Icons.Rounded.Home, Screen.WashHome),
+        ModuleItem("Turnos", Icons.Rounded.ViewKanban, Screen.WashBoard, count = { it.washOpen }),
+        ModuleItem("Nuevo turno", Icons.Rounded.Add, action = { it.open(Screen.WashTicketForm()) }),
+        ModuleItem("Escanear ticket", Icons.Rounded.QrCodeScanner, action = { moduleScan?.invoke() ?: it.toast("Pasa el ticket por el lector o usa la cámara del celular") }),
+        ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
+        ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
+        ModuleItem("Servicios y precios", Icons.Rounded.Sell, Screen.WashServices),
+        ModuleItem("Bahías y lavadores", Icons.Rounded.Groups, Screen.WashSetup),
+        ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
+        ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),
+    )
+    Workspace.SPA -> listOf(
+        ModuleItem("Inicio", Icons.Rounded.Home, Screen.SpaHome),
+        ModuleItem("Agenda", Icons.Rounded.CalendarMonth, Screen.Agenda),
+        ModuleItem("Nueva cita", Icons.Rounded.Add, action = { it.open(Screen.AppointmentForm()) }),
+        ModuleItem("Clientes y paquetes", Icons.Rounded.Spa, Screen.Spa),
+        ModuleItem("Membresías", Icons.Rounded.CardMembership, Screen.Memberships),
+        ModuleItem("Tarjetas de regalo", Icons.Rounded.CardGiftcard, Screen.GiftCards),
+        ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
+        ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
+        ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
+        ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),
+    )
+}
+
+/** Barra de abajo del módulo en el celular (4 opciones y "Menú"). */
+private fun bottomItems(ws: Workspace): List<ModuleItem> = when (ws) {
+    Workspace.CARWASH -> listOf(
+        ModuleItem("Inicio", Icons.Rounded.Home, Screen.WashHome),
+        ModuleItem("Turnos", Icons.Rounded.ViewKanban, Screen.WashBoard, count = { it.washOpen }),
+        ModuleItem("Nuevo", Icons.Rounded.Add, action = { it.open(Screen.WashTicketForm()) }),
+        ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
+    )
+    Workspace.SPA -> listOf(
+        ModuleItem("Inicio", Icons.Rounded.Home, Screen.SpaHome),
+        ModuleItem("Agenda", Icons.Rounded.CalendarMonth, Screen.Agenda),
+        ModuleItem("Nueva", Icons.Rounded.Add, action = { it.open(Screen.AppointmentForm()) }),
+        ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
+    )
+}
+
+/** El módulo al que pertenece una pantalla (al elegirla en un menú): sigue en el módulo si es una de sus opciones. */
+fun workspaceOf(screen: Screen, current: Workspace?): Workspace? = when {
+    screen == Screen.WashHome || screen == Screen.WashBoard || screen == Screen.WashServices || screen == Screen.WashSetup -> Workspace.CARWASH
+    screen == Screen.SpaHome || screen == Screen.Spa || screen == Screen.Agenda || screen == Screen.Memberships -> Workspace.SPA
+    current != null && moduleItems(current).any { it.screen == screen } -> current
+    else -> null
+}
+
+private fun ModuleItem.selected(app: AppState) = screen != null && app.tab == screen
+
+private fun ModuleItem.go(app: AppState) {
+    action?.invoke(app) ?: screen?.let { s -> app.selectTab(s); app.workspace = app.workspace ?: workspaceOf(s, null) }
+}
+
+/** Menú del módulo (computadora): siempre a la vista, con el color del módulo. */
+@Composable
+fun ModuleSideBar(app: AppState, ws: Workspace) {
+    val s = app.settings
+    Column(Modifier.width(232.dp).fillMaxHeight().background(ws.dark).padding(horizontal = 12.dp, vertical = 14.dp)) {
+        Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(ws.accent.copy(alpha = 0.85f), ws.accent))),
+                contentAlignment = Alignment.Center) { Icon(ws.icon, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(ws.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(s.businessName, color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            moduleItems(ws).filter { it.screen == null || app.allows(it.screen) }.forEach { item ->
+                val on = item.selected(app)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                        .clickable { item.go(app) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (on) Box(Modifier.width(3.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(ws.accent))
+                    if (on) Spacer(Modifier.width(8.dp))
+                    Icon(item.icon, null, tint = if (on) Color.White else Color.White.copy(alpha = 0.72f), modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(item.label, color = if (on) Color.White else Color.White.copy(alpha = 0.82f), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val n = item.count(app)
+                    if (n > 0) Text("$n", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(com.vitrinapos.ui.theme.AppTheme.extra.cta).padding(horizontal = 7.dp, vertical = 1.dp))
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
+        Row(
+            Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f))
+                .clickable { if (app.menuPinned) app.pinMenu(false) else app.mainMenuOpen = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Menu, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("Menú del programa", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (app.menuPinned) "Toca para esconderlo" else "O lleva el mouse al borde", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+/** Franja del borde izquierdo: al pasar el mouse (o tocarla) sale el menú del programa. */
+@Composable
+fun EdgeReveal(app: AppState) {
+    Box(
+        Modifier.width(10.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        if (e.type == PointerEventType.Enter || e.type == PointerEventType.Press) app.mainMenuOpen = true
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.width(4.dp).height(56.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.outlineVariant)) }
+}
+
+/** El menú del programa encima del módulo: se va al salir con el mouse, al tocar afuera o al elegir algo. */
+@Composable
+fun MainMenuOverlay(app: AppState, sideBar: @Composable () -> Unit) {
+    AnimatedVisibility(app.mainMenuOpen, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().background(Color(0x33000000)).clickable(interactionSource = null, indication = null) { app.mainMenuOpen = false })
+    }
+    AnimatedVisibility(app.mainMenuOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
+        Surface(shadowElevation = 16.dp, modifier = Modifier.fillMaxHeight().pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) { if (awaitPointerEvent().type == PointerEventType.Exit) app.mainMenuOpen = false }
+            }
+        }) {
+            Column(Modifier.fillMaxHeight()) {
+                Box(Modifier.weight(1f)) { sideBar() }
+                Row(
+                    Modifier.width(220.dp).clickable { app.pinMenu(true) }.padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.PushPin, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Dejar el menú fijo", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+/** Barra de abajo del módulo (celular): Inicio, Turnos, Nuevo, Cobrar y Menú (el del programa). */
+@Composable
+fun ModuleBottomBar(app: AppState, ws: Workspace) {
+    val ex = com.vitrinapos.ui.theme.AppTheme.extra
+    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            bottomItems(ws).forEach { item ->
+                val on = item.selected(app) && app.stack.isEmpty()
+                val center = item.action != null && item.icon == Icons.Rounded.Add
+                Column(Modifier.weight(1f).fillMaxHeight().clickable { item.go(app) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    if (center) {
+                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                            Icon(item.icon, item.label, tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
+                    } else Box {
+                        Icon(item.icon, item.label, tint = if (on) MaterialTheme.colorScheme.primary else ex.muted, modifier = Modifier.size(24.dp))
+                        val n = item.count(app)
+                        if (n > 0) Text("$n", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(start = 14.dp).clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 5.dp))
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(item.label, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) MaterialTheme.colorScheme.primary else ex.muted)
+                }
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().clickable { app.mainMenuOpen = true }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Rounded.Menu, "Menú del programa", tint = ex.muted, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.height(2.dp))
+                Text("Menú", fontSize = 11.sp, color = ex.muted)
+            }
+        }
+    }
+}
+
+/** Funciones que el negocio no tiene (su plan no las incluye): se ven con candado en "Otras funciones". */
+data class LockedFeature(val label: String, val icon: ImageVector, val module: String)
+
+@Composable
+fun lockedFeatures(app: AppState): List<LockedFeature> {
+    val s = app.settings
+    val type = s.businessType
+    // Solo para los negocios de un módulo (lavadero, masajes): a los demás se les ve el menú de siempre.
+    if (type != com.vitrinapos.data.BusinessType.CARWASH.name && type != com.vitrinapos.data.BusinessType.SPA.name) return emptyList()
+    return buildList {
+        if (!s.modCarwash && type != com.vitrinapos.data.BusinessType.SPA.name) add(LockedFeature("Lavadero", Icons.Rounded.DirectionsCar, "carwash"))
+        if (!s.modSpa) add(LockedFeature("Masajes", Icons.Rounded.Spa, "spa"))
+        if (!s.modTaller) add(LockedFeature("Taller", Icons.Rounded.Build, "taller"))
+        if (!s.modQuotes) add(LockedFeature("Cotizaciones", Icons.Rounded.Description, "cotizaciones"))
+    }
+}
+
+/** Una fila con candado: al tocarla se explica y se ofrece activarla. */
+@Composable
+fun LockedRow(f: LockedFeature, onClick: () -> Unit) {
+    val ex = com.vitrinapos.ui.theme.AppTheme.extra
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(f.icon, null, tint = ex.muted.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(f.label, color = ex.muted.copy(alpha = 0.75f), modifier = Modifier.weight(1f))
+        Icon(Icons.Rounded.Lock, "No incluido en tu plan", tint = ex.muted.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+    }
+}
