@@ -516,7 +516,7 @@ private fun StepReview(w: Wiz) {
             Text("Qué se revisa", fontWeight = FontWeight.Bold)
             listOf(
                 "Los datos del negocio que pide la DGII.",
-                "Un ensayo de cada tipo de e-CF (31, 32, 33, 34 y 45) y del resumen de consumo, revisado con los esquemas oficiales de la DGII.",
+                "Un ensayo de cada tipo de e-CF (31, 32, 33, 34, 41, 43 y 45) y del resumen de consumo, revisado con los esquemas oficiales de la DGII.",
                 "Que los impuestos y redondeos cuadren al centavo.",
                 "Que tus servicios en la nube respondan y que la DGII conteste.",
             ).forEach { Text("• $it", fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
@@ -569,6 +569,7 @@ private fun StepTests(w: Wiz) {
         Text("⚠ Descarga el Excel del portal una sola vez: cada descarga nueva cambia los datos y las pruebas ya enviadas dejan de valer.", fontSize = 13.sp, color = AppTheme.extra.warn)
     }
     TestSetPanel(w, CertTests.ECF, FiscalSteps.TESTS_DONE)
+    SimulationPanel(w)
     AppCard(Modifier.fillMaxWidth()) {
         MarkRow(w, FiscalSteps.TESTS_DONE, "Set de pruebas terminado", "Cuando el portal lo marque como completado (luego siguen las pruebas de simulación)", "Ya lo terminé")
     }
@@ -581,6 +582,64 @@ private fun StepApprovals(w: Wiz) {
     TestSetPanel(w, CertTests.ACECF, CertWizard.APPROVALS)
     AppCard(Modifier.fillMaxWidth()) { MarkRow(w, CertWizard.APPROVALS, "Aprobaciones comerciales enviadas", "Cuando el portal lo marque como completado", "Ya lo terminé") }
     Actions(w) { Next(w, "Seguir: representación impresa", 6) }
+}
+
+/**
+ * Pruebas de simulación del portal: un comprobante de cada tipo hecho desde Vitrina, en el ambiente de Certificación.
+ * Cada fila se marca sola con el último comprobante de ese tipo emitido en Certificación.
+ */
+@Composable
+private fun SimulationPanel(w: Wiz) {
+    val app = w.app
+    val ex = AppTheme.extra
+    val docs by app.repo.ecfDocs.collectAsState()
+    val env = DgiiEnv.of(w.s.fiscalEnv)
+    val cert = docs.filter { it.env == DgiiEnv.CERT.name || (it.env.isBlank() && env == DgiiEnv.CERT) }
+    data class Sim(val code: String, val title: String, val how: String, val match: (com.vitrinapos.db.EcfDoc) -> Boolean, val go: () -> Unit)
+    val sims = listOf(
+        Sim("31", "Crédito fiscal", "Una venta a un cliente con RNC", { it.type == 31L }) { app.selectTab(Screen.Pos) },
+        Sim("32", "Consumo de RD$250 mil o más", "Una venta grande con la cédula del cliente", { it.type == 32L && it.total >= Ecf.RFCE_LIMIT }) { app.selectTab(Screen.Pos) },
+        Sim("32", "Consumo menor de RD$250 mil", "Una venta normal (va como resumen)", { it.type == 32L && it.total < Ecf.RFCE_LIMIT }) { app.selectTab(Screen.Pos) },
+        Sim("41", "Compras", "Cuentas por pagar → Compra sin comprobante", { it.type == 41L }) { app.open(Screen.PurchaseEcf) },
+        Sim("43", "Gastos menores", "Caja → Gasto con su E43", { it.type == 43L }) { app.open(Screen.Cash) },
+        Sim("45", "Gubernamental", "Una venta a una institución del Estado", { it.type == 45L }) { app.selectTab(Screen.Pos) },
+        Sim("33", "Nota de débito", "En una venta ya aceptada: Nota de débito", { it.type == 33L }) { app.open(Screen.SalesHistory) },
+        Sim("34", "Nota de crédito", "En una venta ya aceptada: Devolver", { it.type == 34L }) { app.open(Screen.SalesHistory) },
+    )
+    val done = sims.count { sm -> cert.any { sm.match(it) && (it.status == com.vitrinapos.data.EcfStatus.ACCEPTED || it.status == com.vitrinapos.data.EcfStatus.CONDITIONAL) } }
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                CardTitle("Pruebas de simulación ($done de ${sims.size})")
+                Text("Después del set: un comprobante de cada tipo que pediste, hecho desde Vitrina como si fuera real. Omite los tipos que no pediste.", fontSize = 13.sp, color = ex.muted)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (env != DgiiEnv.CERT) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Para hacerlas, el ambiente tiene que estar en Certificación (hoy: ${env.title}).", fontSize = 13.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { w.scope.launch { app.repo.updateSettings { it.copy(fiscalEnv = DgiiEnv.CERT.name) }; app.toast("Ambiente: Certificación") } }) { Text("Cambiar") }
+        } else Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ex.warnSoft).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("⚠ Ambiente en Certificación: las ventas no tienen validez fiscal.", fontSize = 13.sp, color = ex.warn, modifier = Modifier.weight(1f))
+            TextButton(onClick = { w.scope.launch { app.repo.updateSettings { it.copy(fiscalEnv = DgiiEnv.TEST.name) }; app.toast("Ambiente: Pruebas") } }) { Text("Volver a Pruebas") }
+        }
+        sims.forEachIndexed { i, sm ->
+            if (i > 0) HorizontalDivider(color = ex.line)
+            val last = cert.filter(sm.match).maxByOrNull { it.signedAt }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(sm.code, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(30.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(sm.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(last?.let { "${it.encf} · ${Time.dateTime(it.signedAt)}" } ?: sm.how, fontSize = 12.sp, color = ex.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (last != null) EcfStatusPill(last.status)
+                else OutlinedButton(onClick = sm.go, enabled = env == DgiiEnv.CERT, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp)) { Text("Hacerla", fontSize = 13.sp) }
+            }
+        }
+        Text("Orden que pide la DGII: primero 31, 32, 41, 43 y 45; después 33 y 34 sobre comprobantes ya aceptados. Al terminar, vuelve el ambiente a Pruebas o a Producción.",
+            fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 4.dp))
+    }
 }
 
 /** Solo para las capturas de pantalla de las pruebas: un set ya cargado, sin nube. */
@@ -761,7 +820,7 @@ private fun StepPrinted(w: Wiz) {
         CardTitle("Tus PDF de ejemplo")
         Text("Cada uno lleva el código QR de consulta, el código de seguridad y la fecha de firma, como pide la DGII. Ábrelo y guárdalo para subirlo.", fontSize = 13.sp, color = AppTheme.extra.muted)
         FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(EcfType.CREDITO_FISCAL, EcfType.CONSUMO, EcfType.NOTA_DEBITO, EcfType.NOTA_CREDITO, EcfType.GUBERNAMENTAL).forEach { t ->
+            EcfType.entries.sortedBy { it.code }.forEach { t ->
                 OutlinedButton(onClick = {
                     if (making != null) return@OutlinedButton
                     making = t
@@ -797,14 +856,18 @@ internal suspend fun sampleEcfPdf(repo: com.vitrinapos.data.Repository, platform
     val rows = d.lines.map { DocPdf.Row(it.code, it.name, it.qty, it.price, it.amount, exempt = !it.taxable) }
     val doc = DocPdf.Doc(
         title = type.title.uppercase(), number = "e-NCF ${d.encf}", shortTitle = "e-NCF ${d.encf}",
-        partyLabel = "CLIENTE", partyName = d.buyer.name.ifBlank { "Consumidor final" },
-        partyLines = listOfNotNull(d.buyer.rnc.takeIf { it.isNotBlank() }?.let { "RNC ${TaxId.format(it)}" }),
+        partyLabel = if (type == EcfType.COMPRAS) "SUPLIDOR" else "CLIENTE",
+        partyName = if (type == EcfType.GASTOS_MENORES) "Gasto menor" else d.buyer.name.ifBlank { "Consumidor final" },
+        partyLines = listOfNotNull(d.buyer.rnc.takeIf { it.isNotBlank() }?.let { "${if (it.length == 11) "Cédula" else "RNC"} ${TaxId.format(it)}" }),
         meta = listOf(Triple("Fecha", Time.dateTime(now), false), Triple("Forma de pago", "Efectivo", false)),
         rows = rows,
         // Los descuentos ya van en cada línea: el desglose sale igual que en el XML (exento y gravado exactos).
         amounts = DocPdf.amounts(s, d.lines.sumOf { it.amount }, 0, t.itbis, t.total, t.exempt),
         total = Money.format(t.total, s.currencySymbol),
-        notesTitle = "Pago", notes = "Efectivo.",
+        notesTitle = "Pago",
+        notes = "Efectivo." + d.lines.sumOf { it.itbisRet }.takeIf { it > 0 }.let { r ->
+            if (r == null) "" else "\nITBIS retenido: ${Money.format(r, s.currencySymbol)} · ISR retenido: ${Money.format(d.lines.sumOf { it.isrRet }, s.currencySymbol)}"
+        },
         fiscal = DocPdf.Fiscal(
             qr = Ecf.qrUrl(DgiiEnv.CERT, emitter.rnc, issued, now),
             lines = listOfNotNull(

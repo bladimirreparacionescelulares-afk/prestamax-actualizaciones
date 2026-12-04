@@ -13,6 +13,8 @@ enum class EcfType(val code: Int, val title: String, val short: String) {
     CONSUMO(32, "Factura de Consumo Electrónica", "Consumo"),
     NOTA_DEBITO(33, "Nota de Débito Electrónica", "Nota de débito"),
     NOTA_CREDITO(34, "Nota de Crédito Electrónica", "Nota de crédito"),
+    COMPRAS(41, "Comprobante Electrónico de Compras", "Compras"),
+    GASTOS_MENORES(43, "Comprobante Electrónico para Gastos Menores", "Gastos menores"),
     GUBERNAMENTAL(45, "Comprobante Gubernamental Electrónico", "Gubernamental");
 
     val prefix: String get() = "E$code"
@@ -70,6 +72,9 @@ data class EcfLine(
     val service: Boolean = false,
     /** Descuento de la línea en centavos. */
     val discount: Long = 0,
+    /** Comprobante de compras (E41): ITBIS e ISR que retiene el comprador, en centavos. */
+    val itbisRet: Long = 0,
+    val isrRet: Long = 0,
 ) {
     val gross: Long get() = (qty * price).roundToLong()
     val amount: Long get() = gross - discount
@@ -217,14 +222,17 @@ object Ecf {
             // E31, E33, E45: la fecha de vencimiento de la secuencia es obligatoria.
             x.leaf("FechaVencimientoSecuencia", day(requireNotNull(d.sequenceExpires) { "Falta el vencimiento de la secuencia" }))
         }
-        if (anyTaxed) x.leaf("IndicadorMontoGravado", if (d.pricesIncludeTax) "1" else "0")
-        x.leaf("TipoIngresos", "01")
+        // Compras (E41) y gastos menores (E43) no llevan tipo de ingresos; el E43 tampoco formas de pago.
+        val purchase = code == 41
+        val minor = code == 43
+        if (anyTaxed && !minor) x.leaf("IndicadorMontoGravado", if (d.pricesIncludeTax) "1" else "0")
+        if (!purchase && !minor) x.leaf("TipoIngresos", "01")
         x.leaf("TipoPago", if (d.creditTerm) "2" else "1")
-        if (d.creditTerm && d.type != EcfType.NOTA_CREDITO) {
+        if (d.creditTerm && d.type != EcfType.NOTA_CREDITO && !minor) {
             d.paymentDue?.let { x.leaf("FechaLimitePago", day(maxOf(it, d.issuedAt))) }
             if (d.paymentTerm.isNotBlank()) x.leaf("TerminoPago", d.paymentTerm.take(15))
         }
-        if (d.type != EcfType.NOTA_CREDITO && d.payments.isNotEmpty()) {
+        if (d.type != EcfType.NOTA_CREDITO && !minor && d.payments.isNotEmpty()) {
             x.open("TablaFormasPago")
             d.payments.filter { it.amount > 0 }.take(7).forEach { p ->
                 x.open("FormaDePago"); x.leaf("FormaPago", p.form.toString()); x.leaf("MontoPago", money(p.amount)); x.close()
@@ -244,8 +252,10 @@ object Ecf {
         x.close()
         val hasBuyer = d.buyer.rnc.isNotBlank() || d.buyer.foreignId.isNotBlank() || d.buyer.name.isNotBlank()
         if (code == 31 || code == 45) require(d.buyer.rnc.isNotBlank() && d.buyer.name.isNotBlank()) { "Este comprobante necesita el RNC y el nombre del cliente" }
+        if (purchase) require(d.buyer.rnc.isNotBlank() && d.buyer.name.isNotBlank()) { "El comprobante de compras necesita la cédula y el nombre del suplidor" }
         if (code == 32 && t.total >= RFCE_LIMIT) require(d.buyer.rnc.isNotBlank() || d.buyer.foreignId.isNotBlank()) { "Una factura de consumo de RD$250,000 o más necesita la identificación del cliente" }
-        if (hasBuyer || d.type != EcfType.NOTA_CREDITO) {
+        // En el E41 el "comprador" es el suplidor (quien vende sin comprobante); el E43 no lleva comprador.
+        if (!minor && (hasBuyer || d.type != EcfType.NOTA_CREDITO)) {
             x.open("Comprador")
             if (d.buyer.rnc.isNotBlank()) x.leaf("RNCComprador", d.buyer.rnc)
             else if (d.buyer.foreignId.isNotBlank() && code == 32) x.leaf("IdentificadorExtranjero", d.buyer.foreignId.take(20))
@@ -276,6 +286,12 @@ object Ecf {
             }
         }
         x.leaf("MontoTotal", money(t.total))
+        if (purchase) {
+            val itbisRet = d.lines.sumOf { it.itbisRet }
+            val isrRet = d.lines.sumOf { it.isrRet }
+            if (itbisRet > 0) x.leaf("TotalITBISRetenido", money(itbisRet))
+            if (isrRet > 0) x.leaf("TotalISRRetencion", money(isrRet))
+        }
         x.close() // Totales
         x.close() // Encabezado
         x.open("DetallesItems")
@@ -288,6 +304,13 @@ object Ecf {
                 x.close(); x.close()
             }
             x.leaf("IndicadorFacturacion", indicator(l, rate).toString())
+            if (purchase) {
+                x.open("Retencion")
+                x.leaf("IndicadorAgenteRetencionoPercepcion", "1")
+                if (l.itbisRet > 0) x.leaf("MontoITBISRetenido", money(l.itbisRet))
+                if (l.isrRet > 0) x.leaf("MontoISRRetenido", money(l.isrRet))
+                x.close()
+            }
             x.leaf("NombreItem", clean(l.name).take(80).ifBlank { "Artículo" })
             x.leaf("IndicadorBienoServicio", if (l.service) "2" else "1")
             val (q, p) = qtyPrice(l)

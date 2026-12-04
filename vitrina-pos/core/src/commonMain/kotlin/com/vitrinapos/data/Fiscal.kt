@@ -353,6 +353,62 @@ class Fiscal(private val repo: Repository) {
         return issue(draft, now)
     }
 
+    /** Líneas del E41 con sus retenciones: el ITBIS y el ISR de los servicios, con los porcentajes elegidos (precios sin ITBIS). */
+    fun purchaseLines(lines: List<PurchaseEcfLine>, rate: Double, itbisPct: Int, isrPct: Int): List<EcfLine> = lines.map { l ->
+        val amount = l.amount
+        val itbis = if (l.taxable) Math.round(amount * rate / 100.0) else 0L
+        EcfLine(l.name.trim(), "", l.qty, l.price, l.taxable, service = l.service,
+            itbisRet = if (l.service) Math.round(itbis * itbisPct.coerceIn(0, 100) / 100.0) else 0L,
+            isrRet = if (l.service) Math.round(amount * isrPct.coerceIn(0, 100) / 100.0) else 0L)
+    }
+
+    private fun requireSigner() { if (cloudMode && cached == null) throw FiscalException(NO_COPY) }
+
+    /** Comprobante de compras (E41) a quien vende o da un servicio sin comprobante. */
+    fun issuePurchase(op: Op.IssuePurchaseEcf, now: Long): EcfIssued {
+        requireSigner()
+        val s = settings
+        val id = TaxId.digits(op.idNumber)
+        if (id.length != 11 && id.length != 9) throw FiscalException("Escribe la cédula del suplidor (11 dígitos)")
+        if (op.name.isBlank()) throw FiscalException("Escribe el nombre del suplidor")
+        if (op.lines.isEmpty() || op.lines.any { it.name.isBlank() || it.qty <= 0 || it.price <= 0 }) throw FiscalException("Revisa el detalle: cada línea necesita descripción, cantidad y precio")
+        val (encf, expires) = takeNumber(EcfType.COMPRAS, now)
+        val lines = purchaseLines(op.lines, s.taxRate, op.itbisRetPct, op.isrRetPct)
+        val later = op.payMethod.isBlank()
+        val draft0 = EcfDraft(
+            type = EcfType.COMPRAS, encf = encf, emitter = emitter(s), buyer = EcfBuyer(id, op.name.trim().take(150)), lines = lines,
+            pricesIncludeTax = false, taxRate = s.taxRate, issuedAt = now, sequenceExpires = expires, creditTerm = later,
+        )
+        val total = Ecf.totals(draft0).total
+        return issue(draft0.copy(payments = listOf(EcfPayment(if (later) EcfPay.CREDIT else EcfPay.fromMethod(op.payMethod), total))), now)
+    }
+
+    /** Comprobante de gasto menor (E43): parqueos, peajes, pasajes y compras pequeñas sin factura. */
+    fun issueMinorExpense(concept: String, amount: Long, now: Long): EcfIssued {
+        requireSigner()
+        val s = settings
+        val (encf, expires) = takeNumber(EcfType.GASTOS_MENORES, now)
+        val draft = EcfDraft(
+            type = EcfType.GASTOS_MENORES, encf = encf, emitter = emitter(s), lines = listOf(EcfLine(concept.trim().take(80), "", 1.0, amount, taxable = false, service = true)),
+            pricesIncludeTax = true, taxRate = s.taxRate, issuedAt = now, sequenceExpires = expires,
+        )
+        return issue(draft, now).copy(buyerName = concept.trim().take(150))
+    }
+
+    /** Nota de débito (E33): un cargo adicional sobre una venta ya facturada. [amount] con ITBIS incluido. */
+    fun issueDebitNote(original: EcfDoc, concept: String, amount: Long, taxable: Boolean, method: String, now: Long): EcfIssued {
+        requireSigner()
+        val s = settings
+        val (encf, expires) = takeNumber(EcfType.NOTA_DEBITO, now)
+        val draft = EcfDraft(
+            type = EcfType.NOTA_DEBITO, encf = encf, emitter = emitter(s), buyer = EcfBuyer(original.buyerRnc, original.buyerName),
+            lines = listOf(EcfLine(concept.trim().take(80), "", 1.0, amount, taxable, service = true)), pricesIncludeTax = true, taxRate = s.taxRate,
+            issuedAt = now, sequenceExpires = expires, payments = listOf(EcfPayment(EcfPay.fromMethod(method), amount)),
+            reference = EcfReference(original.encf, original.signedAt, 3, concept.trim()),
+        )
+        return issue(draft, now)
+    }
+
     private fun issue(draft: EcfDraft, now: Long): EcfIssued {
         val signed = sign(Ecf.xml(draft, now))
         val t = Ecf.totals(draft)

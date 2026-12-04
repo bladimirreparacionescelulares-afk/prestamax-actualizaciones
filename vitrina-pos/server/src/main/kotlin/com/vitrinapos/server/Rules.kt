@@ -62,7 +62,8 @@ object Rules {
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES
         is Op.ReserveFiscalBlock, is Op.SaveFiscalRange, is Op.DeleteFiscalRange, is Op.AnswerReceivedEcf,
-        is Op.ReissueEcf, is Op.ReleaseFiscalBlocks, is Op.RetryEcfVoid -> Modules.FISCAL
+        is Op.ReissueEcf, is Op.ReleaseFiscalBlocks, is Op.RetryEcfVoid, is Op.IssuePurchaseEcf, is Op.IssueDebitNote -> Modules.FISCAL
+        is Op.CashMove -> if (op.ecf43) Modules.FISCAL else null
         is Op.RecordSale -> if (op.fiscal != null || op.ecf != null) Modules.FISCAL else null
         is Op.SaveProduct -> when {
             op.draft.serialized -> Modules.IMEI
@@ -85,7 +86,8 @@ object Rules {
         is Op.CreateBooking, is Op.SetBookingStatus, is Op.MoveBooking, is Op.ArriveBooking -> listOf(Permission.SELL)
         is Op.AdjustStock, is Op.RegisterEntry, is Op.StockLoss, is Op.ApplyCount, is Op.AddUnits -> listOf(Permission.ADJUST_STOCK)
         is Op.SavePurchase, is Op.VoidPurchase -> listOf(Permission.PURCHASES)
-        is Op.SavePayable, is Op.PayPayable -> listOf(Permission.PURCHASES)
+        is Op.SavePayable, is Op.PayPayable, is Op.IssuePurchaseEcf -> listOf(Permission.PURCHASES)
+        is Op.IssueDebitNote -> listOf(Permission.SELL)
         is Op.VoidPayable, is Op.VoidPayablePayment -> listOf(Permission.PURCHASES, Permission.VOID_SALES)
         is Op.SaveClient -> listOf(Permission.CLIENTS, Permission.SELL, Permission.WORKSHOP)
         is Op.SaveSupplier -> listOf(Permission.SUPPLIERS)
@@ -164,6 +166,8 @@ object Rules {
             is Op.UndoImport -> op.copy(user = name)
             is Op.SetMembership -> op.copy(user = name)
             is Op.PayPayable -> op.copy(user = name, deviceId = deviceId)
+            is Op.IssuePurchaseEcf -> op.copy(user = name, deviceId = deviceId)
+            is Op.IssueDebitNote -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidPayablePayment -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidPayable -> op.copy(user = name)
             is Op.RedeemGiftCard -> op.copy(user = name)

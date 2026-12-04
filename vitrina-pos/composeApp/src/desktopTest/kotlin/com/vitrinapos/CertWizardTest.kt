@@ -71,7 +71,7 @@ class CertWizardTest {
         runBlocking {
             repo.saveSettings(repo.settings.value.copy(businessName = "Lavadero El Brillo", onboarded = true, currencySymbol = "RD$", fiscalKind = "JURIDICA",
                 fiscalRnc = "130000001", fiscalName = "LAVADERO EL BRILLO SRL", fiscalAddress = "", fiscalPhone = "809-555-1234",
-                fiscalSteps = FiscalSteps.format(setOf(FiscalSteps.OFV_ACCESS, FiscalSteps.REQUEST_SENT))))
+                fiscalSteps = FiscalSteps.format(setOf(FiscalSteps.OFV_ACCESS, FiscalSteps.REQUEST_SENT)), fiscalEnabled = true, fiscalEnv = "CERT", taxRate = 18.0))
             repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             val s = repo.settings.value
@@ -102,6 +102,9 @@ class CertWizardTest {
             Triple("dgii-pruebas-pc", 1360 to 1000) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(4)) },
             Triple("dgii-pruebas-cel", 412 to 1400) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(4)) },
             Triple("dgii-aprobaciones-pc", 1360 to 900) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(5)) },
+            Triple("dgii-simulacion-pc", 1360 to 1900) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(4)) },
+            Triple("dgii-e41-pc", 1360 to 900) { it.selectTab(Screen.Settings); it.open(Screen.PurchaseEcf) },
+            Triple("dgii-e41-cel", 412 to 1500) { it.selectTab(Screen.Settings); it.open(Screen.PurchaseEcf) },
             Triple("dgii-impresa-pc", 1360 to 900) { it.selectTab(Screen.Settings); it.open(Screen.FiscalDgiiStep(6)) },
         )
         runBlocking {

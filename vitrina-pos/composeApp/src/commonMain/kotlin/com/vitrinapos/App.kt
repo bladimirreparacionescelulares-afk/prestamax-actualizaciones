@@ -366,6 +366,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.FiscalCert -> FiscalCertScreen()
         Screen.FiscalDgii -> FiscalWizardScreen()
         is Screen.FiscalDgiiStep -> FiscalWizardScreen(screen.n)
+        Screen.PurchaseEcf -> PurchaseEcfScreen()
         Screen.FiscalSequences -> FiscalSequencesScreen()
         Screen.FiscalDocs -> FiscalDocsScreen()
         Screen.FiscalServices -> FiscalServicesScreen()

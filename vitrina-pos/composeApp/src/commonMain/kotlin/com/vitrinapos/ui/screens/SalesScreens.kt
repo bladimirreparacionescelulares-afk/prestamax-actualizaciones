@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.vitrinapos.ui.screens
 
 import com.vitrinapos.data.mainEcf
@@ -196,6 +198,7 @@ fun SaleDetailScreen(id: Long) {
     val ecf = docs.mainEcf()
     val creditNote = docs.firstOrNull { it.type == 34L }
     var showCreditNote by remember { mutableStateOf(false) }
+    var debitNote by remember { mutableStateOf(false) }
     var authVoid by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var voidReason by remember { mutableStateOf("") }
@@ -326,6 +329,9 @@ fun SaleDetailScreen(id: Long) {
                             if (sale.createdAt < Time.startOfDay() && app.needsAdminAuth) authVoid = true else confirmVoid = true
                         }
                 }
+                if (ecf != null && !voided && sale.id > 0 && s.fiscalEnabled && app.can(com.vitrinapos.data.Permission.SELL)) TextButton(onClick = { debitNote = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Nota de débito: cobrar un cargo adicional" + docs.count { it.type == 33L }.takeIf { it > 0 }.let { n -> if (n == null) "" else " · ya tiene $n" })
+                }
                 Button(
                     onClick = { app.selectTab(Screen.Pos) },
                     modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
@@ -335,6 +341,7 @@ fun SaleDetailScreen(id: Long) {
         }
     }
     if (sharing) SaleShareDialog(sale, ticket) { sharing = false }
+    if (debitNote) DebitNoteDialog(sale.id) { debitNote = false }
     if (authVoid) com.vitrinapos.ui.components.AdminAuthDialog(
         "Anular una venta de otro día", "Esta venta es del ${Time.date(sale.createdAt)}. Si se pagó en efectivo, el dinero sale de la caja de hoy.",
         onAuthorized = { authVoid = false; confirmVoid = true }, onDismiss = { authVoid = false },
@@ -836,6 +843,9 @@ fun CashScreen() {
     moveKind?.let { kind ->
         var amt by remember(kind) { mutableStateOf<Long?>(null) }
         var why by remember(kind) { mutableStateOf("") }
+        // Gasto con comprobante de gasto menor (E43): solo si la facturación electrónica está activa.
+        val canE43 = kind == com.vitrinapos.data.CashMoveType.EXPENSE && app.settings.fiscalEnabled
+        var e43 by remember(kind) { mutableStateOf(false) }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { moveKind = null },
             title = { Text(when (kind) { com.vitrinapos.data.CashMoveType.IN -> "Entrada de efectivo"; com.vitrinapos.data.CashMoveType.EXPENSE -> "Gasto"; else -> "Retiro de efectivo" }) },
@@ -847,13 +857,34 @@ fun CashScreen() {
                         com.vitrinapos.data.CashMoveType.EXPENSE -> "En qué se gastó *"
                         else -> "Motivo * (retiro del dueño, depósito al banco…)"
                     })
+                    if (kind == com.vitrinapos.data.CashMoveType.EXPENSE) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Parqueo", "Peaje", "Transporte", "Mensajería").forEach { c ->
+                            com.vitrinapos.ui.components.FlatFilterChip(selected = why.startsWith(c), onClick = { why = if (why.isBlank() || why.startsWith(c)) c else "$c · $why" }, label = { Text(c) })
+                        }
+                    }
+                    if (canE43) androidx.compose.material3.Surface(
+                        onClick = { e43 = !e43 }, shape = RoundedCornerShape(12.dp),
+                        color = if (e43) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Comprobante de gasto menor (E43)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("Para gastos sin factura: así lo puedes deducir", fontSize = 12.sp, color = AppTheme.extra.muted)
+                            }
+                            androidx.compose.material3.Switch(e43, { e43 = it })
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(enabled = (amt ?: 0) > 0 && why.isNotBlank(), onClick = {
-                    val a = amt ?: 0; val n = why
+                    val a = amt ?: 0; val n = why; val withE43 = canE43 && e43
                     moveKind = null
-                    scope.launch { runCatching { app.repo.cashMove(kind, a, n) }.onSuccess { refresh++; app.toast("Movimiento guardado") }.onFailure { app.toast(it.message ?: "No se pudo guardar") } }
+                    scope.launch {
+                        runCatching { app.repo.cashMove(kind, a, n, withE43) }
+                            .onSuccess { encf -> refresh++; app.toast(if (encf != null) "Gasto guardado con su comprobante $encf" else "Movimiento guardado") }
+                            .onFailure { app.toast(it.message ?: "No se pudo guardar") }
+                    }
                 }) { Text("Guardar") }
             },
             dismissButton = { TextButton(onClick = { moveKind = null }) { Text("Cancelar") } },

@@ -82,7 +82,7 @@ class CertTestRunnerTest {
         val runner = CertTestRunner(tenants)
         val set = runner.load(1, "SetDePruebas.xlsx", xlsx, now)
         assertEquals(CertTests.ECF, set.kind)
-        assertEquals(listOf(31, 32, 33, 34, 45), set.cases.map { it.type })
+        assertEquals(listOf(31, 32, 33, 34, 41, 43, 45), set.cases.map { it.type })
         assertEquals(emptyList(), set.cases.filter { it.status != CertTests.PENDING }.map { "${it.encf}: ${it.message}" })
         assertTrue(set.cases[1].viaRfce && set.cases[1].rfce != null)
 
@@ -95,7 +95,8 @@ class CertTestRunnerTest {
         while ((st.running || st.cases.any { it.status == CertTests.PENDING }) && System.currentTimeMillis() < end) { Thread.sleep(50); st = runner.state(1, CertTests.ECF)!! }
         assertEquals(emptyList(), st.cases.filter { it.status != CertTests.ACCEPTED }.map { "${it.encf}: ${it.status} ${it.message}" })
         // El E32 menor de 250 mil va como resumen; las notas, al final.
-        assertEquals(listOf("130000001E310000000001.xml", "130000001E320000000001.xml", "130000001E450000000001.xml", "130000001E330000000001.xml", "130000001E340000000001.xml"),
+        assertEquals(listOf("130000001E310000000001.xml", "130000001E320000000001.xml", "130000001E410000000001.xml", "130000001E430000000001.xml",
+            "130000001E450000000001.xml", "130000001E330000000001.xml", "130000001E340000000001.xml"),
             dgii.received.toList())
         assertTrue(st.cases[1].signedE32.contains("<Signature") && st.cases[1].securityCode.length == 6)
         assertNotNull(runner.signedE32Zip(1))

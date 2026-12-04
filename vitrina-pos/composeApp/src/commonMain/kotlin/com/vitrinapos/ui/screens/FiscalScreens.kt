@@ -656,8 +656,8 @@ fun FiscalSequencesScreen() {
         }
         EcfVoidsSection()
         SectionTitle("Registrar un rango autorizado")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(EcfType.CONSUMO, EcfType.CREDITO_FISCAL, EcfType.NOTA_CREDITO, EcfType.NOTA_DEBITO, EcfType.GUBERNAMENTAL).forEach { t ->
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(EcfType.CONSUMO, EcfType.CREDITO_FISCAL, EcfType.NOTA_CREDITO, EcfType.NOTA_DEBITO, EcfType.COMPRAS, EcfType.GASTOS_MENORES, EcfType.GUBERNAMENTAL).forEach { t ->
                 com.vitrinapos.ui.components.FlatFilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.prefix, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
             }
         }
@@ -698,7 +698,12 @@ fun FiscalDocsScreen() {
     reissue?.let { d -> ReissueEcfDialog(d) { reissue = null } }
     val canReissueHere = app.can(com.vitrinapos.data.Permission.FISCAL) && app.can(com.vitrinapos.data.Permission.VOID_SALES)
     val oldest = docs.filter { it.status == EcfStatus.SIGNED }.minOfOrNull { it.signedAt }
-    val list = when (filter) { 1 -> pending; 2 -> bad; else -> docs }
+    var kind by remember { mutableStateOf(0) }
+    val kinds = listOf<Pair<String, (Long) -> Boolean>>(
+        "Todos" to { _ -> true }, "Ventas" to { t -> t == 31L || t == 32L || t == 45L }, "Compras (E41)" to { t -> t == 41L },
+        "Gastos menores (E43)" to { t -> t == 43L }, "Notas" to { t -> t == 33L || t == 34L },
+    )
+    val list = when (filter) { 1 -> pending; 2 -> bad; else -> docs }.filter { kinds[kind].second(it.type) }
     val cloud = app.repo.fiscal.cloudMode
     val canSend = app.repo.role != NetRole.CLIENT && !cloud
 
@@ -750,14 +755,23 @@ fun FiscalDocsScreen() {
             )
             Text(unused.joinToString(" · ") { "${it.first} (${Time.date(it.second)})" }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
+        if (docs.any { it.type == 41L || it.type == 43L || it.type == 33L }) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            kinds.forEachIndexed { i, (label, _) -> com.vitrinapos.ui.components.FlatFilterChip(selected = kind == i, onClick = { kind = i }, label = { Text(label) }) }
+        }
         if (docs.isEmpty()) Text("Todavía no hay comprobantes. Aparecen aquí al cobrar con la facturación electrónica activa.", color = AppTheme.extra.muted)
         list.forEach { d ->
             AppCard(onClick = d.saleId?.takeIf { it > 0 }?.let { sid -> { app.open(Screen.SaleDetail(sid)) } }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(d.encf, fontWeight = FontWeight.Bold)
-                        Text("${Money.format(d.total, sym)} · ${EcfType.of(d.type.toInt()).short}" + (d.buyerName.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                        Text("${Money.format(d.total, sym)} · ${EcfType.of(d.type.toInt()).short}" + (d.buyerName.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
+                            (if (d.type == 41L && d.buyerRnc.isNotBlank()) " · ${TaxId.format(d.buyerRnc)}" else ""),
                             fontSize = 12.sp, color = AppTheme.extra.muted)
+                        if (d.type == 41L) {
+                            fun cents(tag: String) = Regex("<$tag>([0-9.]+)</$tag>").find(d.xml)?.groupValues?.get(1)?.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0L
+                            val ret = cents("TotalITBISRetenido") + cents("TotalISRRetencion")
+                            if (ret > 0) Text("Retenido ${Money.format(ret, sym)}", fontSize = 12.sp, color = AppTheme.extra.warn)
+                        }
                         EcfDeliveryLine(d)
                         if (d.buyerApproval.isNotBlank()) Text(
                             if (d.buyerApproval == "APPROVED") "El cliente la aprobó · ${d.buyerApprovalAt?.let { Time.date(it) } ?: ""}"
@@ -1057,7 +1071,7 @@ fun EcfDeliveryBlock(d: com.vitrinapos.db.EcfDoc) {
 
 /** Se puede volver a emitir: la DGII lo rechazó (o quedó con error), es de una venta y no se reemplazó ya. */
 fun canReissue(d: com.vitrinapos.db.EcfDoc) =
-    (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) && d.replacedBy.isBlank() && d.type != 34L && (d.saleId ?: 0) > 0 && d.id > 0
+    (d.status == EcfStatus.REJECTED || d.status == EcfStatus.ERROR) && d.replacedBy.isBlank() && d.type != 34L && d.type != 33L && (d.saleId ?: 0) > 0 && d.id > 0
 
 /**
  * "Volver a emitir": la venta recibe un comprobante nuevo, con otro número e-NCF y los datos del cliente corregidos.

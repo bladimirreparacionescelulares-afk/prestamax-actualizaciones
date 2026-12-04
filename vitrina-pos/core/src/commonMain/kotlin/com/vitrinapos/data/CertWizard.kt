@@ -120,9 +120,22 @@ object CertWizard {
             issuedAt = now, sequenceExpires = if (t == EcfType.CONSUMO || t == EcfType.NOTA_CREDITO) null else expires,
             payments = pay, reference = r,
         )
+        // Compras (E41): a un suplidor con cédula, con el ITBIS y el ISR del servicio retenidos.
+        val purchase = EcfDraft(
+            type = EcfType.COMPRAS, encf = Ecf.encf(EcfType.COMPRAS, 1), emitter = e, buyer = EcfBuyer("00113918205", "SUPLIDOR DE PRUEBA"),
+            lines = listOf(
+                EcfLine("Servicio de reparación", "", 1.0, 500_000, taxable = true, service = true, itbisRet = 90_000, isrRet = 50_000),
+                EcfLine("Materiales", "", 6.0, 25_000, taxable = true),
+            ), pricesIncludeTax = false, taxRate = rate, issuedAt = now, sequenceExpires = expires,
+        )
+        // Gastos menores (E43): un parqueo.
+        val minor = EcfDraft(
+            type = EcfType.GASTOS_MENORES, encf = Ecf.encf(EcfType.GASTOS_MENORES, 1), emitter = e,
+            lines = listOf(EcfLine("Parqueo", "", 1.0, 35_000, taxable = false, service = true)), pricesIncludeTax = true, taxRate = rate, issuedAt = now, sequenceExpires = expires,
+        )
         return listOf(
             d(EcfType.CREDITO_FISCAL, 1), d(EcfType.CONSUMO, 1, EcfBuyer()), d(EcfType.NOTA_DEBITO, 1, r = ref.copy(code = 3, reason = "")),
-            d(EcfType.NOTA_CREDITO, 1, r = ref), d(EcfType.GUBERNAMENTAL, 1),
+            d(EcfType.NOTA_CREDITO, 1, r = ref), purchase, minor, d(EcfType.GUBERNAMENTAL, 1),
         ).map { dr -> dr.copy(payments = listOf(EcfPayment(EcfPay.CASH, Ecf.totals(dr).total))) }
     }
 
@@ -211,6 +224,12 @@ object CertWizard {
         c.connectTimeout = 8_000; c.readTimeout = 8_000; c.instanceFollowRedirects = true
         return try { c.responseCode.also { runCatching { (if (it < 400) c.inputStream else c.errorStream)?.close() } } } finally { c.disconnect() }
     }
+}
+
+/** Línea del comprobante de compras (E41). [price] sin ITBIS, en centavos. */
+@Serializable
+data class PurchaseEcfLine(val name: String, val qty: Double, val price: Long, val service: Boolean, val taxable: Boolean = true) {
+    val amount: Long get() = kotlin.math.round(qty * price).toLong()
 }
 
 /** Un caso del set de pruebas de la DGII (una fila del Excel del portal de certificación). */

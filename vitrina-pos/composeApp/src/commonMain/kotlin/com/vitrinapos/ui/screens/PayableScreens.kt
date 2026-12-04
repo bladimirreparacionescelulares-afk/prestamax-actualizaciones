@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +96,9 @@ fun PayablesScreen() {
     val paid by produceState(emptyList<Payable>(), open, tab) { value = if (tab == 2) app.repo.paidPayables(Time.addDays(Time.startOfDay(), -90)) else emptyList() }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Cuentas por pagar", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            if (app.settings.fiscalEnabled && app.allows(Screen.PurchaseEcf)) OutlinedButton(onClick = { app.open(Screen.PurchaseEcf) }, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Rounded.ReceiptLong, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Compra sin comprobante (E41)", maxLines = 1)
+            }
             SquareIconButton(Icons.Rounded.Add, "Nueva cuenta", primary = true) { app.open(Screen.PayableForm()) }
         }
         Column(

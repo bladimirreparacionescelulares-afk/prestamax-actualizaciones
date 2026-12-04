@@ -951,7 +951,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         if (op.kind != CashMoveType.IN && op.amount > expectedCashSync(session))
                             throw RuleException("No hay tanto efectivo en la caja")
                         db.cashSessionQueries.insertMove(session.id, op.kind, op.amount, op.note.trim(), op.user, now)
-                        JsonNull
+                        // Gasto con comprobante de gasto menor (E43).
+                        if (op.ecf43 && op.kind == CashMoveType.EXPENSE) {
+                            if (!fiscal.active) throw RuleException("Activa la facturación electrónica para emitir el comprobante de gasto menor")
+                            val e = fiscal.issueMinorExpense(op.note, op.amount, now)
+                            fiscal.store(e, null, op.deviceId, now)
+                            JsonPrimitive(e.encf)
+                        } else JsonNull
                     }
                     is Op.CloseCash -> {
                         val s = db.cashSessionQueries.selectById(op.sessionId).executeAsOneOrNull()
@@ -1007,6 +1013,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.VoidPurchase -> { voidPurchaseLocal(op, now); JsonNull }
                     is Op.MoveStock -> JsonPrimitive(moveStockLocal(op, now))
                     is Op.SavePayable -> JsonPrimitive(savePayableLocal(op, now))
+                    is Op.IssuePurchaseEcf -> JsonPrimitive(issuePurchaseLocal(op, now))
+                    is Op.IssueDebitNote -> JsonPrimitive(debitNoteLocal(op, now))
                     is Op.PayPayable -> JsonPrimitive(payPayableLocal(op, now))
                     is Op.VoidPayablePayment -> { voidPayablePaymentLocal(op, now); JsonNull }
                     is Op.VoidPayable -> { voidPayableLocal(op, now); JsonNull }
@@ -1391,6 +1399,51 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (auto) p.docNumber else op.docNumber.trim(), if (auto) p.amount else op.amount, if (auto) p.balance else op.amount - paid, op.dueAt,
             if (auto) "" else recurring, op.note.trim(), now, op.id)
         return op.id
+    }
+
+    /** Comprobante de compras (E41): se emite, queda la cuenta por pagar al suplidor y la de las retenciones a la DGII. */
+    private fun issuePurchaseLocal(op: Op.IssuePurchaseEcf, now: Long): String {
+        if (!fiscal.active) throw RuleException("Activa la facturación electrónica para emitir comprobantes de compras")
+        if (op.payMethod.isNotBlank() && (op.payMethod !in PaymentMethods.all || op.payMethod == PaymentMethods.CREDIT)) throw RuleException("Forma de pago no válida")
+        val e = fiscal.issuePurchase(op, now)
+        fiscal.store(e, null, op.deviceId.ifBlank { deviceId }, now)
+        val lines = fiscal.purchaseLines(op.lines, currentSettings().taxRate, op.itbisRetPct, op.isrRetPct)
+        val itbisRet = lines.sumOf { it.itbisRet }
+        val isrRet = lines.sumOf { it.isrRet }
+        val sym = currentSettings().currencySymbol
+        val toPay = e.total - itbisRet - isrRet
+        val note = listOfNotNull(
+            "ITBIS retenido ${Money.format(itbisRet, sym)}".takeIf { itbisRet > 0 }, "ISR retenido ${Money.format(isrRet, sym)}".takeIf { isrRet > 0 },
+        ).joinToString(" · ")
+        db.payableQueries.insert(Payables.OTHER, op.supplierId, op.name.trim(), "Compra sin comprobante (${e.encf})", e.encf, null, null, toPay, toPay, now,
+            "", note, op.user, now, now)
+        val payableId = db.payableQueries.lastId().executeAsOne().also { tagBranch("payable", it) }
+        // Lo retenido se le paga a la DGII en la declaración del mes siguiente (IR-17 el ISR, IT-1 el ITBIS).
+        if (itbisRet + isrRet > 0) {
+            val due = Time.addDays(Time.startOfMonth(Time.addDays(Time.startOfMonth(now), 32)), 9)
+            db.payableQueries.insert(Payables.OTHER, null, "DGII", "Retenciones del ${e.encf} (IR-17 / IT-1)", e.encf, null, null, itbisRet + isrRet, itbisRet + isrRet,
+                due, "", note, op.user, now, now)
+            tagBranch("payable", db.payableQueries.lastId().executeAsOne())
+        }
+        if (op.payMethod.isNotBlank() && toPay > 0) payPayableLocal(Op.PayPayable(payableId, toPay, op.payMethod, "", op.deviceId, op.user), now)
+        return e.encf
+    }
+
+    /** Nota de débito (E33) sobre una venta facturada; lo cobrado en efectivo entra a la caja. */
+    private fun debitNoteLocal(op: Op.IssueDebitNote, now: Long): String {
+        if (!fiscal.active) throw RuleException("Activa la facturación electrónica para emitir notas de débito")
+        val sale = db.saleQueries.selectById(op.saleId).executeAsOneOrNull() ?: throw RuleException("La venta no existe")
+        if (sale.status == SaleStatus.VOID) throw RuleException("La venta está anulada")
+        val original = db.fiscalQueries.docBySale(op.saleId).executeAsList().mainEcf() ?: throw RuleException("Esta venta no tiene comprobante electrónico")
+        if (op.concept.isBlank()) throw RuleException("Escribe el motivo del cargo")
+        if (op.amount <= 0) throw RuleException("Escribe el monto")
+        if (op.method !in listOf(PaymentMethods.CASH, PaymentMethods.CARD, PaymentMethods.TRANSFER)) throw RuleException("Forma de pago no válida")
+        val session = if (op.method == PaymentMethods.CASH) db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() else null
+        if (op.method == PaymentMethods.CASH && session == null && currentSettings().requireCash) throw RuleException("La caja de este equipo está cerrada. Ábrela para cobrar en efectivo.")
+        val e = fiscal.issueDebitNote(original, op.concept, op.amount, op.taxable, op.method, now)
+        fiscal.store(e, op.saleId, op.deviceId.ifBlank { deviceId }, now)
+        if (session != null) db.cashSessionQueries.insertMove(session.id, CashMoveType.IN, e.total, "Nota de débito ${e.encf} · ${op.concept.trim()}", op.user, now)
+        return e.encf
     }
 
     private fun payPayableLocal(op: Op.PayPayable, now: Long): Long {
@@ -2138,7 +2191,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 "Cerró la caja" to join("contado ${m(op.counted)}", if (diff == 0L) "cuadra" else if (diff > 0) "sobran ${m(diff)}" else "faltan ${m(-diff)}",
                     op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
-            is Op.CashMove -> "${CashMoveType.label(op.kind)} de caja" to join(m(op.amount), op.note)
+            is Op.CashMove -> "${CashMoveType.label(op.kind)} de caja" to join(m(op.amount), op.note, if (op.ecf43) "con E43" else "")
+            is Op.IssuePurchaseEcf -> "Comprobante de compras (E41)" to join(op.name, m(op.lines.sumOf { it.amount }))
+            is Op.IssueDebitNote -> "Nota de débito" to join(op.concept, m(op.amount))
             is Op.SetUserPermissions -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió permisos" to it.name }
             is Op.SaveBranch -> if (op.id == null) "Creó una sucursal" to op.name.trim()
                 else db.branchQueries.selectById(op.id).executeAsOneOrNull()?.let { old ->
@@ -3907,7 +3962,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         )
     }
 
-    suspend fun cashMove(kind: String, amount: Long, note: String) { run(Op.CashMove(deviceId, kind, amount, note, userName)) }
+    /** Devuelve el e-NCF del comprobante de gasto menor, si se emitió. */
+    suspend fun cashMove(kind: String, amount: Long, note: String, ecf43: Boolean = false): String? =
+        (run(Op.CashMove(deviceId, kind, amount, note, userName, ecf43)) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    suspend fun issuePurchaseEcf(supplierId: Long?, name: String, idNumber: String, lines: List<PurchaseEcfLine>, itbisPct: Int, isrPct: Int, payMethod: String): String =
+        (run(Op.IssuePurchaseEcf(supplierId, name, idNumber, lines, itbisPct, isrPct, payMethod, deviceId, userName)) as JsonPrimitive).content
+
+    suspend fun issueDebitNote(saleId: Long, concept: String, amount: Long, taxable: Boolean, method: String): String =
+        (run(Op.IssueDebitNote(saleId, concept, amount, taxable, method, deviceId, userName)) as JsonPrimitive).content
 
     /** Efectivo esperado en la caja de este equipo: monto inicial + ventas en efectivo desde la apertura. */
     suspend fun expectedCash(session: CashSession): Long = withContext(io) { expectedCashSync(session) }

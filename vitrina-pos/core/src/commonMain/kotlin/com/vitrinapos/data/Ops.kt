@@ -125,7 +125,9 @@ sealed class Op {
 
     /** Entrada o salida de efectivo en la caja abierta de un equipo. */
     @Serializable @SerialName("cashMove")
-    data class CashMove(val deviceId: String, val kind: String, val amount: Long, val note: String, val user: String) : Op()
+    data class CashMove(val deviceId: String, val kind: String, val amount: Long, val note: String, val user: String,
+        /** Gasto con su comprobante de gasto menor (E43). */
+        val ecf43: Boolean = false) : Op()
 
     /**
      * Abono a ventas a crédito. Con [saleId] va a esa venta; si no, a las ventas pendientes del cliente, de la más vieja a la más nueva.
@@ -264,6 +266,23 @@ sealed class Op {
     data class SavePayable(
         val id: Long?, val kind: String, val supplierId: Long?, val supplierName: String, val concept: String, val docNumber: String,
         val amount: Long, val dueAt: Long?, val recurring: String, val note: String, val user: String = "",
+    ) : Op()
+
+    /**
+     * Comprobante de compras (E41): compra o servicio a quien no da comprobante fiscal, con las retenciones de ITBIS e ISR.
+     * Queda como cuenta por pagar por lo que se le paga al suplidor; con [payMethod] se paga en el momento. Devuelve el e-NCF.
+     */
+    @Serializable @SerialName("ecfPurchase")
+    data class IssuePurchaseEcf(
+        val supplierId: Long?, val name: String, val idNumber: String, val lines: List<PurchaseEcfLine>,
+        val itbisRetPct: Int, val isrRetPct: Int, val payMethod: String, val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Nota de débito (E33) sobre una venta facturada: un cargo adicional (intereses, un cargo olvidado). Devuelve el e-NCF. */
+    @Serializable @SerialName("ecfDebitNote")
+    data class IssueDebitNote(
+        val saleId: Long, val concept: String, val amount: Long, val taxable: Boolean, val method: String,
+        val deviceId: String = "", val user: String = "",
     ) : Op()
 
     /** Pago (o abono) a una cuenta por pagar. Si es en efectivo, sale de la caja abierta del equipo. Devuelve el id del pago. */
