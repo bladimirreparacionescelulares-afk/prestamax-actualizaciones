@@ -169,7 +169,7 @@ fun MoreScreen() {
             if (me != null) item(span = { GridItemSpan(maxLineSpan) }) {
                 AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(me.name, 44.dp)
+                        com.vitrinapos.ui.components.UserAvatar(me.name, app.repo.users.collectAsState().value.firstOrNull { it.id == me.id }?.photo ?: me.photo, 44.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(me.name, fontWeight = FontWeight.SemiBold)

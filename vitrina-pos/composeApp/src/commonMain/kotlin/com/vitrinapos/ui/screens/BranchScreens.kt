@@ -282,7 +282,7 @@ fun BranchDetailScreen(id: Long, embedded: Boolean = false) {
             here.forEach { u ->
                 AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(u.name, 36.dp); Spacer(Modifier.width(10.dp))
+                        com.vitrinapos.ui.components.UserAvatar(u.name, u.photo, 36.dp); Spacer(Modifier.width(10.dp))
                         Text(u.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Text(Roles.label(u.role) + if (app.repo.branchesOf(u).isEmpty()) " · todas" else "", fontSize = 13.sp, color = AppTheme.extra.muted)
                     }

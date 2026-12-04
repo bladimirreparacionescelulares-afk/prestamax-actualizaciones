@@ -110,7 +110,7 @@ object Rules {
         is Op.ReissueEcf -> listOf(Permission.FISCAL, Permission.VOID_SALES)
         // Un equipo solo libera sus propios números (se le pone su equipo al recibirla).
         is Op.ReleaseFiscalBlocks -> null
-        is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches -> listOf(Permission.USERS)
+        is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches, is Op.SetUserProfile -> listOf(Permission.USERS)
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> listOf(Permission.ADJUST_STOCK)
         is Op.LogEvent -> null

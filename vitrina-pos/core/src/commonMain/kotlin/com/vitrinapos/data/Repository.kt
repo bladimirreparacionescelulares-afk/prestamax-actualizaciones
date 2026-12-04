@@ -368,6 +368,25 @@ class RuleException(message: String) : IllegalStateException(message)
 const val MAIN_BRANCH = 1L
 
 /** Problema con el nombre de un usuario (null si está bien). Debe tener letras: así no se confunde con un PIN. */
+/** Revisa la ficha del empleado: lo que no cuadra se dice en palabras sencillas. */
+fun userProfileProblem(p: Op.SetUserProfile): String? {
+    fun digits(x: String) = x.count { it.isDigit() }
+    return when {
+        p.phone.isNotBlank() && digits(p.phone) !in 7..15 -> "Revisa el teléfono"
+        p.emergencyPhone.isNotBlank() && digits(p.emergencyPhone) !in 7..15 -> "Revisa el teléfono de emergencia"
+        p.cedula.isNotBlank() && digits(p.cedula) != 11 -> "La cédula tiene 11 números"
+        p.hiredAt < 0 || p.hiredAt > Time.now() + 366L * 24 * 3600 * 1000 -> "Revisa la fecha de entrada"
+        p.photo.length > 80 || p.photo.any { !(it.isLetterOrDigit() || it in "_.-") } -> "La foto no es válida"
+        else -> null
+    }
+}
+
+/** Cédula dominicana con guiones: 001-1234567-8. */
+fun formatCedula(x: String): String {
+    val d = x.filter { it.isDigit() }
+    return if (d.length == 11) "${d.take(3)}-${d.substring(3, 10)}-${d.last()}" else x.trim()
+}
+
 fun userNameProblem(name: String): String? = when {
     name.isBlank() -> "Escribe el nombre de la persona"
     name.none { it.isLetter() } -> "Escribe el nombre de la persona, no números"
@@ -1057,6 +1076,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.PayLinkOpened -> { db.payLinkQueries.opened(now, now, op.id); JsonNull }
                     is Op.LogEvent -> JsonNull
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
+                    is Op.SetUserProfile -> { setUserProfileLocal(op); JsonNull }
                     is Op.SaveBranch -> JsonPrimitive(saveBranchLocal(op, now))
                     is Op.SendTransfer -> JsonPrimitive(sendTransferLocal(op, now))
                     is Op.ReceiveTransfer -> { receiveTransferLocal(op, now); JsonNull }
@@ -1935,6 +1955,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return "$code|$secret"
     }
 
+    private fun setUserProfileLocal(op: Op.SetUserProfile) {
+        db.appUserQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
+        userProfileProblem(op)?.let { throw RuleException(it) }
+        db.appUserQueries.setProfile(
+            op.photo.trim(), op.phone.trim().take(20), formatCedula(op.cedula).take(20), op.jobTitle.trim().take(40), op.hiredAt,
+            op.address.trim().take(120), op.emergencyName.trim().take(60), op.emergencyPhone.trim().take(20), op.notes.trim().take(300), op.id,
+        )
+    }
+
     private fun setWashPhotosLocal(op: Op.SetWashPhotos, now: Long) {
         val t = db.washQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese turno no existe")
         val list = op.photos.split(',').map { it.trim() }.filter { it.isNotBlank() }
@@ -2349,6 +2378,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.IssuePurchaseEcf -> "Comprobante de compras (E41)" to join(op.name, m(op.lines.sumOf { it.amount }))
             is Op.IssueDebitNote -> "Nota de débito" to join(op.concept, m(op.amount))
             is Op.SetUserPermissions -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió permisos" to it.name }
+            // Sin los datos personales en la actividad: solo quién.
+            is Op.SetUserProfile -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió la ficha de un usuario" to it.name }
             is Op.SaveBranch -> if (op.id == null) "Creó una sucursal" to op.name.trim()
                 else db.branchQueries.selectById(op.id).executeAsOneOrNull()?.let { old ->
                     when {
@@ -4345,6 +4376,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun repairEvents(id: Long) = withContext(io) { db.repairQueries.eventsByRepair(id).executeAsList() }
 
     // ================= Usuarios =================
+
+    suspend fun setUserProfile(p: Op.SetUserProfile) { run(p) }
 
     suspend fun saveUser(id: Long?, name: String, pin: String?, role: String, active: Boolean): Long {
         // El PIN se guarda con sal (cada vez distinto): el toque repetido se reconoce por lo que escribió la persona.

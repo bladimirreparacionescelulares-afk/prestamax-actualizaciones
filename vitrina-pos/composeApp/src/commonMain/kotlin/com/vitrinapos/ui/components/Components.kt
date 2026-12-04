@@ -280,6 +280,15 @@ fun Avatar(name: String, size: Dp = 40.dp, square: Boolean = false, solid: Boole
     }
 }
 
+/** Foto de la persona (usuario/empleado), o sus iniciales si no tiene. */
+@Composable
+fun UserAvatar(name: String, photo: String?, size: Dp = 40.dp, solid: Boolean = false) {
+    val app = LocalAppState.current
+    val bmp = rememberImage(app.repo.imageFile(photo), (size.value * 3).toInt().coerceAtLeast(120))
+    if (bmp == null) Avatar(name, size, solid = solid)
+    else Image(bmp, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(CircleShape))
+}
+
 /** Colores del logo de Vitrina POS. */
 val BrandGreen = Color(0xFF0B5E4E)
 val BrandGreenLight = Color(0xFF14806A)

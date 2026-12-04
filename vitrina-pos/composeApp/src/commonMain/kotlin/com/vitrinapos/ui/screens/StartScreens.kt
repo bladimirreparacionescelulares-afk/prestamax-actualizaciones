@@ -150,7 +150,7 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
                 users.filter { app.repo.worksAt(it) && (member == null || it.id == member) }.forEach { u ->
                     AppCard(Modifier.fillMaxWidth(), onClick = { selected = u }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            com.vitrinapos.ui.components.Avatar(u.name, 46.dp)
+                            com.vitrinapos.ui.components.UserAvatar(u.name, u.photo, 46.dp)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(u.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
@@ -179,6 +179,7 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
     } else {
         PinPad(
             title = chosen.name,
+            photo = chosen.photo,
             subtitle = if (app.lockedUserId == chosen.id) "Se bloqueó por inactividad. Escribe tu PIN" else "Escribe tu PIN",
             check = { pin, final -> app.repo.pinAttempt(chosen, pin, final).also { if (it is com.vitrinapos.data.Repository.PinResult.Ok) lastPin = pin } },
             onSuccess = {
@@ -199,7 +200,7 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
 @Composable
 fun PinPad(
     title: String, subtitle: String, check: (String, Boolean) -> com.vitrinapos.data.Repository.PinResult,
-    onSuccess: () -> Unit, onBack: (() -> Unit)? = null,
+    onSuccess: () -> Unit, onBack: (() -> Unit)? = null, photo: String? = null,
 ) {
     var entered by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -248,7 +249,7 @@ fun PinPad(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        com.vitrinapos.ui.components.Avatar(title, 64.dp, solid = true)
+        com.vitrinapos.ui.components.UserAvatar(title, photo, 72.dp, solid = true)
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(4.dp))

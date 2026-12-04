@@ -599,7 +599,7 @@ private fun SideBar(app: AppState) {
                         .clickable { menu = true }.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Avatar(me.name, 34.dp)
+                    com.vitrinapos.ui.components.UserAvatar(me.name, app.repo.users.collectAsState().value.firstOrNull { it.id == me.id }?.photo ?: me.photo, 34.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(me.name, fontWeight = FontWeight.SemiBold, maxLines = 1, fontSize = 14.sp)

@@ -473,6 +473,13 @@ sealed class Op {
     @Serializable @SerialName("user")
     data class SaveUser(val id: Long?, val name: String, val pinHash: String?, val role: String, val active: Boolean) : Op()
 
+    /** Ficha del usuario como empleado (foto, contacto y datos básicos). Aparte de [SaveUser] para que los equipos viejos no la borren. */
+    @Serializable @SerialName("userProfile")
+    data class SetUserProfile(
+        val id: Long, val photo: String = "", val phone: String = "", val cedula: String = "", val jobTitle: String = "", val hiredAt: Long = 0,
+        val address: String = "", val emergencyName: String = "", val emergencyPhone: String = "", val notes: String = "",
+    ) : Op()
+
     companion object {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "op" }
     }

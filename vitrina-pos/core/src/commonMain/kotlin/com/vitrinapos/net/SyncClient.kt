@@ -157,6 +157,7 @@ class SyncClient(
             when (c.t) {
                 "product", "quoteItem" -> row.str("imagePath")
                 "repairOrder", "washTicket" -> row.str("photos")
+                "appUser" -> row.str("photo")
                 "setting" -> if (row.str("key") == "logoPath") row.str("content") else null
                 else -> null
             }
@@ -167,7 +168,7 @@ class SyncClient(
                 if (resp.data.isNotBlank()) File(repo.imagesDir, File(n).name).writeBytes(Base64.getDecoder().decode(resp.data))
             }
         }
-        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder", "washTicket")
+        if (names.isNotEmpty()) repo.driver.notifyListeners("product", "setting", "repairOrder", "washTicket", "appUser")
     }
 
     private fun JsonObject.str(k: String): String? = this[k]?.jsonPrimitive?.contentOrNull
