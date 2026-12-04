@@ -409,6 +409,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.WashSetup -> com.vitrinapos.ui.screens.WashSetupScreen()
         Screen.Bookings -> com.vitrinapos.ui.screens.BookingsScreen()
         Screen.WashTv -> com.vitrinapos.ui.screens.WashTvScreen()
+        Screen.WashWashers -> com.vitrinapos.ui.screens.WashersScreen()
         is Screen.BookingForm -> com.vitrinapos.ui.screens.BookingFormScreen(screen.kind)
         is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)
         is Screen.SupplierForm -> SupplierFormScreen(screen.id)

@@ -62,6 +62,14 @@ object WashItems {
     fun encode(items: List<WashItem>): String = json.encodeToString(list, items)
 }
 
+/** Lo de un lavador en un período: para pagarle su comisión y sus propinas. */
+data class WasherPay(
+    val name: String, val pct: Int, val washes: Int, val services: Long, val commission: Long, val tips: Long, val avgMinutes: Int,
+    val tickets: List<com.vitrinapos.db.WashTicket>,
+) {
+    val toPay get() = commission + tips
+}
+
 object Washes {
     /** "L-034" para el ticket y la pantalla. */
     fun turn(number: Long) = "L-" + number.toString().padStart(3, '0')

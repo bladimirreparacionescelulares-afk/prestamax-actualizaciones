@@ -566,6 +566,34 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /** Pago de un lavador: sus lavados del período, la comisión, las propinas y el total (con línea para firmar). */
+        fun forWasherPay(s: AppSettings, w: com.vitrinapos.data.WasherPay, period: String): Ticket {
+            val t = of(s)
+            val sym = s.currencySymbol
+            header(t, s)
+            t.separator()
+            t.title("PAGO DE LAVADOR")
+            t.center(w.name, Style.Big)
+            t.center(period)
+            t.separator()
+            w.tickets.forEach { x ->
+                t.pair("${com.vitrinapos.data.Washes.turn(x.number)} ${x.plate}".trim(), Money.plain(x.total))
+                if (x.tip > 0) t.pair("   Propina", Money.plain(x.tip))
+            }
+            t.separator()
+            t.pair("Lavados", w.washes.toString())
+            t.pair("Servicios", Money.format(w.services, sym))
+            t.pair("Comisión", Money.format(w.commission, sym))
+            t.pair("Propinas", Money.format(w.tips, sym))
+            t.pair("TOTAL A PAGAR", Money.format(w.toPay, sym), Style.Bold)
+            if (w.avgMinutes > 0) t.pair("Tiempo promedio", "${w.avgMinutes} min")
+            t.blank(); t.blank()
+            t.center("______________________________".take(t.width - 4))
+            t.center("Recibido por ${w.name}")
+            footer(t, s)
+            return t
+        }
+
         /** Cartel para el mostrador: "Reserva desde tu celular" con el QR de la página de reservas. */
         fun forBookingPoster(s: AppSettings, url: String, what: String): Ticket {
             val t = of(s)

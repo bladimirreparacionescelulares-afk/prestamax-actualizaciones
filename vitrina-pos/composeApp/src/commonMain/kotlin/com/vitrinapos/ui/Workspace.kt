@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalCarWash
@@ -93,6 +94,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
         ModuleItem("Servicios y precios", Icons.Rounded.Sell, Screen.WashServices),
+        ModuleItem("Lavadores y pagos", Icons.Rounded.Payments, Screen.WashWashers),
         ModuleItem("Bahías y lavadores", Icons.Rounded.Groups, Screen.WashSetup),
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
         ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),

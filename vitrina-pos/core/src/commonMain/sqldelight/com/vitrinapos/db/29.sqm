@@ -1,0 +1,3 @@
+-- Versión 29 -> 30: lavadores (propina del turno y la comisión que tenía el lavador al lavarlo).
+ALTER TABLE washTicket ADD COLUMN tip INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE washTicket ADD COLUMN washerPct INTEGER NOT NULL DEFAULT -1;

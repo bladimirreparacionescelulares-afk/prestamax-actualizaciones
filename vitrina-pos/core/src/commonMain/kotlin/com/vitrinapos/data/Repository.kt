@@ -1011,6 +1011,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.ImportProducts -> importLocal(op, now)
                     is Op.SaveWashTicket -> JsonPrimitive(saveWashLocal(op, now))
                     is Op.SetWashStatus -> { setWashStatusLocal(op, now); JsonNull }
+                    is Op.SetWashTip -> { setWashTipLocal(op, now); JsonNull }
                     is Op.CreateBooking -> JsonPrimitive(createBookingLocal(op, now))
                     is Op.SetBookingStatus -> { setBookingStatusLocal(op, now); JsonNull }
                     is Op.MoveBooking -> { moveBookingLocal(op, now); JsonNull }
@@ -1720,8 +1721,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val delivered = if (op.status == WashStatus.DELIVERED) now else null
         // Al volver atrás (por error), se quitan las horas que ya no aplican.
         val back = WashStatus.flow.indexOf(op.status).let { it >= 0 && it < WashStatus.flow.indexOf(t.status) }
-        db.washQueries.setStatus(op.status, (if (op.bay > 0) op.bay else t.bay.toInt()).toLong(), op.washer.trim().ifBlank { t.washer },
+        val washer = op.washer.trim().ifBlank { t.washer }
+        // La comisión que tenía el lavador al lavarlo: si después se le cambia, lo ya lavado no cambia.
+        val pct = when {
+            washer.isBlank() -> -1L
+            washer == t.washer && t.washerPct >= 0 -> t.washerPct
+            else -> (Therapists.parse(currentSettings().washers).firstOrNull { it.name == washer }?.pct ?: 0).toLong()
+        }
+        db.washQueries.setStatus(op.status, (if (op.bay > 0) op.bay else t.bay.toInt()).toLong(), washer, pct,
             if (op.status == WashStatus.QUEUE) null else started, if (back && op.status != WashStatus.READY) null else ready, delivered, now, op.id)
+    }
+
+    /** Lavadero: la propina del turno (para el lavador). */
+    private fun setWashTipLocal(op: Op.SetWashTip, now: Long) {
+        val t = db.washQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese turno no existe")
+        if (t.status == WashStatus.CANCELLED) throw RuleException("Ese turno se canceló")
+        if (op.tip !in 0..10_000_000) throw RuleException("Revisa el monto de la propina")
+        if (t.washer.isBlank()) throw RuleException("Ese turno no tiene lavador")
+        db.washQueries.setTip(op.tip, now, t.id)
     }
 
     // ================= Reservas en línea =================
@@ -3175,6 +3192,29 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         items, note, bay, washer, reservation, userName)).asId()
 
     suspend fun setWashStatus(id: Long, status: String, bay: Int = 0, washer: String = "") { run(Op.SetWashStatus(id, status, bay, washer, userName)) }
+    suspend fun setWashTip(id: Long, tip: Long) { run(Op.SetWashTip(id, tip, userName)) }
+
+    /**
+     * Lo de cada lavador en un período (para pagarle): lavados, lo cobrado en servicios, su comisión (con el porcentaje
+     * que tenía al lavar), propinas y tiempo promedio de lavado. Cuenta lo que quedó listo o se entregó en el período.
+     */
+    suspend fun washerReport(from: Long, to: Long): List<WasherPay> = withContext(io) {
+        val s = currentSettings()
+        val products = HashMap<Long, Product?>()
+        fun product(id: Long) = products.getOrPut(id) { db.productQueries.selectById(id).executeAsOneOrNull() }
+        val tickets = db.washQueries.washed(from, to).executeAsList().filter { it.washer.isNotBlank() }
+        val names = (Therapists.parse(s.washers).map { it.name } + tickets.map { it.washer }).distinct()
+        names.map { name ->
+            val mine = tickets.filter { it.washer == name }
+            // La comisión va sobre los servicios de lavado (no sobre productos como un ambientador).
+            fun services(t: WashTicket) = WashItems.parse(t.items).filter { i -> i.productId == null || product(i.productId!!)?.isService == 1L }
+                .sumOf { Math.round(it.price * it.qty) }
+            val commission = mine.sumOf { t -> Math.round(services(t) * (t.washerPct.coerceAtLeast(0)) / 100.0) }
+            val times = mine.mapNotNull { t -> val a = t.startedAt; val b = t.readyAt; if (a != null && b != null && b > a) (b - a) / 60_000 else null }
+            WasherPay(name, Therapists.parse(s.washers).firstOrNull { it.name == name }?.pct ?: mine.lastOrNull()?.washerPct?.toInt() ?: 0,
+                mine.size, mine.sumOf { services(it) }, commission, mine.sumOf { it.tip }, if (times.isEmpty()) 0 else times.average().toInt(), mine)
+        }.filter { it.washes > 0 || Therapists.parse(s.washers).any { t -> t.name == it.name } }
+    }
 
     /** Las líneas para cobrar un turno en Vender (sin tocar existencias: son servicios). */
     fun washCartLines(t: WashTicket): List<CartLine> = WashItems.parse(t.items).map { i ->

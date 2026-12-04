@@ -819,6 +819,7 @@ fun WashTicketDetailScreen(id: Long) {
     var starting by remember { mutableStateOf<WashTicket?>(null) }
     var cancel by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var tipOpen by remember { mutableStateOf(false) }
     starting?.let { StartWashDialog(app, it, board) { starting = null } }
 
     val x = t
@@ -832,6 +833,26 @@ fun WashTicketDetailScreen(id: Long) {
     if (cancel) ConfirmDialog("Cancelar el turno ${Washes.turn(x.number)}", "El vehículo sale de la lista de turnos. No se puede deshacer.", "Cancelar turno",
         onConfirm = { cancel = false; scope.launch { runCatching { app.repo.setWashStatus(x.id, WashStatus.CANCELLED) }.onFailure { app.toast(it.message ?: "No se pudo") } } },
         onDismiss = { cancel = false }, destructive = true)
+    if (tipOpen) {
+        var tip by remember { mutableStateOf<Long?>(x.tip.takeIf { it > 0 }) }
+        AlertDialog(
+            onDismissRequest = { tipOpen = false },
+            title = { Text("Propina para ${x.washer}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Se suma a lo que se le paga a ${x.washer} en “Lavadores y pagos”.", fontSize = 13.sp, color = ex.muted)
+                    MoneyInput(tip, { tip = it }, "Propina")
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    tipOpen = false
+                    scope.launch { runCatching { app.repo.setWashTip(x.id, tip ?: 0) }.onSuccess { app.toast("Propina anotada") }.onFailure { app.toast(it.message ?: "No se pudo") } }
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { tipOpen = false }) { Text("Cancelar") } },
+        )
+    }
     val (waits, _) = remember(board, now, s.washBays) { waitsOf(board, s.washBays, now) }
     val items = WashItems.parse(x.items)
     val isOpen = x.status in WashStatus.open
@@ -946,6 +967,10 @@ fun WashTicketDetailScreen(id: Long) {
                 val number = whatsappNumber(x.phone, s.whatsappCountry)
                 if (isOpen && number != null) OutlinedButton(onClick = { sendWashWhatsApp(app, x) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp)) {
                     Text(if (x.status == WashStatus.READY) "Avisar por WhatsApp" else "Escribir por WhatsApp", fontWeight = FontWeight.Bold)
+                }
+                if (x.washer.isNotBlank() && x.status != WashStatus.CANCELLED && x.status != WashStatus.QUEUE) OutlinedButton(onClick = { tipOpen = true },
+                    shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp)) {
+                    Text(if (x.tip > 0) "Propina: ${Money.format(x.tip, sym)}" else "Propina", fontWeight = FontWeight.Bold)
                 }
                 if (isOpen && x.saleId == null) Button(onClick = { app.chargeWash(x) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta)) {

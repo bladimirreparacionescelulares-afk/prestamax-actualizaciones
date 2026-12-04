@@ -306,6 +306,10 @@ sealed class Op {
     @Serializable @SerialName("washStatus")
     data class SetWashStatus(val id: Long, val status: String, val bay: Int = 0, val washer: String = "", val user: String = "") : Op()
 
+    /** Lavadero: la propina del turno (para su lavador). */
+    @Serializable @SerialName("washTip")
+    data class SetWashTip(val id: Long, val tip: Long, val user: String = "") : Op()
+
     /**
      * Reserva en línea (página pública) o del mostrador, del lavadero o de masajes. Los precios, la hora libre y los límites
      * se revisan al guardarla (no se confía en lo que mande la página). Devuelve su id.

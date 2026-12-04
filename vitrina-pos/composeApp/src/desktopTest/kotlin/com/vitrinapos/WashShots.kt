@@ -11,6 +11,7 @@ import com.vitrinapos.data.VehicleType
 import com.vitrinapos.data.WashItem
 import com.vitrinapos.data.WashPrices
 import com.vitrinapos.data.WashStatus
+import com.vitrinapos.data.Time
 import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.ui.ScanWedge
 import kotlinx.coroutines.flow.first
@@ -62,6 +63,44 @@ class WashShots {
     }
 
     @Test
+    fun pagoDeLavadores() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("lavadores").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        runBlocking {
+            repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero", onboarded = true, washBays = 3, washers = "Pedro:20;Luis:30")))
+            repo.saveUser(null, "Ana", "2468", Roles.ADMIN, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
+            repo.seedWashServices()
+            val sv = repo.washServices(repo.products.first { it.size >= 5 })
+            val completo = sv.first { it.name == "Lavado completo" }
+            val ambientador = repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Ambientador", "", null, null, 5_000, 15_000, 10.0, 1.0, "und", true, true, null, ""))
+            fun item(p: com.vitrinapos.db.Product) = WashItem(p.id, p.name, WashPrices.parse(p.washPrices)!!.priceFor(VehicleType.CARRO, p.price), 40)
+            // Pedro lava dos: uno con un ambientador (la comisión no cuenta el producto) y deja propina en uno.
+            val a = repo.saveWashTicket(null, "A1", VehicleType.CARRO, "", "", null, "", "", listOf(item(completo), WashItem(ambientador, "Ambientador", 15_000, 0)))
+            val b = repo.saveWashTicket(null, "B2", VehicleType.CARRO, "", "", null, "", "", listOf(item(completo)))
+            val c = repo.saveWashTicket(null, "C3", VehicleType.CARRO, "", "", null, "", "", listOf(item(completo)))
+            for (id in listOf(a, b)) { repo.setWashStatus(id, WashStatus.WASHING, 1, "Pedro"); repo.setWashStatus(id, WashStatus.READY) }
+            repo.setWashStatus(c, WashStatus.WASHING, 2, "Luis"); repo.setWashStatus(c, WashStatus.READY)
+            repo.setWashTip(b, 10_000)
+            // Después le suben la comisión a Pedro: lo que ya lavó no cambia.
+            repo.updateSettings { it.copy(washers = "Pedro:50;Luis:30") }
+            val today = Time.startOfDay()
+            val r = repo.washerReport(today, Time.addDays(today, 1)).associateBy { it.name }
+            val pedro = r.getValue("Pedro")
+            assertEquals(2, pedro.washes)
+            assertEquals(100_000L, pedro.services)          // 2 × RD$500 (sin el ambientador)
+            assertEquals(20_000L, pedro.commission)         // 20 %
+            assertEquals(10_000L, pedro.tips)
+            assertEquals(30_000L, pedro.toPay)
+            assertEquals(15_000L, r.getValue("Luis").commission) // 30 % de RD$500
+            // Sin lavador no se anota propina; un turno cancelado tampoco.
+            val q = repo.saveWashTicket(null, "D4", VehicleType.CARRO, "", "", null, "", "", listOf(item(completo)))
+            assertTrue(runCatching { repo.setWashTip(q, 5_000) }.isFailure)
+        }
+    }
+
+    @Test
     fun espera() {
         val now = 10_000_000L
         // 2 bahías: dos lavando (les faltan 20 y 10), tres en cola de 40, 20 y 30.
@@ -109,6 +148,8 @@ class WashShots {
                 if (v.status == WashStatus.DETAIL || v.status == WashStatus.READY) repo.setWashStatus(id, WashStatus.DETAIL)
                 if (v.status == WashStatus.READY) repo.setWashStatus(id, WashStatus.READY)
             }
+            // Propinas para el reporte de lavadores.
+            repo.washBoard().first().filter { it.status == WashStatus.READY }.forEach { repo.setWashTip(it.id, 10_000) }
             // Un turno ya pagado (para ver "Pagado").
             val paid = repo.washBoard().first().first { it.plate == "G101010" }
             repo.recordSale(repo.washCartLines(paid), null, 0, com.vitrinapos.data.PaymentMethods.CASH, paid.total, null, washTicketId = paid.id)
@@ -130,6 +171,8 @@ class WashShots {
             Triple("lav-nuevo-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
             Triple("lav-detalle-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketDetail(washing.id)) },
             Triple("lav-menu-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.mainMenuOpen = true },
+            Triple("lav-lavadores-pc", 1280 to 860) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
+            Triple("lav-lavadores-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
             Triple("lav-tv-pc", 1600 to 900) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTv) },
             Triple("lav-tv-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTv) },
         )
