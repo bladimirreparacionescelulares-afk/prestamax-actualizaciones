@@ -571,8 +571,18 @@ fun CheckoutScreen() {
     val totals = app.repo.totalsFor(app.cart, app.cartDiscount, s)
     // Tarjetas de regalo de monto: pagan parte (o todo); el resto se cobra con la forma de pago.
     val giftTotal = app.cartGiftPays.sumOf { it.amount }.coerceAtMost(totals.total)
-    val due = totals.total - giftTotal
-    val payMethod = if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
+    // Depósitos pagados en línea (reservas): se descuentan y van en la misma factura como pago con tarjeta.
+    val unapplied by remember { app.repo.unappliedPaymentsFlow() }.collectAsState(emptyList())
+    androidx.compose.runtime.LaunchedEffect(app.cartWashId, unapplied.size) {
+        val wash = app.cartWashId ?: return@LaunchedEffect
+        unapplied.filter { p -> p.bookingId?.let { app.repo.db.bookingQueries.byId(it).executeAsOneOrNull()?.washTicketId } == wash }
+            .forEach { if (it.id !in app.cartPrepaid) app.cartPrepaid.add(it.id) }
+    }
+    val prepaidList = unapplied.filter { it.id in app.cartPrepaid }
+    val prepaidTotal = prepaidList.sumOf { it.amount }
+    val prepaidOver = prepaidTotal > totals.total - giftTotal
+    val due = (totals.total - giftTotal - prepaidTotal).coerceAtLeast(0)
+    val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
     val change = (received ?: due) - due
     val bigConsumo = s.fiscalEnabled && ecfType == com.vitrinapos.fiscal.EcfType.CONSUMO && totals.total >= com.vitrinapos.fiscal.Ecf.RFCE_LIMIT
     val fiscalOk = !s.fiscalEnabled || ((!needsRnc && !bigConsumo) || (buyerCheck.valid && buyerName.isNotBlank()))
@@ -587,7 +597,7 @@ fun CheckoutScreen() {
     val down = (downPayment ?: 0L).coerceAtLeast(0)
     val creditLeft = totals.total - down
     val overLimit = creditClient != null && owedNow + creditLeft > creditClient.creditLimit
-    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total && !overLimit && giftTotal == 0L)
+    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total && !overLimit && giftTotal == 0L && prepaidTotal == 0L)
     // Centro de masajes: un paquete queda en la ficha del cliente, o de quien lo recibe si es un regalo.
     val allProducts by app.repo.products.collectAsState()
     val hasPackage = s.modSpa && app.cart.any { l -> (allProducts.firstOrNull { it.id == l.productId }?.sessions ?: 0L) > 0L }
@@ -598,7 +608,7 @@ fun CheckoutScreen() {
     val packageOk = !hasPackage || (if (gift) giftTo != null else app.cartClient != null)
     // Un plan del lavadero necesita su cliente (la membresía queda a su nombre).
     val washPlanOk = app.cartWashPlan == null || app.cartClient != null
-    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
+    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -624,6 +634,7 @@ fun CheckoutScreen() {
                     giftClientId = if (hasPackage && gift) giftTo?.id else null, giftFrom = if (hasPackage && gift) giftFrom.trim() else "",
                     giftPays = app.cartGiftPays.toList(),
                     washTicketId = app.cartWashId,
+                    prepaid = prepaidList.map { it.id },
                     washPlan = app.cartWashPlan?.takeIf { wp -> app.cart.any { it.productId == wp.productId } },
                 )
             }.getOrElse {
@@ -728,8 +739,10 @@ fun CheckoutScreen() {
                 } else if (app.cartClient == null) Text("Elige el cliente (arriba) para que el paquete quede en su ficha.", fontSize = 12.sp, color = AppTheme.extra.warn)
             }
             CheckoutGiftCards(due)
-            if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
-            else Text("Forma de pago" + if (giftTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
+            if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)
+            if (due == 0L && prepaidTotal > 0) Text("Toda la venta ya está pagada en línea.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
+            else if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
+            else Text("Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
             if (payMethod != PaymentMethods.GIFT) {
             val methods = if (app.can(com.vitrinapos.data.Permission.SELL_CREDIT)) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -945,4 +958,33 @@ fun DiscountDialog(gross: Long, current: Long, symbol: String, maxFree: Long = g
             }
         },
     )
+}
+
+
+/** Depósitos pagados en línea: el de la reserva que se cobra sale marcado; se pueden usar otros (del mismo cliente). */
+@Composable
+private fun CheckoutPrepaid(list: List<com.vitrinapos.db.Payment>, over: Boolean, currency: String) {
+    val app = LocalAppState.current
+    var all by remember { mutableStateOf(false) }
+    val chosen = list.filter { it.id in app.cartPrepaid }
+    val shown = if (all || chosen.isEmpty() && list.size <= 3) list else chosen
+    AppCard(color = AppTheme.extra.okSoft) {
+        Text("Pagado en línea", fontWeight = FontWeight.Bold)
+        Text("Depósitos de reservas pagados con tarjeta. Marca el de este cliente: se descuenta del total.", fontSize = 12.sp, color = AppTheme.extra.muted)
+        shown.forEach { p ->
+            val on = p.id in app.cartPrepaid
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { if (on) app.cartPrepaid.remove(p.id) else app.cartPrepaid.add(p.id) }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(on, { if (on) app.cartPrepaid.remove(p.id) else app.cartPrepaid.add(p.id) })
+                Column(Modifier.weight(1f)) {
+                    Text(p.clientName.ifBlank { "Cliente" }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(listOf(p.concept, p.card, com.vitrinapos.data.Payments.providerName(p.provider)).filter { it.isNotBlank() }.joinToString(" · "),
+                        fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
+                }
+                Text(Money.format(p.amount, currency), fontWeight = FontWeight.Bold)
+            }
+        }
+        if (!all && shown.size < list.size) TextButton(onClick = { all = true }) { Text("Usar otro depósito (${list.size - shown.size})") }
+        if (over) Text("Lo pagado en línea es más que el total: quita un depósito o agrega lo que falta.", fontSize = 12.sp, color = AppTheme.extra.danger)
+    }
 }

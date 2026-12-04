@@ -114,7 +114,13 @@ object Rules {
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> listOf(Permission.ADJUST_STOCK)
         is Op.LogEvent -> null
+        // Los anota solo la nube (deny los rechaza si vienen de un equipo).
+        is Op.StartPayment, is Op.SetPaymentResult, is Op.ExpirePayments -> listOf(Permission.SETTINGS)
+        is Op.RefundPayment -> listOf(Permission.VOID_SALES)
     }
+
+    /** Operaciones que solo hace la nube: un equipo no puede decir que un cobro con tarjeta se aprobó. */
+    fun cloudOnly(op: Op) = op is Op.StartPayment || op is Op.SetPaymentResult || op is Op.ExpirePayments
 
     fun can(user: AppUser, p: Permission) = p in Permissions.effective(user.role, user.permissions)
 
@@ -123,6 +129,7 @@ object Rules {
      * Un usuario puede cambiar su propio PIN aunque no administre usuarios.
      */
     fun deny(op: Op, user: AppUser?): String? {
+        if (cloudOnly(op)) return "Los cobros con tarjeta los anota la nube"
         if (user == null) return null
         if (user.active != 1L) return "Tu usuario está desactivado"
         if (op is Op.SaveUser && op.id == user.id && op.role == user.role && op.active && op.name.trim() == user.name) return null
@@ -161,7 +168,8 @@ object Rules {
             is Op.WashMemberCard -> op.copy(user = name)
             is Op.MarkWashReminded -> op.copy(user = name)
             // Desde un equipo del negocio: es del mostrador (las de la página pública entran por otra puerta).
-            is Op.CreateBooking -> op.copy(user = name, source = com.vitrinapos.data.BookingSource.COUNTER)
+            is Op.CreateBooking -> op.copy(user = name, source = com.vitrinapos.data.BookingSource.COUNTER, withDeposit = false)
+            is Op.RefundPayment -> op.copy(user = name)
             is Op.SetBookingStatus -> op.copy(user = name, by = name)
             is Op.MoveBooking -> op.copy(user = name, byClient = false)
             is Op.ArriveBooking -> op.copy(user = name)
@@ -193,7 +201,7 @@ object Rules {
             is Op.ReissueEcf -> op.copy(user = name, deviceId = deviceId)
             is Op.AnswerReceivedEcf -> op.copy(user = name)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
-            is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && (k != "fiscalCertCopies" || v.isEmpty()) })
+            is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op
         }
     }

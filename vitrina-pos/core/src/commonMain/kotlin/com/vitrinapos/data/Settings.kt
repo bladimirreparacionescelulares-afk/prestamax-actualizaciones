@@ -97,6 +97,14 @@ data class AppSettings(
     val washRenewMsg: String = "",
     /** Reportes DGII: tipos de gasto del 606 por suplidor y por línea, e ITBIS escritos a mano. */
     val dgii606: String = "",
+    /** Cobros en línea: cuentas conectadas (las pone la nube; sin claves), práctica y depósito de las reservas. */
+    val payAccounts: String = "",
+    val payPractice: Boolean = false,
+    val payDeposit: Boolean = false,
+    val payDepositProvider: String = "PRACTICE",
+    val payDepositPct: Int = 30,
+    val payDepositMin: Long = 30_000,
+    val payCancelHours: Int = 2,
     /** Lavadero: lo más que cubre el lavado gratis (centavos; 0 = el servicio completo). */
     val washStampCap: Long = 0,
     val modImei: Boolean = true,
@@ -239,6 +247,13 @@ data class AppSettings(
         "washStampsEvery" to washStampsEvery.toString(),
         "washRenewMsg" to washRenewMsg,
         "dgii606" to dgii606,
+        "payAccounts" to payAccounts,
+        "payPractice" to payPractice.toString(),
+        "payDeposit" to payDeposit.toString(),
+        "payDepositProvider" to payDepositProvider,
+        "payDepositPct" to payDepositPct.toString(),
+        "payDepositMin" to payDepositMin.toString(),
+        "payCancelHours" to payCancelHours.toString(),
         "washStampCap" to washStampCap.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
@@ -310,6 +325,7 @@ data class AppSettings(
             fun s(k: String, def: String) = m[k] ?: def
             fun b(k: String, def: Boolean) = m[k]?.toBooleanStrictOrNull() ?: def
             fun i(k: String, def: Int) = m[k]?.toIntOrNull() ?: def
+            fun l(k: String, def: Long) = m[k]?.toLongOrNull() ?: def
             return AppSettings(
                 businessName = s("businessName", d.businessName),
                 businessTagline = s("businessTagline", d.businessTagline),
@@ -376,6 +392,13 @@ data class AppSettings(
                 washStampsEvery = i("washStampsEvery", d.washStampsEvery).coerceIn(0, 50),
                 washRenewMsg = s("washRenewMsg", d.washRenewMsg).take(600),
                 dgii606 = s("dgii606", d.dgii606).take(60_000),
+                payAccounts = s("payAccounts", d.payAccounts).take(500),
+                payPractice = b("payPractice", d.payPractice),
+                payDeposit = b("payDeposit", d.payDeposit),
+                payDepositProvider = s("payDepositProvider", d.payDepositProvider),
+                payDepositPct = i("payDepositPct", d.payDepositPct).coerceIn(0, 100),
+                payDepositMin = l("payDepositMin", d.payDepositMin).coerceAtLeast(0),
+                payCancelHours = i("payCancelHours", d.payCancelHours).coerceIn(0, 72),
                 washStampCap = m["washStampCap"]?.toLongOrNull()?.coerceAtLeast(0) ?: d.washStampCap,
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),

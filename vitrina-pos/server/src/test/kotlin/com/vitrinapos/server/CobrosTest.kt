@@ -1,0 +1,260 @@
+package com.vitrinapos.server
+
+import com.vitrinapos.data.BookingKind
+import com.vitrinapos.data.BookingStatus
+import com.vitrinapos.data.CartLine
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.PaymentMethods
+import com.vitrinapos.data.Payments
+import com.vitrinapos.data.Time
+import com.vitrinapos.data.VehicleType
+import com.vitrinapos.net.DeviceCredentials
+import com.vitrinapos.net.Message
+import com.vitrinapos.net.OpRequest
+import com.vitrinapos.net.PayAccountReq
+import com.vitrinapos.net.PayProviderReq
+import com.vitrinapos.net.SignupRequest
+import com.vitrinapos.net.TokenRequest
+import com.vitrinapos.net.TokenResponse
+import com.vitrinapos.net.UserLoginRequest
+import com.vitrinapos.net.UserTokenResponse
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.forms.submitForm
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.parameters
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import java.nio.file.Files
+import java.sql.DriverManager
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** Cobros en línea: depósito de reservas con práctica, Azul (firma) y CardNET (consulta), devoluciones y vencidos. */
+class CobrosTest {
+    private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
+    private lateinit var dbName: String
+    private lateinit var server: VitrinaServer
+
+    @BeforeTest
+    fun setUp() {
+        dbName = "vt_" + Secure.digits(10)
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
+        val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
+        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), "admin-" + Secure.token(16))
+        server = VitrinaServer(cfg, ControlStore(url), Tenants(cfg.dataDir, cfg.masterKey), LogMailer())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        server.tenants.close(); server.control.close()
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("DROP DATABASE IF EXISTS $dbName") }
+    }
+
+    private val json = Json(Op.json) { explicitNulls = false }
+
+    private fun ApplicationTestBuilder.api(): HttpClient {
+        application { vitrinaApi(server) }
+        return createClient { install(ContentNegotiation) { json(json) }; followRedirects = false }
+    }
+
+    private suspend inline fun <reified T> HttpClient.postJson(path: String, body: T, token: String? = null, user: String? = null, ip: String = "10.0.0.1"): HttpResponse =
+        post(path) {
+            contentType(ContentType.Application.Json); setBody(body)
+            header("X-Forwarded-For", ip)
+            token?.let { header("Authorization", "Bearer $it") }
+            user?.let { header("X-Usuario", it) }
+        }
+
+    private class Session(val biz: Long, val token: String, val user: String)
+
+    private suspend fun HttpClient.business(): Session {
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest("cobros@bladi.com", "Clave2026", "Bladimir", "Lavadero Bladi", "CARWASH", "1234", "Caja 1", "Android")).body()
+        val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
+        val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
+        val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
+        return Session(c.businessId, t.token, u.token)
+    }
+
+    private suspend fun HttpClient.op(s: Session, op: Op): HttpResponse = postJson("/v1/operaciones", OpRequest(Secure.token(8), op), s.token, s.user)
+
+    private fun tomorrowAt(h: Int) = Time.addDays(Time.startOfDay(), 1) + h * 3_600_000L
+
+    private val settings = mapOf("bookingOn" to "true", "bookingSlug" to "lavadero-bladi", "bookingDays" to "1,2,3,4,5,6,7", "bookingOpen" to "08:00",
+        "bookingClose" to "18:00", "bookingMinHours" to "0", "bookingStep" to "30", "bookingPerPhone" to "5")
+
+    /** Saca el número de orden de la página de práctica. */
+    private fun order(html: String) = Regex("/v1/pago/lavadero-bladi/([A-Z0-9]+)/").find(html)!!.groupValues[1]
+
+    @Test
+    fun depositoDeReservas() = testApplication {
+        val c = api()
+        val s = c.business()
+        val repo = server.tenants.repo(s.biz)
+        repo.seedWashServices()
+        val svc = repo.bookableServices(BookingKind.WASH)
+        val completo = svc.first { it.name == "Lavado completo" }.id
+        val encerado = svc.first { it.name == "Encerado" }.id
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(settings + mapOf("payPractice" to "true", "payDeposit" to "true", "payDepositProvider" to Payments.PRACTICE))).status)
+
+        // Un equipo no puede decir que un cobro se aprobó ni poner cuentas conectadas.
+        assertEquals(HttpStatusCode.Forbidden, c.op(s, Op.SetPaymentResult(1, Payments.APPROVED)).status)
+        c.op(s, Op.SaveSettings(mapOf("payAccounts" to "AZUL:REAL:9999")))
+        assertEquals("", repo.currentSettings().payAccounts)
+
+        val info: PubInfo = c.get("/v1/reservas/lavadero-bladi/datos").body()
+        assertEquals(PubDeposit(30, 30_000, 2, "Práctica", true), info.deposit)
+        val tok = Reservas(server).token("lavadero-bladi", System.currentTimeMillis() - 10_000)
+        fun req(at: Long, phone: String) = PubBookingReq(BookingKind.WASH, at, listOf(completo, encerado), "Ana Rosario", phone, "", VehicleType.YIPETA.name, "", "", "", tok)
+
+        // La reserva guarda su hora mientras paga el 30 % (o el mínimo).
+        val r1 = c.postJson("/v1/reservas/lavadero-bladi", req(tomorrowAt(10), "8095550101"))
+        assertEquals(HttpStatusCode.OK, r1.status, r1.bodyAsText())
+        val b1: PubBooking = r1.body()
+        assertEquals(BookingStatus.HOLD, b1.status)
+        assertEquals(105_000L, b1.total)
+        assertEquals(31_500L, b1.deposit)
+        assertEquals(105_000L, b1.rest)
+        assertTrue(b1.practice && b1.holdUntil > System.currentTimeMillis())
+        assertEquals(listOf("Lavado completo", "Encerado"), b1.lines.map { it.name })
+        // La hora queda ocupada para los demás.
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.postJson("/v1/reservas/lavadero-bladi", req(tomorrowAt(10), "8095550102"), ip = "10.0.0.2").status)
+
+        // Paga en la página de práctica: primero rechazada (sigue esperando), luego aprobada.
+        val link = "/v1/reservas/lavadero-bladi/r/${b1.code}/pagar?k=${b1.secret}"
+        val p1 = c.get(link)
+        assertTrue("form-action 'self' https://pagos.azul.com.do" in p1.headers["Content-Security-Policy"]!!)
+        val o1 = order(p1.bodyAsText())
+        val no = c.submitForm("/v1/pago/lavadero-bladi/$o1/practica", parameters { append("r", "no") })
+        assertEquals(HttpStatusCode.Found, no.status)
+        assertTrue(no.headers["Location"]!!.endsWith("/reservas/lavadero-bladi/r/${b1.code}?k=${b1.secret}&pago=no"))
+        val declined: PubBooking = c.get("/v1/reservas/lavadero-bladi/r/${b1.code}?k=${b1.secret}").body()
+        assertEquals(BookingStatus.HOLD, declined.status)
+        assertTrue("Fondos insuficientes" in declined.payNote)
+        val o2 = order(c.get(link).bodyAsText())
+        val ok = c.submitForm("/v1/pago/lavadero-bladi/$o2/practica", parameters { append("r", "ok") })
+        assertTrue(ok.headers["Location"]!!.endsWith("&pago=ok"))
+        val paid: PubBooking = c.get("/v1/reservas/lavadero-bladi/r/${b1.code}?k=${b1.secret}").body()
+        assertEquals(BookingStatus.CONFIRMED, paid.status)
+        assertEquals(31_500L, paid.paid)
+        assertEquals(73_500L, paid.rest)
+        assertEquals("Visa ••1111", paid.payCard)
+        // Un aviso repetido del banco no cambia nada.
+        c.submitForm("/v1/pago/lavadero-bladi/$o1/practica", parameters { append("r", "ok") })
+        assertEquals(31_500L, repo.bookingById(repo.bookingByCode(b1.code)!!.id)!!.paid)
+
+        // Al cobrar en el mostrador se descuenta el depósito.
+        val dep = repo.db.paymentQueries.unapplied().executeAsList().single()
+        val sale = Op.RecordSale(listOf(CartLine(completo, "Lavado completo", "", 1.0, 105_000, 0, false, null, false, service = true)), null, "Ana Rosario", 0, PaymentMethods.CASH, 73_500,
+            null, "", null, "", System.currentTimeMillis(), prepaid = listOf(dep.id))
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.OpenCash(0, "", "")).status)
+        c.op(s, sale).let { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+        assertNotNull(repo.db.paymentQueries.byId(dep.id).executeAsOne().saleId)
+        // No se puede usar dos veces.
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.op(s, sale.copy(createdAt = System.currentTimeMillis() + 1)).status)
+
+        // Cancela a tiempo: el depósito queda por devolver; el negocio lo devuelve.
+        val b2: PubBooking = c.postJson("/v1/reservas/lavadero-bladi", req(tomorrowAt(12), "8095550103"), ip = "10.0.0.3").body()
+        val o3 = order(c.get("/v1/reservas/lavadero-bladi/r/${b2.code}/pagar?k=${b2.secret}").bodyAsText())
+        c.submitForm("/v1/pago/lavadero-bladi/$o3/practica", parameters { append("r", "ok") })
+        val gone: PubBooking = c.postJson("/v1/reservas/lavadero-bladi/r/${b2.code}/cancelar?k=${b2.secret}", "").body()
+        assertEquals(BookingStatus.CANCELLED, gone.status)
+        assertEquals(Payments.TO_REFUND, gone.refund)
+        val p3 = repo.db.paymentQueries.byOrder(o3).executeAsOne()
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.RefundPayment(p3.id, "Devuelto en el portal")).status)
+        assertEquals(Payments.REFUNDED, repo.db.paymentQueries.byId(p3.id).executeAsOne().status)
+
+        // Nadie pagó: a los 20 minutos la hora se suelta.
+        val b3: PubBooking = c.postJson("/v1/reservas/lavadero-bladi", req(tomorrowAt(14), "8095550104"), ip = "10.0.0.4").body()
+        server.pay.sweep(repo, System.currentTimeMillis() + 21 * 60_000)
+        val b3x = repo.bookingByCode(b3.code)!!
+        assertEquals(BookingStatus.CANCELLED, b3x.status)
+        assertEquals("Sin pago", b3x.cancelledBy)
+        assertEquals(Payments.EXPIRED, repo.db.paymentQueries.byBooking(b3x.id).executeAsList().single().status)
+
+        // ---------- Azul: claves cifradas, formulario firmado y respuesta revisada ----------
+        val save = c.postJson("/v1/cobros/cuenta", PayAccountReq(Payments.AZUL, "TEST", mapOf("merchantId" to "39038540035", "merchantName" to "Lavadero Bladi", "authKey" to "clave-secreta-azul")), s.token, s.user)
+        assertEquals(HttpStatusCode.OK, save.status, save.bodyAsText())
+        assertEquals("AZUL:TEST:0035", repo.currentSettings().payAccounts)
+        assertTrue("clave-secreta-azul" !in (repo.metaGet("pay.AZUL") ?: ""))
+        c.op(s, Op.SaveSettings(mapOf("payDepositProvider" to Payments.AZUL)))
+        val b4: PubBooking = c.postJson("/v1/reservas/lavadero-bladi", req(tomorrowAt(15), "8095550105"), ip = "10.0.0.5").body()
+        assertEquals("Azul", b4.payBy)
+        val page = c.get("/v1/reservas/lavadero-bladi/r/${b4.code}/pagar?k=${b4.secret}").bodyAsText()
+        assertTrue("https://pruebas.azul.com.do/PaymentPage/Default.aspx" in page && "/reservas-app/pago.js" in page)
+        val o4 = Regex("name=\"OrderNumber\" value=\"([A-Z0-9]+)\"").find(page)!!.groupValues[1]
+        val creds = server.pay.creds(repo, Payments.AZUL)!!
+        val form = PayEngine.azulForm(creds, o4, 31_500, "http://localhost/v1/pago/lavadero-bladi/$o4/aprobado", "http://localhost/v1/pago/lavadero-bladi/$o4/rechazado", "http://localhost/v1/pago/lavadero-bladi/$o4/cancelado")
+        assertTrue("value=\"${form["AuthHash"]}\"" in page)
+        fun azulBack(hashOk: Boolean): Map<String, String> {
+            val p = linkedMapOf("OrderNumber" to o4, "Amount" to "31500", "AuthorizationCode" to "OK1234", "DateTime" to "20261205101500", "ResponseCode" to "ISO8583",
+                "IsoCode" to "00", "ResponseMessage" to "APROBADA", "ErrorDescription" to "", "RRN" to "123456789012")
+            val text = p.values.joinToString("") + "clave-secreta-azul"
+            p["AuthHash"] = if (hashOk) PayEngine.hmac512("clave-secreta-azul", text.toByteArray(Charsets.UTF_16LE)) else "00ff"
+            p["CardNumber"] = "411111******4021"; p["AzulOrderId"] = "44556677"
+            return p
+        }
+        // Una respuesta sin firma válida no se acepta.
+        val fake = c.get("/v1/pago/lavadero-bladi/$o4/aprobado?" + azulBack(false).entries.joinToString("&") { "${it.key}=${java.net.URLEncoder.encode(it.value, "UTF-8")}" })
+        assertTrue(fake.headers["Location"]!!.endsWith("&pago=no"))
+        assertEquals(BookingStatus.HOLD, repo.bookingByCode(b4.code)!!.status)
+        // Página vieja: se abre otro intento y llega la respuesta buena.
+        val o5 = Regex("name=\"OrderNumber\" value=\"([A-Z0-9]+)\"").find(c.get("/v1/reservas/lavadero-bladi/r/${b4.code}/pagar?k=${b4.secret}").bodyAsText())!!.groupValues[1]
+        fun back5() = azulBack(true).toMutableMap().also { m ->
+            m["OrderNumber"] = o5
+            val text = listOf("OrderNumber", "Amount", "AuthorizationCode", "DateTime", "ResponseCode", "IsoCode", "ResponseMessage", "ErrorDescription", "RRN").joinToString("") { m[it]!! } + "clave-secreta-azul"
+            m["AuthHash"] = PayEngine.hmac512("clave-secreta-azul", text.toByteArray(Charsets.UTF_16LE)).uppercase()
+        }
+        val good = c.get("/v1/pago/lavadero-bladi/$o5/aprobado?" + back5().entries.joinToString("&") { "${it.key}=${java.net.URLEncoder.encode(it.value, "UTF-8")}" })
+        assertTrue(good.headers["Location"]!!.endsWith("&pago=ok"))
+        val p5 = repo.db.paymentQueries.byOrder(o5).executeAsOne()
+        assertEquals(Payments.APPROVED, p5.status)
+        assertEquals("Visa ••4021", p5.card)
+        assertEquals("44556677", p5.ref)
+        assertEquals(BookingStatus.CONFIRMED, repo.bookingByCode(b4.code)!!.status)
+
+        // ---------- CardNET: sesión, su página y la consulta del resultado ----------
+        val calls = ArrayList<String>()
+        server.pay.http = { method, url, body ->
+            calls += "$method $url"
+            if (method == "POST") 200 to """{"SESSION":"S123","session-key":"K456"}"""
+            else 200 to """{"ResponseCode":"00","AuthorizationCode":"CN9988","RetrievalReferenceNumber":"777","CreditCardNumber":"5424********8810"}"""
+        }
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/cobros/cuenta", PayAccountReq(Payments.CARDNET, "TEST",
+            mapOf("merchantNumber" to "349000001", "merchantTerminal" to "77777777", "merchantType" to "7542", "merchantName" to "Lavadero Bladi")), s.token, s.user).status)
+        val tested: Message = c.postJson("/v1/cobros/cuenta/probar", PayProviderReq(Payments.CARDNET), s.token, s.user).body()
+        assertTrue("CardNET respondió bien" in tested.message)
+        c.op(s, Op.SaveSettings(mapOf("payDepositProvider" to Payments.CARDNET)))
+        val b6: PubBooking = c.postJson("/v1/reservas/lavadero-bladi", req(tomorrowAt(16), "8095550106"), ip = "10.0.0.6").body()
+        val cp = c.get("/v1/reservas/lavadero-bladi/r/${b6.code}/pagar?k=${b6.secret}").bodyAsText()
+        assertTrue("https://labservicios.cardnet.com.do/authorize" in cp && "value=\"S123\"" in cp)
+        val o6 = repo.db.paymentQueries.byBooking(repo.bookingByCode(b6.code)!!.id).executeAsList().last().orderNumber
+        val back6 = c.post("/v1/pago/lavadero-bladi/$o6/vuelta")
+        assertTrue(back6.headers["Location"]!!.endsWith("&pago=ok"))
+        assertTrue("GET https://labservicios.cardnet.com.do/sessions/S123?sk=K456" in calls)
+        assertEquals("Mastercard ••8810", repo.db.paymentQueries.byOrder(o6).executeAsOne().card)
+        assertEquals("", repo.metaGet("paysk.${repo.db.paymentQueries.byOrder(o6).executeAsOne().id}"))
+
+        // Quitar el proveedor con que se cobran los depósitos los apaga (la página deja de pedirlos).
+        c.postJson("/v1/cobros/cuenta/quitar", PayProviderReq(Payments.CARDNET), s.token, s.user)
+        assertEquals(false, repo.currentSettings().payDeposit)
+        assertEquals("AZUL:TEST:0035", repo.currentSettings().payAccounts)
+        val plain: PubInfo = c.get("/v1/reservas/lavadero-bladi/datos").body()
+        assertEquals(null, plain.deposit)
+    }
+}

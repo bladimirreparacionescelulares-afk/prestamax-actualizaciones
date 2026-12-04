@@ -11,6 +11,8 @@
   var mode = parts[1] === 'pantalla' ? 'tv' : parts[1] === 't' ? 'ticket' : parts[1] === 's' ? 'socio' : 'reserva';
   var ticketCode = mode === 'ticket' || mode === 'socio' ? decodeURIComponent(parts[2] || '') : '';
   var secret = new URLSearchParams(location.search).get('k') || '';
+  // Vuelta del banco: ?pago=ok (se muestra el comprobante) o ?pago=no (se pide otro intento).
+  var payBack = new URLSearchParams(location.search).get('pago') || '';
   var api = '/v1/reservas/' + encodeURIComponent(slug);
   var base = location.pathname.indexOf('/reservas/') === 0 ? '/reservas/' + slug : '/' + slug;
   var root = document.getElementById('app');
@@ -275,7 +277,7 @@
         code = b.code; secret = b.secret; showBooking(b, true);
       }).catch(function (e) { st.busy = false; st.error = e.message; render(); if (/llenó|hora/.test(e.message)) loadSlots(); });
     }
-    var bottom = bar(whenText() || 'Elige día y hora', money(total(), info.currency), 'Reservar', submit, true);
+    var bottom = bar(whenText() || 'Elige día y hora', money(total(), info.currency), info.deposit ? 'Continuar al pago' : 'Reservar', submit, true);
     btn = bottom.querySelector('button');
     var out = [
       h('section', null, h('button', { class: 'back', onclick: function () { st.step = 1; render(); }, text: '← Cambiar servicios' }),
@@ -285,7 +287,9 @@
         h('label', { text: 'Nombre' }), name, h('label', { text: 'WhatsApp' }), phone,
         plate ? [h('label', { text: 'Placa (opcional)' }), plate] : null,
         h('label', { text: 'Nota' }), note, trap,
-        h('p', { class: 'hint', text: (info.confirm ? 'El negocio confirma tu reserva y te avisa. ' : '') + 'Se paga en el local. Con tu enlace puedes cambiar la hora o cancelar.' })),
+        h('p', { class: 'hint', text: info.deposit
+          ? 'En el siguiente paso pagas un depósito con tarjeta para guardar tu hora; el resto lo pagas en el local.'
+          : (info.confirm ? 'El negocio confirma tu reserva y te avisa. ' : '') + 'Se paga en el local. Con tu enlace puedes cambiar la hora o cancelar.' })),
       bottom,
     ];
     setTimeout(function () { loadSlots(); check(); }, 0);
@@ -296,6 +300,10 @@
   var timer = null;
   function showBooking(b, fresh) {
     clearTimeout(timer);
+    if (b.status === 'HOLD') return showPay(b);
+    var justPaid = payBack === 'ok' && b.paid > 0;
+    if (payBack) { payBack = ''; history.replaceState(null, '', base + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret)); }
+    if (justPaid) fresh = true;
     document.body.className = b.kind === 'SPA' ? 'spa' : '';
     clear(root);
     if (info) add(root, header());
@@ -304,9 +312,12 @@
     var first = (b.name || '').split(' ')[0];
     var title = cancelled ? 'Reserva cancelada' : b.status === 'ARRIVED' ? '¡Ya llegaste!' : b.status === 'NO_SHOW' ? 'La reserva se cerró' :
       waiting ? (fresh ? '¡Recibimos tu reserva, ' + first + '!' : 'Tu reserva espera confirmación') : (fresh ? '¡Listo, ' + first + '! Tu reserva está hecha' : 'Tu reserva está confirmada');
+    if (b.paid > 0 && !cancelled && fresh) title = waiting ? 'Recibimos tu depósito. El negocio confirma tu reserva pronto' : '¡Listo! Tu reserva está confirmada';
     var top = h('div', { class: 'done' + (cancelled ? ' cancel' : waiting ? ' wait' : '') },
       h('div', { class: 'check', text: cancelled ? '✕' : waiting ? '…' : '✓' }),
-      h('h2', { text: title }), h('div', { class: 'when', text: b.whenText }),
+      h('h2', { text: title }),
+      b.paid > 0 && !cancelled ? h('div', { style: 'margin-bottom:4px', text: 'Recibimos tu depósito de ' + money(b.paid, b.currency) }) : null,
+      h('div', { class: 'when', text: b.whenText }),
       !cancelled ? h('div', { class: 'code', text: b.code }) : null,
       !cancelled && b.status !== 'ARRIVED' ? h('img', { class: 'qr', alt: 'Código QR de la reserva', src: api + '/r/' + encodeURIComponent(b.code) + '/qr.svg?k=' + encodeURIComponent(b.secret) }) : null,
       !cancelled && b.status !== 'ARRIVED' ? h('p', { class: 'hint', text: waiting ? 'El negocio la confirma pronto. Al llegar, muestra este código.' :
@@ -321,7 +332,21 @@
     add(root, h('div', { class: 'card' },
       h('div', { class: 'top' }, h('span', { text: [b.vehicle, b.plate].filter(Boolean).join(' · ') || (b.therapist ? 'Con ' + b.therapist : b.services[0] || '') }),
         h('span', { text: money(b.total, b.currency) })),
-      h('div', { class: 'sub', text: b.services.join(' · ') + ' · se paga en el local' })));
+      h('div', { class: 'sub', text: b.services.join(' · ') + (b.paid > 0 ? '' : ' · se paga en el local') })));
+    // Comprobante del depósito.
+    if (b.paid > 0 && !cancelled) {
+      add(root, h('div', { class: 'card rows' },
+        h('div', { class: 'r' }, h('span', { text: 'Código de reserva' }), h('b', { text: b.code })),
+        h('div', { class: 'r' }, h('span', { text: 'Cuándo' }), h('b', { text: b.whenText })),
+        h('div', { class: 'r' }, h('span', { text: 'Pagado' }), h('b', { text: money(b.paid, b.currency) + (b.payCard ? ' · ' + b.payCard : '') + (b.practice ? ' (práctica)' : '') })),
+        h('div', { class: 'r' }, h('span', { text: 'Pagas al llegar' }), h('b', { text: money(b.rest, b.currency) })),
+        b.cancelBefore ? h('div', { class: 'r' }, h('span', { text: 'Cancelas gratis hasta' }), h('b', { text: b.cancelBefore })) : null));
+      add(root, h('div', { class: 'foot' }, h('button', { class: 'link', onclick: function () { window.print(); }, text: '⬇ Guardar comprobante' })));
+    }
+    if (cancelled && b.refund) add(root, h('div', { class: 'refund', text:
+      b.refund === 'REFUNDED' ? 'Tu depósito ya se devolvió a tu tarjeta.' :
+      b.refund === 'TO_REFUND' ? 'Te devolvemos tu depósito a la misma tarjeta. Según tu banco, puede tardar unos días en verse.' :
+      'Cancelaste después de la hora límite (' + b.cancelBefore + '): el depósito no se devuelve.' }));
     var link = location.origin + base + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret);
     if (!cancelled && b.status !== 'ARRIVED' && b.status !== 'NO_SHOW') {
       add(root, h('div', { class: 'acts' },
@@ -341,13 +366,57 @@
     if (!cancelled && b.status !== 'NO_SHOW' && !(b.live && b.live.ready)) timer = setTimeout(refresh, b.live ? 20000 : 60000);
   }
 
+  // ---------- Paso 3: pagar el depósito (la hora queda guardada unos minutos) ----------
+  function showPay(b) {
+    document.body.className = b.kind === 'SPA' ? 'spa' : '';
+    clear(root);
+    if (info) add(root, header());
+    add(root, h('div', { class: 'steps' }, [1, 2, 3].map(function () { return h('i', { class: 'on' }); })));
+    add(root, h('div', { class: 'stepname', text: 'Paso 3 de 3 · Paga el depósito' }));
+    var failed = b.payNote || (payBack === 'no' ? 'El pago no se completó' : '');
+    if (payBack) { payBack = ''; history.replaceState(null, '', base + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret)); }
+    if (failed) add(root, h('div', { class: 'msg', text: 'Tu pago no pasó: ' + failed + '. Puedes intentarlo otra vez o con otra tarjeta.' }));
+    var lines = (b.lines && b.lines.length ? b.lines : b.services.map(function (n) { return { name: n, price: 0 }; }));
+    add(root, h('div', { class: 'card lines' }, h('h2', { style: 'margin:2px 0 4px', text: 'Tu reserva' }),
+      lines.map(function (l, i) {
+        return h('div', { class: 'ln' }, h('div', null, l.name + (i === 0 && b.vehicle ? ' · ' + b.vehicle : ''), i === 0 ? h('small', { text: b.whenText }) : null),
+          l.price ? h('b', { text: money(l.price, b.currency) }) : null);
+      }),
+      h('div', { class: 'ln tot' }, h('span', { text: 'Total' }), h('b', { text: money(b.total, b.currency) }))));
+    add(root, h('div', { class: 'paybox' }, h('small', { text: 'PAGA AHORA SOLO EL DEPÓSITO' }), h('div', { class: 'big', text: money(b.deposit, b.currency) }),
+      h('p', { text: 'El resto (' + money(b.total - b.deposit, b.currency) + ') lo pagas al llegar. Si cancelas antes de las ' + b.cancelBefore + ', te lo devolvemos completo.' })));
+    add(root, h('div', { class: 'opt' }, h('i', { class: 'rd' }), h('div', null, h('b', { text: 'Tarjeta de crédito o débito' }),
+      h('div', { class: 'brands' }, ['VISA', 'Mastercard', 'AMEX'].map(function (x) { return h('span', { text: x }); })))));
+    if (b.practice) add(root, h('div', { class: 'practice', text: 'Modo práctica: este negocio está probando los pagos en línea. No se cobra nada y no se pide tarjeta.' }));
+    add(root, h('a', { class: 'btn paybtn', style: 'text-align:center;text-decoration:none', href: api + '/r/' + encodeURIComponent(b.code) + '/pagar?k=' + encodeURIComponent(b.secret),
+      text: 'Pagar ' + money(b.deposit, b.currency) + ' y reservar' }));
+    add(root, h('div', { class: 'lock' }, h('span', { text: '🔒' }), h('span', { text: b.practice ? 'En práctica no escribes ninguna tarjeta.'
+      : 'Escribirás tu tarjeta en la página segura del banco (' + b.payBy + '). ' + b.business + ' nunca ve tus datos.' })));
+    var tm = h('div', { class: 'timer' });
+    add(root, tm);
+    (function tick() {
+      var left = Math.max(0, b.holdUntil - Date.now());
+      clear(tm);
+      if (left <= 0) { add(tm, 'Se acabó el tiempo para pagar. '); add(tm, h('a', { href: base, text: 'Haz la reserva otra vez' })); refresh(); return; }
+      var m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60;
+      add(tm, 'Guardamos tu hora por '); add(tm, h('b', { text: m + ':' + (sec < 10 ? '0' : '') + sec })); add(tm, ' minutos');
+      timer = setTimeout(tick, 1000);
+    })();
+    add(root, h('div', { class: 'foot' }, h('button', { class: 'link red', onclick: function () { cancelIt(b); }, text: 'Cancelar reserva' })));
+    add(root, h('div', { class: 'powered', text: 'Reservas con Vitrina POS' }));
+    window.scrollTo(0, 0);
+  }
+
   function refresh() {
     req('GET', api + '/r/' + encodeURIComponent(code) + '?k=' + encodeURIComponent(secret)).then(function (b) { showBooking(b, false); })
       .catch(function () { timer = setTimeout(refresh, 60000); });
   }
 
   function cancelIt(b) {
-    if (!confirm('¿Cancelar tu reserva de ' + b.whenText + '?')) return;
+    var extra = '';
+    if (b.paid > 0) extra = Date.now() < b.cancelAt ? '\n\nTe devolvemos tu depósito de ' + money(b.paid, b.currency) + '.'
+      : '\n\nYa pasó la hora límite (' + b.cancelBefore + '): el depósito de ' + money(b.paid, b.currency) + ' no se devuelve.';
+    if (!confirm('¿Cancelar tu reserva de ' + b.whenText + '?' + extra)) return;
     req('POST', api + '/r/' + encodeURIComponent(b.code) + '/cancelar?k=' + encodeURIComponent(b.secret)).then(function (x) { showBooking(x, false); })
       .catch(function (e) { alert(e.message); });
   }

@@ -21,7 +21,9 @@ CREATE TABLE booking (
   cancelledBy TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  deposit INTEGER NOT NULL DEFAULT 0,
+  paid INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX booking_start ON booking(startAt);
 CREATE INDEX booking_code ON booking(code);
@@ -51,12 +53,19 @@ UPDATE booking SET washTicketId = ?, status = 'ARRIVED', updatedAt = ? WHERE id 
 
 -- Las que ocupan lugar en ese rango (para saber cuántos caben).
 active:
-SELECT * FROM booking WHERE kind = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED') ORDER BY startAt;
+SELECT * FROM booking WHERE kind = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED', 'HOLD') ORDER BY startAt;
 
 -- Las reservas vivas de un teléfono ese día (contra abusos).
 ofPhone:
-SELECT COUNT(*) FROM booking WHERE phone = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED');
+SELECT COUNT(*) FROM booking WHERE phone = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED', 'HOLD');
 
 -- Lo que se ve en la app: de ayer en adelante y las que se crearon hace poco.
 recent:
 SELECT * FROM booking WHERE startAt >= ? OR createdAt >= ? ORDER BY startAt;
+
+-- Cobros en línea: depósito pedido y lo pagado.
+setDeposit:
+UPDATE booking SET deposit = ?, updatedAt = ? WHERE id = ?;
+
+setPaid:
+UPDATE booking SET paid = ?, updatedAt = ? WHERE id = ?;

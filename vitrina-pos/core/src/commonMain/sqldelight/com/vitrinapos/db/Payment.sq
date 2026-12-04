@@ -1,0 +1,70 @@
+-- Cobros en línea con tarjeta (depósitos de reservas, renovaciones, enlaces de pago). Los datos de la tarjeta nunca pasan por aquí.
+CREATE TABLE payment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  env TEXT NOT NULL DEFAULT '',
+  orderNumber TEXT NOT NULL,
+  bookingId INTEGER,
+  memberId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  concept TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  authCode TEXT NOT NULL DEFAULT '',
+  card TEXT NOT NULL DEFAULT '',
+  ref TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  saleId INTEGER,
+  refundedAt INTEGER,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX payment_order ON payment(orderNumber);
+CREATE INDEX payment_booking ON payment(bookingId);
+CREATE INDEX payment_created ON payment(createdAt);
+
+insert:
+INSERT INTO payment(kind, provider, env, orderNumber, bookingId, memberId, clientName, phone, concept, amount, status, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM payment WHERE id = ?;
+
+byOrder:
+SELECT * FROM payment WHERE orderNumber = ? LIMIT 1;
+
+byBooking:
+SELECT * FROM payment WHERE bookingId = ? ORDER BY id;
+
+recent:
+SELECT * FROM payment WHERE createdAt >= ? AND status != 'PENDING' ORDER BY createdAt DESC LIMIT ?;
+
+-- Depósitos aprobados que todavía no se aplicaron a una venta (para descontarlos al cobrar).
+unapplied:
+SELECT * FROM payment WHERE status = 'APPROVED' AND saleId IS NULL ORDER BY createdAt;
+
+setResult:
+UPDATE payment SET status = ?, authCode = ?, card = ?, ref = ?, message = ?, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE payment SET status = ?, message = ?, updatedAt = ? WHERE id = ?;
+
+setRefunded:
+UPDATE payment SET status = 'REFUNDED', refundedAt = ?, message = ?, updatedAt = ? WHERE id = ?;
+
+setSale:
+UPDATE payment SET saleId = ?, updatedAt = ? WHERE id = ?;
+
+-- Pagos que nunca se completaron (el cliente cerró la página del banco).
+stale:
+SELECT * FROM payment WHERE status = 'PENDING' AND createdAt < ?;
+
+-- Se anuló la venta: el depósito vuelve a quedar disponible.
+releaseSale:
+UPDATE payment SET saleId = NULL, updatedAt = ? WHERE saleId = ?;

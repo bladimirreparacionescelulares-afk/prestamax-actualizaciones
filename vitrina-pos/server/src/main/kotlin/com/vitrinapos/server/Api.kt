@@ -8,6 +8,7 @@ import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.CertCopy
 import com.vitrinapos.data.CloudCert
 import com.vitrinapos.data.Op
+import com.vitrinapos.data.Payments
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Roles
@@ -129,6 +130,8 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     /** Set de pruebas de la certificación con la DGII. */
     val certTests by lazy { CertTestRunner(tenants) }
+    /** Cobros en línea con tarjeta (Azul, CardNET y práctica). */
+    val pay by lazy { PayEngine(tenants) }
 
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
@@ -438,6 +441,19 @@ private fun VitrinaServer.fiscalManager(call: ApplicationCall): Pair<Long, Strin
     }
     requireFiscalModule(biz)
     return biz to who
+}
+
+/** Quien cambia la configuración del negocio: el dueño con su correo o un usuario con permiso de Configuración. */
+private fun VitrinaServer.settingsManager(call: ApplicationCall): Pair<Long, String> {
+    val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
+    if (c.kind == "dueño") return c.business to "Dueño"
+    val ctx = device(call)
+    val repo = tenants.repo(ctx.claims.business)
+    val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+    val u = user(call, ctx, repo)
+    if (users.isNotEmpty() && (u == null || !Rules.can(u, Permission.SETTINGS)))
+        throw ApiError(HttpStatusCode.Forbidden, "Solo quien maneja la configuración puede conectar cobros")
+    return ctx.claims.business to (u?.name ?: "Dueño")
 }
 
 private fun VitrinaServer.requireFiscalModule(businessId: Long) {
@@ -764,6 +780,25 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.tenants.repo(c.business).applyLocal(Op.LogEvent("Pasó los datos de un equipo a la nube", ""), "Dueño", "Nube")
                 s.syncReceptor(c.business)
                 call.respond(Message(message = "Datos subidos"))
+            }
+
+            // ---------- Cobros en línea: claves de Azul y CardNET (se guardan cifradas y no vuelven) ----------
+            post("/cobros/cuenta") {
+                val (biz, who) = s.settingsManager(call)
+                val r = call.receive<PayAccountReq>()
+                s.pay.save(s.tenants.repo(biz), r.provider, r.env, r.fields, who)
+                call.respond(Message(message = "${Payments.providerName(r.provider)} conectado"))
+            }
+            post("/cobros/cuenta/quitar") {
+                val (biz, who) = s.settingsManager(call)
+                val r = call.receive<PayProviderReq>()
+                s.pay.remove(s.tenants.repo(biz), r.provider, who)
+                call.respond(Message(message = "${Payments.providerName(r.provider)} desconectado"))
+            }
+            post("/cobros/cuenta/probar") {
+                val (biz, _) = s.settingsManager(call)
+                val r = call.receive<PayProviderReq>()
+                call.respond(Message(message = s.pay.test(s.tenants.repo(biz), r.provider)))
             }
 
             // ---------- Facturación electrónica en la nube (2.4) ----------

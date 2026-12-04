@@ -19,11 +19,13 @@ object BookingStatus {
     /** El cliente llegó: en el lavadero ya tiene turno; en masajes, la cita sigue en la agenda. */
     const val ARRIVED = "ARRIVED"
     const val NO_SHOW = "NO_SHOW"
-    val all = setOf(NEW, CONFIRMED, CANCELLED, ARRIVED, NO_SHOW)
-    val live = setOf(NEW, CONFIRMED)
+    /** Esperando el pago del depósito: guarda la hora unos minutos; si no paga, se cancela sola. */
+    const val HOLD = "HOLD"
+    val all = setOf(NEW, CONFIRMED, CANCELLED, ARRIVED, NO_SHOW, HOLD)
+    val live = setOf(NEW, CONFIRMED, HOLD)
 
     fun label(s: String) = when (s) {
-        NEW -> "Nueva"; CONFIRMED -> "Confirmada"; CANCELLED -> "Cancelada"; ARRIVED -> "Llegó"; NO_SHOW -> "No vino"; else -> s
+        NEW -> "Nueva"; CONFIRMED -> "Confirmada"; CANCELLED -> "Cancelada"; ARRIVED -> "Llegó"; NO_SHOW -> "No vino"; HOLD -> "Esperando pago"; else -> s
     }
 }
 

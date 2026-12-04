@@ -323,6 +323,15 @@ class Fiscal(private val repo: Repository) {
             if (gift == 0L || op.paymentMethod == PaymentMethods.GIFT) d
             else d.copy(payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total - gift), EcfPayment(EcfPay.GIFT, gift)).filter { it.amount > 0 })
         }.let { d ->
+            // Lo pagado en línea con tarjeta (depósito de la reserva) va como "tarjeta".
+            val pre = op.prepaid.sumOf { id -> db.paymentQueries.byId(id).executeAsOneOrNull()?.amount ?: 0L }.coerceIn(0, total)
+            if (pre == 0L) d else {
+                val rest = d.payments.toMutableList()
+                var cut = pre
+                for (i in rest.indices) { val take = minOf(cut, rest[i].amount); rest[i] = rest[i].copy(amount = rest[i].amount - take); cut -= take; if (cut == 0L) break }
+                d.copy(payments = (rest + EcfPayment(EcfPay.CARD, pre)).filter { it.amount > 0 }.groupBy { it.form }.map { (f, l) -> EcfPayment(f, l.sumOf { it.amount }) })
+            }
+        }.let { d ->
             // Venta a crédito: tipo de pago "Crédito", fecha límite y plazo; el abono inicial va con su forma de pago (2.8).
             if (op.paymentMethod != PaymentMethods.CREDIT) d else {
                 val down = op.received.coerceIn(0, total)

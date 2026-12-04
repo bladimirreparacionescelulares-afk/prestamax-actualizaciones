@@ -95,6 +95,8 @@ sealed class Op {
         val washTicketId: Long? = null,
         /** Lavadero: la venta (o renovación) de una membresía o paquete de lavados. */
         val washPlan: WashPlanSale? = null,
+        /** Depósitos pagados en línea (cobros aprobados) que se descuentan de esta venta. */
+        val prepaid: List<Long> = emptyList(),
     ) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
@@ -364,7 +366,30 @@ sealed class Op {
         val kind: String, val startAt: Long, val productIds: List<Long>, val clientName: String, val phone: String,
         val vehicleType: String = "", val plate: String = "", val therapist: String = "", val note: String = "",
         val source: String = BookingSource.WEB, val user: String = "",
+        /** El cliente paga un depósito en línea (solo la página pública): la reserva espera el pago con su hora guardada. */
+        val withDeposit: Boolean = false,
     ) : Op()
+
+    // ---------- Cobros en línea (los anota la nube: un equipo no puede decir que algo se pagó) ----------
+
+    /** Empieza un cobro con tarjeta (el cliente va a la página del banco). Devuelve su id. */
+    @Serializable @SerialName("payStart")
+    data class StartPayment(
+        val kind: String, val provider: String, val env: String, val orderNumber: String, val bookingId: Long? = null, val memberId: Long? = null,
+        val clientName: String = "", val phone: String = "", val concept: String = "", val amount: Long,
+    ) : Op()
+
+    /** Lo que respondió el banco. Si es el depósito de una reserva, la reserva queda pagada (o sigue esperando otro intento). */
+    @Serializable @SerialName("payResult")
+    data class SetPaymentResult(val id: Long, val status: String, val authCode: String = "", val card: String = "", val message: String = "", val ref: String = "") : Op()
+
+    /** Cobros que nadie terminó: se cierran y sus reservas sueltan la hora. */
+    @Serializable @SerialName("payExpire")
+    data class ExpirePayments(val before: Long) : Op()
+
+    /** El negocio devolvió el dinero (en el portal del banco, o simulado en práctica). */
+    @Serializable @SerialName("payRefund")
+    data class RefundPayment(val id: Long, val note: String = "", val user: String = "") : Op()
 
     /** Confirmar, cancelar o marcar que no vino. [by]: quién la canceló ("Cliente" desde su enlace). */
     @Serializable @SerialName("bookingStatus")

@@ -1,0 +1,251 @@
+package com.vitrinapos.server
+
+import com.vitrinapos.data.MAIN_BRANCH
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.Payments
+import com.vitrinapos.data.Repository
+import com.vitrinapos.db.Payment
+import io.ktor.http.HttpStatusCode
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+// ================= Motor de cobros en línea =================
+// Cada negocio cobra en SU cuenta de Azul o CardNET. La tarjeta se escribe en la página del banco (nunca pasa por aquí):
+// la nube arma el pedido, manda al cliente al banco y, al volver, revisa la respuesta (firma de Azul o consulta a CardNET)
+// antes de anotar el pago. "Práctica" simula todo sin cobrar, para probar antes de tener cuenta.
+
+/** Claves de un proveedor, guardadas cifradas en la nube del negocio (nunca vuelven a la app). */
+@Serializable data class PayCreds(val provider: String, val env: String, val fields: Map<String, String>)
+
+/** Lo que el banco dijo de un cobro. */
+data class PayOutcome(val status: String, val authCode: String = "", val card: String = "", val ref: String = "", val message: String = "")
+
+class PayEngine(private val tenants: Tenants) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** Llamada HTTP a CardNET (se cambia en las pruebas). Devuelve código y cuerpo. */
+    var http: (method: String, url: String, body: String?) -> Pair<Int, String> = { method, url, body ->
+        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).header("Accept", "application/json")
+        if (body != null) b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body))
+        else b.method(method, HttpRequest.BodyPublishers.noBody())
+        val r = client.send(b.build(), HttpResponse.BodyHandlers.ofString())
+        r.statusCode() to r.body()
+    }
+    private val client by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build() }
+
+    companion object {
+        const val TEST = "TEST"
+        const val REAL = "REAL"
+
+        /** Lo que hay que escribir de cada proveedor (lo da el banco al afiliarse). */
+        val required = mapOf(
+            Payments.AZUL to listOf("merchantId", "merchantName", "authKey"),
+            Payments.CARDNET to listOf("merchantNumber", "merchantTerminal", "merchantType", "merchantName"),
+        )
+
+        fun azulPage(env: String) = if (env == REAL) "https://pagos.azul.com.do/PaymentPage/Default.aspx" else "https://pruebas.azul.com.do/PaymentPage/Default.aspx"
+        fun cardnetBase(env: String) = if (env == REAL) "https://ecommerce.cardnet.com.do" else "https://labservicios.cardnet.com.do"
+        /** Hosts a los que la página de pago puede mandar el formulario. */
+        const val FORM_HOSTS = "https://pagos.azul.com.do https://pruebas.azul.com.do https://ecommerce.cardnet.com.do https://labservicios.cardnet.com.do"
+
+        fun hmac512(key: String, data: ByteArray): String {
+            val mac = Mac.getInstance("HmacSHA512")
+            mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA512"))
+            return mac.doFinal(data).joinToString("") { "%02x".format(it) }
+        }
+
+        /** Campos del formulario de la Página de Pago de Azul, con su AuthHash (HMAC-SHA512 de los campos en orden + la clave). */
+        fun azulForm(c: PayCreds, order: String, amount: Long, approved: String, declined: String, cancel: String): LinkedHashMap<String, String> {
+            val f = linkedMapOf(
+                "MerchantId" to c.fields["merchantId"].orEmpty(), "MerchantName" to c.fields["merchantName"].orEmpty().take(25),
+                "MerchantType" to c.fields["merchantType"].orEmpty().ifBlank { "ECommerce" }, "CurrencyCode" to "$",
+                "OrderNumber" to order, "Amount" to amount.toString(), "ITBIS" to "000",
+                "ApprovedUrl" to approved, "DeclinedUrl" to declined, "CancelUrl" to cancel,
+                "UseCustomField1" to "0", "CustomField1Label" to "", "CustomField1Value" to "",
+                "UseCustomField2" to "0", "CustomField2Label" to "", "CustomField2Value" to "",
+            )
+            val text = f.values.joinToString("") + c.fields["authKey"].orEmpty()
+            f["AuthHash"] = hmac512(c.fields["authKey"].orEmpty(), text.toByteArray(Charsets.UTF_8))
+            f["ShowTransactionResult"] = "0"
+            f["Locale"] = "ES"
+            return f
+        }
+
+        /** Revisa la respuesta de Azul: su firma (en UTF-16LE), el número de orden y el monto. */
+        fun azulCheck(c: PayCreds, p: Map<String, String>, order: String, amount: Long): PayOutcome {
+            val key = c.fields["authKey"].orEmpty()
+            val text = listOf("OrderNumber", "Amount", "AuthorizationCode", "DateTime", "ResponseCode", "IsoCode", "ResponseMessage", "ErrorDescription", "RRN")
+                .joinToString("") { p[it].orEmpty() } + key
+            val good = Secure.same(hmac512(key, text.toByteArray(Charsets.UTF_16LE)), p["AuthHash"].orEmpty().lowercase())
+            if (!good) return PayOutcome(Payments.DECLINED, message = "La respuesta del banco no tiene una firma válida")
+            if (p["OrderNumber"] != order || p["Amount"]?.trimStart('0')?.ifBlank { "0" } != amount.toString())
+                return PayOutcome(Payments.DECLINED, message = "La respuesta del banco no corresponde a este cobro")
+            val ok = p["ResponseCode"].equals("ISO8583", true) && p["IsoCode"] == "00"
+            return PayOutcome(
+                if (ok) Payments.APPROVED else Payments.DECLINED, p["AuthorizationCode"].orEmpty(), maskCard(p["CardNumber"].orEmpty()),
+                p["AzulOrderId"].orEmpty().ifBlank { p["RRN"].orEmpty() },
+                if (ok) "" else declineText(p["IsoCode"].orEmpty(), p["ErrorDescription"].orEmpty().ifBlank { p["ResponseMessage"].orEmpty() }),
+            )
+        }
+
+        /** "411111******1111" → "••1111" (con la marca si se sabe). */
+        fun maskCard(n: String): String {
+            val d = n.filter { it.isDigit() }
+            if (d.length < 4) return ""
+            val brand = when { n.startsWith("4") -> "Visa "; n.startsWith("5") || n.startsWith("2") -> "Mastercard "; n.startsWith("3") -> "Amex "; else -> "" }
+            return brand + "••" + d.takeLast(4)
+        }
+
+        /** Motivo de un rechazo en palabras del cliente. */
+        fun declineText(code: String, raw: String): String = when (code) {
+            "51" -> "Fondos insuficientes"
+            "05", "57", "62" -> "El banco no autorizó la tarjeta"
+            "54" -> "La tarjeta está vencida"
+            "14" -> "El número de la tarjeta no es válido"
+            "41", "43" -> "La tarjeta está bloqueada"
+            "91", "96" -> "El banco no respondió. Inténtalo otra vez"
+            else -> raw.take(80).ifBlank { "El banco no aprobó el pago" }
+        }
+
+        /** Nombre del comercio como lo pide CardNET: 40 letras en mayúscula (nombre 22 + ciudad 13 + provincia 3 + país 2). */
+        fun cardnetName(name: String): String {
+            val clean = name.uppercase().replace(Regex("[^A-Z0-9 ]"), "")
+            return clean.take(22).padEnd(22) + "SANTO DOMINGO".padEnd(13) + "DN ".take(3) + "DO"
+        }
+    }
+
+    // ---------- Claves ----------
+
+    private fun key(provider: String) = "pay.$provider"
+
+    fun creds(repo: Repository, provider: String): PayCreds? = runCatching {
+        val raw = repo.metaGet(key(provider)) ?: return null
+        json.decodeFromString(PayCreds.serializer(), String(repo.platform.unprotect(Base64.getDecoder().decode(raw))))
+    }.getOrNull()
+
+    /** Guarda las claves (cifradas) y anota en la configuración que el proveedor está conectado (sin las claves). */
+    fun save(repo: Repository, provider: String, env: String, fields: Map<String, String>, who: String) {
+        val need = required[provider] ?: throw ApiError(HttpStatusCode.BadRequest, "Proveedor no válido")
+        if (env !in setOf(TEST, REAL)) throw ApiError(HttpStatusCode.BadRequest, "Ambiente no válido")
+        val clean = fields.filterKeys { it in need || it in setOf("merchantType", "acquiringCode", "auth1", "auth2") }
+            .mapValues { it.value.trim().take(200) }.filterValues { it.isNotEmpty() }
+        val missing = need.filter { clean[it].isNullOrBlank() }
+        // Al cambiar solo el ambiente se pueden dejar las claves que ya estaban.
+        val old = creds(repo, provider)
+        val merged = if (missing.isNotEmpty() && old != null) old.fields + clean else clean
+        if (need.any { merged[it].isNullOrBlank() }) throw ApiError(HttpStatusCode.BadRequest, "Faltan datos: ${need.filter { merged[it].isNullOrBlank() }.joinToString(", ")}")
+        if (provider == Payments.AZUL && merged["merchantId"].orEmpty().any { !it.isDigit() }) throw ApiError(HttpStatusCode.BadRequest, "El número de comercio de Azul lleva solo números")
+        val c = PayCreds(provider, env, merged)
+        repo.metaPut(key(provider), Base64.getEncoder().encodeToString(repo.platform.protect(json.encodeToString(PayCreds.serializer(), c).toByteArray())))
+        val id = if (provider == Payments.AZUL) merged["merchantId"].orEmpty() else merged["merchantNumber"].orEmpty()
+        val accounts = Payments.parseAccounts(repo.currentSettings().payAccounts).filter { it.provider != provider } + Payments.Account(provider, env, id.takeLast(4))
+        repo.applyLocal(Op.SaveSettings(mapOf("payAccounts" to Payments.formatAccounts(accounts))), who, "Nube")
+    }
+
+    fun remove(repo: Repository, provider: String, who: String) {
+        repo.metaPut(key(provider), "")
+        val s = repo.currentSettings()
+        val accounts = Payments.parseAccounts(s.payAccounts).filter { it.provider != provider }
+        val values = mutableMapOf("payAccounts" to Payments.formatAccounts(accounts))
+        // Si los depósitos se cobraban con ese proveedor, se apagan (la página deja de pedir depósito al instante).
+        if (s.payDepositProvider == provider) values["payDeposit"] = "false"
+        repo.applyLocal(Op.SaveSettings(values), who, "Nube")
+    }
+
+    /** Prueba las claves: CardNET abre una sesión de prueba; de Azul se revisa el formato (su página no tiene consulta sin certificado). */
+    fun test(repo: Repository, provider: String): String {
+        val c = creds(repo, provider) ?: throw ApiError(HttpStatusCode.BadRequest, "${Payments.providerName(provider)} no está conectado")
+        return when (provider) {
+            Payments.CARDNET -> {
+                cardnetSession(c, "PRUEBA" + Secure.digits(4), 100, "https://localhost/ok", "https://localhost/no")
+                "CardNET respondió bien: las claves funcionan (${if (c.env == REAL) "ambiente real" else "ambiente de pruebas"})."
+            }
+            else -> "Claves de Azul guardadas (${if (c.env == REAL) "ambiente real" else "ambiente de pruebas"}). Haz una reserva de prueba para ver la página de pago."
+        }
+    }
+
+    // ---------- Cobro ----------
+
+    /** Número de orden: único, corto (Azul acepta hasta 15). */
+    fun newOrder(): String = "V" + (System.currentTimeMillis() / 1000).toString(36).uppercase() + Secure.digits(4)
+
+    private val pending = ConcurrentHashMap.newKeySet<Long>()
+    private val sweeper by lazy {
+        Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "cobros").apply { isDaemon = true } }.also { ex ->
+            ex.scheduleWithFixedDelay({ pending.toList().forEach { id -> runCatching { if (!sweep(tenants.repo(id))) pending.remove(id) } } }, 2, 2, TimeUnit.MINUTES)
+        }
+    }
+
+    /** Empieza un cobro (queda pendiente). */
+    fun start(businessId: Long, repo: Repository, op: Op.StartPayment): Long {
+        val id = repo.applyLocal(op, "Página de reservas", "Página de reservas", MAIN_BRANCH, UUID.randomUUID().toString()).toString().trim('"').toLong()
+        pending += businessId
+        sweeper
+        return id
+    }
+
+    /** Cierra los cobros que nadie terminó. Devuelve si quedan pendientes. */
+    fun sweep(repo: Repository, now: Long = System.currentTimeMillis()): Boolean {
+        val before = now - Payments.HOLD_MINUTES * 60_000
+        if (repo.db.paymentQueries.stale(before).executeAsList().isNotEmpty())
+            repo.applyLocal(Op.ExpirePayments(before), "Nube", "Nube", MAIN_BRANCH)
+        return repo.db.paymentQueries.stale(now + 1).executeAsList().isNotEmpty()
+    }
+
+    fun record(repo: Repository, p: Payment, o: PayOutcome) {
+        repo.applyLocal(Op.SetPaymentResult(p.id, o.status, o.authCode, o.card, o.message, o.ref), "Nube", "Nube", MAIN_BRANCH)
+    }
+
+    // ---------- CardNET (sesión → su página → consulta del resultado) ----------
+
+    fun cardnetSession(c: PayCreds, order: String, amount: Long, returnUrl: String, cancelUrl: String, ip: String = ""): Pair<String, String> {
+        val body = buildJsonObject {
+            put("TransactionType", "0200"); put("CurrencyCode", "214")
+            put("AcquiringInstitutionCode", c.fields["acquiringCode"].orEmpty().ifBlank { "349" })
+            put("MerchantType", c.fields["merchantType"].orEmpty()); put("MerchantNumber", c.fields["merchantNumber"].orEmpty())
+            put("MerchantTerminal", c.fields["merchantTerminal"].orEmpty())
+            put("MerchantName", cardnetName(c.fields["merchantName"].orEmpty()))
+            put("ReturnUrl", returnUrl); put("CancelUrl", cancelUrl); put("PageLanguaje", "ESP")
+            put("OrdenId", order); put("TransactionId", Secure.digits(6))
+            put("Amount", amount.toString()); put("Tax", "0"); put("Ipclient", ip.take(15))
+        }.toString()
+        val (code, text) = runCatching { http("POST", cardnetBase(c.env) + "/sessions", body) }
+            .getOrElse { throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con CardNET. Inténtalo otra vez.") }
+        val j = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull()
+        val session = j?.get("SESSION")?.jsonPrimitive?.contentOrNull
+        val sk = j?.get("session-key")?.jsonPrimitive?.contentOrNull
+        if (code !in 200..299 || session.isNullOrBlank() || sk.isNullOrBlank())
+            throw ApiError(HttpStatusCode.BadGateway, "CardNET no aceptó el pedido (${code}). Revisa las claves en Configuración → Cobros en línea.")
+        return session to sk
+    }
+
+    /** Pregunta a CardNET cómo terminó la sesión (la vuelta del navegador no trae firma: esto es lo único que vale). */
+    fun cardnetResult(c: PayCreds, session: String, sk: String): PayOutcome? {
+        val (code, text) = runCatching { http("GET", cardnetBase(c.env) + "/sessions/" + session + "?sk=" + sk, null) }.getOrNull() ?: return null
+        if (code == 404) return PayOutcome(Payments.EXPIRED, message = "La sesión del banco venció")
+        if (code !in 200..299) return null
+        val j = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull() ?: return null
+        fun g(k: String) = j[k]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val rc = g("ResponseCode")
+        if (rc.isBlank()) return null
+        return if (rc == "00") PayOutcome(Payments.APPROVED, g("AuthorizationCode"), maskCard(g("CreditCardNumber")), g("RetrievalReferenceNumber"))
+        else PayOutcome(Payments.DECLINED, card = maskCard(g("CreditCardNumber")), message = declineText(rc, g("ResponseMessage")))
+    }
+}

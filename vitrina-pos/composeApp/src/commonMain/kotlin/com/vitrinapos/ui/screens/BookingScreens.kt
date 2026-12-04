@@ -77,6 +77,7 @@ private fun bookingTag(b: Booking, seen: Long): Pair<String, Int> {
         b.status == BookingStatus.ARRIVED -> "LLEGÓ" to 2
         b.status == BookingStatus.NO_SHOW -> "NO VINO" to 3
         b.status == BookingStatus.NEW -> "POR CONFIRMAR" to 0
+        b.status == BookingStatus.HOLD -> "ESPERA PAGO" to 0
         b.source == BookingSource.WEB && b.id > seen -> "NUEVA" to 0
         b.startAt < Time.addDays(today, 1) -> "HOY" to 1
         b.startAt < Time.addDays(today, 2) -> "MAÑANA" to 1
@@ -392,7 +393,8 @@ fun BookingDialog(app: AppState, id: Long) {
         busy = true
         scope.launch { runCatching { block() }.onFailure { app.toast(it.message ?: "No se pudo") }; busy = false }
     }
-    if (cancel) ConfirmDialog("Cancelar la reserva ${x.code}", "Se libera la hora. Avísale al cliente por WhatsApp.", "Cancelar reserva",
+    if (cancel) ConfirmDialog("Cancelar la reserva ${x.code}", "Se libera la hora. Avísale al cliente por WhatsApp." +
+        (if (x.paid > 0) " Su depósito de ${Money.format(x.paid, s.currencySymbol)} queda para devolver en Cobros recibidos." else ""), "Cancelar reserva",
         onConfirm = { cancel = false; act { app.repo.setBookingStatus(x.id, BookingStatus.CANCELLED) } }, onDismiss = { cancel = false }, destructive = true)
     val items = WashItems.parse(x.items)
     val live = x.status in BookingStatus.live
@@ -414,7 +416,12 @@ fun BookingDialog(app: AppState, id: Long) {
                     Text(VehicleType.of(x.vehicleType).label, modifier = Modifier.padding(end = 8.dp)); PlateTag(x.plate)
                 } else if (x.therapist.isNotBlank()) Text("Con ${x.therapist}")
                 items.forEach { i -> Row(Modifier.fillMaxWidth()) { Text(i.name, modifier = Modifier.weight(1f), color = ex.muted); Text(Money.format(i.price, s.currencySymbol)) } }
-                Row(Modifier.fillMaxWidth()) { Text("Total (se paga en el local)", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(Money.format(x.total, s.currencySymbol), fontWeight = FontWeight.Bold) }
+                Row(Modifier.fillMaxWidth()) { Text(if (x.paid > 0 || x.deposit > 0) "Total" else "Total (se paga en el local)", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(Money.format(x.total, s.currencySymbol), fontWeight = FontWeight.Bold) }
+                if (x.paid > 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ex.okSoft).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text("Depósito pagado en línea · se descuenta al cobrar", color = ex.ok, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(Money.format(x.paid, s.currencySymbol), color = ex.ok, fontWeight = FontWeight.Bold)
+                } else if (x.status == BookingStatus.HOLD) Text("Esperando que el cliente pague el depósito de ${Money.format(x.deposit, s.currencySymbol)}. Si no paga en ${com.vitrinapos.data.Payments.HOLD_MINUTES} minutos, la hora se suelta sola.",
+                    fontSize = 13.sp, color = ex.warn)
                 if (x.note.isNotBlank()) Text("Nota: ${x.note}", color = ex.warn, fontSize = 13.sp)
                 Text((if (x.source == BookingSource.WEB) "Por internet" else "En el mostrador") + " · ${Time.dateTime(x.createdAt)}" +
                     (if (x.status == BookingStatus.CANCELLED && x.cancelledBy.isNotBlank()) " · la canceló ${if (x.cancelledBy == "Cliente") "el cliente" else x.cancelledBy}" else ""),

@@ -474,6 +474,19 @@ class CloudClient(
     suspend fun certificateCopy(): ByteArray =
         java.util.Base64.getDecoder().decode(get("/v1/fiscal/certificado/copia", CertCopyData.serializer()).data)
 
+    // ---------- Cobros en línea ----------
+
+    /** Conecta (o cambia las claves de) Azul o CardNET. */
+    suspend fun savePayAccount(provider: String, env: String, fields: Map<String, String>): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta", json.encodeToString(PayAccountReq.serializer(), PayAccountReq(provider, env, fields)), timeoutMs = 30_000))
+
+    suspend fun removePayAccount(provider: String): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/quitar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider))))
+
+    /** La nube prueba las claves con el proveedor. */
+    suspend fun testPayAccount(provider: String): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/probar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider)), timeoutMs = 40_000))
+
     /** La nube pide un token a la DGII con el certificado. */
     suspend fun testDgii(): Message = json.decodeFromString(Message.serializer(), send("POST", "/v1/fiscal/probar", "{}", timeoutMs = 60_000))
 

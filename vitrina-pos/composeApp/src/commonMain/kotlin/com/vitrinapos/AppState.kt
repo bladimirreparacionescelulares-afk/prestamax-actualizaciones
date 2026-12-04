@@ -143,6 +143,9 @@ sealed interface Screen {
     data object Reports : Screen
     /** Reportes para la DGII (606, IT-1, IR-17). */
     data object DgiiReports : Screen
+    /** Cobros en línea: conectar Azul o CardNET y qué se cobra. */
+    data object PayOnline : Screen
+    data object PaymentsReceived : Screen
     data class Dgii606(val year: Int, val month: Int) : Screen
     data object Categories : Screen
     /** Nueva compra. Desde una factura recibida (2.4b) llega con el RNC, el NCF, la fecha y el ITBIS del suplidor. */
@@ -407,6 +410,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartPayMethod by mutableStateOf<String?>(null)
     /** Tarjetas de regalo de monto con que se paga esta venta. */
     val cartGiftPays = mutableStateListOf<com.vitrinapos.data.GiftPay>()
+    /** Depósitos pagados en línea (ids de cobros) que se descuentan de esta venta. */
+    val cartPrepaid = mutableStateListOf<Long>()
 
     val cartCount: Double get() = cart.sumOf { it.qty }
 
@@ -571,7 +576,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartWashId = null; cartWashPlan = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null
     }
 
     // ---------- Lavadero ----------
@@ -816,6 +821,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.CreditReceipt -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         is Screen.SaleDetail -> listOf(Permission.SALES_HISTORY, Permission.SELL)
         Screen.Reports, Screen.DgiiReports, is Screen.Dgii606 -> listOf(Permission.REPORTS)
+        Screen.PayOnline -> listOf(Permission.SETTINGS)
+        Screen.PaymentsReceived -> listOf(Permission.SALES_HISTORY, Permission.SETTINGS)
         Screen.Cash -> listOf(Permission.CASH)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)
         is Screen.RepairDeliver -> listOf(Permission.WORKSHOP_DELIVER)

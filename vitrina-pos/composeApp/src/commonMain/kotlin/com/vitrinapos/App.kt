@@ -368,6 +368,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.FiscalDgiiStep -> FiscalWizardScreen(screen.n)
         Screen.PurchaseEcf -> PurchaseEcfScreen()
         Screen.DgiiReports -> DgiiReportsScreen()
+        Screen.PayOnline -> PayOnlineScreen()
+        Screen.PaymentsReceived -> PaymentsReceivedScreen()
         is Screen.Dgii606 -> Dgii606Screen(screen.year, screen.month)
         Screen.FiscalSequences -> FiscalSequencesScreen()
         Screen.FiscalDocs -> FiscalDocsScreen()

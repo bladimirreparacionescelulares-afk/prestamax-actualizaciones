@@ -11,6 +11,7 @@ import com.vitrinapos.data.Bookings
 import com.vitrinapos.data.Clock
 import com.vitrinapos.data.MAIN_BRANCH
 import com.vitrinapos.data.Op
+import com.vitrinapos.data.Payments
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Therapists
 import com.vitrinapos.data.Time
@@ -20,12 +21,17 @@ import com.vitrinapos.data.WashPrices
 import com.vitrinapos.data.WashStatus
 import com.vitrinapos.data.Washes
 import com.vitrinapos.db.Booking
+import com.vitrinapos.db.Payment
 import com.vitrinapos.net.ErrorBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.host
+import io.ktor.server.request.httpMethod
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveParameters
+import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -48,8 +54,11 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class PubInfo(
     val slug: String, val name: String, val initials: String, val tagline: String, val address: String, val whatsapp: String, val maps: String,
     val hours: String, val openNow: String, val kinds: List<PubKind>, val vehicles: List<PubVehicle>, val days: List<PubDay>,
-    val token: String, val confirm: Boolean, val currency: String,
+    val token: String, val confirm: Boolean, val currency: String, val deposit: PubDeposit? = null,
 )
+/** Depósito que se paga en línea al reservar. */
+@Serializable data class PubDeposit(val pct: Int, val min: Long, val cancelHours: Int, val provider: String, val practice: Boolean)
+@Serializable data class PubLine(val name: String, val price: Long)
 @Serializable data class PubSlot(val startAt: Long, val label: String, val free: Boolean)
 @Serializable data class PubBookingReq(
     val kind: String, val startAt: Long, val services: List<Long>, val name: String, val phone: String, val plate: String = "",
@@ -60,6 +69,13 @@ import javax.crypto.spec.SecretKeySpec
     val code: String, val secret: String, val kind: String, val status: String, val statusLabel: String, val startAt: Long, val whenText: String,
     val name: String, val plate: String, val vehicle: String, val services: List<String>, val total: Long, val therapist: String,
     val live: PubLive? = null, val canChange: Boolean, val business: String, val whatsapp: String, val currency: String, val slug: String,
+    val lines: List<PubLine> = emptyList(),
+    // Depósito en línea: cuánto, cuánto se pagó y hasta cuándo se guarda la hora mientras paga.
+    val deposit: Long = 0, val paid: Long = 0, val rest: Long = 0, val holdUntil: Long = 0, val payBy: String = "", val practice: Boolean = false,
+    /** Por qué no pasó el último intento (para que pruebe con otra tarjeta). */
+    val payNote: String = "", val payCard: String = "",
+    /** Qué pasa con el depósito de una reserva cancelada: TO_REFUND, REFUNDED o KEPT. */
+    val refund: String = "", val cancelBefore: String = "", val cancelAt: Long = 0,
 )
 @Serializable data class PubMove(val startAt: Long)
 /** Un turno en la pantalla de la TV: sin nombres y con la placa tapada. */
@@ -79,6 +95,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Los negocios que reciben reservas y lo que se puede reservar en cada uno. */
 class Reservas(private val s: VitrinaServer) {
+    val pay get() = s.pay
     private val pageLimit = RateLimiter(90)
     /** Reservas nuevas por dirección: pocas por hora (una persona no hace diez). */
     private val bookLimit = RateLimiter(6, 3_600_000)
@@ -94,10 +111,12 @@ class Reservas(private val s: VitrinaServer) {
         val ent = s.entitlements(id)
         val state = PlanState.valueOf(ent.state)
         // Se lee la tabla, no el flujo: un cambio recién guardado (la clave de la TV) se ve al instante.
-        if (!taking) { val repo = s.tenants.repo(id); val st = repo.currentSettings(); return Biz(id, st.businessName.ifBlank { b.name }, repo, st, emptyList()) }
+        if (!taking) { val repo = s.tenants.repo(id); pay.sweep(repo); val st = repo.currentSettings(); return Biz(id, st.businessName.ifBlank { b.name }, repo, st, emptyList()) }
         if (b.suspended || state == PlanState.SUSPENDED || state == PlanState.READ_ONLY)
             throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         val repo = s.tenants.repo(id)
+        // Las horas guardadas de pagos que nadie terminó se sueltan antes de mostrar horas libres.
+        pay.sweep(repo)
         val st = repo.currentSettings()
         if (!st.bookingOn || st.bookingSlug != clean) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         val kinds = buildList {
@@ -161,6 +180,7 @@ class Reservas(private val s: VitrinaServer) {
             "${Bookings.daysLabel(Bookings.days(st.bookingDays))} ${Clock.label(open)} – ${Clock.label(close)}",
             if (openToday) "Abierto · cierra ${Clock.label(close)}" else "Cerrado ahora",
             all, VehicleType.entries.map { PubVehicle(it.name, it.label) }, days, token(st.bookingSlug), st.bookingConfirm, st.currencySymbol,
+            Payments.depositProvider(st)?.let { PubDeposit(st.payDepositPct, st.payDepositMin, st.payCancelHours, Payments.providerName(it), it == Payments.PRACTICE) },
         )
     }
 
@@ -178,14 +198,25 @@ class Reservas(private val s: VitrinaServer) {
         checkToken(b.settings.bookingSlug, r.token)
         limit(call, bookLimit, "reserva:${b.id}")
         if (r.kind !in b.kinds) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
+        val provider = Payments.depositProvider(b.settings)?.takeIf { it == Payments.PRACTICE || pay.creds(b.repo, it) != null }
         val op = Op.CreateBooking(
             r.kind, r.startAt, r.services.take(10), r.name.take(80), r.phone.take(30), r.vehicleType.take(20), r.plate.take(12),
-            r.therapist.take(60), r.note.take(300), BookingSource.WEB, "Página de reservas",
+            r.therapist.take(60), r.note.take(300), BookingSource.WEB, "Página de reservas", withDeposit = provider != null,
         )
         val (result, _) = b.repo.applyLocalOnce(op, "Página de reservas", "Página de reservas", MAIN_BRANCH, opId = UUID.randomUUID().toString())
         val id = result.toString().trim('"').toLong()
         val bk = b.repo.bookingById(id) ?: throw ApiError(HttpStatusCode.InternalServerError, "No se pudo reservar")
-        return view(b, bk)
+        if (provider != null && bk.deposit > 0) startDeposit(b, bk, provider)
+        return view(b, b.repo.bookingById(id)!!)
+    }
+
+    /** Un intento de pago del depósito (cada vez que el cliente toca "Pagar" se abre uno nuevo). */
+    private fun startDeposit(b: Biz, bk: Booking, provider: String): Payment {
+        val env = if (provider == Payments.PRACTICE) Payments.PRACTICE else pay.creds(b.repo, provider)?.env
+            ?: throw ApiError(HttpStatusCode.Gone, "Este negocio no tiene el cobro en línea listo. Escríbele por WhatsApp.")
+        val pid = pay.start(b.id, b.repo, Op.StartPayment(Payments.DEPOSIT, provider, env, pay.newOrder(), bk.id, null, bk.clientName, bk.phone,
+            "Depósito reserva ${bk.code}", bk.deposit))
+        return b.repo.db.paymentQueries.byId(pid).executeAsOne()
     }
 
     private suspend fun find(b: Biz, code: String, secret: String): Booking {
@@ -231,12 +262,96 @@ class Reservas(private val s: VitrinaServer) {
             PubLive(Washes.turn(t.number), WashStatus.label(t.status), ahead, t.status == WashStatus.READY)
         }
         val whenText = "${Time.dayName(bk.startAt)} · ${Time.time(bk.startAt)}"
+        val pays = if (bk.deposit > 0) b.repo.db.paymentQueries.byBooking(bk.id).executeAsList() else emptyList()
+        val last = pays.lastOrNull()
+        val approved = pays.lastOrNull { it.status in setOf(Payments.APPROVED, Payments.TO_REFUND, Payments.REFUNDED) && it.kind == Payments.DEPOSIT }
+        val limit = bk.startAt - st.payCancelHours * 3_600_000L
+        val refund = when {
+            bk.status != BookingStatus.CANCELLED || approved == null -> ""
+            approved.status == Payments.APPROVED -> "KEPT"
+            else -> approved.status
+        }
         return PubBooking(
             bk.code, bk.secret, bk.kind, bk.status, BookingStatus.label(bk.status), bk.startAt, whenText, bk.clientName, bk.plate,
             if (bk.kind == BookingKind.WASH) VehicleType.of(bk.vehicleType).label else "", items.map { it.name }, bk.total, bk.therapist, live,
             bk.status in BookingStatus.live && bk.startAt > Time.now(), b.name, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "",
-            st.currencySymbol, st.bookingSlug,
+            st.currencySymbol, st.bookingSlug, items.map { PubLine(it.name, Math.round(it.price * it.qty)) },
+            bk.deposit, bk.paid, (bk.total - bk.paid).coerceAtLeast(0),
+            if (bk.status == BookingStatus.HOLD) (pays.filter { it.status == Payments.PENDING }.maxOfOrNull { it.createdAt } ?: bk.createdAt) + Payments.HOLD_MINUTES * 60_000 else 0,
+            (approved ?: last)?.provider?.let { Payments.providerName(it) }.orEmpty(), (approved ?: last)?.provider == Payments.PRACTICE,
+            if (bk.status == BookingStatus.HOLD && last?.status == Payments.DECLINED) last.message.ifBlank { "El banco no aprobó el pago" } else "",
+            approved?.card.orEmpty(), refund,
+            if (bk.deposit > 0) "${Time.time(limit)} del ${Time.dayName(limit).replaceFirstChar { it.lowercase() }}" else "",
+            if (bk.deposit > 0) limit else 0,
         )
+    }
+
+    // ---------- Pago del depósito ----------
+
+    /** Página que lleva al cliente al banco (o a la página de práctica). Devuelve el HTML. */
+    suspend fun payPage(call: ApplicationCall, slug: String, code: String, secret: String): String {
+        val b = biz(slug, taking = false)
+        limit(call, changeLimit, "pago:${b.id}")
+        val bk = find(b, code, secret)
+        if (bk.status != BookingStatus.HOLD) return PayHtml.back(bookingLink(call, b, bk), "Esta reserva ya no espera pago.")
+        val provider = Payments.depositProvider(b.settings) ?: return PayHtml.back(bookingLink(call, b, bk), "El negocio ya no cobra depósitos en línea. Escríbele por WhatsApp.")
+        val tries = b.repo.db.paymentQueries.byBooking(bk.id).executeAsList()
+        if (tries.size >= 6) return PayHtml.back(bookingLink(call, b, bk), "Hiciste muchos intentos. Escríbele al negocio por WhatsApp.")
+        // Un intento abierto anterior se cierra: cuenta el nuevo (si el banco aprueba el viejo igual se anota).
+        tries.filter { it.status == Payments.PENDING }.forEach { pay.record(b.repo, it, PayOutcome(Payments.DECLINED, message = "Volvió a intentar")) }
+        val p = startDeposit(b, bk, provider)
+        val back = "${origin(call)}/v1/pago/${b.settings.bookingSlug}/${p.orderNumber}"
+        return when (provider) {
+            Payments.PRACTICE -> PayHtml.practice(b.name, p, b.settings.currencySymbol, "$back/practica")
+            Payments.AZUL -> {
+                val c = pay.creds(b.repo, provider)!!
+                PayHtml.redirect("Azul", PayEngine.azulPage(c.env), PayEngine.azulForm(c, p.orderNumber, p.amount, "$back/aprobado", "$back/rechazado", "$back/cancelado"))
+            }
+            else -> {
+                val c = pay.creds(b.repo, provider)!!
+                val (session, sk) = pay.cardnetSession(c, p.orderNumber, p.amount, "$back/vuelta", "$back/cancelado", call.ip())
+                b.repo.metaPut("paysk.${p.id}", "$session|$sk")
+                PayHtml.redirect("CardNET", PayEngine.cardnetBase(c.env) + "/authorize", linkedMapOf("SESSION" to session))
+            }
+        }
+    }
+
+    /** El banco devuelve al cliente: se revisa la respuesta, se anota y se le lleva a su reserva. Devuelve a dónde ir. */
+    suspend fun payReturn(call: ApplicationCall, slug: String, order: String, result: String, params: Map<String, String>): String {
+        val b = biz(slug, taking = false)
+        val p = b.repo.db.paymentQueries.byOrder(order).executeAsOneOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pago")
+        val bk = p.bookingId?.let { b.repo.bookingById(it) } ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos esa reserva")
+        val outcome: PayOutcome? = when {
+            result == "cancelado" -> PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
+            p.provider == Payments.PRACTICE -> {
+                if (!b.settings.payPractice) PayOutcome(Payments.DECLINED, message = "La práctica está apagada")
+                else if (params["r"] == "ok") PayOutcome(Payments.APPROVED, "PR" + Secure.digits(4), "Visa ••1111", "PRACTICA")
+                else PayOutcome(Payments.DECLINED, card = "Visa ••0002", message = "Fondos insuficientes (práctica)")
+            }
+            p.provider == Payments.AZUL -> pay.creds(b.repo, Payments.AZUL)?.let { PayEngine.azulCheck(it, params, p.orderNumber, p.amount) }
+            else -> {
+                val c = pay.creds(b.repo, Payments.CARDNET)
+                val (session, sk) = b.repo.metaGet("paysk.${p.id}").orEmpty().split('|').let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+                if (c == null || session.isBlank()) null else pay.cardnetResult(c, session, sk)
+            }
+        }
+        if (outcome != null) {
+            pay.record(b.repo, p, outcome)
+            if (p.provider == Payments.CARDNET) b.repo.metaPut("paysk.${p.id}", "")
+        }
+        return bookingLink(call, b, bk) + "&pago=" + (if (outcome?.status == Payments.APPROVED) "ok" else "no")
+    }
+
+    private fun origin(call: ApplicationCall): String {
+        val host = call.request.host()
+        val local = host == "localhost" || host.startsWith("127.") || host == "0.0.0.0"
+        val port = call.request.local.serverPort.takeIf { local && it != 80 && it != 443 }
+        return (if (local) "http://" else "https://") + host + (port?.let { ":$it" } ?: "")
+    }
+
+    private fun bookingLink(call: ApplicationCall, b: Biz, bk: Booking): String {
+        val path = if (call.request.host().startsWith("reservas.")) "/${b.settings.bookingSlug}" else "/reservas/${b.settings.bookingSlug}"
+        return "$path/r/${bk.code}?k=${bk.secret}"
     }
 
     // ---------- Pantalla de turnos (TV) y seguimiento del ticket ----------
@@ -340,6 +455,7 @@ class Reservas(private val s: VitrinaServer) {
     fun file(name: String): Pair<String, ContentType>? = when (name) {
         "app.js" -> javaClass.getResource("/reservas/app.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         "app.css" -> javaClass.getResource("/reservas/app.css")?.readText()?.let { it to ContentType.Text.CSS }
+        "pago.js" -> javaClass.getResource("/reservas/pago.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         else -> null
     }
 
@@ -460,5 +576,25 @@ fun Route.reservasApi(s: VitrinaServer, r: Reservas) {
         call.respond(r.move(call, call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty(), call.receive<PubMove>().startAt))
     }
     // Para la app: la dirección pública de las reservas (el dominio propio si está configurado).
+    // ---------- Depósito: ir al banco y volver ----------
+    get("/reservas/{slug}/r/{code}/pagar") {
+        call.guard()
+        val html = r.payPage(call, call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty())
+        call.response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${PayEngine.FORM_HOSTS}")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.response.headers.append("Referrer-Policy", "no-referrer")
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respondText(html, ContentType.Text.Html)
+    }
+    suspend fun ApplicationCall.payBack() {
+        val params = HashMap<String, String>()
+        request.queryParameters.entries().forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+        if (request.httpMethod == HttpMethod.Post) runCatching { receiveParameters() }.getOrNull()?.entries()?.forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+        val to = r.payReturn(this, parameters["slug"]!!, parameters["order"]!!, parameters["res"]!!, params)
+        response.headers.append("Cache-Control", "no-store")
+        respondRedirect(to, permanent = false)
+    }
+    get("/pago/{slug}/{order}/{res}") { call.guard(); call.payBack() }
+    post("/pago/{slug}/{order}/{res}") { call.guard(); call.payBack() }
     get("/reservas-base") { call.respond(mapOf("url" to r.baseUrl(call.request.host()))) }
 }

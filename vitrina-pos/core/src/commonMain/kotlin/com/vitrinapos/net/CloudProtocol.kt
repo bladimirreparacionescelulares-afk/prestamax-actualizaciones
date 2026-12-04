@@ -55,6 +55,9 @@ import kotlinx.serialization.Serializable
 /** Acceso por correo de un usuario del negocio. status: INVITADO o ACTIVO. */
 /** Certificado digital (.p12 en base64 y su contraseña) que se sube a la nube (2.4). */
 @Serializable data class CertUpload(val p12: String, val password: String)
+/** Claves de un proveedor de cobros (Azul o CardNET). Viajan una vez a la nube, se guardan cifradas y nunca vuelven. */
+@Serializable data class PayAccountReq(val provider: String, val env: String, val fields: Map<String, String>)
+@Serializable data class PayProviderReq(val provider: String)
 /** Copia del certificado para firmar sin internet (contraseña y .p12, en base64). */
 @Serializable data class CertCopyData(val data: String)
 /** Excel del set de pruebas de la DGII (base64) y cómo enviarlo. */

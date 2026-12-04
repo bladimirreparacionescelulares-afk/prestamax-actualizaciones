@@ -27,6 +27,7 @@ import com.vitrinapos.platform.CorePlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -869,7 +870,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             val session = op.deviceId.takeIf { it.isNotBlank() }?.let { db.cashSessionQueries.selectOpen(it).executeAsOneOrNull() }
                             if (session != null && sale.paymentMethod == PaymentMethods.CASH && sale.createdAt < session.openedAt && sale.total - sale.giftPaid > 0)
                                 db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, sale.total - sale.giftPaid, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
-                            voidSaleGiftCards(op.saleId, now)
+                            voidSaleGiftCards(op.saleId, now); db.paymentQueries.releaseSale(now, op.saleId)
                             // Paquetes de sesiones: si ya se usaron, no se anula; si no, quedan anulados.
                             val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
                             packs.firstOrNull { it.used > 0 }?.let { throw RuleException("${it.name}: el cliente ya usó ${it.used} sesiones. No se puede anular la venta.") }
@@ -1043,6 +1044,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.MoveBooking -> { moveBookingLocal(op, now); JsonNull }
                     is Op.ArriveBooking -> JsonPrimitive(arriveBookingLocal(op, now))
                     is Op.UndoImport -> { undoImportLocal(op, now); JsonNull }
+                    is Op.StartPayment -> JsonPrimitive(startPaymentLocal(op, now))
+                    is Op.SetPaymentResult -> { paymentResultLocal(op, now); JsonNull }
+                    is Op.ExpirePayments -> { expirePaymentsLocal(op.before, now); JsonNull }
+                    is Op.RefundPayment -> { refundPaymentLocal(op, now); JsonNull }
                     is Op.LogEvent -> JsonNull
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
                     is Op.SaveBranch -> JsonPrimitive(saveBranchLocal(op, now))
@@ -2033,7 +2038,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 throw RuleException("Ya tienes ${s.bookingPerPhone} ${if (s.bookingPerPhone == 1) "reserva" else "reservas"} ese día. Si necesitas otra, escríbenos.")
         } else if (op.startAt < now - 3_600_000L) throw RuleException("Esa hora ya pasó")
         val code = Bookings.newCode { db.bookingQueries.byCode(it).executeAsOneOrNull() != null }
-        val status = if (web && s.bookingConfirm) BookingStatus.NEW else BookingStatus.CONFIRMED
+        val total = items.sumOf { Math.round(it.price * it.qty) }
+        val deposit = if (web && op.withDeposit) Payments.deposit(total, s.payDepositPct, s.payDepositMin) else 0L
+        val status = if (deposit > 0) BookingStatus.HOLD else if (web && s.bookingConfirm) BookingStatus.NEW else BookingStatus.CONFIRMED
         var appointmentId: Long? = null
         var therapist = ""
         when (op.kind) {
@@ -2052,8 +2059,85 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (op.kind == BookingKind.WASH) type.name else "", WashItems.encode(items), items.sumOf { Math.round(it.price * it.qty) }, therapist,
             op.note.trim().take(300), status, if (web) BookingSource.WEB else BookingSource.COUNTER, appointmentId, now, now)
         val id = db.bookingQueries.lastId().executeAsOne()
+        if (deposit > 0) db.bookingQueries.setDeposit(deposit, now, id)
         tagBranch("booking", id)
         return id
+    }
+
+    // ---------- Cobros en línea ----------
+
+    private fun startPaymentLocal(op: Op.StartPayment, now: Long): Long {
+        if (op.amount <= 0) throw RuleException("El monto tiene que ser mayor que cero")
+        if (op.provider !in Payments.providers) throw RuleException("Proveedor de cobros no válido")
+        db.paymentQueries.insert(op.kind, op.provider, op.env, op.orderNumber, op.bookingId, op.memberId, op.clientName.take(80), op.phone.take(30),
+            op.concept.take(120), op.amount, now, now)
+        val id = db.paymentQueries.lastId().executeAsOne()
+        tagBranch("payment", id)
+        return id
+    }
+
+    private fun paymentResultLocal(op: Op.SetPaymentResult, now: Long) {
+        val p = db.paymentQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro no existe")
+        // El banco puede avisar dos veces: lo primero que llegó manda.
+        // (Si el banco aprueba tarde, después de que el cobro venció, igual se anota: el dinero ya se cobró.)
+        if (p.status != Payments.PENDING && !(p.status == Payments.EXPIRED && op.status == Payments.APPROVED)) return
+        if (op.status !in setOf(Payments.APPROVED, Payments.DECLINED, Payments.EXPIRED)) throw RuleException("Estado no válido")
+        db.paymentQueries.setResult(op.status, op.authCode.take(20), op.card.take(30), op.ref.take(60), op.message.take(160), now, p.id)
+        val b = p.bookingId?.let { db.bookingQueries.byId(it).executeAsOneOrNull() } ?: return
+        when (op.status) {
+            Payments.APPROVED -> {
+                if (b.deposit > 0 && b.paid >= b.deposit) {
+                    // Ya estaba pagada (pagó dos veces en dos pestañas): este segundo pago se devuelve.
+                    db.paymentQueries.setStatus(Payments.TO_REFUND, "Pago repetido: la reserva ya estaba pagada", now, p.id)
+                    return
+                }
+                db.bookingQueries.setPaid(b.paid + p.amount, now, b.id)
+                if (b.status == BookingStatus.HOLD) {
+                    val st = if (currentSettings().bookingConfirm) BookingStatus.NEW else BookingStatus.CONFIRMED
+                    db.bookingQueries.setStatus(st, "", now, b.id)
+                    if (st == BookingStatus.CONFIRMED) b.appointmentId?.let { db.agendaQueries.setStatus(AppointmentStatus.CONFIRMED, now, it) }
+                } else if (b.status == BookingStatus.CANCELLED) {
+                    // Pagó cuando la hora ya se había soltado: se le devuelve.
+                    db.paymentQueries.setStatus(Payments.TO_REFUND, "Pagó después de que la reserva se canceló", now, p.id)
+                }
+            }
+            // Rechazada: la reserva sigue guardando su hora para que pruebe con otra tarjeta. Vencida: se suelta.
+            Payments.EXPIRED -> if (b.status == BookingStatus.HOLD) releaseHold(b.id, b.appointmentId, now)
+        }
+    }
+
+    private fun releaseHold(bookingId: Long, appointmentId: Long?, now: Long) {
+        db.bookingQueries.setStatus(BookingStatus.CANCELLED, "Sin pago", now, bookingId)
+        appointmentId?.let { db.agendaQueries.setStatus(AppointmentStatus.CANCELLED, now, it) }
+    }
+
+    private fun expirePaymentsLocal(before: Long, now: Long) {
+        db.paymentQueries.stale(before).executeAsList().forEach { p ->
+            db.paymentQueries.setStatus(Payments.EXPIRED, "El cliente no terminó de pagar", now, p.id)
+            p.bookingId?.let { db.bookingQueries.byId(it).executeAsOneOrNull() }?.takeIf { it.status == BookingStatus.HOLD }?.let { b ->
+                // Si otro intento de la misma reserva sigue abierto, la hora no se suelta todavía.
+                val open = db.paymentQueries.byBooking(b.id).executeAsList().any { it.id != p.id && it.status == Payments.PENDING && it.createdAt >= before }
+                if (!open) releaseHold(b.id, b.appointmentId, now)
+            }
+        }
+    }
+
+    private fun refundPaymentLocal(op: Op.RefundPayment, now: Long) {
+        val p = db.paymentQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro no existe")
+        if (p.status !in setOf(Payments.APPROVED, Payments.TO_REFUND)) throw RuleException("Ese cobro no se puede devolver")
+        if (p.saleId != null) throw RuleException("Ese depósito ya se usó en una venta: anula la venta primero")
+        db.paymentQueries.setRefunded(now, op.note.trim().take(160).ifBlank { "Devuelto" }, now, p.id)
+        p.bookingId?.let { db.bookingQueries.byId(it).executeAsOneOrNull() }?.let { db.bookingQueries.setPaid((it.paid - p.amount).coerceAtLeast(0), now, it.id) }
+    }
+
+    /** Al cancelar una reserva pagada: si fue a tiempo (o la canceló el negocio) el depósito queda por devolver. */
+    private fun depositOnCancel(b: com.vitrinapos.db.Booking, byClient: Boolean, now: Long) {
+        val s = currentSettings()
+        val onTime = !byClient || b.startAt - now >= s.payCancelHours * 3_600_000L
+        db.paymentQueries.byBooking(b.id).executeAsList().filter { it.status == Payments.APPROVED && it.saleId == null }.forEach { p ->
+            if (onTime) db.paymentQueries.setStatus(Payments.TO_REFUND, if (byClient) "Canceló a tiempo" else "El negocio canceló la reserva", now, p.id)
+            else db.paymentQueries.setStatus(Payments.APPROVED, "Canceló tarde: el depósito no se devuelve", now, p.id)
+        }
     }
 
     private fun setBookingStatusLocal(op: Op.SetBookingStatus, now: Long) {
@@ -2061,7 +2145,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.status !in setOf(BookingStatus.CONFIRMED, BookingStatus.CANCELLED, BookingStatus.NO_SHOW)) throw RuleException("Estado no válido")
         if (b.status !in BookingStatus.live && !(op.status == BookingStatus.NO_SHOW && b.status == BookingStatus.NO_SHOW))
             throw RuleException("Esa reserva ya ${when (b.status) { BookingStatus.CANCELLED -> "se canceló"; BookingStatus.ARRIVED -> "llegó"; else -> "se cerró" }}")
+        if (b.status == BookingStatus.HOLD && op.status == BookingStatus.CONFIRMED && op.by == "Cliente") throw RuleException("Esa reserva está esperando el pago")
         db.bookingQueries.setStatus(op.status, if (op.status == BookingStatus.CANCELLED) op.by.ifBlank { op.user }.take(40) else "", now, b.id)
+        if (op.status == BookingStatus.CANCELLED) {
+            depositOnCancel(b, op.by == "Cliente", now)
+            // Un pago que estaba a medias ya no sirve.
+            db.paymentQueries.byBooking(b.id).executeAsList().filter { it.status == Payments.PENDING }
+                .forEach { db.paymentQueries.setStatus(Payments.EXPIRED, "La reserva se canceló", now, it.id) }
+        }
         b.appointmentId?.let { a ->
             val st = when (op.status) { BookingStatus.CONFIRMED -> AppointmentStatus.CONFIRMED; BookingStatus.CANCELLED -> AppointmentStatus.CANCELLED; else -> AppointmentStatus.NO_SHOW }
             db.agendaQueries.byId(a).executeAsOneOrNull()?.takeIf { it.status != AppointmentStatus.DONE }?.let { db.agendaQueries.setStatus(st, now, a) }
@@ -2274,6 +2365,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.ImportProducts -> "Importó productos" to "${op.fileName} · ${op.items.size} filas"
             is Op.UndoImport -> "Deshizo una importación de productos" to ""
             is Op.MergeProducts -> "Unió productos" to (listOf(op.keepId) + op.mergeIds).mapNotNull { prod(it)?.fullName }.joinToString(" + ")
+            is Op.RefundPayment -> db.paymentQueries.byId(op.id).executeAsOneOrNull()?.let {
+                "Devolvió un cobro en línea" to "${it.clientName} · ${Money.format(it.amount, currentSettings().currencySymbol)}" + (if (op.note.isNotBlank()) " · ${op.note.trim()}" else "")
+            }
             is Op.LogEvent -> op.action to op.detail
             else -> null
         }
@@ -2577,6 +2671,21 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return id
     }
 
+    /** Revisa los depósitos pagados en línea que se descuentan de la venta (dentro de la transacción) y devuelve cuánto cubren. */
+    private fun checkPrepaid(op: Op.RecordSale, left: Long): Long {
+        if (op.prepaid.isEmpty()) return 0
+        if (op.prepaid.toSet().size != op.prepaid.size) throw RuleException("Un depósito está dos veces")
+        var sum = 0L
+        for (id in op.prepaid) {
+            val p = db.paymentQueries.byId(id).executeAsOneOrNull() ?: throw RuleException("Ese pago en línea no existe")
+            if (p.status != Payments.APPROVED) throw RuleException("El pago en línea de ${p.clientName} está ${Payments.statusName(p.status).lowercase()}")
+            if (p.saleId != null) throw RuleException("El depósito de ${p.clientName} ya se usó en otra venta")
+            sum += p.amount
+        }
+        if (sum > left) throw RuleException("Lo pagado en línea es más que el total de la venta")
+        return sum
+    }
+
     /** Revisa las tarjetas con que se paga (dentro de la transacción) y devuelve cuánto cubren. */
     private fun checkGiftPays(op: Op.RecordSale, total: Long, now: Long): Long {
         if (op.giftPays.isEmpty()) return 0
@@ -2748,7 +2857,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val cost = lines.sumOf { (it.qty * it.cost).roundToLong() }
         // Lo que se paga con tarjetas de regalo no entra a la caja: el resto es lo que se cobra.
         val giftPaid = checkGiftPays(op, totals.total, op.createdAt)
-        val due = totals.total - giftPaid
+        // Lo pagado en línea (depósito de la reserva) tampoco entra a la caja.
+        val prepaid = checkPrepaid(op, totals.total - giftPaid)
+        val due = totals.total - giftPaid - prepaid
         val cash = op.paymentMethod == PaymentMethods.CASH
         val credit = op.paymentMethod == PaymentMethods.CREDIT
         if (credit) checkCredit(op, due)
@@ -2763,6 +2874,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         tagBranch("sale", saleId)
         if (giftPaid > 0) db.saleQueries.setGiftPaid(giftPaid, saleId)
         applyGiftCards(op, lines, saleId)
+        op.prepaid.forEach { db.paymentQueries.setSale(saleId, op.createdAt, it) }
         // Venta a crédito: queda el saldo con su vencimiento; el abono inicial es el primer recibo.
         if (credit) {
             db.saleQueries.setCredit(due - paid, creditDue(op), saleId)
@@ -3339,12 +3451,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         giftPays: List<GiftPay> = emptyList(),
         washTicketId: Long? = null,
         washPlan: WashPlanSale? = null,
+        prepaid: List<Long> = emptyList(),
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
-            giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan,
+            giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
         )
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
         return once(op.copy(createdAt = 0), keepMs = 0) { recordSaleOp(op) }
@@ -3521,6 +3634,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun moveBooking(id: Long, startAt: Long) { run(Op.MoveBooking(id, startAt, false, userName)) }
     /** El cliente llegó: devuelve el turno del lavadero (o la cita de masajes). */
     suspend fun arriveBooking(id: Long): Long = run(Op.ArriveBooking(id, userName)).asId()
+
+    // ================= Cobros en línea =================
+
+    /** Cobros con tarjeta desde [since] (los pendientes viejos no salen). */
+    fun paymentsFlow(since: Long, limit: Long = 500): Flow<List<com.vitrinapos.db.Payment>> =
+        db.paymentQueries.recent(since, limit).asFlow().mapToList(io)
+
+    /** Depósitos pagados que todavía no se usaron en una venta (para descontarlos al cobrar). */
+    fun unappliedPaymentsFlow(): Flow<List<com.vitrinapos.db.Payment>> = db.paymentQueries.unapplied().asFlow().mapToList(io)
+
+    suspend fun refundPayment(id: Long, note: String) { run(Op.RefundPayment(id, note, userName)) }
 
     // ================= Membresías =================
 
