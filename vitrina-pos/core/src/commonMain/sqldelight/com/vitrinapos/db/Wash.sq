@@ -30,7 +30,8 @@ CREATE TABLE washTicket (
   washerPct INTEGER NOT NULL DEFAULT -1,
   reward INTEGER NOT NULL DEFAULT 0,
   suppliesUsed INTEGER NOT NULL DEFAULT 0,
-  photos TEXT NOT NULL DEFAULT ''
+  photos TEXT NOT NULL DEFAULT '',
+  memberId INTEGER
 );
 CREATE INDEX washTicket_day ON washTicket(day);
 CREATE INDEX washTicket_code ON washTicket(code);
@@ -94,3 +95,10 @@ UPDATE washTicket SET photos = ?, updatedAt = ? WHERE id = ?;
 vehicles:
 SELECT plate, COUNT(*) AS visits, SUM(total) AS spent, MAX(createdAt) AS lastAt
 FROM washTicket WHERE plate != '' AND status != 'CANCELLED' GROUP BY plate ORDER BY MAX(createdAt) DESC LIMIT ?;
+
+setMember:
+UPDATE washTicket SET memberId = ?, updatedAt = ? WHERE id = ?;
+
+-- Lavados de un socio en un día (para el máximo por día del plan).
+memberDay:
+SELECT COUNT(*) FROM washTicket WHERE memberId = ? AND day = ? AND status != 'CANCELLED';

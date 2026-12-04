@@ -200,7 +200,7 @@ private fun StartWashDialog(app: AppState, t: WashTicket, board: List<WashTicket
 private fun advance(app: AppState, scope: kotlinx.coroutines.CoroutineScope, t: WashTicket, askStart: (WashTicket) -> Unit) {
     val next = WashStatus.next(t.status) ?: return
     if (next == WashStatus.WASHING) return askStart(t)
-    if (next == WashStatus.DELIVERED && t.saleId == null) return app.chargeWash(t)
+    if (next == WashStatus.DELIVERED && t.needsCharge()) return app.chargeWash(t)
     scope.launch {
         runCatching { app.repo.setWashStatus(t.id, next) }.onFailure { app.toast(it.message ?: "No se pudo cambiar"); return@launch }
         // Listo: enseguida se ofrece avisarle al cliente por WhatsApp (con el enlace para ver que ya está listo).
@@ -211,6 +211,9 @@ private fun advance(app: AppState, scope: kotlinx.coroutines.CoroutineScope, t: 
         }
     }
 }
+
+/** ¿Falta cobrar este turno? (uno de un socio o gratis por sellos que quedó en 0 no se cobra). */
+fun WashTicket.needsCharge() = saleId == null && total > 0
 
 /** Mensaje al cliente por WhatsApp: que su vehículo ya está listo, o en qué va (con el enlace en vivo si hay nube). */
 fun sendWashWhatsApp(app: AppState, x: WashTicket) {
@@ -355,7 +358,7 @@ fun WashHomeScreen() {
                             Text(Washes.turn(t.number), fontWeight = FontWeight.Bold, color = ex.ok)
                             Spacer(Modifier.width(8.dp)); PlateTag(t.plate); Spacer(Modifier.width(8.dp))
                             Text(t.clientName.ifBlank { vehicleLine(t) }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp)
-                            if (t.saleId == null) Text(Money.format(t.total, s.currencySymbol), fontWeight = FontWeight.Bold)
+                            if (t.needsCharge()) Text(Money.format(t.total, s.currencySymbol), fontWeight = FontWeight.Bold)
                             else Pill("Pagado", ex.ok, ex.okSoft)
                         }
                     }
@@ -525,6 +528,7 @@ private fun WashCard(app: AppState, t: WashTicket, wait: Int?, now: Long, onAdva
         }
         val line = vehicleLine(t)
         if (line.isNotBlank()) Text(line, fontSize = 13.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (t.memberId != null && !ready) Text("Membresía ✓", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ex.ok, modifier = Modifier.padding(top = 2.dp))
         Spacer(Modifier.height(6.dp))
         ServicePills(WashItems.parse(t.items))
         Spacer(Modifier.height(8.dp))
@@ -545,8 +549,8 @@ private fun WashCard(app: AppState, t: WashTicket, wait: Int?, now: Long, onAdva
                         color = if (t.minutes in 1 until since) ex.danger else ex.warn)
                 }
                 WashStatus.READY -> {
-                    if (t.saleId == null) Text(Money.format(t.total, sym), fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                    else Row(Modifier.weight(1f)) { Pill("Pagado", Color.White, ex.ok) }
+                    if (t.needsCharge()) Text(Money.format(t.total, sym), fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    else Row(Modifier.weight(1f)) { Pill(if (t.saleId != null) "Pagado" else if (t.memberId != null) "Membresía ✓" else "Sin cobro", Color.White, ex.ok) }
                 }
             }
             Spacer(Modifier.width(6.dp))
@@ -556,7 +560,7 @@ private fun WashCard(app: AppState, t: WashTicket, wait: Int?, now: Long, onAdva
         }
         if (ready) {
             Spacer(Modifier.height(8.dp))
-            if (t.saleId == null) Button(onClick = { app.chargeWash(t) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+            if (t.needsCharge()) Button(onClick = { app.chargeWash(t) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta)) { Text("Cobrar y entregar", fontWeight = FontWeight.Bold) }
             else OutlinedButton(onClick = onAdvance, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) { Text("Entregar", fontWeight = FontWeight.Bold) }
         }
@@ -598,6 +602,8 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
     var history by remember { mutableStateOf<List<WashTicket>>(emptyList()) }
     var autoFilled by remember { mutableStateOf(false) }
     var useReward by remember { mutableStateOf(true) }
+    var member by remember { mutableStateOf<com.vitrinapos.db.WashMember?>(null) }
+    var useMember by remember { mutableStateOf(true) }
 
     LaunchedEffect(id) {
         if (id == null) return@LaunchedEffect
@@ -616,6 +622,7 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
     LaunchedEffect(plate) {
         delay(300)
         history = runCatching { app.repo.plateHistory(plate, 500) }.getOrDefault(emptyList())
+        member = if (id == null) runCatching { app.repo.washMemberForPlate(plate) }.getOrNull() else null
         val last = history.firstOrNull()
         if (last != null && !autoFilled && id == null) {
             autoFilled = true
@@ -636,11 +643,25 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
     fun priceOf(p: Product) = WashPrices.parse(p.washPrices)?.priceFor(type, p.price) ?: p.price
     fun minutesOf(p: Product) = WashPrices.parse(p.washPrices)?.minutes ?: 0
     val items = services.filter { it.id in chosen }.map { WashItem(it.id, it.name, priceOf(it), minutesOf(it)) } + extras
+    // Membresía: si la placa es de un socio al día, los servicios que cubre su plan salen incluidos.
+    val memberPlan = member?.let { m -> products.firstOrNull { it.id == m.productId }?.let { com.vitrinapos.data.WashPlan.parse(it.washPlan) } }
+    val memberProblem: String? = member?.let { m ->
+        when {
+            memberPlan == null -> "El plan ya no existe"
+            m.paidUntil < now -> "venció el ${Time.date(m.paidUntil)}"
+            !memberPlan.covers(type) -> "su plan no cubre ${type.label.lowercase()}"
+            m.washes > 0 && m.used >= m.washes -> "ya usó sus ${m.washes} lavados"
+            else -> null
+        }
+    }
+    val memberOn = member != null && memberProblem == null && useMember
+    val coveredIds = if (memberOn) memberPlan!!.services.toSet() else emptySet()
     // Sellos: si a esta placa le toca el lavado gratis, se descuenta el servicio de lavado más caro (hasta el tope).
-    val rewardDue = id == null && plate.length >= 3 && Washes.rewardDue(history.filter { it.plate == plate }, s.washStampsEvery)
+    val rewardDue = id == null && !memberOn && plate.length >= 3 && Washes.rewardDue(history.filter { it.plate == plate }, s.washStampsEvery)
     val rewardOff = if (rewardDue && useReward) items.filter { it.productId != null && services.any { p -> p.id == it.productId } }.maxOfOrNull { it.price }
         ?.let { if (s.washStampCap > 0) minOf(it, s.washStampCap) else it } ?: 0L else 0L
-    val total = items.sumOf { Math.round(it.price * it.qty) } - rewardOff
+    val memberOff = items.filter { it.productId != null && it.productId in coveredIds }.sumOf { Math.round(it.price * it.qty) }
+    val total = items.sumOf { Math.round(it.price * it.qty) } - rewardOff - memberOff
     val (_, wait) = remember(board, now, s.washBays) { waitsOf(board, s.washBays, now) }
     val ahead = board.count { it.status == WashStatus.QUEUE && it.id != id }
     val turnLabel = original?.let { Washes.turn(it.number) } ?: Washes.turn((board.filter { it.day == Washes.day(now) }.maxOfOrNull { it.number } ?: 0) + 1)
@@ -654,7 +675,8 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
             val o = original
             runCatching {
                 app.repo.saveWashTicket(id, plate, type, color, model, client, clientName, phone, items, note,
-                    bay = o?.bay?.toInt() ?: 0, washer = o?.washer ?: "", reservation = o?.reservation ?: "", reward = rewardDue && useReward && rewardOff > 0)
+                    bay = o?.bay?.toInt() ?: 0, washer = o?.washer ?: "", reservation = o?.reservation ?: "", reward = rewardDue && useReward && rewardOff > 0,
+                    memberId = if (memberOn && memberOff > 0) member?.id else null)
             }.onSuccess { newId ->
                 app.unsaved = null
                 val t = app.repo.washById(newId)
@@ -706,7 +728,21 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
                         (if (last.clientName.isNotBlank()) " · cliente: ${last.clientName}" else "") + " · última vez ${Time.relativeDay(last.createdAt).lowercase()}",
                         color = ex.ok, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 } else if (plate.length >= 3) Text("Vehículo nuevo", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                if (s.washStampsEvery > 0 && plate.length >= 3 && id == null) {
+                member?.let { m ->
+                    val good = memberProblem == null
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp))
+                        .background(if (good) Color(0xFF127A4F) else ex.warnSoft).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("💳", fontSize = 22.sp); Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("${m.planName} · ${m.clientName}", fontWeight = FontWeight.Bold, color = if (good) Color.White else ex.warn)
+                            Text(if (good) (if (m.washes > 0) "Quedan ${m.washes - m.used} de ${m.washes} lavados${if (m.monthly == 1L) " este mes" else ""}" else "Lavados ilimitados") +
+                                " · ${if (m.monthly == 1L) "renueva" else "vence"} el ${Time.shortDate(m.paidUntil)}"
+                                else "La membresía $memberProblem: este turno se cobra normal", fontSize = 12.sp, color = if (good) Color.White.copy(alpha = 0.9f) else ex.warn)
+                        }
+                        if (good) Switch(checked = useMember, onCheckedChange = { useMember = it })
+                    }
+                }
+                if (s.washStampsEvery > 0 && plate.length >= 3 && id == null && !memberOn) {
                     val mine = history.filter { it.plate == plate }
                     if (rewardDue) Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(12.dp)).background(ex.cta.copy(alpha = 0.12f)).padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -774,7 +810,7 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
                             Text(p.name, fontSize = 16.sp)
                             minutesOf(p).takeIf { it > 0 }?.let { Text("$it min", fontSize = 12.sp, color = ex.muted) }
                         }
-                        Text(Money.format(priceOf(p), sym), fontWeight = FontWeight.Bold)
+                        if (p.id in coveredIds) Pill("Incluido", ex.ok, ex.okSoft) else Text(Money.format(priceOf(p), sym), fontWeight = FontWeight.Bold)
                     }
                 }
                 extras.toList().forEachIndexed { i, x ->
@@ -807,7 +843,8 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
                 val sum: @Composable (Modifier) -> Unit = { m ->
                     Column(m) {
                         if (id == null) Text(if (ahead == 0) "Es el siguiente" else "Espera aprox. $wait min · $ahead delante", fontSize = 12.sp, color = ex.muted, maxLines = 1)
-                        Text(Money.format(total, sym) + (if (rewardOff > 0) "  🎁" else ""), fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (memberOff > 0) Text("Cubierto por ${member?.planName}: ${Money.format(memberOff, sym)}", fontSize = 12.sp, color = ex.ok, maxLines = 1)
+                    Text(Money.format(total, sym) + (if (rewardOff > 0) "  🎁" else ""), fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
                 val buttons: @Composable RowScope.() -> Unit = {
@@ -993,7 +1030,7 @@ fun WashTicketDetailScreen(id: Long) {
             // Acciones
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 val next = WashStatus.next(x.status)
-                if (isOpen && next != null && !(next == WashStatus.DELIVERED && x.saleId == null)) OutlinedButton(
+                if (isOpen && next != null && !(next == WashStatus.DELIVERED && x.needsCharge())) OutlinedButton(
                     onClick = { advance(app, scope, x) { starting = it } }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp),
                 ) { Text(nextLabel(x.status), fontWeight = FontWeight.Bold) }
                 val number = whatsappNumber(x.phone, s.whatsappCountry)
@@ -1004,7 +1041,7 @@ fun WashTicketDetailScreen(id: Long) {
                     shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp)) {
                     Text(if (x.tip > 0) "Propina: ${Money.format(x.tip, sym)}" else "Propina", fontWeight = FontWeight.Bold)
                 }
-                if (isOpen && x.saleId == null) Button(onClick = { app.chargeWash(x) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp),
+                if (isOpen && x.needsCharge()) Button(onClick = { app.chargeWash(x) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta)) {
                     Text("Cobrar ${Money.format(x.total, sym)}", fontWeight = FontWeight.Bold)
                 }

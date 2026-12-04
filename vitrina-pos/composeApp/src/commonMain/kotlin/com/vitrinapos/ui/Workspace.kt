@@ -93,6 +93,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Pantalla de turnos", Icons.Rounded.Tv, action = { it.open(Screen.WashTv) }),
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
         ModuleItem("Vehículos", Icons.Rounded.DirectionsCar, Screen.WashVehicles),
+        ModuleItem("Membresías", Icons.Rounded.CardMembership, Screen.WashMembers),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
         ModuleItem("Servicios y precios", Icons.Rounded.Sell, Screen.WashServices),
         ModuleItem("Lavadores y pagos", Icons.Rounded.Payments, Screen.WashWashers),

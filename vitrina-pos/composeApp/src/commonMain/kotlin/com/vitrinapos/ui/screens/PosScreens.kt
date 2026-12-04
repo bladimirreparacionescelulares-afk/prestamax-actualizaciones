@@ -596,7 +596,9 @@ fun CheckoutScreen() {
     var giftFrom by remember(app.cartClient) { mutableStateOf(app.cartClient?.name ?: "") }
     var pickGift by remember { mutableStateOf(false) }
     val packageOk = !hasPackage || (if (gift) giftTo != null else app.cartClient != null)
-    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && packageOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
+    // Un plan del lavadero necesita su cliente (la membresía queda a su nombre).
+    val washPlanOk = app.cartWashPlan == null || app.cartClient != null
+    val canPay = app.cart.isNotEmpty() && !busy && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -622,6 +624,7 @@ fun CheckoutScreen() {
                     giftClientId = if (hasPackage && gift) giftTo?.id else null, giftFrom = if (hasPackage && gift) giftFrom.trim() else "",
                     giftPays = app.cartGiftPays.toList(),
                     washTicketId = app.cartWashId,
+                    washPlan = app.cartWashPlan?.takeIf { wp -> app.cart.any { it.productId == wp.productId } },
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.

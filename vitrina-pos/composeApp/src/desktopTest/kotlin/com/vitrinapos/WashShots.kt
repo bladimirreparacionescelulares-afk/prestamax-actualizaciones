@@ -218,6 +218,20 @@ class WashShots {
                 if (v.status == WashStatus.DETAIL || v.status == WashStatus.READY) repo.setWashStatus(id, WashStatus.DETAIL)
                 if (v.status == WashStatus.READY) repo.setWashStatus(id, WashStatus.READY)
             }
+            // Planes y un socio con la placa A123456 (para ver la franja verde al crear su turno).
+            val oro = repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Club Oro", "", null, null, 0, 180_000, 0.0, 0.0, "plan", true, false, null, "", isService = true,
+                washPlan = com.vitrinapos.data.WashPlan(true, 4, listOf(sv.first { it.name == "Lavado completo" }.id, sv.first { it.name == "Aspirado profundo" }.id),
+                    listOf("CARRO", "YIPETA"), 1, 1)))
+            repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Club Ilimitado", "", null, null, 0, 250_000, 0.0, 0.0, "plan", true, false, null, "", isService = true,
+                washPlan = com.vitrinapos.data.WashPlan(true, 0, listOf(sv.first { it.name == "Lavado básico" }.id), emptyList(), 2, 1)))
+            repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Paquete 10 lavados", "", null, null, 0, 450_000, 0.0, 0.0, "plan", true, false, null, "", isService = true,
+                washPlan = com.vitrinapos.data.WashPlan(false, 10, listOf(sv.first { it.name == "Lavado completo" }.id), emptyList(), 1, 1, days = 180)))
+            for ((name, phone, plate) in listOf(Triple("María Pérez", "8095550199", "A123456"), Triple("Carlos Gómez", "8095550111", "L554433"))) {
+                val cid = repo.saveClient(null, name, phone, "", "", "", "")
+                val c = repo.db.clientQueries.selectById(cid).executeAsOne()
+                repo.recordSale(listOf(com.vitrinapos.data.CartLine.of(repo.db.productQueries.selectById(oro).executeAsOne())), c, 0,
+                    com.vitrinapos.data.PaymentMethods.CASH, 180_000, null, washPlan = com.vitrinapos.data.WashPlanSale(oro, listOf(plate)))
+            }
             // Propinas para el reporte de lavadores.
             repo.washBoard().first().filter { it.status == WashStatus.READY }.forEach { repo.setWashTip(it.id, 10_000) }
             // Un turno ya pagado (para ver "Pagado").
@@ -244,6 +258,9 @@ class WashShots {
             Triple("lav-vehiculo-pc", 1280 to 860) { it.selectTab(Screen.WashHome); it.open(Screen.WashVehicle("A123456")) },
             Triple("lav-reportes-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.WashReports) },
             Triple("lav-nuevo-sellos-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
+            Triple("lav-planes-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.WashPlans) },
+            Triple("lav-socios-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.WashMembers) },
+            Triple("lav-nuevo-socio-cel", 412 to 880) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "A123456")) },
             Triple("lav-lavadores-pc", 1280 to 860) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
             Triple("lav-lavadores-cel", 412 to 880) { it.selectTab(Screen.WashHome); it.open(Screen.WashWashers) },
             Triple("lav-tv-pc", 1600 to 900) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTv) },

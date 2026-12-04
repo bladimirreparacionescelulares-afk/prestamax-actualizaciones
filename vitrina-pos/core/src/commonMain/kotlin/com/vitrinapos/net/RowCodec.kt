@@ -32,7 +32,7 @@ object RowCodec {
             "product", "id" to L, "name" to S, "code" to S, "categoryId" to L, "supplierId" to L, "cost" to L, "price" to L,
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
-            "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S, "washPrices" to S,
+            "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S, "washPrices" to S, "washPlan" to S,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -58,7 +58,13 @@ object RowCodec {
             "clientId" to L, "clientName" to S, "phone" to S, "items" to S, "total" to L, "minutes" to L, "status" to S, "bay" to L, "washer" to S,
             "note" to S, "reservation" to S, "saleId" to L, "userName" to S, "branchId" to L, "createdAt" to L, "startedAt" to L, "readyAt" to L,
             "deliveredAt" to L, "updatedAt" to L, "tip" to L, "washerPct" to L,
-            "reward" to L, "suppliesUsed" to L, "photos" to S,
+            "reward" to L, "suppliesUsed" to L, "photos" to S, "memberId" to L,
+        ),
+        // Lavadero: socios con membresía o paquete de lavados.
+        t(
+            "washMember", "id" to L, "clientId" to L, "clientName" to S, "phone" to S, "productId" to L, "planName" to S, "monthly" to L,
+            "plates" to S, "washes" to L, "used" to L, "paidUntil" to L, "status" to S, "saleId" to L, "prevPaidUntil" to L, "prevUsed" to L,
+            "prevWashes" to L, "prevSaleId" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L,
         ),
         // Reservas en línea (lavadero y masajes).
         t(

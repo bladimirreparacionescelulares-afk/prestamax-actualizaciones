@@ -31,7 +31,8 @@ CREATE TABLE product (
   -- Presentaciones (funda, caja…) y ofertas por cantidad: lista JSON de Pack (vacío = solo por unidad).
   packs TEXT NOT NULL DEFAULT '',
   -- Lavadero: precio de este servicio según el tamaño del vehículo y cuánto tarda (JSON de WashPrices).
-  washPrices TEXT NOT NULL DEFAULT ''
+  washPrices TEXT NOT NULL DEFAULT '',
+  washPlan TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX product_code ON product(code);
@@ -41,6 +42,9 @@ SELECT * FROM product WHERE active = 1 ORDER BY name COLLATE NOCASE;
 
 setWashPrices:
 UPDATE product SET washPrices = ? WHERE id = ?;
+
+setWashPlan:
+UPDATE product SET washPlan = ? WHERE id = ?;
 
 setPacks:
 UPDATE product SET packs = ? WHERE id = ?;

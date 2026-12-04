@@ -1,0 +1,59 @@
+-- Lavadero: socios con membresía mensual o paquete de lavados. [washes] = lavados del mes (o del paquete), 0 = ilimitados.
+CREATE TABLE washMember (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER NOT NULL,
+  clientName TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  productId INTEGER NOT NULL,
+  planName TEXT NOT NULL,
+  monthly INTEGER NOT NULL DEFAULT 1,
+  plates TEXT NOT NULL DEFAULT '',
+  washes INTEGER NOT NULL DEFAULT 0,
+  used INTEGER NOT NULL DEFAULT 0,
+  paidUntil INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  saleId INTEGER,
+  prevPaidUntil INTEGER,
+  prevUsed INTEGER NOT NULL DEFAULT 0,
+  prevWashes INTEGER NOT NULL DEFAULT 0,
+  prevSaleId INTEGER,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX washMember_client ON washMember(clientId);
+
+insert:
+INSERT INTO washMember(clientId, clientName, phone, productId, planName, monthly, plates, washes, used, paidUntil, status, saleId, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'ACTIVE', ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM washMember WHERE id = ?;
+
+all:
+SELECT * FROM washMember ORDER BY CASE status WHEN 'ACTIVE' THEN 0 ELSE 1 END, paidUntil;
+
+active:
+SELECT * FROM washMember WHERE status = 'ACTIVE';
+
+bySale:
+SELECT * FROM washMember WHERE saleId = ?;
+
+setUsed:
+UPDATE washMember SET used = ?, updatedAt = ? WHERE id = ?;
+
+renew:
+UPDATE washMember SET washes = ?, used = ?, paidUntil = ?, status = 'ACTIVE', prevSaleId = saleId, saleId = ?, prevPaidUntil = ?, prevUsed = ?, prevWashes = ?, updatedAt = ? WHERE id = ?;
+
+-- Se anuló la venta de la renovación: vuelve a como estaba.
+restore:
+UPDATE washMember SET paidUntil = prevPaidUntil, used = prevUsed, washes = prevWashes, saleId = prevSaleId, prevSaleId = NULL, prevPaidUntil = NULL, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE washMember SET status = ?, updatedAt = ? WHERE id = ?;
+
+setPlates:
+UPDATE washMember SET plates = ?, updatedAt = ? WHERE id = ?;

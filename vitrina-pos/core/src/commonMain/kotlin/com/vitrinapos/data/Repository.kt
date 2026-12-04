@@ -188,6 +188,8 @@ data class ProductDraft(
     val packs: List<Pack>? = null,
     /** Lavadero: precios por tamaño de vehículo y minutos. null = no se tocan. */
     val washPrices: WashPrices? = null,
+    /** Lavadero: membresía o paquete de lavados que se vende. null = no se toca. */
+    val washPlan: WashPlan? = null,
 )
 
 @Serializable
@@ -889,6 +891,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             db.saleQueries.setStatus(SaleStatus.VOID, op.saleId)
                             // Lavadero: el turno vuelve a quedar sin cobrar.
                             db.washQueries.clearSale(now, op.saleId)
+                            // Membresía del lavadero: la venta nueva se cancela; la renovación vuelve a como estaba.
+                            for (m in db.washMemberQueries.bySale(op.saleId).executeAsList()) {
+                                if (m.prevPaidUntil == null) db.washMemberQueries.setStatus(WashMembers.CANCELLED, now, m.id)
+                                else db.washMemberQueries.restore(now, m.id)
+                            }
                             for (u in db.inventoryQueries.unitsBySale(op.saleId).executeAsList())
                                 db.inventoryQueries.setUnitStatus(UnitStatus.AVAILABLE, null, "Anulación venta #${sale.number}", now, u.id)
                             for (item in db.saleQueries.itemsBySale(op.saleId).executeAsList()) {
@@ -1013,6 +1020,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetWashStatus -> { setWashStatusLocal(op, now); JsonNull }
                     is Op.SetWashTip -> { setWashTipLocal(op, now); JsonNull }
                     is Op.SetWashPhotos -> { setWashPhotosLocal(op, now); JsonNull }
+                    is Op.CancelWashMember -> {
+                        db.washMemberQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Esa membresía no existe")
+                        db.washMemberQueries.setStatus(WashMembers.CANCELLED, now, op.id); JsonNull
+                    }
+                    is Op.SetWashMemberPlates -> { setMemberPlatesLocal(op, now); JsonNull }
                     is Op.CreateBooking -> JsonPrimitive(createBookingLocal(op, now))
                     is Op.SetBookingStatus -> { setBookingStatusLocal(op, now); JsonNull }
                     is Op.MoveBooking -> { moveBookingLocal(op, now); JsonNull }
@@ -1283,6 +1295,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         d.washPrices?.let { w ->
             if (w.prices.values.any { it < 0 }) throw RuleException("Los precios no pueden ser negativos")
             db.productQueries.setWashPrices(if (w.prices.isEmpty() && w.minutes == 0) "" else WashPrices.encode(w.copy(minutes = w.minutes.coerceIn(0, 600))), id)
+        }
+        d.washPlan?.let { p ->
+            if (p.washes < 0 || p.plates !in 1..5 || p.perDay < 0) throw RuleException("Revisa los datos del plan")
+            if (p.services.isEmpty()) throw RuleException("Elige los servicios que cubre el plan")
+            db.productQueries.setWashPlan(WashPlan.encode(p.copy(days = p.days.coerceIn(1, 3650))), id)
         }
         val owner = d.variantGroup.removePrefix("g").toLongOrNull()
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
@@ -1707,7 +1724,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val i = items.indices.filter { idx -> items[idx].productId?.let { db.productQueries.selectById(it).executeAsOneOrNull()?.washPrices?.isNotBlank() } == true }
                 .maxByOrNull { items[it].price } ?: throw RuleException("Elige un servicio de lavado para el lavado gratis")
             val free = if (s.washStampCap > 0) minOf(items[i].price, s.washStampCap) else items[i].price
-            items = items.toMutableList().also { it[i] = it[i].copy(name = it[i].name + " (gratis por sellos)", price = it[i].price - free) }
+            items = items.toMutableList().also { it[i] = it[i].copy(name = it[i].name + " (gratis por sellos)", price = it[i].price - free, listPrice = it[i].price) }
+        }
+        // Membresía: los servicios que cubre el plan salen en 0 (lo demás se cobra) y se le descuenta un lavado.
+        val member = op.memberId?.let { mid ->
+            if (op.reward) throw RuleException("Usa la membresía o los sellos, no los dos")
+            val m = db.washMemberQueries.byId(mid).executeAsOneOrNull() ?: throw RuleException("Esa membresía no existe")
+            if (m.status != WashMembers.ACTIVE) throw RuleException("La membresía de ${m.clientName} está cancelada")
+            if (m.paidUntil < now) throw RuleException("La membresía de ${m.clientName} venció el ${Time.date(m.paidUntil)}: renuévala o cobra el lavado normal")
+            if (plate !in WashMembers.platesOf(m)) throw RuleException("La placa $plate no está en la membresía de ${m.clientName}")
+            val plan = db.productQueries.selectById(m.productId).executeAsOneOrNull()?.let { WashPlan.parse(it.washPlan) }
+                ?: throw RuleException("El plan de esta membresía ya no existe")
+            if (!plan.covers(VehicleType.of(type))) throw RuleException("El plan ${m.planName} no cubre ${VehicleType.of(type).label.lowercase()}")
+            if (m.washes > 0 && m.used >= m.washes) throw RuleException("${m.clientName} ya usó sus ${m.washes} lavados" + if (m.monthly == 1L) " de este mes" else " del paquete")
+            if (plan.perDay > 0 && db.washQueries.memberDay(m.id, Washes.day(now)).executeAsOne() >= plan.perDay)
+                throw RuleException("Ya usó hoy su membresía (máximo ${plan.perDay} por día)")
+            var any = false
+            items = items.map { i ->
+                if (i.productId != null && i.productId in plan.services && i.price > 0) { any = true; i.copy(name = "${i.name} (${m.planName})", price = 0, listPrice = i.price) } else i
+            }
+            if (!any) throw RuleException("Elige un servicio que cubra el plan ${m.planName}")
+            m
         }
         val day = Washes.day(now)
         val number = db.washQueries.maxNumber(day, opBranch).executeAsOne() + 1
@@ -1717,6 +1754,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             op.note.trim().take(300), op.reservation.trim().take(20), op.user, now, now)
         val id = db.washQueries.lastId().executeAsOne()
         if (op.reward) db.washQueries.setReward(1, now, id)
+        if (member != null) {
+            db.washQueries.setMember(member.id, now, id)
+            db.washMemberQueries.setUsed(member.used + 1, now, member.id)
+        }
         tagBranch("washTicket", id)
         return id
     }
@@ -1734,6 +1775,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Al volver atrás (por error), se quitan las horas que ya no aplican.
         val back = WashStatus.flow.indexOf(op.status).let { it >= 0 && it < WashStatus.flow.indexOf(t.status) }
         val washer = op.washer.trim().ifBlank { t.washer }
+        // Si se cancela un turno de un socio, el lavado vuelve a su membresía.
+        if (op.status == WashStatus.CANCELLED) t.memberId?.let { mid ->
+            db.washMemberQueries.byId(mid).executeAsOneOrNull()?.let { m -> db.washMemberQueries.setUsed((m.used - 1).coerceAtLeast(0), now, m.id) }
+        }
         // La comisión que tenía el lavador al lavarlo: si después se le cambia, lo ya lavado no cambia.
         val pct = when {
             washer.isBlank() -> -1L
@@ -1755,6 +1800,56 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
             }
             db.washQueries.setSuppliesUsed(1, now, t.id)
+        }
+    }
+
+    /** Las placas de un socio: las que permite su plan y ninguna que ya tenga otro socio activo. */
+    private fun cleanMemberPlates(plates: List<String>, plan: WashPlan, exceptMember: Long): String {
+        val list = plates.map { Washes.plate(it) }.filter { it.length >= 3 }.distinct()
+        if (list.isEmpty()) throw RuleException("Escribe la placa del vehículo")
+        if (list.size > plan.plates) throw RuleException("Este plan es para ${plan.plates} ${if (plan.plates == 1) "placa" else "placas"}")
+        for (other in db.washMemberQueries.active().executeAsList()) {
+            if (other.id == exceptMember) continue
+            list.firstOrNull { it in WashMembers.platesOf(other) }?.let { throw RuleException("La placa $it ya está en la membresía de ${other.clientName}") }
+        }
+        return list.joinToString(",")
+    }
+
+    private fun setMemberPlatesLocal(op: Op.SetWashMemberPlates, now: Long) {
+        val m = db.washMemberQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Esa membresía no existe")
+        val plan = db.productQueries.selectById(m.productId).executeAsOneOrNull()?.let { WashPlan.parse(it.washPlan) } ?: throw RuleException("El plan ya no existe")
+        db.washMemberQueries.setPlates(cleanMemberPlates(op.plates, plan, m.id), now, m.id)
+    }
+
+    /** Venta de un plan del lavadero (dentro de la venta): socio nuevo o renovación. */
+    private fun sellWashPlan(op: Op.RecordSale, wp: WashPlanSale, saleId: Long) {
+        val now = op.createdAt
+        val p = db.productQueries.selectById(wp.productId).executeAsOneOrNull() ?: throw RuleException("Ese plan no existe")
+        val plan = WashPlan.parse(p.washPlan) ?: throw RuleException("${p.name} no es un plan del lavadero")
+        val line = op.lines.firstOrNull { it.productId == p.id } ?: throw RuleException("El plan ${p.name} no está en la venta")
+        val qty = Math.round(line.qty).toInt().coerceAtLeast(1)
+        val clientId = op.clientId ?: throw RuleException("Para vender ${p.name} elige el cliente")
+        val client = db.clientQueries.selectById(clientId).executeAsOneOrNull() ?: throw RuleException("El cliente no existe")
+        fun until(from: Long): Long = if (plan.monthly) { var u = from; repeat(qty) { u = Payables.nextMonth(u) }; u } else from + plan.days.toLong() * qty * 86_400_000L
+        val m = wp.memberId?.let { db.washMemberQueries.byId(it).executeAsOneOrNull() ?: throw RuleException("Esa membresía no existe") }
+        if (m != null) {
+            if (m.productId != p.id) throw RuleException("Esa membresía es de otro plan")
+            val plates = if (wp.plates.isEmpty()) m.plates else cleanMemberPlates(wp.plates, plan, m.id)
+            val live = m.status == WashMembers.ACTIVE && m.paidUntil > now
+            val start = if (live) m.paidUntil else now
+            val left = if (live && m.washes > 0) (m.washes - m.used).coerceAtLeast(0) else 0
+            val washes = when {
+                plan.washes == 0 -> 0L
+                plan.monthly -> plan.washes.toLong() + if (plan.rollover) left else 0
+                else -> left + plan.washes.toLong() * qty
+            }
+            db.washMemberQueries.renew(washes, 0, until(start), saleId, m.paidUntil, m.used, m.washes, now, m.id)
+            if (plates != m.plates) db.washMemberQueries.setPlates(plates, now, m.id)
+        } else {
+            val plates = cleanMemberPlates(wp.plates, plan, -1)
+            db.washMemberQueries.insert(clientId, client.name, client.phone, p.id, p.name, if (plan.monthly) 1 else 0, plates,
+                if (plan.washes == 0) 0 else plan.washes.toLong() * (if (plan.monthly) 1 else qty), until(now), saleId, now, now)
+            tagBranch("washMember", db.washMemberQueries.lastId().executeAsOne())
         }
     }
 
@@ -2652,6 +2747,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (t.status == WashStatus.CANCELLED) throw RuleException("El turno ${Washes.turn(t.number)} está cancelado")
             db.washQueries.setSale(saleId, op.createdAt, tid)
         }
+        // Lavadero: membresía o paquete de lavados (nuevo socio o renovación).
+        op.washPlan?.let { wp -> sellWashPlan(op, wp, saleId) }
+        // Un plan del lavadero vendido sin su cliente y su placa no serviría para nada: se vende desde Membresías.
+        for (l in op.lines) {
+            val pid = l.productId ?: continue
+            if (pid == op.washPlan?.productId) continue
+            val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
+            if (p.washPlan.isNotBlank()) throw RuleException("${p.name} se vende desde Lavadero → Membresías → Vender plan (para anotar el cliente y la placa)")
+        }
         // Facturación electrónica: el e-CF ya viene firmado (caja sin conexión) o se firma aquí.
         if (op.ecf != null) fiscal.store(op.ecf, saleId, op.deviceId, op.createdAt)
         else if (fiscal.active && totals.total > 0) fiscal.store(fiscal.issueForSale(op, totals.total, op.createdAt), saleId, deviceId, op.createdAt)
@@ -3159,12 +3263,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         giftFrom: String = "",
         giftPays: List<GiftPay> = emptyList(),
         washTicketId: Long? = null,
+        washPlan: WashPlanSale? = null,
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
-            giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId,
+            giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan,
         )
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
         return once(op.copy(createdAt = 0), keepMs = 0) { recordSaleOp(op) }
@@ -3220,15 +3325,28 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun saveWashTicket(
         id: Long?, plate: String, type: VehicleType, color: String, model: String, client: Client?, clientName: String, phone: String,
-        items: List<WashItem>, note: String = "", bay: Int = 0, washer: String = "", reservation: String = "", reward: Boolean = false,
+        items: List<WashItem>, note: String = "", bay: Int = 0, washer: String = "", reservation: String = "", reward: Boolean = false, memberId: Long? = null,
     ): Long = run(Op.SaveWashTicket(id, plate, type.name, color, model, client?.id, client?.name ?: clientName, client?.phone?.ifBlank { null } ?: phone,
-        items, note, bay, washer, reservation, userName, reward)).asId()
+        items, note, bay, washer, reservation, userName, reward, memberId)).asId()
 
     /** Los vehículos que han venido: placa, visitas, gasto y la última vez. */
     suspend fun washVehicles(limit: Long = 500) = withContext(io) { db.washQueries.vehicles(limit).executeAsList() }
 
     suspend fun setWashStatus(id: Long, status: String, bay: Int = 0, washer: String = "") { run(Op.SetWashStatus(id, status, bay, washer, userName)) }
     suspend fun setWashTip(id: Long, tip: Long) { run(Op.SetWashTip(id, tip, userName)) }
+    /** Socios del lavadero (al día primero), al día. */
+    fun washMembers() = db.washMemberQueries.all().asFlow().mapToList(io)
+    suspend fun washMemberById(id: Long) = withContext(io) { db.washMemberQueries.byId(id).executeAsOneOrNull() }
+    /** El socio activo con esa placa (o null). */
+    suspend fun washMemberForPlate(plate: String) = withContext(io) {
+        val p = Washes.plate(plate)
+        if (p.length < 3) null else db.washMemberQueries.active().executeAsList().firstOrNull { p in WashMembers.platesOf(it) }
+    }
+    /** Planes del lavadero que se venden (membresías y paquetes). */
+    fun washPlans(list: List<Product> = products.value): List<Product> = list.filter { it.active == 1L && it.washPlan.isNotBlank() }.sortedBy { it.price }
+    suspend fun cancelWashMember(id: Long) { run(Op.CancelWashMember(id, userName)) }
+    suspend fun setWashMemberPlates(id: Long, plates: List<String>) { run(Op.SetWashMemberPlates(id, plates, userName)) }
+
     suspend fun setWashPhotos(id: Long, photos: List<String>) { run(Op.SetWashPhotos(id, photos.joinToString(","), userName)) }
 
     /** Insumos del lavadero que se están acabando (los que gastan los servicios y ya llegaron a su mínimo). */
@@ -3251,7 +3369,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val mine = tickets.filter { it.washer == name }
             // La comisión va sobre los servicios de lavado (no sobre productos como un ambientador).
             fun services(t: WashTicket) = WashItems.parse(t.items).filter { i -> i.productId == null || product(i.productId!!)?.isService == 1L }
-                .sumOf { Math.round(it.price * it.qty) }
+                .sumOf { Math.round((it.listPrice ?: it.price) * it.qty) }
             val commission = mine.sumOf { t -> Math.round(services(t) * (t.washerPct.coerceAtLeast(0)) / 100.0) }
             val times = mine.mapNotNull { t -> val a = t.startedAt; val b = t.readyAt; if (a != null && b != null && b > a) (b - a) / 60_000 else null }
             WasherPay(name, Therapists.parse(s.washers).firstOrNull { it.name == name }?.pct ?: mine.lastOrNull()?.washerPct?.toInt() ?: 0,

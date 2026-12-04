@@ -93,6 +93,8 @@ sealed class Op {
         val giftPays: List<GiftPay> = emptyList(),
         /** Lavadero: el turno que se cobra con esta venta. */
         val washTicketId: Long? = null,
+        /** Lavadero: la venta (o renovación) de una membresía o paquete de lavados. */
+        val washPlan: WashPlanSale? = null,
     ) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
@@ -302,6 +304,8 @@ sealed class Op {
         val bay: Int = 0, val washer: String = "", val reservation: String = "", val user: String = "",
         /** Usar los sellos: el lavado más caro del turno sale gratis (se revisa que la placa los tenga). */
         val reward: Boolean = false,
+        /** Usar la membresía de este socio: los servicios que cubre salen en 0 y se le descuenta un lavado. */
+        val memberId: Long? = null,
     ) : Op()
 
     /** Lavadero: pasar el turno de etapa (lavando, detalles, listo, entregado o cancelado), con su bahía y lavador. */
@@ -311,6 +315,14 @@ sealed class Op {
     /** Lavadero: las fotos del vehículo al recibirlo (rayones, golpes), separadas por coma. */
     @Serializable @SerialName("washPhotos")
     data class SetWashPhotos(val id: Long, val photos: String, val user: String = "") : Op()
+
+    /** Lavadero: cancelar la membresía de un socio (ya no se puede usar ni renovar; lo pagado no se devuelve aquí). */
+    @Serializable @SerialName("washMemberCancel")
+    data class CancelWashMember(val id: Long, val user: String = "") : Op()
+
+    /** Lavadero: cambiar las placas de un socio. */
+    @Serializable @SerialName("washMemberPlates")
+    data class SetWashMemberPlates(val id: Long, val plates: List<String>, val user: String = "") : Op()
 
     /** Lavadero: la propina del turno (para su lavador). */
     @Serializable @SerialName("washTip")

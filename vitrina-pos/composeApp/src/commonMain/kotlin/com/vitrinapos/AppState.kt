@@ -111,6 +111,9 @@ sealed interface Screen {
     data class WashVehicle(val plate: String) : Screen
     /** Reportes del lavadero: por servicio, tipo de vehículo, hora y día. */
     data object WashReports : Screen
+    /** Membresías y paquetes de lavados: los socios y los planes que se venden. */
+    data object WashMembers : Screen
+    data object WashPlans : Screen
     /** Reservas en línea (lavadero y masajes): ajustes de la página y las reservas que llegan. */
     data object Bookings : Screen
     /** Reserva del mostrador (por teléfono o en persona). */
@@ -268,7 +271,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
-                Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports -> "carwash"
+                Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
@@ -284,7 +287,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
             Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
             Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
-            Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports -> s.modCarwash
+            Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             else -> true
         }
@@ -560,13 +563,25 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartWashId = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartWashId = null; cartWashPlan = null
     }
 
     // ---------- Lavadero ----------
 
     /** El turno del lavadero que se está cobrando (la venta queda unida a él). */
     var cartWashId by mutableStateOf<Long?>(null)
+    /** La membresía o paquete de lavados que se vende (o renueva) con esta venta. */
+    var cartWashPlan by mutableStateOf<com.vitrinapos.data.WashPlanSale?>(null)
+
+    /** Vende (o renueva) un plan del lavadero: va al carrito con su cliente y abre el cobro. */
+    fun sellWashPlan(plan: Product, client: Client, plates: List<String>, memberId: Long? = null) {
+        if (cart.isNotEmpty() && (cartWashId != null || cartWashPlan != null)) { toast("Termina primero el cobro que está en el carrito"); return }
+        cart.add(CartLine.of(plan).copy(trackStock = false, service = true))
+        cartClient = client
+        cartWashPlan = com.vitrinapos.data.WashPlanSale(plan.id, plates, memberId)
+        open(Screen.Checkout)
+    }
+
     /** Ventana "Escanear ticket" del lavadero (lector o cámara). */
     var washScanOpen by mutableStateOf(false)
 
@@ -776,7 +791,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, Screen.Bookings, is Screen.BookingForm, Screen.WashTv -> listOf(Permission.SELL)
         Screen.WashServices -> listOf(Permission.CATALOG_EDIT)
         Screen.WashWashers, Screen.WashReports -> listOf(Permission.REPORTS)
-        Screen.WashVehicles, is Screen.WashVehicle -> listOf(Permission.SELL)
+        Screen.WashVehicles, is Screen.WashVehicle, Screen.WashMembers -> listOf(Permission.SELL)
+        Screen.WashPlans -> listOf(Permission.CATALOG_EDIT)
         Screen.WashSetup -> listOf(Permission.SETTINGS)
         is Screen.Warehouses, is Screen.MoveStock -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Screen.GiftBatchForm -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)

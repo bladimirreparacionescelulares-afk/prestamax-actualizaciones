@@ -57,7 +57,53 @@ data class WashPrices(val prices: Map<String, Long> = emptyMap(), val minutes: I
 
 /** Un servicio dentro de un turno (con el precio que tenía al tomar el turno). */
 @Serializable
-data class WashItem(val productId: Long? = null, val name: String, val price: Long, val minutes: Int = 0, val qty: Double = 1.0)
+data class WashItem(
+    val productId: Long? = null, val name: String, val price: Long, val minutes: Int = 0, val qty: Double = 1.0,
+    /** Precio normal cuando sale gratis (membresía o sellos): la comisión del lavador se calcula con este. */
+    val listPrice: Long? = null,
+)
+
+/**
+ * Plan del lavadero que se vende por adelantado (va en el producto): membresía mensual o paquete de lavados.
+ * [washes]: lavados al mes (o del paquete); 0 = ilimitados. [services]: los servicios que cubre. [sizes]: tamaños (vacío = todos).
+ * [plates]: placas por socio. [perDay]: máximo por día (0 = sin máximo). [rollover]: lo que sobra pasa al otro mes. [days]: vigencia del paquete.
+ */
+@Serializable
+data class WashPlan(
+    val monthly: Boolean = true, val washes: Int = 4, val services: List<Long> = emptyList(), val sizes: List<String> = emptyList(),
+    val plates: Int = 1, val perDay: Int = 1, val rollover: Boolean = false, val days: Int = 180,
+) {
+    fun covers(type: VehicleType) = sizes.isEmpty() || type.name in sizes
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        fun parse(s: String): WashPlan? = if (s.isBlank()) null else runCatching { json.decodeFromString(serializer(), s) }.getOrNull()
+        fun encode(p: WashPlan): String = json.encodeToString(serializer(), p)
+    }
+}
+
+/** Venta de un plan: para qué placas, y si renueva a un socio que ya existe. */
+@Serializable
+data class WashPlanSale(val productId: Long, val plates: List<String>, val memberId: Long? = null)
+
+object WashMembers {
+    const val ACTIVE = "ACTIVE"
+    const val CANCELLED = "CANCELLED"
+
+    /** "OK" al día, "SOON" renueva en 3 días o menos, "EXPIRED" vencida, "CANCELLED". */
+    fun state(m: com.vitrinapos.db.WashMember, now: Long): String = when {
+        m.status == CANCELLED -> CANCELLED
+        m.paidUntil < now -> "EXPIRED"
+        m.monthly == 1L && m.paidUntil - now <= 3 * 86_400_000L -> "SOON"
+        m.monthly == 0L && m.washes > 0 && m.used >= m.washes -> "EXPIRED"
+        else -> "OK"
+    }
+
+    /** Lavados que le quedan (null = ilimitados). */
+    fun left(m: com.vitrinapos.db.WashMember): Int? = if (m.washes <= 0) null else (m.washes - m.used).toInt().coerceAtLeast(0)
+
+    fun platesOf(m: com.vitrinapos.db.WashMember) = m.plates.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+}
 
 object WashItems {
     private val json = Json { ignoreUnknownKeys = true }
