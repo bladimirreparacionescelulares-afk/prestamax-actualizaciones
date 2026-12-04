@@ -97,6 +97,22 @@ class PayShots {
         }
     }
 
+    /** Pantalla del PIN al bloquearse, con el panel de la marca. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun capturaBloqueo() {
+        val dir = System.getProperty("screenshots")?.let(::File)?.also { it.mkdirs() } ?: return
+        val st = setup("bloqueo-shots")
+        runBlocking { st.g.repo.saveUser(st.g.repo.db.appUserQueries.selectAll().executeAsList().first().id, "Bladimir Rodriguez", "2468", Roles.ADMIN, true) }
+        ImageComposeScene(1920, 1040, Density(1f)) {
+            App(st.g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first(); app.lockNow() }
+        }.use { sc ->
+            var t = 0L
+            repeat(40) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+            File(dir, "bloqueo.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        }
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun capturas() {

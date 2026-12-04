@@ -1,6 +1,14 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.LaptopMac
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Store
@@ -126,18 +134,60 @@ private fun PasswordInput(value: String, onChange: (String) -> Unit, label: Stri
     )
 }
 
+/** La marca a la izquierda de las pantallas de entrada y del PIN: el logo, qué hace la app y en qué equipos. */
+@Composable
+private fun BrandPanel(modifier: Modifier) {
+    val white = Color.White
+    Box(modifier.clipToBounds().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF0D6B58), Color(0xFF094A3E))))
+        .drawBehind {
+            // Un poco de luz arriba a la derecha y un aro suave abajo (sin imágenes).
+            drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(com.vitrinapos.ui.components.BrandGreenLight.copy(alpha = 0.9f), Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.1f), radius = size.width * 0.5f),
+                radius = size.width * 0.5f, center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.1f))
+            drawCircle(white.copy(alpha = 0.05f), radius = size.minDimension * 0.42f, center = androidx.compose.ui.geometry.Offset(size.width * 0.95f, size.height * 0.98f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.minDimension * 0.09f))
+        }.padding(horizontal = 56.dp, vertical = 52.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.align(Alignment.TopStart)) {
+            com.vitrinapos.ui.components.VitrinaLogo(76.dp)
+            Spacer(Modifier.width(16.dp))
+            Text("Vitrina POS", color = white, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.align(Alignment.CenterStart).widthIn(max = 560.dp)) {
+            Text("Tu negocio, ordenado en cualquier equipo.", color = white, fontSize = 42.sp, lineHeight = 48.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(14.dp))
+            Text("Vende, controla tu inventario y tus sucursales, y factura con la DGII.", color = white.copy(alpha = 0.85f), fontSize = 18.sp, lineHeight = 26.sp)
+            Spacer(Modifier.height(30.dp))
+            listOf(
+                Icons.Rounded.ShoppingCart to "Ventas y caja al instante",
+                Icons.Rounded.Inventory2 to "Inventario y sucursales en la nube",
+                Icons.Rounded.Receipt to "Facturación electrónica (e-CF)",
+            ).forEach { (icon, text) ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(white.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, tint = white, modifier = Modifier.size(21.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(text, color = white, fontSize = 16.sp)
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.BottomStart), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(Icons.Rounded.PhoneAndroid to "Celular", Icons.Rounded.DesktopWindows to "Windows", Icons.Rounded.LaptopMac to "Mac").forEach { (icon, text) ->
+                Row(Modifier.clip(RoundedCornerShape(50)).background(white.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = white, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(text, color = white, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
 /** Marco de las pantallas de entrada: en la computadora, la marca a la izquierda y el formulario a la derecha. */
 @Composable
 fun EntryFrame(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         if (maxWidth >= 840.dp) Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.primary).padding(48.dp), contentAlignment = Alignment.CenterStart) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("Vitrina POS", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text("Vende, controla tu inventario y tus sucursales desde cualquier equipo.", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp)
-                    Text("Celular · Windows · Mac", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
-                }
-            }
+            BrandPanel(Modifier.weight(1f).fillMaxHeight())
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 460.dp).fillMaxHeight()) { content() } }
         } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 560.dp).fillMaxHeight()) { content() } }
     }

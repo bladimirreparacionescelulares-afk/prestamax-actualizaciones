@@ -248,7 +248,7 @@ fun PinPad(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        com.vitrinapos.ui.components.Avatar(title, 64.dp)
+        com.vitrinapos.ui.components.Avatar(title, 64.dp, solid = true)
         Spacer(Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(4.dp))

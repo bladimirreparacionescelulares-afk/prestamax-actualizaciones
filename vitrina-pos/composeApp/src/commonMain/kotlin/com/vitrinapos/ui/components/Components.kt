@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.components
 
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -269,13 +270,45 @@ fun StockPill(p: Product, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Avatar(name: String, size: Dp = 40.dp, square: Boolean = false) {
+fun Avatar(name: String, size: Dp = 40.dp, square: Boolean = false, solid: Boolean = false) {
     val c = colorFor(name)
     Box(
-        Modifier.size(size).clip(if (square) RoundedCornerShape(12.dp) else CircleShape).background(c.copy(alpha = 0.16f)),
+        Modifier.size(size).clip(if (square) RoundedCornerShape(12.dp) else CircleShape).background(if (solid) c else c.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials(name), color = c, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.34f).sp)
+        Text(initials(name), color = if (solid) Color.White else c, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.34f).sp)
+    }
+}
+
+/** Colores del logo de Vitrina POS. */
+val BrandGreen = Color(0xFF0B5E4E)
+val BrandGreenLight = Color(0xFF14806A)
+
+/**
+ * Logo de Vitrina POS dibujado (la "v" con la etiqueta de precio, igual que el ícono de la app): nítido en cualquier tamaño.
+ * [tile]: con su cuadro verde de fondo.
+ */
+@Composable
+fun VitrinaLogo(size: Dp, modifier: Modifier = Modifier, tile: Boolean = true) {
+    androidx.compose.foundation.Canvas(modifier.size(size).then(if (tile) Modifier.clip(RoundedCornerShape(size * 0.27f)).background(BrandGreen) else Modifier)) {
+        val k = this.size.minDimension / 120f
+        // La "v": puntos del ícono (caja de 120), x' = 32.44 + 0.104·x, y' = 94 − 0.104·y.
+        val pts = listOf(162f to 0f, 3f to 528f, 175f to 528f, 266f to 134f, 270f to 134f, 365f to 528f, 527f to 528f, 368f to 0f)
+        val v = androidx.compose.ui.graphics.Path().apply {
+            pts.forEachIndexed { i, (x, y) ->
+                val px = (32.44f + 0.104f * x) * k; val py = (94f - 0.104f * y) * k
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        drawPath(v, Color(0xFFFBFAF6))
+        // La etiqueta: un cuadro girado 45° con su hueco.
+        val tag = androidx.compose.ui.graphics.Path().apply {
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            addRect(androidx.compose.ui.geometry.Rect(82f * k, 18f * k, 102f * k, 38f * k))
+            addOval(androidx.compose.ui.geometry.Rect(84.4f * k, 20.4f * k, 89.6f * k, 25.6f * k))
+        }
+        rotate(45f, androidx.compose.ui.geometry.Offset(92f * k, 28f * k)) { drawPath(tag, Color(0xFFE4572E)) }
     }
 }
 
