@@ -1,0 +1,28 @@
+-- Versión 28 -> 29: reservas en línea (lavadero y masajes).
+CREATE TABLE booking (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  startAt INTEGER NOT NULL,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  clientName TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  plate TEXT NOT NULL DEFAULT '',
+  vehicleType TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '',
+  total INTEGER NOT NULL DEFAULT 0,
+  therapist TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'NEW',
+  source TEXT NOT NULL DEFAULT 'WEB',
+  appointmentId INTEGER,
+  washTicketId INTEGER,
+  cancelledBy TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX booking_start ON booking(startAt);
+CREATE INDEX booking_code ON booking(code);
+CREATE INDEX booking_phone ON booking(phone);

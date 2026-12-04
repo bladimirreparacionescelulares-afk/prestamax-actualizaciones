@@ -305,6 +305,26 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun clearReceptor(businessId: Long) = u("DELETE FROM receptor WHERE negocio_id = ?", businessId)
 
+    // ---------- Reservas en línea: enlace -> negocio ----------
+
+    /** Negocio de un enlace de reservas (o null). */
+    fun bookingBusiness(slug: String): Long? = cached("reserva:$slug") { q("SELECT negocio_id FROM reserva_enlace WHERE slug = ?", slug) { it.getLong(1) }.firstOrNull() }
+
+    /** Anota el enlace del negocio. Si otro negocio ya lo tiene, devuelve ese negocio y no cambia nada. */
+    fun setBookingSlug(slug: String, businessId: Long): Long? {
+        q("SELECT negocio_id FROM reserva_enlace WHERE slug = ?", slug) { it.getLong(1) }.firstOrNull()?.let { if (it != businessId) return it }
+        val old = q("SELECT slug FROM reserva_enlace WHERE negocio_id = ?", businessId) { it.getString(1) }
+        u("DELETE FROM reserva_enlace WHERE negocio_id = ?", businessId)
+        u("INSERT INTO reserva_enlace(slug, negocio_id) VALUES (?, ?)", slug, businessId)
+        (old + slug).forEach { cache.remove("reserva:$it") }
+        return null
+    }
+
+    fun clearBookingSlug(businessId: Long) {
+        q("SELECT slug FROM reserva_enlace WHERE negocio_id = ?", businessId) { it.getString(1) }.forEach { cache.remove("reserva:$it") }
+        u("DELETE FROM reserva_enlace WHERE negocio_id = ?", businessId)
+    }
+
     fun setDeviceBranch(businessId: Long, id: String, branchId: Long) = u("UPDATE equipo SET sucursal_id = ? WHERE id = ? AND negocio_id = ?", branchId, id, businessId)
 
     fun device(id: String): Device? = cached("equipo:$id") { deviceSecretHash(id)?.first }
@@ -393,7 +413,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

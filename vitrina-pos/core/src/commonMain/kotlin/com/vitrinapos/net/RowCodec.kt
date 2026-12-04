@@ -59,6 +59,12 @@ object RowCodec {
             "note" to S, "reservation" to S, "saleId" to L, "userName" to S, "branchId" to L, "createdAt" to L, "startedAt" to L, "readyAt" to L,
             "deliveredAt" to L, "updatedAt" to L,
         ),
+        // Reservas en línea (lavadero y masajes).
+        t(
+            "booking", "id" to L, "code" to S, "secret" to S, "kind" to S, "startAt" to L, "minutes" to L, "clientName" to S, "phone" to S,
+            "plate" to S, "vehicleType" to S, "items" to S, "total" to L, "therapist" to S, "note" to S, "status" to S, "source" to S,
+            "appointmentId" to L, "washTicketId" to L, "cancelledBy" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+        ),
         // Importaciones de productos (para deshacerlas).
         t("importLog", "id" to L, "batch" to S, "fileName" to S, "created" to L, "updated" to L, "undo" to S, "status" to S, "userName" to S, "createdAt" to L),
         // Membresías: el cliente, su plan y hasta cuándo tiene pagado.

@@ -6,6 +6,8 @@
 set -euo pipefail
 
 DOMINIO="${DOMINIO:-api.facturaprord.online}"
+# Página pública de reservas en línea (lavadero y masajes). Necesita un registro DNS tipo A que apunte a este servidor.
+RESERVAS="${RESERVAS:-reservas.${DOMINIO#api.}}"
 REPO="bladimirreparacionescelulares-afk/prestamax-actualizaciones"
 DESCARGA="https://github.com/$REPO/releases/download/vitrina-servidor"
 ENVF=/etc/vitrina/vitrina.env
@@ -60,6 +62,10 @@ fi
 # Llave de las copias de seguridad (2.7a): cifra las copias que salen del servidor. Se crea una sola vez.
 if ! grep -q '^BACKUP_KEY=' "$ENVF"; then
   echo "BACKUP_KEY=$(openssl rand -base64 32)" >> "$ENVF"
+fi
+# Dirección pública de las reservas en línea (se agrega una vez; se puede cambiar a mano en el archivo).
+if ! grep -q '^RESERVAS_URL=' "$ENVF"; then
+  echo "RESERVAS_URL=https://$RESERVAS" >> "$ENVF"
 fi
 chown root:vitrina "$ENVF"
 chmod 640 "$ENVF"
@@ -117,6 +123,12 @@ systemctl restart vitrina
 paso "7/7 HTTPS con candado para $DOMINIO"
 cat > /etc/caddy/Caddyfile <<EOF
 $DOMINIO {
+    encode gzip
+    reverse_proxy 127.0.0.1:8080
+}
+
+# Reservas en línea: si el DNS de $RESERVAS todavía no apunta aquí, Caddy lo reintenta solo (lo demás sigue funcionando).
+$RESERVAS {
     encode gzip
     reverse_proxy 127.0.0.1:8080
 }

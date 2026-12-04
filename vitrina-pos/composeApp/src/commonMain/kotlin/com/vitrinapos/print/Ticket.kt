@@ -560,6 +560,24 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /** Cartel para el mostrador: "Reserva desde tu celular" con el QR de la página de reservas. */
+        fun forBookingPoster(s: AppSettings, url: String, what: String): Ticket {
+            val t = of(s)
+            header(t, s)
+            t.separator()
+            t.center("RESERVA DESDE TU CELULAR", Style.Bold)
+            t.center(what)
+            t.blank()
+            t.qr(url)
+            t.blank()
+            t.center("Escanea el código con la cámara,")
+            t.center("elige el día y la hora, y listo.")
+            t.blank()
+            t.center(url.removePrefix("https://"))
+            footer(t, s)
+            return t
+        }
+
         /** Ticket de prueba: sirve también de muestra del diseño elegido (con un artículo y los totales). */
         fun test(s: AppSettings): Ticket {
             val t = of(s)

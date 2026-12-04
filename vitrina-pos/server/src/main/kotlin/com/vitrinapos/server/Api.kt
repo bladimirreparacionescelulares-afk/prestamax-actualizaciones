@@ -63,6 +63,8 @@ data class Config(
     val adminToken: String,
     val trialPlan: String = "pro",
     val trialDays: Int = 14,
+    /** Dirección pública de las reservas en línea (https://reservas.facturaprord.online). Vacía = api…/reservas. */
+    val bookingUrl: String = "",
 )
 
 class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(message)
@@ -383,7 +385,7 @@ class RateLimiter(private val perMinute: Int, private val windowMs: Long = 60_00
     }
 }
 
-private fun ApplicationCall.ip(): String = request.header("X-Forwarded-For")?.substringBefore(',')?.trim() ?: request.origin.remoteHost
+internal fun ApplicationCall.ip(): String = request.header("X-Forwarded-For")?.substringBefore(',')?.trim() ?: request.origin.remoteHost
 
 private fun ApplicationCall.bearer(): String? = request.header("Authorization")?.removePrefix("Bearer ")?.trim()?.takeIf { it.isNotBlank() }
 
@@ -471,7 +473,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     }
 
     val receptor = ReceptorService(s)
+    val reservas = Reservas(s)
     routing {
+        // Reservas en línea: la página pública de cada negocio.
+        reservasRoutes(s, reservas)
         // Servicios de receptor electrónico que pide la DGII (2.4b), uno por RNC.
         receptorRoutes(receptor)
         // ================= Panel web administrativo (solo para el dueño de Vitrina POS) =================
@@ -493,6 +498,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         get("/salud") { call.respond(mapOf("ok" to "true", "version" to AppInfo.VERSION)) }
 
         route("/v1") {
+            reservasApi(s, reservas)
             // ---------- Cuenta ----------
             // Planes para elegir al crear la cuenta (público: no lleva datos de nadie).
             get("/planes") { call.respond(s.publicPlans()) }
@@ -651,7 +657,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     user = if (op is Op.RecordSale && op.offline && op.userId != null) active.firstOrNull { it.id == op.userId } else null
                     if (user == null) throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu PIN para continuar")
                 }
-                Rules.moduleFor(r.op)?.let { m -> if (m !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de $m") }
+                Rules.moduleFor(r.op)?.let { m -> if (m !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de ${Billing.MODULE_NAMES[m] ?: m}") }
                 val op = r.op
                 if (op is Op.SaveUser && op.id == null && op.active && ent.maxUsers > 0 && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios activos")
@@ -672,9 +678,20 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (!newRnc.isNullOrBlank()) s.control.receptorBusiness(newRnc)?.let { other ->
                     if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese RNC ya está registrado en otro negocio de Vitrina POS. Escríbenos si es tuyo.")
                 }
+                // El enlace de las reservas en línea es único entre todos los negocios.
+                val newSlug = (op as? Op.SaveSettings)?.values?.get("bookingSlug")
+                if (!newSlug.isNullOrBlank()) {
+                    val clean = com.vitrinapos.data.Bookings.slug(newSlug)
+                    if (clean != newSlug || clean.length < 3 || clean in com.vitrinapos.data.Bookings.reservedSlugs)
+                        throw ApiError(HttpStatusCode.UnprocessableEntity, "El enlace debe tener de 3 a 40 letras o números, sin espacios ni acentos (puedes usar guiones)")
+                    s.control.bookingBusiness(clean)?.let { other ->
+                        if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese enlace ya lo usa otro negocio. Prueba con otro.")
+                    }
+                }
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
                 val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
+                if (newSlug != null) { if (newSlug.isBlank()) s.control.clearBookingSlug(biz) else s.control.setBookingSlug(newSlug, biz) }
                 if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))
             }

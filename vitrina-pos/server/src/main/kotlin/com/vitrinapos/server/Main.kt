@@ -31,6 +31,7 @@ fun main() {
         adminToken = env("ADMIN_TOKEN") ?: "",
         trialPlan = env("TRIAL_PLAN") ?: "pro",
         trialDays = env("TRIAL_DAYS")?.toIntOrNull() ?: 14,
+        bookingUrl = env("RESERVAS_URL")?.trimEnd('/') ?: "",
     )
     val control = ControlStore(config.databaseUrl)
     val tenants = Tenants(config.dataDir, config.masterKey)

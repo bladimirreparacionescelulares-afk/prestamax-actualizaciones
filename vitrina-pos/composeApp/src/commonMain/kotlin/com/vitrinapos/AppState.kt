@@ -102,6 +102,10 @@ sealed interface Screen {
     data class WashTicketDetail(val id: Long) : Screen
     data object WashServices : Screen
     data object WashSetup : Screen
+    /** Reservas en línea (lavadero y masajes): ajustes de la página y las reservas que llegan. */
+    data object Bookings : Screen
+    /** Reserva del mostrador (por teléfono o en persona). */
+    data class BookingForm(val kind: String = "") : Screen
     /** Cuentas por pagar. */
     data object Payables : Screen
     data class PayableDetail(val id: Long) : Screen
@@ -255,6 +259,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup -> "carwash"
+                Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
@@ -269,6 +274,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
             Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> s.modSpa
             Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup -> s.modCarwash
+            Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             else -> true
         }
     }
@@ -331,12 +337,14 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return false
     }
 
-    fun selectTab(t: Screen) { stack.clear(); unsaved = null; tab = t; workspace = com.vitrinapos.ui.workspaceOf(t, workspace); mainMenuOpen = false }
+    fun selectTab(t: Screen) { stack.clear(); unsaved = null; tab = t; workspace = com.vitrinapos.ui.workspaceOf(t, workspace); mainMenuOpen = false; moduleMenuOpen = false }
 
     /** Espacio de trabajo de un módulo (Lavadero, Masajes): su propio menú y el del programa escondido. */
     var workspace by mutableStateOf<com.vitrinapos.ui.Workspace?>(null)
     /** El menú del programa se ve encima (al llevar el mouse al borde o tocar ☰). */
     var mainMenuOpen by mutableStateOf(false)
+    /** Celular: el menú del módulo abierto (desde "Menú" en la barra de abajo). */
+    var moduleMenuOpen by mutableStateOf(false)
     /** El menú del programa queda fijo aunque se esté en un módulo (se guarda en este equipo). */
     var menuPinned by mutableStateOf(repo.metaGet("ui.menuPinned") == "1")
     /** Turnos del lavadero sin entregar hoy (el número en "Turnos"). */
@@ -565,9 +573,42 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         }
     }
 
-    /** Abre el turno de un ticket escaneado (o escrito). false si no es de un turno. */
+    // ---------- Reservas en línea ----------
+
+    /** Reservas por atender (nuevas por internet o esperando confirmación): el número en "Reservas". */
+    var bookingsNew by mutableStateOf(0)
+    /** Reserva abierta en la ventana de la reserva (al escanear su código o tocarla en la lista). */
+    var bookingShown by mutableStateOf<Long?>(null)
+
+    private fun bookingSeen(): Long = repo.metaGet("booking.seen")?.toLongOrNull() ?: 0L
+    /** Se vio la lista: lo que llegó por internet deja de contar como nuevo (lo que espera confirmación sigue). */
+    fun markBookingsSeen(maxId: Long) { if (maxId > bookingSeen()) runCatching { repo.metaPut("booking.seen", maxId.toString()) } }
+
+    /** Mantiene al día el número de "Reservas" y avisa (con sonido) cuando llega una nueva por internet. */
+    suspend fun watchBookings() {
+        var known: Set<Long>? = null
+        repo.bookings().collect { list ->
+            val seen = bookingSeen()
+            bookingsNew = list.count { it.status == com.vitrinapos.data.BookingStatus.NEW ||
+                (it.source == com.vitrinapos.data.BookingSource.WEB && it.id > seen && it.status in com.vitrinapos.data.BookingStatus.live) }
+            val before = known
+            known = list.map { it.id }.toSet()
+            if (before != null) list.filter { it.id !in before && it.source == com.vitrinapos.data.BookingSource.WEB }.lastOrNull()?.let { b ->
+                platform.scanFeedback(true)
+                toast("Nueva reserva por internet: ${b.clientName.substringBefore(' ')} · ${com.vitrinapos.data.Time.dayName(b.startAt)} ${com.vitrinapos.data.Time.time(b.startAt)}")
+            }
+        }
+    }
+
+    /** Abre el turno de un ticket escaneado (o escrito), o la reserva de un código "R-…". false si no es de ninguno. */
     suspend fun openWashByCode(code: String): Boolean {
         val c = code.trim().uppercase()
+        if (com.vitrinapos.data.Bookings.looksLikeCode(c)) {
+            val b = repo.bookingByCode(c) ?: run { toast("No se encontró esa reserva"); return false }
+            platform.scanFeedback(true)
+            bookingShown = b.id
+            return true
+        }
         val t = repo.washByCode(c) ?: run {
             // También sirve la placa de un vehículo que está hoy en el lavadero.
             val plate = com.vitrinapos.data.Washes.plate(c)
@@ -705,7 +746,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)
-        Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome -> listOf(Permission.SELL)
+        Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.SpaHome, Screen.Bookings, is Screen.BookingForm -> listOf(Permission.SELL)
         Screen.WashServices -> listOf(Permission.CATALOG_EDIT)
         Screen.WashSetup -> listOf(Permission.SETTINGS)
         is Screen.Warehouses, is Screen.MoveStock -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)

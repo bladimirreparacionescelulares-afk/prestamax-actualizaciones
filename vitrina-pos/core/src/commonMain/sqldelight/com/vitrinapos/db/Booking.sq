@@ -1,0 +1,62 @@
+-- Reservas en línea (lavadero y masajes): las hace el cliente desde la página pública o el negocio en el mostrador.
+CREATE TABLE booking (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  startAt INTEGER NOT NULL,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  clientName TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  plate TEXT NOT NULL DEFAULT '',
+  vehicleType TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '',
+  total INTEGER NOT NULL DEFAULT 0,
+  therapist TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'NEW',
+  source TEXT NOT NULL DEFAULT 'WEB',
+  appointmentId INTEGER,
+  washTicketId INTEGER,
+  cancelledBy TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX booking_start ON booking(startAt);
+CREATE INDEX booking_code ON booking(code);
+CREATE INDEX booking_phone ON booking(phone);
+
+insert:
+INSERT INTO booking(code, secret, kind, startAt, minutes, clientName, phone, plate, vehicleType, items, total, therapist, note, status, source, appointmentId, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM booking WHERE id = ?;
+
+byCode:
+SELECT * FROM booking WHERE code = ? LIMIT 1;
+
+setStatus:
+UPDATE booking SET status = ?, cancelledBy = ?, updatedAt = ? WHERE id = ?;
+
+move:
+UPDATE booking SET startAt = ?, status = ?, updatedAt = ? WHERE id = ?;
+
+setTicket:
+UPDATE booking SET washTicketId = ?, status = 'ARRIVED', updatedAt = ? WHERE id = ?;
+
+-- Las que ocupan lugar en ese rango (para saber cuántos caben).
+active:
+SELECT * FROM booking WHERE kind = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED') ORDER BY startAt;
+
+-- Las reservas vivas de un teléfono ese día (contra abusos).
+ofPhone:
+SELECT COUNT(*) FROM booking WHERE phone = ? AND startAt >= ? AND startAt < ? AND status IN ('NEW', 'CONFIRMED');
+
+-- Lo que se ve en la app: de ayer en adelante y las que se crearon hace poco.
+recent:
+SELECT * FROM booking WHERE startAt >= ? OR createdAt >= ? ORDER BY startAt;

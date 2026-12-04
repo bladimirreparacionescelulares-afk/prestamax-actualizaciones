@@ -997,6 +997,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.ImportProducts -> importLocal(op, now)
                     is Op.SaveWashTicket -> JsonPrimitive(saveWashLocal(op, now))
                     is Op.SetWashStatus -> { setWashStatusLocal(op, now); JsonNull }
+                    is Op.CreateBooking -> JsonPrimitive(createBookingLocal(op, now))
+                    is Op.SetBookingStatus -> { setBookingStatusLocal(op, now); JsonNull }
+                    is Op.MoveBooking -> { moveBookingLocal(op, now); JsonNull }
+                    is Op.ArriveBooking -> JsonPrimitive(arriveBookingLocal(op, now))
                     is Op.UndoImport -> { undoImportLocal(op, now); JsonNull }
                     is Op.LogEvent -> JsonNull
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
@@ -1704,6 +1708,172 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val back = WashStatus.flow.indexOf(op.status).let { it >= 0 && it < WashStatus.flow.indexOf(t.status) }
         db.washQueries.setStatus(op.status, (if (op.bay > 0) op.bay else t.bay.toInt()).toLong(), op.washer.trim().ifBlank { t.washer },
             if (op.status == WashStatus.QUEUE) null else started, if (back && op.status != WashStatus.READY) null else ready, delivered, now, op.id)
+    }
+
+    // ================= Reservas en línea =================
+
+    /** Servicios que se pueden reservar: los del lavadero (con precios por tamaño) o los masajes (servicios sin paquete). */
+    private fun bookable(kind: String, all: List<Product>, s: AppSettings, web: Boolean): List<Product> {
+        val hidden = s.bookingHidden.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+        return all.filter { p ->
+            p.active == 1L && p.isService == 1L && (!web || p.id !in hidden) && when (kind) {
+                BookingKind.WASH -> p.washPrices.isNotBlank()
+                else -> p.washPrices.isBlank() && p.sessions == 0L && p.membership == 0L
+            }
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * Masajes: el terapeuta y la cabina libres para esa hora (respetando su horario, almuerzo y el tiempo entre citas),
+     * o null si no hay. [wanted]: un terapeuta en particular ("" = cualquiera).
+     */
+    private fun spaAssign(startAt: Long, minutes: Int, wanted: String, ignoreId: Long = -1): Pair<String, String>? {
+        val s = currentSettings()
+        val t = Time.local(startAt)
+        val from = t.hour * 60 + t.minute
+        val to = from + minutes
+        val (open, close) = Bookings.hours(s, BookingKind.SPA)
+        if (from < open || to > close) return null
+        val gap = s.spaBuffer.coerceIn(0, 60) * 60_000L
+        val end = startAt + minutes * 60_000L
+        val busy = db.agendaQueries.overlapping(end + gap, startAt - gap, ignoreId).executeAsList()
+        val all = Therapists.parse(s.spaTherapists)
+        val people: List<Therapist?> = if (wanted.isNotBlank()) all.filter { it.name == wanted }.ifEmpty { return null } else all.ifEmpty { listOf(null) }
+        val rooms = s.spaRooms.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        for (p in people) {
+            if (p != null && (p.offDuring(from, to) != null || busy.any { it.therapist == p.name })) continue
+            if (p == null && rooms.isEmpty() && busy.isNotEmpty()) continue
+            val room = if (rooms.isEmpty()) "" else rooms.firstOrNull { r -> busy.none { it.room == r } } ?: continue
+            return (p?.name ?: "") to room
+        }
+        return null
+    }
+
+    private fun bookingItems(kind: String, ids: List<Long>, type: VehicleType, web: Boolean): List<WashItem> {
+        val s = currentSettings()
+        val list = bookable(kind, db.productQueries.selectActive().executeAsList(), s, web)
+        val chosen = ids.distinct().map { id -> list.firstOrNull { it.id == id } ?: throw RuleException("Ese servicio ya no se puede reservar") }
+        if (chosen.isEmpty()) throw RuleException(if (kind == BookingKind.WASH) "Elige al menos un servicio" else "Elige el masaje")
+        if (kind == BookingKind.SPA && chosen.size > 1) throw RuleException("Elige un solo masaje por reserva")
+        return chosen.map { p ->
+            if (kind == BookingKind.WASH) {
+                val w = WashPrices.parse(p.washPrices) ?: WashPrices()
+                WashItem(p.id, p.name, w.priceFor(type, p.price), w.minutes)
+            } else WashItem(p.id, p.name, p.price, Bookings.spaMinutes(p.name))
+        }
+    }
+
+    /** ¿Hay lugar en esa hora? (lavadero: cuántas reservas caben por hora). */
+    private fun washRoom(startAt: Long, ignoreId: Long = -1): Boolean {
+        val t = Time.local(startAt)
+        val hourStart = Time.startOfDay(startAt) + t.hour * 3_600_000L
+        val taken = db.bookingQueries.active(BookingKind.WASH, hourStart, hourStart + 3_600_000L).executeAsList().count { it.id != ignoreId }
+        return taken < Bookings.perHour(currentSettings())
+    }
+
+    /** La hora pedida desde la página: un día que se recibe, dentro del horario y de los días por adelantado, y que sea una de las horas que se ofrecen. */
+    private fun checkWebTime(kind: String, startAt: Long, minutes: Int, now: Long) {
+        val s = currentSettings()
+        val date = Time.local(startAt).date
+        if (!Bookings.dayOpen(s, date, now)) throw RuleException("Ese día no se reciben reservas")
+        if (startAt < now + s.bookingMinHours.coerceIn(0, 72) * 3_600_000L) throw RuleException("Esa hora ya no está disponible: elige otra")
+        val (open, close) = Bookings.hours(s, kind)
+        val t = Time.local(startAt)
+        val m = t.hour * 60 + t.minute
+        val step = s.bookingStep.coerceIn(15, 120)
+        if (m < open || m + (if (kind == BookingKind.SPA) minutes else step) > close || (m - open) % step != 0) throw RuleException("Esa hora no está en el horario")
+    }
+
+    private fun createBookingLocal(op: Op.CreateBooking, now: Long): Long {
+        val s = currentSettings()
+        if (op.kind !in BookingKind.all) throw RuleException("Tipo de reserva no válido")
+        val web = op.source == BookingSource.WEB
+        if (web && !s.bookingOn) throw RuleException("Este negocio no está recibiendo reservas por internet")
+        if (op.kind == BookingKind.WASH && !s.modCarwash || op.kind == BookingKind.SPA && !s.modSpa) throw RuleException("Este negocio no tiene ese servicio")
+        val name = op.clientName.trim().take(80)
+        if (name.length < 2) throw RuleException("Escribe tu nombre")
+        val phone = op.phone.filter { it.isDigit() }
+        if (phone.length !in 10..15) throw RuleException("Escribe un teléfono válido (con el código de área)")
+        val type = VehicleType.of(op.vehicleType)
+        val items = bookingItems(op.kind, op.productIds, type, web)
+        val minutes = items.sumOf { it.minutes }.coerceAtLeast(if (op.kind == BookingKind.SPA) 15 else 0)
+        if (web) {
+            checkWebTime(op.kind, op.startAt, minutes, now)
+            val day = Time.startOfDay(op.startAt)
+            if (db.bookingQueries.ofPhone(phone, day, Time.addDays(day, 1)).executeAsOne() >= s.bookingPerPhone)
+                throw RuleException("Ya tienes ${s.bookingPerPhone} ${if (s.bookingPerPhone == 1) "reserva" else "reservas"} ese día. Si necesitas otra, escríbenos.")
+        } else if (op.startAt < now - 3_600_000L) throw RuleException("Esa hora ya pasó")
+        val code = Bookings.newCode { db.bookingQueries.byCode(it).executeAsOneOrNull() != null }
+        val status = if (web && s.bookingConfirm) BookingStatus.NEW else BookingStatus.CONFIRMED
+        var appointmentId: Long? = null
+        var therapist = ""
+        when (op.kind) {
+            BookingKind.WASH -> if (web && !washRoom(op.startAt)) throw RuleException("Esa hora se llenó: elige otra")
+            BookingKind.SPA -> {
+                val (who, room) = spaAssign(op.startAt, minutes, op.therapist.trim())
+                    ?: throw RuleException(if (op.therapist.isNotBlank()) "${op.therapist.trim()} no tiene espacio a esa hora: elige otra" else "Esa hora se llenó: elige otra")
+                therapist = who
+                val item = items.first()
+                appointmentId = saveAppointmentLocal(Op.SaveAppointment(null, null, name, phone, item.productId, item.name, null, who, room, op.startAt, minutes,
+                    "Reserva $code" + (if (web) " por internet" else "") + (if (op.note.isNotBlank()) " · ${op.note.trim()}" else ""), op.user), now)
+                if (status == BookingStatus.CONFIRMED) db.agendaQueries.setStatus(AppointmentStatus.CONFIRMED, now, appointmentId)
+            }
+        }
+        db.bookingQueries.insert(code, Bookings.newSecret(), op.kind, op.startAt, minutes.toLong(), name, phone, Washes.plate(op.plate),
+            if (op.kind == BookingKind.WASH) type.name else "", WashItems.encode(items), items.sumOf { Math.round(it.price * it.qty) }, therapist,
+            op.note.trim().take(300), status, if (web) BookingSource.WEB else BookingSource.COUNTER, appointmentId, now, now)
+        val id = db.bookingQueries.lastId().executeAsOne()
+        tagBranch("booking", id)
+        return id
+    }
+
+    private fun setBookingStatusLocal(op: Op.SetBookingStatus, now: Long) {
+        val b = db.bookingQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La reserva no existe")
+        if (op.status !in setOf(BookingStatus.CONFIRMED, BookingStatus.CANCELLED, BookingStatus.NO_SHOW)) throw RuleException("Estado no válido")
+        if (b.status !in BookingStatus.live && !(op.status == BookingStatus.NO_SHOW && b.status == BookingStatus.NO_SHOW))
+            throw RuleException("Esa reserva ya ${when (b.status) { BookingStatus.CANCELLED -> "se canceló"; BookingStatus.ARRIVED -> "llegó"; else -> "se cerró" }}")
+        db.bookingQueries.setStatus(op.status, if (op.status == BookingStatus.CANCELLED) op.by.ifBlank { op.user }.take(40) else "", now, b.id)
+        b.appointmentId?.let { a ->
+            val st = when (op.status) { BookingStatus.CONFIRMED -> AppointmentStatus.CONFIRMED; BookingStatus.CANCELLED -> AppointmentStatus.CANCELLED; else -> AppointmentStatus.NO_SHOW }
+            db.agendaQueries.byId(a).executeAsOneOrNull()?.takeIf { it.status != AppointmentStatus.DONE }?.let { db.agendaQueries.setStatus(st, now, a) }
+        }
+    }
+
+    private fun moveBookingLocal(op: Op.MoveBooking, now: Long) {
+        val b = db.bookingQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La reserva no existe")
+        if (b.status !in BookingStatus.live) throw RuleException("Esa reserva ya no se puede cambiar")
+        if (op.byClient) {
+            checkWebTime(b.kind, op.startAt, b.minutes.toInt(), now)
+            if (b.startAt < now) throw RuleException("La hora de la reserva ya pasó")
+        }
+        if (b.kind == BookingKind.WASH && op.byClient && !washRoom(op.startAt, b.id)) throw RuleException("Esa hora se llenó: elige otra")
+        b.appointmentId?.let { a ->
+            val ap = db.agendaQueries.byId(a).executeAsOneOrNull() ?: return@let
+            val (who, room) = spaAssign(op.startAt, b.minutes.toInt(), if (op.byClient) b.therapist else ap.therapist, a)
+                ?: spaAssign(op.startAt, b.minutes.toInt(), "", a) ?: throw RuleException("Esa hora se llenó: elige otra")
+            db.agendaQueries.update(ap.clientId, ap.clientName, ap.phone, ap.productId, ap.service, ap.packageId, who, room, op.startAt, ap.minutes, ap.note, ap.price, now, a)
+        }
+        // Si el cliente la cambia y el negocio confirma cada reserva, vuelve a esperar la confirmación.
+        val status = if (op.byClient && currentSettings().bookingConfirm) BookingStatus.NEW else b.status
+        db.bookingQueries.move(op.startAt, status, now, b.id)
+    }
+
+    private fun arriveBookingLocal(op: Op.ArriveBooking, now: Long): Long {
+        val b = db.bookingQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La reserva no existe")
+        if (b.status == BookingStatus.ARRIVED) return b.washTicketId ?: b.appointmentId ?: 0
+        if (b.status !in BookingStatus.live) throw RuleException("Esa reserva ${if (b.status == BookingStatus.CANCELLED) "se canceló" else "ya se cerró"}")
+        return if (b.kind == BookingKind.WASH) {
+            val items = WashItems.parse(b.items)
+            val id = saveWashLocal(Op.SaveWashTicket(null, b.plate, b.vehicleType.ifBlank { VehicleType.CARRO.name }, "", "", null, b.clientName, b.phone, items,
+                b.note, reservation = b.code, user = op.user), now)
+            db.bookingQueries.setTicket(id, now, b.id)
+            id
+        } else {
+            b.appointmentId?.let { a -> db.agendaQueries.byId(a).executeAsOneOrNull()?.takeIf { it.status in setOf(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED) }
+                ?.let { db.agendaQueries.setStatus(AppointmentStatus.ARRIVED, now, a) } }
+            db.bookingQueries.setStatus(BookingStatus.ARRIVED, "", now, b.id)
+            b.appointmentId ?: 0
+        }
     }
 
     /** Deshace una importación: los productos nuevos se quitan y los cambiados vuelven a como estaban (la existencia, restando lo que se sumó). */
@@ -3018,6 +3188,49 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 isService = true, washPrices = prices))
         }
     }
+
+    // ================= Reservas en línea (API) =================
+
+    /** Las reservas de ayer en adelante (y las que llegaron hace poco), al día. */
+    fun bookings(): kotlinx.coroutines.flow.Flow<List<com.vitrinapos.db.Booking>> {
+        val from = Time.addDays(Time.startOfDay(), -1)
+        return db.bookingQueries.recent(from, Time.now() - 2 * 86_400_000L).asFlow().mapToList(io)
+    }
+
+    suspend fun bookingById(id: Long) = withContext(io) { db.bookingQueries.byId(id).executeAsOneOrNull() }
+    suspend fun bookingByCode(code: String) = withContext(io) { db.bookingQueries.byCode(Bookings.normalize(code)).executeAsOneOrNull() }
+
+    /** Servicios que salen en la página de reservas. */
+    suspend fun bookableServices(kind: String, web: Boolean = true): List<Product> = withContext(io) {
+        bookable(kind, db.productQueries.selectActive().executeAsList(), currentSettings(), web)
+    }
+
+    /** Las horas de un día para reservar ([productIds] da la duración en masajes; [therapist] = "" cualquiera). */
+    suspend fun bookingSlots(kind: String, date: kotlinx.datetime.LocalDate, productIds: List<Long> = emptyList(), therapist: String = "", now: Long = Time.now()): List<BookingSlot> =
+        withContext(io) {
+            val s = currentSettings()
+            if (!Bookings.dayOpen(s, date, now)) return@withContext emptyList()
+            val start = Time.startOfDay(date)
+            if (kind == BookingKind.WASH) {
+                val taken = db.bookingQueries.active(BookingKind.WASH, start, Time.addDays(start, 1)).executeAsList()
+                    .groupingBy { Time.local(it.startAt).hour }.eachCount()
+                return@withContext Bookings.washSlots(s, date, now, taken)
+            }
+            val minutes = runCatching { bookingItems(kind, productIds, VehicleType.CARRO, true) }.getOrNull()?.sumOf { it.minutes } ?: 60
+            val (open, close) = Bookings.hours(s, kind)
+            val step = s.bookingStep.coerceIn(15, 120)
+            val earliest = now + s.bookingMinHours.coerceIn(0, 72) * 3_600_000L
+            generateSequence(open) { it + step }.takeWhile { it + minutes <= close }.map { m ->
+                val at = start + m * 60_000L
+                BookingSlot(at, Clock.label(m), at >= earliest && spaAssign(at, minutes, therapist) != null)
+            }.toList()
+        }
+
+    suspend fun createBooking(op: Op.CreateBooking): Long = run(op.copy(user = userName)).asId()
+    suspend fun setBookingStatus(id: Long, status: String) { run(Op.SetBookingStatus(id, status, userName, userName)) }
+    suspend fun moveBooking(id: Long, startAt: Long) { run(Op.MoveBooking(id, startAt, false, userName)) }
+    /** El cliente llegó: devuelve el turno del lavadero (o la cita de masajes). */
+    suspend fun arriveBooking(id: Long): Long = run(Op.ArriveBooking(id, userName)).asId()
 
     // ================= Membresías =================
 

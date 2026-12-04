@@ -64,6 +64,29 @@ data class AppSettings(
     val washers: String = "",
     /** Ya pasó por "Prepara tu lavadero". */
     val washSetupDone: Boolean = false,
+    /** Reservas en línea (lavadero y masajes): la página pública del negocio. */
+    val bookingOn: Boolean = false,
+    /** El enlace: reservas.facturaprord.online/<bookingSlug>. */
+    val bookingSlug: String = "",
+    /** Cada reserva espera a que el negocio la confirme (apagado: entran confirmadas). */
+    val bookingConfirm: Boolean = false,
+    /** Días que se reciben reservas (1 = lunes … 7 = domingo). */
+    val bookingDays: String = "1,2,3,4,5,6",
+    val bookingOpen: String = "08:00",
+    val bookingClose: String = "18:00",
+    /** Cada cuántos minutos hay una hora para elegir. */
+    val bookingStep: Int = 30,
+    /** Lavadero: vehículos con reserva por hora (0 = según las bahías, dejando una libre). */
+    val bookingPerHour: Int = 0,
+    /** Con cuánto tiempo: desde cuántas horas antes y hasta cuántos días por adelantado. */
+    val bookingMinHours: Int = 1,
+    val bookingMaxDays: Int = 14,
+    /** Servicios que no salen en la página (ids separados por coma). */
+    val bookingHidden: String = "",
+    /** Reservas vivas por teléfono en un mismo día (contra abusos). */
+    val bookingPerPhone: Int = 2,
+    /** Enlace de Google Maps para "Cómo llegar". */
+    val bookingMapsUrl: String = "",
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -186,6 +209,19 @@ data class AppSettings(
         "washBays" to washBays.toString(),
         "washers" to washers,
         "washSetupDone" to washSetupDone.toString(),
+        "bookingOn" to bookingOn.toString(),
+        "bookingSlug" to bookingSlug,
+        "bookingConfirm" to bookingConfirm.toString(),
+        "bookingDays" to bookingDays,
+        "bookingOpen" to bookingOpen,
+        "bookingClose" to bookingClose,
+        "bookingStep" to bookingStep.toString(),
+        "bookingPerHour" to bookingPerHour.toString(),
+        "bookingMinHours" to bookingMinHours.toString(),
+        "bookingMaxDays" to bookingMaxDays.toString(),
+        "bookingHidden" to bookingHidden,
+        "bookingPerPhone" to bookingPerPhone.toString(),
+        "bookingMapsUrl" to bookingMapsUrl,
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -304,6 +340,19 @@ data class AppSettings(
                 washBays = i("washBays", d.washBays).coerceIn(1, 30),
                 washers = m["washers"] ?: d.washers,
                 washSetupDone = b("washSetupDone", d.washSetupDone),
+                bookingOn = b("bookingOn", d.bookingOn),
+                bookingSlug = s("bookingSlug", d.bookingSlug),
+                bookingConfirm = b("bookingConfirm", d.bookingConfirm),
+                bookingDays = s("bookingDays", d.bookingDays),
+                bookingOpen = s("bookingOpen", d.bookingOpen),
+                bookingClose = s("bookingClose", d.bookingClose),
+                bookingStep = i("bookingStep", d.bookingStep).coerceIn(15, 120),
+                bookingPerHour = i("bookingPerHour", d.bookingPerHour).coerceIn(0, 50),
+                bookingMinHours = i("bookingMinHours", d.bookingMinHours).coerceIn(0, 72),
+                bookingMaxDays = i("bookingMaxDays", d.bookingMaxDays).coerceIn(1, 90),
+                bookingHidden = s("bookingHidden", d.bookingHidden),
+                bookingPerPhone = i("bookingPerPhone", d.bookingPerPhone).coerceIn(1, 10),
+                bookingMapsUrl = s("bookingMapsUrl", d.bookingMapsUrl),
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),

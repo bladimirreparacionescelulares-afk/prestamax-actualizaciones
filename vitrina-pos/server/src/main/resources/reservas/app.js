@@ -1,0 +1,329 @@
+// Reservas en línea de Vitrina POS: lavadero y masajes. Sin librerías de afuera.
+(function () {
+  'use strict';
+
+  // ---------- Dirección: /reservas/<enlace>[/r/<código>] o, en su dominio, /<enlace>[/r/<código>] ----------
+  var parts = location.pathname.split('/').filter(Boolean);
+  if (parts[0] === 'reservas') parts.shift();
+  var slug = (parts[0] || '').toLowerCase();
+  var code = parts[1] === 'r' ? decodeURIComponent(parts[2] || '') : '';
+  var secret = new URLSearchParams(location.search).get('k') || '';
+  var api = '/v1/reservas/' + encodeURIComponent(slug);
+  var base = location.pathname.indexOf('/reservas/') === 0 ? '/reservas/' + slug : '/' + slug;
+  var root = document.getElementById('app');
+
+  // ---------- Ayudas ----------
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.indexOf('on') === 0) el.addEventListener(k.slice(2), v);
+      else if (v === true) el.setAttribute(k, '');
+      else el.setAttribute(k, v);
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) c.forEach(function (x) { add(el, x); });
+    else el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+  }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+  function money(c, sym) {
+    var v = c / 100;
+    return (sym || 'RD$') + v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  }
+  function req(method, url, body) {
+    return fetch(url, {
+      method: method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || 'No se pudo. Inténtalo otra vez.');
+        return j;
+      });
+    }, function () { throw new Error('Sin conexión. Revisa tu internet e inténtalo otra vez.'); });
+  }
+  function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+  function load(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
+  var vehicleIcons = { MOTO: '🏍️', CARRO: '🚗', YIPETA: '🚙', CAMIONETA: '🛻', CAMION: '🚚' };
+
+  function fail(msg) {
+    clear(root);
+    add(root, h('div', { class: 'error' }, h('h2', { text: 'No se puede reservar aquí' }), h('p', { text: msg })));
+  }
+
+  if (!slug) return fail('Abre el enlace que te dio el negocio.');
+
+  // ---------- Estado ----------
+  var info = null;
+  var st = { kind: '', vehicle: 'CARRO', services: [], therapist: '', day: '', slot: null, slotLabel: '', step: 1, error: '', busy: false };
+  var saved = load('reserva:' + slug) || {};
+  st.name = saved.name || ''; st.phone = saved.phone || ''; st.plate = saved.plate || '';
+  if (saved.vehicle) st.vehicle = saved.vehicle;
+
+  function kindInfo() { return info.kinds.filter(function (k) { return k.kind === st.kind; })[0]; }
+  function chosen() { var k = kindInfo(); return k.services.filter(function (s) { return st.services.indexOf(s.id) >= 0; }); }
+  function priceOf(s) { return st.kind === 'WASH' ? (s.prices[st.vehicle] || s.price) : s.price; }
+  function total() { return chosen().reduce(function (a, s) { return a + priceOf(s); }, 0); }
+  function minutes() { return chosen().reduce(function (a, s) { return a + (s.minutes || 0); }, 0); }
+
+  // ---------- Cabecera ----------
+  function header() {
+    var chips = [h('span', { class: 'chip', text: '🕘 ' + info.openNow })];
+    if (info.whatsapp) chips.push(h('a', { class: 'chip', href: 'https://wa.me/' + info.whatsapp, target: '_blank', rel: 'noopener', text: '💬 WhatsApp' }));
+    if (info.maps) chips.push(h('a', { class: 'chip', href: info.maps, target: '_blank', rel: 'noopener', text: '📍 Cómo llegar' }));
+    return h('div', { class: 'head' },
+      h('div', { class: 'row' }, h('div', { class: 'logo', text: info.initials }),
+        h('div', null, h('h1', { text: info.name }), h('p', { text: [info.address, info.hours].filter(Boolean).join(' · ') }))),
+      h('div', { class: 'chips' }, chips));
+  }
+
+  function bar(label, sum, btnText, onClick, disabled) {
+    return h('div', { class: 'bar' }, h('div', { class: 'in' },
+      h('div', { class: 'sum' }, h('span', { text: label }), h('b', { text: sum })),
+      h('button', { class: 'btn', disabled: disabled || st.busy, onclick: onClick, text: btnText })));
+  }
+
+  // ---------- Paso 1: qué necesitas ----------
+  function step1() {
+    var k = kindInfo();
+    var out = [];
+    if (st.kind === 'WASH') {
+      out.push(h('section', null, h('h2', { text: 'Tu vehículo' }), h('div', { class: 'vehicles' }, info.vehicles.map(function (v) {
+        return h('button', { class: 'veh' + (st.vehicle === v.key ? ' on' : ''), onclick: function () { st.vehicle = v.key; render(); } },
+          h('b', { text: vehicleIcons[v.key] || '🚗' }), v.label);
+      }))));
+    }
+    out.push(h('section', null, h('h2', { text: st.kind === 'WASH' ? 'Servicios' : 'Elige tu masaje' }), k.services.map(function (s) {
+      var on = st.services.indexOf(s.id) >= 0;
+      return h('button', {
+        class: 'svc' + (on ? ' on' : '') + (st.kind === 'SPA' ? ' radio' : ''), onclick: function () {
+          if (st.kind === 'SPA') st.services = [s.id];
+          else st.services = on ? st.services.filter(function (x) { return x !== s.id; }) : st.services.concat([s.id]);
+          st.slot = null; render();
+        },
+      }, h('span', { class: 'box', text: on ? '✓' : '' }),
+        h('span', { class: 'name' }, h('b', { text: s.name }), s.minutes ? h('span', { text: s.minutes + ' min' }) : null),
+        h('span', { class: 'price', text: money(priceOf(s), info.currency) }));
+    })));
+    if (st.kind === 'SPA' && k.therapists.length) {
+      out.push(h('section', null, h('h2', null, '¿Con quién? ', h('small', { text: '(opcional)' })), h('div', { class: 'people' },
+        [''].concat(k.therapists).map(function (t) {
+          return h('button', { class: 'person' + (st.therapist === t ? ' on' : ''), onclick: function () { st.therapist = t; st.slot = null; render(); }, text: t || 'Cualquiera' });
+        }))));
+    }
+    var m = minutes();
+    out.push(bar(m ? 'Unos ' + m + ' min' : 'Elige lo que necesitas', money(total(), info.currency), 'Elegir hora →',
+      function () { st.step = 2; st.error = ''; render(); window.scrollTo(0, 0); }, !st.services.length));
+    return out;
+  }
+
+  // ---------- Paso 2: día, hora y tus datos ----------
+  var slotsBox = null;
+  function loadSlots() {
+    if (!slotsBox) return;
+    clear(slotsBox);
+    add(slotsBox, h('p', { class: 'hint', text: 'Buscando horas libres…' }));
+    var q = '?tipo=' + st.kind + '&dia=' + st.day + '&servicios=' + st.services.join(',') + '&con=' + encodeURIComponent(st.therapist);
+    var box = slotsBox;
+    req('GET', api + '/horas' + q).then(function (list) {
+      if (box !== slotsBox) return;
+      clear(box);
+      if (!list.length) return add(box, h('p', { class: 'hint', text: 'Ese día no hay horas para reservar.' }));
+      if (!list.some(function (s) { return s.free; })) add(box, h('p', { class: 'hint', text: 'Ese día ya está lleno. Prueba otro día.' }));
+      else add(box, h('p', { class: 'hint', text: st.kind === 'WASH' ? 'Horas con espacio libre (se calculan con las bahías y las reservas del día):' : 'Horas libres:' }));
+      add(box, h('div', { class: 'slots' }, list.map(function (s) {
+        return h('button', {
+          class: 'slot' + (st.slot === s.startAt ? ' on' : ''), disabled: !s.free,
+          onclick: function () { st.slot = s.startAt; st.slotLabel = s.label; render(); }, text: s.label,
+        });
+      })));
+    }).catch(function (e) { clear(box); add(box, h('p', { class: 'msg', text: e.message })); });
+  }
+
+  function dayStrip(onPick) {
+    return h('div', { class: 'days' }, info.days.map(function (d) {
+      return h('button', { class: 'day' + (st.day === d.date ? ' on' : ''), disabled: !d.open, onclick: function () { st.day = d.date; st.slot = null; onPick(); } },
+        h('span', { text: d.weekday }), h('b', { text: d.day }));
+    }));
+  }
+
+  function step2() {
+    if (!st.day) { var first = info.days.filter(function (d) { return d.open; })[0]; st.day = first ? first.date : ''; }
+    var name = h('input', { value: st.name, autocomplete: 'name', placeholder: 'Tu nombre', oninput: function (e) { st.name = e.target.value; check(); } });
+    var phone = h('input', { value: st.phone, type: 'tel', autocomplete: 'tel', inputmode: 'tel', placeholder: '809-555-0101', oninput: function (e) { st.phone = e.target.value; check(); } });
+    var plate = st.kind === 'WASH' ? h('input', { class: 'plate', value: st.plate, maxlength: 10, placeholder: 'A123456', oninput: function (e) { st.plate = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); e.target.value = st.plate; } }) : null;
+    var note = h('textarea', { rows: 2, placeholder: st.kind === 'WASH' ? 'Algo que debamos saber (opcional)' : 'Algo que debamos saber: lesiones, preferencias… (opcional)', oninput: function (e) { st.note = e.target.value; } });
+    note.value = st.note || '';
+    var trap = h('input', { class: 'trap', tabindex: '-1', autocomplete: 'off', name: 'website', 'aria-hidden': 'true' });
+    slotsBox = h('div');
+    var whenText = function () { var d = info.days.filter(function (x) { return x.date === st.day; })[0]; return (d ? (d.weekday === 'Hoy' ? 'Hoy' : d.weekday + ' ' + d.day) : '') + (st.slot ? ' · ' + st.slotLabel : ''); };
+    var btn;
+    function check() { if (btn) btn.disabled = !(st.slot && st.name.trim().length >= 2 && st.phone.replace(/\D/g, '').length >= 10) || st.busy; }
+    function submit() {
+      st.busy = true; check(); st.error = '';
+      save('reserva:' + slug, { name: st.name.trim(), phone: st.phone.trim(), plate: st.plate, vehicle: st.vehicle });
+      req('POST', api, {
+        kind: st.kind, startAt: st.slot, services: st.services, name: st.name.trim(), phone: st.phone.trim(), plate: st.plate,
+        vehicleType: st.kind === 'WASH' ? st.vehicle : '', therapist: st.therapist, note: (st.note || '').trim(), website: trap.value, token: info.token,
+      }).then(function (b) {
+        var mine = load('mis-reservas') || [];
+        mine.unshift({ slug: slug, code: b.code, k: b.secret, at: b.startAt });
+        save('mis-reservas', mine.slice(0, 20));
+        history.replaceState(null, '', base + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret));
+        code = b.code; secret = b.secret; showBooking(b, true);
+      }).catch(function (e) { st.busy = false; st.error = e.message; render(); if (/llenó|hora/.test(e.message)) loadSlots(); });
+    }
+    var bottom = bar(whenText() || 'Elige día y hora', money(total(), info.currency), 'Reservar', submit, true);
+    btn = bottom.querySelector('button');
+    var out = [
+      h('section', null, h('button', { class: 'back', onclick: function () { st.step = 1; render(); }, text: '← Cambiar servicios' }),
+        h('h2', { text: '¿Cuándo vienes?' }), dayStrip(function () { render(); }), slotsBox),
+      st.error ? h('div', { class: 'msg', text: st.error }) : null,
+      h('section', null, h('h2', { text: 'Tus datos' }),
+        h('label', { text: 'Nombre' }), name, h('label', { text: 'WhatsApp' }), phone,
+        plate ? [h('label', { text: 'Placa (opcional)' }), plate] : null,
+        h('label', { text: 'Nota' }), note, trap,
+        h('p', { class: 'hint', text: (info.confirm ? 'El negocio confirma tu reserva y te avisa. ' : '') + 'Se paga en el local. Con tu enlace puedes cambiar la hora o cancelar.' })),
+      bottom,
+    ];
+    setTimeout(function () { loadSlots(); check(); }, 0);
+    return out;
+  }
+
+  // ---------- Pantalla de la reserva (después de reservar o al abrir el enlace) ----------
+  var timer = null;
+  function showBooking(b, fresh) {
+    clearTimeout(timer);
+    document.body.className = b.kind === 'SPA' ? 'spa' : '';
+    clear(root);
+    if (info) add(root, header());
+    var cancelled = b.status === 'CANCELLED';
+    var waiting = b.status === 'NEW';
+    var first = (b.name || '').split(' ')[0];
+    var title = cancelled ? 'Reserva cancelada' : b.status === 'ARRIVED' ? '¡Ya llegaste!' : b.status === 'NO_SHOW' ? 'La reserva se cerró' :
+      waiting ? (fresh ? '¡Recibimos tu reserva, ' + first + '!' : 'Tu reserva espera confirmación') : (fresh ? '¡Listo, ' + first + '! Tu reserva está hecha' : 'Tu reserva está confirmada');
+    var top = h('div', { class: 'done' + (cancelled ? ' cancel' : waiting ? ' wait' : '') },
+      h('div', { class: 'check', text: cancelled ? '✕' : waiting ? '…' : '✓' }),
+      h('h2', { text: title }), h('div', { class: 'when', text: b.whenText }),
+      !cancelled ? h('div', { class: 'code', text: b.code }) : null,
+      !cancelled && b.status !== 'ARRIVED' ? h('img', { class: 'qr', alt: 'Código QR de la reserva', src: api + '/r/' + encodeURIComponent(b.code) + '/qr.svg?k=' + encodeURIComponent(b.secret) }) : null,
+      !cancelled && b.status !== 'ARRIVED' ? h('p', { class: 'hint', text: waiting ? 'El negocio la confirma pronto. Al llegar, muestra este código.' :
+        b.kind === 'WASH' ? 'Muestra este código al llegar: lo escaneamos y entras directo a la cola.' : 'Muestra este código al llegar.' }) : null);
+    add(root, top);
+    if (b.live) {
+      add(root, h('div', { class: 'card' }, h('div', { class: 'live' },
+        h('div', null, h('small', { text: 'Tu turno' }), h('b', { text: b.live.turn })),
+        h('div', null, h('small', { text: b.live.ready ? '¡Listo!' : 'Ahora' }), h('b', { text: b.live.ready ? 'Pasa a recogerlo' : b.live.stage })),
+        b.live.ahead > 0 ? h('div', null, h('small', { text: 'Delante' }), h('b', { text: String(b.live.ahead) })) : null)));
+    }
+    add(root, h('div', { class: 'card' },
+      h('div', { class: 'top' }, h('span', { text: [b.vehicle, b.plate].filter(Boolean).join(' · ') || (b.therapist ? 'Con ' + b.therapist : b.services[0] || '') }),
+        h('span', { text: money(b.total, b.currency) })),
+      h('div', { class: 'sub', text: b.services.join(' · ') + ' · se paga en el local' })));
+    var link = location.origin + base + '/r/' + encodeURIComponent(b.code) + '?k=' + encodeURIComponent(b.secret);
+    if (!cancelled && b.status !== 'ARRIVED' && b.status !== 'NO_SHOW') {
+      add(root, h('div', { class: 'acts' },
+        h('a', { class: 'btn wa', href: 'https://wa.me/?text=' + encodeURIComponent('Mi reserva en ' + b.business + ': ' + b.code + ' · ' + b.whenText + '\n' + link), target: '_blank', rel: 'noopener', style: 'text-align:center;text-decoration:none', text: '💬 Guardar en WhatsApp' }),
+        h('button', { class: 'btn line', onclick: function () { calendar(b, link); }, text: '📅 Al calendario' })));
+      if (b.canChange) add(root, h('div', { class: 'foot' }, '¿No puedes venir? ',
+        h('button', { class: 'link', onclick: function () { changeTime(b); }, text: 'Cambiar hora' }), ' · ',
+        h('button', { class: 'link red', onclick: function () { cancelIt(b); }, text: 'Cancelar' })));
+      add(root, h('div', { class: 'foot', text: b.kind === 'WASH' ? 'Con este enlace ves en vivo si tu vehículo ya está listo.' : 'Guarda este enlace para ver o cambiar tu reserva.' }));
+    } else if (cancelled && info) {
+      add(root, h('div', { class: 'foot' }, h('a', { href: base, text: 'Hacer otra reserva' })));
+    }
+    if (b.whatsapp) add(root, h('div', { class: 'foot' }, h('a', { href: 'https://wa.me/' + b.whatsapp, target: '_blank', rel: 'noopener', text: '¿Preguntas? Escríbenos por WhatsApp' })));
+    add(root, h('div', { class: 'powered', text: 'Reservas con Vitrina POS' }));
+    window.scrollTo(0, 0);
+    // En vivo: mientras la reserva sigue abierta (o el vehículo está en el lavadero), se actualiza sola.
+    if (!cancelled && b.status !== 'NO_SHOW' && !(b.live && b.live.ready)) timer = setTimeout(refresh, b.live ? 20000 : 60000);
+  }
+
+  function refresh() {
+    req('GET', api + '/r/' + encodeURIComponent(code) + '?k=' + encodeURIComponent(secret)).then(function (b) { showBooking(b, false); })
+      .catch(function () { timer = setTimeout(refresh, 60000); });
+  }
+
+  function cancelIt(b) {
+    if (!confirm('¿Cancelar tu reserva de ' + b.whenText + '?')) return;
+    req('POST', api + '/r/' + encodeURIComponent(b.code) + '/cancelar?k=' + encodeURIComponent(b.secret)).then(function (x) { showBooking(x, false); })
+      .catch(function (e) { alert(e.message); });
+  }
+
+  // Cambiar la hora: la misma lista de días y horas; al tocar "Cambiar" se guarda.
+  var moving = null;
+  function changeTime(b) {
+    clearTimeout(timer);
+    moving = b;
+    st.kind = b.kind; st.slot = null; st.day = '';
+    var k = info.kinds.filter(function (x) { return x.kind === b.kind; })[0];
+    st.services = k ? k.services.filter(function (s) { return b.services.indexOf(s.name) >= 0; }).map(function (s) { return s.id; }) : [];
+    st.therapist = b.therapist || '';
+    render();
+  }
+
+  function renderMove() {
+    var b = moving;
+    if (!st.day) { var f = info.days.filter(function (d) { return d.open; })[0]; st.day = f ? f.date : ''; }
+    slotsBox = h('div');
+    add(root, h('section', null, h('button', { class: 'back', onclick: function () { moving = null; showBooking(b, false); }, text: '← Volver a mi reserva' }),
+      h('h2', { text: 'Elige la nueva hora' }), h('p', { class: 'hint', text: 'Ahora: ' + b.whenText }), dayStrip(function () { render(); }), slotsBox));
+    if (st.error) add(root, h('div', { class: 'msg', text: st.error }));
+    add(root, bar('Nueva hora', st.slot ? st.slotLabel : '—', 'Cambiar', function () {
+      st.busy = true; st.error = ''; render();
+      req('POST', api + '/r/' + encodeURIComponent(b.code) + '/cambiar?k=' + encodeURIComponent(b.secret), { startAt: st.slot })
+        .then(function (x) { st.busy = false; moving = null; showBooking(x, false); })
+        .catch(function (e) { st.busy = false; st.error = e.message; render(); });
+    }, !st.slot));
+    setTimeout(loadSlots, 0);
+  }
+
+  function calendar(b, link) {
+    var start = new Date(b.startAt);
+    var end = new Date(b.startAt + 60 * 60000);
+    function f(d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vitrina POS//Reservas//ES', 'BEGIN:VEVENT', 'UID:' + b.code + '@vitrinapos',
+      'DTSTAMP:' + f(new Date()), 'DTSTART:' + f(start), 'DTEND:' + f(end), 'SUMMARY:' + b.business + ' · ' + b.code,
+      'DESCRIPTION:' + b.services.join(', ') + ' · ' + link, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    var url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+    var a = h('a', { href: url, download: 'reserva-' + b.code + '.ics' });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  // ---------- Dibujo ----------
+  function render() {
+    document.body.className = st.kind === 'SPA' ? 'spa' : '';
+    clear(root);
+    add(root, header());
+    if (moving) return renderMove();
+    if (info.kinds.length > 1) add(root, h('div', { class: 'tabs' }, info.kinds.map(function (k) {
+      return h('button', { class: 'tab' + (st.kind === k.kind ? ' on' : ''), onclick: function () { st.kind = k.kind; st.services = []; st.slot = null; st.step = 1; render(); }, text: k.title });
+    })));
+    add(root, h('div', { class: 'steps' }, [1, 2, 3].map(function (n) { return h('i', { class: n <= st.step ? 'on' : '' }); })));
+    add(root, h('div', { class: 'stepname', text: st.step === 1 ? 'Paso 1 de 3 · Qué necesitas' : 'Paso 2 de 3 · Día, hora y tus datos' }));
+    add(root, st.step === 1 ? step1() : step2());
+    add(root, h('div', { class: 'powered', text: 'Reservas con Vitrina POS' }));
+  }
+
+  req('GET', api + '/datos').then(function (i) {
+    info = i;
+    document.title = 'Reservar · ' + i.name;
+    st.kind = i.kinds[0].kind;
+    if (code) {
+      req('GET', api + '/r/' + encodeURIComponent(code) + '?k=' + encodeURIComponent(secret)).then(function (b) { showBooking(b, false); })
+        .catch(function (e) { fail(e.message); });
+    } else render();
+  }).catch(function (e) {
+    // La reserva se puede ver aunque el negocio ya no reciba nuevas.
+    if (code) req('GET', api + '/r/' + encodeURIComponent(code) + '?k=' + encodeURIComponent(secret)).then(function (b) { showBooking(b, false); })
+      .catch(function () { fail(e.message); });
+    else fail(e.message);
+  });
+})();

@@ -239,13 +239,26 @@ private fun MainShell(app: AppState) {
         androidx.compose.runtime.DisposableEffect(Unit) {
             com.vitrinapos.ui.moduleScan = { app.washScanOpen = true }
             val stop = com.vitrinapos.ui.ScanWedge.listen { code ->
-                if (!com.vitrinapos.data.Washes.looksLikeCode(code)) false
+                if (!com.vitrinapos.data.Washes.looksLikeCode(code) && !com.vitrinapos.data.Bookings.looksLikeCode(code)) false
                 else { scanScope.launch { if (app.openWashByCode(code)) app.washScanOpen = false }; true }
             }
             onDispose { stop(); com.vitrinapos.ui.moduleScan = null }
         }
     }
     if (app.washScanOpen) com.vitrinapos.ui.screens.WashScanDialog(app)
+    // Masajes: el código de una reserva ("R-7K3P") pasado por el lector abre la reserva.
+    if (app.workspace == com.vitrinapos.ui.Workspace.SPA) {
+        val spaScope = rememberCoroutineScope()
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            val stop = com.vitrinapos.ui.ScanWedge.listen { code ->
+                if (!com.vitrinapos.data.Bookings.looksLikeCode(code)) false else { spaScope.launch { app.openWashByCode(code) }; true }
+            }
+            onDispose { stop() }
+        }
+    }
+    // Reservas en línea: el número en el menú y el aviso con sonido cuando llega una.
+    if (mods.bookingOn && (mods.modCarwash || mods.modSpa)) LaunchedEffect(app.user?.id) { app.watchBookings() }
+    app.bookingShown?.let { com.vitrinapos.ui.screens.BookingDialog(app, it) }
     // Un lavadero (o un centro de masajes) abre directo en su módulo.
     LaunchedEffect(app.user?.id) {
         if (app.tab != Screen.Home || app.stack.isNotEmpty()) return@LaunchedEffect
@@ -294,6 +307,8 @@ private fun MainShell(app: AppState) {
             }
             // El menú del programa por encima (en la computadora desde el borde; en el celular desde "Menú").
             if (app.workspace != null && !(wide && app.menuPinned)) Box(Modifier.fillMaxSize().padding(pad)) {
+                val ws = app.workspace
+                if (!wide && ws != null) com.vitrinapos.ui.ModuleMenuOverlay(app, ws)
                 com.vitrinapos.ui.MainMenuOverlay(app) { SideBar(app) }
             }
         }
@@ -389,6 +404,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.WashTicketDetail -> com.vitrinapos.ui.screens.WashTicketDetailScreen(screen.id)
         Screen.WashServices -> com.vitrinapos.ui.screens.WashServicesScreen()
         Screen.WashSetup -> com.vitrinapos.ui.screens.WashSetupScreen()
+        Screen.Bookings -> com.vitrinapos.ui.screens.BookingsScreen()
+        is Screen.BookingForm -> com.vitrinapos.ui.screens.BookingFormScreen(screen.kind)
         is Screen.CreditReceipt -> CreditReceiptScreen(screen.number)
         is Screen.SupplierForm -> SupplierFormScreen(screen.id)
         Screen.Quotes -> QuotesScreen()

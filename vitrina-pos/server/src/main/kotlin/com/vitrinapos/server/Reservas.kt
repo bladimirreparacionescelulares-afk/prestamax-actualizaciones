@@ -1,0 +1,337 @@
+package com.vitrinapos.server
+
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.vitrinapos.data.AppSettings
+import com.vitrinapos.data.BookingKind
+import com.vitrinapos.data.BookingSource
+import com.vitrinapos.data.BookingStatus
+import com.vitrinapos.data.Bookings
+import com.vitrinapos.data.Clock
+import com.vitrinapos.data.MAIN_BRANCH
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.Repository
+import com.vitrinapos.data.Therapists
+import com.vitrinapos.data.Time
+import com.vitrinapos.data.VehicleType
+import com.vitrinapos.data.WashItems
+import com.vitrinapos.data.WashPrices
+import com.vitrinapos.data.WashStatus
+import com.vitrinapos.data.Washes
+import com.vitrinapos.db.Booking
+import com.vitrinapos.net.ErrorBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.host
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import kotlinx.serialization.Serializable
+import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+// ================= Reservas en línea: la página pública de cada negocio =================
+// La página (HTML y JS sin nada de afuera) pide sus datos a /v1/reservas/<enlace>/…; las reservas entran como una
+// operación más del negocio (con sus reglas: horas libres, cupo, límite por teléfono) y llegan a los equipos como
+// cualquier otro cambio.
+
+@Serializable data class PubService(val id: Long, val name: String, val price: Long, val prices: Map<String, Long> = emptyMap(), val minutes: Int = 0)
+@Serializable data class PubKind(val kind: String, val title: String, val services: List<PubService>, val therapists: List<String> = emptyList())
+@Serializable data class PubDay(val date: String, val weekday: String, val day: Int, val open: Boolean)
+@Serializable data class PubVehicle(val key: String, val label: String)
+@Serializable data class PubInfo(
+    val slug: String, val name: String, val initials: String, val tagline: String, val address: String, val whatsapp: String, val maps: String,
+    val hours: String, val openNow: String, val kinds: List<PubKind>, val vehicles: List<PubVehicle>, val days: List<PubDay>,
+    val token: String, val confirm: Boolean, val currency: String,
+)
+@Serializable data class PubSlot(val startAt: Long, val label: String, val free: Boolean)
+@Serializable data class PubBookingReq(
+    val kind: String, val startAt: Long, val services: List<Long>, val name: String, val phone: String, val plate: String = "",
+    val vehicleType: String = "", val therapist: String = "", val note: String = "", val website: String = "", val token: String = "",
+)
+@Serializable data class PubLive(val turn: String, val stage: String, val ahead: Int, val ready: Boolean)
+@Serializable data class PubBooking(
+    val code: String, val secret: String, val kind: String, val status: String, val statusLabel: String, val startAt: Long, val whenText: String,
+    val name: String, val plate: String, val vehicle: String, val services: List<String>, val total: Long, val therapist: String,
+    val live: PubLive? = null, val canChange: Boolean, val business: String, val whatsapp: String, val currency: String, val slug: String,
+)
+@Serializable data class PubMove(val startAt: Long)
+
+/** Los negocios que reciben reservas y lo que se puede reservar en cada uno. */
+class Reservas(private val s: VitrinaServer) {
+    private val pageLimit = RateLimiter(90)
+    /** Reservas nuevas por dirección: pocas por hora (una persona no hace diez). */
+    private val bookLimit = RateLimiter(6, 3_600_000)
+    private val changeLimit = RateLimiter(20)
+
+    private class Biz(val id: Long, val name: String, val repo: Repository, val settings: AppSettings, val kinds: List<String>)
+
+    /** [taking] = para reservar (el negocio tiene que estar recibiendo); para ver o cancelar una reserva basta con el enlace. */
+    private fun biz(slug: String, taking: Boolean = true): Biz {
+        val clean = slug.trim().lowercase()
+        val id = s.control.bookingBusiness(clean) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de reservas no existe")
+        val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de reservas no existe")
+        val ent = s.entitlements(id)
+        val state = PlanState.valueOf(ent.state)
+        if (!taking) { val repo = s.tenants.repo(id); return Biz(id, repo.settings.value.businessName.ifBlank { b.name }, repo, repo.settings.value, emptyList()) }
+        if (b.suspended || state == PlanState.SUSPENDED || state == PlanState.READ_ONLY)
+            throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
+        val repo = s.tenants.repo(id)
+        val st = repo.settings.value
+        if (!st.bookingOn || st.bookingSlug != clean) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
+        val kinds = buildList {
+            if (st.modCarwash && Modules.CARWASH in ent.modules) add(BookingKind.WASH)
+            if (st.modSpa && Modules.SPA in ent.modules) add(BookingKind.SPA)
+        }
+        if (kinds.isEmpty()) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
+        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, kinds)
+    }
+
+    private fun limit(call: ApplicationCall, l: RateLimiter, key: String) {
+        if (!l.allow("$key:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un momento.")
+    }
+
+    // ---------- Ficha contra robots: se da con la página y se pide al reservar (ni muy rápido ni muy viejo) ----------
+
+    private fun sign(text: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(s.config.tokenSecret, "HmacSHA256"))
+        return mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+    }
+
+    fun token(slug: String, now: Long = System.currentTimeMillis()) = "$now.${sign("reserva|$slug|$now")}"
+
+    private fun checkToken(slug: String, token: String, now: Long = System.currentTimeMillis()) {
+        val at = token.substringBefore('.').toLongOrNull()
+        val ok = at != null && Secure.same(token.substringAfter('.'), sign("reserva|$slug|$at")) && now - at in 3_000..6 * 3_600_000L
+        if (!ok) throw ApiError(HttpStatusCode.BadRequest, "La página se quedó abierta mucho tiempo. Recárgala e inténtalo otra vez.")
+    }
+
+    // ---------- Datos de la página ----------
+
+    suspend fun info(slug: String): PubInfo {
+        val b = biz(slug)
+        val st = b.settings
+        val now = Time.now()
+        val all = b.kinds.map { kind ->
+            val services = b.repo.bookableServices(kind).map { p ->
+                if (kind == BookingKind.WASH) {
+                    val w = WashPrices.parse(p.washPrices) ?: WashPrices()
+                    PubService(p.id, p.name, w.priceFor(VehicleType.CARRO, p.price), VehicleType.entries.associate { it.name to w.priceFor(it, p.price) }, w.minutes)
+                } else PubService(p.id, p.name, p.price, minutes = Bookings.spaMinutes(p.name))
+            }
+            PubKind(kind, if (kind == BookingKind.WASH) "Lavado de vehículos" else "Masajes", services,
+                if (kind == BookingKind.SPA) Therapists.parse(st.spaTherapists).map { it.name } else emptyList())
+        }.filter { it.services.isNotEmpty() }
+        if (all.isEmpty()) throw ApiError(HttpStatusCode.Gone, "Este negocio todavía no tiene servicios para reservar")
+        val today = Time.startOfDay(now)
+        val names = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+        val days = (0 until st.bookingMaxDays.coerceIn(1, 90) + 1).map { i ->
+            val d = Time.local(Time.addDays(today, i)).date
+            PubDay(d.toString(), if (i == 0) "Hoy" else names[d.dayOfWeek.ordinal], d.dayOfMonth, Bookings.dayOpen(st, d, now))
+        }
+        val (open, close) = Bookings.hours(st, all.first().kind)
+        val t = Time.local(now)
+        val m = t.hour * 60 + t.minute
+        val openToday = Bookings.dayNumber(t.date.dayOfWeek) in Bookings.days(st.bookingDays) && m in open until close
+        return PubInfo(
+            st.bookingSlug, b.name, b.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
+            st.businessTagline, st.address, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "", st.bookingMapsUrl,
+            "${Bookings.daysLabel(Bookings.days(st.bookingDays))} ${Clock.label(open)} – ${Clock.label(close)}",
+            if (openToday) "Abierto · cierra ${Clock.label(close)}" else "Cerrado ahora",
+            all, VehicleType.entries.map { PubVehicle(it.name, it.label) }, days, token(st.bookingSlug), st.bookingConfirm, st.currencySymbol,
+        )
+    }
+
+    suspend fun slots(slug: String, kind: String, date: String, services: List<Long>, therapist: String): List<PubSlot> {
+        val b = biz(slug)
+        if (kind !in b.kinds) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
+        val d = runCatching { kotlinx.datetime.LocalDate.parse(date) }.getOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Fecha no válida")
+        return b.repo.bookingSlots(kind, d, services.take(10), therapist.take(60)).map { PubSlot(it.startAt, it.label, it.free) }
+    }
+
+    suspend fun create(call: ApplicationCall, slug: String, r: PubBookingReq): PubBooking {
+        val b = biz(slug)
+        // Campo escondido que solo llenan los robots.
+        if (r.website.isNotBlank()) throw ApiError(HttpStatusCode.BadRequest, "No se pudo reservar")
+        checkToken(b.settings.bookingSlug, r.token)
+        limit(call, bookLimit, "reserva:${b.id}")
+        if (r.kind !in b.kinds) throw ApiError(HttpStatusCode.BadRequest, "Tipo de reserva no válido")
+        val op = Op.CreateBooking(
+            r.kind, r.startAt, r.services.take(10), r.name.take(80), r.phone.take(30), r.vehicleType.take(20), r.plate.take(12),
+            r.therapist.take(60), r.note.take(300), BookingSource.WEB, "Página de reservas",
+        )
+        val (result, _) = b.repo.applyLocalOnce(op, "Página de reservas", "Página de reservas", MAIN_BRANCH, opId = UUID.randomUUID().toString())
+        val id = result.toString().trim('"').toLong()
+        val bk = b.repo.bookingById(id) ?: throw ApiError(HttpStatusCode.InternalServerError, "No se pudo reservar")
+        return view(b, bk)
+    }
+
+    private suspend fun find(b: Biz, code: String, secret: String): Booking {
+        val bk = b.repo.bookingByCode(code)
+        if (bk == null || !Secure.same(bk.secret, secret)) throw ApiError(HttpStatusCode.NotFound, "No encontramos esa reserva")
+        return bk
+    }
+
+    suspend fun status(slug: String, code: String, secret: String): PubBooking {
+        val b = biz(slug, taking = false)
+        return view(b, find(b, code, secret))
+    }
+
+    suspend fun cancel(call: ApplicationCall, slug: String, code: String, secret: String): PubBooking {
+        val b = biz(slug, taking = false)
+        limit(call, changeLimit, "cambio:${b.id}")
+        val bk = find(b, code, secret)
+        b.repo.applyLocalOnce(Op.SetBookingStatus(bk.id, BookingStatus.CANCELLED, "Cliente", "Página de reservas"), "Página de reservas", "Página de reservas", MAIN_BRANCH)
+        return view(b, b.repo.bookingById(bk.id)!!)
+    }
+
+    suspend fun move(call: ApplicationCall, slug: String, code: String, secret: String, startAt: Long): PubBooking {
+        val b = biz(slug)
+        limit(call, changeLimit, "cambio:${b.id}")
+        val bk = find(b, code, secret)
+        b.repo.applyLocalOnce(Op.MoveBooking(bk.id, startAt, true, "Página de reservas"), "Página de reservas", "Página de reservas", MAIN_BRANCH)
+        return view(b, b.repo.bookingById(bk.id)!!)
+    }
+
+    suspend fun qr(slug: String, code: String, secret: String): String {
+        val b = biz(slug, taking = false)
+        val bk = find(b, code, secret)
+        return qrSvg(bk.code)
+    }
+
+    private fun view(b: Biz, bk: Booking): PubBooking {
+        val st = b.settings
+        val items = WashItems.parse(bk.items)
+        val live = bk.washTicketId?.let { tid ->
+            val t = b.repo.db.washQueries.byId(tid).executeAsOneOrNull() ?: return@let null
+            val ahead = if (t.status == WashStatus.QUEUE)
+                b.repo.db.washQueries.board(t.day, t.branchId).executeAsList().count { it.status == WashStatus.QUEUE && it.createdAt < t.createdAt } else 0
+            PubLive(Washes.turn(t.number), WashStatus.label(t.status), ahead, t.status == WashStatus.READY)
+        }
+        val whenText = "${Time.dayName(bk.startAt)} · ${Time.time(bk.startAt)}"
+        return PubBooking(
+            bk.code, bk.secret, bk.kind, bk.status, BookingStatus.label(bk.status), bk.startAt, whenText, bk.clientName, bk.plate,
+            if (bk.kind == BookingKind.WASH) VehicleType.of(bk.vehicleType).label else "", items.map { it.name }, bk.total, bk.therapist, live,
+            bk.status in BookingStatus.live && bk.startAt > Time.now(), b.name, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "",
+            st.currencySymbol, st.bookingSlug,
+        )
+    }
+
+    // ---------- Dirección pública ----------
+
+    @Volatile private var baseChecked = 0L
+    @Volatile private var baseOk = false
+
+    /**
+     * La dirección de las reservas que muestra la app: el dominio propio (reservas.…) si ya apunta a algún lado,
+     * o la que siempre funciona (api…/reservas). Se revisa cada 10 minutos.
+     */
+    fun baseUrl(requestHost: String): String {
+        val fallback = "https://$requestHost/reservas"
+        val url = s.config.bookingUrl.ifBlank { return fallback }
+        val now = System.currentTimeMillis()
+        if (now - baseChecked > 600_000) {
+            baseChecked = now
+            baseOk = runCatching { java.net.InetAddress.getByName(java.net.URI(url).host) }.isSuccess
+        }
+        return if (baseOk) url else fallback
+    }
+
+    // ---------- Página ----------
+
+    fun page(): String = javaClass.getResource("/reservas/index.html")?.readText() ?: "<h1>Reservas</h1>"
+    fun file(name: String): Pair<String, ContentType>? = when (name) {
+        "app.js" -> javaClass.getResource("/reservas/app.js")?.readText()?.let { it to ContentType.Application.JavaScript }
+        "app.css" -> javaClass.getResource("/reservas/app.css")?.readText()?.let { it to ContentType.Text.CSS }
+        else -> null
+    }
+
+    companion object {
+        /** Código QR como imagen SVG (nítido en cualquier tamaño). */
+        fun qrSvg(text: String): String {
+            val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))
+            val n = m.width
+            val sb = StringBuilder("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path fill="#111" d="""")
+            for (y in 0 until n) for (x in 0 until n) if (m.get(x, y)) sb.append("M$x ${y}h1v1h-1z")
+            return sb.append("\"/></svg>").toString()
+        }
+    }
+}
+
+/** ¿La página se pidió por el dominio de reservas (reservas.facturaprord.online)? */
+private fun ApplicationCall.onBookingHost() = request.host().startsWith("reservas.")
+
+private suspend fun ApplicationCall.securePage(text: String, type: ContentType) {
+    response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    response.headers.append("X-Content-Type-Options", "nosniff")
+    response.headers.append("Referrer-Policy", "no-referrer")
+    response.headers.append("Cache-Control", if (type == ContentType.Text.Html) "no-store" else "public, max-age=600")
+    respondText(text, type)
+}
+
+fun Route.reservasRoutes(s: VitrinaServer, r: Reservas) {
+    // Archivos de la página (en los dos dominios).
+    get("/reservas-app/{archivo}") {
+        val (text, type) = r.file(call.parameters["archivo"].orEmpty()) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage(text, type)
+    }
+    // La página: api.…/reservas/<enlace> siempre; y reservas.…/<enlace> en su propio dominio.
+    get("/reservas/{slug}") { call.securePage(r.page(), ContentType.Text.Html) }
+    get("/reservas/{slug}/r/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    get("/{slug}") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage(r.page(), ContentType.Text.Html)
+    }
+    get("/{slug}/r/{code}") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage(r.page(), ContentType.Text.Html)
+    }
+    get("/") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Reservas</title>" +
+            "<body style='font-family:system-ui;padding:40px;text-align:center'><h2>Reservas en línea</h2><p>Abre el enlace que te dio el negocio.</p>", ContentType.Text.Html)
+    }
+}
+
+/** Lo que pide la página (dentro de /v1). */
+fun Route.reservasApi(s: VitrinaServer, r: Reservas) {
+    val limit = RateLimiter(120)
+    suspend fun ApplicationCall.guard() {
+        if (!limit.allow("pagina:" + ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un momento.")
+    }
+    get("/reservas/{slug}/datos") { call.guard(); call.respond(r.info(call.parameters["slug"]!!)) }
+    get("/reservas/{slug}/horas") {
+        call.guard()
+        val q = call.request.queryParameters
+        call.respond(r.slots(call.parameters["slug"]!!, q["tipo"].orEmpty(), q["dia"].orEmpty(),
+            q["servicios"].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }, q["con"].orEmpty()))
+    }
+    post("/reservas/{slug}") { call.guard(); call.respond(r.create(call, call.parameters["slug"]!!, call.receive<PubBookingReq>())) }
+    get("/reservas/{slug}/r/{code}") {
+        call.guard()
+        call.respond(r.status(call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty()))
+    }
+    get("/reservas/{slug}/r/{code}/qr.svg") {
+        call.guard()
+        val svg = r.qr(call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty())
+        call.response.headers.append("Cache-Control", "private, max-age=3600")
+        call.respondText(svg, ContentType.Image.SVG)
+    }
+    post("/reservas/{slug}/r/{code}/cancelar") {
+        call.guard()
+        call.respond(r.cancel(call, call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty()))
+    }
+    post("/reservas/{slug}/r/{code}/cambiar") {
+        call.guard()
+        call.respond(r.move(call, call.parameters["slug"]!!, call.parameters["code"]!!, call.request.queryParameters["k"].orEmpty(), call.receive<PubMove>().startAt))
+    }
+    // Para la app: la dirección pública de las reservas (el dominio propio si está configurado).
+    get("/reservas-base") { call.respond(mapOf("url" to r.baseUrl(call.request.host()))) }
+}

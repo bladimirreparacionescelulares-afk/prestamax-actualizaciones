@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalCarWash
@@ -86,6 +87,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Turnos", Icons.Rounded.ViewKanban, Screen.WashBoard, count = { it.washOpen }),
         ModuleItem("Nuevo turno", Icons.Rounded.Add, action = { it.open(Screen.WashTicketForm()) }),
         ModuleItem("Escanear ticket", Icons.Rounded.QrCodeScanner, action = { moduleScan?.invoke() ?: it.toast("Pasa el ticket por el lector o usa la cámara del celular") }),
+        ModuleItem("Reservas", Icons.Rounded.EventAvailable, Screen.Bookings, count = { it.bookingsNew }),
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
         ModuleItem("Servicios y precios", Icons.Rounded.Sell, Screen.WashServices),
@@ -97,6 +99,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Inicio", Icons.Rounded.Home, Screen.SpaHome),
         ModuleItem("Agenda", Icons.Rounded.CalendarMonth, Screen.Agenda),
         ModuleItem("Nueva cita", Icons.Rounded.Add, action = { it.open(Screen.AppointmentForm()) }),
+        ModuleItem("Reservas en línea", Icons.Rounded.EventAvailable, Screen.Bookings, count = { it.bookingsNew }),
         ModuleItem("Clientes y paquetes", Icons.Rounded.Spa, Screen.Spa),
         ModuleItem("Membresías", Icons.Rounded.CardMembership, Screen.Memberships),
         ModuleItem("Tarjetas de regalo", Icons.Rounded.CardGiftcard, Screen.GiftCards),
@@ -139,7 +142,7 @@ private fun ModuleItem.go(app: AppState) {
 
 /** Menú del módulo (computadora): siempre a la vista, con el color del módulo. */
 @Composable
-fun ModuleSideBar(app: AppState, ws: Workspace) {
+fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
     val s = app.settings
     Column(Modifier.width(232.dp).fillMaxHeight().background(ws.dark).padding(horizontal = 12.dp, vertical = 14.dp)) {
         Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -158,7 +161,7 @@ fun ModuleSideBar(app: AppState, ws: Workspace) {
                 val on = item.selected(app)
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                        .clickable { item.go(app) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        .clickable { app.moduleMenuOpen = false; item.go(app) }.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (on) Box(Modifier.width(3.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(ws.accent))
@@ -176,14 +179,14 @@ fun ModuleSideBar(app: AppState, ws: Workspace) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
         Row(
             Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f))
-                .clickable { if (app.menuPinned) app.pinMenu(false) else app.mainMenuOpen = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                .clickable { app.moduleMenuOpen = false; if (app.menuPinned) app.pinMenu(false) else app.mainMenuOpen = true }.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Menu, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column {
                 Text("Menú del programa", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (app.menuPinned) "Toca para esconderlo" else "O lleva el mouse al borde", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                if (!phone) Text(if (app.menuPinned) "Toca para esconderlo" else "O lleva el mouse al borde", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
             }
         }
     }
@@ -233,6 +236,17 @@ fun MainMenuOverlay(app: AppState, sideBar: @Composable () -> Unit) {
     }
 }
 
+/** En el celular: el menú del módulo (todas sus opciones) sale desde "Menú"; al pie, "Menú del programa". */
+@Composable
+fun ModuleMenuOverlay(app: AppState, ws: Workspace) {
+    AnimatedVisibility(app.moduleMenuOpen, enter = fadeIn(), exit = fadeOut()) {
+        Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable(interactionSource = null, indication = null) { app.moduleMenuOpen = false })
+    }
+    AnimatedVisibility(app.moduleMenuOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
+        Surface(shadowElevation = 16.dp, modifier = Modifier.fillMaxHeight()) { ModuleSideBar(app, ws, phone = true) }
+    }
+}
+
 /** Barra de abajo del módulo (celular): Inicio, Turnos, Nuevo, Cobrar y Menú (el del programa). */
 @Composable
 fun ModuleBottomBar(app: AppState, ws: Workspace) {
@@ -257,7 +271,7 @@ fun ModuleBottomBar(app: AppState, ws: Workspace) {
                     Text(item.label, fontSize = 11.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) MaterialTheme.colorScheme.primary else ex.muted)
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight().clickable { app.mainMenuOpen = true }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Column(Modifier.weight(1f).fillMaxHeight().clickable { app.moduleMenuOpen = true }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Rounded.Menu, "Menú del programa", tint = ex.muted, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.height(2.dp))
                 Text("Menú", fontSize = 11.sp, color = ex.muted)

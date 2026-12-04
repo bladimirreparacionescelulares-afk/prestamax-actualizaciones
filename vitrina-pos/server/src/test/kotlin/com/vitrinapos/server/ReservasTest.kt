@@ -1,0 +1,245 @@
+package com.vitrinapos.server
+
+import com.vitrinapos.data.BookingKind
+import com.vitrinapos.data.BookingStatus
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.Time
+import com.vitrinapos.data.VehicleType
+import com.vitrinapos.data.WashStatus
+import com.vitrinapos.net.ApiResponse
+import com.vitrinapos.net.DeviceCredentials
+import com.vitrinapos.net.OpRequest
+import com.vitrinapos.net.SignupRequest
+import com.vitrinapos.net.TokenRequest
+import com.vitrinapos.net.TokenResponse
+import com.vitrinapos.net.UserLoginRequest
+import com.vitrinapos.net.UserTokenResponse
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import java.nio.file.Files
+import java.sql.DriverManager
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** Reservas en línea: la página pública del lavadero y de masajes, con sus límites. */
+class ReservasTest {
+    private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
+    private lateinit var dbName: String
+    private lateinit var server: VitrinaServer
+
+    @BeforeTest
+    fun setUp() {
+        dbName = "vt_" + Secure.digits(10)
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
+        val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
+        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), "admin-" + Secure.token(16))
+        server = VitrinaServer(cfg, ControlStore(url), Tenants(cfg.dataDir, cfg.masterKey), LogMailer())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        server.tenants.close(); server.control.close()
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("DROP DATABASE IF EXISTS $dbName") }
+    }
+
+    private val json = Json(Op.json) { explicitNulls = false }
+
+    private fun ApplicationTestBuilder.api(): HttpClient {
+        application { vitrinaApi(server) }
+        return createClient { install(ContentNegotiation) { json(json) } }
+    }
+
+    private suspend inline fun <reified T> HttpClient.postJson(path: String, body: T, token: String? = null, user: String? = null, ip: String = "10.0.0.1"): HttpResponse =
+        post(path) {
+            contentType(ContentType.Application.Json); setBody(body)
+            header("X-Forwarded-For", ip)
+            token?.let { header("Authorization", "Bearer $it") }
+            user?.let { header("X-Usuario", it) }
+        }
+
+    private class Session(val biz: Long, val token: String, val user: String)
+
+    private suspend fun HttpClient.business(email: String, name: String, type: String): Session {
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, type, "1234", "Caja 1", "Android")).body()
+        val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
+        val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
+        val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
+        return Session(c.businessId, t.token, u.token)
+    }
+
+    private suspend fun HttpClient.op(s: Session, op: Op): HttpResponse = postJson("/v1/operaciones", OpRequest(Secure.token(8), op), s.token, s.user)
+
+    /** Mañana a esa hora (para no depender de la hora en que corre la prueba). */
+    private fun tomorrowAt(h: Int, m: Int = 0) = Time.addDays(Time.startOfDay(), 1) + (h * 60 + m) * 60_000L
+    private fun tomorrow() = Time.local(Time.addDays(Time.startOfDay(), 1)).date.toString()
+
+    private val everyDay = mapOf("bookingOn" to "true", "bookingDays" to "1,2,3,4,5,6,7", "bookingOpen" to "08:00", "bookingClose" to "18:00",
+        "bookingMinHours" to "0", "bookingStep" to "30")
+
+    private fun req(svc: List<Long>, at: Long, phone: String, name: String = "María Pérez", token: String, kind: String = BookingKind.WASH, therapist: String = "", website: String = "") =
+        PubBookingReq(kind, at, svc, name, phone, "a 123-456", VehicleType.YIPETA.name, therapist, "", website, token)
+
+    @Test
+    fun lavadero() = testApplication {
+        val c = api()
+        val s = c.business("lavadero@bladi.com", "Lavadero Bladi", "CARWASH")
+        assertTrue(Modules.CARWASH in server.entitlements(s.biz).modules)
+        val repo = server.tenants.repo(s.biz)
+        repo.seedWashServices()
+        val services = repo.bookableServices(BookingKind.WASH)
+        val completo = services.first { it.name == "Lavado completo" }.id
+        val encerado = services.first { it.name == "Encerado" }.id
+
+        // Antes de encender las reservas, el enlace no existe.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/lavadero-bladi/datos").status)
+        // Un enlace con espacios o acentos no se acepta; uno bueno sí.
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.op(s, Op.SaveSettings(everyDay + ("bookingSlug" to "Lavadero Bladí"))).status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(everyDay + ("bookingSlug" to "lavadero-bladi"))).status)
+        // Otro negocio no puede usar el mismo enlace.
+        val other = c.business("otro@lavado.com", "Otro Lavado", "CARWASH")
+        assertEquals(HttpStatusCode.Conflict, c.op(other, Op.SaveSettings(everyDay + ("bookingSlug" to "lavadero-bladi"))).status)
+
+        // La página y sus datos.
+        val page = c.get("/reservas/lavadero-bladi")
+        assertEquals(HttpStatusCode.OK, page.status)
+        assertTrue("app.js" in page.bodyAsText() && page.headers["Content-Security-Policy"]!!.contains("script-src 'self'"))
+        assertEquals(HttpStatusCode.OK, c.get("/reservas-app/app.js").status)
+        // En su propio dominio: reservas.…/<enlace>.
+        assertEquals(HttpStatusCode.OK, c.get("/lavadero-bladi") { header("Host", "reservas.facturaprord.online") }.status)
+        assertEquals(HttpStatusCode.NotFound, c.get("/lavadero-bladi").status)
+        val info: PubInfo = c.get("/v1/reservas/lavadero-bladi/datos").body()
+        assertEquals("Lavadero Bladi", info.name)
+        assertEquals(listOf(BookingKind.WASH), info.kinds.map { it.kind })
+        val svc = info.kinds.single().services.first { it.id == completo }
+        assertTrue(svc.prices.getValue("YIPETA") > svc.prices.getValue("MOTO"))
+
+        // Las horas de mañana: de 8:00 a 5:30, cada 30 minutos.
+        val slots: List<PubSlot> = c.get("/v1/reservas/lavadero-bladi/horas?tipo=WASH&dia=${tomorrow()}&servicios=$completo").body()
+        assertEquals(20, slots.size)
+        assertTrue(slots.all { it.free })
+
+        // Contra robots: la ficha recién dada (menos de 3 s) o el campo escondido lleno no reservan.
+        val fresh = info.token
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/reservas/lavadero-bladi", req(listOf(completo), tomorrowAt(10), "8095550199", token = fresh)).status)
+        val tok = Reservas(server).token("lavadero-bladi", System.currentTimeMillis() - 10_000)
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/reservas/lavadero-bladi", req(listOf(completo), tomorrowAt(10), "8095550199", token = tok, website = "spam")).status)
+
+        // Reserva: precio de yipeta (no el que diga la página), confirmada sola.
+        val r1 = c.postJson("/v1/reservas/lavadero-bladi", req(listOf(completo, encerado), tomorrowAt(10), "809-555-0199", token = tok))
+        assertEquals(HttpStatusCode.OK, r1.status, r1.bodyAsText())
+        val b1: PubBooking = r1.body()
+        assertTrue(Regex("^R-[0-9A-Z]{4}$").matches(b1.code))
+        assertEquals(BookingStatus.CONFIRMED, b1.status)
+        assertEquals(60_000L + 45_000L, b1.total)
+        assertEquals("A123456", b1.plate)
+
+        // Con 2 bahías se recibe 1 vehículo con reserva por hora (la otra bahía queda para los que llegan sin reserva).
+        val full = c.postJson("/v1/reservas/lavadero-bladi", req(listOf(completo), tomorrowAt(10, 30), "8095550111", "Carlos", tok), ip = "10.0.0.2")
+        assertEquals(HttpStatusCode.UnprocessableEntity, full.status)
+        assertTrue("llenó" in full.bodyAsText())
+        val after: List<PubSlot> = c.get("/v1/reservas/lavadero-bladi/horas?tipo=WASH&dia=${tomorrow()}").body()
+        assertTrue(after.filter { Time.local(it.startAt).hour == 10 }.none { it.free })
+        // Una hora que no está en el horario tampoco.
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.postJson("/v1/reservas/lavadero-bladi", req(listOf(completo), tomorrowAt(10, 10), "8095550122", token = tok), ip = "10.0.0.3").status)
+
+        // El mismo teléfono: hasta 2 reservas vivas en un día.
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/reservas/lavadero-bladi", req(listOf(completo), tomorrowAt(11), "8095550199", token = tok), ip = "10.0.0.4").status)
+        val third = c.postJson("/v1/reservas/lavadero-bladi", req(listOf(completo), tomorrowAt(12), "8095550199", token = tok), ip = "10.0.0.5")
+        assertEquals(HttpStatusCode.UnprocessableEntity, third.status)
+        assertTrue("Ya tienes 2" in third.bodyAsText())
+
+        // El enlace del cliente: con la clave equivocada no se ve.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/reservas/lavadero-bladi/r/${b1.code}?k=mala").status)
+        val seen: PubBooking = c.get("/v1/reservas/lavadero-bladi/r/${b1.code}?k=${b1.secret}").body()
+        assertEquals(b1.code, seen.code)
+        assertTrue(c.get("/v1/reservas/lavadero-bladi/r/${b1.code}/qr.svg?k=${b1.secret}").bodyAsText().startsWith("<svg"))
+
+        // Cambiar la hora (a una libre) y cancelar.
+        val moved = c.postJson("/v1/reservas/lavadero-bladi/r/${b1.code}/cambiar?k=${b1.secret}", PubMove(tomorrowAt(14)))
+        assertEquals(HttpStatusCode.OK, moved.status, moved.bodyAsText())
+        assertEquals(tomorrowAt(14), moved.body<PubBooking>().startAt)
+        val gone: PubBooking = c.postJson("/v1/reservas/lavadero-bladi/r/${b1.code}/cancelar?k=${b1.secret}", "").body()
+        assertEquals(BookingStatus.CANCELLED, gone.status)
+        assertEquals("Cliente", repo.bookingByCode(b1.code)!!.cancelledBy)
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.postJson("/v1/reservas/lavadero-bladi/r/${b1.code}/cancelar?k=${b1.secret}", "").status)
+
+        // El cliente llega: se escanea su reserva y entra a la cola con su turno.
+        val b2 = repo.bookings().first().first { it.status == BookingStatus.CONFIRMED }
+        val arrive = c.op(s, Op.ArriveBooking(b2.id))
+        assertEquals(HttpStatusCode.OK, arrive.status, arrive.bodyAsText())
+        val ticketId = arrive.body<ApiResponse>().result.jsonPrimitive.long
+        val ticket = repo.washById(ticketId)!!
+        assertEquals(b2.code, ticket.reservation)
+        assertEquals(WashStatus.QUEUE, ticket.status)
+        assertEquals(BookingStatus.ARRIVED, repo.bookingById(b2.id)!!.status)
+        // Su enlace ahora muestra el turno en vivo.
+        val live: PubBooking = c.get("/v1/reservas/lavadero-bladi/r/${b2.code}?k=${b2.secret}").body()
+        assertEquals("L-001", live.live!!.turn)
+
+        // Si el negocio apaga las reservas, la página ya no recibe (pero el cliente sigue viendo la suya).
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("bookingOn" to "false"))).status)
+        assertEquals(HttpStatusCode.Gone, c.get("/v1/reservas/lavadero-bladi/datos").status)
+        assertEquals(HttpStatusCode.OK, c.get("/v1/reservas/lavadero-bladi/r/${b2.code}?k=${b2.secret}").status)
+    }
+
+    @Test
+    fun masajes() = testApplication {
+        val c = api()
+        val s = c.business("spa@armonia.com", "Spa Armonía", "SPA")
+        val repo = server.tenants.repo(s.biz)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(everyDay + mapOf(
+            "bookingSlug" to "spa-armonia", "bookingConfirm" to "true", "spaOpen" to "09:00", "spaClose" to "19:00", "spaBuffer" to "0",
+            "spaTherapists" to "Yanelis:30;Carla:30", "spaRooms" to "Cabina 1,Cabina 2",
+        ))).status)
+        val p = c.op(s, Op.SaveProduct(com.vitrinapos.data.ProductDraft(null, "Masaje relajante 60 min", "", null, null, 0, 180_000, 0.0, 0.0, "servicio",
+            true, false, null, "", isService = true), "")).body<ApiResponse>().result.jsonPrimitive.long
+        val info: PubInfo = c.get("/v1/reservas/spa-armonia/datos").body()
+        assertEquals(listOf("Yanelis", "Carla"), info.kinds.single().therapists)
+        val tok = Reservas(server).token("spa-armonia", System.currentTimeMillis() - 10_000)
+
+        // Dos personas a las 11 (una con cada terapeuta); la tercera ya no cabe.
+        val a = c.postJson("/v1/reservas/spa-armonia", req(listOf(p), tomorrowAt(11), "8496219017", "Yanelis R.", tok, BookingKind.SPA, therapist = "Yanelis"))
+        assertEquals(HttpStatusCode.OK, a.status, a.bodyAsText())
+        val ba: PubBooking = a.body()
+        assertEquals(BookingStatus.NEW, ba.status)
+        assertEquals("Yanelis", ba.therapist)
+        val bb: PubBooking = c.postJson("/v1/reservas/spa-armonia", req(listOf(p), tomorrowAt(11), "8496219018", "Ana", tok, BookingKind.SPA), ip = "10.0.0.7").body()
+        assertEquals("Carla", bb.therapist)
+        assertEquals(HttpStatusCode.UnprocessableEntity,
+            c.postJson("/v1/reservas/spa-armonia", req(listOf(p), tomorrowAt(11, 30), "8496219019", "Rosa", tok, BookingKind.SPA), ip = "10.0.0.8").status)
+        val slots: List<PubSlot> = c.get("/v1/reservas/spa-armonia/horas?tipo=SPA&dia=${tomorrow()}&servicios=$p").body()
+        assertTrue(slots.first { it.startAt == tomorrowAt(11) }.free.not())
+        assertTrue(slots.first { it.startAt == tomorrowAt(12) }.free)
+        // Las citas quedan en la agenda, pendientes de confirmar.
+        val appt = repo.db.agendaQueries.byId(repo.bookingByCode(ba.code)!!.appointmentId!!).executeAsOne()
+        assertEquals("Yanelis", appt.therapist)
+        assertEquals(com.vitrinapos.data.AppointmentStatus.PENDING, appt.status)
+        // El negocio la confirma desde la app; si el cliente la cancela, la cita también se cancela.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SetBookingStatus(repo.bookingByCode(ba.code)!!.id, BookingStatus.CONFIRMED)).status)
+        assertEquals(com.vitrinapos.data.AppointmentStatus.CONFIRMED, repo.db.agendaQueries.byId(appt.id).executeAsOne().status)
+        c.postJson("/v1/reservas/spa-armonia/r/${ba.code}/cancelar?k=${ba.secret}", "")
+        assertEquals(com.vitrinapos.data.AppointmentStatus.CANCELLED, repo.db.agendaQueries.byId(appt.id).executeAsOne().status)
+        assertNotNull(repo.bookingByCode(bb.code))
+    }
+}

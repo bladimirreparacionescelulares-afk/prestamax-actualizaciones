@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -426,6 +427,10 @@ class CloudClient(
     // ---------- Equipos ----------
 
     suspend fun devices(): List<Device> = get("/v1/equipos", ListSerializer(Device.serializer()))
+
+    /** Dirección pública de las reservas en línea (https://reservas.… o https://api…/reservas). */
+    suspend fun bookingBase(): String = get("/v1/reservas-base", kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer()))["url"].orEmpty()
+        .ifBlank { baseUrl.trimEnd('/') + "/reservas" }
 
     /** Plan, montos, formas de pago y pagos del negocio (2.8). */
     suspend fun billing(): BillingView = get("/v1/cobro", BillingView.serializer())

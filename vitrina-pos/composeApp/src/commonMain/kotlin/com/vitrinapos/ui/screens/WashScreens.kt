@@ -232,6 +232,12 @@ fun WashHomeScreen() {
     val waits = today.mapNotNull { t -> t.startedAt?.let { (it - t.createdAt) / 60_000 } }
     val washTimes = today.mapNotNull { t -> val a = t.startedAt; val b = t.readyAt; if (a != null && b != null) (b - a) / 60_000 else null }
     val count = { st: String -> board.count { it.status == st } }
+    // Reservas en línea de hoy y las próximas.
+    val bookings by remember { app.repo.bookings() }.collectAsState(emptyList())
+    val tomorrowStart = Time.addDays(Time.startOfDay(now), 1)
+    val washBookings = bookings.filter { it.kind == com.vitrinapos.data.BookingKind.WASH }
+    val todayBookings = washBookings.filter { it.startAt in Time.startOfDay(now) until tomorrowStart && it.status != com.vitrinapos.data.BookingStatus.CANCELLED }
+    val upcoming = washBookings.filter { it.status in com.vitrinapos.data.BookingStatus.live && it.startAt >= now - 30 * 60_000 }.sortedBy { it.startAt }.take(5)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 900.dp
@@ -267,7 +273,9 @@ fun WashHomeScreen() {
                 StatTile("Vendido hoy", Money.format(sold, s.currencySymbol), m)
                 StatTile("Espera promedio", if (waits.isEmpty()) "—" else "${waits.average().toInt()} min", m,
                     note = if (washTimes.isEmpty()) null else "tiempo de lavado ${washTimes.average().toInt()} min")
-                StatTile("Listos para entregar", count(WashStatus.READY).toString(), m, color = ex.ok)
+                if (s.bookingOn) StatTile("Reservas de hoy", todayBookings.size.toString(), m,
+                    note = app.bookingsNew.takeIf { it > 0 }?.let { "$it ${if (it == 1) "nueva" else "nuevas"} por internet" }, noteColor = ex.cta)
+                else StatTile("Listos para entregar", count(WashStatus.READY).toString(), m, color = ex.ok)
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { stats(Modifier.weight(1f)) }
             else {
@@ -315,6 +323,26 @@ fun WashHomeScreen() {
                             Text(t.clientName.ifBlank { vehicleLine(t) }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp)
                             if (t.saleId == null) Text(Money.format(t.total, s.currencySymbol), fontWeight = FontWeight.Bold)
                             else Pill("Pagado", ex.ok, ex.okSoft)
+                        }
+                    }
+                    if (s.bookingOn) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Próximas reservas", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("Ver todas ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.Bookings) }.padding(4.dp))
+                        }
+                        if (upcoming.isEmpty()) Text("No hay reservas por llegar.", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                        upcoming.forEach { b ->
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { app.bookingShown = b.id }.padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (b.startAt >= tomorrowStart) "${Time.dayName(b.startAt)} ${Time.time(b.startAt)}" else Time.time(b.startAt),
+                                    fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 76.dp))
+                                PlateTag(b.plate); if (b.plate.isNotBlank()) Spacer(Modifier.width(8.dp))
+                                Text("${b.clientName} · ${VehicleType.of(b.vehicleType).label} · ${WashItems.parse(b.items).joinToString(" + ") { it.name }}",
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), fontSize = 14.sp)
+                                if (b.source == com.vitrinapos.data.BookingSource.WEB) Pill("por internet", ex.cta, ex.cta.copy(alpha = 0.12f))
+                            }
                         }
                     }
                 }

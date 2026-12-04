@@ -306,6 +306,29 @@ sealed class Op {
     @Serializable @SerialName("washStatus")
     data class SetWashStatus(val id: Long, val status: String, val bay: Int = 0, val washer: String = "", val user: String = "") : Op()
 
+    /**
+     * Reserva en línea (página pública) o del mostrador, del lavadero o de masajes. Los precios, la hora libre y los límites
+     * se revisan al guardarla (no se confía en lo que mande la página). Devuelve su id.
+     */
+    @Serializable @SerialName("booking")
+    data class CreateBooking(
+        val kind: String, val startAt: Long, val productIds: List<Long>, val clientName: String, val phone: String,
+        val vehicleType: String = "", val plate: String = "", val therapist: String = "", val note: String = "",
+        val source: String = BookingSource.WEB, val user: String = "",
+    ) : Op()
+
+    /** Confirmar, cancelar o marcar que no vino. [by]: quién la canceló ("Cliente" desde su enlace). */
+    @Serializable @SerialName("bookingStatus")
+    data class SetBookingStatus(val id: Long, val status: String, val by: String = "", val user: String = "") : Op()
+
+    /** Cambiar la hora de una reserva (revisa que haya espacio). */
+    @Serializable @SerialName("bookingMove")
+    data class MoveBooking(val id: Long, val startAt: Long, val byClient: Boolean = false, val user: String = "") : Op()
+
+    /** El cliente llegó: en el lavadero entra a la cola con su turno (devuelve el id del turno); en masajes, la cita pasa a "Llegó". */
+    @Serializable @SerialName("bookingArrive")
+    data class ArriveBooking(val id: Long, val user: String = "") : Op()
+
     /** Importa productos de un archivo (una parte: los archivos grandes van en varios envíos con el mismo [batch]). */
     @Serializable @SerialName("importProducts")
     data class ImportProducts(val batch: String, val fileName: String, val policy: String, val items: List<ImportItem>, val user: String = "") : Op()

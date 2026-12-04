@@ -63,6 +63,17 @@ object Time {
     fun weekday(ms: Long): String = weekdays[local(ms).dayOfWeek.ordinal]
 
     /** "Hoy", "Ayer" o la fecha corta. */
+    /** Para fechas que pueden ser futuras (reservas): "Hoy", "Mañana", "Ayer" o "vie 6 dic". */
+    fun dayName(ms: Long): String {
+        val today = startOfDay()
+        return when {
+            ms >= addDays(today, 2) || ms < addDays(today, -1) -> "${weekday(ms)} ${local(ms).dayOfMonth} ${months[local(ms).monthNumber - 1]}"
+            ms >= addDays(today, 1) -> "Mañana"
+            ms >= today -> "Hoy"
+            else -> "Ayer"
+        }
+    }
+
     fun relativeDay(ms: Long): String {
         val today = startOfDay()
         return when {
