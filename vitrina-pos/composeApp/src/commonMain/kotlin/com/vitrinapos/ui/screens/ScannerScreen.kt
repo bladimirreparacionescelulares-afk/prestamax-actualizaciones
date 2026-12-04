@@ -85,6 +85,7 @@ fun ScannerScreen(mode: String) {
             return
         }
         val p = app.repo.productForCode(code, products)
+        if (p == null && mode == ScanMode.SALE && app.addScaleCode(code, products)) { unknown = null; last = null; return }
         if (p == null && app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null) {
             app.platform.scanFeedback(true)
             scope.launch { if (app.openRepairByCode(code)) app.stack.remove(Screen.Scanner(mode)) }

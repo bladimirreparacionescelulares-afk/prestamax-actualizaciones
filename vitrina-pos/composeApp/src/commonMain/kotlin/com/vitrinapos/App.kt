@@ -291,6 +291,7 @@ private fun MainShell(app: AppState) {
                 )
                 app.unitPicker?.let { com.vitrinapos.ui.screens.UnitPickerDialog(it) }
                 app.variantPicker?.let { com.vitrinapos.ui.screens.VariantPickerDialog(it) }
+                com.vitrinapos.ui.screens.ScaleDialogs()
                 app.packPicker?.let { com.vitrinapos.ui.screens.PackPickerDialog(it) { app.packPicker = null } }
                 val ws = app.workspace
                 // La pantalla de turnos para la TV ocupa todo (sin menús).
@@ -369,6 +370,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.PurchaseEcf -> PurchaseEcfScreen()
         Screen.DgiiReports -> DgiiReportsScreen()
         Screen.PayOnline -> PayOnlineScreen()
+        Screen.ScaleLabels -> ScaleLabelsScreen()
         Screen.PaymentsReceived -> PaymentsReceivedScreen()
         is Screen.Dgii606 -> Dgii606Screen(screen.year, screen.month)
         Screen.FiscalSequences -> FiscalSequencesScreen()

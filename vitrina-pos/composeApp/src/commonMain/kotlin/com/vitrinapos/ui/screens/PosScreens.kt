@@ -119,6 +119,8 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         return true
     }
     val p = repo.productForCode(c, products)
+    // ¿Es una etiqueta de báscula (peso variable)?
+    if (p == null && addScaleCode(c, products)) return true
     if (p == null) {
         // ¿Es el IMEI de un equipo en existencia?
         val u = repo.availableUnits.value.firstOrNull { it.serial.equals(c, ignoreCase = true) } ?: return false
@@ -469,19 +471,22 @@ fun VariantTile(p: Product, group: List<Product>, inCart: Double, onClick: () ->
 fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = false) {
     var edit by remember { mutableStateOf(false) }
     val s = app.settings
-    Row(Modifier.fillMaxWidth().clickable { edit = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val scale = line.scale.isNotEmpty()
+    Row(Modifier.fillMaxWidth().clickable(enabled = !scale) { edit = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         // El color y las iniciales son los del producto (la funda y las ofertas se ven iguales a la unidad).
         ProductImage(line.imagePath, line.name.substringBefore(" · "), Modifier.size(if (compact) 44.dp else 52.dp), textSize = 14)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(line.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-            Text(
+            if (scale) Text(scaleLineText(app, line), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            else Text(
                 "${Money.format(line.price, s.currencySymbol)} · ${Money.format(line.amount, s.currencySymbol)}",
                 fontSize = 12.sp, color = AppTheme.extra.muted,
             )
             if (line.serials.isNotEmpty()) Text("IMEI " + line.serials.joinToString(", "), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 3)
         }
-        QtyStepper(line.qty, { app.setLineQty(index, it) })
+        if (scale) Text(Money.format(line.amount, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        else QtyStepper(line.qty, { app.setLineQty(index, it) })
         // Zafacón rojo: quita el producto del carrito de una vez.
         Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
         Box(

@@ -32,7 +32,10 @@ CREATE TABLE product (
   packs TEXT NOT NULL DEFAULT '',
   -- Lavadero: precio de este servicio según el tamaño del vehículo y cuánto tarda (JSON de WashPrices).
   washPrices TEXT NOT NULL DEFAULT '',
-  washPlan TEXT NOT NULL DEFAULT ''
+  washPlan TEXT NOT NULL DEFAULT '',
+  -- Báscula: código de báscula (solo números) y días que dura (sale en la etiqueta).
+  scaleCode TEXT NOT NULL DEFAULT '',
+  shelfDays INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX product_code ON product(code);
@@ -45,6 +48,9 @@ UPDATE product SET washPrices = ? WHERE id = ?;
 
 setWashPlan:
 UPDATE product SET washPlan = ? WHERE id = ?;
+
+setScale:
+UPDATE product SET scaleCode = ?, shelfDays = ? WHERE id = ?;
 
 setPacks:
 UPDATE product SET packs = ? WHERE id = ?;

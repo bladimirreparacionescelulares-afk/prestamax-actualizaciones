@@ -631,9 +631,11 @@ fun Divider() = HorizontalDivider(color = AppTheme.extra.line)
 @Composable
 fun BoxScope.CountBadge(count: String, modifier: Modifier = Modifier) {
     Box(
-        modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(AppTheme.extra.cta),
+        // Con decimales (libras de la báscula) se estira en vez de apretar el número.
+        modifier.align(Alignment.TopEnd).padding(6.dp).height(24.dp).widthIn(min = 24.dp).clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.cta)
+            .padding(horizontal = if (count.length > 2) 7.dp else 0.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(count, color = AppTheme.extra.onCta, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
+    ) { Text(count, color = AppTheme.extra.onCta, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold), maxLines = 1) }
 }
 
 @Composable

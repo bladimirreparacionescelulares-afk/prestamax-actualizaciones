@@ -1,0 +1,3 @@
+-- Báscula: código de báscula del producto que se vende por peso (etiqueta EAN-13 de peso variable) y días que dura.
+ALTER TABLE product ADD COLUMN scaleCode TEXT NOT NULL DEFAULT '';
+ALTER TABLE product ADD COLUMN shelfDays INTEGER NOT NULL DEFAULT 0;

@@ -145,6 +145,7 @@ sealed interface Screen {
     data object DgiiReports : Screen
     /** Cobros en línea: conectar Azul o CardNET y qué se cobra. */
     data object PayOnline : Screen
+    data object ScaleLabels : Screen
     data object PaymentsReceived : Screen
     data class Dgii606(val year: Int, val month: Int) : Screen
     data object Categories : Screen
@@ -430,7 +431,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     /** Líneas sueltas del producto (por unidad al precio normal, o una oferta que puso el carrito). */
-    private fun CartLine.isLoose(p: Product) = productId == p.id && serials.isEmpty() && giftCode.isEmpty() && (deal || (packQty == 1.0 && price == p.price))
+    private fun CartLine.isLoose(p: Product) = productId == p.id && serials.isEmpty() && giftCode.isEmpty() && scale.isEmpty() && (deal || (packQty == 1.0 && price == p.price))
 
     /**
      * Ofertas por cantidad: junta las unidades sueltas del producto y las vuelve a repartir en la forma
@@ -451,13 +452,49 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     private fun looseUnits(p: Product) = cart.filter { it.isLoose(p) }.sumOf { it.units }
 
+    // ---------- Báscula (etiquetas de peso variable) ----------
+
+    /** Etiqueta que ya estaba en la venta: se pregunta si es otro paquete igual. */
+    var scaleDup by mutableStateOf<CartLine?>(null)
+    /** Etiqueta que no cuadra (sin producto, dañada…): se avisa en una ventana. */
+    var scaleProblem by mutableStateOf<String?>(null)
+
+    /**
+     * Si [code] es una etiqueta de báscula, la agrega (o avisa qué no cuadra) y devuelve true.
+     * false = no es de báscula: se busca como código normal.
+     */
+    fun addScaleCode(code: String, products: List<Product>): Boolean {
+        val s = settingsNow
+        if (!s.scaleOn) return false
+        return when (val r = com.vitrinapos.data.Scale.read(code, s, products)) {
+            com.vitrinapos.data.Scale.Read.NotScale -> false
+            is com.vitrinapos.data.Scale.Read.Bad -> { platform.scanFeedback(false); scaleProblem = r.message; true }
+            is com.vitrinapos.data.Scale.Read.Ok -> { addScaleLine(r.line); true }
+        }
+    }
+
+    /** Agrega la línea de una etiqueta. Con [again], aunque esa misma etiqueta ya esté en la venta. */
+    fun addScaleLine(line: CartLine, again: Boolean = false): Boolean {
+        lastActivity = com.vitrinapos.data.Time.now()
+        if (!again && cart.any { it.scale == line.scale }) { scaleDup = line; return false }
+        val limit = stockLimit(line.productId)
+        val pid = line.productId
+        if (limit != null && pid != null && qtyInCart(pid) + line.units > limit + 1e-9) {
+            toast(stockMessage(line.name.substringBefore(" · "), limit)); platform.scanFeedback(false); return false
+        }
+        cart.add(line)
+        platform.scanFeedback(true)
+        toast("⚖ " + line.name.substringBefore(" · ") + " · " + com.vitrinapos.data.Scale.fmt3(line.units) + " " + (repo.products.value.firstOrNull { it.id == line.productId }?.unit ?: "lb") + " agregado")
+        return true
+    }
+
     /** Agrega [count] de una presentación (funda, caja…) sin pasar del stock. */
     fun addPack(p: Product, k: com.vitrinapos.data.Pack, count: Double = 1.0): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
         if (k.deal) return addToCart(p, k.qty * count)
         val limit = stockLimit(p.id)
         if (limit != null && qtyInCart(p.id) + k.qty * count > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
-        val i = cart.indexOfFirst { it.productId == p.id && !it.deal && it.packQty == k.qty && it.price == k.price }
+        val i = cart.indexOfFirst { it.productId == p.id && !it.deal && it.packQty == k.qty && it.price == k.price && it.scale.isEmpty() }
         if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + count) else cart.add(CartLine.ofPack(p, k, count, settingsNow.currencySymbol))
         return true
     }
@@ -509,7 +546,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val limit = stockLimit(p.id)
         if (limit != null && qtyInCart(p.id) + qty > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
         if (hasDeals(p)) { regroup(p, looseUnits(p) + qty); return true }
-        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.price && it.packQty == 1.0 }
+        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.price && it.packQty == 1.0 && it.scale.isEmpty() }
         val newQty = (if (i >= 0) cart[i].qty else 0.0) + qty
         if (i >= 0) cart[i] = cart[i].copy(qty = newQty) else cart.add(CartLine.of(p, qty))
         return true
@@ -519,6 +556,11 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (index !in cart.indices) return
         if (qty <= 0) { cart.removeAt(index); return }
         val line = cart[index]
+        // El peso de una etiqueta de báscula no se cambia a mano (con precio en la etiqueta, nunca).
+        if (line.scale.isNotEmpty() && (line.packQty != 1.0 || !can(com.vitrinapos.data.Permission.CHANGE_PRICES))) {
+            toast("El peso viene de la etiqueta de la báscula. Para cambiarlo, quita la línea y escanea otra etiqueta.")
+            return
+        }
         if (line.serials.isNotEmpty()) {
             // Con IMEI: subir abre el selector; bajar quita los últimos IMEI elegidos.
             if (qty > line.qty) { unitPicker = line.productId; return }
@@ -551,6 +593,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val i = cart.indexOfLast { it.productId == productId }
         if (i < 0) return
         val l = cart[i]
+        if (l.scale.isNotEmpty()) { cart.removeAt(i); return }
         val p = repo.products.value.firstOrNull { it.id == productId }
         if (p != null && hasDeals(p) && cart.any { it.isLoose(p) }) { regroup(p, (looseUnits(p) - 1).coerceAtLeast(0.0)); return }
         if (l.qty > 1) cart[i] = l.copy(qty = l.qty - 1, serials = l.serials.dropLast(1)) else cart.removeAt(i)
@@ -822,6 +865,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.SaleDetail -> listOf(Permission.SALES_HISTORY, Permission.SELL)
         Screen.Reports, Screen.DgiiReports, is Screen.Dgii606 -> listOf(Permission.REPORTS)
         Screen.PayOnline -> listOf(Permission.SETTINGS)
+        Screen.ScaleLabels -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
         Screen.PaymentsReceived -> listOf(Permission.SALES_HISTORY, Permission.SETTINGS)
         Screen.Cash -> listOf(Permission.CASH)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)

@@ -75,6 +75,8 @@ data class CartLine(
     val packQty: Double = 1.0,
     /** La línea es una oferta por cantidad ("2 por 5") que el carrito puso solo. */
     val deal: Boolean = false,
+    /** Vino de una etiqueta de báscula (su código de barras): el peso no se cambia a mano. */
+    val scale: String = "",
 ) {
     /** Unidades del inventario que lleva la línea. */
     val units: Double get() = qty * packQty
@@ -191,6 +193,8 @@ data class ProductDraft(
     val washPrices: WashPrices? = null,
     /** Lavadero: membresía o paquete de lavados que se vende. null = no se toca. */
     val washPlan: WashPlan? = null,
+    /** Báscula: código de báscula y días que dura. null = no se tocan. */
+    val scale: ScaleInfo? = null,
 )
 
 @Serializable
@@ -1336,6 +1340,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     ?.let { throw RuleException("El código ${k.code} ya lo tiene una presentación de \"${it.name}\"") }
             }
             db.productQueries.setPacks(Packs.encode(clean), id)
+        }
+        d.scale?.let { sc ->
+            val c = sc.code.trim()
+            if (c.isNotEmpty()) {
+                if (c.any { !it.isDigit() } || c.length > 6) throw RuleException("El código de báscula lleva solo números (hasta 6)")
+                if (c.toInt() == 0) throw RuleException("El código de báscula no puede ser 0")
+                if (!Scale.isWeight(d.unit)) throw RuleException("Para usar la báscula, el producto se vende por libra, kilo u onza")
+                db.productQueries.selectActive().executeAsList().firstOrNull { it.id != id && it.scaleCode.isNotBlank() && it.scaleCode.toIntOrNull() == c.toInt() }
+                    ?.let { throw RuleException("El código de báscula $c ya lo tiene \"${it.name}\"") }
+            }
+            db.productQueries.setScale(c, sc.days.coerceIn(0, 365).toLong(), id)
         }
         d.washPrices?.let { w ->
             if (w.prices.values.any { it < 0 }) throw RuleException("Los precios no pueden ser negativos")

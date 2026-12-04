@@ -245,6 +245,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var stock by remember { mutableStateOf<Double?>(null) }
     var minStock by remember { mutableStateOf<Double?>(null) }
     var unit by remember { mutableStateOf("und") }
+    var scaleCode by remember { mutableStateOf("") }
+    var shelfDays by remember { mutableStateOf("") }
     var taxable by remember { mutableStateOf(true) }
     var trackStock by remember { mutableStateOf(true) }
     var isService by remember { mutableStateOf(false) }
@@ -274,6 +276,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 original = p
                 name = p.name; code = p.code; categoryId = p.categoryId; supplierId = p.supplierId
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
+                scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
                 taxable = p.taxable == 1L; trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
                 sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
@@ -313,7 +316,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     val priceError = if (showErrors && price == null) "Escribe el precio" else if (price != null && price!! <= 0) "El precio debe ser mayor que cero" else null
     val codeError = if (duplicate) "Ya existe otro producto con este código" else null
 
-    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, isService, imagePath, description, serialized, variantName, packs.toList())
+    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -337,6 +340,10 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     sessions = if (isService) (sessions ?: 0.0).toInt() else 0, sessionDays = if (isService) (if (membership) 30 else (sessionDays ?: 0.0).toInt()) else 0,
                     membership = isService && membership, rollover = isService && membership && rollover,
                     packs = if (sellsByPack) packs.toList() else emptyList(),
+                    scale = com.vitrinapos.data.ScaleInfo(
+                        if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) scaleCode.trim() else "",
+                        shelfDays.toIntOrNull() ?: 0,
+                    ),
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -528,7 +535,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     QtyInput(minStock, { minStock = it }, "Avisar cuando queden", Modifier.weight(1f))
                 }
             }
-            DropdownField("Unidad", unit, units, { it }, { unit = it ?: "und" }, noneLabel = null)
+            if (!isService) ProductScaleSection(unit, { unit = it }, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it },
+                products.filter { it.id != id }, price)
+            if (isService || !com.vitrinapos.data.Scale.isWeight(unit)) DropdownField("Unidad", unit, units, { it }, { unit = it ?: "und" }, noneLabel = null)
             AppCard(onClick = { taxable = !taxable }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
