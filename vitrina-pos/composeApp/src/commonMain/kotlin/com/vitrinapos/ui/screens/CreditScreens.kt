@@ -319,6 +319,7 @@ fun ClientCreditSection(client: Client) {
         value = C(app.repo.salesOfClient(client.id).filter { it.balance > 0 && it.status == com.vitrinapos.data.SaleStatus.OK }, app.repo.paymentsOfClient(client.id))
     }
     var pay by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf(false) }
     var editLimit by remember { mutableStateOf(false) }
     val owed = data.open.sumOf { it.balance }
     val canSetLimit = app.can(Permission.SELL_CREDIT) && app.can(Permission.CLIENTS)
@@ -347,12 +348,20 @@ fun ClientCreditSection(client: Client) {
             if (owed > 0 && app.can(Permission.COLLECT)) Button(onClick = { pay = true }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Rounded.AccountBalanceWallet, null); Spacer(Modifier.width(6.dp)); Text("Registrar abono")
             }
+            if (owed > 0 && app.can(Permission.COLLECT) && (app.graph.cloud != null || PayPreview.on) && com.vitrinapos.data.Payments.linkProvider(app.settings) != null) OutlinedButton(
+                onClick = { link = true }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+            ) { Text("Enviar enlace de pago") }
             if (client.creditLimit > owed && app.can(Permission.SELL_CREDIT)) OutlinedButton(
                 onClick = { app.cartClient = client; app.cartPayMethod = PaymentMethods.CREDIT; app.selectTab(Screen.Pos) },
                 modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
             ) { Text("Venderle a crédito") }
         }
     }
+    if (link) PayLinkDialog(PayLinkDraft(
+        com.vitrinapos.data.Payments.TO_RECEIVABLE, client.id, null, client.name, client.phone,
+        "Saldo pendiente" + data.open.take(3).joinToString(" y ", prefix = " · ") { it.label }.takeIf { data.open.isNotEmpty() }.orEmpty(),
+        data.open.joinToString("\n") { "${it.label}|${it.balance}" }, owed, null, "${client.name} · debe ${Money.format(owed, sym)}",
+    )) { link = false }
     if (data.open.isNotEmpty()) AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
         data.open.forEachIndexed { i, sale ->
             if (i > 0) Divider()

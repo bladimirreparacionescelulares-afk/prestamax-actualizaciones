@@ -1048,6 +1048,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetPaymentResult -> { paymentResultLocal(op, now); JsonNull }
                     is Op.ExpirePayments -> { expirePaymentsLocal(op.before, now); JsonNull }
                     is Op.RefundPayment -> { refundPaymentLocal(op, now); JsonNull }
+                    is Op.CreatePayLink -> JsonPrimitive(createPayLinkLocal(op, now))
+                    is Op.CancelPayLink -> {
+                        val l = db.payLinkQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese enlace no existe")
+                        if (l.status != Payments.LINK_OPEN) throw RuleException("Ese enlace ya ${if (l.status == Payments.LINK_PAID) "se pagó" else "se anuló"}")
+                        db.payLinkQueries.setStatus(Payments.LINK_CANCELLED, null, now, l.id); JsonNull
+                    }
+                    is Op.PayLinkOpened -> { db.payLinkQueries.opened(now, now, op.id); JsonNull }
                     is Op.LogEvent -> JsonNull
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
                     is Op.SaveBranch -> JsonPrimitive(saveBranchLocal(op, now))
@@ -2070,7 +2077,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.amount <= 0) throw RuleException("El monto tiene que ser mayor que cero")
         if (op.provider !in Payments.providers) throw RuleException("Proveedor de cobros no válido")
         db.paymentQueries.insert(op.kind, op.provider, op.env, op.orderNumber, op.bookingId, op.memberId, op.clientName.take(80), op.phone.take(30),
-            op.concept.take(120), op.amount, now, now)
+            op.concept.take(120), op.amount, now, now, op.linkId)
         val id = db.paymentQueries.lastId().executeAsOne()
         tagBranch("payment", id)
         return id
@@ -2083,6 +2090,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (p.status != Payments.PENDING && !(p.status == Payments.EXPIRED && op.status == Payments.APPROVED)) return
         if (op.status !in setOf(Payments.APPROVED, Payments.DECLINED, Payments.EXPIRED)) throw RuleException("Estado no válido")
         db.paymentQueries.setResult(op.status, op.authCode.take(20), op.card.take(30), op.ref.take(60), op.message.take(160), now, p.id)
+        if (op.status == Payments.APPROVED) p.linkId?.let { linkPaid(it, p, op, now) }
         val b = p.bookingId?.let { db.bookingQueries.byId(it).executeAsOneOrNull() } ?: return
         when (op.status) {
             Payments.APPROVED -> {
@@ -2106,6 +2114,41 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
     }
 
+    private fun createPayLinkLocal(op: Op.CreatePayLink, now: Long): String {
+        if (op.amount <= 0) throw RuleException("El monto tiene que ser mayor que cero")
+        if (op.target !in setOf(Payments.TO_RECEIVABLE, Payments.TO_QUOTE, Payments.TO_SALE)) throw RuleException("Cobro no válido")
+        if (op.days !in 1..30) throw RuleException("El enlace vence entre 1 y 30 días")
+        if (op.clientName.isBlank()) throw RuleException("Escribe el nombre del cliente")
+        if (op.target == Payments.TO_RECEIVABLE) {
+            val owed = db.saleQueries.openByClient(op.clientId ?: throw RuleException("Elige el cliente")).executeAsList().sumOf { it.balance }
+            if (op.amount > owed) throw RuleException("El monto pasa lo que debe (${Money.format(owed, currentSettings().currencySymbol)})")
+        }
+        if (op.target == Payments.TO_QUOTE) db.quoteQueries.selectById(op.quoteId ?: throw RuleException("Elige la cotización")).executeAsOneOrNull()
+            ?: throw RuleException("Esa cotización no existe")
+        db.payLinkQueries.insert(op.code, op.target, op.clientId, op.quoteId, op.clientName.trim().take(80), op.phone.filter { it.isDigit() || it == '+' }.take(20),
+            op.concept.trim().take(120), op.detail.take(2000), op.amount, op.provider, now + op.days * 86_400_000L, op.user.take(60), now, now)
+        tagBranch("payLink", db.payLinkQueries.lastId().executeAsOne())
+        return op.code
+    }
+
+    /** Se pagó un enlace: queda pagado y, si era de una cuenta por cobrar, se anota el abono solo. */
+    private fun linkPaid(linkId: Long, p: com.vitrinapos.db.Payment, op: Op.SetPaymentResult, now: Long) {
+        val l = db.payLinkQueries.byId(linkId).executeAsOneOrNull() ?: return
+        if (l.status == Payments.LINK_PAID) {
+            db.paymentQueries.setStatus(Payments.TO_REFUND, "Pago repetido: el enlace ya estaba pagado", now, p.id); return
+        }
+        db.payLinkQueries.setStatus(Payments.LINK_PAID, p.id, now, l.id)
+        if (l.target != Payments.TO_RECEIVABLE || l.clientId == null) return
+        val owed = db.saleQueries.openByClient(l.clientId).executeAsList().sumOf { it.balance }
+        val sym = currentSettings().currencySymbol
+        if (owed <= 0) { db.paymentQueries.setStatus(Payments.TO_REFUND, "Ya no debía nada cuando pagó: devuélvelo", now, p.id); return }
+        val abono = minOf(owed, p.amount)
+        val number = receivePaymentLocal(Op.ReceiveCreditPayment(l.clientId, null, abono, PaymentMethods.CARD,
+            "Enlace de pago" + (if (op.card.isNotBlank()) " · ${op.card}" else ""), "", "Enlace de pago"), now)
+        db.paymentQueries.setCredit(number, if (abono < p.amount) "Abono #$number · pagó ${Money.format(p.amount - abono, sym)} de más: devuélvele la diferencia"
+            else "Abono #$number anotado", now, p.id)
+    }
+
     private fun releaseHold(bookingId: Long, appointmentId: Long?, now: Long) {
         db.bookingQueries.setStatus(BookingStatus.CANCELLED, "Sin pago", now, bookingId)
         appointmentId?.let { db.agendaQueries.setStatus(AppointmentStatus.CANCELLED, now, it) }
@@ -2126,6 +2169,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val p = db.paymentQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro no existe")
         if (p.status !in setOf(Payments.APPROVED, Payments.TO_REFUND)) throw RuleException("Ese cobro no se puede devolver")
         if (p.saleId != null) throw RuleException("Ese depósito ya se usó en una venta: anula la venta primero")
+        p.creditNumber?.let { n -> if (db.creditQueries.byNumber(n).executeAsList().any { it.status == CreditStatus.OK }) throw RuleException("Ese pago se anotó como el abono #$n: anula el recibo primero") }
         db.paymentQueries.setRefunded(now, op.note.trim().take(160).ifBlank { "Devuelto" }, now, p.id)
         p.bookingId?.let { db.bookingQueries.byId(it).executeAsOneOrNull() }?.let { db.bookingQueries.setPaid((it.paid - p.amount).coerceAtLeast(0), now, it.id) }
     }
@@ -3645,6 +3689,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun unappliedPaymentsFlow(): Flow<List<com.vitrinapos.db.Payment>> = db.paymentQueries.unapplied().asFlow().mapToList(io)
 
     suspend fun refundPayment(id: Long, note: String) { run(Op.RefundPayment(id, note, userName)) }
+
+    /** Enlaces de pago desde [since]. */
+    fun payLinksFlow(since: Long, limit: Long = 300): Flow<List<com.vitrinapos.db.PayLink>> =
+        db.payLinkQueries.recent(since, limit).asFlow().mapToList(io)
+
+    suspend fun cancelPayLink(id: Long) { run(Op.CancelPayLink(id, userName)) }
 
     // ================= Membresías =================
 

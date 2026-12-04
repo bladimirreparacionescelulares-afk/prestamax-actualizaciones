@@ -64,6 +64,55 @@
 
   if (!slug) return fail('Abre el enlace que te dio el negocio.');
 
+  // ---------- Enlace de pago: /p/<código> ----------
+  if (slug === 'p') {
+    var linkCode = decodeURIComponent(parts[1] || '');
+    var lapi = '/v1/enlace/' + encodeURIComponent(linkCode);
+    var lbase = location.pathname.indexOf('/reservas/') === 0 ? '/reservas/p/' + linkCode : '/p/' + linkCode;
+    var showLink = function (l) {
+      clear(root);
+      document.title = 'Pagar · ' + l.business;
+      add(root, h('div', { class: 'head' }, h('div', { class: 'row' },
+        h('div', { class: 'logo', text: l.business.split(' ').filter(Boolean).slice(0, 2).map(function (w) { return w[0].toUpperCase(); }).join('') }),
+        h('div', null, h('h1', { text: l.business }), h('p', { text: 'Pago en línea' })))));
+      var first = (l.client || '').split(' ')[0];
+      if (l.state === 'PAID') {
+        add(root, h('div', { class: 'done' }, h('div', { class: 'check', text: '✓' }), h('h2', { text: '¡Pago recibido!' }),
+          h('div', { class: 'when', text: (first ? 'Gracias, ' + first + '. ' : 'Gracias. ') + (l.left != null ? 'Ya está anotado en tu cuenta.' : 'Ya le llegó a ' + l.business + '.') })));
+        add(root, h('div', { class: 'card rows' },
+          h('div', { class: 'r' }, h('span', { text: 'Pagaste' }), h('b', { text: money(l.amount, l.currency) + (l.card ? ' · ' + l.card : '') + (l.practice ? ' (práctica)' : '') })),
+          l.paidAt ? h('div', { class: 'r' }, h('span', { text: 'Fecha' }), h('b', { text: l.paidAt })) : null,
+          l.authCode ? h('div', { class: 'r' }, h('span', { text: 'Autorización' }), h('b', { text: l.authCode })) : null,
+          l.concept ? h('div', { class: 'r' }, h('span', { text: 'Por' }), h('b', { text: l.concept })) : null,
+          l.left != null ? h('div', { class: 'r' }, h('span', { text: 'Te queda por pagar' }), h('b', { text: money(l.left, l.currency) })) : null));
+        add(root, h('div', { class: 'foot' }, h('button', { class: 'link', onclick: function () { window.print(); }, text: '⬇ Guardar comprobante' })));
+      } else if (l.state !== 'OPEN') {
+        add(root, h('div', { class: 'done wait' }, h('div', { class: 'check', text: '⏱' }), h('h2', { text: 'Este enlace ya no está activo' }),
+          h('div', { class: 'when', text: 'Venció o el negocio lo anuló. Si todavía debes, pídele uno nuevo.' })));
+        if (l.whatsapp) add(root, h('a', { class: 'btn wa paybtn', style: 'text-align:center;text-decoration:none', href: 'https://wa.me/' + l.whatsapp, target: '_blank', rel: 'noopener', text: '💬 Escribir a ' + l.business }));
+      } else {
+        var back = new URLSearchParams(location.search).get('pago');
+        if (back) history.replaceState(null, '', lbase);
+        if (l.payNote || back === 'no') add(root, h('div', { class: 'msg', text: 'Tu pago no pasó: ' + (l.payNote || 'el pago no se completó') + '. Puedes intentarlo otra vez o con otra tarjeta.' }));
+        add(root, h('div', { class: 'paybox', style: 'text-align:center' }, h('small', { text: l.business.toUpperCase() + ' TE COBRA' }),
+          h('div', { class: 'big', text: money(l.amount, l.currency) }), l.concept ? h('p', { text: l.concept }) : null));
+        add(root, h('div', { class: 'card lines' }, h('h2', { style: 'margin:2px 0 4px', text: 'Detalle' }),
+          (l.lines || []).map(function (x) { return h('div', { class: 'ln' }, h('div', null, x.name), h('b', { text: money(x.price, l.currency) })); }),
+          h('div', { class: 'ln' }, h('span', { text: 'Para: ' + l.client }), h('span', { style: 'color:var(--muted)', text: 'Vence: ' + l.expires }))));
+        add(root, h('div', { class: 'opt' }, h('i', { class: 'rd' }), h('div', null, h('b', { text: 'Tarjeta de crédito o débito' }),
+          h('div', { class: 'brands' }, ['VISA', 'Mastercard', 'AMEX'].map(function (x) { return h('span', { text: x }); })))));
+        if (l.practice) add(root, h('div', { class: 'practice', text: 'Modo práctica: el negocio está probando los pagos en línea. No se cobra nada y no se pide tarjeta.' }));
+        add(root, h('a', { class: 'btn paybtn', style: 'text-align:center;text-decoration:none', href: lapi + '/pagar', text: 'Pagar ' + money(l.amount, l.currency) }));
+        add(root, h('div', { class: 'lock' }, h('span', { text: '🔒' }), h('span', { text: l.practice ? 'En práctica no escribes ninguna tarjeta.'
+          : 'Escribirás tu tarjeta en la página segura del banco (' + l.payBy + '). ' + l.business + ' nunca ve tus datos.' })));
+      }
+      if (l.whatsapp && l.state === 'OPEN') add(root, h('div', { class: 'foot' }, h('a', { href: 'https://wa.me/' + l.whatsapp, target: '_blank', rel: 'noopener', text: '¿Preguntas? Escríbenos por WhatsApp' })));
+      add(root, h('div', { class: 'powered', text: 'Pagos con Vitrina POS' }));
+    };
+    req('GET', lapi).then(showLink).catch(function (e) { clear(root); add(root, h('div', { class: 'error' }, h('h2', { text: 'No se puede pagar aquí' }), h('p', { text: e.message }))); });
+    return;
+  }
+
   // ---------- Pantalla de turnos (TV): grande, oscura, se actualiza sola ----------
   if (mode === 'tv') {
     document.body.className = 'tvbody';

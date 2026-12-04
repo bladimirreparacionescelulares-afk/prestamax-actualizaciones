@@ -151,7 +151,7 @@ jobs:
       matrix:
         include:
           - tipo: Apple
-            maquina: macos-latest
+            maquina: macos-15
           - tipo: Intel
             maquina: macos-15-intel
     runs-on: ${{ matrix.maquina }}

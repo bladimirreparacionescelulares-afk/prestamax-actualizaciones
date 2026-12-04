@@ -21,6 +21,7 @@ import com.vitrinapos.data.WashPrices
 import com.vitrinapos.data.WashStatus
 import com.vitrinapos.data.Washes
 import com.vitrinapos.db.Booking
+import com.vitrinapos.db.PayLink
 import com.vitrinapos.db.Payment
 import com.vitrinapos.net.ErrorBody
 import io.ktor.http.ContentType
@@ -59,6 +60,12 @@ import javax.crypto.spec.SecretKeySpec
 /** Depósito que se paga en línea al reservar. */
 @Serializable data class PubDeposit(val pct: Int, val min: Long, val cancelHours: Int, val provider: String, val practice: Boolean)
 @Serializable data class PubLine(val name: String, val price: Long)
+/** Página de un enlace de pago. [state]: OPEN, PAID, CANCELLED o EXPIRED. [left]: lo que todavía debe (cuenta por cobrar, ya pagado). */
+@Serializable data class PubLink(
+    val code: String, val business: String, val whatsapp: String, val currency: String, val concept: String, val lines: List<PubLine>,
+    val client: String, val amount: Long, val expires: String, val state: String, val payBy: String, val practice: Boolean,
+    val card: String = "", val authCode: String = "", val paidAt: String = "", val left: Long? = null, val payNote: String = "",
+)
 @Serializable data class PubSlot(val startAt: Long, val label: String, val free: Boolean)
 @Serializable data class PubBookingReq(
     val kind: String, val startAt: Long, val services: List<Long>, val name: String, val phone: String, val plate: String = "",
@@ -300,15 +307,19 @@ class Reservas(private val s: VitrinaServer) {
         // Un intento abierto anterior se cierra: cuenta el nuevo (si el banco aprueba el viejo igual se anota).
         tries.filter { it.status == Payments.PENDING }.forEach { pay.record(b.repo, it, PayOutcome(Payments.DECLINED, message = "Volvió a intentar")) }
         val p = startDeposit(b, bk, provider)
-        val back = "${origin(call)}/v1/pago/${b.settings.bookingSlug}/${p.orderNumber}"
-        return when (provider) {
+        return bankPage(call, b, p, "${origin(call)}/v1/pago/${b.settings.bookingSlug}/${p.orderNumber}")
+    }
+
+    /** La página que lleva al banco (o a la práctica) para el cobro [p]; [back] es la dirección de vuelta (sin el resultado). */
+    private fun bankPage(call: ApplicationCall, b: Biz, p: Payment, back: String): String {
+        return when (p.provider) {
             Payments.PRACTICE -> PayHtml.practice(b.name, p, b.settings.currencySymbol, "$back/practica")
             Payments.AZUL -> {
-                val c = pay.creds(b.repo, provider)!!
+                val c = pay.creds(b.repo, p.provider) ?: throw ApiError(HttpStatusCode.Gone, "El negocio no tiene el cobro en línea listo")
                 PayHtml.redirect("Azul", PayEngine.azulPage(c.env), PayEngine.azulForm(c, p.orderNumber, p.amount, "$back/aprobado", "$back/rechazado", "$back/cancelado"))
             }
             else -> {
-                val c = pay.creds(b.repo, provider)!!
+                val c = pay.creds(b.repo, p.provider) ?: throw ApiError(HttpStatusCode.Gone, "El negocio no tiene el cobro en línea listo")
                 val (session, sk) = pay.cardnetSession(c, p.orderNumber, p.amount, "$back/vuelta", "$back/cancelado", call.ip())
                 b.repo.metaPut("paysk.${p.id}", "$session|$sk")
                 PayHtml.redirect("CardNET", PayEngine.cardnetBase(c.env) + "/authorize", linkedMapOf("SESSION" to session))
@@ -318,9 +329,24 @@ class Reservas(private val s: VitrinaServer) {
 
     /** El banco devuelve al cliente: se revisa la respuesta, se anota y se le lleva a su reserva. Devuelve a dónde ir. */
     suspend fun payReturn(call: ApplicationCall, slug: String, order: String, result: String, params: Map<String, String>): String {
+        // Enlace de pago: la vuelta trae "e.<código del enlace>" en vez del enlace de reservas.
+        if (slug.startsWith("e.")) {
+            val code = slug.removePrefix("e.")
+            val (b, l) = linkBiz(code)
+            val p = b.repo.db.paymentQueries.byOrder(order).executeAsOneOrNull()?.takeIf { it.linkId == l.id }
+                ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pago")
+            val o = settle(b, p, result, params)
+            return linkPath(call, code) + "?pago=" + (if (o?.status == Payments.APPROVED) "ok" else "no")
+        }
         val b = biz(slug, taking = false)
         val p = b.repo.db.paymentQueries.byOrder(order).executeAsOneOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pago")
         val bk = p.bookingId?.let { b.repo.bookingById(it) } ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos esa reserva")
+        val outcome = settle(b, p, result, params)
+        return bookingLink(call, b, bk) + "&pago=" + (if (outcome?.status == Payments.APPROVED) "ok" else "no")
+    }
+
+    /** Revisa lo que dijo el banco (firma de Azul, consulta a CardNET o la práctica) y lo anota. */
+    private fun settle(b: Biz, p: Payment, result: String, params: Map<String, String>): PayOutcome? {
         val outcome: PayOutcome? = when {
             result == "cancelado" -> PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
             p.provider == Payments.PRACTICE -> {
@@ -339,7 +365,76 @@ class Reservas(private val s: VitrinaServer) {
             pay.record(b.repo, p, outcome)
             if (p.provider == Payments.CARDNET) b.repo.metaPut("paysk.${p.id}", "")
         }
-        return bookingLink(call, b, bk) + "&pago=" + (if (outcome?.status == Payments.APPROVED) "ok" else "no")
+        return outcome
+    }
+
+    // ---------- Enlaces de pago ----------
+
+    /** El negocio de un enlace (su código empieza con el número del negocio) y el enlace. */
+    private fun linkBiz(code: String): Pair<Biz, PayLink> {
+        val clean = code.trim().uppercase()
+        val id = clean.substringBefore('-', "").toLongOrNull(36) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de pago no existe")
+        val b = s.control.business(id)?.takeIf { s.tenants.exists(id) } ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de pago no existe")
+        val repo = s.tenants.repo(id)
+        pay.sweep(repo)
+        val st = repo.currentSettings()
+        val l = repo.db.payLinkQueries.byCode(clean).executeAsOneOrNull() ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace de pago no existe")
+        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, emptyList()) to l
+    }
+
+    private fun linkPath(call: ApplicationCall, code: String) = if (call.request.host().startsWith("reservas.")) "/p/$code" else "/reservas/p/$code"
+
+    /** Código nuevo para un enlace: el número del negocio y 8 letras al azar (difícil de adivinar). */
+    fun newLinkCode(businessId: Long): String {
+        val abc = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+        return businessId.toString(36).uppercase() + "-" + (1..8).map { abc[java.security.SecureRandom().nextInt(abc.length)] }.joinToString("")
+    }
+
+    /** Datos de la página del enlace. Cada vez que el cliente lo abre queda anotado. */
+    fun link(call: ApplicationCall, code: String): PubLink {
+        limit(call, pageLimit, "enlace")
+        val (b, l) = linkBiz(code)
+        val now = Time.now()
+        if (l.status == Payments.LINK_OPEN && l.expiresAt > now) b.repo.applyLocal(Op.PayLinkOpened(l.id), "Enlace de pago", "Enlace de pago", MAIN_BRANCH)
+        return linkView(b, l, now)
+    }
+
+    private fun linkView(b: Biz, l: PayLink, now: Long): PubLink {
+        val st = b.settings
+        val tries = b.repo.db.paymentQueries.byLink(l.id).executeAsList()
+        val paid = l.paymentId?.let { id -> tries.firstOrNull { it.id == id } }
+        val state = Payments.linkState(l.status, l.expiresAt, now)
+        val left = if (state == Payments.LINK_PAID && l.target == Payments.TO_RECEIVABLE && l.clientId != null)
+            b.repo.db.saleQueries.openByClient(l.clientId).executeAsList().sumOf { it.balance } else null
+        val lines = l.detail.lines().mapNotNull { r -> r.split('|').takeIf { it.size >= 2 }?.let { PubLine(it[0], it[1].toLongOrNull() ?: 0) } }
+        return PubLink(
+            l.code, b.name, com.vitrinapos.data.whatsappNumber(st.phone, st.whatsappCountry) ?: "", st.currencySymbol, l.concept, lines,
+            l.clientName, l.amount, "${Time.dayName(l.expiresAt)}", state, Payments.providerName(l.provider), l.provider == Payments.PRACTICE,
+            paid?.card.orEmpty(), paid?.authCode.orEmpty(), paid?.let { "${Time.dayName(it.updatedAt)} · ${Time.time(it.updatedAt)}" }.orEmpty(), left,
+            if (state == Payments.LINK_OPEN && tries.lastOrNull()?.status == Payments.DECLINED) tries.last().message.ifBlank { "El banco no aprobó el pago" } else "",
+        )
+    }
+
+    /** Página que lleva al banco para pagar el enlace. */
+    fun linkPayPage(call: ApplicationCall, code: String): String {
+        limit(call, changeLimit, "pago-enlace")
+        val (b, l) = linkBiz(code)
+        val now = Time.now()
+        val back = linkPath(call, l.code)
+        if (Payments.linkState(l.status, l.expiresAt, now) != Payments.LINK_OPEN) return PayHtml.back(back, "Este enlace ya no está activo.")
+        val ent = s.entitlements(b.id)
+        if (PlanState.valueOf(ent.state) == PlanState.SUSPENDED || s.control.business(b.id)?.suspended == true)
+            return PayHtml.back(back, "Este negocio no está recibiendo pagos en línea ahora.")
+        if (!Payments.ready(b.settings, l.provider)) return PayHtml.back(back, "El negocio ya no cobra en línea con ese enlace. Escríbele por WhatsApp.")
+        val tries = b.repo.db.paymentQueries.byLink(l.id).executeAsList()
+        if (tries.size >= 10) return PayHtml.back(back, "Hiciste muchos intentos. Escríbele al negocio por WhatsApp.")
+        tries.filter { it.status == Payments.PENDING }.forEach { pay.record(b.repo, it, PayOutcome(Payments.DECLINED, message = "Volvió a intentar")) }
+        val env = if (l.provider == Payments.PRACTICE) Payments.PRACTICE else pay.creds(b.repo, l.provider)?.env
+            ?: return PayHtml.back(back, "El negocio no tiene el cobro en línea listo. Escríbele por WhatsApp.")
+        val pid = pay.start(b.id, b.repo, Op.StartPayment(Payments.LINK, l.provider, env, pay.newOrder(), null, null, l.clientName, l.phone,
+            l.concept.ifBlank { "Enlace de pago" }, l.amount, l.id))
+        val p = b.repo.db.paymentQueries.byId(pid).executeAsOne()
+        return bankPage(call, b, p, "${origin(call)}/v1/pago/e.${l.code}/${p.orderNumber}")
     }
 
     private fun origin(call: ApplicationCall): String {
@@ -495,6 +590,12 @@ fun Route.reservasRoutes(s: VitrinaServer, r: Reservas) {
     get("/reservas/{slug}/pantalla") { call.securePage(r.page(), ContentType.Text.Html) }
     get("/reservas/{slug}/t/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
     get("/reservas/{slug}/s/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    // Enlace de pago: api.…/reservas/p/<código> y reservas.…/p/<código>.
+    get("/reservas/p/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    get("/p/{code}") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.securePage(r.page(), ContentType.Text.Html)
+    }
     get("/{slug}/s/{code}") {
         if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
         call.securePage(r.page(), ContentType.Text.Html)
@@ -595,6 +696,17 @@ fun Route.reservasApi(s: VitrinaServer, r: Reservas) {
         respondRedirect(to, permanent = false)
     }
     get("/pago/{slug}/{order}/{res}") { call.guard(); call.payBack() }
+    // Enlace de pago: los datos y el paso al banco.
+    get("/enlace/{code}") { call.guard(); call.respond(r.link(call, call.parameters["code"]!!)) }
+    get("/enlace/{code}/pagar") {
+        call.guard()
+        val html = r.linkPayPage(call, call.parameters["code"]!!)
+        call.response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${PayEngine.FORM_HOSTS}")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.response.headers.append("Referrer-Policy", "no-referrer")
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respondText(html, ContentType.Text.Html)
+    }
     post("/pago/{slug}/{order}/{res}") { call.guard(); call.payBack() }
     get("/reservas-base") { call.respond(mapOf("url" to r.baseUrl(call.request.host()))) }
 }

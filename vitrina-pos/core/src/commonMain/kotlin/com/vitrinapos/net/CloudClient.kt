@@ -483,6 +483,10 @@ class CloudClient(
     suspend fun removePayAccount(provider: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/quitar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider))))
 
+    /** La nube crea un enlace de pago y devuelve su dirección. */
+    suspend fun createPayLink(r: PayLinkReq): PayLinkMade =
+        json.decodeFromString(PayLinkMade.serializer(), send("POST", "/v1/cobros/enlace", json.encodeToString(PayLinkReq.serializer(), r), timeoutMs = 30_000))
+
     /** La nube prueba las claves con el proveedor. */
     suspend fun testPayAccount(provider: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/probar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider)), timeoutMs = 40_000))

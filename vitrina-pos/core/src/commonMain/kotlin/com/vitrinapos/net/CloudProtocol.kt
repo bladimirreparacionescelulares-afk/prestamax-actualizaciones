@@ -58,6 +58,12 @@ import kotlinx.serialization.Serializable
 /** Claves de un proveedor de cobros (Azul o CardNET). Viajan una vez a la nube, se guardan cifradas y nunca vuelven. */
 @Serializable data class PayAccountReq(val provider: String, val env: String, val fields: Map<String, String>)
 @Serializable data class PayProviderReq(val provider: String)
+/** Pedido de un enlace de pago. [target]: RECEIVABLE, QUOTE o SALE (ver Payments). [detail]: renglones "nombre|monto". */
+@Serializable data class PayLinkReq(
+    val target: String, val clientId: Long? = null, val quoteId: Long? = null, val clientName: String, val phone: String,
+    val concept: String, val detail: String = "", val amount: Long, val days: Int = 3,
+)
+@Serializable data class PayLinkMade(val code: String, val url: String)
 /** Copia del certificado para firmar sin internet (contraseña y .p12, en base64). */
 @Serializable data class CertCopyData(val data: String)
 /** Excel del set de pruebas de la DGII (base64) y cómo enviarlo. */

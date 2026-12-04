@@ -11,7 +11,10 @@ import com.vitrinapos.data.VehicleType
 import com.vitrinapos.net.DeviceCredentials
 import com.vitrinapos.net.Message
 import com.vitrinapos.net.OpRequest
+import com.vitrinapos.net.ApiResponse
 import com.vitrinapos.net.PayAccountReq
+import com.vitrinapos.net.PayLinkMade
+import com.vitrinapos.net.PayLinkReq
 import com.vitrinapos.net.PayProviderReq
 import com.vitrinapos.net.SignupRequest
 import com.vitrinapos.net.TokenRequest
@@ -36,6 +39,8 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.nio.file.Files
 import java.sql.DriverManager
 import kotlin.test.AfterTest
@@ -256,5 +261,64 @@ class CobrosTest {
         assertEquals("AZUL:TEST:0035", repo.currentSettings().payAccounts)
         val plain: PubInfo = c.get("/v1/reservas/lavadero-bladi/datos").body()
         assertEquals(null, plain.deposit)
+    }
+
+    @Test
+    fun enlaceDePago() = testApplication {
+        val c = api()
+        val s = c.business()
+        val repo = server.tenants.repo(s.biz)
+        // Sin encender los enlaces no se puede crear uno.
+        val req = PayLinkReq(Payments.TO_RECEIVABLE, null, null, "Carlos Gómez", "8095550111", "Saldo pendiente", "", 485_000)
+        assertEquals(HttpStatusCode.Conflict, c.postJson("/v1/cobros/enlace", req, s.token, s.user).status)
+        c.op(s, Op.SaveSettings(mapOf("payPractice" to "true", "payLink" to "true", "payLinkProvider" to Payments.PRACTICE)))
+        // Cliente con dos ventas a crédito.
+        val cid = c.op(s, Op.SaveClient(null, "Carlos Gómez", "8095550111", "", "", "", "", creditLimit = 10_000_000)).body<ApiResponse>().result.jsonPrimitive.long
+        c.op(s, Op.OpenCash(0, "", ""))
+        fun credit(price: Long) = Op.RecordSale(listOf(CartLine(null, "Servicio", "", 1.0, price, 0, false, null, false, service = true)), cid, "Carlos Gómez", 0,
+            PaymentMethods.CREDIT, 0, null, "", null, "", System.currentTimeMillis(), dueAt = System.currentTimeMillis() + 30 * 86_400_000L)
+        assertEquals(HttpStatusCode.OK, c.op(s, credit(235_000)).status)
+        assertEquals(HttpStatusCode.OK, c.op(s, credit(250_000)).status)
+        // No se cobra más de lo que debe; un equipo no puede crear enlaces por su cuenta.
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.postJson("/v1/cobros/enlace", req.copy(clientId = cid, amount = 500_000), s.token, s.user).status)
+        assertEquals(HttpStatusCode.Forbidden, c.op(s, Op.CreatePayLink("1-AAAA", Payments.TO_SALE, null, null, "X", "", "", "", 100, 3, Payments.PRACTICE)).status)
+        val made: PayLinkMade = c.postJson("/v1/cobros/enlace", req.copy(clientId = cid, detail = "Factura #1|235000\nFactura #2|250000"), s.token, s.user).body()
+        assertTrue(made.url.endsWith("/reservas/p/${made.code}"), made.url)
+        assertTrue(made.code.startsWith(s.biz.toString(36).uppercase() + "-"))
+
+        // El cliente abre el enlace (queda anotado) y paga en práctica.
+        assertEquals(HttpStatusCode.OK, c.get("/reservas/p/${made.code}").status)
+        val pub: PubLink = c.get("/v1/enlace/${made.code}").body()
+        assertEquals("OPEN", pub.state)
+        assertEquals(485_000L, pub.amount)
+        assertEquals(listOf("Factura #1", "Factura #2"), pub.lines.map { it.name })
+        assertEquals(1L, repo.db.payLinkQueries.byCode(made.code).executeAsOne().opens)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/enlace/${made.code.dropLast(1)}${if (made.code.last() == 'Z') 'Y' else 'Z'}").status)
+        val page = c.get("/v1/enlace/${made.code}/pagar").bodyAsText()
+        val order = Regex("/v1/pago/e\\.${made.code}/([A-Z0-9]+)/practica").find(page)!!.groupValues[1]
+        val back = c.submitForm("/v1/pago/e.${made.code}/$order/practica", parameters { append("r", "ok") })
+        assertTrue(back.headers["Location"]!!.endsWith("/reservas/p/${made.code}?pago=ok"), back.headers["Location"])
+        val paid: PubLink = c.get("/v1/enlace/${made.code}").body()
+        assertEquals("PAID", paid.state)
+        assertEquals(0L, paid.left)
+        assertEquals("Visa ••1111", paid.card)
+        // El abono quedó anotado solo y la deuda en cero.
+        assertEquals(0L, repo.db.saleQueries.balanceOfClient(cid).executeAsOne())
+        val pmt = repo.db.paymentQueries.byOrder(order).executeAsOne()
+        assertNotNull(pmt.creditNumber)
+        assertTrue(repo.db.paymentQueries.unapplied().executeAsList().isEmpty())
+        // Pagado, ya no se puede volver a pagar; no se devuelve sin anular el abono.
+        assertTrue("ya no está activo" in c.get("/v1/enlace/${made.code}/pagar").bodyAsText())
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.op(s, Op.RefundPayment(pmt.id)).status)
+
+        // Venta a distancia: lo pagado queda para descontarlo en la caja; un enlace anulado no se paga.
+        val sale: PayLinkMade = c.postJson("/v1/cobros/enlace", PayLinkReq(Payments.TO_SALE, null, null, "María Pérez", "8095550122", "Venta a distancia", "", 145_000), s.token, s.user).body()
+        val l2 = repo.db.payLinkQueries.byCode(sale.code).executeAsOne()
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.CancelPayLink(l2.id)).status)
+        assertEquals("CANCELLED", c.get("/v1/enlace/${sale.code}").body<PubLink>().state)
+        val sale2: PayLinkMade = c.postJson("/v1/cobros/enlace", PayLinkReq(Payments.TO_SALE, null, null, "María Pérez", "8095550122", "Venta a distancia", "", 145_000), s.token, s.user).body()
+        val o2 = Regex("/v1/pago/e\\.${sale2.code}/([A-Z0-9]+)/practica").find(c.get("/v1/enlace/${sale2.code}/pagar").bodyAsText())!!.groupValues[1]
+        c.submitForm("/v1/pago/e.${sale2.code}/$o2/practica", parameters { append("r", "ok") })
+        assertEquals(listOf(145_000L), repo.db.paymentQueries.unapplied().executeAsList().map { it.amount })
     }
 }

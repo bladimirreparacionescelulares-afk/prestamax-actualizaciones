@@ -76,7 +76,7 @@ object Bookings {
         .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40)
 
     /** Enlaces que no se pueden usar (rutas de la página). */
-    val reservedSlugs = setOf("api", "r", "v1", "admin", "panel", "salud", "reservas", "static", "www", "vitrina")
+    val reservedSlugs = setOf("api", "r", "p", "v1", "admin", "panel", "salud", "reservas", "static", "www", "vitrina")
 
     /** Días que se reciben reservas: "1,2,3,4,5,6" (1 = lunes … 7 = domingo). */
     fun days(s: String): Set<Int> = s.split(',').mapNotNull { it.trim().toIntOrNull()?.takeIf { d -> d in 1..7 } }.toSet()

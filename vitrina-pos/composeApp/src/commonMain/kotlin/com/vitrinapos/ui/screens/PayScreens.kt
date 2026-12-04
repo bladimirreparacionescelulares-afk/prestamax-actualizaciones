@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 // ============================================================================
 
 /** Solo para las capturas de prueba: muestra la pantalla sin estar en la nube. */
-object PayPreview { var on = false }
+object PayPreview { var on = false; var tab = 0; var draft: PayLinkDraft? = null }
 
 private data class ProviderField(val key: String, val label: String, val secret: Boolean = false, val digits: Boolean = false)
 
@@ -211,20 +211,24 @@ private fun WhatToCharge() {
             s.payDeposit, ready, s.payDepositProvider, enabled = ready.isNotEmpty(),
             onProvider = { p -> save { it.copy(payDepositProvider = p) } },
             onToggle = { on -> save { it.copy(payDeposit = on, payDepositProvider = if (Payments.ready(it, it.payDepositProvider)) it.payDepositProvider else ready.first()) } },
-            onClick = { edit = !edit })
+            hint = "Toca para cambiar el porcentaje, el mínimo y las horas", onClick = { edit = !edit })
         if (edit) DepositRules { edit = false }
         if (ready.isEmpty()) Text("Conecta Azul o CardNET (o enciende la práctica) para poder encender un cobro.", fontSize = 12.sp, color = ex.warn)
         if (s.payDeposit && !s.bookingOn) Text("Tu página de reservas está apagada: el depósito se pide cuando la enciendas en Reservas en línea.", fontSize = 12.sp, color = ex.warn)
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
         SoonRow("Renovación automática de membresías", "El socio guarda su tarjeta desde su carnet")
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
-        SoonRow("Enlace de pago por WhatsApp", "Para cobrar una cuenta pendiente o una venta a distancia")
+        ChargeRow("Enlace de pago por WhatsApp", "Para cobrar una cuenta pendiente, el adelanto de una cotización o una venta a distancia",
+            s.payLink, ready, s.payLinkProvider, enabled = ready.isNotEmpty(), hint = null,
+            onProvider = { p -> save { it.copy(payLinkProvider = p) } },
+            onToggle = { on -> save { it.copy(payLink = on, payLinkProvider = if (Payments.ready(it, it.payLinkProvider)) it.payLinkProvider else ready.first()) } },
+            onClick = {})
     }
 }
 
 @Composable
 private fun ChargeRow(
-    title: String, sub: String, on: Boolean, providers: List<String>, provider: String, enabled: Boolean,
+    title: String, sub: String, on: Boolean, providers: List<String>, provider: String, enabled: Boolean, hint: String?,
     onProvider: (String) -> Unit, onToggle: (Boolean) -> Unit, onClick: () -> Unit,
 ) {
     val ex = AppTheme.extra
@@ -234,7 +238,7 @@ private fun ChargeRow(
     val text: @Composable () -> Unit = {
         Text(title, fontWeight = FontWeight.SemiBold)
         Text(sub, fontSize = 12.sp, color = ex.muted)
-        Text("Toca para cambiar el porcentaje, el mínimo y las horas", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+        hint?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary) }
     }
     val controls: @Composable RowScope.() -> Unit = {
         if (providers.isNotEmpty()) Box {
@@ -358,30 +362,41 @@ fun PaymentsReceivedScreen() {
     val ex = AppTheme.extra
     val since = remember { Time.addDays(Time.startOfDay(), -120) }
     val list by remember { app.repo.paymentsFlow(since) }.collectAsState(emptyList())
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(PayPreview.tab) }
     var refund by remember { mutableStateOf<Payment?>(null) }
+    val links by remember { app.repo.payLinksFlow(since) }.collectAsState(emptyList())
+    val now = remember(links) { Time.now() }
+    val waiting = links.count { Payments.linkState(it.status, it.expiresAt, now) == Payments.LINK_OPEN }
+    var newLink by remember { mutableStateOf(PayPreview.draft) }
     val monthStart = remember { Time.local(Time.now()).date.let { Time.startOfDay(Time.addDays(Time.startOfDay(), -(it.dayOfMonth - 1))) } }
     val month = list.filter { it.createdAt >= monthStart && it.status in setOf(Payments.APPROVED, Payments.TO_REFUND, Payments.REFUNDED) }
     val toRefund = list.count { it.status == Payments.TO_REFUND }
     val failed = list.count { it.status == Payments.DECLINED || it.status == Payments.EXPIRED }
     val shown = when (tab) {
         1 -> list.filter { it.kind == Payments.DEPOSIT }
-        2 -> list.filter { it.status == Payments.TO_REFUND }
-        3 -> list.filter { it.status == Payments.DECLINED || it.status == Payments.EXPIRED }
+        3 -> list.filter { it.status == Payments.TO_REFUND }
+        4 -> list.filter { it.status == Payments.DECLINED || it.status == Payments.EXPIRED }
         else -> list
     }
+    var phoneW by remember { mutableStateOf(false) }
     val monthName = remember { listOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")[Time.local(Time.now()).monthNumber - 1] }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Cobros recibidos", subtitle = "$monthName · ${month.size} ${if (month.size == 1) "cobro" else "cobros"} · ${Money.format(month.sumOf { it.amount }, s.currencySymbol)}", onBack = { app.back() })
+        ScreenHeader("Cobros recibidos", subtitle = "$monthName · ${month.size} ${if (month.size == 1) "cobro" else "cobros"} · ${Money.format(month.sumOf { it.amount }, s.currencySymbol)}", onBack = { app.back() }) {
+            if (Payments.linkProvider(s) != null && (app.graph.cloud != null || PayPreview.on)) Button(onClick = { newLink = PayLinkDraft(Payments.TO_SALE, concept = "Venta a distancia") },
+                shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (phoneW) "+ Enlace" else "Nuevo enlace") }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Todos") })
             FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Depósitos") })
-            FlatFilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Por devolver" + if (toRefund > 0) " · $toRefund" else "") })
-            FlatFilterChip(selected = tab == 3, onClick = { tab = 3 }, label = { Text("Fallidos" + if (failed > 0) " · $failed" else "") })
+            FlatFilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Enlaces" + if (waiting > 0) " · $waiting esperando" else "") })
+            FlatFilterChip(selected = tab == 3, onClick = { tab = 3 }, label = { Text("Por devolver" + if (toRefund > 0) " · $toRefund" else "") })
+            FlatFilterChip(selected = tab == 4, onClick = { tab = 4 }, label = { Text("Fallidos" + if (failed > 0) " · $failed" else "") })
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 860.dp
+            SideEffect { phoneW = maxWidth < 600.dp }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (tab == 2) { LinksList(links, wide, now) { newLink = it } } else
                 if (shown.isEmpty()) AppCard {
                     Text(if (list.isEmpty()) "Todavía no hay cobros en línea." else "No hay cobros aquí.", fontWeight = FontWeight.SemiBold)
                     Text("Cuando un cliente pague el depósito de su reserva, aparece aquí al instante.", fontSize = 13.sp, color = ex.muted)
@@ -396,12 +411,14 @@ fun PaymentsReceivedScreen() {
                         PaymentRow(p, wide, s.currencySymbol) { refund = p }
                     }
                 }
-                Text("Un depósito aprobado se descuenta al cobrar la reserva en la caja: va en la misma factura (e-CF) como pago con tarjeta. " +
+                Text(if (tab == 2) "Un enlace pagado entra solo: el abono a su cuenta por cobrar, o queda pagado para descontarlo al registrar la venta (o la cotización). Uno vencido o anulado ya no se puede pagar."
+                    else "Un depósito aprobado se descuenta al cobrar la reserva en la caja: va en la misma factura (e-CF) como pago con tarjeta. " +
                     "Para devolver, hazlo en el portal de ${listOf("Azul", "CardNET").joinToString(" o ")} y márcalo aquí.", fontSize = 12.sp, color = ex.muted)
             }
         }
     }
     refund?.let { p -> RefundDialog(p) { refund = null } }
+    newLink?.let { d -> PayLinkDialog(d) { newLink = null } }
 }
 
 @Composable
@@ -487,4 +504,182 @@ private fun RefundDialog(p: Payment, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+// ---------------------------------------------------------------------------
+// Enlace de pago por WhatsApp
+// ---------------------------------------------------------------------------
+
+/** Lo que se quiere cobrar con un enlace. [max]: lo más que se puede cobrar (null = sin tope). */
+data class PayLinkDraft(
+    val target: String, val clientId: Long? = null, val quoteId: Long? = null, val clientName: String = "", val phone: String = "",
+    val concept: String = "", val detail: String = "", val max: Long? = null, val amount: Long? = null, val subtitle: String = "",
+)
+
+/** Dirección pública de un enlace ya creado. */
+suspend fun payLinkUrl(app: com.vitrinapos.AppState, code: String): String =
+    (com.vitrinapos.ui.screens.BookingPreview.base ?: runCatching { app.graph.cloud!!.bookingBase() }.getOrDefault("")) + "/p/" + code
+
+/** Manda el mensaje con el enlace por WhatsApp (o lo copia si no se puede abrir). */
+fun sendLinkWhatsApp(app: com.vitrinapos.AppState, phone: String, text: String) {
+    val number = com.vitrinapos.data.whatsappNumber(phone, app.settingsNow.whatsappCountry)
+    val url = "https://wa.me/${number ?: ""}?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+    if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Enlace de pago"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
+}
+
+@Composable
+fun PayLinkDialog(draft: PayLinkDraft, onDismiss: () -> Unit) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val ex = AppTheme.extra
+    val scope = rememberSafeScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val provider = Payments.linkProvider(s)
+    val free = draft.target == Payments.TO_SALE && draft.clientId == null
+    var name by remember { mutableStateOf(draft.clientName) }
+    var phone by remember { mutableStateOf(draft.phone) }
+    var all by remember { mutableStateOf(draft.max != null && draft.amount == null) }
+    var other by remember { mutableStateOf<Long?>(draft.amount ?: if (draft.max == null) null else draft.max) }
+    var concept by remember { mutableStateOf(draft.concept) }
+    var days by remember { mutableStateOf(3) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var made by remember { mutableStateOf<String?>(null) }
+    val amount = if (all) draft.max ?: 0 else other ?: 0
+    val over = draft.max != null && amount > draft.max
+    val ok = provider != null && amount > 0 && !over && name.isNotBlank()
+    val sym = s.currencySymbol
+    val preview = Payments.linkMessage(name, Money.format(amount, sym), s.businessName, concept.trim(), made ?: "…/p/(código)")
+
+    fun go(then: (String, String) -> Unit) {
+        if (busy) return
+        made?.let { then(it, Payments.linkMessage(name, Money.format(amount, sym), s.businessName, concept.trim(), it)); return }
+        busy = true; error = null
+        scope.launch {
+            runCatching {
+                app.graph.cloud!!.createPayLink(com.vitrinapos.net.PayLinkReq(draft.target, draft.clientId, draft.quoteId, name.trim(), phone.trim(), concept.trim(),
+                    if (all) draft.detail else "", amount, days))
+            }.onSuccess { r ->
+                made = r.url
+                then(r.url, Payments.linkMessage(name, Money.format(amount, sym), s.businessName, concept.trim(), r.url))
+            }.onFailure { error = it.message ?: "No se pudo crear el enlace" }
+            busy = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = {
+            Column {
+                Text("Enviar enlace de pago")
+                if (draft.subtitle.isNotBlank()) Text(draft.subtitle, fontSize = 13.sp, color = ex.muted)
+            }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (provider == null) {
+                    Text("Los enlaces de pago están apagados. Enciéndelos en Más → Cobros en línea.", color = ex.warn, fontSize = 14.sp)
+                    return@Column
+                }
+                if (free) {
+                    TextInput(name, { name = it.take(80) }, "Nombre del cliente")
+                    TextInput(phone, { phone = it.take(20) }, "WhatsApp del cliente", keyboard = KeyboardType.Phone)
+                }
+                if (draft.max != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlatFilterChip(selected = all, onClick = { all = true }, label = { Text("Todo · ${Money.format(draft.max, sym)}") })
+                    FlatFilterChip(selected = !all, onClick = { all = false }, label = { Text("Otro monto") })
+                }
+                if (!all) MoneyInput(other, { other = it }, "Monto a cobrar", error = if (over) "Pasa de ${Money.format(draft.max!!, sym)}" else null)
+                TextInput(concept, { concept = it.take(120) }, "Por qué le cobras (lo ve el cliente)")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Vence en", color = ex.muted, fontSize = 13.sp)
+                    listOf(1, 3, 7, 15).forEach { d -> FlatFilterChip(selected = days == d, onClick = { days = d }, label = { Text(if (d == 1) "1 día" else "$d días") }) }
+                }
+                Text("Se cobra con ${Payments.providerName(provider)}" + (if (provider == Payments.PRACTICE) " (no se cobra nada)" else ""), fontSize = 13.sp, color = ex.muted)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(12.dp)) {
+                    Text("Así le llega por WhatsApp:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(preview, fontSize = 13.sp)
+                }
+                Text("Al pagar, " + (if (draft.target == Payments.TO_RECEIVABLE) "el abono se anota solo en su cuenta" else "queda pagado para descontarlo al registrar la venta") +
+                    " y te llega el aviso. Puedes anular el enlace cuando quieras.", fontSize = 12.sp, color = ex.muted)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = ok && !busy, onClick = {
+                    go { url, _ -> clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); app.toast("Enlace copiado") }
+                }, shape = RoundedCornerShape(12.dp)) { Text("Copiar enlace") }
+                Button(enabled = ok && !busy, onClick = { go { _, text -> sendLinkWhatsApp(app, phone, text); onDismiss() } },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366), contentColor = Color.White), shape = RoundedCornerShape(12.dp)) {
+                    Text(if (busy) "Creando…" else "Enviar por WhatsApp")
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(if (made != null) "Cerrar" else "Cancelar") } },
+    )
+}
+
+/** Los enlaces enviados: esperando, pagados, vencidos o anulados. */
+@Composable
+private fun LinksList(links: List<com.vitrinapos.db.PayLink>, wide: Boolean, now: Long, onAnother: (PayLinkDraft) -> Unit) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val ex = AppTheme.extra
+    val scope = rememberSafeScope()
+    var cancel by remember { mutableStateOf<com.vitrinapos.db.PayLink?>(null) }
+    if (links.isEmpty()) { AppCard {
+        Text("Todavía no has enviado enlaces de pago.", fontWeight = FontWeight.SemiBold)
+        Text("Desde la cuenta por cobrar de un cliente, una cotización o “Nuevo enlace”, mándale por WhatsApp un enlace para pagar con tarjeta.", fontSize = 13.sp, color = ex.muted)
+    }; return }
+    AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+        if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            listOf("Enviado" to 1f, "Cliente" to 1.3f, "Por qué" to 2f, "Por" to 0.8f, "Monto" to 1f, "Estado" to 2f, "" to 1.7f).forEach { (t, w) ->
+                Text(t, fontSize = 12.sp, color = ex.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(w))
+            }
+        }
+        links.forEachIndexed { i, l ->
+            if (i > 0 || wide) HorizontalDivider(color = ex.line)
+            val st = Payments.linkState(l.status, l.expiresAt, now)
+            val (fg, bg) = when (st) { Payments.LINK_PAID -> ex.ok to ex.okSoft; Payments.LINK_OPEN -> ex.warn to ex.warnSoft; else -> ex.muted to ex.line }
+            val note = when (st) {
+                Payments.LINK_OPEN -> "Vence ${Time.dayName(l.expiresAt).lowercase()}" + (if (l.opens > 0) " · lo abrió ${l.opens} ${if (l.opens == 1L) "vez" else "veces"}" else " · no lo ha abierto")
+                Payments.LINK_PAID -> if (l.target == Payments.TO_RECEIVABLE) "Abono anotado" else "Se descuenta al registrar la venta"
+                Payments.LINK_CANCELLED -> "Lo anulaste"
+                else -> "No lo pagó"
+            }
+            val again = PayLinkDraft(l.target, l.clientId, l.quoteId, l.clientName, l.phone, l.concept, "", null, l.amount)
+            val actions: @Composable () -> Unit = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (st == Payments.LINK_OPEN) {
+                        OutlinedButton(onClick = {
+                            scope.launch { val url = payLinkUrl(app, l.code); sendLinkWhatsApp(app, l.phone, Payments.linkMessage(l.clientName, Money.format(l.amount, s.currencySymbol), s.businessName, l.concept, url)) }
+                        }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Reenviar") }
+                        OutlinedButton(onClick = { cancel = l }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Anular", color = ex.danger) }
+                    } else if (st != Payments.LINK_PAID) OutlinedButton(onClick = { onAnother(again) }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("Enviar otro") }
+                }
+            }
+            if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(Time.dateTime(l.createdAt), modifier = Modifier.weight(1f), fontSize = 14.sp)
+                Text(l.clientName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.3f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(l.concept, modifier = Modifier.weight(2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(Payments.providerName(l.provider), modifier = Modifier.weight(0.8f))
+                Text(Money.format(l.amount, s.currencySymbol), modifier = Modifier.weight(1f))
+                Column(Modifier.weight(2f)) { Pill(Payments.linkStateName(st), fg, bg); Text(note, fontSize = 12.sp, color = ex.muted) }
+                Box(Modifier.weight(1.7f), contentAlignment = Alignment.CenterEnd) { actions() }
+            } else Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Row { Text(l.clientName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(Money.format(l.amount, s.currencySymbol), fontWeight = FontWeight.Bold) }
+                Text("${l.concept} · ${Payments.providerName(l.provider)} · ${Time.dateTime(l.createdAt)}", fontSize = 12.sp, color = ex.muted)
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Pill(Payments.linkStateName(st), fg, bg); Text(note, fontSize = 12.sp, color = ex.muted) }
+                    actions()
+                }
+            }
+        }
+    }
+    cancel?.let { l ->
+        com.vitrinapos.ui.components.ConfirmDialog("¿Anular el enlace de ${l.clientName}?", "Ya no se podrá pagar. Si todavía debe, puedes enviarle otro.", "Anular enlace",
+            onConfirm = { scope.launch { runCatching { app.repo.cancelPayLink(l.id) }.onFailure { app.toast(it.message ?: "No se pudo") } } },
+            onDismiss = { cancel = null }, destructive = true)
+    }
 }

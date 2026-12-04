@@ -33,14 +33,15 @@ class PayShots {
 
     private class Setup(val g: AppGraph, val paidBooking: Long, val ticket: Long, val deposit: Long)
 
-    private fun setup(name: String): Setup {
+    private fun setup(name: String, links: Boolean = false): Setup {
         val g = graph(name)
         val repo = g.repo
         return runBlocking {
             repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero Bladi", onboarded = true, currencySymbol = "RD$",
                 requireCash = false, washBays = 3, washers = "Pedro:20;Luis:20", washSetupDone = true, bookingOn = true, bookingSlug = "lavadero-bladi",
                 bookingDays = "1,2,3,4,5,6,7", bookingOpen = "00:00", bookingClose = "23:30", bookingMinHours = 0,
-                payPractice = true, payDeposit = true, payDepositProvider = Payments.PRACTICE, payAccounts = "AZUL:REAL:0035")))
+                payPractice = true, payDeposit = true, payDepositProvider = Payments.PRACTICE, payAccounts = "AZUL:REAL:0035",
+                payLink = true, payLinkProvider = Payments.AZUL)))
             repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.seedWashServices()
@@ -69,6 +70,23 @@ class PayShots {
             pay(luisa, Payments.APPROVED, "Visa ••0098")
             repo.applyLocal(Op.SetBookingStatus(luisa, BookingStatus.CANCELLED, "Cliente"))
             val ticket = repo.arriveBooking(ana)
+            // Enlaces de pago enviados: uno pagado, dos esperando y uno vencido.
+            if (links) {
+            fun link(code: String, target: String, name: String, concept: String, amount: Long, days: Int, opens: Int = 0): Long {
+                repo.applyLocal(Op.CreatePayLink(code, target, null, null, name, "8095550111", concept, "", amount, days, Payments.AZUL, "Bladimir"))
+                val l = repo.db.payLinkQueries.byCode(code).executeAsOne()
+                repeat(opens) { repo.applyLocal(Op.PayLinkOpened(l.id)) }
+                return l.id
+            }
+            val paidLink = link("1-PAGADO1", Payments.TO_SALE, "Carlos Gómez", "Saldo pendiente · #1042 y #1057", 485_000, 3)
+            val pp = repo.applyLocal(Op.StartPayment(Payments.LINK, Payments.AZUL, "REAL", "VLINK1", null, null, "Carlos Gómez", "", "Saldo pendiente", 485_000, paidLink)).toString().trim('"').toLong()
+            repo.applyLocal(Op.SetPaymentResult(pp, Payments.APPROVED, "OK9911", "Visa ••4021"))
+            link("1-ESPERA01", Payments.TO_SALE, "María Pérez", "Venta a distancia", 145_000, 3, opens = 2)
+            link("1-ESPERA02", Payments.TO_SALE, "Taller El Primo", "Cotización COT-0088 · adelanto", 600_000, 1)
+            val old = link("1-VENCIDO1", Payments.TO_SALE, "Luis Taveras", "Saldo pendiente", 90_000, 1)
+            repo.db.payLinkQueries.setStatus("OPEN", null, Time.now(), old)
+            repo.driver.execute(null, "UPDATE payLink SET expiresAt = ${Time.now() - 3_600_000} WHERE id = $old", 0)
+            }
             Setup(g, ana, ticket, deposit)
         }
     }
@@ -118,13 +136,21 @@ class PayShots {
     fun capturas() {
         val dir = System.getProperty("screenshots")?.let(::File)?.also { it.mkdirs() } ?: return
         com.vitrinapos.ui.screens.PayPreview.on = true
-        val st = setup("cobros-shots")
+        val st = setup("cobros-shots", links = true)
         val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
             Triple("cobros-config-pc", 1440 to 900) { it.open(Screen.PayOnline) },
             Triple("cobros-recibidos-pc", 1440 to 900) { it.open(Screen.PaymentsReceived) },
             Triple("cobros-reserva-pc", 1440 to 900) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings); it.bookingShown = st.paidBooking },
             Triple("cobros-caja-pc", 1440 to 900) { a -> a.chargeWash(a.repo.db.washQueries.byId(st.ticket).executeAsOne()) },
             Triple("cobros-config-cel", 412 to 880) { it.open(Screen.PayOnline) },
+            Triple("enlaces-pc", 1440 to 900) { com.vitrinapos.ui.screens.PayPreview.tab = 2; it.open(Screen.PaymentsReceived) },
+            Triple("enlace-dialogo-pc", 1440 to 900) {
+                com.vitrinapos.ui.screens.PayPreview.tab = 2
+                com.vitrinapos.ui.screens.PayPreview.draft = com.vitrinapos.ui.screens.PayLinkDraft(Payments.TO_RECEIVABLE, 1, null, "Carlos Gómez", "8095550111",
+                    "Saldo pendiente · Facturas #1042 y #1057", "", 485_000, null, "Carlos Gómez · debe RD$4,850.00")
+                it.open(Screen.PaymentsReceived)
+            },
+            Triple("enlaces-cel", 412 to 880) { com.vitrinapos.ui.screens.PayPreview.tab = 2; com.vitrinapos.ui.screens.PayPreview.draft = null; it.open(Screen.PaymentsReceived) },
             Triple("cobros-recibidos-cel", 412 to 880) { it.open(Screen.PaymentsReceived) },
         )
         for ((name, size, setup) in shots) {

@@ -48,6 +48,31 @@ object Payments {
     /** ¿Se puede cobrar con [provider] en este negocio? */
     fun ready(s: AppSettings, provider: String) = if (provider == PRACTICE) s.payPractice else parseAccounts(s.payAccounts).any { it.provider == provider }
 
+    /** El proveedor de los enlaces de pago (null = apagados). */
+    fun linkProvider(s: AppSettings): String? = s.payLinkProvider.takeIf { s.payLink && ready(s, it) }
+
+    // Enlaces de pago: a qué se aplica lo pagado.
+    /** A la cuenta por cobrar del cliente (se anota el abono solo). */
+    const val TO_RECEIVABLE = "RECEIVABLE"
+    /** Adelanto de una cotización (se descuenta al venderla). */
+    const val TO_QUOTE = "QUOTE"
+    /** Venta a distancia u otro cobro (queda pagado para descontarlo al registrar la venta). */
+    const val TO_SALE = "SALE"
+    // Estados del enlace (VENCIDO se calcula con la fecha).
+    const val LINK_OPEN = "OPEN"
+    const val LINK_PAID = "PAID"
+    const val LINK_CANCELLED = "CANCELLED"
+    /** Estado que se muestra: abierto, pagado, anulado o vencido. */
+    fun linkState(status: String, expiresAt: Long, now: Long) = if (status == LINK_OPEN && expiresAt < now) "EXPIRED" else status
+    fun linkStateName(st: String) = when (st) { LINK_OPEN -> "Esperando pago"; LINK_PAID -> "Pagado"; LINK_CANCELLED -> "Anulado"; else -> "Vencido" }
+
+    /** El mensaje de WhatsApp con el enlace. */
+    fun linkMessage(client: String, amount: String, business: String, concept: String, url: String): String {
+        val first = client.trim().split(' ').firstOrNull().orEmpty()
+        return (if (first.isNotBlank()) "Hola $first, te" else "Te") + " comparto el enlace para pagar $amount a $business" +
+            (if (concept.isNotBlank()) " ($concept)" else "") + ". Puedes pagar con tarjeta, es seguro:\n$url"
+    }
+
     /** El proveedor con que se cobran los depósitos (null = no se cobran). */
     fun depositProvider(s: AppSettings): String? = s.payDepositProvider.takeIf { s.payDeposit && ready(s, it) }
 }

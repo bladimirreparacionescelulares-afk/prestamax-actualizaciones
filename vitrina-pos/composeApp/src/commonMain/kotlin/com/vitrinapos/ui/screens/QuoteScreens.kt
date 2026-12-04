@@ -183,6 +183,8 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
     var confirmDelete by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var editLine by remember { mutableStateOf<Int?>(null) }
+    var linkDraft by remember { mutableStateOf<PayLinkDraft?>(null) }
+    linkDraft?.let { d -> PayLinkDialog(d) { linkDraft = null } }
 
     LaunchedEffect(id) {
         if (id != null) {
@@ -297,6 +299,18 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                         Text("Ver PDF A4")
                     }
                 }
+                if (!sold && (app.graph.cloud != null || PayPreview.on) && com.vitrinapos.data.Payments.linkProvider(s) != null) OutlinedButton(
+                    onClick = {
+                        action {
+                            val qid = persist(if (status == QuoteStatus.DRAFT) QuoteStatus.SENT else status)
+                            val code = QuotePdf.quoteCode(number ?: 0)
+                            linkDraft = PayLinkDraft(com.vitrinapos.data.Payments.TO_QUOTE, client?.id, qid, clientName.ifBlank { client?.name ?: "" }, client?.phone ?: "",
+                                "Cotización $code · adelanto", lines.joinToString("\n") { "${it.name}|${Math.round(it.price * it.qty)}" }, totals.total,
+                                Math.round(totals.total * 0.5), "Cotización $code · total ${Money.format(totals.total, s.currencySymbol)}")
+                        }
+                    },
+                    enabled = lines.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+                ) { Text("Cobrar adelanto con enlace de pago") }
                 if (!sold) {
                     Button(
                         onClick = {

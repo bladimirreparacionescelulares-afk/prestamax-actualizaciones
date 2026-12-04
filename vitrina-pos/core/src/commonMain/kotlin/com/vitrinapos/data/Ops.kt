@@ -376,8 +376,23 @@ sealed class Op {
     @Serializable @SerialName("payStart")
     data class StartPayment(
         val kind: String, val provider: String, val env: String, val orderNumber: String, val bookingId: Long? = null, val memberId: Long? = null,
-        val clientName: String = "", val phone: String = "", val concept: String = "", val amount: Long,
+        val clientName: String = "", val phone: String = "", val concept: String = "", val amount: Long, val linkId: Long? = null,
     ) : Op()
+
+    /** Enlace de pago nuevo (lo crea la nube, que da el código). [detail]: renglones "nombre|monto" separados por saltos de línea. */
+    @Serializable @SerialName("payLink")
+    data class CreatePayLink(
+        val code: String, val target: String, val clientId: Long? = null, val quoteId: Long? = null, val clientName: String, val phone: String,
+        val concept: String, val detail: String = "", val amount: Long, val days: Int, val provider: String, val user: String = "",
+    ) : Op()
+
+    /** El negocio anula un enlace que no se ha pagado. */
+    @Serializable @SerialName("payLinkCancel")
+    data class CancelPayLink(val id: Long, val user: String = "") : Op()
+
+    /** El cliente abrió el enlace (para saber si lo vio). */
+    @Serializable @SerialName("payLinkOpen")
+    data class PayLinkOpened(val id: Long) : Op()
 
     /** Lo que respondió el banco. Si es el depósito de una reserva, la reserva queda pagada (o sigue esperando otro intento). */
     @Serializable @SerialName("payResult")

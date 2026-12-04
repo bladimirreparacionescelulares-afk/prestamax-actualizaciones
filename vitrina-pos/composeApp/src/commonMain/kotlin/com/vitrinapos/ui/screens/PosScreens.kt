@@ -573,6 +573,12 @@ fun CheckoutScreen() {
     val giftTotal = app.cartGiftPays.sumOf { it.amount }.coerceAtMost(totals.total)
     // Depósitos pagados en línea (reservas): se descuentan y van en la misma factura como pago con tarjeta.
     val unapplied by remember { app.repo.unappliedPaymentsFlow() }.collectAsState(emptyList())
+    androidx.compose.runtime.LaunchedEffect(app.cartQuoteId, unapplied.size) {
+        // El adelanto de una cotización pagado con enlace se descuenta al venderla.
+        val q = app.cartQuoteId ?: return@LaunchedEffect
+        unapplied.filter { p -> p.linkId?.let { app.repo.db.payLinkQueries.byId(it).executeAsOneOrNull()?.quoteId } == q }
+            .forEach { if (it.id !in app.cartPrepaid) app.cartPrepaid.add(it.id) }
+    }
     androidx.compose.runtime.LaunchedEffect(app.cartWashId, unapplied.size) {
         val wash = app.cartWashId ?: return@LaunchedEffect
         unapplied.filter { p -> p.bookingId?.let { app.repo.db.bookingQueries.byId(it).executeAsOneOrNull()?.washTicketId } == wash }

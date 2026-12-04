@@ -27,6 +27,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.header
+import io.ktor.server.request.host
 import io.ktor.server.request.path
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
@@ -794,6 +795,23 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val r = call.receive<PayProviderReq>()
                 s.pay.remove(s.tenants.repo(biz), r.provider, who)
                 call.respond(Message(message = "${Payments.providerName(r.provider)} desconectado"))
+            }
+            // Enlace de pago: lo crea la nube (da el código) y devuelve la dirección para mandarla por WhatsApp.
+            post("/cobros/enlace") {
+                val ctx = s.device(call)
+                val biz = ctx.claims.business
+                val repo = s.tenants.repo(biz)
+                val u = s.user(call, ctx, repo)
+                val r = call.receive<PayLinkReq>()
+                val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+                val need = if (r.target == Payments.TO_RECEIVABLE) Permission.COLLECT else Permission.SELL
+                if (users.isNotEmpty() && (u == null || !Rules.can(u, need))) throw ApiError(HttpStatusCode.Forbidden, "No tienes permiso para cobrar con enlace")
+                val st = repo.currentSettings()
+                val provider = Payments.linkProvider(st) ?: throw ApiError(HttpStatusCode.Conflict, "Enciende los enlaces de pago en Más → Cobros en línea")
+                val code = reservas.newLinkCode(biz)
+                repo.applyLocal(Op.CreatePayLink(code, r.target, r.clientId, r.quoteId, r.clientName, r.phone, r.concept, r.detail, r.amount, r.days, provider,
+                    u?.name ?: "Dueño"), u?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)
+                call.respond(PayLinkMade(code, reservas.baseUrl(call.request.host()) + "/p/" + code))
             }
             post("/cobros/cuenta/probar") {
                 val (biz, _) = s.settingsManager(call)

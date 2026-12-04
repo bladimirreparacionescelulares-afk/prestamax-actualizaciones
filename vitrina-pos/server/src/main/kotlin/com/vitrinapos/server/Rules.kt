@@ -115,12 +115,13 @@ object Rules {
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> listOf(Permission.ADJUST_STOCK)
         is Op.LogEvent -> null
         // Los anota solo la nube (deny los rechaza si vienen de un equipo).
-        is Op.StartPayment, is Op.SetPaymentResult, is Op.ExpirePayments -> listOf(Permission.SETTINGS)
+        is Op.StartPayment, is Op.SetPaymentResult, is Op.ExpirePayments, is Op.CreatePayLink, is Op.PayLinkOpened -> listOf(Permission.SETTINGS)
+        is Op.CancelPayLink -> listOf(Permission.COLLECT, Permission.SELL)
         is Op.RefundPayment -> listOf(Permission.VOID_SALES)
     }
 
     /** Operaciones que solo hace la nube: un equipo no puede decir que un cobro con tarjeta se aprobó. */
-    fun cloudOnly(op: Op) = op is Op.StartPayment || op is Op.SetPaymentResult || op is Op.ExpirePayments
+    fun cloudOnly(op: Op) = op is Op.StartPayment || op is Op.SetPaymentResult || op is Op.ExpirePayments || op is Op.CreatePayLink || op is Op.PayLinkOpened
 
     fun can(user: AppUser, p: Permission) = p in Permissions.effective(user.role, user.permissions)
 
@@ -170,6 +171,7 @@ object Rules {
             // Desde un equipo del negocio: es del mostrador (las de la página pública entran por otra puerta).
             is Op.CreateBooking -> op.copy(user = name, source = com.vitrinapos.data.BookingSource.COUNTER, withDeposit = false)
             is Op.RefundPayment -> op.copy(user = name)
+            is Op.CancelPayLink -> op.copy(user = name)
             is Op.SetBookingStatus -> op.copy(user = name, by = name)
             is Op.MoveBooking -> op.copy(user = name, byClient = false)
             is Op.ArriveBooking -> op.copy(user = name)

@@ -78,7 +78,12 @@ object RowCodec {
         t(
             "payment", "id" to L, "kind" to S, "provider" to S, "env" to S, "orderNumber" to S, "bookingId" to L, "memberId" to L,
             "clientName" to S, "phone" to S, "concept" to S, "amount" to L, "status" to S, "authCode" to S, "card" to S, "ref" to S, "message" to S,
-            "saleId" to L, "refundedAt" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            "saleId" to L, "refundedAt" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L, "linkId" to L, "creditNumber" to L,
+        ),
+        t(
+            "payLink", "id" to L, "code" to S, "target" to S, "clientId" to L, "quoteId" to L, "clientName" to S, "phone" to S, "concept" to S,
+            "detail" to S, "amount" to L, "provider" to S, "expiresAt" to L, "status" to S, "paymentId" to L, "opens" to L, "lastOpenAt" to L,
+            "user" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L,
         ),
         // Importaciones de productos (para deshacerlas).
         t("importLog", "id" to L, "batch" to S, "fileName" to S, "created" to L, "updated" to L, "undo" to S, "status" to S, "userName" to S, "createdAt" to L),
