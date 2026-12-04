@@ -53,6 +53,15 @@ class WashShots {
     }
 
     @Test
+    fun codigoDeReserva() {
+        val b = com.vitrinapos.data.Bookings
+        assertEquals("R-RPP8", b.normalize("R-RPP8"))
+        assertEquals("R-RPP8", b.normalize("rrpp8"))
+        assertEquals("R-7K3P", b.normalize(" r-7k3p "))
+        assertTrue(b.looksLikeCode("R-RRRR") && b.looksLikeCode("r7k3p") && !b.looksLikeCode("L034-7K3P"))
+    }
+
+    @Test
     fun espera() {
         val now = 10_000_000L
         // 2 bahías: dos lavando (les faltan 20 y 10), tres en cola de 40, 20 y 30.

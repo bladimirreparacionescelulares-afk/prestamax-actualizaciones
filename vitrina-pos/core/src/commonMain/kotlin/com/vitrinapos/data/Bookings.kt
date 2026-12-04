@@ -59,7 +59,15 @@ object Bookings {
     fun spaMinutes(name: String): Int = Regex("(\\d{2,3})\\s*min").find(name)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 15..240 } ?: 60
 
     fun looksLikeCode(s: String) = Regex("^R-?[0-9A-Z]{4}$").matches(s.trim().uppercase())
-    fun normalize(s: String): String = s.trim().uppercase().removePrefix("R-").removePrefix("R").let { "R-$it" }
+    /** "r-7k3p", "R7K3P" o "R-RPP8" → "R-…" (sin quitarle a las 4 letras una R que sea suya). */
+    fun normalize(s: String): String {
+        val c = s.trim().uppercase()
+        return when {
+            c.startsWith("R-") -> c
+            c.startsWith("R") && c.length == 5 -> "R-" + c.drop(1)
+            else -> c
+        }
+    }
 
     /** Enlace público: solo letras, números y guiones ("Lavadero Bladí" → "lavadero-bladi"). */
     fun slug(s: String): String = java.text.Normalizer.normalize(s.trim().lowercase(), java.text.Normalizer.Form.NFD)
