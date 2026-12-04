@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -98,7 +100,30 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
     var photo by remember { mutableStateOf<File?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    // Pago en línea abierto en el navegador: se revisa cada pocos segundos hasta que quede aprobado.
+    var waitingId by remember { mutableStateOf<Long?>(null) }
+    var paidOk by remember { mutableStateOf<PaymentInfo?>(null) }
     val ex = AppTheme.extra
+    LaunchedEffect(waitingId) {
+        val id = waitingId ?: return@LaunchedEffect
+        repeat(200) {
+            kotlinx.coroutines.delay(4_000)
+            val v = runCatching { withContext(app.platform.io) { cloud!!.billing() } }.getOrNull() ?: return@repeat
+            view = v
+            v.payments.firstOrNull { it.id == id && it.state == "aprobado" }?.let { paidOk = it; waitingId = null; return@LaunchedEffect }
+        }
+        waitingId = null
+    }
+    fun payOnline() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching { withContext(app.platform.io) { cloud!!.payPlanOnline(months, method!!) } }
+                .onSuccess { r -> waitingId = r.paymentId; paidOk = null; if (!app.platform.openUrl(r.url)) app.toast("Abre este enlace en el navegador: ${r.url}") }
+                .onFailure { app.toast(cloudError(it)) }
+            busy = false
+        }
+    }
 
     LaunchedEffect(reload) {
         if (cloud == null) { error = "Este equipo no está conectado a la nube."; return@LaunchedEffect }
@@ -147,8 +172,14 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                     }
                     Text("¿Cómo vas a pagar?", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
                     if (v.methods.isEmpty()) AppCard(color = ex.warnSoft) { Text("Todavía no hay formas de pago en línea. Escríbenos para pagar tu plan.", fontSize = 14.sp) }
-                    v.methods.forEach { m -> MethodOption(m, method == m) { method = m } }
                     val opt = v.options.firstOrNull { it.months == months }
+                    v.methods.forEach { m -> MethodOption(m, method == m, if (m == "paypal") opt?.usd ?: 0 else 0, v.cardBy) { method = m } }
+                    paidOk?.let { p ->
+                        AppCard(color = ex.okSoft) {
+                            Text("¡Pago recibido!", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = ex.ok)
+                            Text("Tu plan quedó pagado hasta el ${p.until?.let { Time.shortDate(it) }.orEmpty()}. Te llegó el recibo por correo.", fontSize = 14.sp)
+                        }
+                    }
                     if (opt != null) AppCard {
                         val planPart = opt.amount - v.extras.sumOf { it.second } * (if (months == 12) 10 else months)
                         SumRow("Plan ${v.planName} · ${monthsText(months)}", rd(planPart))
@@ -158,7 +189,29 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                             Text("Total", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
                             Text(rd(opt.amount), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
                         }
+                        if (method == "paypal" && opt.usd > 0) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                            Text("En dólares (tasa RD$${"%.2f".format(v.rate / 100.0)})", modifier = Modifier.weight(1f), color = ex.muted, fontSize = 14.sp)
+                            Text(usdText(opt.usd), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
                         Text("Quedará pagado hasta el ${Time.shortDate(opt.until)}.${if (opt.saving > 0) " Ahorras ${rd(opt.saving)}." else ""}", fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    if ((method == "tarjeta" || method == "paypal") && opt != null) {
+                        if (waitingId != null) AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp))
+                                Text("Termina el pago en el navegador. Cuando el ${if (method == "paypal") "PayPal" else "banco"} lo apruebe, tu plan se extiende aquí solo.", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            }
+                        }
+                        Button(onClick = { payOnline() }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
+                            colors = if (method == "paypal") androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFFFC439), contentColor = Color(0xFF111111))
+                                else androidx.compose.material3.ButtonDefaults.buttonColors()) {
+                            Text(if (method == "paypal") "Pagar ${usdText(opt.usd)} con PayPal" else "Pagar ${rd(opt.amount)}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(Icons.Rounded.Lock, null, tint = ex.muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                            Text(if (method == "paypal") "Entras a tu cuenta de PayPal (o pagas con tarjeta ahí). PayPal cobra en dólares; tu banco puede aplicar su propia tasa."
+                                else "Escribes tu tarjeta en la página segura del banco (${v.cardBy}). Vitrina POS nunca ve tus datos.", fontSize = 12.sp, color = ex.muted)
+                        }
                     }
                     if (method == "transferencia" && opt != null) Button(onClick = { transferStep = true }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
                         Text("Pagar por transferencia", fontSize = 16.sp)
@@ -236,10 +289,10 @@ private fun planStateLine(v: BillingView): String {
 }
 
 @Composable
-private fun MethodOption(m: String, selected: Boolean, onClick: () -> Unit) {
+private fun MethodOption(m: String, selected: Boolean, usd: Long = 0, cardBy: String = "", onClick: () -> Unit) {
     val (icon, title, detail) = when (m) {
-        "azul" -> Triple(Icons.Rounded.CreditCard, "Tarjeta", "Débito o crédito · se activa al momento")
-        "paypal" -> Triple(Icons.Rounded.CreditCard, "PayPal", "Con tu cuenta de PayPal · se activa al momento")
+        "azul", "tarjeta" -> Triple(Icons.Rounded.CreditCard, "Tarjeta de crédito o débito", "Visa, Mastercard o Amex · se activa al momento")
+        "paypal" -> Triple(Icons.Rounded.AccountBalanceWallet, "PayPal", (if (usd > 0) "${usdText(usd)} · " else "") + "se cobra en dólares · se activa al momento")
         else -> Triple(Icons.Rounded.AccountBalance, "Transferencia o depósito", "Subes la foto del comprobante · se activa al aprobarlo")
     }
     val primary = MaterialTheme.colorScheme.primary
@@ -282,7 +335,8 @@ fun PaymentHistory(list: List<PaymentInfo>) {
                     Text("${Time.shortDate(p.at)} · ${monthsText(p.months)}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Text(
                         listOfNotNull(
-                            when (p.method) { "azul" -> "Tarjeta"; "paypal" -> "PayPal"; "manual" -> "Registrado"; else -> "Transferencia" },
+                            when (p.method) { "azul", "tarjeta-azul", "tarjeta-cardnet" -> "Tarjeta"; "paypal" -> "PayPal"; "practica" -> "Práctica"; "manual" -> "Registrado"; else -> "Transferencia" },
+                            p.card.takeIf { it.isNotBlank() && it != "PayPal" }, p.usd.takeIf { it > 0 }?.let { usdText(it) },
                             p.until?.let { "hasta el ${Time.shortDate(it)}" }, p.note.takeIf { it.isNotBlank() && p.state == "rechazado" },
                         ).joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted,
                     )
@@ -293,3 +347,6 @@ fun PaymentHistory(list: List<PaymentInfo>) {
         }
     }
 }
+
+/** US$ 31.85 */
+internal fun usdText(cents: Long) = "US$" + String.format(java.util.Locale.US, "%,.2f", cents / 100.0)

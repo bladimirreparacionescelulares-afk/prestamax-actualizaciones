@@ -122,15 +122,28 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("INSERT INTO pago(negocio_id, plan_id, meses, monto, metodo, referencia, comprobante, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             business, plan, months, amount, method, reference.take(80), receipt, state) { it.getLong(1) }.first().also { cache.clear() }
 
-    private val paySelect = "SELECT p.id, p.negocio_id, n.nombre, p.plan_id, p.meses, p.monto, p.metodo, p.referencia, p.estado, p.comprobante, p.nota, p.hasta, p.creado, p.resuelto FROM pago p JOIN negocio n ON n.id = p.negocio_id"
+    private val paySelect = "SELECT p.id, p.negocio_id, n.nombre, p.plan_id, p.meses, p.monto, p.metodo, p.referencia, p.estado, p.comprobante, p.nota, p.hasta, p.creado, p.resuelto, p.tarjeta, p.monto_usd, p.orden FROM pago p JOIN negocio n ON n.id = p.negocio_id"
     private fun payRow(it: ResultSet) = PaymentInfo(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getInt(5), it.getLong(6), it.getString(7),
-        it.getString(8), it.getString(9), it.getString(10).isNotBlank(), it.getString(11), it.getTimestamp(12)?.time, it.getTimestamp(13).time, it.getTimestamp(14)?.time)
+        it.getString(8), it.getString(9), it.getString(10).isNotBlank(), it.getString(11), it.getTimestamp(12)?.time, it.getTimestamp(13).time, it.getTimestamp(14)?.time,
+        it.getString(15), it.getLong(16), it.getString(17))
+
+    /** Pago en línea que empieza: queda 'en_linea' hasta que el banco (o PayPal) responde. */
+    fun addOnlinePayment(business: Long, plan: String, months: Int, amount: Long, method: String, order: String, usd: Long): Long =
+        q("INSERT INTO pago(negocio_id, plan_id, meses, monto, metodo, orden, monto_usd, estado) VALUES (?, ?, ?, ?, ?, ?, ?, 'en_linea') RETURNING id",
+            business, plan, months, amount, method, order, usd) { it.getLong(1) }.first()
+    fun paymentSession(id: Long): String = q("SELECT sesion FROM pago WHERE id = ?", id) { it.getString(1) }.firstOrNull().orEmpty()
+    fun setPaymentSession(id: Long, session: String) = u("UPDATE pago SET sesion = ? WHERE id = ?", session.take(300), id)
+    /** El banco aprobó: pasa a 'pendiente' (para que [Billing.approve] lo resuelva una sola vez) con la tarjeta y la referencia. */
+    fun onlineApproved(id: Long, card: String, reference: String): Boolean =
+        u("UPDATE pago SET estado = 'pendiente', tarjeta = ?, referencia = ? WHERE id = ? AND estado IN ('en_linea', 'cancelado')", card.take(30), reference.take(80), id) == 1
+    fun onlineFailed(id: Long, note: String): Boolean =
+        u("UPDATE pago SET estado = 'cancelado', nota = ?, resuelto = now() WHERE id = ? AND estado = 'en_linea'", note.take(300), id) == 1
 
     fun payment(id: Long): PaymentInfo? = q("$paySelect WHERE p.id = ?", id) { payRow(it) }.firstOrNull()
     fun paymentReceipt(id: Long): String? = q("SELECT comprobante FROM pago WHERE id = ?", id) { it.getString(1) }.firstOrNull()?.takeIf { it.isNotBlank() }
-    fun paymentsOf(business: Long, limit: Int = 24): List<PaymentInfo> = q("$paySelect WHERE p.negocio_id = ? ORDER BY p.creado DESC LIMIT ?", business, limit) { payRow(it) }
+    fun paymentsOf(business: Long, limit: Int = 24): List<PaymentInfo> = q("$paySelect WHERE p.negocio_id = ? AND p.estado NOT IN ('en_linea', 'cancelado') ORDER BY p.creado DESC LIMIT ?", business, limit) { payRow(it) }
     fun payments(state: String?, limit: Int = 50): List<PaymentInfo> =
-        if (state == null) q("$paySelect ORDER BY p.creado DESC LIMIT ?", limit) { payRow(it) }
+        if (state == null) q("$paySelect WHERE p.estado NOT IN ('en_linea', 'cancelado') ORDER BY p.creado DESC LIMIT ?", limit) { payRow(it) }
         else q("$paySelect WHERE p.estado = ? ORDER BY p.creado DESC LIMIT ?", state, limit) { payRow(it) }
     fun paidSince(since: Long): Pair<Long, Int> = q("SELECT COALESCE(SUM(monto), 0), COUNT(*) FROM pago WHERE estado = 'aprobado' AND resuelto >= ?", Timestamp(since)) { it.getLong(1) to it.getInt(2) }.first()
 
@@ -413,7 +426,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

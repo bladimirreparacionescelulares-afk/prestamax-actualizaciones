@@ -37,17 +37,19 @@ class CobroShots {
         val json = Json { encodeDefaults = true }
         val ent = Entitlements("negocio", "Negocio", "TRIAL", now + 3 * day, listOf("ventas", "inventario"), 3, 6, 2)
         val view = BillingView("negocio", "Negocio", "TRIAL", now + 3 * day, 239000, 189000, listOf("Centro de masajes" to 50000),
-            listOf(PayOption(1, 239000, now + 33 * day), PayOption(3, 717000, now + 94 * day), PayOption(12, 2390000, now + 368 * day, saving = 478000)),
-            listOf("transferencia"), "Banco Popular · Ahorros · 812-345678-9 · Bladimir Reparaciones\nBanreservas · Corriente · 960-112233-4 · Bladimir Reparaciones", 5,
+            listOf(PayOption(1, 239000, now + 33 * day, usd = 4027), PayOption(3, 717000, now + 94 * day, usd = 12081), PayOption(12, 2390000, now + 368 * day, saving = 478000, usd = 40270)),
+            listOf("tarjeta", "paypal", "transferencia"), "Banco Popular · Ahorros · 812-345678-9 · Bladimir Reparaciones\nBanreservas · Corriente · 960-112233-4 · Bladimir Reparaciones", 5,
             listOf(PaymentInfo(2, 1, "Boutique Ana", "negocio", 1, 239000, "transferencia", "458812", "pendiente", true, "", null, now - 2 * 3_600_000L, null),
-                PaymentInfo(1, 1, "Boutique Ana", "negocio", 1, 189000, "transferencia", "", "aprobado", true, "", now - 2 * day, now - 32 * day, now - 31 * day)))
+                PaymentInfo(1, 1, "Boutique Ana", "negocio", 1, 189000, "tarjeta-azul", "", "aprobado", false, "", now - 2 * day, now - 32 * day, now - 31 * day, card = "Visa ••4021")),
+            rate = 5935, cardBy = "Azul")
+        var paypalFirst = false
         val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             fun reply(path: String, body: () -> String) = createContext(path) { ex ->
                 val b = body().toByteArray(); ex.responseHeaders.add("Content-Type", "application/json"); ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.use { it.write(b) }
             }
             reply("/v1/sesion/ficha") { json.encodeToString(TokenResponse.serializer(), TokenResponse("t", now + day, "e1", ent, "PC")) }
             reply("/v1/cambios") { Thread.sleep(800); json.encodeToString(ApiResponse.serializer(), ApiResponse(epoch = "e1")) }
-            reply("/v1/cobro") { json.encodeToString(BillingView.serializer(), view) }
+            reply("/v1/cobro") { json.encodeToString(BillingView.serializer(), if (paypalFirst) view.copy(methods = listOf("paypal", "tarjeta", "transferencia")) else view) }
             start()
         }
         System.setProperty("vitrina.dataDir", Files.createTempDirectory("vitrina-cobro").toString())
@@ -75,6 +77,9 @@ class CobroShots {
         }
         shot("pagar-celular", 412, 1150, false)
         shot("pagar-transferencia-celular", 412, 980, true)
+        paypalFirst = true
+        shot("pagar-paypal-celular", 412, 1150, false)
+        paypalFirst = false
         shot("pagar-pc", 1280, 1000, false)
         g.cloud?.stop(); g.repo.close(); http.stop(0)
     }

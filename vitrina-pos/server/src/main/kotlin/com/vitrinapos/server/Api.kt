@@ -35,6 +35,10 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
+import io.ktor.server.response.respondRedirect
+import io.ktor.http.HttpMethod
+import io.ktor.server.request.receiveParameters
+import io.ktor.server.request.httpMethod
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -444,6 +448,14 @@ private fun VitrinaServer.fiscalManager(call: ApplicationCall): Pair<Long, Strin
     return biz to who
 }
 
+/** Dirección del sitio como la ve el navegador (https, o http en esta misma máquina para las pruebas). */
+fun ApplicationCall.siteOrigin(): String {
+    val host = request.host()
+    val local = host == "localhost" || host.startsWith("127.") || host == "0.0.0.0"
+    val port = request.local.serverPort.takeIf { local && it != 80 && it != 443 }
+    return (if (local) "http://" else "https://") + host + (port?.let { ":$it" } ?: "")
+}
+
 /** Quien cambia la configuración del negocio: el dueño con su correo o un usuario con permiso de Configuración. */
 private fun VitrinaServer.settingsManager(call: ApplicationCall): Pair<Long, String> {
     val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) } ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra de nuevo")
@@ -519,6 +531,25 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
         route("/v1") {
             reservasApi(s, reservas)
+            // Página del pago del plan (abre el navegador del dueño) y la vuelta del banco o de PayPal.
+            get("/pago-plan/{pago}") {
+                val pg = s.billing.page(call.parameters["pago"]!!, call.siteOrigin(), call.ip())
+                call.response.headers.append("Cache-Control", "no-store")
+                call.response.headers.append("Referrer-Policy", "no-referrer")
+                if (pg.redirect != null) return@get call.respondRedirect(pg.redirect, permanent = false)
+                call.response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${PayEngine.FORM_HOSTS}")
+                call.respondText(pg.html!!, ContentType.Text.Html)
+            }
+            suspend fun ApplicationCall.planBack() {
+                val params = HashMap<String, String>()
+                request.queryParameters.entries().forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+                if (request.httpMethod == HttpMethod.Post) runCatching { receiveParameters() }.getOrNull()?.entries()?.forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+                response.headers.append("Cache-Control", "no-store")
+                response.headers.append("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+                respondText(s.billing.back(parameters["pago"]!!, parameters["res"]!!, params), ContentType.Text.Html)
+            }
+            get("/pago-plan/{pago}/{res}") { call.planBack() }
+            post("/pago-plan/{pago}/{res}") { call.planBack() }
             // ---------- Cuenta ----------
             // Planes para elegir al crear la cuenta (público: no lleva datos de nadie).
             get("/planes") { call.respond(s.publicPlans()) }
@@ -927,6 +958,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val r = call.receive<TransferRequest>()
                 val bytes = runCatching { java.util.Base64.getDecoder().decode(r.image) }.getOrElse { throw ApiError(HttpStatusCode.BadRequest, "No se pudo leer la foto") }
                 call.respond(s.billing.transfer(biz, r.months, r.reference, bytes))
+            }
+            // Pagar el plan en línea (tarjeta o PayPal): devuelve la página que lleva al banco.
+            post("/cobro/en-linea") {
+                val biz = s.manager(call)
+                val r = call.receive<PlanPayRequest>()
+                call.respond(s.billing.startOnline(biz, r.months, r.method, call.siteOrigin()))
             }
 
             // ---------- Equipos ----------

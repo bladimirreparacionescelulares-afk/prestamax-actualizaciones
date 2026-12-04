@@ -42,6 +42,21 @@ antes de conectar su cuenta del banco. Elige qué quieres que pase:</div>
 <form method="post" action="${esc(action.removeSuffix("/practica") + "/cancelado")}"><button class="btn" style="background:none;color:#5b6b7b" type="submit">Cancelar y volver</button></form>
 </div>""")
 
+    /** Práctica genérica (pago del plan): simular aprobado o rechazado, sin tarjeta. */
+    fun practiceFor(to: String, concept: String, amount: String, action: String) = page("Pago de práctica", """
+<div class="bh"><span>🔒 Pago de práctica</span><span>${esc(to)}</span></div><div class="c">
+<div class="mut">${esc(concept)}</div><div class="amt">${esc(amount)}</div>
+<div class="note"><b>Modo práctica:</b> no se cobra nada y no hace falta tarjeta. Elige qué quieres que pase:</div>
+<form method="post" action="${esc(action)}"><input type="hidden" name="r" value="ok"><button class="ok" type="submit">Simular pago aprobado</button></form>
+<form method="post" action="${esc(action)}"><input type="hidden" name="r" value="no"><button class="no" type="submit">Simular pago rechazado</button></form>
+<form method="post" action="${esc(action.removeSuffix("/practica") + "/cancelado")}"><button class="btn" style="background:none;color:#5b6b7b" type="submit">Cancelar</button></form>
+</div>""")
+
+    /** Resultado del pago del plan: aprobado o no, y que vuelva a la app. */
+    fun result(ok: Boolean, title: String, message: String) = page(title, """<div class="c ctr">
+<div style="width:76px;height:76px;border-radius:50%;margin:40px auto 16px;display:grid;place-items:center;font-size:38px;font-weight:800;color:#fff;background:${if (ok) "#127a5c" else "#c2412d"}">${if (ok) "✓" else "!"}</div>
+<h2>${esc(title)}</h2><p class="mut" style="font-size:15.5px;line-height:1.5">${esc(message)}</p></div>""")
+
     /** Un aviso con el botón para volver a la reserva. */
     fun back(link: String, message: String) = page("Tu reserva", """<div class="c ctr"><h2 style="margin-top:40px">${esc(message)}</h2>
 <a class="btn go" href="${esc(link)}">Volver a mi reserva</a></div>""")

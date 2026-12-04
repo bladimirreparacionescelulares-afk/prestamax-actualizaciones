@@ -283,6 +283,51 @@ fi
 CORREO
 chmod +x /usr/local/bin/vitrina-correo
 
+# Comando para las claves con que Vitrina POS cobra los planes: "vitrina-cobros azul|cardnet|paypal" (se piden aquí, no en el chat).
+cat > /usr/local/bin/vitrina-cobros <<'COBROS'
+#!/usr/bin/env bash
+set -euo pipefail
+ENVF=/etc/vitrina/vitrina.env
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+QUITAR=0; if [ "${1:-}" = "quitar" ]; then QUITAR=1; shift; fi
+P=${1:-}
+case "$P" in
+  azul) KEYS="AZUL_MERCHANT_ID AZUL_MERCHANT_NAME AZUL_AUTH_KEY AZUL_ENV" ;;
+  cardnet) KEYS="CARDNET_MERCHANT_NUMBER CARDNET_TERMINAL CARDNET_MCC CARDNET_NAME CARDNET_ENV" ;;
+  paypal) KEYS="PAYPAL_CLIENT_ID PAYPAL_SECRET PAYPAL_ENV" ;;
+  *) echo "Uso: vitrina-cobros azul | cardnet | paypal   (o: vitrina-cobros quitar paypal)"; exit 1 ;;
+esac
+if [ "$QUITAR" = 1 ]; then
+  for k in $KEYS; do sed -i "/^$k=/d" "$ENVF"; done
+  systemctl restart vitrina; echo "Claves de $P quitadas."; exit 0
+fi
+printf '\n\033[1;32mClaves de %s para cobrar los planes de Vitrina POS\033[0m\n' "$P"
+echo "Son las de TU cuenta (Vitrina POS), no las de tus clientes. Lo secreto no se ve al escribirlo."
+pedir() { read -rp "$1: " V; printf '%s' "$V" | tr -d '\r'; }
+secreto() { read -rsp "$1 (no se ve): " V; echo >&2; printf '%s' "$V" | tr -d '[:space:]'; }
+case "$P" in
+  azul)
+    A=$(pedir "Número de comercio (Merchant ID)"); B=$(pedir "Nombre del comercio [VITRINA POS]"); B=${B:-VITRINA POS}
+    C=$(secreto "Auth Key"); D=$(pedir "Ambiente: TEST o REAL [TEST]"); D=${D:-TEST}
+    VALS=("$A" "$B" "$C" "$D") ;;
+  cardnet)
+    A=$(pedir "Número de comercio"); B=$(pedir "Terminal"); C=$(pedir "Código de comercio MCC [7372]"); C=${C:-7372}
+    D=$(pedir "Nombre del comercio [VITRINA POS]"); D=${D:-VITRINA POS}; E=$(pedir "Ambiente: TEST o REAL [TEST]"); E=${E:-TEST}
+    VALS=("$A" "$B" "$C" "$D" "$E") ;;
+  paypal)
+    echo "En developer.paypal.com → Apps & Credentials, crea una app y copia el Client ID y el Secret."
+    A=$(pedir "Client ID"); B=$(secreto "Secret"); C=$(pedir "Ambiente: sandbox o live [sandbox]"); C=${C:-sandbox}
+    VALS=("$A" "$B" "$C") ;;
+esac
+for v in "${VALS[@]}"; do [ -n "$v" ] || { echo "Falta un dato. No se cambió nada."; exit 1; }; done
+i=0; for k in $KEYS; do sed -i "/^$k=/d" "$ENVF"; printf '%s=%s\n' "$k" "${VALS[$i]}" >> "$ENVF"; i=$((i+1)); done
+systemctl restart vitrina
+printf 'Reiniciando el servidor'
+for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
+echo "Listo: claves de $P guardadas. En el panel → Cobros verás «Claves puestas» y ahí lo enciendes."
+COBROS
+chmod +x /usr/local/bin/vitrina-cobros
+
 printf 'Esperando a que arranque'
 for i in $(seq 1 60); do
   if curl -fs http://127.0.0.1:8080/salud >/dev/null; then break; fi

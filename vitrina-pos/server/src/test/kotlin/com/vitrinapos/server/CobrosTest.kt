@@ -12,6 +12,9 @@ import com.vitrinapos.net.DeviceCredentials
 import com.vitrinapos.net.Message
 import com.vitrinapos.net.OpRequest
 import com.vitrinapos.net.ApiResponse
+import com.vitrinapos.net.BillingView
+import com.vitrinapos.net.PlanPayRequest
+import com.vitrinapos.net.PlanPayStart
 import com.vitrinapos.net.PayAccountReq
 import com.vitrinapos.net.PayLinkMade
 import com.vitrinapos.net.PayLinkReq
@@ -55,13 +58,14 @@ class CobrosTest {
     private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
     private lateinit var dbName: String
     private lateinit var server: VitrinaServer
+    private val adminToken = "admin-" + Secure.token(16)
 
     @BeforeTest
     fun setUp() {
         dbName = "vt_" + Secure.digits(10)
         DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
         val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
-        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), "admin-" + Secure.token(16))
+        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), adminToken)
         server = VitrinaServer(cfg, ControlStore(url), Tenants(cfg.dataDir, cfg.masterKey), LogMailer())
     }
 
@@ -320,5 +324,75 @@ class CobrosTest {
         val o2 = Regex("/v1/pago/e\\.${sale2.code}/([A-Z0-9]+)/practica").find(c.get("/v1/enlace/${sale2.code}/pagar").bodyAsText())!!.groupValues[1]
         c.submitForm("/v1/pago/e.${sale2.code}/$o2/practica", parameters { append("r", "ok") })
         assertEquals(listOf(145_000L), repo.db.paymentQueries.unapplied().executeAsList().map { it.amount })
+    }
+
+    @Test
+    fun pagoDelPlanEnLinea() = testApplication {
+        val c = api()
+        val s = c.business()
+        // Sin nada encendido, solo queda la transferencia (si hay cuentas).
+        val v0: BillingView = c.get("/v1/cobro") { header("Authorization", "Bearer ${s.token}"); header("X-Usuario", s.user) }.body()
+        assertTrue("tarjeta" !in v0.methods && "paypal" !in v0.methods)
+        // Tu panel: tarjeta con práctica, PayPal con tasa RD$59.35.
+        val saved = c.postJson("/admin/v1/cobros/ajustes", BillingSettings(accounts = "Banco Popular · 123", card = true, cardProvider = Payments.PRACTICE,
+            paypalOn = true, rate = 5935, practice = true), adminToken)
+        assertEquals(HttpStatusCode.OK, saved.status, saved.bodyAsText())
+        suspend fun view(): BillingView = c.get("/v1/cobro") { header("Authorization", "Bearer ${s.token}"); header("X-Usuario", s.user) }.body()
+        val v = view()
+        assertEquals(listOf("tarjeta", "paypal", "transferencia"), v.methods)
+        assertEquals(5935L, v.rate)
+        val one = v.options.first { it.months == 1 }
+        assertEquals(Math.round(one.amount * 100.0 / 5935), one.usd)
+
+        // Tarjeta (práctica): va a la página, aprueba y el plan queda pagado al momento.
+        val start: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "tarjeta"), s.token, s.user).body()
+        val path = start.url.substringAfter("://").substringAfter('/').let { "/$it" }
+        assertTrue("Simular pago aprobado" in c.get(path).bodyAsText())
+        val done = c.submitForm("$path/practica", parameters { append("r", "ok") }).bodyAsText()
+        assertTrue("¡Pago recibido!" in done, done)
+        val after = view()
+        assertEquals("ACTIVE", after.state)
+        val paid = after.payments.first()
+        assertEquals("aprobado", paid.state)
+        assertEquals("Visa ••1111", paid.card)
+        // Volver a la misma página no cobra dos veces.
+        assertTrue("¡Pago recibido!" in c.submitForm("$path/practica", parameters { append("r", "ok") }).bodyAsText())
+        assertEquals(1, view().payments.count { it.state == "aprobado" })
+        // Una dirección inventada no existe.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/pago-plan/${start.paymentId}.malo").status)
+
+        // PayPal de verdad (simulado): el pedido va en dólares y solo vale si PayPal cobró el monto exacto.
+        server.billing.env = mapOf("PAYPAL_CLIENT_ID" to "id", "PAYPAL_SECRET" to "secreto")::get
+        val calls = ArrayList<String>()
+        var captured = "31.85"
+        server.billing.paypalHttp = { method, url, body, _ ->
+            calls += "$method ${url.substringAfter(".com")}"
+            when {
+                url.endsWith("/v1/oauth2/token") -> 200 to """{"access_token":"T"}"""
+                url.endsWith("/v2/checkout/orders") -> { assertTrue("\"currency_code\":\"USD\"" in body!!); 201 to """{"id":"ORD1","links":[{"rel":"payer-action","href":"https://www.sandbox.paypal.com/checkoutnow?token=ORD1"}]}""" }
+                else -> 201 to """{"id":"ORD1","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP9","status":"COMPLETED","amount":{"currency_code":"USD","value":"$captured"}}]}}]}"""
+            }
+        }
+        c.postJson("/admin/v1/cobros/ajustes", BillingSettings(card = true, cardProvider = Payments.PRACTICE, paypalOn = true, rate = 5935, practice = false), adminToken)
+        val usd = view().options.first { it.months == 1 }.usd
+        captured = String.format(java.util.Locale.US, "%d.%02d", usd / 100, usd % 100)
+        val pp: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "paypal"), s.token, s.user).body()
+        val ppPath = pp.url.substringAfter("://").substringAfter('/').let { "/$it" }
+        val go = c.get(ppPath)
+        assertEquals(HttpStatusCode.Found, go.status)
+        assertTrue(go.headers["Location"]!!.startsWith("https://www.sandbox.paypal.com/checkoutnow"))
+        c.get("$ppPath/vuelta?token=ORD1&PayerID=X").bodyAsText().let { assertTrue("¡Pago recibido!" in it, it) }
+        val ppPaid = view().payments.first()
+        assertEquals(usd, ppPaid.usd)
+        assertEquals("paypal", ppPaid.method)
+        assertTrue(calls.any { it.startsWith("POST /v2/checkout/orders/ORD1/capture") })
+
+        // Si PayPal cobró otro monto, no se da por pagado.
+        captured = "1.00"
+        val bad: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "paypal"), s.token, s.user).body()
+        val badPath = bad.url.substringAfter("://").substringAfter('/').let { "/$it" }
+        c.get(badPath)
+        assertTrue("no pasó" in c.get("$badPath/vuelta?token=ORD1").bodyAsText())
+        assertEquals(2, view().payments.count { it.state == "aprobado" })
     }
 }

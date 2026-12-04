@@ -608,7 +608,9 @@ window.addEventListener("resize", () => {
 });
 
 // ---------- Cobros (2.8) ----------
-const METHOD = { transferencia: "Transferencia", azul: "Tarjeta (Azul)", paypal: "PayPal", manual: "Registrado en el panel" };
+const METHOD = { transferencia: "Transferencia", azul: "Tarjeta (Azul)", paypal: "PayPal", manual: "Registrado en el panel",
+  "tarjeta-azul": "Tarjeta (Azul)", "tarjeta-cardnet": "Tarjeta (CardNET)", practica: "Práctica (no se cobró)" };
+const usd = (c) => "US$ " + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const monthsTxt = (m) => m === 12 ? "1 año" : m === 1 ? "1 mes" : m + " meses";
 const planName = (id) => plans.find((p) => p.id === id)?.name || id;
 
@@ -634,9 +636,18 @@ async function renderBilling() {
           : `<p class="muted">No hay comprobantes por revisar.</p>`}
       </div>
       <div class="card">
-        <h2>Cómo te pagan</h2><p class="small muted">Lo que ve el cliente al pagar.</p>
-        <div class="gw"><span class="${st.azul ? "dotok" : "dotbad"}"></span><div class="grow"><b>Tarjeta (Azul)</b><div class="small muted">${st.azul ? "Activa" : "Próximamente: en el servidor ejecutarás <b>vitrina-pagos</b> con las llaves de Azul."}</div></div></div>
-        <div class="gw"><span class="${st.paypal ? "dotok" : "dotbad"}"></span><div class="grow"><b>PayPal</b><div class="small muted">${st.paypal ? "Activo" : "Próximamente: también con <b>vitrina-pagos</b>."}</div></div></div>
+        <h2>Cómo te pagan</h2><p class="small muted">Lo que ve el cliente en “Pagar tu plan”. Al pagar con tarjeta o PayPal, el plan se extiende solo.</p>
+        <div class="sect">Proveedores (las claves se ponen en el servidor)</div>
+        <div class="gw"><span class="${st.azul ? "dotok" : "dotbad"}"></span><div class="grow"><b>Azul</b><div class="small muted">${st.azul ? "Claves puestas" : "Ponlas con: <code>vitrina-cobros azul</code>"}</div></div></div>
+        <div class="gw"><span class="${st.cardnet ? "dotok" : "dotbad"}"></span><div class="grow"><b>CardNET</b><div class="small muted">${st.cardnet ? "Claves puestas" : "Ponlas con: <code>vitrina-cobros cardnet</code>"}</div></div></div>
+        <div class="gw"><span class="${st.paypal ? "dotok" : "dotbad"}"></span><div class="grow"><b>PayPal</b><div class="small muted">${st.paypal ? "Claves puestas (cuenta de negocio)" : "Ponlas con: <code>vitrina-cobros paypal</code>"}</div></div></div>
+        <div class="sect">Formas de pago</div>
+        <label class="check"><input type="checkbox" id="bs-card" ${st.card ? "checked" : ""}> Tarjeta, cobrada con
+          <select id="bs-prov" style="width:auto;margin:0 0 0 8px">${[["AZUL", "Azul"], ["CARDNET", "CardNET"], ["PRACTICE", "Práctica"]].map(([v, t]) => `<option value="${v}" ${st.cardProvider === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="check"><input type="checkbox" id="bs-pp" ${st.paypalOn ? "checked" : ""}> PayPal (cobra en dólares)</label>
+        <label class="check">Tasa del dólar: RD$ <input type="number" id="bs-rate" min="0" step="0.01" value="${st.rate ? (st.rate / 100).toFixed(2) : ""}" placeholder="59.35" style="width:110px;margin:0 6px"> por US$ 1</label>
+        <p class="small muted" style="margin:-4px 0 8px">El cliente ve los dos montos, por ejemplo RD$ 1,890 = ${st.rate ? usd(Math.round(189000 * 100 / st.rate)) : "US$ —"}. Sin tasa, PayPal no se ofrece.</p>
+        <label class="check"><input type="checkbox" id="bs-prac" ${st.practice ? "checked" : ""}> Modo práctica: pagos simulados para probar (no se cobra nada)</label>
         <div class="gw"><span class="${st.accounts ? "dotok" : "dotwarn"}"></span><div class="grow"><b>Transferencia o depósito</b><div class="small muted">${st.accounts ? st.accounts.split("\n").filter((l) => l.trim()).length + " cuentas · el cliente sube el comprobante" : "Escribe tus cuentas para activarla"}</div></div></div>
         <label>Tus cuentas (una por línea, así las ve el cliente)<textarea id="bs-accounts" rows="3" placeholder="Banco Popular · Ahorros · 812-345678-9 · A nombre de …">${esc(st.accounts)}</textarea></label>
         <div class="sect">Avisos de vencimiento</div>
@@ -647,7 +658,7 @@ async function renderBilling() {
     </div>
     <div class="card" style="margin-top:14px"><h2>Últimos pagos</h2>
       ${b.recent.length ? `<div class="tablewrap"><table><tr><th>Fecha</th><th>Negocio</th><th>Plan</th><th>Cómo</th><th>Monto</th><th>Estado</th><th>Hasta</th></tr>
-      ${b.recent.map((p) => `<tr><td>${date(p.at)}</td><td><b>${esc(p.businessName)}</b></td><td>${esc(planName(p.plan))} · ${monthsTxt(p.months)}</td><td>${esc(METHOD[p.method] || p.method)}</td>
+      ${b.recent.map((p) => `<tr><td>${date(p.at)}</td><td><b>${esc(p.businessName)}</b></td><td>${esc(planName(p.plan))} · ${monthsTxt(p.months)}</td><td>${esc(METHOD[p.method] || p.method)}${p.card && p.card !== "PayPal" ? " · " + esc(p.card) : ""}${p.usd ? " · " + usd(p.usd) : ""}</td>
         <td>${money(p.amount)}</td><td>${p.state === "aprobado" ? '<span class="pill ACTIVE">Pagado</span>' : '<span class="pill READ_ONLY">Rechazado</span>'}</td><td>${date(p.until)}</td></tr>`).join("")}</table></div>`
       : `<p class="muted">Todavía no hay pagos.</p>`}</div>`;
   document.querySelectorAll("[data-approve]").forEach((btn) => btn.addEventListener("click", async () => {
@@ -669,7 +680,8 @@ async function renderBilling() {
   }));
   $("bs-save").addEventListener("click", async () => {
     try {
-      await api("/cobros/ajustes", { method: "POST", body: { accounts: $("bs-accounts").value, graceDays: +$("bs-grace").value || 0, reminders: $("bs-rem").checked } });
+      await api("/cobros/ajustes", { method: "POST", body: { accounts: $("bs-accounts").value, graceDays: +$("bs-grace").value || 0, reminders: $("bs-rem").checked,
+        card: $("bs-card").checked, cardProvider: $("bs-prov").value, paypalOn: $("bs-pp").checked, rate: Math.round((+$("bs-rate").value || 0) * 100), practice: $("bs-prac").checked } });
       toast("Ajustes de cobro guardados"); renderBilling();
     } catch (err) { toast(err.message); }
   });

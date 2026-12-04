@@ -436,6 +436,10 @@ class CloudClient(
     suspend fun billing(): BillingView = get("/v1/cobro", BillingView.serializer())
 
     /** Pago por transferencia con la foto del comprobante: queda en revisión. */
+    /** Pagar el plan en línea (tarjeta o PayPal): devuelve la página que se abre en el navegador. */
+    suspend fun payPlanOnline(months: Int, method: String): PlanPayStart =
+        json.decodeFromString(PlanPayStart.serializer(), send("POST", "/v1/cobro/en-linea", json.encodeToString(PlanPayRequest.serializer(), PlanPayRequest(months, method)), timeoutMs = 30_000))
+
     suspend fun payByTransfer(r: TransferRequest): PaymentInfo =
         json.decodeFromString(PaymentInfo.serializer(), send("POST", "/v1/cobro/transferencia", json.encodeToString(TransferRequest.serializer(), r), timeoutMs = 60_000))
 
