@@ -63,6 +63,50 @@ object SystemTheme {
         }
     }
 
+    // ---------- Pantalla completa en Windows (F11) ----------
+    // La pantalla completa de Java deja la barra de título y los bordes invisibles de Windows (la ventana no tapaba
+    // toda la pantalla). Aquí se hace como los navegadores: se le quitan el título y los bordes a la ventana y se pone
+    // del tamaño exacto del monitor donde está; Windows esconde entonces la barra de tareas. Al salir, vuelve tal cual.
+    private var savedStyle = 0
+    private var savedPlacement: com.sun.jna.platform.win32.WinUser.WINDOWPLACEMENT? = null
+    private const val WS_CAPTION = 0x00C00000
+    private const val WS_THICKFRAME = 0x00040000
+    private const val SWP_NOSIZE = 0x0001
+    private const val SWP_NOMOVE = 0x0002
+    private const val SWP_NOZORDER = 0x0004
+    private const val SWP_FRAMECHANGED = 0x0020
+    private const val SWP_NOOWNERZORDER = 0x0200
+
+    /** Entra en pantalla completa (solo Windows). Devuelve false si no se pudo (entonces se usa la de Java). */
+    fun enterFullscreen(window: java.awt.Window): Boolean {
+        if (!windows) return false
+        return runCatching {
+            val u = User32.INSTANCE
+            val hwnd = WinDef.HWND(Native.getWindowPointer(window))
+            savedStyle = u.GetWindowLong(hwnd, com.sun.jna.platform.win32.WinUser.GWL_STYLE)
+            savedPlacement = com.sun.jna.platform.win32.WinUser.WINDOWPLACEMENT().also { u.GetWindowPlacement(hwnd, it) }
+            val mi = com.sun.jna.platform.win32.WinUser.MONITORINFO()
+            u.GetMonitorInfo(u.MonitorFromWindow(hwnd, com.sun.jna.platform.win32.WinUser.MONITOR_DEFAULTTONEAREST), mi)
+            u.SetWindowLong(hwnd, com.sun.jna.platform.win32.WinUser.GWL_STYLE, savedStyle and (WS_CAPTION or WS_THICKFRAME).inv())
+            val r = mi.rcMonitor
+            check(u.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOOWNERZORDER or SWP_FRAMECHANGED))
+            fullscreenLook(window, true)
+        }.isSuccess
+    }
+
+    /** Sale de la pantalla completa de [enterFullscreen]: vuelven el título, los bordes, el tamaño y la posición. */
+    fun leaveFullscreen(window: java.awt.Window) {
+        if (!windows) return
+        runCatching {
+            val u = User32.INSTANCE
+            val hwnd = WinDef.HWND(Native.getWindowPointer(window))
+            fullscreenLook(window, false)
+            u.SetWindowLong(hwnd, com.sun.jna.platform.win32.WinUser.GWL_STYLE, savedStyle)
+            savedPlacement?.let { u.SetWindowPlacement(hwnd, it) }
+            u.SetWindowPos(hwnd, null, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOOWNERZORDER or SWP_FRAMECHANGED)
+        }
+    }
+
     /** Barra de título oscura o clara, según el tema de la app (Windows 10/11 y Mac). */
     fun applyToWindow(window: java.awt.Window, dark: Boolean) {
         runCatching {

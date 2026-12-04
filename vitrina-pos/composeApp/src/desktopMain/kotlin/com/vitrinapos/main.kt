@@ -64,8 +64,11 @@ fun main() {
         }
         CompositionLocalProvider(androidx.compose.ui.window.LocalWindowExceptionHandlerFactory provides survive) {
         key(restarts) {
+        // En Windows la pantalla completa es la propia (sin título ni bordes, del tamaño del monitor); en Mac y Linux, la de Java.
+        var native by remember { mutableStateOf(false) }
         fun leaveFull() {
             full = false
+            if (native) { awtWindow?.let { com.vitrinapos.platform.SystemTheme.leaveFullscreen(it) }; native = false; return }
             awtWindow?.let { com.vitrinapos.platform.SystemTheme.fullscreenLook(it, false) }
             state.placement = WindowPlacement.Floating
             if (before == WindowPlacement.Maximized) state.placement = WindowPlacement.Maximized
@@ -86,7 +89,9 @@ fun main() {
                     if (full) leaveFull()
                     else {
                         before = state.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
-                        full = true; state.placement = WindowPlacement.Fullscreen; notice++
+                        native = awtWindow?.let { com.vitrinapos.platform.SystemTheme.enterFullscreen(it) } == true
+                        full = true; notice++
+                        if (!native) state.placement = WindowPlacement.Fullscreen
                     }
                     true
                 } else false
@@ -96,7 +101,7 @@ fun main() {
             awtWindow = window
             // En pantalla completa la ventana ocupa toda la pantalla donde está (con la barra de tareas y los bordes).
             LaunchedEffect(full) {
-                if (!full) return@LaunchedEffect
+                if (!full || native) return@LaunchedEffect
                 com.vitrinapos.platform.SystemTheme.fullscreenLook(window, true)
                 delay(350)
                 val screen = window.graphicsConfiguration?.bounds
