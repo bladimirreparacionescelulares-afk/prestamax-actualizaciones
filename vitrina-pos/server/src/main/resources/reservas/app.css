@@ -159,3 +159,14 @@ body.tvbody { background: #0b1620; }
 .refund { margin: 12px 16px; border-radius: 14px; padding: 12px 14px; background: var(--soft); font-size: 14.5px; }
 @media print { .acts, .foot, .powered, .head .chips, .btn { display: none !important; } .app { box-shadow: none; } }
 .acts .btn { white-space: normal; min-width: 0; padding: 13px 10px; }
+
+/* ---------- Tarjeta o PayPal ---------- */
+.howpay { margin: 14px 16px 0; font-weight: 800; }
+button.opt { width: calc(100% - 32px); font: inherit; color: inherit; cursor: pointer; }
+.opt.off { border: 1.5px solid var(--line); background: #fff; }
+.opt.off .rd { border: 2px solid #b8c3c9; }
+.opt b { white-space: nowrap; }
+.pp { font-weight: 900; font-style: italic; color: #003087; font-size: 18px; }
+.pp i { color: #009cde; }
+.ppsub { color: var(--muted); font-size: 13px; }
+.ppbtn { background: #ffc439; color: #111; }

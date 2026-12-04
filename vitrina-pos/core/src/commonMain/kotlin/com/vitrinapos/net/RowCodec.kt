@@ -78,7 +78,7 @@ object RowCodec {
         t(
             "payment", "id" to L, "kind" to S, "provider" to S, "env" to S, "orderNumber" to S, "bookingId" to L, "memberId" to L,
             "clientName" to S, "phone" to S, "concept" to S, "amount" to L, "status" to S, "authCode" to S, "card" to S, "ref" to S, "message" to S,
-            "saleId" to L, "refundedAt" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L, "linkId" to L, "creditNumber" to L,
+            "saleId" to L, "refundedAt" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L, "linkId" to L, "creditNumber" to L, "usd" to L,
         ),
         t(
             "payLink", "id" to L, "code" to S, "target" to S, "clientId" to L, "quoteId" to L, "clientName" to S, "phone" to S, "concept" to S,

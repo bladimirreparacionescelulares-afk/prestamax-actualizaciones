@@ -34,7 +34,9 @@ button,.btn{display:block;width:100%;border:0;border-radius:12px;padding:15px;fo
     /** Página de práctica: se ve como la del banco, pero no pide tarjeta ni cobra nada. */
     fun practice(business: String, p: Payment, currency: String, action: String) = page("Pago de práctica", """
 <div class="bh"><span>🔒 Pago de práctica</span><span>${esc(business)}</span></div><div class="c">
-<div class="mut">Pagando a <b>${esc(business)}</b> · ${esc(p.concept)}</div><div class="amt">${esc(Money.format(p.amount, currency))}</div>
+<div class="mut">Pagando a <b>${esc(business)}</b> · ${esc(p.concept)}${if (p.usd > 0) " · con PayPal" else ""}</div>
+<div class="amt">${esc(if (p.usd > 0) "US$" + String.format(java.util.Locale.US, "%,.2f", p.usd / 100.0) else Money.format(p.amount, currency))}</div>
+${if (p.usd > 0) "<div class=\"mut\" style=\"margin:-12px 0 16px\">Equivale a ${esc(Money.format(p.amount, currency))}</div>" else ""}
 <div class="note"><b>Modo práctica:</b> no se cobra nada y no hace falta tarjeta. Sirve para que el negocio pruebe las reservas con depósito
 antes de conectar su cuenta del banco. Elige qué quieres que pase:</div>
 <form method="post" action="${esc(action)}"><input type="hidden" name="r" value="ok"><button class="ok" type="submit">Simular pago aprobado</button></form>

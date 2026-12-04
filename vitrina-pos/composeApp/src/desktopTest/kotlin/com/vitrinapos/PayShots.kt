@@ -40,8 +40,8 @@ class PayShots {
             repo.saveSettings(BusinessType.CARWASH.apply(repo.settings.value.copy(businessName = "Lavadero Bladi", onboarded = true, currencySymbol = "RD$",
                 requireCash = false, washBays = 3, washers = "Pedro:20;Luis:20", washSetupDone = true, bookingOn = true, bookingSlug = "lavadero-bladi",
                 bookingDays = "1,2,3,4,5,6,7", bookingOpen = "00:00", bookingClose = "23:30", bookingMinHours = 0,
-                payPractice = true, payDeposit = true, payDepositProvider = Payments.PRACTICE, payAccounts = "AZUL:REAL:0035",
-                payLink = true, payLinkProvider = Payments.AZUL)))
+                payPractice = true, payDeposit = true, payDepositProvider = Payments.PRACTICE, payAccounts = "AZUL:REAL:0035;PAYPAL:REAL:K7Q2",
+                payLink = true, payLinkProvider = Payments.AZUL, payPaypalRate = 5935, payDepositPaypal = true, payLinkPaypal = true)))
             repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
             repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first()
             repo.seedWashServices()
@@ -81,6 +81,10 @@ class PayShots {
             val paidLink = link("1-PAGADO1", Payments.TO_SALE, "Carlos Gómez", "Saldo pendiente · #1042 y #1057", 485_000, 3)
             val pp = repo.applyLocal(Op.StartPayment(Payments.LINK, Payments.AZUL, "REAL", "VLINK1", null, null, "Carlos Gómez", "", "Saldo pendiente", 485_000, paidLink)).toString().trim('"').toLong()
             repo.applyLocal(Op.SetPaymentResult(pp, Payments.APPROVED, "OK9911", "Visa ••4021"))
+            val ppl = link("1-PAYPAL1", Payments.TO_SALE, "Rosa Díaz", "Adelanto cotización COT-0091", 300_000, 3)
+            val pq = repo.applyLocal(Op.StartPayment(Payments.LINK, Payments.PAYPAL, "REAL", "VLINK2", null, null, "Rosa Díaz", "", "Adelanto cotización COT-0091", 300_000, ppl,
+                usd = Payments.usd(300_000, 5935))).toString().trim('"').toLong()
+            repo.applyLocal(Op.SetPaymentResult(pq, Payments.APPROVED, "CAP1", "ro••@gmail.com"))
             link("1-ESPERA01", Payments.TO_SALE, "María Pérez", "Venta a distancia", 145_000, 3, opens = 2)
             link("1-ESPERA02", Payments.TO_SALE, "Taller El Primo", "Cotización COT-0088 · adelanto", 600_000, 1)
             val old = link("1-VENCIDO1", Payments.TO_SALE, "Luis Taveras", "Saldo pendiente", 90_000, 1)

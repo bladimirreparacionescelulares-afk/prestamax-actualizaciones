@@ -377,6 +377,8 @@ sealed class Op {
     data class StartPayment(
         val kind: String, val provider: String, val env: String, val orderNumber: String, val bookingId: Long? = null, val memberId: Long? = null,
         val clientName: String = "", val phone: String = "", val concept: String = "", val amount: Long, val linkId: Long? = null,
+        /** PayPal: lo que se cobra en dólares (centavos). */
+        val usd: Long = 0,
     ) : Op()
 
     /** Enlace de pago nuevo (lo crea la nube, que da el código). [detail]: renglones "nombre|monto" separados por saltos de línea. */

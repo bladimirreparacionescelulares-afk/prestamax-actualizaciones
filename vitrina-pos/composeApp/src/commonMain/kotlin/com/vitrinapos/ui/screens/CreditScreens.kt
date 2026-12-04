@@ -348,7 +348,7 @@ fun ClientCreditSection(client: Client) {
             if (owed > 0 && app.can(Permission.COLLECT)) Button(onClick = { pay = true }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Rounded.AccountBalanceWallet, null); Spacer(Modifier.width(6.dp)); Text("Registrar abono")
             }
-            if (owed > 0 && app.can(Permission.COLLECT) && (app.graph.cloud != null || PayPreview.on) && com.vitrinapos.data.Payments.linkProvider(app.settings) != null) OutlinedButton(
+            if (owed > 0 && app.can(Permission.COLLECT) && (app.graph.cloud != null || PayPreview.on) && com.vitrinapos.data.Payments.linksOn(app.settings)) OutlinedButton(
                 onClick = { link = true }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
             ) { Text("Enviar enlace de pago") }
             if (client.creditLimit > owed && app.can(Permission.SELL_CREDIT)) OutlinedButton(

@@ -365,7 +365,7 @@ class CobrosTest {
         server.billing.env = mapOf("PAYPAL_CLIENT_ID" to "id", "PAYPAL_SECRET" to "secreto")::get
         val calls = ArrayList<String>()
         var captured = "31.85"
-        server.billing.paypalHttp = { method, url, body, _ ->
+        server.pay.paypalHttp = { method, url, body, _ ->
             calls += "$method ${url.substringAfter(".com")}"
             when {
                 url.endsWith("/v1/oauth2/token") -> 200 to """{"access_token":"T"}"""
@@ -394,5 +394,73 @@ class CobrosTest {
         c.get(badPath)
         assertTrue("no pasó" in c.get("$badPath/vuelta?token=ORD1").bodyAsText())
         assertEquals(2, view().payments.count { it.state == "aprobado" })
+    }
+
+    @Test
+    fun paypalDeLosNegocios() = testApplication {
+        val c = api()
+        val s = c.business()
+        val repo = server.tenants.repo(s.biz)
+        repo.seedWashServices()
+        val completo = repo.bookableServices(BookingKind.WASH).first { it.name == "Lavado completo" }.id
+        var captured = ""
+        server.pay.paypalHttp = { _, url, body, _ ->
+            when {
+                url.endsWith("/v1/oauth2/token") -> 200 to """{"access_token":"T"}"""
+                url.endsWith("/v2/checkout/orders") -> {
+                    val order = Regex("\"reference_id\":\"([A-Z0-9]+)\"").find(body!!)!!.groupValues[1]
+                    201 to """{"id":"PP-$order","links":[{"rel":"payer-action","href":"https://www.sandbox.paypal.com/checkoutnow?token=PP-$order"}]}"""
+                }
+                else -> 201 to """{"id":"X","status":"COMPLETED","payment_source":{"paypal":{"email_address":"ana.rosario@gmail.com"}},
+                    "purchase_units":[{"payments":{"captures":[{"id":"CAP1","status":"COMPLETED","amount":{"currency_code":"USD","value":"$captured"}}]}}]}"""
+            }
+        }
+        // El negocio conecta su PayPal y pone su tasa; los depósitos solo con PayPal (sin tarjeta).
+        val con = c.postJson("/v1/cobros/cuenta", PayAccountReq(Payments.PAYPAL, "TEST", mapOf("clientId" to "AXk3CLIENTE", "secret" to "secreto")), s.token, s.user)
+        assertEquals(HttpStatusCode.OK, con.status, con.bodyAsText())
+        assertTrue("PayPal respondió bien" in c.postJson("/v1/cobros/cuenta/probar", PayProviderReq(Payments.PAYPAL), s.token, s.user).body<Message>().message)
+        c.op(s, Op.SaveSettings(settings + mapOf("payDeposit" to "true", "payDepositProvider" to Payments.AZUL, "payDepositPaypal" to "true", "payPaypalRate" to "5935",
+            "payLink" to "true", "payLinkPaypal" to "true")))
+        assertEquals("PAYPAL:TEST:ENTE", repo.currentSettings().payAccounts)
+        val info: PubInfo = c.get("/v1/reservas/lavadero-bladi/datos").body()
+        assertTrue(info.deposit!!.paypal)
+        val tok = Reservas(server).token("lavadero-bladi", System.currentTimeMillis() - 10_000)
+        val b: PubBooking = c.postJson("/v1/reservas/lavadero-bladi", PubBookingReq(BookingKind.WASH, tomorrowAt(10), listOf(completo), "Ana Rosario", "8095550101", "",
+            VehicleType.YIPETA.name, "", "", "", tok)).body()
+        assertEquals(BookingStatus.HOLD, b.status)
+        assertEquals(false, b.cardOffered)
+        assertEquals(Payments.usd(b.deposit, 5935), b.paypalUsd)
+        captured = String.format(java.util.Locale.US, "%d.%02d", b.paypalUsd / 100, b.paypalUsd % 100)
+        // Con tarjeta no se puede (no hay); con PayPal va a PayPal y vuelve pagado.
+        assertTrue("con tarjeta" in c.get("/v1/reservas/lavadero-bladi/r/${b.code}/pagar?k=${b.secret}").bodyAsText())
+        val go = c.get("/v1/reservas/lavadero-bladi/r/${b.code}/pagar?k=${b.secret}&m=paypal")
+        assertEquals(HttpStatusCode.Found, go.status)
+        val orderId = go.headers["Location"]!!.substringAfter("token=")
+        val p = repo.db.paymentQueries.byBooking(repo.bookingByCode(b.code)!!.id).executeAsList().last()
+        assertEquals(Payments.PAYPAL, p.provider)
+        val back = c.get("/v1/pago/lavadero-bladi/${p.orderNumber}/vuelta?token=$orderId&PayerID=Z")
+        assertTrue(back.headers["Location"]!!.endsWith("&pago=ok"), back.headers["Location"])
+        val paid: PubBooking = c.get("/v1/reservas/lavadero-bladi/r/${b.code}?k=${b.secret}").body()
+        assertEquals(BookingStatus.CONFIRMED, paid.status)
+        assertEquals(b.paypalUsd, paid.paidUsd)
+        assertEquals("an••@gmail.com", paid.payCard)
+
+        // Enlace de pago con PayPal: el cliente elige PayPal y se cobra en dólares.
+        val made: PayLinkMade = c.postJson("/v1/cobros/enlace", PayLinkReq(Payments.TO_SALE, null, null, "Carlos Gómez", "8095550111", "Venta a distancia", "", 485_000), s.token, s.user).body()
+        val pub: PubLink = c.get("/v1/enlace/${made.code}").body()
+        assertEquals(Payments.usd(485_000, 5935), pub.paypalUsd)
+        assertEquals(false, pub.cardOffered)
+        captured = String.format(java.util.Locale.US, "%d.%02d", pub.paypalUsd / 100, pub.paypalUsd % 100)
+        val lgo = c.get("/v1/enlace/${made.code}/pagar?m=paypal")
+        assertEquals(HttpStatusCode.Found, lgo.status)
+        val lp = repo.db.paymentQueries.byLink(repo.db.payLinkQueries.byCode(made.code).executeAsOne().id).executeAsList().last()
+        assertTrue(c.get("/v1/pago/e.${made.code}/${lp.orderNumber}/vuelta?token=${lgo.headers["Location"]!!.substringAfter("token=")}").headers["Location"]!!.endsWith("?pago=ok"))
+        val lpaid: PubLink = c.get("/v1/enlace/${made.code}").body()
+        assertEquals("PAID", lpaid.state)
+        assertEquals(pub.paypalUsd, lpaid.paidUsd)
+
+        // Quitar PayPal apaga "También PayPal".
+        c.postJson("/v1/cobros/cuenta/quitar", PayProviderReq(Payments.PAYPAL), s.token, s.user)
+        assertEquals(false, repo.currentSettings().payDepositPaypal)
     }
 }

@@ -2077,7 +2077,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.amount <= 0) throw RuleException("El monto tiene que ser mayor que cero")
         if (op.provider !in Payments.providers) throw RuleException("Proveedor de cobros no válido")
         db.paymentQueries.insert(op.kind, op.provider, op.env, op.orderNumber, op.bookingId, op.memberId, op.clientName.take(80), op.phone.take(30),
-            op.concept.take(120), op.amount, now, now, op.linkId)
+            op.concept.take(120), op.amount, now, now, op.linkId, op.usd.coerceAtLeast(0))
         val id = db.paymentQueries.lastId().executeAsOne()
         tagBranch("payment", id)
         return id

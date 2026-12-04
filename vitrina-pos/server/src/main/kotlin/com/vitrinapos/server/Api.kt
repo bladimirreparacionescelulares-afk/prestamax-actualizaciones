@@ -838,7 +838,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val need = if (r.target == Payments.TO_RECEIVABLE) Permission.COLLECT else Permission.SELL
                 if (users.isNotEmpty() && (u == null || !Rules.can(u, need))) throw ApiError(HttpStatusCode.Forbidden, "No tienes permiso para cobrar con enlace")
                 val st = repo.currentSettings()
-                val provider = Payments.linkProvider(st) ?: throw ApiError(HttpStatusCode.Conflict, "Enciende los enlaces de pago en Más → Cobros en línea")
+                val provider = Payments.linkProvider(st) ?: Payments.PAYPAL.takeIf { Payments.linkPaypal(st) }
+                    ?: throw ApiError(HttpStatusCode.Conflict, "Enciende los enlaces de pago en Más → Cobros en línea")
                 val code = reservas.newLinkCode(biz)
                 repo.applyLocal(Op.CreatePayLink(code, r.target, r.clientId, r.quoteId, r.clientName, r.phone, r.concept, r.detail, r.amount, r.days, provider,
                     u?.name ?: "Dueño"), u?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)

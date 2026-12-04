@@ -299,7 +299,7 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                         Text("Ver PDF A4")
                     }
                 }
-                if (!sold && (app.graph.cloud != null || PayPreview.on) && com.vitrinapos.data.Payments.linkProvider(s) != null) OutlinedButton(
+                if (!sold && (app.graph.cloud != null || PayPreview.on) && com.vitrinapos.data.Payments.linksOn(s)) OutlinedButton(
                     onClick = {
                         action {
                             val qid = persist(if (status == QuoteStatus.DRAFT) QuoteStatus.SENT else status)

@@ -108,6 +108,10 @@ data class AppSettings(
     /** Enlaces de pago por WhatsApp: encendidos y con qué proveedor se cobran. */
     val payLink: Boolean = false,
     val payLinkProvider: String = "PRACTICE",
+    /** PayPal: tasa del dólar del negocio (centavos de RD$ por US$1) y si se ofrece en los depósitos y en los enlaces. */
+    val payPaypalRate: Long = 0,
+    val payDepositPaypal: Boolean = false,
+    val payLinkPaypal: Boolean = false,
     /** Lavadero: lo más que cubre el lavado gratis (centavos; 0 = el servicio completo). */
     val washStampCap: Long = 0,
     val modImei: Boolean = true,
@@ -259,6 +263,9 @@ data class AppSettings(
         "payCancelHours" to payCancelHours.toString(),
         "payLink" to payLink.toString(),
         "payLinkProvider" to payLinkProvider,
+        "payPaypalRate" to payPaypalRate.toString(),
+        "payDepositPaypal" to payDepositPaypal.toString(),
+        "payLinkPaypal" to payLinkPaypal.toString(),
         "washStampCap" to washStampCap.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
@@ -406,6 +413,9 @@ data class AppSettings(
                 payCancelHours = i("payCancelHours", d.payCancelHours).coerceIn(0, 72),
                 payLink = b("payLink", d.payLink),
                 payLinkProvider = s("payLinkProvider", d.payLinkProvider),
+                payPaypalRate = l("payPaypalRate", d.payPaypalRate).coerceAtLeast(0),
+                payDepositPaypal = b("payDepositPaypal", d.payDepositPaypal),
+                payLinkPaypal = b("payLinkPaypal", d.payLinkPaypal),
                 washStampCap = m["washStampCap"]?.toLongOrNull()?.coerceAtLeast(0) ?: d.washStampCap,
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),

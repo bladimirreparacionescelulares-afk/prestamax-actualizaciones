@@ -221,62 +221,12 @@ class Billing(private val s: VitrinaServer) {
         else -> PayHtml.result(false, "Tu pago no pasó", (p.note.ifBlank { "El banco no aprobó el pago" }) + ". Vuelve a Vitrina POS e inténtalo otra vez o con otra forma de pago.")
     }
 
-    // ---------- PayPal (Orders v2): se crea el pedido en dólares, el cliente lo aprueba en PayPal y aquí se cobra ----------
-
-    /** Llamada a PayPal (se cambia en las pruebas): método, dirección, cuerpo y encabezados; devuelve código y cuerpo. */
-    var paypalHttp: (String, String, String?, Map<String, String>) -> Pair<Int, String> = { method, url, body, headers ->
-        val b = java.net.http.HttpRequest.newBuilder(java.net.URI(url)).timeout(java.time.Duration.ofSeconds(30))
-        headers.forEach { (k, v) -> b.header(k, v) }
-        b.method(method, if (body != null) java.net.http.HttpRequest.BodyPublishers.ofString(body) else java.net.http.HttpRequest.BodyPublishers.noBody())
-        val r = java.net.http.HttpClient.newHttpClient().send(b.build(), java.net.http.HttpResponse.BodyHandlers.ofString())
-        r.statusCode() to r.body()
-    }
-    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-    private fun paypalBase() = if (paypalLive()) "https://api-m.paypal.com" else "https://api-m.sandbox.paypal.com"
-
-    private fun paypalToken(): String {
-        val (id, secret) = paypalCreds() ?: throw ApiError(HttpStatusCode.Gone, "PayPal no está disponible ahora")
-        val basic = java.util.Base64.getEncoder().encodeToString("$id:$secret".toByteArray())
-        val (code, text) = runCatching { paypalHttp("POST", paypalBase() + "/v1/oauth2/token", "grant_type=client_credentials",
-            mapOf("Authorization" to "Basic $basic", "Content-Type" to "application/x-www-form-urlencoded", "Accept" to "application/json")) }
-            .getOrElse { throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
-        val t = runCatching { json.parseToJsonElement(text).jsonObject["access_token"]?.jsonPrimitive?.contentOrNull }.getOrNull()
-        if (code !in 200..299 || t.isNullOrBlank()) throw ApiError(HttpStatusCode.BadGateway, "PayPal no aceptó las claves (revisa vitrina-cobros paypal)")
-        return t
-    }
-
-    private fun usdValue(cents: Long) = String.format(java.util.Locale.US, "%d.%02d", cents / 100, cents % 100)
-
-    /** Crea el pedido y devuelve su número y la dirección para aprobarlo en PayPal. */
-    fun paypalCreate(order: String, usd: Long, description: String, returnUrl: String, cancelUrl: String): Pair<String, String> {
-        val body = """{"intent":"CAPTURE","purchase_units":[{"reference_id":"$order","custom_id":"$order","description":${kotlinx.serialization.json.JsonPrimitive(description.take(120))},
-            |"amount":{"currency_code":"USD","value":"${usdValue(usd)}"}}],"payment_source":{"paypal":{"experience_context":{"brand_name":"Vitrina POS","locale":"es-DO",
-            |"user_action":"PAY_NOW","shipping_preference":"NO_SHIPPING","return_url":"$returnUrl","cancel_url":"$cancelUrl"}}}}""".trimMargin().replace("\n", "")
-        val (code, text) = runCatching { paypalHttp("POST", paypalBase() + "/v2/checkout/orders", body,
-            mapOf("Authorization" to "Bearer ${paypalToken()}", "Content-Type" to "application/json", "PayPal-Request-Id" to order)) }
-            .getOrElse { if (it is ApiError) throw it; throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
-        val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
-        val id = j?.get("id")?.jsonPrimitive?.contentOrNull
-        val link = j?.get("links")?.jsonArray?.map { it.jsonObject }?.firstOrNull { it["rel"]?.jsonPrimitive?.contentOrNull in setOf("payer-action", "approve") }
-            ?.get("href")?.jsonPrimitive?.contentOrNull
-        if (code !in 200..299 || id.isNullOrBlank() || link.isNullOrBlank()) throw ApiError(HttpStatusCode.BadGateway, "PayPal no aceptó el pedido ($code)")
-        return id to link
-    }
-
-    /** Cobra el pedido aprobado; solo vale si quedó COMPLETED por el monto exacto en dólares. */
-    fun paypalCapture(orderId: String, usd: Long): PayOutcome {
-        val (code, text) = runCatching { paypalHttp("POST", paypalBase() + "/v2/checkout/orders/$orderId/capture", "{}",
-            mapOf("Authorization" to "Bearer ${paypalToken()}", "Content-Type" to "application/json", "PayPal-Request-Id" to "cap-$orderId")) }
-            .getOrElse { return PayOutcome(Payments.DECLINED, message = "No se pudo confirmar con PayPal") }
-        val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return PayOutcome(Payments.DECLINED, message = "PayPal no respondió bien ($code)")
-        val cap = runCatching { j["purchase_units"]!!.jsonArray[0].jsonObject["payments"]!!.jsonObject["captures"]!!.jsonArray[0].jsonObject }.getOrNull()
-        val ok = code in 200..299 && j["status"]?.jsonPrimitive?.contentOrNull == "COMPLETED" && cap?.get("status")?.jsonPrimitive?.contentOrNull == "COMPLETED"
-        val value = cap?.get("amount")?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull
-        val cur = cap?.get("amount")?.jsonObject?.get("currency_code")?.jsonPrimitive?.contentOrNull
-        if (!ok) return PayOutcome(Payments.DECLINED, message = "PayPal no completó el pago")
-        if (value != usdValue(usd) || cur != "USD") return PayOutcome(Payments.DECLINED, message = "El monto cobrado por PayPal no corresponde")
-        return PayOutcome(Payments.APPROVED, cap?.get("id")?.jsonPrimitive?.contentOrNull.orEmpty().take(20), "PayPal", orderId)
-    }
+    /** Claves de PayPal de Vitrina POS para cobrar los planes. */
+    private fun paypalKeys(): PayEngine.PaypalKeys = paypalCreds()?.let { (id, secret) -> PayEngine.PaypalKeys(id, secret, paypalLive()) }
+        ?: throw ApiError(HttpStatusCode.Gone, "PayPal no está disponible ahora")
+    fun paypalCreate(order: String, usd: Long, description: String, returnUrl: String, cancelUrl: String) =
+        s.pay.paypalCreate(paypalKeys(), order, usd, description, returnUrl, cancelUrl)
+    fun paypalCapture(orderId: String, usd: Long) = s.pay.paypalCapture(paypalKeys(), orderId, usd)
 
     /** El dueño manda el comprobante de una transferencia: queda por revisar y se te avisa por correo. */
     fun transfer(business: Long, months: Int, reference: String, image: ByteArray): PaymentInfo {

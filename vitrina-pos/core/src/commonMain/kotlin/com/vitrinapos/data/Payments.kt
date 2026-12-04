@@ -6,8 +6,12 @@ object Payments {
     const val PRACTICE = "PRACTICE"
     const val AZUL = "AZUL"
     const val CARDNET = "CARDNET"
-    val providers = listOf(AZUL, CARDNET, PRACTICE)
-    fun providerName(p: String) = when (p) { AZUL -> "Azul"; CARDNET -> "CardNET"; PRACTICE -> "Práctica"; else -> p }
+    /** PayPal: cobra en dólares con la tasa del negocio. */
+    const val PAYPAL = "PAYPAL"
+    val providers = listOf(AZUL, CARDNET, PAYPAL, PRACTICE)
+    /** Los que cobran tarjeta en pesos (PayPal va aparte, como "También PayPal"). */
+    val cardProviders = listOf(AZUL, CARDNET, PRACTICE)
+    fun providerName(p: String) = when (p) { AZUL -> "Azul"; CARDNET -> "CardNET"; PAYPAL -> "PayPal"; PRACTICE -> "Práctica"; else -> p }
 
     // Qué se cobra.
     const val DEPOSIT = "DEPOSIT"
@@ -48,8 +52,19 @@ object Payments {
     /** ¿Se puede cobrar con [provider] en este negocio? */
     fun ready(s: AppSettings, provider: String) = if (provider == PRACTICE) s.payPractice else parseAccounts(s.payAccounts).any { it.provider == provider }
 
-    /** El proveedor de los enlaces de pago (null = apagados). */
-    fun linkProvider(s: AppSettings): String? = s.payLinkProvider.takeIf { s.payLink && ready(s, it) }
+    /** El proveedor de tarjeta de los enlaces de pago (null = sin tarjeta). */
+    fun linkProvider(s: AppSettings): String? = s.payLinkProvider.takeIf { s.payLink && it in cardProviders && ready(s, it) }
+
+    /** ¿Se puede cobrar con PayPal? (cuenta conectada o la práctica, y la tasa puesta). */
+    fun paypalReady(s: AppSettings) = s.payPaypalRate > 0 && (ready(s, PAYPAL) || s.payPractice)
+    /** ¿Los depósitos y los enlaces ofrecen PayPal? */
+    fun depositPaypal(s: AppSettings) = s.payDeposit && s.payDepositPaypal && paypalReady(s)
+    fun linkPaypal(s: AppSettings) = s.payLink && s.payLinkPaypal && paypalReady(s)
+    /** ¿Se cobran depósitos / enlaces en línea (con tarjeta, con PayPal o con los dos)? */
+    fun depositOn(s: AppSettings) = depositProvider(s) != null || depositPaypal(s)
+    fun linksOn(s: AppSettings) = linkProvider(s) != null || linkPaypal(s)
+    /** Pesos → dólares (centavos) con la tasa del negocio. */
+    fun usd(amount: Long, rate: Long): Long = if (rate <= 0) 0 else Math.round(amount * 100.0 / rate)
 
     // Enlaces de pago: a qué se aplica lo pagado.
     /** A la cuenta por cobrar del cliente (se anota el abono solo). */
@@ -74,5 +89,5 @@ object Payments {
     }
 
     /** El proveedor con que se cobran los depósitos (null = no se cobran). */
-    fun depositProvider(s: AppSettings): String? = s.payDepositProvider.takeIf { s.payDeposit && ready(s, it) }
+    fun depositProvider(s: AppSettings): String? = s.payDepositProvider.takeIf { s.payDeposit && it in cardProviders && ready(s, it) }
 }

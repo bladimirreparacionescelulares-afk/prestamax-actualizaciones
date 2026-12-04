@@ -22,15 +22,16 @@ CREATE TABLE payment (
   createdAt INTEGER NOT NULL,
   updatedAt INTEGER NOT NULL,
   linkId INTEGER,
-  creditNumber INTEGER
+  creditNumber INTEGER,
+  usd INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX payment_order ON payment(orderNumber);
 CREATE INDEX payment_booking ON payment(bookingId);
 CREATE INDEX payment_created ON payment(createdAt);
 
 insert:
-INSERT INTO payment(kind, provider, env, orderNumber, bookingId, memberId, clientName, phone, concept, amount, status, createdAt, updatedAt, linkId)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?);
+INSERT INTO payment(kind, provider, env, orderNumber, bookingId, memberId, clientName, phone, concept, amount, status, createdAt, updatedAt, linkId, usd)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?);
 
 lastId:
 SELECT last_insert_rowid();

@@ -56,6 +56,10 @@ private val providerFields = mapOf(
         ProviderField("merchantType", "Código de comercio (MCC)", digits = true),
         ProviderField("merchantName", "Nombre del comercio"),
     ),
+    Payments.PAYPAL to listOf(
+        ProviderField("clientId", "Client ID"),
+        ProviderField("secret", "Secret", secret = true),
+    ),
 )
 
 @Composable
@@ -79,7 +83,7 @@ fun PayOnlineScreen() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val phone = maxWidth < 600.dp
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Cobros en línea", subtitle = "Cobra depósitos con tarjeta, en tu propia cuenta del banco", onBack = { app.back() }) {
+        ScreenHeader("Cobros en línea", subtitle = "Cobra depósitos y enlaces con tarjeta o PayPal, en tus propias cuentas", onBack = { app.back() }) {
             if (app.allows(Screen.PaymentsReceived)) {
                 if (phone) FilledTonalButton(onClick = { app.open(Screen.PaymentsReceived) }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Recibidos") }
                 else OutlinedButton(onClick = { app.open(Screen.PaymentsReceived) }, shape = RoundedCornerShape(12.dp)) { Text("Cobros recibidos") }
@@ -102,9 +106,12 @@ fun PayOnlineScreen() {
                     { m -> ProviderCard(m, Payments.CARDNET, "CardNET", accounts.firstOrNull { it.provider == Payments.CARDNET }, busy,
                         "Necesitas tu cuenta de comercio con CardNET con cobro por internet (Botón de Pago).",
                         onConnect = { connect = Payments.CARDNET }, onTest = { test(Payments.CARDNET) }, onRemove = { remove = Payments.CARDNET }) },
+                    { m -> ProviderCard(m, Payments.PAYPAL, "PayPal Business", accounts.firstOrNull { it.provider == Payments.PAYPAL }, busy,
+                        "Para que tus clientes paguen con PayPal (en dólares). Necesitas una cuenta PayPal Business.",
+                        onConnect = { connect = Payments.PAYPAL }, onTest = { test(Payments.PAYPAL) }, onRemove = { remove = Payments.PAYPAL }) },
                     { m -> PracticeCard(m) },
                 )
-                if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Max)) { cards.forEach { it(Modifier.weight(1f).fillMaxHeight()) } }
+                if (wide) cards.chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Max)) { row.forEach { it(Modifier.weight(1f).fillMaxHeight()) } } }
                 else cards.forEach { it(Modifier.fillMaxWidth()) }
                 WhatToCharge()
                 Text("Las claves se guardan cifradas en tu nube y nunca se vuelven a mostrar. Apagar un cobro lo quita de la página de reservas al instante; lo ya cobrado no cambia. " +
@@ -140,14 +147,16 @@ private fun ProviderCard(
         }
         Spacer(Modifier.height(8.dp))
         if (account != null) {
-            Text("$bank · comercio ••••${account.hint}")
+            Text("$bank · ${if (provider == Payments.PAYPAL) "cuenta" else "comercio"} ••••${account.hint}")
             Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Ambiente", color = ex.muted, modifier = Modifier.weight(1f))
-                Pill(if (account.env == "REAL") "Real" else "Pruebas", if (account.env == "REAL") ex.ok else ex.warn, if (account.env == "REAL") ex.okSoft else ex.warnSoft)
+                Pill(if (account.env == "REAL") "Real" else if (provider == Payments.PAYPAL) "Sandbox" else "Pruebas", if (account.env == "REAL") ex.ok else ex.warn, if (account.env == "REAL") ex.okSoft else ex.warnSoft)
             }
+            if (provider == Payments.PAYPAL) PaypalRate()
             HorizontalDivider(color = ex.line)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = onTest, enabled = !busy, shape = RoundedCornerShape(12.dp)) { Text("Probar conexión") }
                 OutlinedButton(onClick = onConnect, shape = RoundedCornerShape(12.dp)) { Text("Cambiar claves") }
                 TextButton(onClick = onRemove) { Text("Quitar", color = ex.danger) }
@@ -196,7 +205,8 @@ private fun WhatToCharge() {
     val s = app.settings
     val ex = AppTheme.extra
     val scope = rememberSafeScope()
-    val ready = Payments.providers.filter { Payments.ready(s, it) }
+    val ready = Payments.cardProviders.filter { Payments.ready(s, it) }
+    val paypal = Payments.paypalReady(s)
     var edit by remember { mutableStateOf(false) }
     fun save(f: (com.vitrinapos.data.AppSettings) -> com.vitrinapos.data.AppSettings) = scope.launch {
         runCatching { app.repo.updateSettings(f) }.onFailure { app.toast(it.message ?: "No se pudo guardar") }
@@ -208,20 +218,25 @@ private fun WhatToCharge() {
         val where = listOfNotNull("lavadero".takeIf { s.modCarwash }, "masajes".takeIf { s.modSpa }).joinToString(" y ").replaceFirstChar { it.uppercase() }.ifBlank { "Reservas" }
         ChargeRow("Depósito de reservas",
             "$where · ${s.payDepositPct} % del total, mínimo ${Money.format(s.payDepositMin, s.currencySymbol)} · se devuelve si cancela con ${s.payCancelHours} h",
-            s.payDeposit, ready, s.payDepositProvider, enabled = ready.isNotEmpty(),
+            s.payDeposit, ready, s.payDepositProvider, enabled = ready.isNotEmpty() || paypal,
             onProvider = { p -> save { it.copy(payDepositProvider = p) } },
-            onToggle = { on -> save { it.copy(payDeposit = on, payDepositProvider = if (Payments.ready(it, it.payDepositProvider)) it.payDepositProvider else ready.first()) } },
+            onToggle = { on -> save { it.copy(payDeposit = on, payDepositProvider = if (Payments.ready(it, it.payDepositProvider) || ready.isEmpty()) it.payDepositProvider else ready.first(),
+                payDepositPaypal = it.payDepositPaypal || (on && ready.isEmpty())) } },
+            paypal = if (paypal) s.payDepositPaypal else null, onPaypal = { v -> save { it.copy(payDepositPaypal = v) } },
             hint = "Toca para cambiar el porcentaje, el mínimo y las horas", onClick = { edit = !edit })
         if (edit) DepositRules { edit = false }
-        if (ready.isEmpty()) Text("Conecta Azul o CardNET (o enciende la práctica) para poder encender un cobro.", fontSize = 12.sp, color = ex.warn)
+        if (ready.isEmpty() && !paypal) Text("Conecta Azul, CardNET o PayPal (o enciende la práctica) para poder encender un cobro." +
+            (if (Payments.ready(s, Payments.PAYPAL) && s.payPaypalRate <= 0) " A PayPal le falta la tasa del dólar." else ""), fontSize = 12.sp, color = ex.warn)
         if (s.payDeposit && !s.bookingOn) Text("Tu página de reservas está apagada: el depósito se pide cuando la enciendas en Reservas en línea.", fontSize = 12.sp, color = ex.warn)
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
         SoonRow("Renovación automática de membresías", "El socio guarda su tarjeta desde su carnet")
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
         ChargeRow("Enlace de pago por WhatsApp", "Para cobrar una cuenta pendiente, el adelanto de una cotización o una venta a distancia",
-            s.payLink, ready, s.payLinkProvider, enabled = ready.isNotEmpty(), hint = null,
+            s.payLink, ready, s.payLinkProvider, enabled = ready.isNotEmpty() || paypal, hint = null,
             onProvider = { p -> save { it.copy(payLinkProvider = p) } },
-            onToggle = { on -> save { it.copy(payLink = on, payLinkProvider = if (Payments.ready(it, it.payLinkProvider)) it.payLinkProvider else ready.first()) } },
+            onToggle = { on -> save { it.copy(payLink = on, payLinkProvider = if (Payments.ready(it, it.payLinkProvider) || ready.isEmpty()) it.payLinkProvider else ready.first(),
+                payLinkPaypal = it.payLinkPaypal || (on && ready.isEmpty())) } },
+            paypal = if (paypal) s.payLinkPaypal else null, onPaypal = { v -> save { it.copy(payLinkPaypal = v) } },
             onClick = {})
     }
 }
@@ -230,6 +245,8 @@ private fun WhatToCharge() {
 private fun ChargeRow(
     title: String, sub: String, on: Boolean, providers: List<String>, provider: String, enabled: Boolean, hint: String?,
     onProvider: (String) -> Unit, onToggle: (Boolean) -> Unit, onClick: () -> Unit,
+    /** null = PayPal no está listo; si no, si este cobro ofrece también PayPal. */
+    paypal: Boolean? = null, onPaypal: (Boolean) -> Unit = {},
 ) {
     val ex = AppTheme.extra
     var menu by remember { mutableStateOf(false) }
@@ -241,9 +258,13 @@ private fun ChargeRow(
         hint?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary) }
     }
     val controls: @Composable RowScope.() -> Unit = {
+        if (paypal != null) {
+            FlatFilterChip(selected = paypal, onClick = { onPaypal(!paypal) }, label = { Text(if (paypal) "✓ También PayPal" else "+ PayPal") })
+            Spacer(Modifier.width(8.dp))
+        }
         if (providers.isNotEmpty()) Box {
             OutlinedButton(onClick = { menu = true }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Text(Payments.providerName(if (provider in providers) provider else providers.first()) + " ▾")
+                Text("Tarjeta: " + Payments.providerName(if (provider in providers) provider else providers.first()) + " ▾")
             }
             DropdownMenu(menu, { menu = false }) {
                 providers.forEach { p -> DropdownMenuItem(text = { Text(Payments.providerName(p)) }, onClick = { menu = false; onProvider(p) }) }
@@ -314,25 +335,34 @@ private fun ConnectDialog(provider: String, current: Payments.Account?, onDismis
     val fields = providerFields.getValue(provider)
     val values = remember { mutableStateMapOf<String, String>() }
     var env by remember { mutableStateOf(current?.env ?: "TEST") }
+    var rate by remember { mutableStateOf(app.settingsNow.payPaypalRate.takeIf { it > 0 }?.let { "%.2f".format(it / 100.0) } ?: "") }
+    val rateCents = rate.replace(",", ".").toDoubleOrNull()?.let { Math.round(it * 100) } ?: 0L
+    val isPaypal = provider == Payments.PAYPAL
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Al cambiar solo el ambiente se pueden dejar las claves vacías (se usan las que ya estaban).
-    val ok = (current != null && fields.all { values[it.key].isNullOrBlank() }) || fields.all { !values[it.key].isNullOrBlank() }
+    val ok = ((current != null && fields.all { values[it.key].isNullOrBlank() }) || fields.all { !values[it.key].isNullOrBlank() }) && (!isPaypal || rateCents in 1_00..1000_00)
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (current != null) "Claves de ${Payments.providerName(provider)}" else "Conectar ${Payments.providerName(provider)}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Estos datos te los da ${Payments.providerName(provider)} al afiliarte al cobro por internet. Se guardan cifrados en tu nube y no se vuelven a mostrar." +
+                Text((if (isPaypal) "Necesitas una cuenta PayPal Business. En developer.paypal.com → Apps & Credentials creas una app y copias el Client ID y el Secret."
+                    else "Estos datos te los da ${Payments.providerName(provider)} al afiliarte al cobro por internet.") + " Se guardan cifrados en tu nube y no se vuelven a mostrar." +
                     (if (current != null) " Deja los campos vacíos para cambiar solo el ambiente." else ""), fontSize = 13.sp, color = AppTheme.extra.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlatFilterChip(selected = env == "TEST", onClick = { env = "TEST" }, label = { Text("Pruebas") })
+                    FlatFilterChip(selected = env == "TEST", onClick = { env = "TEST" }, label = { Text(if (isPaypal) "Pruebas (sandbox)" else "Pruebas") })
                     FlatFilterChip(selected = env == "REAL", onClick = { env = "REAL" }, label = { Text("Real (cobra de verdad)") })
                 }
                 fields.forEach { f ->
                     TextInput(values[f.key] ?: "", { v -> values[f.key] = if (f.digits) v.filter(Char::isDigit).take(20) else v.take(120) }, f.label,
                         keyboard = if (f.digits) KeyboardType.Number else if (f.secret) KeyboardType.Password else KeyboardType.Text,
                         visual = if (f.secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
+                }
+                if (isPaypal) {
+                    TextInput(rate, { rate = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) }, "Tasa del dólar (RD$ por US$1)", keyboard = KeyboardType.Decimal,
+                        error = if (rate.isNotBlank() && rateCents !in 1_00..1000_00) "Escribe la tasa, por ejemplo 59.35" else null)
+                    if (rateCents > 0) Text("Ejemplo: un depósito de RD$500 se cobra como US$${"%.2f".format(Payments.usd(50_000, rateCents) / 100.0)}.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
@@ -341,7 +371,10 @@ private fun ConnectDialog(provider: String, current: Payments.Account?, onDismis
             Button(enabled = ok && !busy, onClick = {
                 busy = true; error = null
                 scope.launch {
-                    runCatching { app.graph.cloud!!.savePayAccount(provider, env, values.filterValues { it.isNotBlank() }) }
+                    runCatching {
+                        if (isPaypal) app.repo.updateSettings { it.copy(payPaypalRate = rateCents) }
+                        app.graph.cloud!!.savePayAccount(provider, env, values.filterValues { it.isNotBlank() })
+                    }
                         .onSuccess { app.toast(it.message); onDismiss() }.onFailure { error = it.message ?: "No se pudo conectar" }
                     busy = false
                 }
@@ -382,7 +415,7 @@ fun PaymentsReceivedScreen() {
     val monthName = remember { listOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")[Time.local(Time.now()).monthNumber - 1] }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Cobros recibidos", subtitle = "$monthName · ${month.size} ${if (month.size == 1) "cobro" else "cobros"} · ${Money.format(month.sumOf { it.amount }, s.currencySymbol)}", onBack = { app.back() }) {
-            if (Payments.linkProvider(s) != null && (app.graph.cloud != null || PayPreview.on)) Button(onClick = { newLink = PayLinkDraft(Payments.TO_SALE, concept = "Venta a distancia") },
+            if (Payments.linksOn(s) && (app.graph.cloud != null || PayPreview.on)) Button(onClick = { newLink = PayLinkDraft(Payments.TO_SALE, concept = "Venta a distancia") },
                 shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (phoneW) "+ Enlace" else "Nuevo enlace") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -413,7 +446,7 @@ fun PaymentsReceivedScreen() {
                 }
                 Text(if (tab == 2) "Un enlace pagado entra solo: el abono a su cuenta por cobrar, o queda pagado para descontarlo al registrar la venta (o la cotización). Uno vencido o anulado ya no se puede pagar."
                     else "Un depósito aprobado se descuenta al cobrar la reserva en la caja: va en la misma factura (e-CF) como pago con tarjeta. " +
-                    "Para devolver, hazlo en el portal de ${listOf("Azul", "CardNET").joinToString(" o ")} y márcalo aquí.", fontSize = 12.sp, color = ex.muted)
+                    "Para devolver, hazlo en el portal de Azul o CardNET (o en tu cuenta de PayPal) y márcalo aquí. Lo de PayPal se cobra en dólares: se ven los dos montos.", fontSize = 12.sp, color = ex.muted)
             }
         }
     }
@@ -454,8 +487,11 @@ private fun PaymentRow(p: Payment, wide: Boolean, currency: String, onRefund: ()
         Text(p.clientName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(p.concept, modifier = Modifier.weight(2f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(by, modifier = Modifier.weight(0.8f))
-        Text(p.card.ifBlank { "—" }, modifier = Modifier.weight(1.1f))
-        Text(Money.format(p.amount, currency), modifier = Modifier.weight(1f))
+        Text(p.card.ifBlank { "—" }, modifier = Modifier.weight(1.1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(Money.format(p.amount, currency))
+            if (p.usd > 0) Text(usdText(p.usd), fontSize = 12.sp, color = ex.muted)
+        }
         Column(Modifier.weight(2f)) {
             Pill(label, colors.first, colors.second)
             if (note.isNotBlank()) Text(note, fontSize = 12.sp, color = if (p.status == Payments.DECLINED) ex.danger else ex.muted, maxLines = 2)
@@ -466,7 +502,7 @@ private fun PaymentRow(p: Payment, wide: Boolean, currency: String, onRefund: ()
             Text(p.clientName, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(Money.format(p.amount, currency), fontWeight = FontWeight.Bold)
         }
-        Text("${p.concept} · $by" + (if (p.card.isNotBlank()) " · ${p.card}" else "") + " · ${Time.dateTime(p.createdAt)}", fontSize = 12.sp, color = ex.muted)
+        Text("${p.concept} · $by" + (if (p.usd > 0) " · ${usdText(p.usd)}" else "") + (if (p.card.isNotBlank()) " · ${p.card}" else "") + " · ${Time.dateTime(p.createdAt)}", fontSize = 12.sp, color = ex.muted)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Pill(label, colors.first, colors.second)
@@ -489,7 +525,7 @@ private fun RefundDialog(p: Payment, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (practice) "Es un cobro de práctica: no se movió dinero. Al marcarlo queda como devuelto."
-                    else "1. Entra al portal de ${Payments.providerName(p.provider)} y haz la devolución de esta transacción" +
+                    else "1. Entra ${if (p.provider == Payments.PAYPAL) "a tu cuenta de PayPal" else "al portal de " + Payments.providerName(p.provider)} y haz la devolución de esta transacción" +
                         (if (p.authCode.isNotBlank()) " (autorización ${p.authCode})" else "") + ".\n2. Luego márcala aquí como devuelta.", fontSize = 14.sp)
                 TextInput(note, { note = it.take(120) }, "Nota (opcional)")
             }
@@ -534,7 +570,7 @@ fun PayLinkDialog(draft: PayLinkDraft, onDismiss: () -> Unit) {
     val ex = AppTheme.extra
     val scope = rememberSafeScope()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    val provider = Payments.linkProvider(s)
+    val provider = Payments.linkProvider(s) ?: Payments.PAYPAL.takeIf { Payments.linkPaypal(s) }
     val free = draft.target == Payments.TO_SALE && draft.clientId == null
     var name by remember { mutableStateOf(draft.clientName) }
     var phone by remember { mutableStateOf(draft.phone) }
@@ -595,7 +631,9 @@ fun PayLinkDialog(draft: PayLinkDraft, onDismiss: () -> Unit) {
                     Text("Vence en", color = ex.muted, fontSize = 13.sp)
                     listOf(1, 3, 7, 15).forEach { d -> FlatFilterChip(selected = days == d, onClick = { days = d }, label = { Text(if (d == 1) "1 día" else "$d días") }) }
                 }
-                Text("Se cobra con ${Payments.providerName(provider)}" + (if (provider == Payments.PRACTICE) " (no se cobra nada)" else ""), fontSize = 13.sp, color = ex.muted)
+                Text("El cliente paga con " + listOfNotNull(Payments.linkProvider(s)?.let { "tarjeta (${Payments.providerName(it)})" },
+                    "PayPal (${usdText(Payments.usd(amount, s.payPaypalRate))})".takeIf { Payments.linkPaypal(s) }).joinToString(" o ") +
+                    (if (provider == Payments.PRACTICE) " · práctica: no se cobra nada" else ""), fontSize = 13.sp, color = ex.muted)
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(12.dp)) {
                     Text("Así le llega por WhatsApp:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(preview, fontSize = 13.sp)
@@ -681,5 +719,33 @@ private fun LinksList(links: List<com.vitrinapos.db.PayLink>, wide: Boolean, now
         com.vitrinapos.ui.components.ConfirmDialog("¿Anular el enlace de ${l.clientName}?", "Ya no se podrá pagar. Si todavía debe, puedes enviarle otro.", "Anular enlace",
             onConfirm = { scope.launch { runCatching { app.repo.cancelPayLink(l.id) }.onFailure { app.toast(it.message ?: "No se pudo") } } },
             onDismiss = { cancel = null }, destructive = true)
+    }
+}
+
+/** La tasa del dólar del negocio para PayPal (se cambia aquí). */
+@Composable
+private fun PaypalRate() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    var edit by remember { mutableStateOf(false) }
+    var text by remember(s.payPaypalRate) { mutableStateOf(if (s.payPaypalRate > 0) "%.2f".format(s.payPaypalRate / 100.0) else "") }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (!edit) {
+            Column(Modifier.weight(1f)) {
+                Text("Tasa del dólar de tu negocio", fontSize = 11.sp, color = AppTheme.extra.muted)
+                Text(if (s.payPaypalRate > 0) "RD$ ${"%.2f".format(s.payPaypalRate / 100.0)} por US$1" else "Sin tasa: PayPal no se ofrece", fontWeight = FontWeight.SemiBold,
+                    color = if (s.payPaypalRate > 0) MaterialTheme.colorScheme.onSurface else AppTheme.extra.warn)
+            }
+            TextButton(onClick = { edit = true }) { Text("Cambiar") }
+        } else {
+            TextInput(text, { text = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) }, "RD$ por US$1", Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+            TextButton(onClick = {
+                val c = text.replace(",", ".").toDoubleOrNull()?.let { Math.round(it * 100) } ?: 0L
+                if (c !in 1_00..1000_00) { app.toast("Escribe la tasa, por ejemplo 59.35"); return@TextButton }
+                scope.launch { runCatching { app.repo.updateSettings { it.copy(payPaypalRate = c) } }.onSuccess { edit = false }.onFailure { app.toast(it.message ?: "No se pudo") } }
+            }) { Text("Guardar") }
+        }
     }
 }

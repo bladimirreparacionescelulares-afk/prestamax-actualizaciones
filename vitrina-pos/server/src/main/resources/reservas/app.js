@@ -80,7 +80,8 @@
         add(root, h('div', { class: 'done' }, h('div', { class: 'check', text: '✓' }), h('h2', { text: '¡Pago recibido!' }),
           h('div', { class: 'when', text: (first ? 'Gracias, ' + first + '. ' : 'Gracias. ') + (l.left != null ? 'Ya está anotado en tu cuenta.' : 'Ya le llegó a ' + l.business + '.') })));
         add(root, h('div', { class: 'card rows' },
-          h('div', { class: 'r' }, h('span', { text: 'Pagaste' }), h('b', { text: money(l.amount, l.currency) + (l.card ? ' · ' + l.card : '') + (l.practice ? ' (práctica)' : '') })),
+          h('div', { class: 'r' }, h('span', { text: 'Pagaste' }), h('b', { text: (l.paidUsd ? usdText(l.paidUsd) : money(l.amount, l.currency)) + (l.card ? ' · ' + l.card : '') + (l.practice ? ' (práctica)' : '') })),
+          l.paidUsd ? h('div', { class: 'r' }, h('span', { text: 'Equivale a' }), h('b', { text: money(l.amount, l.currency) })) : null,
           l.paidAt ? h('div', { class: 'r' }, h('span', { text: 'Fecha' }), h('b', { text: l.paidAt })) : null,
           l.authCode ? h('div', { class: 'r' }, h('span', { text: 'Autorización' }), h('b', { text: l.authCode })) : null,
           l.concept ? h('div', { class: 'r' }, h('span', { text: 'Por' }), h('b', { text: l.concept })) : null,
@@ -99,12 +100,9 @@
         add(root, h('div', { class: 'card lines' }, h('h2', { style: 'margin:2px 0 4px', text: 'Detalle' }),
           (l.lines || []).map(function (x) { return h('div', { class: 'ln' }, h('div', null, x.name), h('b', { text: money(x.price, l.currency) })); }),
           h('div', { class: 'ln' }, h('span', { text: 'Para: ' + l.client }), h('span', { style: 'color:var(--muted)', text: 'Vence: ' + l.expires }))));
-        add(root, h('div', { class: 'opt' }, h('i', { class: 'rd' }), h('div', null, h('b', { text: 'Tarjeta de crédito o débito' }),
-          h('div', { class: 'brands' }, ['VISA', 'Mastercard', 'AMEX'].map(function (x) { return h('span', { text: x }); })))));
         if (l.practice) add(root, h('div', { class: 'practice', text: 'Modo práctica: el negocio está probando los pagos en línea. No se cobra nada y no se pide tarjeta.' }));
-        add(root, h('a', { class: 'btn paybtn', style: 'text-align:center;text-decoration:none', href: lapi + '/pagar', text: 'Pagar ' + money(l.amount, l.currency) }));
-        add(root, h('div', { class: 'lock' }, h('span', { text: '🔒' }), h('span', { text: l.practice ? 'En práctica no escribes ninguna tarjeta.'
-          : 'Escribirás tu tarjeta en la página segura del banco (' + l.payBy + '). ' + l.business + ' nunca ve tus datos.' })));
+        add(root, payChooser({ amount: l.amount, currency: l.currency, card: l.cardOffered, usd: l.paypalUsd, practice: l.practice, payBy: l.payBy, business: l.business,
+          cardHref: lapi + '/pagar', paypalHref: lapi + '/pagar?m=paypal', cardText: 'Pagar ' + money(l.amount, l.currency) }));
       }
       if (l.whatsapp && l.state === 'OPEN') add(root, h('div', { class: 'foot' }, h('a', { href: 'https://wa.me/' + l.whatsapp, target: '_blank', rel: 'noopener', text: '¿Preguntas? Escríbenos por WhatsApp' })));
       add(root, h('div', { class: 'powered', text: 'Pagos con Vitrina POS' }));
@@ -387,7 +385,7 @@
       add(root, h('div', { class: 'card rows' },
         h('div', { class: 'r' }, h('span', { text: 'Código de reserva' }), h('b', { text: b.code })),
         h('div', { class: 'r' }, h('span', { text: 'Cuándo' }), h('b', { text: b.whenText })),
-        h('div', { class: 'r' }, h('span', { text: 'Pagado' }), h('b', { text: money(b.paid, b.currency) + (b.payCard ? ' · ' + b.payCard : '') + (b.practice ? ' (práctica)' : '') })),
+        h('div', { class: 'r' }, h('span', { text: 'Pagado' }), h('b', { text: (b.paidUsd ? usdText(b.paidUsd) + ' (' + money(b.paid, b.currency) + ')' : money(b.paid, b.currency)) + (b.payCard ? ' · ' + b.payCard : '') + (b.practice ? ' (práctica)' : '') })),
         h('div', { class: 'r' }, h('span', { text: 'Pagas al llegar' }), h('b', { text: money(b.rest, b.currency) })),
         b.cancelBefore ? h('div', { class: 'r' }, h('span', { text: 'Cancelas gratis hasta' }), h('b', { text: b.cancelBefore })) : null));
       add(root, h('div', { class: 'foot' }, h('button', { class: 'link', onclick: function () { window.print(); }, text: '⬇ Guardar comprobante' })));
@@ -434,13 +432,10 @@
       h('div', { class: 'ln tot' }, h('span', { text: 'Total' }), h('b', { text: money(b.total, b.currency) }))));
     add(root, h('div', { class: 'paybox' }, h('small', { text: 'PAGA AHORA SOLO EL DEPÓSITO' }), h('div', { class: 'big', text: money(b.deposit, b.currency) }),
       h('p', { text: 'El resto (' + money(b.total - b.deposit, b.currency) + ') lo pagas al llegar. Si cancelas antes de las ' + b.cancelBefore + ', te lo devolvemos completo.' })));
-    add(root, h('div', { class: 'opt' }, h('i', { class: 'rd' }), h('div', null, h('b', { text: 'Tarjeta de crédito o débito' }),
-      h('div', { class: 'brands' }, ['VISA', 'Mastercard', 'AMEX'].map(function (x) { return h('span', { text: x }); })))));
     if (b.practice) add(root, h('div', { class: 'practice', text: 'Modo práctica: este negocio está probando los pagos en línea. No se cobra nada y no se pide tarjeta.' }));
-    add(root, h('a', { class: 'btn paybtn', style: 'text-align:center;text-decoration:none', href: api + '/r/' + encodeURIComponent(b.code) + '/pagar?k=' + encodeURIComponent(b.secret),
-      text: 'Pagar ' + money(b.deposit, b.currency) + ' y reservar' }));
-    add(root, h('div', { class: 'lock' }, h('span', { text: '🔒' }), h('span', { text: b.practice ? 'En práctica no escribes ninguna tarjeta.'
-      : 'Escribirás tu tarjeta en la página segura del banco (' + b.payBy + '). ' + b.business + ' nunca ve tus datos.' })));
+    var payHref = api + '/r/' + encodeURIComponent(b.code) + '/pagar?k=' + encodeURIComponent(b.secret);
+    add(root, payChooser({ amount: b.deposit, currency: b.currency, card: b.cardOffered, usd: b.paypalUsd, practice: b.practice, payBy: b.payBy, business: b.business,
+      cardHref: payHref, paypalHref: payHref + '&m=paypal', cardText: 'Pagar ' + money(b.deposit, b.currency) + ' y reservar', paypalSuffix: ' y reservar' }));
     var tm = h('div', { class: 'timer' });
     add(root, tm);
     (function tick() {
@@ -454,6 +449,38 @@
     add(root, h('div', { class: 'foot' }, h('button', { class: 'link red', onclick: function () { cancelIt(b); }, text: 'Cancelar reserva' })));
     add(root, h('div', { class: 'powered', text: 'Reservas con Vitrina POS' }));
     window.scrollTo(0, 0);
+  }
+
+  // ---------- Cómo paga: tarjeta o PayPal (en dólares) ----------
+  function usdText(c) { return 'US$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function payChooser(o) {
+    var wrap = h('div');
+    var both = o.card && o.usd > 0;
+    var method = o.card ? 'card' : 'paypal';
+    function draw() {
+      clear(wrap);
+      if (both) {
+        add(wrap, h('div', { class: 'howpay', text: '¿Cómo pagas?' }));
+        add(wrap, h('button', { class: 'opt' + (method === 'card' ? '' : ' off'), onclick: function () { method = 'card'; draw(); } }, h('i', { class: 'rd' }),
+          h('div', { style: 'flex:1;text-align:left' }, h('b', { text: 'Tarjeta de crédito o débito' }),
+            h('div', { class: 'brands' }, ['VISA', 'Mastercard', 'AMEX'].map(function (x) { return h('span', { text: x }); }))),
+          h('b', { text: money(o.amount, o.currency) })));
+      }
+      if (o.usd > 0 && (both || !o.card)) add(wrap, h('button', { class: 'opt' + (method === 'paypal' ? '' : ' off'), onclick: function () { method = 'paypal'; draw(); } }, h('i', { class: 'rd' }),
+        h('div', { style: 'flex:1;text-align:left' }, h('span', { class: 'pp' }, 'Pay', h('i', { text: 'Pal' })),
+          h('div', { class: 'ppsub', text: 'Se cobra en dólares · equivale a ' + money(o.amount, o.currency) })),
+        h('b', { text: usdText(o.usd) })));
+      else if (!both) add(wrap, h('div', { class: 'opt' }, h('i', { class: 'rd' }), h('div', null, h('b', { text: 'Tarjeta de crédito o débito' }),
+        h('div', { class: 'brands' }, ['VISA', 'Mastercard', 'AMEX'].map(function (x) { return h('span', { text: x }); })))));
+      var pp = method === 'paypal';
+      add(wrap, h('a', { class: 'btn paybtn' + (pp ? ' ppbtn' : ''), style: 'text-align:center;text-decoration:none', href: pp ? o.paypalHref : o.cardHref,
+        text: pp ? 'Pagar ' + usdText(o.usd) + ' con PayPal' + (o.paypalSuffix || '') : o.cardText }));
+      add(wrap, h('div', { class: 'lock' }, h('span', { text: '🔒' }), h('span', { text: o.practice && !pp ? 'En práctica no escribes ninguna tarjeta.'
+        : pp ? 'Entras a tu cuenta de PayPal (o pagas con tarjeta ahí). ' + o.business + ' nunca ve tus datos.'
+        : 'Escribirás tu tarjeta en la página segura del banco (' + o.payBy + '). ' + o.business + ' nunca ve tus datos.' })));
+    }
+    draw();
+    return wrap;
   }
 
   function refresh() {

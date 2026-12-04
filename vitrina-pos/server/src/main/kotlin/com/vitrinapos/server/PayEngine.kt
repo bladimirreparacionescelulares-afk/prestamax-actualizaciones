@@ -13,6 +13,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.jsonObject
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -58,12 +61,13 @@ class PayEngine(private val tenants: Tenants) {
         val required = mapOf(
             Payments.AZUL to listOf("merchantId", "merchantName", "authKey"),
             Payments.CARDNET to listOf("merchantNumber", "merchantTerminal", "merchantType", "merchantName"),
+            Payments.PAYPAL to listOf("clientId", "secret"),
         )
 
         fun azulPage(env: String) = if (env == REAL) "https://pagos.azul.com.do/PaymentPage/Default.aspx" else "https://pruebas.azul.com.do/PaymentPage/Default.aspx"
         fun cardnetBase(env: String) = if (env == REAL) "https://ecommerce.cardnet.com.do" else "https://labservicios.cardnet.com.do"
         /** Hosts a los que la página de pago puede mandar el formulario. */
-        const val FORM_HOSTS = "https://pagos.azul.com.do https://pruebas.azul.com.do https://ecommerce.cardnet.com.do https://labservicios.cardnet.com.do"
+        const val FORM_HOSTS = "https://pagos.azul.com.do https://pruebas.azul.com.do https://ecommerce.cardnet.com.do https://labservicios.cardnet.com.do https://www.paypal.com https://www.sandbox.paypal.com"
 
         fun hmac512(key: String, data: ByteArray): String {
             val mac = Mac.getInstance("HmacSHA512")
@@ -131,6 +135,86 @@ class PayEngine(private val tenants: Tenants) {
         }
     }
 
+
+    // ---------- PayPal (Orders v2): pedido en dólares → el cliente lo aprueba en PayPal → se cobra al volver ----------
+
+    data class PaypalKeys(val clientId: String, val secret: String, val live: Boolean)
+
+    /** Llamada a PayPal (se cambia en las pruebas): método, dirección, cuerpo y encabezados; devuelve código y cuerpo. */
+    var paypalHttp: (String, String, String?, Map<String, String>) -> Pair<Int, String> = { method, url, body, headers ->
+        val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30))
+        headers.forEach { (k, v) -> b.header(k, v) }
+        b.method(method, if (body != null) HttpRequest.BodyPublishers.ofString(body) else HttpRequest.BodyPublishers.noBody())
+        val r = client.send(b.build(), HttpResponse.BodyHandlers.ofString())
+        r.statusCode() to r.body()
+    }
+    private fun paypalBase(k: PaypalKeys) = if (k.live) "https://api-m.paypal.com" else "https://api-m.sandbox.paypal.com"
+
+    private fun paypalToken(k: PaypalKeys): String {
+        val basic = Base64.getEncoder().encodeToString("${k.clientId}:${k.secret}".toByteArray())
+        val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v1/oauth2/token", "grant_type=client_credentials",
+            mapOf("Authorization" to "Basic $basic", "Content-Type" to "application/x-www-form-urlencoded", "Accept" to "application/json")) }
+            .getOrElse { throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
+        val t = runCatching { json.parseToJsonElement(text).jsonObject["access_token"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+        if (code !in 200..299 || t.isNullOrBlank()) throw ApiError(HttpStatusCode.BadGateway, "PayPal no aceptó las claves")
+        return t
+    }
+
+    fun usdValue(cents: Long) = String.format(java.util.Locale.US, "%d.%02d", cents / 100, cents % 100)
+
+    /** Prueba las claves pidiendo un permiso a PayPal. */
+    fun paypalTest(k: PaypalKeys) { paypalToken(k) }
+
+    /** Crea el pedido y devuelve su número y la dirección para aprobarlo en PayPal. */
+    fun paypalCreate(k: PaypalKeys, order: String, usd: Long, description: String, returnUrl: String, cancelUrl: String, brand: String = "Vitrina POS"): Pair<String, String> {
+        val body = buildJsonObject {
+            put("intent", "CAPTURE")
+            put("purchase_units", kotlinx.serialization.json.buildJsonArray {
+                add(buildJsonObject {
+                    put("reference_id", order); put("custom_id", order); put("description", description.take(120))
+                    put("amount", buildJsonObject { put("currency_code", "USD"); put("value", usdValue(usd)) })
+                })
+            })
+            put("payment_source", buildJsonObject { put("paypal", buildJsonObject { put("experience_context", buildJsonObject {
+                put("brand_name", brand.take(120).ifBlank { "Vitrina POS" }); put("locale", "es-DO"); put("user_action", "PAY_NOW")
+                put("shipping_preference", "NO_SHIPPING"); put("return_url", returnUrl); put("cancel_url", cancelUrl)
+            }) }) })
+        }.toString()
+        val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v2/checkout/orders", body,
+            mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Content-Type" to "application/json", "PayPal-Request-Id" to order)) }
+            .getOrElse { if (it is ApiError) throw it; throw ApiError(HttpStatusCode.BadGateway, "No se pudo hablar con PayPal. Inténtalo otra vez.") }
+        val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+        val id = j?.get("id")?.jsonPrimitive?.contentOrNull
+        val link = j?.get("links")?.jsonArray?.map { it.jsonObject }?.firstOrNull { it["rel"]?.jsonPrimitive?.contentOrNull in setOf("payer-action", "approve") }
+            ?.get("href")?.jsonPrimitive?.contentOrNull
+        if (code !in 200..299 || id.isNullOrBlank() || link.isNullOrBlank()) throw ApiError(HttpStatusCode.BadGateway, "PayPal no aceptó el pedido ($code)")
+        return id to link
+    }
+
+    /** Cobra el pedido aprobado; solo vale si quedó COMPLETED por el monto exacto en dólares. */
+    fun paypalCapture(k: PaypalKeys, orderId: String, usd: Long): PayOutcome {
+        val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v2/checkout/orders/$orderId/capture", "{}",
+            mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Content-Type" to "application/json", "PayPal-Request-Id" to "cap-$orderId")) }
+            .getOrElse { return PayOutcome(Payments.DECLINED, message = "No se pudo confirmar con PayPal") }
+        val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return PayOutcome(Payments.DECLINED, message = "PayPal no respondió bien ($code)")
+        val cap = runCatching { j["purchase_units"]!!.jsonArray[0].jsonObject["payments"]!!.jsonObject["captures"]!!.jsonArray[0].jsonObject }.getOrNull()
+        val ok = code in 200..299 && j["status"]?.jsonPrimitive?.contentOrNull == "COMPLETED" && cap?.get("status")?.jsonPrimitive?.contentOrNull == "COMPLETED"
+        val value = cap?.get("amount")?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull
+        val cur = cap?.get("amount")?.jsonObject?.get("currency_code")?.jsonPrimitive?.contentOrNull
+        if (!ok) return PayOutcome(Payments.DECLINED, message = "PayPal no completó el pago")
+        if (value != usdValue(usd) || cur != "USD") return PayOutcome(Payments.DECLINED, message = "El monto cobrado por PayPal no corresponde")
+        val email = runCatching { j["payment_source"]!!.jsonObject["paypal"]!!.jsonObject["email_address"]!!.jsonPrimitive.content }.getOrNull()
+        return PayOutcome(Payments.APPROVED, cap?.get("id")?.jsonPrimitive?.contentOrNull.orEmpty().take(20), maskEmail(email) ?: "PayPal", orderId)
+    }
+
+    /** "ana.rosario@gmail.com" → "an••@gmail.com" (para reconocerlo sin mostrar la cuenta completa). */
+    private fun maskEmail(e: String?): String? = e?.takeIf { '@' in it }?.let { it.substringBefore('@').take(2) + "••@" + it.substringAfter('@') }
+
+    /** Claves de PayPal de un negocio (guardadas cifradas en su nube). */
+    fun paypalKeysOf(repo: Repository): PaypalKeys? = creds(repo, Payments.PAYPAL)?.let { c ->
+        PaypalKeys(c.fields["clientId"].orEmpty(), c.fields["secret"].orEmpty(), c.env == REAL).takeIf { it.clientId.isNotBlank() && it.secret.isNotBlank() }
+    }
+
     // ---------- Claves ----------
 
     private fun key(provider: String) = "pay.$provider"
@@ -154,7 +238,7 @@ class PayEngine(private val tenants: Tenants) {
         if (provider == Payments.AZUL && merged["merchantId"].orEmpty().any { !it.isDigit() }) throw ApiError(HttpStatusCode.BadRequest, "El número de comercio de Azul lleva solo números")
         val c = PayCreds(provider, env, merged)
         repo.metaPut(key(provider), Base64.getEncoder().encodeToString(repo.platform.protect(json.encodeToString(PayCreds.serializer(), c).toByteArray())))
-        val id = if (provider == Payments.AZUL) merged["merchantId"].orEmpty() else merged["merchantNumber"].orEmpty()
+        val id = when (provider) { Payments.AZUL -> merged["merchantId"]; Payments.PAYPAL -> merged["clientId"]; else -> merged["merchantNumber"] }.orEmpty()
         val accounts = Payments.parseAccounts(repo.currentSettings().payAccounts).filter { it.provider != provider } + Payments.Account(provider, env, id.takeLast(4))
         repo.applyLocal(Op.SaveSettings(mapOf("payAccounts" to Payments.formatAccounts(accounts))), who, "Nube")
     }
@@ -166,6 +250,7 @@ class PayEngine(private val tenants: Tenants) {
         val values = mutableMapOf("payAccounts" to Payments.formatAccounts(accounts))
         // Si los depósitos se cobraban con ese proveedor, se apagan (la página deja de pedir depósito al instante).
         if (s.payDepositProvider == provider) values["payDeposit"] = "false"
+        if (provider == Payments.PAYPAL) { values["payDepositPaypal"] = "false"; values["payLinkPaypal"] = "false" }
         repo.applyLocal(Op.SaveSettings(values), who, "Nube")
     }
 
@@ -173,6 +258,10 @@ class PayEngine(private val tenants: Tenants) {
     fun test(repo: Repository, provider: String): String {
         val c = creds(repo, provider) ?: throw ApiError(HttpStatusCode.BadRequest, "${Payments.providerName(provider)} no está conectado")
         return when (provider) {
+            Payments.PAYPAL -> {
+                paypalTest(paypalKeysOf(repo)!!)
+                "PayPal respondió bien: las claves funcionan (${if (c.env == REAL) "cuenta real" else "sandbox de pruebas"})."
+            }
             Payments.CARDNET -> {
                 cardnetSession(c, "PRUEBA" + Secure.digits(4), 100, "https://localhost/ok", "https://localhost/no")
                 "CardNET respondió bien: las claves funcionan (${if (c.env == REAL) "ambiente real" else "ambiente de pruebas"})."
