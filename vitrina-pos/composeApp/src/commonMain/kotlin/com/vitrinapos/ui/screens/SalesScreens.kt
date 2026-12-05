@@ -2,6 +2,8 @@
 
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.classifiedExpenses
+
 import com.vitrinapos.data.mainEcf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -848,6 +850,12 @@ fun CashScreen() {
         // Gasto con comprobante de gasto menor (E43): solo si la facturación electrónica está activa.
         val canE43 = kind == com.vitrinapos.data.CashMoveType.EXPENSE && app.settings.fiscalEnabled
         var e43 by remember(kind) { mutableStateOf(false) }
+        var cat by remember(kind) { mutableStateOf("") }
+        var catTouched by remember(kind) { mutableStateOf(false) }
+        val known by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>(), kind) { value = app.repo.classifiedExpenses() }
+        val cats = com.vitrinapos.data.Accounting.categories(app.settings)
+        // Vitrina aprende: sugiere la categoría por lo que se escribe (si no se eligió a mano).
+        if (!catTouched) com.vitrinapos.data.Accounting.suggest(why, known, cats)?.let { if (it != cat) cat = it }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { moveKind = null },
             title = { Text(when (kind) { com.vitrinapos.data.CashMoveType.IN -> "Entrada de efectivo"; com.vitrinapos.data.CashMoveType.EXPENSE -> "Gasto"; else -> "Retiro de efectivo" }) },
@@ -863,6 +871,10 @@ fun CashScreen() {
                         listOf("Parqueo", "Peaje", "Transporte", "Mensajería").forEach { c ->
                             com.vitrinapos.ui.components.FlatFilterChip(selected = why.startsWith(c), onClick = { why = if (why.isBlank() || why.startsWith(c)) c else "$c · $why" }, label = { Text(c) })
                         }
+                    }
+                    if (kind == com.vitrinapos.data.CashMoveType.EXPENSE) {
+                        Text("Categoría", fontSize = 12.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
+                        CategoryChips(cats, cat) { cat = it; catTouched = true }
                     }
                     if (canE43) androidx.compose.material3.Surface(
                         onClick = { e43 = !e43 }, shape = RoundedCornerShape(12.dp),
@@ -880,10 +892,10 @@ fun CashScreen() {
             },
             confirmButton = {
                 TextButton(enabled = (amt ?: 0) > 0 && why.isNotBlank(), onClick = {
-                    val a = amt ?: 0; val n = why; val withE43 = canE43 && e43
+                    val a = amt ?: 0; val n = why; val withE43 = canE43 && e43; val c = if (kind == com.vitrinapos.data.CashMoveType.EXPENSE) cat else ""
                     moveKind = null
                     scope.launch {
-                        runCatching { app.repo.cashMove(kind, a, n, withE43) }
+                        runCatching { app.repo.cashMove(kind, a, n, withE43, c) }
                             .onSuccess { encf -> refresh++; app.toast(if (encf != null) "Gasto guardado con su comprobante $encf" else "Movimiento guardado") }
                             .onFailure { app.toast(it.message ?: "No se pudo guardar") }
                     }

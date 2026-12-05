@@ -129,7 +129,13 @@ sealed class Op {
     @Serializable @SerialName("cashMove")
     data class CashMove(val deviceId: String, val kind: String, val amount: Long, val note: String, val user: String,
         /** Gasto con su comprobante de gasto menor (E43). */
-        val ecf43: Boolean = false) : Op()
+        val ecf43: Boolean = false,
+        /** Contabilidad: categoría del gasto. */
+        val category: String = "") : Op()
+
+    /** Contabilidad: la categoría de un gasto ([source] "cash" = de la caja, "payable" = cuenta por pagar). */
+    @Serializable @SerialName("expenseCategory")
+    data class SetExpenseCategory(val source: String, val id: Long, val category: String) : Op()
 
     /**
      * Abono a ventas a crédito. Con [saleId] va a esa venta; si no, a las ventas pendientes del cliente, de la más vieja a la más nueva.

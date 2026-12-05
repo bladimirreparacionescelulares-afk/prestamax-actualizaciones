@@ -1,0 +1,4 @@
+-- Contabilidad ligera: categoría de los gastos (caja y cuentas por pagar) y de dónde salió un movimiento de caja.
+ALTER TABLE cashMove ADD COLUMN category TEXT NOT NULL DEFAULT '';
+ALTER TABLE cashMove ADD COLUMN ref TEXT NOT NULL DEFAULT '';
+ALTER TABLE payable ADD COLUMN category TEXT NOT NULL DEFAULT '';

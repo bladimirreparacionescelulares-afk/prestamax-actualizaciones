@@ -16,7 +16,9 @@ CREATE TABLE payable (
   userName TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  -- Contabilidad: categoría del gasto
+  category TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX payable_status ON payable(status);
 CREATE INDEX payable_purchase ON payable(purchaseId);
@@ -91,3 +93,12 @@ UPDATE payablePayment SET status = ? WHERE id = ?;
 -- Reportes para la DGII: cuentas con número de comprobante anotadas en un mes.
 withDocBetween:
 SELECT * FROM payable WHERE status != 'VOID' AND docNumber != '' AND createdAt >= ? AND createdAt < ? ORDER BY createdAt;
+
+setCategory:
+UPDATE payable SET category = ? WHERE id = ?;
+
+createdBetween:
+SELECT * FROM payable WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;
+
+openAll:
+SELECT * FROM payable WHERE status = 'OPEN';

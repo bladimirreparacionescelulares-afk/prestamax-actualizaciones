@@ -113,6 +113,9 @@ data class AppSettings(
     val payDepositPaypal: Boolean = false,
     val payLinkPaypal: Boolean = false,
     /** Báscula: leer etiquetas de peso variable en la caja; con qué empiezan, qué traen (WEIGHT/PRICE), largo del código, unidad y decimales. */
+    /** Contabilidad: categorías de gastos (separadas por ;) y correo del contador. */
+    val expenseCats: String = "Alquiler;Luz, agua e internet;Nómina y comisiones;Transporte;Mantenimiento;Publicidad;Otros",
+    val accountantEmail: String = "",
     val scaleOn: Boolean = false,
     val scalePrefixes: String = "20",
     val scaleMode: String = "WEIGHT",
@@ -273,6 +276,8 @@ data class AppSettings(
         "payPaypalRate" to payPaypalRate.toString(),
         "payDepositPaypal" to payDepositPaypal.toString(),
         "payLinkPaypal" to payLinkPaypal.toString(),
+        "expenseCats" to expenseCats,
+        "accountantEmail" to accountantEmail,
         "scaleOn" to scaleOn.toString(),
         "scalePrefixes" to scalePrefixes,
         "scaleMode" to scaleMode,
@@ -429,6 +434,8 @@ data class AppSettings(
                 payPaypalRate = l("payPaypalRate", d.payPaypalRate).coerceAtLeast(0),
                 payDepositPaypal = b("payDepositPaypal", d.payDepositPaypal),
                 payLinkPaypal = b("payLinkPaypal", d.payLinkPaypal),
+                expenseCats = s("expenseCats", d.expenseCats).ifBlank { d.expenseCats },
+                accountantEmail = s("accountantEmail", d.accountantEmail),
                 scaleOn = b("scaleOn", d.scaleOn),
                 scalePrefixes = s("scalePrefixes", d.scalePrefixes),
                 scaleMode = s("scaleMode", d.scaleMode),

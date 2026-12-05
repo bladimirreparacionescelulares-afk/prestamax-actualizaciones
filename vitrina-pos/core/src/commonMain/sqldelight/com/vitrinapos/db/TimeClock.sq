@@ -49,3 +49,6 @@ SELECT * FROM commissionPay WHERE fromAt = ? AND toAt = ? ORDER BY paidAt;
 
 setWork:
 UPDATE appUser SET schedule = ?, clockRequired = ?, salesPct = ? WHERE id = ?;
+
+paysBetween:
+SELECT * FROM commissionPay WHERE paidAt >= ? AND paidAt < ? ORDER BY paidAt;

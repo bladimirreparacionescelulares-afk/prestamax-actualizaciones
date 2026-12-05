@@ -975,6 +975,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         if (op.kind != CashMoveType.IN && op.amount > expectedCashSync(session))
                             throw RuleException("No hay tanto efectivo en la caja")
                         db.cashSessionQueries.insertMove(session.id, op.kind, op.amount, op.note.trim(), op.user, now)
+                        if (op.category.isNotBlank() && op.kind == CashMoveType.EXPENSE) db.cashSessionQueries.setLastMove(op.category.trim().take(40), "")
                         // Gasto con comprobante de gasto menor (E43).
                         if (op.ecf43 && op.kind == CashMoveType.EXPENSE) {
                             if (!fiscal.active) throw RuleException("Activa la facturación electrónica para emitir el comprobante de gasto menor")
@@ -1082,6 +1083,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
                     is Op.SetUserProfile -> { setUserProfileLocal(op); JsonNull }
                     is Op.ClockPunch -> { clockLocal(op, now); JsonNull }
+                    is Op.SetExpenseCategory -> {
+                        val c = op.category.trim().take(40)
+                        when (op.source) {
+                            "cash" -> db.cashSessionQueries.setMoveCategory(c, op.id)
+                            "payable" -> db.payableQueries.setCategory(c, op.id)
+                            else -> throw RuleException("Gasto no válido")
+                        }
+                        JsonNull
+                    }
                     is Op.ClockFix -> { clockFixLocal(op, now); JsonNull }
                     is Op.SetUserWork -> {
                         db.appUserQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
@@ -1526,8 +1536,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.method == PaymentMethods.CASH) {
             val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
             if (session == null && currentSettings().requireCash) throw RuleException("La caja de este equipo está cerrada. Ábrela para pagar en efectivo.")
-            if (session != null) db.cashSessionQueries.insertMove(session.id, CashMoveType.EXPENSE, op.amount,
-                "Pago a ${p.supplierName.ifBlank { p.concept }}" + if (p.supplierName.isNotBlank()) " · ${p.concept}" else "", op.user, now)
+            if (session != null) {
+                db.cashSessionQueries.insertMove(session.id, CashMoveType.EXPENSE, op.amount,
+                    "Pago a ${p.supplierName.ifBlank { p.concept }}" + if (p.supplierName.isNotBlank()) " · ${p.concept}" else "", op.user, now)
+                // Contabilidad: ya cuenta como gasto (o compra) en la cuenta por pagar; aquí solo es la salida del efectivo.
+                db.cashSessionQueries.setLastMove(p.category, "payable:${p.id}")
+            }
         }
         db.payableQueries.insertPayment(p.id, op.amount, op.method, op.note.trim(), op.user, op.deviceId, now)
         val payId = db.payableQueries.lastId().executeAsOne()
@@ -2452,6 +2466,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.IssueDebitNote -> "Nota de débito" to join(op.concept, m(op.amount))
             is Op.SetUserPermissions -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió permisos" to it.name }
             is Op.ClockPunch -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { "Ponchó: ${Attendance.label(op.kind).lowercase()}" to it.name }
+            is Op.SetExpenseCategory -> null
             is Op.ClockFix -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { "Corrigió la asistencia" to "${it.name} · ${op.day} · ${op.reason}" }
             is Op.SetUserWork -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió el horario o la comisión" to it.name }
             is Op.MarkCommissionPaid -> "Pagó comisión" to "${op.name} · ${Money.format(op.amount, currentSettings().currencySymbol)}"
@@ -4265,8 +4280,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Devuelve el e-NCF del comprobante de gasto menor, si se emitió. */
-    suspend fun cashMove(kind: String, amount: Long, note: String, ecf43: Boolean = false): String? =
-        (run(Op.CashMove(deviceId, kind, amount, note, userName, ecf43)) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    suspend fun cashMove(kind: String, amount: Long, note: String, ecf43: Boolean = false, category: String = ""): String? =
+        (run(Op.CashMove(deviceId, kind, amount, note, userName, ecf43, category)) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /** Carnet del socio: (código, clave). */
     suspend fun washMemberCard(id: Long): Pair<String, String> =
@@ -4455,6 +4470,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     // ================= Usuarios =================
 
     suspend fun setUserProfile(p: Op.SetUserProfile) { run(p) }
+
+    /** Contabilidad: la categoría de un gasto de la caja o de una cuenta por pagar. */
+    suspend fun setExpenseCategory(source: String, id: Long, category: String) { run(Op.SetExpenseCategory(source, id, category)) }
+    /** Efectivo esperado de una caja (sin cambiar de hilo: para cálculos que ya van en segundo plano). */
+    fun expectedCashNow(session: CashSession): Long = expectedCashSync(session)
 
     // ---------- Empleados: ponchado y comisiones ----------
 

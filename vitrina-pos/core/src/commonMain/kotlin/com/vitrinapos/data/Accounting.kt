@@ -1,0 +1,252 @@
+package com.vitrinapos.data
+
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+
+/**
+ * Contabilidad ligera: lo que ganó el negocio en el mes, el ITBIS, lo que tiene y el paquete para el contador.
+ * No es un sistema contable: resume lo que ya está en Vitrina (ventas, compras, gastos, caja, cuentas).
+ */
+object Accounting {
+    const val CASH = "cash"
+    const val PAYABLE = "payable"
+    const val COMMISSION = "commission"
+    const val COMMISSIONS = "Nómina y comisiones"
+
+    fun categories(s: AppSettings) = s.expenseCats.split(';').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    /** Un gasto del mes: de la caja, de una cuenta por pagar o una comisión pagada. */
+    data class Expense(val source: String, val id: Long, val date: Long, val text: String, val detail: String, val amount: Long, val category: String)
+
+    data class Month(
+        val year: Int, val month: Int,
+        val sales: Long, val cost: Long, val salesTax: Long, val count: Int,
+        val expenses: List<Expense>,
+        val itbisSales: Long, val itbisPurchases: Long, val itbisToPay: Long,
+    ) {
+        val gross get() = sales - cost
+        val margin get() = if (sales > 0) gross * 100.0 / sales else 0.0
+        val totalExpenses get() = expenses.sumOf { it.amount }
+        val profit get() = gross - totalExpenses
+        val unclassified get() = expenses.filter { it.category.isBlank() }
+        fun byCategory(): List<Pair<String, Long>> = expenses.groupBy { it.category }.map { (c, l) -> c to l.sumOf { it.amount } }
+            .sortedWith(compareBy({ it.first.isBlank() }, { -it.second }))
+    }
+
+    data class Holdings(val cash: Long, val inventory: Long, val receivable: Long, val payable: Long)
+
+    /** Una línea del libro diario. */
+    data class Entry(val date: Long, val account: String, val detail: String, val debit: Long, val credit: Long)
+
+    fun range(year: Int, month: Int): Pair<Long, Long> {
+        val d = LocalDate(year, month, 1)
+        return Time.startOfDay(d) to Time.startOfDay(d.plus(DatePeriod(months = 1)))
+    }
+
+    fun monthName(year: Int, month: Int) =
+        listOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")[month - 1] + " $year"
+
+    /** El pago de una cuenta en efectivo (ya cuenta en la cuenta por pagar) o un pago viejo con el mismo texto. */
+    internal fun isPayablePayment(ref: String, note: String) = ref.startsWith("payable:") || (ref.isEmpty() && note.startsWith("Pago a "))
+
+    /** Las cuentas por pagar que son gasto (no las compras de mercancía ni las retenciones para la DGII). */
+    internal fun isExpensePayable(kind: String, supplier: String, concept: String) =
+        (kind == Payables.EXPENSE || kind == Payables.OTHER) && !(supplier == "DGII" && concept.startsWith("Retenciones"))
+
+    /** Sugiere una categoría por lo que se escribió, mirando gastos anteriores ya clasificados. */
+    fun suggest(text: String, known: List<Pair<String, String>>, cats: List<String>): String? {
+        val t = text.trim().lowercase()
+        if (t.length < 3) return null
+        val words = t.split(' ', ',', '.', '·').filter { it.length >= 4 }
+        known.lastOrNull { (k, c) -> c.isNotBlank() && k.lowercase().split(' ', ',', '.', '·').any { it.length >= 4 && it in words } }?.let { return it.second }
+        // Palabras comunes en República Dominicana.
+        val hints = mapOf(
+            "Luz, agua e internet" to listOf("edenorte", "edesur", "edeeste", "luz", "agua", "inapa", "caasd", "coraasan", "internet", "claro", "altice", "viva", "wind", "teléfono", "telefono"),
+            "Alquiler" to listOf("alquiler", "renta", "local"),
+            "Transporte" to listOf("gasolina", "gasoil", "combustible", "pasaje", "taxi", "uber", "peaje", "parqueo", "delivery", "mensajería", "mensajeria", "transporte"),
+            "Mantenimiento" to listOf("reparación", "reparacion", "mantenimiento", "limpieza", "pintura", "plomero", "electricista"),
+            "Publicidad" to listOf("publicidad", "anuncio", "facebook", "instagram", "volantes", "letrero"),
+            COMMISSIONS to listOf("sueldo", "salario", "nómina", "nomina", "comisión", "comision", "quincena"),
+        )
+        return hints.entries.firstOrNull { (cat, ws) -> cat in cats && ws.any { t.contains(it) } }?.key
+    }
+}
+
+/** El resumen del mes: ventas, costo, gastos por categoría e ITBIS. */
+suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month {
+    val (from, to) = Accounting.range(year, month)
+    val dgii = runCatching { dgiiMonth(year, month) }.getOrNull()
+    return withContext(platform.io) {
+        val sales = db.saleQueries.selectBetween(from, to).executeAsList().filter { it.status != SaleStatus.VOID }
+        val returns = db.inventoryQueries.returnsBetween(from, to).executeAsList()
+        val net = sales.sumOf { it.total - it.tax } - returns.sumOf { it.total - it.tax }
+        val cost = sales.sumOf { it.costTotal } - returns.sumOf { it.cost }
+        val tax = sales.sumOf { it.tax } - returns.sumOf { it.tax }
+        val expenses = mutableListOf<Accounting.Expense>()
+        db.cashSessionQueries.movesBetween(from, to).executeAsList()
+            .filter { it.type == CashMoveType.EXPENSE && !Accounting.isPayablePayment(it.ref, it.note) }
+            .forEach { expenses += Accounting.Expense(Accounting.CASH, it.id, it.createdAt, it.note, "Caja · ${it.userName}", it.amount, it.category) }
+        db.payableQueries.createdBetween(from, to).executeAsList()
+            .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept) }
+            .forEach { expenses += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName },
+                "Por pagar" + (if (it.supplierName.isNotBlank()) " · ${it.supplierName}" else "") + if (it.status == Payables.PAID) " · pagado" else "", it.amount, it.category) }
+        db.timeClockQueries.paysBetween(from, to).executeAsList()
+            .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Comisión ${it.name}", "Empleados", it.amount, Accounting.COMMISSIONS) }
+        Accounting.Month(
+            year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
+            dgii?.salesItbis ?: tax, dgii?.purchasesItbis ?: 0, dgii?.itbisToPay ?: tax,
+        )
+    }
+}
+
+/** Lo que tiene el negocio hoy: efectivo en las cajas abiertas, inventario al costo, lo que le deben y lo que debe. */
+suspend fun Repository.holdings(): Accounting.Holdings = withContext(platform.io) {
+    val cash = db.cashSessionQueries.allOpen().executeAsList().sumOf { expectedCashNow(it) }
+    val inventory = db.productQueries.selectActive().executeAsList().filter { it.trackStock == 1L && it.isService == 0L && it.stock > 0 }
+        .sumOf { Math.round(it.stock * it.cost) }
+    val receivable = db.saleQueries.selectBetween(0, Long.MAX_VALUE).executeAsList().filter { it.status != SaleStatus.VOID && it.balance > 0 }.sumOf { it.balance }
+    val payable = db.payableQueries.openAll().executeAsList().sumOf { it.balance }
+    Accounting.Holdings(cash, inventory, receivable, payable)
+}
+
+/** Gastos ya clasificados (texto, categoría), para sugerir la categoría de uno nuevo. */
+suspend fun Repository.classifiedExpenses(): List<Pair<String, String>> = withContext(platform.io) {
+    val from = Time.addDays(Time.startOfDay(), -365)
+    db.cashSessionQueries.movesBetween(from, Long.MAX_VALUE).executeAsList().filter { it.category.isNotBlank() }.map { it.note to it.category } +
+        db.payableQueries.createdBetween(from, Long.MAX_VALUE).executeAsList().filter { it.category.isNotBlank() }.map { it.concept.ifBlank { it.supplierName } to it.category }
+}
+
+suspend fun Repository.setExpenseCategory(e: Accounting.Expense, category: String) {
+    if (e.source != Accounting.COMMISSION) setExpenseCategory(e.source, e.id, category)
+}
+
+/**
+ * Libro diario del mes: un asiento por día para las ventas (y su costo), uno por cada devolución, compra, gasto,
+ * pago de cuenta, abono de cliente y comisión pagada. Cada asiento cuadra (débitos = créditos).
+ */
+suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = withContext(platform.io) {
+    val (from, to) = Accounting.range(year, month)
+    val out = mutableListOf<Accounting.Entry>()
+    fun pair(date: Long, detail: String, debit: String, credit: String, amount: Long) {
+        if (amount == 0L) return
+        out += Accounting.Entry(date, debit, detail, amount, 0); out += Accounting.Entry(date, credit, "", 0, amount)
+    }
+    val cashAcc = "Caja y bancos"
+    // Ventas: un asiento por día (contado y a crédito por separado).
+    val sales = db.saleQueries.selectBetween(from, to).executeAsList().filter { it.status != SaleStatus.VOID }
+    sales.groupBy { Time.startOfDay(it.createdAt) }.toSortedMap().forEach { (day, list) ->
+        val credit = list.filter { it.dueAt != null }
+        val cash = list - credit.toSet()
+        for ((l, acc, label) in listOf(Triple(cash, cashAcc, "Ventas del día (contado)"), Triple(credit, "Cuentas por cobrar", "Ventas del día (a crédito)"))) {
+            if (l.isEmpty()) continue
+            val total = l.sumOf { it.total }; val tax = l.sumOf { it.tax }
+            out += Accounting.Entry(day, acc, label, total, 0)
+            out += Accounting.Entry(day, "Ventas", "", 0, total - tax)
+            if (tax != 0L) out += Accounting.Entry(day, "ITBIS por pagar", "", 0, tax)
+        }
+        pair(day, "Costo de lo vendido", "Costo de ventas", "Inventario", list.sumOf { it.costTotal })
+    }
+    db.inventoryQueries.returnsBetween(from, to).executeAsList().sortedBy { it.createdAt }.forEach { r ->
+        out += Accounting.Entry(r.createdAt, "Devoluciones en ventas", "Devolución de la venta #${r.saleId}", r.total - r.tax, 0)
+        if (r.tax != 0L) out += Accounting.Entry(r.createdAt, "ITBIS por pagar", "", r.tax, 0)
+        out += Accounting.Entry(r.createdAt, cashAcc, "", 0, r.total)
+        pair(r.createdAt, "Mercancía devuelta", "Inventario", "Costo de ventas", r.cost)
+    }
+    // Compras de mercancía.
+    db.inventoryQueries.purchasesBetween(from, to).executeAsList().forEach { p ->
+        val onCredit = p.paymentMethod == PaymentMethods.CREDIT || db.payableQueries.byPurchase(p.id).executeAsList().isNotEmpty()
+        out += Accounting.Entry(p.docDate, "Inventario", "Compra a ${p.supplierName.ifBlank { "suplidor" }}" + if (p.ncf.isNotBlank()) " · ${p.ncf}" else "", p.subtotal, 0)
+        if (p.tax != 0L) out += Accounting.Entry(p.docDate, "ITBIS pagado", "", p.tax, 0)
+        out += Accounting.Entry(p.docDate, if (onCredit) "Cuentas por pagar" else cashAcc, "", 0, p.total)
+    }
+    // Gastos.
+    val m = accountingMonthNoDgii(from, to)
+    m.forEach { e ->
+        val acc = "Gasto: " + e.category.ifBlank { "sin clasificar" }
+        pair(e.date, e.text, acc, if (e.source == Accounting.PAYABLE) "Cuentas por pagar" else cashAcc, e.amount)
+    }
+    // Pagos de cuentas por pagar y abonos de clientes.
+    db.payableQueries.paymentsBetween(from, to).executeAsList().filter { it.status != Payables.VOID }.forEach { p ->
+        pair(p.createdAt, "Pago de cuenta por pagar", "Cuentas por pagar", cashAcc, p.amount)
+    }
+    db.creditQueries.between(from, to).executeAsList().filter { it.status == "OK" }.forEach { c ->
+        pair(c.createdAt, "Abono de cliente (recibo #${c.number})", cashAcc, "Cuentas por cobrar", c.amount)
+    }
+    out.sortedBy { it.date }
+}
+
+/** Los gastos del mes sin el ITBIS de la DGII (para el libro diario). */
+private fun Repository.accountingMonthNoDgii(from: Long, to: Long): List<Accounting.Expense> {
+    val list = mutableListOf<Accounting.Expense>()
+    db.cashSessionQueries.movesBetween(from, to).executeAsList()
+        .filter { it.type == CashMoveType.EXPENSE && !Accounting.isPayablePayment(it.ref, it.note) }
+        .forEach { list += Accounting.Expense(Accounting.CASH, it.id, it.createdAt, it.note, "", it.amount, it.category) }
+    db.payableQueries.createdBetween(from, to).executeAsList()
+        .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept) }
+        .forEach { list += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName }, "", it.amount, it.category) }
+    db.timeClockQueries.paysBetween(from, to).executeAsList()
+        .forEach { list += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Comisión ${it.name}", "", it.amount, Accounting.COMMISSIONS) }
+    return list
+}
+
+/** Las hojas del Excel para el contador. [which]: resumen, ventas, gastos (606), diario, cuentas, caja, inventario. */
+suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String>): List<Pair<String, List<List<String>>>> {
+    val (from, to) = Accounting.range(year, month)
+    val m = accountingMonth(year, month)
+    val h = holdings()
+    fun n(c: Long) = String.format(java.util.Locale.US, "%.2f", c / 100.0)
+    val sheets = mutableListOf<Pair<String, List<List<String>>>>()
+    val s = currentSettings()
+    if ("resumen" in which) sheets += "Resumen" to buildList {
+        add(listOf(s.businessName, Accounting.monthName(year, month)))
+        add(listOf("", ""))
+        add(listOf("Ventas (sin ITBIS)", n(m.sales))); add(listOf("Costo de lo vendido", n(m.cost))); add(listOf("Ganancia bruta", n(m.gross)))
+        m.byCategory().forEach { (c, a) -> add(listOf("Gasto: " + c.ifBlank { "sin clasificar" }, n(a))) }
+        add(listOf("Total de gastos", n(m.totalExpenses))); add(listOf("Ganancia del mes", n(m.profit)))
+        add(listOf("", ""))
+        add(listOf("ITBIS cobrado en ventas", n(m.itbisSales))); add(listOf("ITBIS pagado en compras (606)", n(m.itbisPurchases))); add(listOf("ITBIS a pagar (estimado)", n(m.itbisToPay)))
+        add(listOf("", ""))
+        add(listOf("Efectivo en caja (hoy)", n(h.cash))); add(listOf("Inventario al costo (hoy)", n(h.inventory)))
+        add(listOf("Cuentas por cobrar (hoy)", n(h.receivable))); add(listOf("Cuentas por pagar (hoy)", n(h.payable)))
+    }
+    withContext(platform.io) {
+        if ("ventas" in which) sheets += "Ventas" to listOf(listOf("Fecha", "Venta", "Cliente", "Sin ITBIS", "ITBIS", "Total", "Forma de pago", "Estado")) +
+            db.saleQueries.selectBetween(from, to).executeAsList().sortedBy { it.createdAt }.map {
+                listOf(Time.date(it.createdAt), "#${it.number}", it.clientName, n(it.total - it.tax), n(it.tax), n(it.total), it.paymentMethod, if (it.status == SaleStatus.VOID) "Anulada" else "")
+            }
+        if ("cuentas" in which) {
+            sheets += "Por cobrar" to listOf(listOf("Venta", "Fecha", "Cliente", "Total", "Debe", "Vence")) +
+                db.saleQueries.selectBetween(0, Long.MAX_VALUE).executeAsList().filter { it.status != SaleStatus.VOID && it.balance > 0 }.map {
+                    listOf("#${it.number}", Time.date(it.createdAt), it.clientName, n(it.total), n(it.balance), it.dueAt?.let { d -> Time.date(d) } ?: "")
+                }
+            sheets += "Por pagar" to listOf(listOf("Fecha", "Suplidor", "Concepto", "Documento", "Monto", "Debe", "Vence")) +
+                db.payableQueries.openAll().executeAsList().map {
+                    listOf(Time.date(it.createdAt), it.supplierName, it.concept, it.docNumber, n(it.amount), n(it.balance), it.dueAt?.let { d -> Time.date(d) } ?: "")
+                }
+        }
+        if ("caja" in which) sheets += "Caja" to listOf(listOf("Fecha", "Tipo", "Monto", "Detalle", "Categoría", "Usuario")) +
+            db.cashSessionQueries.movesBetween(from, to).executeAsList().map {
+                listOf(Time.dateTime(it.createdAt), CashMoveType.label(it.type), n(it.amount), it.note, it.category, it.userName)
+            }
+        if ("inventario" in which) sheets += "Inventario" to listOf(listOf("Código", "Producto", "Existencia", "Unidad", "Costo", "Valor al costo")) +
+            db.productQueries.selectActive().executeAsList().filter { it.trackStock == 1L && it.isService == 0L }.map {
+                listOf(it.code, it.name, it.stock.toString(), it.unit, n(it.cost), n(Math.round(it.stock.coerceAtLeast(0.0) * it.cost)))
+            }
+    }
+    if ("gastos" in which) {
+        val rows = runCatching { dgiiMonth(year, month).rows }.getOrDefault(emptyList())
+        sheets += "Compras y gastos (606)" to listOf(listOf("Fecha", "Suplidor", "RNC", "NCF", "Servicios", "Bienes", "ITBIS", "Total")) +
+            rows.map { listOf(Time.date(it.date), it.name, it.rnc, it.ncf, n(it.services), n(it.goods), n(it.itbis), n(it.total)) }
+        sheets += "Gastos del mes" to listOf(listOf("Fecha", "Gasto", "De dónde", "Categoría", "Monto")) +
+            m.expenses.map { listOf(Time.date(it.date), it.text, it.detail, it.category.ifBlank { "Sin clasificar" }, n(it.amount)) }
+    }
+    if ("diario" in which) {
+        val j = journal(year, month)
+        sheets += "Libro diario" to listOf(listOf("Fecha", "Cuenta", "Detalle", "Débito", "Crédito")) +
+            j.map { listOf(if (it.detail.isNotEmpty() || it.debit > 0) Time.date(it.date) else "", it.account, it.detail, if (it.debit > 0) n(it.debit) else "", if (it.credit > 0) n(it.credit) else "") } +
+            listOf(listOf("", "", "Totales del mes", n(j.sumOf { it.debit }), n(j.sumOf { it.credit })))
+    }
+    return sheets
+}

@@ -96,7 +96,7 @@ object RowCodec {
         t(
             "payable", "id" to L, "kind" to S, "supplierId" to L, "supplierName" to S, "concept" to S, "docNumber" to S, "purchaseId" to L,
             "receivedId" to L, "amount" to L, "balance" to L, "dueAt" to L, "status" to S, "recurring" to S, "note" to S, "userName" to S,
-            "branchId" to L, "createdAt" to L, "updatedAt" to L,
+            "branchId" to L, "createdAt" to L, "updatedAt" to L, "category" to S,
         ),
         t(
             "payablePayment", "id" to L, "payableId" to L, "amount" to L, "method" to S, "note" to S, "status" to S, "userName" to S,
@@ -154,7 +154,7 @@ object RowCodec {
             "cashSession", "id" to L, "openedAt" to L, "openingAmount" to L, "closedAt" to L, "expectedAmount" to L, "countedAmount" to L,
             "notes" to S, "deviceId" to S, "userName" to S, "branchId" to L,
         ),
-        t("cashMove", "id" to L, "sessionId" to L, "type" to S, "amount" to L, "note" to S, "userName" to S, "createdAt" to L),
+        t("cashMove", "id" to L, "sessionId" to L, "type" to S, "amount" to L, "note" to S, "userName" to S, "createdAt" to L, "category" to S, "ref" to S),
         t("appUser", "id" to L, "name" to S, "pinHash" to S, "role" to S, "active" to L, "createdAt" to L, "permissions" to S, "branches" to S,
             "photo" to S, "phone" to S, "cedula" to S, "jobTitle" to S, "hiredAt" to L, "address" to S, "emergencyName" to S, "emergencyPhone" to S, "notes" to S,
             "schedule" to S, "clockRequired" to L, "salesPct" to D),

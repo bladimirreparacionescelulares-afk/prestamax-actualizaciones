@@ -103,6 +103,7 @@ object Rules {
         is Op.ReturnSale -> listOf(Permission.RETURNS)
         is Op.SaveQuote, is Op.SetQuoteStatus -> listOf(Permission.QUOTES)
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove -> listOf(Permission.CASH)
+        is Op.SetExpenseCategory -> listOf(Permission.REPORTS, Permission.CASH)
         is Op.SaveRepair, is Op.SetRepairStatus -> listOf(Permission.WORKSHOP)
         is Op.DeliverRepair -> listOf(Permission.WORKSHOP_DELIVER)
         is Op.ReserveFiscalBlock -> listOf(Permission.SELL, Permission.FISCAL)
