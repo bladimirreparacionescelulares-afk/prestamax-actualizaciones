@@ -76,6 +76,11 @@ class ScaleShots {
         assertEquals(15745, pr.amount); assertEquals(2.35, pr.weight); assertEquals(1.0, pr.line.qty); assertEquals(15745, pr.line.amount)
         // Precio sin centavos (RD$ 158).
         assertEquals(15800, (Scale.read(ean("200123400158"), s.copy(scaleMode = Scale.PRICE, scaleDecimals = 0), ps) as Scale.Read.Ok).amount)
+        // La unidad escrita de otra forma ("Libras", "kilos", "Kg.") también sirve.
+        assertEquals("lb", Scale.norm("Libras")); assertEquals("kg", Scale.norm("Kg.")); assertEquals("oz", Scale.norm("onzas"))
+        assertTrue(Scale.isWeight("kilos")); assertEquals(1.0, Scale.convert(2.2046226218, "libras", "kilo"), 1e-9)
+        // Producto sin precio: no se puede cobrar por peso.
+        assertIs<Scale.Read.Bad>(Scale.read(ean("200123402350"), s, ps.map { if (it.name == "Pollo entero") it.copy(price = 0) else it }))
         // Código de 4 y de 6 números.
         assertIs<Scale.Read.Ok>(Scale.read(ean("201234002350"), s.copy(scaleCodeLen = 4), ps))
         assertIs<Scale.Read.Ok>(Scale.read(ean("200012340235"), s.copy(scaleCodeLen = 6, scaleDecimals = 2), ps)).also { assertEquals(2.35, it.weight) }

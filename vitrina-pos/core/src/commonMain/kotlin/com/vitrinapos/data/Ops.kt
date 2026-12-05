@@ -513,7 +513,11 @@ sealed class Op {
 
     /** Comisión de la quincena pagada a un empleado. */
     @Serializable @SerialName("commissionPaid")
-    data class MarkCommissionPaid(val userId: Long?, val name: String, val from: Long, val to: Long, val amount: Long, val note: String = "", val by: String = "") : Op()
+    data class MarkCommissionPaid(
+        val userId: Long?, val name: String, val from: Long, val to: Long, val amount: Long, val note: String = "", val by: String = "",
+        /** Sacar el pago de la caja de este equipo en la misma operación (así no sale dos veces si se reintenta). */
+        val fromCash: Boolean = false, val deviceId: String = "",
+    ) : Op()
 
     /** Ficha del usuario como empleado (foto, contacto y datos básicos). Aparte de [SaveUser] para que los equipos viejos no la borren. */
     @Serializable @SerialName("userProfile")

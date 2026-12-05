@@ -256,8 +256,7 @@ private fun BonusDialog(r: Bonus.Row, year: Int, onDone: () -> Unit) {
                 busy = true
                 scope.launch {
                     runCatching {
-                        if (fromCash && cash != null && amount > 0) app.repo.cashMove(CashMoveType.OUT, amount, "Regalía pascual $year · ${r.name}")
-                        app.repo.payBonus(r, year, amount)
+                        app.repo.payBonus(r, year, amount, fromCash = fromCash && cash != null && amount > 0)
                     }.onSuccess { app.toast("Regalía de ${r.name} pagada"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo") }
                     busy = false
                 }

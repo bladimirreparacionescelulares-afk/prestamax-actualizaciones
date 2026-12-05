@@ -49,12 +49,16 @@ object Accounting {
     fun monthName(year: Int, month: Int) =
         listOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre")[month - 1] + " $year"
 
-    /** El pago de una cuenta en efectivo (ya cuenta en la cuenta por pagar) o un pago viejo con el mismo texto. */
-    internal fun isPayablePayment(ref: String, note: String) = ref.startsWith("payable:") || (ref.isEmpty() && note.startsWith("Pago a "))
+    /**
+     * El pago de una cuenta en efectivo (ya cuenta en la cuenta por pagar). Los pagos viejos no tienen referencia:
+     * se reconocen por el texto y porque hay un pago de cuenta por pagar del mismo monto a la misma hora.
+     */
+    internal fun isPayablePayment(ref: String, note: String, amount: Long, at: Long, payments: List<Pair<Long, Long>>) =
+        ref.startsWith("payable:") || (ref.isEmpty() && note.startsWith("Pago a ") && payments.any { (a, t) -> a == amount && kotlin.math.abs(t - at) <= 120_000L })
 
     /** Las cuentas por pagar que son gasto (no las compras de mercancía ni las retenciones para la DGII). */
-    internal fun isExpensePayable(kind: String, supplier: String, concept: String) =
-        (kind == Payables.EXPENSE || kind == Payables.OTHER) && !(supplier == "DGII" && concept.startsWith("Retenciones"))
+    internal fun isExpensePayable(kind: String, supplier: String, concept: String, purchaseId: Long? = null) =
+        (kind == Payables.EXPENSE || kind == Payables.OTHER || (kind == Payables.ECF && purchaseId == null)) && !(supplier == "DGII" && concept.startsWith("Retenciones"))
 
     /** Sugiere una categoría por lo que se escribió, mirando gastos anteriores ya clasificados. */
     fun suggest(text: String, known: List<Pair<String, String>>, cats: List<String>): String? {
@@ -86,11 +90,10 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
         val cost = sales.sumOf { it.costTotal } - returns.sumOf { it.cost }
         val tax = sales.sumOf { it.tax } - returns.sumOf { it.tax }
         val expenses = mutableListOf<Accounting.Expense>()
-        db.cashSessionQueries.movesBetween(from, to).executeAsList()
-            .filter { it.type == CashMoveType.EXPENSE && !Accounting.isPayablePayment(it.ref, it.note) }
+        cashExpenses(from, to)
             .forEach { expenses += Accounting.Expense(Accounting.CASH, it.id, it.createdAt, it.note, "Caja · ${it.userName}", it.amount, it.category) }
         db.payableQueries.createdBetween(from, to).executeAsList()
-            .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept) }
+            .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept, it.purchaseId) }
             .forEach { expenses += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName },
                 "Por pagar" + (if (it.supplierName.isNotBlank()) " · ${it.supplierName}" else "") + if (it.status == Payables.PAID) " · pagado" else "", it.amount, it.category) }
         db.timeClockQueries.paysBetween(from, to).executeAsList()
@@ -155,7 +158,9 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
     db.inventoryQueries.returnsBetween(from, to).executeAsList().sortedBy { it.createdAt }.forEach { r ->
         out += Accounting.Entry(r.createdAt, "Devoluciones en ventas", "Devolución de la venta #${r.saleId}", r.total - r.tax, 0)
         if (r.tax != 0L) out += Accounting.Entry(r.createdAt, "ITBIS por pagar", "", r.tax, 0)
-        out += Accounting.Entry(r.createdAt, cashAcc, "", 0, r.total)
+        // Si la venta fue a crédito, la devolución rebaja lo que debe el cliente; si no, sale de caja.
+        val onCredit = db.saleQueries.selectById(r.saleId).executeAsOneOrNull()?.dueAt != null
+        out += Accounting.Entry(r.createdAt, if (onCredit) "Cuentas por cobrar" else cashAcc, "", 0, r.total)
         pair(r.createdAt, "Mercancía devuelta", "Inventario", "Costo de ventas", r.cost)
     }
     // Compras de mercancía.
@@ -197,14 +202,20 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
     out.sortedBy { it.date }
 }
 
+/** Los gastos de caja del período, sin los pagos de cuentas por pagar (esos ya cuentan en la cuenta). */
+private fun Repository.cashExpenses(from: Long, to: Long): List<com.vitrinapos.db.CashMove> {
+    val payments = db.payableQueries.paymentsBetween(from - 120_000L, to + 120_000L).executeAsList().map { it.amount to it.createdAt }
+    return db.cashSessionQueries.movesBetween(from, to).executeAsList()
+        .filter { it.type == CashMoveType.EXPENSE && !Accounting.isPayablePayment(it.ref, it.note, it.amount, it.createdAt, payments) }
+}
+
 /** Los gastos del mes sin el ITBIS de la DGII (para el libro diario). */
 private fun Repository.accountingMonthNoDgii(from: Long, to: Long): List<Accounting.Expense> {
     val list = mutableListOf<Accounting.Expense>()
-    db.cashSessionQueries.movesBetween(from, to).executeAsList()
-        .filter { it.type == CashMoveType.EXPENSE && !Accounting.isPayablePayment(it.ref, it.note) }
+    cashExpenses(from, to)
         .forEach { list += Accounting.Expense(Accounting.CASH, it.id, it.createdAt, it.note, "", it.amount, it.category) }
     db.payableQueries.createdBetween(from, to).executeAsList()
-        .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept) }
+        .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept, it.purchaseId) }
         .forEach { list += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName }, "", it.amount, it.category) }
     db.timeClockQueries.paysBetween(from, to).executeAsList()
         .forEach { list += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "", it.amount, Accounting.COMMISSIONS) }

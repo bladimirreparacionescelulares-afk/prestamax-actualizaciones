@@ -41,8 +41,10 @@ data class PayLine(
     val absences: Int = 0, val monthlySalary: Long = 0, val salesPct: Double = 0.0, val sold: Long = 0,
     /** Cuotas de avances que se descuentan: id → monto. */
     val advanceParts: Map<Long, Long> = emptyMap(),
+    /** Propinas del período (se pagan con la nómina, sin TSS ni ISR). */
+    val tips: Long = 0,
 ) {
-    val gross get() = salary + commissions + overtime + bonus
+    val gross get() = salary + commissions + overtime + bonus + tips
     val net get() = gross - afp - sfs - isr - advances - deductions
     val employer get() = afpPat + sfsPat + srl + infotep
 }
@@ -84,7 +86,7 @@ object Payroll {
     fun line(
         userId: Long, name: String, job: String, salaryPart: Long, commissions: Long, overtimeMin: Int, monthlySalary: Long,
         bonus: Long, bonusNote: String, deductions: Long, deductionNote: String, advanceParts: Map<Long, Long>, r: PayrollRates,
-        absences: Int = 0, salesPct: Double = 0.0, sold: Long = 0, fortnights: Int = 1,
+        absences: Int = 0, salesPct: Double = 0.0, sold: Long = 0, fortnights: Int = 1, tips: Long = 0,
     ): PayLine {
         val overtime = if (monthlySalary > 0 && overtimeMin > 0) (hourly(monthlySalary) * (1 + r.overtime / 100) * overtimeMin / 60.0).roundToLong() else 0L
         val base = salaryPart + commissions + overtime + bonus
@@ -98,7 +100,7 @@ object Payroll {
             userId, name, job, salaryPart, commissions, overtime, overtimeMin, bonus, bonusNote, afp, sfs, isr,
             advanceParts.values.sum(), deductions, deductionNote,
             pct(minOf(base, cap(r.capAfp)), r.afpPat), pct(minOf(base, cap(r.capSfs)), r.sfsPat), pct(minOf(base, cap(r.capSrl)), r.srl), pct(base, r.infotep),
-            absences, monthlySalary, salesPct, sold, advanceParts,
+            absences, monthlySalary, salesPct, sold, advanceParts, tips,
         )
     }
 

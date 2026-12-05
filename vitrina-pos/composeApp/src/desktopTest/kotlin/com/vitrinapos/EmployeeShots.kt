@@ -90,13 +90,13 @@ class EmployeeShots {
         val s = WorkSchedule.parse(maria.schedule)
         assertEquals(setOf(1, 2, 3, 4, 5, 6, 7), s.days); assertEquals(480, s.start); assertEquals(60, s.lunch)
 
-        // Un día de prueba: entra 8:15 (tarde, la tolerancia es 10), almuerza una hora, sale 17:30 (30 min extra).
+        // Un día de prueba: entra 8:15 (tarde, la tolerancia es 10), almuerza una hora, sale 17:30: 8 h 15 trabajadas sobre 8 h de jornada = 15 min extra (no 30: llegó tarde).
         val d = LocalDate(2026, 3, 2)
         val e = listOf(
             Attendance.IN to at(d, 8, 15), Attendance.LUNCH to at(d, 12, 0), Attendance.BACK to at(d, 13, 0), Attendance.OUT to at(d, 17, 30),
         ).mapIndexed { i, (k, t) -> com.vitrinapos.db.TimeClock(i.toLong(), 1, "X", k, t, d.toString(), "", "", "", 0, t) }
         val day = Attendance.days(e, s, d, d, at(d, 20, 0)).single()
-        assertEquals(15, day.late); assertEquals(30, day.extra); assertEquals(8 * 60 + 15, day.worked)
+        assertEquals(15, day.late); assertEquals(15, day.extra); assertEquals(8 * 60 + 15, day.worked)
         // Sin la salida: "no ponchó la salida" y no suma horas de más.
         val open = Attendance.days(e.take(1), s, d, d, at(d.plus(DatePeriod(days = 1)), 9, 0)).single()
         assertTrue(open.missingOut); assertEquals(0, open.worked)
@@ -118,13 +118,28 @@ class EmployeeShots {
         assertEquals(8 * 60, fixed.worked); assertEquals("Bladimir Rodríguez", fixed.fixedBy)
         assertFailsWith<RuleException> { r.clockFix(pedro.id, fixDay.toString(), at(fixDay, 8, 0), at(fixDay, 17, 0), 0, " ") }
 
-        // Comisiones: 2 % de lo que vendió María y 1.5 % de Ana; se marca como pagada.
+        // Turno de noche: la salida después de medianoche cuenta en el día en que entró.
+        val night = LocalDate(2026, 3, 4)
+        val boss = us.first { it.name == "Bladimir Rodríguez" }
+        r.applyLocal(Op.ClockPunch(boss.id, Attendance.IN, at(night, 22, 0)))
+        r.applyLocal(Op.ClockPunch(boss.id, Attendance.OUT, at(night.plus(DatePeriod(days = 1)), 2, 0)))
+        val nightEntries = r.clockEntries(Time.startOfDay(night), Time.startOfDay(night.plus(DatePeriod(days = 2)))).filter { it.userId == boss.id }
+        assertTrue(nightEntries.all { it.day == night.toString() })
+        assertEquals(4 * 60, Attendance.days(nightEntries, WorkSchedule(), night, night, Time.now()).single().worked)
+        // Extra: sin ponchar el almuerzo se da por tomado; en su día libre, todo es extra.
+        val sch = WorkSchedule(setOf(1, 2, 3, 4, 5), 8 * 60, 17 * 60, 60, 10)
+        fun tc(k: String, ms: Long) = com.vitrinapos.db.TimeClock(0, 1, "x", k, ms, Attendance.dayOf(ms), "", "", "", 0, ms)
+        val mon = LocalDate(2026, 3, 2); val sun = LocalDate(2026, 3, 8)
+        assertEquals(30, Attendance.days(listOf(tc(Attendance.IN, at(mon, 8, 0)), tc(Attendance.OUT, at(mon, 17, 30))), sch, mon, mon, Time.now()).single().extra)
+        assertEquals(180, Attendance.days(listOf(tc(Attendance.IN, at(sun, 9, 0)), tc(Attendance.OUT, at(sun, 12, 0))), sch, sun, sun, Time.now()).single().extra)
+
+        // Comisiones: 2 % de lo que vendió María y 1.5 % de Ana (sin el ITBIS); se marca como pagada.
         val (a, b) = Attendance.fortnight(Time.now())
         val from = Time.startOfDay(a); val to = Time.startOfDay(b.plus(DatePeriod(days = 1)))
         val rows = r.commissions(from, to)
         val m = rows.first { it.name == "María Pérez" }
-        assertEquals(490000, m.sold); assertEquals(9800, m.salesCommission)
-        assertEquals(2940, rows.first { it.name == "Ana Rosario" }.salesCommission)
+        assertEquals(415254, m.sold); assertEquals(8305, m.salesCommission)
+        assertEquals(2492, rows.first { it.name == "Ana Rosario" }.salesCommission)
         r.markCommissionPaid(m, from, to)
         assertTrue(r.commissions(from, to).first { it.name == "María Pérez" }.paidAt != null)
 

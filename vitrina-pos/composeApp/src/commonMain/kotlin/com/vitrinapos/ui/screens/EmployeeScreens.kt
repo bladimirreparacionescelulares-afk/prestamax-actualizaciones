@@ -115,13 +115,14 @@ private fun StatusChip(text: String, kind: Int) {
 /** 12 min · 1 h 05 */
 private fun lateText(min: Int) = if (min < 60) "$min min" else Attendance.hours(min)
 
-private fun statusChip(st: Attendance.Status): Pair<String, Int> = when (st.kind) {
-    Attendance.Kind.IN -> if (st.late > 0) "Tarde ${lateText(st.late)}" to 2 else "Dentro" to 1
+/** [public]: en la pantalla de entrada (la ve todo el mundo) no se muestran tardanzas. */
+private fun statusChip(st: Attendance.Status, public: Boolean = false): Pair<String, Int> = when (st.kind) {
+    Attendance.Kind.IN -> if (st.late > 0 && !public) "Tarde ${lateText(st.late)}" to 2 else "Dentro" to 1
     Attendance.Kind.LUNCH -> "Almuerzo" to 0
     Attendance.Kind.OUT -> "Salió" to 0
     Attendance.Kind.FREE -> "Libre" to 0
     Attendance.Kind.NOT_YET -> "Todavía no" to 0
-    Attendance.Kind.MISSING -> "No ha llegado" to 3
+    Attendance.Kind.MISSING -> if (public) "Todavía no" to 0 else "No ha llegado" to 3
 }
 
 /** Las marcas de hoy (se actualiza sola al ponchar en cualquier equipo y cada minuto). */
@@ -159,7 +160,7 @@ fun PunchList(users: List<AppUser>, onPick: (AppUser, String) -> Unit) {
                     Text(u.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(st.text, fontSize = 13.sp, color = AppTheme.extra.muted)
                 }
-                val (t, k) = statusChip(st)
+                val (t, k) = statusChip(st, public = true)
                 StatusChip(t, k)
             }
         }
@@ -186,8 +187,8 @@ fun PunchList(users: List<AppUser>, onPick: (AppUser, String) -> Unit) {
 }
 
 /** Marca y devuelve el mensaje para el empleado ("Entraste 7:58 a. m. · a tiempo"). */
-suspend fun AppState.punch(u: AppUser, kind: String): String {
-    repo.clock(u.id, kind)
+suspend fun AppState.punch(u: AppUser, kind: String, pin: String? = null): String {
+    repo.clock(u.id, kind, pin)
     val now = Time.now()
     val s = WorkSchedule.parse(u.schedule)
     return when (kind) {
@@ -227,7 +228,7 @@ fun TodayShiftCard() {
     }
     val sold by produceState(0L, today.size) {
         value = if (u.salesPct > 0) app.repo.salesBetween(startMs(range.first), endMs(range.second))
-            .filter { it.userName == u.name && it.status != com.vitrinapos.data.SaleStatus.VOID }.sumOf { it.total } else 0L
+            .filter { (it.userId == u.id || it.userName == u.name) && it.status != com.vitrinapos.data.SaleStatus.VOID }.sumOf { it.total - it.tax } else 0L
     }
     fun mark(kind: String) = scope.launch { runCatching { app.toast(app.punch(u, kind)) }.onFailure { app.toast(it.message ?: "No se pudo") } }
     AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
@@ -674,8 +675,7 @@ private fun PayDialog(c: CommissionRow, from: Long, to: Long, period: String, on
                 busy = true
                 scope.launch {
                     runCatching {
-                        if (fromCash && cash != null && c.total > 0) app.repo.cashMove(com.vitrinapos.data.CashMoveType.OUT, c.total, "Comisión ${c.name} · $period")
-                        app.repo.markCommissionPaid(c, from, to, if (fromCash) "De la caja" else "")
+                        app.repo.markCommissionPaid(c, from, to, if (fromCash) "De la caja" else "", fromCash = fromCash && cash != null && c.total > 0)
                     }.onSuccess { app.toast("Comisión de ${c.name} pagada"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo") }
                     busy = false
                 }

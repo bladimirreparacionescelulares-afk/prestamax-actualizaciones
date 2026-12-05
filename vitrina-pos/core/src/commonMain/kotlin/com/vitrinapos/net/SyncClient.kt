@@ -197,7 +197,8 @@ class SyncClient(
         } catch (e: IOException) {
             _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con el equipo principal", _status.value.lastSync)
             netDown = true
-            throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal. Revisa el Wi-Fi e intenta de nuevo.")
+            // Si el principal ya recibió el cambio y solo tardó en contestar, el reintento va con el mismo identificador (no se hace dos veces).
+            throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal. Revisa el Wi-Fi e intenta de nuevo.", maybeApplied = e is java.net.SocketTimeoutException)
         }
         // Trae enseguida el resultado para que la pantalla lo muestre.
         runCatching { pull() }

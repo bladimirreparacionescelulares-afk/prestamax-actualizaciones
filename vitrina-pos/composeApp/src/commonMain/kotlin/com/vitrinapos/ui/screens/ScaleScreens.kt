@@ -334,13 +334,13 @@ fun ProductScaleSection(
                 Text("Libras o kilos, con su etiqueta de báscula", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
             Switch(byWeight, { on ->
-                if (on) { onUnit(if (unit.lowercase() in Scale.weightUnits) unit else s.scaleUnit); if (scaleCode.isBlank()) onScaleCode(Scale.nextCode(otherProducts, s.scaleCodeLen)) }
+                if (on) { onUnit(if (Scale.isWeight(unit)) Scale.norm(unit) else s.scaleUnit); if (scaleCode.isBlank()) onScaleCode(Scale.nextCode(otherProducts, s.scaleCodeLen)) }
                 else { onUnit("und"); onScaleCode("") }
             })
         }
         if (byWeight) {
             Spacer(Modifier.height(8.dp))
-            Seg(listOf("lb" to "Libra (lb)", "kg" to "Kilo (kg)", "oz" to "Onza"), unit.lowercase(), onUnit)
+            Seg(listOf("lb" to "Libra (lb)", "kg" to "Kilo (kg)", "oz" to "Onza"), Scale.norm(unit), onUnit)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextInput(scaleCode, { onScaleCode(it.filter(Char::isDigit).take(6)) }, "Código de báscula", Modifier.weight(1f), keyboard = KeyboardType.Number,

@@ -139,10 +139,12 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
         val (pu, kind) = punchNow
         PinPad(
             title = pu.name, photo = pu.photo, subtitle = com.vitrinapos.data.Attendance.label(kind) + " · escribe tu PIN",
-            check = { pin, final -> app.repo.pinAttempt(pu, pin, final) },
+            check = { pin, final -> app.repo.pinAttempt(pu, pin, final).also { if (it is com.vitrinapos.data.Repository.PinResult.Ok) lastPin = pin } },
             onSuccess = {
                 punch = null
-                scope.launch { punchResult = runCatching { app.punch(pu, kind) }.getOrElse { it.message ?: "No se pudo ponchar" } }
+                val pin = lastPin
+                lastPin = ""
+                scope.launch { punchResult = runCatching { app.punch(pu, kind, pin) }.getOrElse { it.message ?: "No se pudo ponchar" } }
             },
             onBack = { punch = null },
         )
@@ -225,7 +227,7 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
                 app.graph.cloud?.userEntered(chosen.id, lastPin)
                 // Ponchar obligatorio: al entrar con su PIN se le poncha la entrada (si no la tiene).
                 if (chosen.clockRequired == 1L && com.vitrinapos.data.Attendance.IN in com.vitrinapos.data.Attendance.nextKinds(app.repo.lastClock(chosen.id), com.vitrinapos.data.Time.now()))
-                    scope.launch { runCatching { app.toast(app.punch(chosen, com.vitrinapos.data.Attendance.IN)) } }
+                    lastPin.let { pin -> scope.launch { runCatching { app.toast(app.punch(chosen, com.vitrinapos.data.Attendance.IN, pin)) } } }
             },
             onBack = { selected = null; app.lockedUserId = null },
         )

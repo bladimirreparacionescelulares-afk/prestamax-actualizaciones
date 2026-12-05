@@ -756,7 +756,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val limit = 400L
                 // Primera descarga de un equipo: sin el historial viejo (2.7f). Lo pide después, al abrirlo.
                 val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1")
-                call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = page.changes, result = JsonNull))
+                // El celular propio de un empleado no recibe los datos de Recursos Humanos de los demás.
+                val changes = ctx.device.memberUserId?.let { MemberPrivacy.filter(page.changes, it) } ?: page.changes
+                call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = changes, result = JsonNull))
             }
             post("/errores") {
                 // Errores con los que se cerró la app en este equipo (2.7g · D3); los manda al volver a abrirla.

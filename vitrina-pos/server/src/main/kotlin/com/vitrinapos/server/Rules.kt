@@ -103,7 +103,8 @@ object Rules {
         is Op.ReturnSale -> listOf(Permission.RETURNS)
         is Op.SaveQuote, is Op.SetQuoteStatus -> listOf(Permission.QUOTES)
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove -> listOf(Permission.CASH)
-        is Op.SetExpenseCategory -> listOf(Permission.REPORTS, Permission.CASH)
+        // Desde la caja se clasifican sus gastos; las cuentas por pagar, solo con Reportes.
+        is Op.SetExpenseCategory -> if (op.source == "cash") listOf(Permission.REPORTS, Permission.CASH) else listOf(Permission.REPORTS)
         is Op.SaveRepair, is Op.SetRepairStatus -> listOf(Permission.WORKSHOP)
         is Op.DeliverRepair -> listOf(Permission.WORKSHOP_DELIVER)
         is Op.ReserveFiscalBlock -> listOf(Permission.SELL, Permission.FISCAL)
@@ -138,6 +139,8 @@ object Rules {
         if (user == null) return null
         if (user.active != 1L) return "Tu usuario está desactivado"
         if (op is Op.SaveUser && op.id == user.id && op.role == user.role && op.active && op.name.trim() == user.name) return null
+        // Ponchar: cada quien por sí mismo (con su PIN); por otro, solo quien maneja los usuarios.
+        if (op is Op.ClockPunch && op.userId != user.id && !can(user, Permission.USERS)) return "Cada quien poncha con su propio PIN"
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
@@ -207,8 +210,10 @@ object Rules {
             is Op.ReissueEcf -> op.copy(user = name, deviceId = deviceId)
             is Op.AnswerReceivedEcf -> op.copy(user = name)
             is Op.ClockFix -> op.copy(by = name)
-            is Op.MarkCommissionPaid -> op.copy(by = name)
+            is Op.MarkCommissionPaid -> op.copy(by = name, deviceId = deviceId)
             is Op.PayPayroll -> op.copy(by = name, deviceId = deviceId)
+            // La hora del ponchado la pone la nube (no el reloj del equipo).
+            is Op.ClockPunch -> op.copy(at = com.vitrinapos.data.Time.now(), device = deviceId)
             is Op.GiveAdvance -> op.copy(by = name, deviceId = deviceId)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
             is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && (k != "fiscalCertCopies" || v.isEmpty()) })

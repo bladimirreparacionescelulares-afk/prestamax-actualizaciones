@@ -79,7 +79,16 @@ object Attendance {
             val first = list.firstOrNull { it.kind == IN }?.at
             val last = list.lastOrNull { it.kind == OUT }?.at
             val late = if (scheduled && first != null && s.start != null) (minuteOf(first) - s.start).let { if (it > s.grace) it else 0 } else 0
-            val extra = if (s.end != null && last != null) (minuteOf(last) - s.end).coerceAtLeast(0) else 0
+            // Extra = lo trabajado de más sobre su jornada (no por llegar tarde y salir tarde); en su día libre, todo.
+            // Si no ponchó el almuerzo, se da por hecho que lo tomó dentro del horario.
+            val workedMin = (worked / 60_000).toInt()
+            val extra = when {
+                list.isEmpty() || open != null -> 0
+                scheduled && s.start != null && s.end != null ->
+                    (workedMin - ((s.end - s.start) - if (list.any { it.kind == LUNCH }) s.lunch else 0)).coerceAtLeast(0)
+                s.isSet -> workedMin
+                else -> 0
+            }
             val pastEnd = d < today || (d == today && s.end != null && minuteOf(now) > s.end)
             val fixed = list.firstOrNull { it.byUser.isNotBlank() }
             out += Day(d, scheduled, first, last, (worked / 60_000).toInt(), late, extra, scheduled && list.isEmpty() && pastEnd && fixed == null && d.toString() !in vacation,

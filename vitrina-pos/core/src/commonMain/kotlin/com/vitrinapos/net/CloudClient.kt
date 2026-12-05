@@ -271,16 +271,17 @@ class CloudClient(
     private suspend fun <T> get(path: String, s: KSerializer<T>, timeoutMs: Int = 15_000, watch: Boolean = true): T =
         json.decodeFromString(s, send("GET", path, null, timeoutMs = timeoutMs, watch = watch))
 
-    private suspend fun send(method: String, path: String, body: String?, auth: Boolean = true, timeoutMs: Int = 15_000, retry: Boolean = true, watch: Boolean = true, holder: Watch? = null): String {
+    private suspend fun send(method: String, path: String, body: String?, auth: Boolean = true, timeoutMs: Int = 15_000, retry: Boolean = true, watch: Boolean = true, holder: Watch? = null, asUser: String? = null): String {
         val token = if (auth) ensureDeviceToken() else null
+        val user = if (auth) asUser ?: userHeader() else null
         return try {
-            if (watch) exchange(method, path, body?.toByteArray(), "application/json", token, if (auth) userHeader() else null, timeoutMs).let { String(it) }
-            else withContext(repo.platform.io) { http(baseUrl, method, path, body?.toByteArray(), "application/json", token, if (auth) userHeader() else null, timeoutMs, holder) }.let { String(it) }
+            if (watch) exchange(method, path, body?.toByteArray(), "application/json", token, user, timeoutMs).let { String(it) }
+            else withContext(repo.platform.io) { http(baseUrl, method, path, body?.toByteArray(), "application/json", token, user, timeoutMs, holder) }.let { String(it) }
         } catch (e: HttpStatusException) {
             // La ficha del equipo venció antes de tiempo (por ejemplo, el servidor se reinició con otra firma): se pide otra una vez.
             if (e.code == 401 && auth && retry && e.message?.contains("sesión del equipo") == true) {
                 deviceToken = null
-                return send(method, path, body, auth, timeoutMs, retry = false, watch = watch, holder = holder)
+                return send(method, path, body, auth, timeoutMs, retry = false, watch = watch, holder = holder, asUser = asUser)
             }
             throw e
         }
@@ -376,6 +377,25 @@ class CloudClient(
                 else "Sin internet: esto se guarda en la nube y ahora no hay conexión. Las ventas sí se pueden hacer; lo demás, cuando vuelva el internet.",
                 maybeApplied = maybe,
             )
+        }
+        runCatching { pull() }
+        return resp.result
+    }
+
+    /** Una operación a nombre de otra persona que puso su PIN aquí (ponchar sin entrar a la app). */
+    override suspend fun executeAs(userId: Long, pin: String, op: Op, opId: String): JsonElement {
+        val body = json.encodeToString(OpRequest.serializer(), OpRequest(opId, op))
+        val resp = try {
+            checkLink()
+            val t = json.decodeFromString(UserTokenResponse.serializer(),
+                send("POST", "/v1/sesion/usuario", json.encodeToString(UserLoginRequest.serializer(), UserLoginRequest(userId, pin))))
+            json.decodeFromString(ApiResponse.serializer(), send("POST", "/v1/operaciones", body, asUser = t.token))
+        } catch (e: HttpStatusException) {
+            throw e
+        } catch (e: IOException) {
+            markOffline()
+            throw OfflineException("Sin internet: para ponchar desde aquí hace falta conexión con la nube. Inténtalo cuando vuelva el internet.",
+                maybeApplied = e is MaybeDeliveredException)
         }
         runCatching { pull() }
         return resp.result
