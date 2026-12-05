@@ -53,12 +53,13 @@ object Attendance {
     data class Day(
         val date: LocalDate, val scheduled: Boolean, val first: Long?, val last: Long?, val worked: Int, val late: Int, val extra: Int,
         val absent: Boolean, val missingOut: Boolean, val fixedBy: String, val note: String, val entries: List<TimeClock>,
+        val vacation: Boolean = false,
     )
 
     data class Summary(val days: Int, val worked: Int, val lates: Int, val lateMin: Int, val absences: Int, val extra: Int, val missingOuts: Int)
 
     /** Días de [from] a [to] (incluidos) con las marcas del empleado. */
-    fun days(entries: List<TimeClock>, s: WorkSchedule, from: LocalDate, to: LocalDate, now: Long): List<Day> {
+    fun days(entries: List<TimeClock>, s: WorkSchedule, from: LocalDate, to: LocalDate, now: Long, vacation: Set<String> = emptySet()): List<Day> {
         val today = Time.local(now).date
         val byDay = entries.filter { it.voided == 0L }.groupBy { it.day }
         val out = mutableListOf<Day>()
@@ -81,8 +82,8 @@ object Attendance {
             val extra = if (s.end != null && last != null) (minuteOf(last) - s.end).coerceAtLeast(0) else 0
             val pastEnd = d < today || (d == today && s.end != null && minuteOf(now) > s.end)
             val fixed = list.firstOrNull { it.byUser.isNotBlank() }
-            out += Day(d, scheduled, first, last, (worked / 60_000).toInt(), late, extra, scheduled && list.isEmpty() && pastEnd && fixed == null,
-                missingOut, fixed?.byUser.orEmpty(), fixed?.note.orEmpty(), list)
+            out += Day(d, scheduled, first, last, (worked / 60_000).toInt(), late, extra, scheduled && list.isEmpty() && pastEnd && fixed == null && d.toString() !in vacation,
+                missingOut, fixed?.byUser.orEmpty(), fixed?.note.orEmpty(), list, d.toString() in vacation)
             d = d.plus(DatePeriod(days = 1))
         }
         return out

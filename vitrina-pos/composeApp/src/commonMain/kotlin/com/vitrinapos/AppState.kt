@@ -148,6 +148,8 @@ sealed interface Screen {
     data object ScaleLabels : Screen
     data object Employees : Screen
     data object Accounting : Screen
+    data object EmployeeAdvances : Screen
+    data object EmployeeVacations : Screen
     data class EmployeeAttendance(val id: Long) : Screen
     data object PaymentsReceived : Screen
     data class Dgii606(val year: Int, val month: Int) : Screen
@@ -871,6 +873,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.ScaleLabels -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
         Screen.Employees, is Screen.EmployeeAttendance -> listOf(Permission.USERS, Permission.REPORTS)
         Screen.Accounting -> listOf(Permission.REPORTS)
+        Screen.EmployeeAdvances, Screen.EmployeeVacations -> listOf(Permission.USERS, Permission.REPORTS)
         Screen.PaymentsReceived -> listOf(Permission.SALES_HISTORY, Permission.SETTINGS)
         Screen.Cash -> listOf(Permission.CASH)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)

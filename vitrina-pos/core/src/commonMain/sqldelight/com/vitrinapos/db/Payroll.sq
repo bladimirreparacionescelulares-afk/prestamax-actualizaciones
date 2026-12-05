@@ -1,0 +1,86 @@
+CREATE TABLE payroll (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fromAt INTEGER NOT NULL,
+  toAt INTEGER NOT NULL,
+  gross INTEGER NOT NULL,
+  net INTEGER NOT NULL,
+  employer INTEGER NOT NULL,
+  lines TEXT NOT NULL,
+  fromCash INTEGER NOT NULL DEFAULT 0,
+  byUser TEXT NOT NULL DEFAULT '',
+  paidAt INTEGER NOT NULL
+);
+
+CREATE TABLE payrollAdjust (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  fromAt INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE advance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  userName TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  installments INTEGER NOT NULL DEFAULT 1,
+  paidBack INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE vacation (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  fromDay TEXT NOT NULL,
+  toDay TEXT NOT NULL,
+  days INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL
+);
+
+payrollOf:
+SELECT * FROM payroll WHERE fromAt = ? AND toAt = ? ORDER BY paidAt DESC LIMIT 1;
+
+payrollInsert:
+INSERT INTO payroll(fromAt, toAt, gross, net, employer, lines, fromCash, byUser, paidAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+payrollsPaidBetween:
+SELECT * FROM payroll WHERE paidAt >= ? AND paidAt < ? ORDER BY paidAt;
+
+adjustOf:
+SELECT * FROM payrollAdjust WHERE fromAt = ?;
+
+adjustDelete:
+DELETE FROM payrollAdjust WHERE userId = ? AND fromAt = ? AND kind = ?;
+
+adjustInsert:
+INSERT INTO payrollAdjust(userId, fromAt, kind, amount, note) VALUES (?, ?, ?, ?, ?);
+
+advances:
+SELECT * FROM advance ORDER BY createdAt DESC;
+
+advanceInsert:
+INSERT INTO advance(userId, userName, amount, installments, paidBack, note, byUser, createdAt) VALUES (?, ?, ?, ?, 0, ?, ?, ?);
+
+advanceById:
+SELECT * FROM advance WHERE id = ?;
+
+advancePay:
+UPDATE advance SET paidBack = paidBack + ? WHERE id = ?;
+
+advancesBetween:
+SELECT * FROM advance WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;
+
+vacations:
+SELECT * FROM vacation WHERE voided = 0 ORDER BY fromDay DESC;
+
+vacationInsert:
+INSERT INTO vacation(userId, fromDay, toDay, days, note, createdAt) VALUES (?, ?, ?, ?, ?, ?);
+
+vacationVoid:
+UPDATE vacation SET voided = 1 WHERE id = ?;

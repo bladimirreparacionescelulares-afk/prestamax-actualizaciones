@@ -159,6 +159,10 @@ object RowCodec {
             "photo" to S, "phone" to S, "cedula" to S, "jobTitle" to S, "hiredAt" to L, "address" to S, "emergencyName" to S, "emergencyPhone" to S, "notes" to S,
             "schedule" to S, "clockRequired" to L, "salesPct" to D, "salary" to L, "payFreq" to S),
         t("timeClock", "id" to L, "userId" to L, "userName" to S, "kind" to S, "at" to L, "day" to S, "note" to S, "byUser" to S, "device" to S, "voided" to L, "createdAt" to L),
+        t("payroll", "id" to L, "fromAt" to L, "toAt" to L, "gross" to L, "net" to L, "employer" to L, "lines" to S, "fromCash" to L, "byUser" to S, "paidAt" to L),
+        t("payrollAdjust", "id" to L, "userId" to L, "fromAt" to L, "kind" to S, "amount" to L, "note" to S),
+        t("advance", "id" to L, "userId" to L, "userName" to S, "amount" to L, "installments" to L, "paidBack" to L, "note" to S, "byUser" to S, "createdAt" to L),
+        t("vacation", "id" to L, "userId" to L, "fromDay" to S, "toDay" to S, "days" to L, "note" to S, "voided" to L, "createdAt" to L),
         t("commissionPay", "id" to L, "userId" to L, "name" to S, "fromAt" to L, "toAt" to L, "amount" to L, "note" to S, "byUser" to S, "paidAt" to L),
         t(
             "repairOrder", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "clientPhone" to S, "clientEmail" to S,

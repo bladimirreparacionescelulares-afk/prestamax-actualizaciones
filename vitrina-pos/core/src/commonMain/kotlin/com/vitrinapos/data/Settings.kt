@@ -118,6 +118,8 @@ data class AppSettings(
     val accountantEmail: String = "",
     /** Regalía pascual: salario mínimo que le aplica al negocio (para el tope de 5), si se cuentan las comisiones y el aviso del 10 de diciembre. */
     val minWage: Long = 0,
+    /** Nómina: tasas de la TSS, topes y escala del ISR (JSON de PayrollRates; vacío = las de siempre). */
+    val payrollRates: String = "",
     val bonusCommissions: Boolean = false,
     val bonusReminder: Boolean = true,
     val scaleOn: Boolean = false,
@@ -283,6 +285,7 @@ data class AppSettings(
         "expenseCats" to expenseCats,
         "accountantEmail" to accountantEmail,
         "minWage" to minWage.toString(),
+        "payrollRates" to payrollRates,
         "bonusCommissions" to bonusCommissions.toString(),
         "bonusReminder" to bonusReminder.toString(),
         "scaleOn" to scaleOn.toString(),
@@ -444,6 +447,7 @@ data class AppSettings(
                 expenseCats = s("expenseCats", d.expenseCats).ifBlank { d.expenseCats },
                 accountantEmail = s("accountantEmail", d.accountantEmail),
                 minWage = (m["minWage"]?.toLongOrNull() ?: d.minWage).coerceAtLeast(0),
+                payrollRates = s("payrollRates", d.payrollRates),
                 bonusCommissions = b("bonusCommissions", d.bonusCommissions),
                 bonusReminder = b("bonusReminder", d.bonusReminder),
                 scaleOn = b("scaleOn", d.scaleOn),

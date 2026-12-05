@@ -373,6 +373,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.ScaleLabels -> ScaleLabelsScreen()
         Screen.Employees -> EmployeesScreen()
         Screen.Accounting -> AccountingScreen()
+        Screen.EmployeeAdvances -> AdvancesScreen()
+        Screen.EmployeeVacations -> VacationsScreen()
         is Screen.EmployeeAttendance -> EmployeeAttendanceScreen(screen.id)
         Screen.PaymentsReceived -> PaymentsReceivedScreen()
         is Screen.Dgii606 -> Dgii606Screen(screen.year, screen.month)

@@ -495,6 +495,22 @@ sealed class Op {
         val salary: Long? = null, val payFreq: String? = null,
     ) : Op()
 
+    /** Paga la nómina de un período: guarda las líneas, descuenta las cuotas de los avances y, si se pidió, saca el neto de la caja. */
+    @Serializable @SerialName("payPayroll")
+    data class PayPayroll(val from: Long, val to: Long, val lines: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "") : Op()
+
+    /** Bono o descuento de un empleado en la nómina de un período ([amount] 0 = quitarlo). */
+    @Serializable @SerialName("payrollAdjust")
+    data class SetPayrollAdjust(val userId: Long, val from: Long, val kind: String, val amount: Long, val note: String = "") : Op()
+
+    /** Avance o préstamo a un empleado, en cuotas que se descuentan en la nómina. */
+    @Serializable @SerialName("advance")
+    data class GiveAdvance(val userId: Long, val amount: Long, val installments: Int, val note: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "") : Op()
+
+    /** Vacaciones de un empleado (días laborables). [voidId] = anular unas. */
+    @Serializable @SerialName("vacation")
+    data class SaveVacation(val userId: Long, val fromDay: String, val toDay: String, val days: Int, val note: String = "", val voidId: Long? = null) : Op()
+
     /** Comisión de la quincena pagada a un empleado. */
     @Serializable @SerialName("commissionPaid")
     data class MarkCommissionPaid(val userId: Long?, val name: String, val from: Long, val to: Long, val amount: Long, val note: String = "", val by: String = "") : Op()

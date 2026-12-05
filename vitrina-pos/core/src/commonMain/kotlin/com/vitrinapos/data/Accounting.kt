@@ -13,6 +13,7 @@ object Accounting {
     const val CASH = "cash"
     const val PAYABLE = "payable"
     const val COMMISSION = "commission"
+    const val PAYROLL = "payroll"
     const val COMMISSIONS = "Nómina y comisiones"
 
     fun categories(s: AppSettings) = s.expenseCats.split(';').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -94,6 +95,9 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
                 "Por pagar" + (if (it.supplierName.isNotBlank()) " · ${it.supplierName}" else "") + if (it.status == Payables.PAID) " · pagado" else "", it.amount, it.category) }
         db.timeClockQueries.paysBetween(from, to).executeAsList()
             .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "Empleados", it.amount, Accounting.COMMISSIONS) }
+        // Nómina pagada: el bruto y lo que aporta el patrono (TSS, riesgos e INFOTEP).
+        db.payrollQueries.payrollsPaidBetween(from, to).executeAsList()
+            .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Nómina ${Time.date(it.fromAt)} al ${Time.date(it.toAt - 1)}", "Empleados", it.gross + it.employer, Accounting.COMMISSIONS) }
         Accounting.Month(
             year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
             dgii?.salesItbis ?: tax, dgii?.purchasesItbis ?: 0, dgii?.itbisToPay ?: tax,
@@ -161,8 +165,24 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
         if (p.tax != 0L) out += Accounting.Entry(p.docDate, "ITBIS pagado", "", p.tax, 0)
         out += Accounting.Entry(p.docDate, if (onCredit) "Cuentas por pagar" else cashAcc, "", 0, p.total)
     }
+    // Nómina: gasto (bruto + patrono) contra el neto pagado, las retenciones y aportes por pagar y los avances descontados.
+    db.payrollQueries.payrollsPaidBetween(from, to).executeAsList().forEach { p ->
+        val lines = Payroll.decodeLines(p.lines)
+        val detail = "Nómina ${Time.date(p.fromAt)} al ${Time.date(p.toAt - 1)}"
+        out += Accounting.Entry(p.paidAt, "Gasto: " + Accounting.COMMISSIONS, detail, p.gross + p.employer, 0)
+        out += Accounting.Entry(p.paidAt, cashAcc, "", 0, p.net)
+        val withheld = lines.sumOf { it.afp + it.sfs + it.isr } + p.employer
+        if (withheld != 0L) out += Accounting.Entry(p.paidAt, "TSS, ISR e INFOTEP por pagar", "", 0, withheld)
+        val adv = lines.sumOf { it.advances }
+        if (adv != 0L) out += Accounting.Entry(p.paidAt, "Avances a empleados", "", 0, adv)
+        val ded = lines.sumOf { it.deductions }
+        if (ded != 0L) out += Accounting.Entry(p.paidAt, "Otros descuentos a empleados", "", 0, ded)
+    }
+    db.payrollQueries.advancesBetween(from, to).executeAsList().forEach { a ->
+        pair(a.createdAt, "Avance a ${a.userName}", "Avances a empleados", cashAcc, a.amount)
+    }
     // Gastos.
-    val m = accountingMonthNoDgii(from, to)
+    val m = accountingMonthNoDgii(from, to).filter { it.source != Accounting.PAYROLL }
     m.forEach { e ->
         val acc = "Gasto: " + e.category.ifBlank { "sin clasificar" }
         pair(e.date, e.text, acc, if (e.source == Accounting.PAYABLE) "Cuentas por pagar" else cashAcc, e.amount)

@@ -111,7 +111,8 @@ object Rules {
         is Op.ReissueEcf -> listOf(Permission.FISCAL, Permission.VOID_SALES)
         // Un equipo solo libera sus propios números (se le pone su equipo al recibirla).
         is Op.ReleaseFiscalBlocks -> null
-        is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches, is Op.SetUserProfile, is Op.SetUserWork, is Op.ClockFix, is Op.MarkCommissionPaid -> listOf(Permission.USERS)
+        is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches, is Op.SetUserProfile, is Op.SetUserWork, is Op.ClockFix, is Op.MarkCommissionPaid,
+        is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.SaveVacation -> listOf(Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
         is Op.ClockPunch -> null
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
@@ -207,6 +208,8 @@ object Rules {
             is Op.AnswerReceivedEcf -> op.copy(user = name)
             is Op.ClockFix -> op.copy(by = name)
             is Op.MarkCommissionPaid -> op.copy(by = name)
+            is Op.PayPayroll -> op.copy(by = name, deviceId = deviceId)
+            is Op.GiveAdvance -> op.copy(by = name, deviceId = deviceId)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
             is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op

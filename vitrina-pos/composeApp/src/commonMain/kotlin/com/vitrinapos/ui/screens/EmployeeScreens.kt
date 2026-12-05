@@ -423,9 +423,9 @@ fun EmployeesScreen() {
     var tab by remember { mutableIntStateOf(EmployeesPreview.tab.also { EmployeesPreview.tab = 0 }) }
     var range by remember { mutableIntStateOf(if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Empleados", subtitle = "Asistencia, comisiones y regalía", onBack = { app.back() })
+        ScreenHeader("Empleados", subtitle = "Asistencia, comisiones, regalía y nómina", onBack = { app.back() })
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Asistencia", "Comisiones", "Regalía").forEachIndexed { i, t ->
+            listOf("Asistencia", "Comisiones", "Regalía", "Nómina").forEachIndexed { i, t ->
                 val on = i == tab
                 Box(
                     Modifier.clip(RoundedCornerShape(99.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
@@ -439,7 +439,8 @@ fun EmployeesScreen() {
             when (tab) {
                 0 -> AttendanceTab(wide, range) { range = it }
                 1 -> CommissionsTab(wide, range) { range = it }
-                else -> BonusTab(wide)
+                2 -> BonusTab(wide)
+                else -> PayrollTab(wide)
             }
         }
     }
@@ -455,7 +456,8 @@ private fun AttendanceTab(wide: Boolean, range: Int, onRange: (Int) -> Unit) {
     // Solo quien tiene horario o ponchó en el período (el dueño sin horario no sale con faltas).
     val people = users.filter { u -> u.active == 1L && app.repo.worksAt(u) && (WorkSchedule.parse(u.schedule).isSet || entries.any { it.userId == u.id } || today.any { it.userId == u.id }) }
     val todayDate = Time.local(now).date
-    val rows = people.map { u -> u to Attendance.summary(Attendance.days(entries.filter { it.userId == u.id }, WorkSchedule.parse(u.schedule), r.first, minOf(r.second, todayDate), now)) }
+    val vac by produceState(emptyMap<Long, Set<String>>()) { value = app.repo.vacationDays() }
+    val rows = people.map { u -> u to Attendance.summary(Attendance.days(entries.filter { it.userId == u.id }, WorkSchedule.parse(u.schedule), r.first, minOf(r.second, todayDate), now, vac[u.id].orEmpty())) }
     val files = rememberFileExchange()
 
     @Composable
@@ -733,7 +735,8 @@ fun EmployeeAttendanceScreen(id: Long) {
         val entries by remember(r) { app.repo.clockFlow(startMs(r.first), endMs(r.second)) }.collectAsState(emptyList())
         val now = Time.now()
         val s = WorkSchedule.parse(u.schedule)
-        val days = Attendance.days(entries.filter { it.userId == id }, s, r.first, minOf(r.second, Time.local(now).date), now).reversed()
+        val vac by produceState(emptyMap<Long, Set<String>>()) { value = app.repo.vacationDays() }
+        val days = Attendance.days(entries.filter { it.userId == id }, s, r.first, minOf(r.second, Time.local(now).date), now, vac[id].orEmpty()).reversed()
         val sum = Attendance.summary(days)
         val canFix = app.can(Permission.USERS)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -754,6 +757,7 @@ fun EmployeeAttendanceScreen(id: Long) {
                                 Text("${dayNames[d.date.dayOfWeek.ordinal]} ${d.date.dayOfMonth}", fontWeight = FontWeight.Bold)
                                 val detail = when {
                                     d.first != null -> Time.time(d.first!!) + " – " + (d.last?.let { Time.time(it) } ?: if (d.missingOut) "no ponchó la salida" else "trabajando")
+                                    d.vacation -> "Vacaciones"
                                     d.absent -> "No vino"
                                     d.fixedBy.isNotBlank() -> "No trabajó"
                                     d.scheduled -> "—"
