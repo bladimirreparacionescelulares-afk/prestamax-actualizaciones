@@ -2627,7 +2627,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.PayGovernment -> "Pagó ${Gov.short(op.kind)}" to "${Gov.periodName(op.period)} · " + Money.format(op.amount + op.surcharge, currentSettings().currencySymbol)
             is Op.VoidGovPayment -> "Anuló un pago a la TSS o la DGII" to "#${op.id}"
             is Op.SignSeverance -> db.payrollQueries.severanceById(op.id).executeAsOneOrNull()?.let {
-                val again = if (op.who == Signature.EMPLOYEE) it.empSignAt != null else it.bizSignAt != null
+                val again = if (op.who == Signature.EMPLOYEE) (it.empSignAt ?: 0L) > 0 else (it.bizSignAt ?: 0L) > 0
                 (if (again) "Cambió una firma del recibo de descargo" else "Firmó el recibo de descargo") to "${it.userName} · " + (if (op.who == Signature.EMPLOYEE) "el empleado" else "por el negocio: ${op.signer.ifBlank { op.by }}")
             }
             is Op.PaySeverance -> Severance.decode(op.detail)?.let { "Liquidó a un empleado" to "${it.name} · ${Severances.label(it.reason)} · " + Money.format(it.net, currentSettings().currencySymbol) }

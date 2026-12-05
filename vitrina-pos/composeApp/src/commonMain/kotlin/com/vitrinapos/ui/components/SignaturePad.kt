@@ -55,7 +55,9 @@ val SignatureInk = Color(0xFF1B2A6B)
  */
 @Composable
 fun SignatureDialog(title: String, subtitle: String, landscape: Boolean, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    if (landscape) com.vitrinapos.platform.LockLandscape()
+    // Se decide al abrir: al ponerse de lado la pantalla cambia de ancho y no debe volver a decidirse (si no, gira sin parar).
+    val lock = remember { landscape }
+    if (lock) com.vitrinapos.platform.LockLandscape()
     val strokes = remember { mutableStateListOf<List<Signature.Pt>>() }
     val current = remember { mutableStateListOf<Signature.Pt>() }
     var padWidth by remember { mutableStateOf(0f) }
@@ -102,7 +104,7 @@ fun SignatureDialog(title: String, subtitle: String, landscape: Boolean, onSave:
                                 drawPath(path, SignatureInk, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                             }
                         }
-                        Text(if (landscape) "Firme con el dedo sobre la línea" else "Firme sobre la línea", fontSize = 13.sp, color = AppTheme.extra.muted,
+                        Text(if (lock) "Firme con el dedo sobre la línea" else "Firme sobre la línea", fontSize = 13.sp, color = AppTheme.extra.muted,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

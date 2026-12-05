@@ -125,21 +125,21 @@ fun SeveranceScreen(userId: Long) {
                         AppCard(color = AppTheme.extra.okSoft) {
                             Text("✓ Liquidación pagada: ${Money.format(paid.net, sym)}", fontWeight = FontWeight.Bold)
                             Text("${Time.longDate(row.paidAt)} · ${Severances.label(paid.reason)} · último día ${paid.lastDay.toDayText()} · ${when (row.source) { Gov.CASH -> "pagado de la caja"; Gov.BANK -> "pagado por banco"; else -> "pagado por otra vía" }} · por ${row.byUser}", fontSize = 13.sp)
-                            if (row.empSignAt == null || row.bizSignAt == null) Text("Ahora que firmen los dos el recibo de descargo.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                            if (!row.empSigned || !row.bizSigned) Text("Ahora que firmen los dos el recibo de descargo.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                         }
                         AppCard {
                             Text("Firmas del recibo de descargo", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Spacer(Modifier.height(8.dp))
                             SignSlot("El empleado · ${paid.name}", null, row.empSign, row.empSignAt) { signing = com.vitrinapos.data.Signature.EMPLOYEE }
                             Spacer(Modifier.height(8.dp))
-                            SignSlot("Por el negocio · ${row.bizSigner.ifBlank { bizSigner }}", if (row.bizSignAt == null) "Dueño o quien firma por el negocio" else null, row.bizSign, row.bizSignAt,
-                                extra = if (row.bizSignAt == null) ({ TextInput(bizSigner, { bizSigner = it.take(80) }, "Nombre de quien firma por el negocio") }) else null,
+                            SignSlot("Por el negocio · ${row.bizSigner.ifBlank { bizSigner }}", if (!row.bizSigned) "Dueño o quien firma por el negocio" else null, row.bizSign, row.bizSignAt,
+                                extra = if (!row.bizSigned) ({ TextInput(bizSigner, { bizSigner = it.take(80) }, "Nombre de quien firma por el negocio") }) else null,
                             ) { signing = com.vitrinapos.data.Signature.BUSINESS }
                             Text("Las firmas quedan guardadas con la liquidación (en todos los equipos) y salen en el PDF donde corresponde. Si falta una, esa línea sale en blanco para firmarla a mano.",
                                 fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
                             if (!wide) OutlinedButton(onClick = { scope.launch { runCatching { app.openPdf(app.severancePdf(paid, row), "Recibo de descargo ${paid.name}") }.onFailure { app.toast(it.message ?: "No se pudo") } } },
                                 Modifier.fillMaxWidth().padding(top = 8.dp).height(46.dp), shape = RoundedCornerShape(12.dp)) {
-                                Text(if (row.empSignAt != null && row.bizSignAt != null) "🧾 Ver el recibo firmado" else "🧾 Ver el recibo de descargo", maxLines = 1)
+                                Text(if (row.empSigned && row.bizSigned) "🧾 Ver el recibo firmado" else "🧾 Ver el recibo de descargo", maxLines = 1)
                             }
                         }
                     } else {
@@ -205,7 +205,7 @@ fun SeveranceScreen(userId: Long) {
                         }
                         Spacer(Modifier.height(12.dp))
                         val receipt: @Composable (Modifier) -> Unit = { m ->
-                            val signed = done?.let { it.empSignAt != null && it.bizSignAt != null } == true
+                            val signed = done?.let { it.empSigned && it.bizSigned } == true
                             OutlinedButton(onClick = { scope.launch { runCatching { app.openPdf(app.severancePdf(sv, done), "Recibo de descargo ${sv.name}") }.onFailure { app.toast(it.message ?: "No se pudo") } } },
                                 m.height(46.dp), shape = RoundedCornerShape(12.dp)) { Text(if (signed) "🧾 Ver el recibo firmado" else if (wide) "Ver el recibo de descargo" else "Recibo de descargo", maxLines = 1) }
                         }
@@ -257,7 +257,7 @@ fun SeveranceScreen(userId: Long) {
 /** Un espacio para firmar: la firma guardada (con "Volver a firmar") o el botón Firmar. */
 @Composable
 private fun SignSlot(title: String, hint: String?, strokes: String, at: Long?, extra: (@Composable () -> Unit)? = null, onSign: () -> Unit) {
-    val signed = at != null && strokes.isNotBlank()
+    val signed = at != null && at > 0 && strokes.isNotBlank()
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if (signed) AppTheme.extra.okSoft else MaterialTheme.colorScheme.surfaceContainer)
@@ -397,14 +397,14 @@ suspend fun AppState.severancePdf(sv: Severance, row: com.vitrinapos.db.Severanc
                 if (strokes.isNullOrBlank()) return
                 for (s in com.vitrinapos.data.Signature.fit(strokes, x + 12f, y - 58f, 180f, 52f)) for (i in 1 until s.size) p.line(s[i - 1].x, s[i - 1].y, s[i].x, s[i].y, 0xFF1B2A6B, 1.3f)
             }
-            sign(row?.empSign?.takeIf { row.empSignAt != null }, 56f); sign(row?.bizSign?.takeIf { row.bizSignAt != null }, w - 260f)
+            sign(row?.empSign?.takeIf { row.empSigned }, 56f); sign(row?.bizSign?.takeIf { row.bizSigned }, w - 260f)
             p.line(56f, y, 260f, y, 0xFF1B2421); p.line(w - 260f, y, w - 56f, y, 0xFF1B2421); y += 14f
-            val biz = row?.bizSigner?.takeIf { it.isNotBlank() && row.bizSignAt != null }
+            val biz = row?.bizSigner?.takeIf { it.isNotBlank() && row.bizSigned }
             p.text(158f, y, sv.name, 10f, align = PdfCanvas.TextAlign.Center); p.text(w - 158f, y, biz ?: "Por el negocio", 10f, align = PdfCanvas.TextAlign.Center); y += 12f
             p.text(158f, y, "Empleado" + if (sv.cedula.isNotBlank()) " · ${sv.cedula}" else "", 9f, color = 0xFF55605C, align = PdfCanvas.TextAlign.Center)
             if (biz != null) p.text(w - 158f, y, "Por ${s.businessName}", 9f, color = 0xFF55605C, align = PdfCanvas.TextAlign.Center)
             y += 30f
-            val stamps = listOfNotNull(row?.empSignAt?.let { "empleado ${Time.dateTime(it)}" }, row?.bizSignAt?.let { "negocio ${Time.dateTime(it)}" })
+            val stamps = listOfNotNull(row?.takeIf { it.empSigned }?.let { "empleado ${Time.dateTime(it.empSignAt!!)}" }, row?.takeIf { it.bizSigned }?.let { "negocio ${Time.dateTime(it.bizSignAt!!)}" })
             if (stamps.isNotEmpty()) { p.text(w / 2, y - 12f, "Firmado en Vitrina POS · " + stamps.joinToString(" · "), 8f, color = 0xFF6B7572, align = PdfCanvas.TextAlign.Center); y += 6f }
             p.text(w / 2, y, (s.address.takeIf { it.isNotBlank() }?.substringAfterLast(',')?.trim()?.let { "$it, " } ?: "") + Time.longDate(paidAt ?: Time.now()), 9f, color = 0xFF6B7572, align = PdfCanvas.TextAlign.Center)
         }
@@ -423,3 +423,7 @@ private fun paragraph(p: PdfCanvas, text: String, x: Float, y0: Float, width: Fl
     if (line.isNotEmpty()) { p.text(x, y, line, size); y += size * 1.55f }
     return y
 }
+
+/** Firmado de verdad: con trazos y fecha (una fila de un equipo anterior puede traer la fecha en 0). */
+val com.vitrinapos.db.Severance.empSigned get() = (empSignAt ?: 0L) > 0 && empSign.isNotBlank()
+val com.vitrinapos.db.Severance.bizSigned get() = (bizSignAt ?: 0L) > 0 && bizSign.isNotBlank()
