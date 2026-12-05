@@ -110,3 +110,6 @@ SELECT * FROM product WHERE active = 1 AND altCodes != '' AND (',' || altCodes |
 
 setCostOnly:
 UPDATE product SET cost = ? WHERE id = ?;
+
+inventoryValue:
+SELECT CAST(COALESCE(SUM(stock * cost), 0) AS INTEGER) FROM product WHERE active = 1 AND trackStock = 1 AND isService = 0 AND stock > 0;

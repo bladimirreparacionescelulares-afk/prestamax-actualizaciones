@@ -108,9 +108,9 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
 /** Lo que tiene el negocio hoy: efectivo en las cajas abiertas, inventario al costo, lo que le deben y lo que debe. */
 suspend fun Repository.holdings(): Accounting.Holdings = withContext(platform.io) {
     val cash = db.cashSessionQueries.allOpen().executeAsList().sumOf { expectedCashNow(it) }
-    val inventory = db.productQueries.selectActive().executeAsList().filter { it.trackStock == 1L && it.isService == 0L && it.stock > 0 }
-        .sumOf { Math.round(it.stock * it.cost) }
-    val receivable = db.saleQueries.selectBetween(0, Long.MAX_VALUE).executeAsList().filter { it.status != SaleStatus.VOID && it.balance > 0 }.sumOf { it.balance }
+    val inventory = db.productQueries.inventoryValue().executeAsOne()
+    // Solo las ventas con saldo (no todas las ventas del negocio).
+    val receivable = db.saleQueries.receivables().executeAsList().sumOf { it.balance }
     val payable = db.payableQueries.openAll().executeAsList().sumOf { it.balance }
     Accounting.Holdings(cash, inventory, receivable, payable)
 }
@@ -238,7 +238,7 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
             }
         if ("cuentas" in which) {
             sheets += "Por cobrar" to listOf(listOf("Venta", "Fecha", "Cliente", "Total", "Debe", "Vence")) +
-                db.saleQueries.selectBetween(0, Long.MAX_VALUE).executeAsList().filter { it.status != SaleStatus.VOID && it.balance > 0 }.map {
+                db.saleQueries.receivables().executeAsList().map {
                     listOf("#${it.number}", Time.date(it.createdAt), it.clientName, n(it.total), n(it.balance), it.dueAt?.let { d -> Time.date(d) } ?: "")
                 }
             sheets += "Por pagar" to listOf(listOf("Fecha", "Suplidor", "Concepto", "Documento", "Monto", "Debe", "Vence")) +
