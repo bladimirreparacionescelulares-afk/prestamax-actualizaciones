@@ -12,7 +12,9 @@ import com.vitrinapos.data.Op
 import com.vitrinapos.data.PayrollRates
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.RuleException
+import com.vitrinapos.data.Severance
 import com.vitrinapos.data.Severances
+import com.vitrinapos.data.Signature
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.WorkSchedule
 import com.vitrinapos.data.accountingMonth
@@ -66,6 +68,25 @@ class PrestacionesShots {
         return Time.startOfDay(pa) to Time.startOfDay(pb.plus(DatePeriod(days = 1)))
     }
 
+    /** Una firma de prueba (como si se hiciera con el dedo). */
+    private fun fakeSignature(seed: Int): String {
+        val a = (0..60).map { i -> Signature.Pt(20f + i * 9f, 120f + 45f * kotlin.math.sin(i / (4.0 + seed)).toFloat() - i * 0.6f) }
+        val b = (0..25).map { i -> Signature.Pt(120f + i * 14f, 175f - i * 1.5f) }
+        return Signature.encode(listOf(a, b), 600f)
+    }
+
+    @Test
+    fun firmas() {
+        val sig = fakeSignature(1)
+        assertTrue(sig.startsWith("S1;")); assertTrue(Signature.valid(sig))
+        assertEquals(2, Signature.decode(sig).size)
+        // Un toque suelto no es firma.
+        assertTrue(!Signature.valid(Signature.encode(listOf(listOf(Signature.Pt(10f, 10f), Signature.Pt(11f, 11f))), 600f)))
+        // Acomodada dentro de un cuadro, sin salirse.
+        val fit = Signature.fit(sig, 100f, 50f, 180f, 52f).flatten()
+        assertTrue(fit.all { it.x in 99.9f..280.1f && it.y in 49.9f..102.1f })
+    }
+
     @Test
     fun calculoDeLaLiquidacion() {
         // El ejemplo de la maqueta: entró el 1/3/2022, desahucio el 20/11/2026, sin trabajar el preaviso.
@@ -95,7 +116,7 @@ class PrestacionesShots {
     }
 
     @Test
-    fun tssYLiquidacion() = runBlocking {
+    fun tssYLiquidacion(): Unit = runBlocking {
         val g = setup("prestaciones")
         val r = g.repo
         val (from, _) = prev()
@@ -150,6 +171,15 @@ class PrestacionesShots {
         assertEquals(sv.gross + sv.employer, now.expenses.first { it.text == "Liquidación de Pedro López" }.amount)
         val j2 = r.journal(today.year, today.monthNumber)
         assertEquals(j2.sumOf { it.debit }, j2.sumOf { it.credit })
+        // Firmas: el empleado y quien firma por el negocio; un garabato vacío no se guarda.
+        val row = r.severanceOf(pedro.id)!!
+        assertFailsWith<RuleException> { r.signSeverance(row.id, Signature.EMPLOYEE, Signature.encode(listOf(listOf(Signature.Pt(1f, 1f), Signature.Pt(2f, 2f))), 600f), "") }
+        r.signSeverance(row.id, Signature.EMPLOYEE, fakeSignature(1), "")
+        r.signSeverance(row.id, Signature.BUSINESS, fakeSignature(2), "Bladimir Rodríguez")
+        val signed = r.severanceOf(pedro.id)!!
+        assertTrue(signed.empSignAt != null && signed.bizSignAt != null)
+        assertEquals("Bladimir Rodríguez", signed.bizSigner)
+        assertFailsWith<RuleException> { r.signSeverance(row.id, "OTRO", fakeSignature(1), "") }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -164,13 +194,41 @@ class PrestacionesShots {
             g.repo.payGovernment(tss, tss.left, 0, "2026-11-0045871", Gov.BANK, Time.now())
         }
         com.vitrinapos.ui.screens.SeverancePreview.reason = Severances.DISMISS
-        val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
+        val before = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
             Triple("tss-pc", 1440 to 900) { com.vitrinapos.ui.screens.AccountingPreview.tab = 2; it.open(Screen.Accounting) },
             Triple("tss-cel", 412 to 1100) { com.vitrinapos.ui.screens.AccountingPreview.tab = 2; it.open(Screen.Accounting) },
             Triple("liquidar-pc", 1440 to 1000) { it.open(Screen.Severance(pedro)) },
             Triple("liquidar-cel", 412 to 1900) { it.open(Screen.Severance(pedro)) },
             Triple("ficha-liquidar-cel", 412 to 1500) { it.open(Screen.UserDetail(pedro)) },
         )
+        shoot(g, dir, before)
+        // Pagada y firmada por el empleado: las firmas y la ventana para firmar.
+        runBlocking {
+            g.repo.currentUser.value = g.repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }
+            g.repo.paySeverance(g.repo.severanceDraft(pedro, Severances.DISMISS, Time.local(Time.now()).date, false), Gov.OTHER)
+            g.repo.signSeverance(g.repo.severanceOf(pedro)!!.id, Signature.EMPLOYEE, fakeSignature(1), "")
+        }
+        shoot(g, dir, listOf(
+            Triple("firmas-cel", 412 to 1500) { com.vitrinapos.ui.screens.SeverancePreview.signing = null; it.open(Screen.Severance(pedro)) },
+            Triple("firmar-cel", 915 to 412) { com.vitrinapos.ui.screens.SeverancePreview.signing = Signature.BUSINESS; it.open(Screen.Severance(pedro)) },
+            Triple("firmar-pc", 1280 to 800) { com.vitrinapos.ui.screens.SeverancePreview.signing = Signature.EMPLOYEE; it.open(Screen.Severance(pedro)) },
+        ))
+        com.vitrinapos.ui.screens.SeverancePreview.signing = null
+        runBlocking { g.repo.signSeverance(g.repo.severanceOf(pedro)!!.id, Signature.BUSINESS, fakeSignature(2), "Bladimir Rodríguez") }
+        shoot(g, dir, listOf(Triple("firmas-pc", 1440 to 1000) { it.open(Screen.Severance(pedro)) }))
+        // El recibo de descargo firmado, como imagen.
+        runBlocking {
+            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+            val app = AppState(g, scope).also { it.repo.currentUser.value = it.repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN } }
+            val row = g.repo.severanceOf(pedro)!!
+            val pages = g.platform.openPdf(app.severancePdf(Severance.decode(row.detail)!!, row))!!
+            g.platform.writePng(pages.render(0, 1300), File(dir, "recibo-descargo.png"))
+            pages.close()
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun shoot(g: AppGraph, dir: File, shots: List<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>) {
         for ((name, size, act) in shots) {
             val (w, h) = size
             ImageComposeScene(w * 2, h * 2, Density(2f)) {
@@ -180,15 +238,6 @@ class PrestacionesShots {
                 repeat(60) { sc.render(t); t += 50_000_000L; Thread.sleep(40) }
                 File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
-        }
-        // El recibo de descargo, como imagen.
-        runBlocking {
-            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
-            val app = AppState(g, scope).also { it.repo.currentUser.value = it.repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN } }
-            val sv = g.repo.severanceDraft(pedro, Severances.DISMISS, Time.local(Time.now()).date, false)
-            val pages = g.platform.openPdf(app.severancePdf(sv, null))!!
-            g.platform.writePng(pages.render(0, 1300), File(dir, "recibo-descargo.png"))
-            pages.close()
         }
     }
 }

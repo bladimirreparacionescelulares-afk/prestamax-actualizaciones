@@ -534,6 +534,10 @@ sealed class Op {
     data class VoidGovPayment(val id: Long, val deviceId: String = "", val by: String = "") : Op()
 
     /** Liquida a un empleado (prestaciones): guarda el detalle, descuenta sus avances, lo desactiva y, si se pidió, saca el neto de la caja. */
+    /** Firma en pantalla del recibo de descargo: [who] EMPLOYEE o BUSINESS; [strokes] los trazos (ver [Signature]). */
+    @Serializable @SerialName("severanceSign")
+    data class SignSeverance(val id: Long, val who: String, val strokes: String, val signer: String = "", val by: String = "") : Op()
+
     @Serializable @SerialName("severance")
     data class PaySeverance(val userId: Long, val detail: String, val source: String = "CASH", val deviceId: String = "", val by: String = "") : Op()
 

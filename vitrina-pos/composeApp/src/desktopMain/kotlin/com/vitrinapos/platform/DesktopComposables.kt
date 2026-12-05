@@ -108,3 +108,6 @@ actual fun ContinuousScanner(onCode: (String) -> Unit, modifier: androidx.compos
         )
     }
 }
+
+@Composable
+actual fun LockLandscape() {}

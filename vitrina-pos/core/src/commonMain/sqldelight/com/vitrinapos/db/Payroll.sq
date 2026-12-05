@@ -69,7 +69,12 @@ CREATE TABLE severance (
   detail TEXT NOT NULL,
   source TEXT NOT NULL DEFAULT 'CASH',
   byUser TEXT NOT NULL DEFAULT '',
-  paidAt INTEGER NOT NULL
+  paidAt INTEGER NOT NULL,
+  empSign TEXT NOT NULL DEFAULT '',
+  empSignAt INTEGER,
+  bizSign TEXT NOT NULL DEFAULT '',
+  bizSignAt INTEGER,
+  bizSigner TEXT NOT NULL DEFAULT ''
 );
 
 payrollOf:
@@ -143,3 +148,12 @@ INSERT INTO severance(userId, userName, reason, lastDay, gross, net, employer, d
 
 severancesPaidBetween:
 SELECT * FROM severance WHERE paidAt >= ? AND paidAt < ? ORDER BY paidAt;
+
+severanceById:
+SELECT * FROM severance WHERE id = ?;
+
+severanceSignEmp:
+UPDATE severance SET empSign = ?, empSignAt = ? WHERE id = ?;
+
+severanceSignBiz:
+UPDATE severance SET bizSign = ?, bizSignAt = ?, bizSigner = ? WHERE id = ?;

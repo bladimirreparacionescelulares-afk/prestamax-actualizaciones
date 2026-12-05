@@ -1102,6 +1102,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonNull
                     }
                     is Op.PaySeverance -> { paySeveranceLocal(op, now); JsonNull }
+                    is Op.SignSeverance -> {
+                        db.payrollQueries.severanceById(op.id).executeAsOneOrNull() ?: throw RuleException("Esa liquidación no existe")
+                        if (op.strokes.length > Signature.MAX) throw RuleException("La firma es muy grande: bórrala y fírmala otra vez")
+                        if (!Signature.valid(op.strokes)) throw RuleException("Firma sobre la línea antes de guardar")
+                        when (op.who) {
+                            Signature.EMPLOYEE -> db.payrollQueries.severanceSignEmp(op.strokes, now, op.id)
+                            Signature.BUSINESS -> db.payrollQueries.severanceSignBiz(op.strokes, now, op.signer.trim().take(80).ifBlank { op.by.ifBlank { userName } }, op.id)
+                            else -> throw RuleException("¿Quién firma?")
+                        }
+                        JsonNull
+                    }
                     is Op.SetPayrollAdjust -> {
                         if (db.payrollQueries.payrollOf(op.from, Payroll.periodEnd(op.from)).executeAsOneOrNull() != null) throw RuleException("Esa nómina ya se pagó")
                         if (op.kind != Payroll.BONUS && op.kind != Payroll.DEDUCT) throw RuleException("Ajuste no válido")
@@ -2615,6 +2626,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SetExpenseCategory -> null
             is Op.PayGovernment -> "Pagó ${Gov.short(op.kind)}" to "${Gov.periodName(op.period)} · " + Money.format(op.amount + op.surcharge, currentSettings().currencySymbol)
             is Op.VoidGovPayment -> "Anuló un pago a la TSS o la DGII" to "#${op.id}"
+            is Op.SignSeverance -> db.payrollQueries.severanceById(op.id).executeAsOneOrNull()?.let {
+                val again = if (op.who == Signature.EMPLOYEE) it.empSignAt != null else it.bizSignAt != null
+                (if (again) "Cambió una firma del recibo de descargo" else "Firmó el recibo de descargo") to "${it.userName} · " + (if (op.who == Signature.EMPLOYEE) "el empleado" else "por el negocio: ${op.signer.ifBlank { op.by }}")
+            }
             is Op.PaySeverance -> Severance.decode(op.detail)?.let { "Liquidó a un empleado" to "${it.name} · ${Severances.label(it.reason)} · " + Money.format(it.net, currentSettings().currencySymbol) }
             is Op.PayPayroll -> "Pagó la nómina" to "${Time.date(op.from)} al ${Time.date(op.to - 1)} · " + Money.format(Payroll.decodeLines(op.lines).sumOf { it.net }, currentSettings().currencySymbol)
             is Op.SetPayrollAdjust -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { (if (op.kind == Payroll.BONUS) "Bono en la nómina" else "Descuento en la nómina") to "${it.name} · ${Money.format(op.amount, currentSettings().currencySymbol)}" }
@@ -4715,6 +4730,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             from.takeIf { salaryDays > 0 }, commRow?.total ?: 0L, advances, r,
         )
     }
+
+    suspend fun signSeverance(id: Long, who: String, strokes: String, signer: String) { run(Op.SignSeverance(id, who, strokes, signer, userName)) }
 
     suspend fun paySeverance(sv: Severance, source: String) { run(Op.PaySeverance(sv.userId, sv.encode(), source, deviceId, userName)) }
 

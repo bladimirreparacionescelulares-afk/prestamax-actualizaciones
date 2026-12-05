@@ -105,3 +105,7 @@ expect fun ContinuousScanner(onCode: (String) -> Unit, modifier: androidx.compos
 
 /** true si el escáner usa la cámara (Android); false si espera un lector USB (Windows). */
 expect val scannerUsesCamera: Boolean
+
+/** Mientras se muestra, la pantalla del celular se pone de lado (para firmar con más espacio). En la PC no hace nada. */
+@Composable
+expect fun LockLandscape()

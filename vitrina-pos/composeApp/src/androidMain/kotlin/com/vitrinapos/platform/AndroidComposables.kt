@@ -173,3 +173,16 @@ actual fun rememberFileExchange(): FileExchange {
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
+
+@Composable
+actual fun LockLandscape() {
+    val context = LocalContext.current
+    androidx.compose.runtime.DisposableEffect(context) {
+        var c: android.content.Context? = context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        val activity = c as? android.app.Activity
+        val before = activity?.requestedOrientation
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
+    }
+}

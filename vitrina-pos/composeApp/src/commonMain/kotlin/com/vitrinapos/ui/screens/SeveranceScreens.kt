@@ -62,7 +62,7 @@ import kotlinx.coroutines.withContext
 
 // ================= Liquidación de un empleado (prestaciones) =================
 
-object SeverancePreview { var reason: String? = null; var lastDay: String? = null; var noticeWorked: Boolean? = null; var pay = false }
+object SeverancePreview { var reason: String? = null; var lastDay: String? = null; var noticeWorked: Boolean? = null; var pay = false; var signing: String? = null }
 
 /** Las partes de la liquidación: (concepto, detalle, monto, es descuento). */
 fun severanceLines(sv: Severance, sym: String): List<SevRow> = buildList {
@@ -100,6 +100,8 @@ fun SeveranceScreen(userId: Long) {
     var noticeWorked by remember { mutableStateOf(SeverancePreview.noticeWorked ?: false) }
     var paying by remember { mutableStateOf(SeverancePreview.pay) }
     var refresh by remember { mutableIntStateOf(0) }
+    var signing by remember { mutableStateOf(SeverancePreview.signing) }
+    var bizSigner by remember { mutableStateOf(app.repo.currentUser.value?.name.orEmpty()) }
     val day = Payroll.parseDay(dayText)
     val done by produceState<com.vitrinapos.db.Severance?>(null, refresh) { value = app.repo.severanceOf(userId) }
     val draft by produceState<Result<Severance>?>(null, reason, day, noticeWorked, refresh, done) {
@@ -118,9 +120,28 @@ fun SeveranceScreen(userId: Long) {
             val wide = maxWidth >= 900.dp
             val form: @Composable (Modifier) -> Unit = { md ->
                 Column(md, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (paid != null) AppCard(color = AppTheme.extra.okSoft) {
-                        Text("Liquidado el ${Time.longDate(done!!.paidAt)}", fontWeight = FontWeight.Bold)
-                        Text("${Severances.label(paid.reason)} · último día ${paid.lastDay.toDayText()} · pagado de ${Gov.sourceLabel(done!!.source).lowercase()} · por ${done!!.byUser}", fontSize = 13.sp)
+                    val row = done
+                    if (paid != null && row != null) {
+                        AppCard(color = AppTheme.extra.okSoft) {
+                            Text("✓ Liquidación pagada: ${Money.format(paid.net, sym)}", fontWeight = FontWeight.Bold)
+                            Text("${Time.longDate(row.paidAt)} · ${Severances.label(paid.reason)} · último día ${paid.lastDay.toDayText()} · ${when (row.source) { Gov.CASH -> "pagado de la caja"; Gov.BANK -> "pagado por banco"; else -> "pagado por otra vía" }} · por ${row.byUser}", fontSize = 13.sp)
+                            if (row.empSignAt == null || row.bizSignAt == null) Text("Ahora que firmen los dos el recibo de descargo.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        AppCard {
+                            Text("Firmas del recibo de descargo", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Spacer(Modifier.height(8.dp))
+                            SignSlot("El empleado · ${paid.name}", null, row.empSign, row.empSignAt) { signing = com.vitrinapos.data.Signature.EMPLOYEE }
+                            Spacer(Modifier.height(8.dp))
+                            SignSlot("Por el negocio · ${row.bizSigner.ifBlank { bizSigner }}", if (row.bizSignAt == null) "Dueño o quien firma por el negocio" else null, row.bizSign, row.bizSignAt,
+                                extra = if (row.bizSignAt == null) ({ TextInput(bizSigner, { bizSigner = it.take(80) }, "Nombre de quien firma por el negocio") }) else null,
+                            ) { signing = com.vitrinapos.data.Signature.BUSINESS }
+                            Text("Las firmas quedan guardadas con la liquidación (en todos los equipos) y salen en el PDF donde corresponde. Si falta una, esa línea sale en blanco para firmarla a mano.",
+                                fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
+                            if (!wide) OutlinedButton(onClick = { scope.launch { runCatching { app.openPdf(app.severancePdf(paid, row), "Recibo de descargo ${paid.name}") }.onFailure { app.toast(it.message ?: "No se pudo") } } },
+                                Modifier.fillMaxWidth().padding(top = 8.dp).height(46.dp), shape = RoundedCornerShape(12.dp)) {
+                                Text(if (row.empSignAt != null && row.bizSignAt != null) "🧾 Ver el recibo firmado" else "🧾 Ver el recibo de descargo", maxLines = 1)
+                            }
+                        }
                     } else {
                         Text("¿Por qué sale?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
                         if (wide) Severances.reasons.forEach { r ->
@@ -156,7 +177,7 @@ fun SeveranceScreen(userId: Long) {
                         Text("Salario diario: ${Money.format(sv.monthly, sym)} ÷ 23.83 = ${Money.format(sv.daily, sym)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     draft?.exceptionOrNull()?.let { Text(it.message ?: "No se pudo calcular", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
-                    Text("⚠ Revisa el cálculo con tu contador o abogado antes de pagarlo. Los casos especiales (embarazo, enfermedad, accidente de trabajo) llevan otras reglas.",
+                    if (paid == null) Text("⚠ Revisa el cálculo con tu contador o abogado antes de pagarlo. Los casos especiales (embarazo, enfermedad, accidente de trabajo) llevan otras reglas.",
                         fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
             }
@@ -184,8 +205,9 @@ fun SeveranceScreen(userId: Long) {
                         }
                         Spacer(Modifier.height(12.dp))
                         val receipt: @Composable (Modifier) -> Unit = { m ->
-                            OutlinedButton(onClick = { scope.launch { runCatching { app.openPdf(app.severancePdf(sv, done?.paidAt), "Recibo de descargo ${sv.name}") }.onFailure { app.toast(it.message ?: "No se pudo") } } },
-                                m.height(46.dp), shape = RoundedCornerShape(12.dp)) { Text(if (wide) "Ver el recibo de descargo" else "Recibo de descargo", maxLines = 1) }
+                            val signed = done?.let { it.empSignAt != null && it.bizSignAt != null } == true
+                            OutlinedButton(onClick = { scope.launch { runCatching { app.openPdf(app.severancePdf(sv, done), "Recibo de descargo ${sv.name}") }.onFailure { app.toast(it.message ?: "No se pudo") } } },
+                                m.height(46.dp), shape = RoundedCornerShape(12.dp)) { Text(if (signed) "🧾 Ver el recibo firmado" else if (wide) "Ver el recibo de descargo" else "Recibo de descargo", maxLines = 1) }
                         }
                         if (paid != null) receipt(Modifier.fillMaxWidth())
                         else if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,6 +222,25 @@ fun SeveranceScreen(userId: Long) {
                     }
                 }
             }
+            val row = done
+            val who = signing
+            if (who != null && row != null && paid != null) {
+                val emp = who == com.vitrinapos.data.Signature.EMPLOYEE
+                com.vitrinapos.ui.components.SignatureDialog(
+                    title = if (emp) "Firma del empleado" else "Firma por el negocio",
+                    subtitle = if (emp) "${paid.name}" + (if (paid.cedula.isNotBlank()) " · cédula ${paid.cedula}" else "") + " · al firmar, declara haber recibido ${Money.format(paid.net, sym)}"
+                        else "${bizSigner.ifBlank { row.bizSigner }} · Recibo de descargo de ${paid.name} · ${Money.format(paid.net, sym)}",
+                    landscape = !wide && maxWidth < 600.dp,
+                    onSave = { strokes ->
+                        scope.launch {
+                            runCatching { app.repo.signSeverance(row.id, who, strokes, bizSigner) }
+                                .onSuccess { app.toast("Firma guardada"); signing = null; SeverancePreview.signing = null; refresh++ }
+                                .onFailure { app.toast(it.message ?: "No se pudo") }
+                        }
+                    },
+                    onDismiss = { signing = null; SeverancePreview.signing = null },
+                )
+            }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 640.dp)).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -211,6 +252,37 @@ fun SeveranceScreen(userId: Long) {
     }
     val toPay = draft?.getOrNull()
     if (paying && toPay != null && done == null) PaySeveranceDialog(toPay) { ok -> paying = false; SeverancePreview.pay = false; if (ok) refresh++ }
+}
+
+/** Un espacio para firmar: la firma guardada (con "Volver a firmar") o el botón Firmar. */
+@Composable
+private fun SignSlot(title: String, hint: String?, strokes: String, at: Long?, extra: (@Composable () -> Unit)? = null, onSign: () -> Unit) {
+    val signed = at != null && strokes.isNotBlank()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (signed) AppTheme.extra.okSoft else MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.5.dp, if (signed) AppTheme.extra.ok.copy(alpha = 0.35f) else AppTheme.extra.line, RoundedCornerShape(14.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f), color = if (signed) AppTheme.extra.ok else Color.Unspecified)
+            if (signed) Text("Firmado", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.ok,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp, vertical = 3.dp))
+        }
+        if (signed) {
+            Box(Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(10.dp)).background(Color.White)) {
+                com.vitrinapos.ui.components.SignatureView(strokes, Modifier.fillMaxSize().padding(horizontal = 8.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Time.dateTime(at!!), fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f))
+                TextButton(onClick = onSign) { Text("Volver a firmar", fontSize = 13.sp) }
+            }
+        } else {
+            if (hint != null) Text(hint, fontSize = 12.sp, color = AppTheme.extra.muted)
+            extra?.invoke()
+            Button(onClick = onSign, Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp)) { Text("✍ Firmar") }
+        }
+    }
 }
 
 private fun service(sv: Severance): String = listOfNotNull(
@@ -293,7 +365,8 @@ private fun PaySeveranceDialog(sv: Severance, onDone: (Boolean) -> Unit) {
 }
 
 /** Recibo de descargo y finiquito (A4) para firmar. */
-suspend fun AppState.severancePdf(sv: Severance, paidAt: Long?): java.io.File {
+suspend fun AppState.severancePdf(sv: Severance, row: com.vitrinapos.db.Severance?): java.io.File {
+    val paidAt = row?.paidAt
     val s = settingsNow
     val sym = s.currencySymbol
     return withContext(platform.io) {
@@ -319,9 +392,20 @@ suspend fun AppState.severancePdf(sv: Severance, paidAt: Long?): java.io.File {
             p.line(56f, y - 8f, w - 56f, y - 8f, 0xFF1B2421, 1.2f); y += 4f
             p.text(60f, y, "Total recibido", 11f, bold = true); p.text(w - 56f, y, Money.format(sv.net, sym), 11f, bold = true, align = PdfCanvas.TextAlign.Right); y += 26f
             y = paragraph(p, "Por lo que otorgo formal recibo de descargo y finiquito a favor de ${s.businessName}, sin tener nada más que reclamar por este concepto.", 56f, y, w - 112f, 10.5f) + 70f
+            // Las firmas hechas en la pantalla, cada una sobre su línea (si falta, la línea queda en blanco para firmar a mano).
+            fun sign(strokes: String?, x: Float) {
+                if (strokes.isNullOrBlank()) return
+                for (s in com.vitrinapos.data.Signature.fit(strokes, x + 12f, y - 58f, 180f, 52f)) for (i in 1 until s.size) p.line(s[i - 1].x, s[i - 1].y, s[i].x, s[i].y, 0xFF1B2A6B, 1.3f)
+            }
+            sign(row?.empSign?.takeIf { row.empSignAt != null }, 56f); sign(row?.bizSign?.takeIf { row.bizSignAt != null }, w - 260f)
             p.line(56f, y, 260f, y, 0xFF1B2421); p.line(w - 260f, y, w - 56f, y, 0xFF1B2421); y += 14f
-            p.text(158f, y, sv.name, 10f, align = PdfCanvas.TextAlign.Center); p.text(w - 158f, y, "Por el negocio", 10f, align = PdfCanvas.TextAlign.Center); y += 12f
-            p.text(158f, y, "Empleado", 9f, color = 0xFF55605C, align = PdfCanvas.TextAlign.Center); y += 30f
+            val biz = row?.bizSigner?.takeIf { it.isNotBlank() && row.bizSignAt != null }
+            p.text(158f, y, sv.name, 10f, align = PdfCanvas.TextAlign.Center); p.text(w - 158f, y, biz ?: "Por el negocio", 10f, align = PdfCanvas.TextAlign.Center); y += 12f
+            p.text(158f, y, "Empleado" + if (sv.cedula.isNotBlank()) " · ${sv.cedula}" else "", 9f, color = 0xFF55605C, align = PdfCanvas.TextAlign.Center)
+            if (biz != null) p.text(w - 158f, y, "Por ${s.businessName}", 9f, color = 0xFF55605C, align = PdfCanvas.TextAlign.Center)
+            y += 30f
+            val stamps = listOfNotNull(row?.empSignAt?.let { "empleado ${Time.dateTime(it)}" }, row?.bizSignAt?.let { "negocio ${Time.dateTime(it)}" })
+            if (stamps.isNotEmpty()) { p.text(w / 2, y - 12f, "Firmado en Vitrina POS · " + stamps.joinToString(" · "), 8f, color = 0xFF6B7572, align = PdfCanvas.TextAlign.Center); y += 6f }
             p.text(w / 2, y, (s.address.takeIf { it.isNotBlank() }?.substringAfterLast(',')?.trim()?.let { "$it, " } ?: "") + Time.longDate(paidAt ?: Time.now()), 9f, color = 0xFF6B7572, align = PdfCanvas.TextAlign.Center)
         }
         f

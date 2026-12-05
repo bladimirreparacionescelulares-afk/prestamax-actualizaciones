@@ -165,7 +165,8 @@ object RowCodec {
         t("vacation", "id" to L, "userId" to L, "fromDay" to S, "toDay" to S, "days" to L, "note" to S, "voided" to L, "createdAt" to L),
         t("commissionPay", "id" to L, "userId" to L, "name" to S, "fromAt" to L, "toAt" to L, "amount" to L, "note" to S, "byUser" to S, "paidAt" to L),
         t("govPayment", "id" to L, "period" to S, "kind" to S, "amount" to L, "surcharge" to L, "source" to S, "ref" to S, "byUser" to S, "voided" to L, "paidAt" to L, "createdAt" to L),
-        t("severance", "id" to L, "userId" to L, "userName" to S, "reason" to S, "lastDay" to S, "gross" to L, "net" to L, "employer" to L, "detail" to S, "source" to S, "byUser" to S, "paidAt" to L),
+        t("severance", "id" to L, "userId" to L, "userName" to S, "reason" to S, "lastDay" to S, "gross" to L, "net" to L, "employer" to L, "detail" to S, "source" to S, "byUser" to S, "paidAt" to L,
+            "empSign" to S, "empSignAt" to L, "bizSign" to S, "bizSignAt" to L, "bizSigner" to S),
         t(
             "repairOrder", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "clientPhone" to S, "clientEmail" to S,
             "deviceType" to S, "brand" to S, "model" to S, "serial" to S, "color" to S, "unlockType" to S, "unlockCode" to S,
