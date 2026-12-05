@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,6 +99,9 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
     var transferStep by remember { mutableStateOf(startTransfer) }
     var reference by remember { mutableStateOf("") }
     var photo by remember { mutableStateOf<File?>(null) }
+    // Foto que se está viendo en grande (la elegida o el comprobante de un pago ya enviado).
+    var viewing by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    viewing?.let { ReceiptViewer(it) { viewing = null } }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     // Pago en línea abierto en el navegador: se revisa cada pocos segundos hasta que quede aprobado.
@@ -133,7 +137,9 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
     }
     val picker = rememberImagePicker { temp ->
         if (temp != null) scope.launch {
-            val dest = File(app.platform.updateDir.parentFile ?: app.platform.updateDir, "comprobante.jpg")
+            // Un nombre nuevo cada vez: así la vista previa muestra la foto nueva al cambiarla.
+            photo?.delete()
+            val dest = File(app.platform.updateDir.parentFile ?: app.platform.updateDir, "comprobante-${System.currentTimeMillis()}.jpg")
             val ok = withContext(app.platform.io) { app.platform.saveCompressedJpeg(temp, dest, 1600, 80) }
             temp.delete()
             if (ok) photo = dest else app.toast("No se pudo leer la foto")
@@ -216,7 +222,18 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                     if (method == "transferencia" && opt != null) Button(onClick = { transferStep = true }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
                         Text("Pagar por transferencia", fontSize = 16.sp)
                     }
-                    PaymentHistory(v.payments)
+                    PaymentHistory(v.payments) { p ->
+                        // Baja la foto del comprobante que se mandó y la muestra en grande.
+                        scope.launch {
+                            runCatching {
+                                withContext(app.platform.io) {
+                                    val f = File(app.platform.updateDir.parentFile ?: app.platform.updateDir, "comprobante-enviado-${p.id}.jpg")
+                                    f.writeBytes(cloud!!.paymentReceipt(p.id))
+                                    app.platform.decodeImage(f, 1600).also { f.delete() }
+                                }
+                            }.onSuccess { if (it != null) viewing = it else app.toast("No se pudo abrir la foto") }.onFailure { app.toast(cloudError(it)) }
+                        }
+                    }
                 }
                 else -> {
                     val opt = v.options.first { it.months == months }
@@ -231,9 +248,12 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                         }
                     }
                     TextInput(reference, { reference = it.take(40) }, "Número de referencia (opcional)")
-                    Box(
+                    val chosen = photo
+                    if (chosen != null) ReceiptPhotoBox(chosen, picker.canTakePhoto, onView = { viewing = it },
+                        onChange = { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() }, onGallery = { picker.pickFromGallery() })
+                    else Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
-                            .border(2.dp, if (photo != null) MaterialTheme.colorScheme.primary else ex.line, RoundedCornerShape(16.dp))
+                            .border(2.dp, ex.line, RoundedCornerShape(16.dp))
                             .clickable { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() }.padding(20.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -324,7 +344,7 @@ private fun SumRow(label: String, value: String) {
 
 /** Pagos del plan, con su estado. */
 @Composable
-fun PaymentHistory(list: List<PaymentInfo>) {
+fun PaymentHistory(list: List<PaymentInfo>, onReceipt: ((PaymentInfo) -> Unit)? = null) {
     if (list.isEmpty()) return
     Text("Pagos", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
     AppCard {
@@ -340,6 +360,8 @@ fun PaymentHistory(list: List<PaymentInfo>) {
                             p.until?.let { "hasta el ${Time.shortDate(it)}" }, p.note.takeIf { it.isNotBlank() && p.state == "rechazado" },
                         ).joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted,
                     )
+                    if (p.hasReceipt && onReceipt != null) Text("Ver comprobante", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable { onReceipt(p) }.padding(top = 4.dp))
                 }
                 Text(rd(p.amount), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
                 PaymentStatePill(p)
@@ -350,3 +372,44 @@ fun PaymentHistory(list: List<PaymentInfo>) {
 
 /** US$ 31.85 */
 internal fun usdText(cents: Long) = "US$" + String.format(java.util.Locale.US, "%,.2f", cents / 100.0)
+
+/** Una foto en grande (el comprobante), sobre la pantalla; se cierra tocando Cerrar o afuera. */
+@Composable
+private fun ReceiptViewer(img: androidx.compose.ui.graphics.ImageBitmap, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxWidth(0.94f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Comprobante", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClose) { Text("Cerrar") }
+            }
+            androidx.compose.foundation.Image(img, "Comprobante", Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(RoundedCornerShape(12.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        }
+    }
+}
+
+/** La foto del comprobante ya elegida: se ve antes de enviarla, se puede ampliar o cambiar. */
+@Composable
+fun ReceiptPhotoBox(chosen: File, canTakePhoto: Boolean, onView: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit, onChange: () -> Unit, onGallery: () -> Unit) {
+    val img = com.vitrinapos.ui.components.rememberImage(chosen, 1200)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0E1412)).clickable { onView(img) }, contentAlignment = Alignment.Center) {
+            if (img != null) androidx.compose.foundation.Image(img, "Foto del comprobante", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(6.dp))
+            Text("Foto lista · revisa que se lea bien", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedButton(onClick = { onView(img) }, Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Ver grande") }
+            androidx.compose.material3.OutlinedButton(onClick = onChange, Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cambiar foto") }
+        }
+        if (canTakePhoto) TextButton(onClick = onGallery) { Text("Elegir otra de la galería") }
+    }
+}

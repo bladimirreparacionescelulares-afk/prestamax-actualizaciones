@@ -519,7 +519,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         suspend fun ApplicationCall.panel(name: String) {
             val type = panelFiles[name] ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
             val text = javaClass.getResource("/panel/" + name.ifBlank { "index.html" })?.readText() ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
-            response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            // blob: para ver la foto del comprobante (se baja con la clave del panel y se muestra desde la memoria).
+            response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             response.headers.append("X-Content-Type-Options", "nosniff")
             response.headers.append("Referrer-Policy", "no-referrer")
             response.headers.append("Cache-Control", "no-store")
@@ -957,6 +958,14 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
             // ---------- Pagar el plan (2.8) ----------
             get("/cobro") { call.respond(s.billing.view(s.manager(call))) }
+            // La foto del comprobante que mandó el propio negocio (para verla en la app).
+            get("/cobro/{id}/comprobante") {
+                val biz = s.manager(call)
+                val id = call.parameters["id"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Pago no válido")
+                if (s.control.payment(id)?.businessId != biz) throw ApiError(HttpStatusCode.NotFound, "No hay comprobante")
+                val f = s.billing.receiptFile(id) ?: throw ApiError(HttpStatusCode.NotFound, "No hay comprobante")
+                call.respondFile(f)
+            }
             post("/cobro/transferencia") {
                 val biz = s.manager(call)
                 if (call.request.header("Content-Length")?.toLongOrNull()?.let { it > 12L * 1024 * 1024 } == true) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 8 MB)")

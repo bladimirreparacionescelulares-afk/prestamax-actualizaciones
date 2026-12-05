@@ -461,6 +461,12 @@ class CloudClient(
     suspend fun payPlanOnline(months: Int, method: String): PlanPayStart =
         json.decodeFromString(PlanPayStart.serializer(), send("POST", "/v1/cobro/en-linea", json.encodeToString(PlanPayRequest.serializer(), PlanPayRequest(months, method)), timeoutMs = 30_000))
 
+    /** La foto del comprobante de un pago por transferencia de este negocio. */
+    suspend fun paymentReceipt(id: Long): ByteArray {
+        val token = ensureDeviceToken()
+        return withContext(repo.platform.io) { http(baseUrl, "GET", "/v1/cobro/$id/comprobante", null, null, token, userHeader(), 30_000) }
+    }
+
     suspend fun payByTransfer(r: TransferRequest): PaymentInfo =
         json.decodeFromString(PaymentInfo.serializer(), send("POST", "/v1/cobro/transferencia", json.encodeToString(TransferRequest.serializer(), r), timeoutMs = 60_000))
 
