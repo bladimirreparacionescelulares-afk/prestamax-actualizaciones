@@ -133,6 +133,18 @@ $RESERVAS {
     reverse_proxy 127.0.0.1:8080
 }
 EOF
+# Página web de Vitrina POS en su dominio propio (si ya se configuró con vitrina-sitio).
+SITIO_HOST=$(grep -s '^SITIO_HOST=' /etc/vitrina/sitio.conf | cut -d= -f2- | tr -d ' ')
+if [ -n "$SITIO_HOST" ]; then
+cat >> /etc/caddy/Caddyfile <<EOF
+
+# Página web pública de Vitrina POS.
+$SITIO_HOST, www.$SITIO_HOST {
+    encode gzip
+    reverse_proxy 127.0.0.1:8080
+}
+EOF
+fi
 systemctl enable caddy >/dev/null
 systemctl restart caddy
 
@@ -142,6 +154,41 @@ cat > /usr/local/bin/vitrina-actualizar <<EOF
 curl -fsSL https://raw.githubusercontent.com/$REPO/claude/android-product-catalog-app-oef20t/vitrina-pos/server/instalar.sh | bash
 EOF
 chmod +x /usr/local/bin/vitrina-actualizar
+
+# Comando para los datos de la página web (nombre legal, RNC, contacto y dominio): "vitrina-sitio". Son datos públicos.
+cat > /usr/local/bin/vitrina-sitio <<'SITIO'
+#!/usr/bin/env bash
+set -euo pipefail
+F=/etc/vitrina/sitio.conf
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+touch "$F"; chmod 644 "$F"
+actual() { grep -s "^$1=" "$F" | cut -d= -f2- || true; }
+printf '\n\033[1;32mDatos de la página web de Vitrina POS\033[0m\n'
+echo "Salen en la página para tus clientes y para el banco. Dale Enter para dejar lo que ya está [entre corchetes]."
+pedir() { local v; read -rp "$2 [$(actual "$1")]: " v; v=$(printf '%s' "$v" | tr -d '\r'); [ -n "$v" ] || v=$(actual "$1"); printf '%s=%s\n' "$1" "$v"; }
+TMP=$(mktemp)
+{
+  pedir SITIO_NOMBRE "Nombre legal (como en el RNC)"
+  pedir SITIO_RNC "RNC o cédula"
+  pedir SITIO_DIRECCION "Dirección"
+  pedir SITIO_WHATSAPP "WhatsApp (ej. 809-555-1234)"
+  pedir SITIO_CORREO "Correo de soporte"
+  pedir SITIO_HORARIO "Horario (ej. Lunes a sábado, 8:00 a. m. a 6:00 p. m.)"
+  pedir SITIO_CIUDAD "Ciudad de los tribunales [Santo Domingo, Distrito Nacional]"
+  pedir SITIO_HOST "Dominio propio sin www (ej. vitrinapos.com.do; vacío si todavía no tienes)"
+} > "$TMP"
+mv "$TMP" "$F"; chmod 644 "$F"
+H=$(actual SITIO_HOST | tr -d ' ')
+if [ -n "$H" ] && ! grep -q "^$H, www.$H" /etc/caddy/Caddyfile; then
+  printf '\n# Página web pública de Vitrina POS.\n%s, www.%s {\n    encode gzip\n    reverse_proxy 127.0.0.1:8080\n}\n' "$H" "$H" >> /etc/caddy/Caddyfile
+  systemctl reload caddy || systemctl restart caddy
+  echo "Dominio agregado: en tu proveedor del dominio, crea registros A de $H y www.$H hacia la IP de este servidor."
+fi
+echo "Listo. La página ya muestra los datos nuevos."
+if [ -n "$H" ]; then echo "Ábrela en: https://$H (cuando el dominio apunte a este servidor)"; fi
+echo "También se ve siempre en el dominio de la nube, agregando /sitio al final."
+SITIO
+chmod +x /usr/local/bin/vitrina-sitio
 
 # Comando para configurar las copias fuera del servidor: "vitrina-copias" (pide las llaves de Spaces aquí, no en el chat).
 cat > /usr/local/bin/vitrina-copias <<'COPIAS'

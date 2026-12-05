@@ -650,7 +650,8 @@ fun Route.reservasRoutes(s: VitrinaServer, r: Reservas) {
         call.securePage(r.page(), ContentType.Text.Html)
     }
     get("/") {
-        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        // El dominio propio de la página web muestra la página de Vitrina POS.
+        if (!call.onBookingHost()) { if (!call.sitioRoot()) call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe")); return@get }
         call.securePage("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Reservas</title>" +
             "<body style='font-family:system-ui;padding:40px;text-align:center'><h2>Reservas en línea</h2><p>Abre el enlace que te dio el negocio.</p>", ContentType.Text.Html)
     }

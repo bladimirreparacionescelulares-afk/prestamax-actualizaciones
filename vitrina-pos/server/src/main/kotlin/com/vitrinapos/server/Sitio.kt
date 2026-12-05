@@ -1,0 +1,191 @@
+package com.vitrinapos.server
+
+import com.vitrinapos.net.ErrorBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.host
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondRedirect
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+
+/**
+ * La página web pública de Vitrina POS: qué es, planes (los precios salen del panel), descargas y las páginas legales
+ * (términos, privacidad, reembolsos) que piden los bancos. Se ve en /sitio en cualquier dominio del servidor y en la
+ * raíz del dominio propio (SITIO_HOST). Los datos del negocio (nombre legal, RNC, contacto) salen del archivo de
+ * configuración del servidor (comando vitrina-sitio), no del código.
+ */
+object Sitio {
+    private val pages = mapOf(
+        "" to ("inicio" to "Vitrina POS · Sistema de ventas y facturación para negocios en República Dominicana"),
+        "terminos" to ("terminos" to "Términos de uso y licencia · Vitrina POS"),
+        "privacidad" to ("privacidad" to "Política de privacidad · Vitrina POS"),
+        "reembolsos" to ("reembolsos" to "Reembolsos y cancelación · Vitrina POS"),
+    )
+    private val assets = mapOf("sitio.css" to ContentType.Text.CSS, "sitio.js" to ContentType.Application.JavaScript)
+
+    /**
+     * Los datos se leen de /etc/vitrina/sitio.conf (líneas CLAVE=valor, en UTF-8, para que los acentos salgan bien;
+     * lo escribe el comando vitrina-sitio). Si una clave no está ahí, se busca en las variables del servidor.
+     */
+    private fun file() = java.io.File(System.getProperty("vitrina.sitio") ?: System.getenv("SITIO_ARCHIVO") ?: "/etc/vitrina/sitio.conf")
+    @Volatile private var conf: Pair<Long, Map<String, String>> = -1L to emptyMap()
+    private fun confValues(): Map<String, String> {
+        val f = file()
+        val stamp = if (f.isFile) f.lastModified() else 0L
+        if (conf.first != stamp) conf = stamp to (if (stamp == 0L) emptyMap() else runCatching {
+            f.readLines(Charsets.UTF_8).mapNotNull { l -> l.trim().takeIf { !it.startsWith("#") && it.contains('=') }?.let { it.substringBefore('=').trim() to it.substringAfter('=').trim() } }.toMap()
+        }.getOrDefault(emptyMap()))
+        return conf.second
+    }
+    private fun env(k: String) = confValues()[k]?.takeIf { it.isNotBlank() } ?: System.getenv(k)?.trim().orEmpty()
+
+    /** Los datos públicos del negocio para las páginas. */
+    fun vars(): Map<String, String> {
+        val wa = env("SITIO_WHATSAPP")
+        return mapOf(
+            "NOMBRE" to env("SITIO_NOMBRE").ifBlank { "Vitrina POS" }, "LEGAL" to env("SITIO_NOMBRE"),
+            "CONTACTO" to listOf("SITIO_WHATSAPP", "SITIO_CORREO", "SITIO_DIRECCION", "SITIO_HORARIO").firstOrNull { env(it).isNotBlank() }?.let { "1" }.orEmpty(),
+            "RNC" to env("SITIO_RNC"), "DIRECCION" to env("SITIO_DIRECCION"), "WHATSAPP" to wa,
+            "WA" to wa.filter { it.isDigit() }.let { if (it.length == 10) "1$it" else it },
+            "CORREO" to env("SITIO_CORREO"), "HORARIO" to env("SITIO_HORARIO"),
+            "CIUDAD" to env("SITIO_CIUDAD").ifBlank { "Santo Domingo, Distrito Nacional" },
+            "FECHA" to env("SITIO_FECHA").ifBlank { "diciembre de 2026" },
+        )
+    }
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    /** {{X}} = el valor; {{#X}}…{{/X}} solo si X tiene valor; {{^X}}…{{/X}} solo si no tiene. */
+    fun render(text: String, v: Map<String, String>): String {
+        var t = text
+        val section = Regex("""\{\{([#^])(\w+)}}(.*?)\{\{/\2}}""", RegexOption.DOT_MATCHES_ALL)
+        // Se repite hasta que no quede ninguna (una sección puede tener otras adentro).
+        repeat(5) {
+            t = section.replace(t) { m ->
+                val has = v[m.groupValues[2]].orEmpty().isNotBlank()
+                if ((m.groupValues[1] == "#") == has) m.groupValues[3] else ""
+            }
+        }
+        return Regex("""\{\{(\w+)}}""").replace(t) { esc(v[it.groupValues[1]].orEmpty()) }
+    }
+
+    fun isSiteHost(call: ApplicationCall): Boolean {
+        val h = call.request.host().lowercase().removePrefix("www.")
+        return env("SITIO_HOST").split(',').map { it.trim().lowercase().removePrefix("https://").removePrefix("www.").trimEnd('/') }.any { it.isNotEmpty() && it == h }
+    }
+
+    private fun res(name: String) = Sitio::class.java.getResource("/sitio/$name")
+
+    fun page(name: String): String? {
+        val (file, title) = pages[name] ?: return null
+        val body = res("$file.html")?.readText() ?: return null
+        val v = vars()
+        val legal = name != ""
+        val toc = if (!legal) "" else """<nav class="toc">""" + listOf("terminos" to "Términos de uso y licencia", "privacidad" to "Política de privacidad", "reembolsos" to "Reembolsos y cancelación")
+            .joinToString("") { (k, t) -> """<a href="/sitio/$k"${if (k == name) " class=\"on\"" else ""}>$t</a>""" } + "{{#CONTACTO}}<a href=\"/sitio#contacto\">Contacto</a>{{/CONTACTO}}</nav>"
+        val main = if (legal) """<main class="legal"><div class="in">$toc<article class="doc">$body</article></div></main>""" else "<main>$body</main>"
+        val html = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$title</title><meta name="description" content="Vitrina POS: punto de venta, facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana.">
+<link rel="stylesheet" href="/sitio/a/sitio.css"></head><body>
+<header><div class="in nav"><a class="logo" href="/sitio"><span class="lg">V</span>Vitrina POS</a>
+<nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
+<a class="btn" href="/sitio#descargar">Descargar la app</a><button class="menu" id="menu" aria-label="Menú">☰</button></div></header>
+$main
+<footer><div class="in">
+<div><b>Vitrina POS</b>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · RNC {{RNC}}{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
+<div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#descargar">Descargar</a></div>
+<div><b>Legal</b><a href="/sitio/terminos">Términos de uso</a><a href="/sitio/privacidad">Privacidad</a><a href="/sitio/reembolsos">Reembolsos y cancelación</a></div>
+{{#CONTACTO}}<div><b>Contacto</b>{{#WHATSAPP}}<a href="https://wa.me/{{WA}}">WhatsApp {{WHATSAPP}}</a>{{/WHATSAPP}}{{#CORREO}}<a href="mailto:{{CORREO}}">{{CORREO}}</a>{{/CORREO}}{{#HORARIO}}<span>{{HORARIO}}</span>{{/HORARIO}}</div>{{/CONTACTO}}
+</div><div class="copy">© 2026 {{NOMBRE}}. Todos los derechos reservados.</div></footer>
+<script src="/sitio/a/sitio.js"></script></body></html>"""
+        return render(html, v)
+    }
+
+    // ---------- Descargas: el instalador más nuevo publicado en GitHub ----------
+
+    private const val REPO = "bladimirreparacionescelulares-afk/prestamax-actualizaciones"
+    private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NORMAL).build()
+    @Volatile private var cache: Pair<Long, Map<String, String>>? = null
+
+    /** android | windows | mac-apple | mac-intel → enlace del archivo (se busca a lo más cada 10 minutos). */
+    suspend fun downloadUrl(kind: String): String? {
+        val now = System.currentTimeMillis()
+        val links = cache?.takeIf { now - it.first < 600_000 }?.second ?: withContext(Dispatchers.IO) {
+            runCatching {
+                val req = HttpRequest.newBuilder(URI("https://api.github.com/repos/$REPO/releases?per_page=30"))
+                    .header("Accept", "application/vnd.github+json").header("User-Agent", "VitrinaPOS-sitio").timeout(Duration.ofSeconds(10)).build()
+                val arr = Json.parseToJsonElement(http.send(req, HttpResponse.BodyHandlers.ofString()).body()).jsonArray
+                fun ver(t: String) = t.removePrefix("vitrina-v").split('.').map { it.toIntOrNull() ?: 0 }.let { it + List(3) { 0 } }.take(3).fold(0L) { a, b -> a * 10_000 + b }
+                val best = arr.map { it.jsonObject }.filter {
+                    val tag = it["tag_name"]?.jsonPrimitive?.content.orEmpty()
+                    tag.startsWith("vitrina-v") && it["draft"]?.jsonPrimitive?.content != "true" && it["prerelease"]?.jsonPrimitive?.content != "true"
+                }.maxByOrNull { ver(it["tag_name"]!!.jsonPrimitive.content) } ?: return@runCatching emptyMap<String, String>()
+                val files = (best["assets"]?.jsonArray ?: return@runCatching emptyMap()).map { it.jsonObject }
+                fun pick(f: (String) -> Boolean) = files.firstOrNull { f(it["name"]?.jsonPrimitive?.content.orEmpty()) }?.get("browser_download_url")?.jsonPrimitive?.content
+                buildMap {
+                    pick { it.endsWith(".apk") }?.let { put("android", it) }
+                    pick { it.endsWith(".msi") }?.let { put("windows", it) }
+                    pick { it.endsWith(".dmg") && it.contains("Apple", true) }?.let { put("mac-apple", it) }
+                    pick { it.endsWith(".dmg") && it.contains("Intel", true) }?.let { put("mac-intel", it) }
+                }
+            }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) cache = now to it }
+        }
+        return links[kind]
+    }
+}
+
+private suspend fun ApplicationCall.sitioPage(name: String) {
+    val html = Sitio.page(name) ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+    response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    response.headers.append("X-Content-Type-Options", "nosniff")
+    response.headers.append("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.append("Cache-Control", "public, max-age=300")
+    respondText(html, ContentType.Text.Html)
+}
+
+/** Raíz del dominio propio de la página (lo demás del servidor sigue igual). */
+suspend fun ApplicationCall.sitioRoot(): Boolean {
+    if (!Sitio.isSiteHost(this)) return false
+    sitioPage("")
+    return true
+}
+
+fun Route.sitioRoutes() {
+    get("/sitio") { call.sitioPage("") }
+    get("/sitio/") { call.sitioPage("") }
+    get("/sitio/a/{archivo}") {
+        val name = call.parameters["archivo"].orEmpty()
+        val type = assets(name) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        val bytes = Sitio::class.java.getResource("/sitio/$name")?.readBytes() ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.response.headers.append("Cache-Control", "public, max-age=3600")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.respondBytes(bytes, type)
+    }
+    get("/sitio/descargar/{tipo}") {
+        val url = Sitio.downloadUrl(call.parameters["tipo"].orEmpty())
+        call.respondRedirect(url ?: "https://github.com/bladimirreparacionescelulares-afk/prestamax-actualizaciones/releases")
+    }
+    get("/sitio/{pagina}") { call.sitioPage(call.parameters["pagina"].orEmpty().takeIf { it in setOf("terminos", "privacidad", "reembolsos") } ?: "?") }
+}
+
+private fun assets(name: String): ContentType? = when {
+    name == "sitio.css" -> ContentType.Text.CSS
+    name == "sitio.js" -> ContentType.Application.JavaScript
+    Regex("[a-z]+\\.jpg").matches(name) -> ContentType.Image.JPEG
+    else -> null
+}

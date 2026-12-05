@@ -509,6 +509,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     routing {
         // Reservas en línea: la página pública de cada negocio.
         reservasRoutes(s, reservas)
+        // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).
+        sitioRoutes()
         // Servicios de receptor electrónico que pide la DGII (2.4b), uno por RNC.
         receptorRoutes(receptor)
         // ================= Panel web administrativo (solo para el dueño de Vitrina POS) =================
