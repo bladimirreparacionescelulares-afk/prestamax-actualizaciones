@@ -1,6 +1,7 @@
 package com.vitrinapos.data
 
 import kotlinx.datetime.plus
+import kotlinx.datetime.daysUntil
 
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
@@ -1088,6 +1089,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetUserProfile -> { setUserProfileLocal(op); JsonNull }
                     is Op.ClockPunch -> { clockLocal(op, now); JsonNull }
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
+                    is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
+                    is Op.VoidGovPayment -> {
+                        val g = db.payrollQueries.govById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese pago no existe")
+                        if (g.voided == 1L) throw RuleException("Ese pago ya está anulado")
+                        if (g.source == Gov.CASH) {
+                            val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
+                                ?: throw RuleException("Ese pago salió de la caja: abre la caja para devolver el efectivo")
+                            db.cashSessionQueries.insertMove(session.id, CashMoveType.IN, g.amount + g.surcharge, "Anulación del pago ${Gov.short(g.kind)} de ${Gov.periodName(g.period)}", op.by.ifBlank { userName }, Time.now())
+                        }
+                        db.payrollQueries.govVoid(op.id)
+                        JsonNull
+                    }
+                    is Op.PaySeverance -> { paySeveranceLocal(op, now); JsonNull }
                     is Op.SetPayrollAdjust -> {
                         if (db.payrollQueries.payrollOf(op.from, Payroll.periodEnd(op.from)).executeAsOneOrNull() != null) throw RuleException("Esa nómina ya se pagó")
                         if (op.kind != Payroll.BONUS && op.kind != Payroll.DEDUCT) throw RuleException("Ajuste no válido")
@@ -2074,6 +2088,62 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.payrollQueries.payrollInsert(op.from, op.to, lines.sumOf { it.gross }, net, lines.sumOf { it.employer }, op.lines, if (op.fromCash) 1 else 0, op.by.ifBlank { userName }, now)
     }
 
+    private fun payGovLocal(op: Op.PayGovernment, now: Long) {
+        if (op.kind !in Gov.kinds) throw RuleException("Pago no válido")
+        val (y, m) = Gov.parse(op.period) ?: throw RuleException("Revisa el mes")
+        if (op.amount < 0 || op.surcharge < 0 || op.amount + op.surcharge <= 0 || op.amount > 1_000_000_000L || op.surcharge > 100_000_000L) throw RuleException("Escribe el monto pagado")
+        if (op.source !in listOf(Gov.CASH, Gov.BANK, Gov.OTHER)) throw RuleException("Elige de dónde salió el dinero")
+        val due = govDuesSync().firstOrNull { it.period == op.period && it.kind == op.kind }
+        val left = due?.left ?: 0L
+        // Puede diferir un poco de lo calculado (redondeos de la TSS); mucho más de lo que se debe, no.
+        if (op.amount > left + left / 10 + 100_000L) throw RuleException("Es más de lo que debes de ${Gov.short(op.kind)} de ${Accounting.monthName(y, m)} (${Money.format(left, currentSettings().currencySymbol)})")
+        val total = op.amount + op.surcharge
+        if (op.source == Gov.CASH) cashOut(op.deviceId, total, "Pago ${Gov.short(op.kind)} de ${Accounting.monthName(y, m)}", op.by)
+        val at = if (op.paidAt in 1..(now + 86_400_000L)) op.paidAt else now
+        db.payrollQueries.govInsert(op.period, op.kind, op.amount, op.surcharge, op.source, op.ref.trim().take(60), op.by.ifBlank { userName }, at, now)
+    }
+
+    private fun paySeveranceLocal(op: Op.PaySeverance, now: Long) {
+        val u = db.appUserQueries.selectById(op.userId).executeAsOneOrNull() ?: throw RuleException("Ese empleado no existe")
+        val sv = Severance.decode(op.detail) ?: throw RuleException("Revisa la liquidación")
+        if (sv.userId != u.id) throw RuleException("Revisa la liquidación")
+        if (u.active == 0L) throw RuleException("${u.name} ya está desactivado")
+        if (db.payrollQueries.severanceOf(u.id).executeAsOneOrNull() != null) throw RuleException("${u.name} ya se liquidó")
+        if (u.role == Roles.ADMIN && db.appUserQueries.selectAll().executeAsList().count { it.active == 1L && it.role == Roles.ADMIN } <= 1)
+            throw RuleException("Es el único administrador: crea otro antes de liquidarlo")
+        if (sv.reason !in Severances.reasons) throw RuleException("Elige por qué sale")
+        if (runCatching { kotlinx.datetime.LocalDate.parse(sv.lastDay) }.isFailure) throw RuleException("Revisa el último día de trabajo")
+        if (sv.net < 0 || sv.gross <= 0) throw RuleException("Revisa los montos de la liquidación")
+        for ((id, part) in sv.advanceParts) {
+            val a = db.payrollQueries.advanceById(id).executeAsOneOrNull() ?: throw RuleException("Un avance de ${u.name} ya no existe")
+            if (part <= 0 || a.userId != u.id || part > a.amount - a.paidBack) throw RuleException("Revisa los avances de ${u.name}")
+        }
+        if (op.source == Gov.CASH) cashOut(op.deviceId, sv.net, "Liquidación de ${u.name}", op.by)
+        for ((id, part) in sv.advanceParts) db.payrollQueries.advancePay(part, id)
+        db.payrollQueries.severanceInsert(u.id, u.name, sv.reason, sv.lastDay, sv.gross, sv.net, sv.employer, op.detail,
+            if (op.source in listOf(Gov.CASH, Gov.BANK, Gov.OTHER)) op.source else Gov.OTHER, op.by.ifBlank { userName }, now)
+        db.appUserQueries.update(u.name, u.role, 0, u.id)
+    }
+
+    /** Lo que deja cada nómina pagada y cada liquidación para la TSS, el INFOTEP y la DGII, mes por mes (los más nuevos primero). */
+    fun govDuesSync(): List<GovDue> {
+        data class K(val p: String, val k: String)
+        val owed = HashMap<K, Long>(); val emp = HashMap<K, Long>()
+        fun add(p: String, k: String, v: Long, e: Long) { if (v != 0L) { owed.merge(K(p, k), v, Long::plus); emp.merge(K(p, k), e, Long::plus) } }
+        for (pr in db.payrollQueries.payrollsAll().executeAsList()) {
+            val p = Gov.period(pr.fromAt)
+            for (l in Payroll.decodeLines(pr.lines)) Gov.owed(l).forEach { (k, v) -> add(p, k, v, when (k) { Gov.TSS -> l.afp + l.sfs; Gov.IR3 -> l.isr; else -> 0 }) }
+        }
+        for (sv in db.payrollQueries.severances().executeAsList()) {
+            val d = Severance.decode(sv.detail) ?: continue
+            val p = sv.lastDay.take(7)
+            Gov.owed(d).forEach { (k, v) -> add(p, k, v, when (k) { Gov.TSS -> d.afp + d.sfs; Gov.IR3 -> d.isr; else -> 0 }) }
+        }
+        val pays = db.payrollQueries.govPayments().executeAsList().groupBy { K(it.period, it.kind) }
+        return (owed.keys + pays.keys).distinct().map { GovDue(it.p, it.k, owed[it] ?: 0L, emp[it] ?: 0L, pays[it].orEmpty()) }
+            .sortedWith(compareByDescending<GovDue> { it.period }.thenBy { Gov.kinds.indexOf(it.kind) })
+    }
+
     private fun clockLocal(op: Op.ClockPunch, now: Long) {
         val u = db.appUserQueries.selectById(op.userId).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
         if (u.active == 0L) throw RuleException("${u.name} está inactivo")
@@ -2543,6 +2613,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SetUserPermissions -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió permisos" to it.name }
             is Op.ClockPunch -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { "Ponchó: ${Attendance.label(op.kind).lowercase()}" to it.name }
             is Op.SetExpenseCategory -> null
+            is Op.PayGovernment -> "Pagó ${Gov.short(op.kind)}" to "${Gov.periodName(op.period)} · " + Money.format(op.amount + op.surcharge, currentSettings().currencySymbol)
+            is Op.VoidGovPayment -> "Anuló un pago a la TSS o la DGII" to "#${op.id}"
+            is Op.PaySeverance -> Severance.decode(op.detail)?.let { "Liquidó a un empleado" to "${it.name} · ${Severances.label(it.reason)} · " + Money.format(it.net, currentSettings().currencySymbol) }
             is Op.PayPayroll -> "Pagó la nómina" to "${Time.date(op.from)} al ${Time.date(op.to - 1)} · " + Money.format(Payroll.decodeLines(op.lines).sumOf { it.net }, currentSettings().currencySymbol)
             is Op.SetPayrollAdjust -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { (if (op.kind == Payroll.BONUS) "Bono en la nómina" else "Descuento en la nómina") to "${it.name} · ${Money.format(op.amount, currentSettings().currencySymbol)}" }
             is Op.GiveAdvance -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { "Dio un avance" to "${it.name} · ${Money.format(op.amount, currentSettings().currencySymbol)} en ${op.installments} cuotas" }
@@ -4580,6 +4653,71 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun paidPayroll(from: Long, to: Long) = withContext(io) { db.payrollQueries.payrollOf(from, to).executeAsOneOrNull() }
 
     /** El borrador de la nómina de [from, to): salario, comisiones sin pagar, horas extra, bonos, descuentos y cuotas de avances. */
+    // ---------- TSS, INFOTEP e IR-3 ----------
+
+    suspend fun govDues(): List<GovDue> = withContext(io) { govDuesSync() }
+    suspend fun payGovernment(d: GovDue, amount: Long, surcharge: Long, ref: String, source: String, paidAt: Long) {
+        run(Op.PayGovernment(d.period, d.kind, amount, surcharge, ref, source, paidAt, deviceId, userName))
+    }
+    suspend fun voidGovPayment(id: Long) { run(Op.VoidGovPayment(id, deviceId, userName)) }
+
+    // ---------- Liquidación ----------
+
+    suspend fun severanceOf(userId: Long) = withContext(io) { db.payrollQueries.severanceOf(userId).executeAsOneOrNull() }
+
+    /** Calcula la liquidación de [userId] con lo que hay en Vitrina: nóminas del último año, vacaciones, regalía, avances y comisiones. */
+    suspend fun severanceDraft(userId: Long, reason: String, lastDay: kotlinx.datetime.LocalDate, noticeWorked: Boolean): Severance {
+        val s = currentSettings()
+        val r = PayrollRates.parse(s.payrollRates)
+        val u = withContext(io) { db.appUserQueries.selectById(userId).executeAsOneOrNull() } ?: throw RuleException("Ese empleado no existe")
+        if (u.hiredAt <= 0) throw RuleException("Ponle a ${u.name} la fecha de entrada en su ficha")
+        val hired = Time.local(u.hiredAt).date
+        if (lastDay < hired) throw RuleException("El último día es antes de la fecha de entrada")
+        val endMs = Time.startOfDay(lastDay.plus(kotlinx.datetime.DatePeriod(days = 1)))
+        val payrolls = withContext(io) { db.payrollQueries.payrollsAll().executeAsList() }
+        val mine = payrolls.mapNotNull { p -> Payroll.decodeLines(p.lines).firstOrNull { it.userId == u.id }?.let { p to it } }
+        // Salario promedio del último año: salario + comisiones (en la nómina y pagadas aparte).
+        val yearAgo = endMs - 365L * 86_400_000L
+        val lastYear = mine.filter { it.first.fromAt >= yearAgo && it.first.fromAt < endMs }
+        val apart = withContext(io) { db.timeClockQueries.paysBetween(yearAgo, endMs).executeAsList() }.filter { it.userId == u.id && !it.note.startsWith(Bonus.NOTE) }
+        val months = lastYear.sumOf { (p, _) -> if (p.toAt - p.fromAt > 20L * 86_400_000L) 1.0 else 0.5 }
+        val earned = lastYear.sumOf { it.second.salary + it.second.commissions } + apart.sumOf { it.amount }
+        // Si Vitrina no tiene todo el historial, por lo menos su salario actual.
+        val avg = maxOf(u.salary, if (months > 0) Math.round(earned / months) else 0L)
+        if (avg <= 0) throw RuleException("${u.name} no tiene salario: ponlo en su ficha (Datos de trabajo)")
+        // Lo trabajado que no se le ha pagado: desde la última nómina (hasta dos meses atrás).
+        val paidUntil = mine.filter { it.second.salary > 0 }.maxOfOrNull { it.first.toAt }?.let { Time.local(it).date }
+        val from = listOfNotNull(paidUntil, hired, lastDay.plus(kotlinx.datetime.DatePeriod(days = -60))).max()
+        val commRow = commissions(Time.startOfDay(from), endMs).firstOrNull { it.userId == u.id && it.paidAt == null }
+        // Vacaciones tomadas desde su último aniversario.
+        val since = Time.startOfDay(Payroll.lastAnniversary(u.hiredAt, Time.startOfDay(lastDay)))
+        val taken = withContext(io) { db.payrollQueries.vacations().executeAsList() }
+            .filter { it.userId == u.id && Time.startOfDay(kotlinx.datetime.LocalDate.parse(it.fromDay)) >= since }.sumOf { it.days }.toInt()
+        // Regalía: lo ganado de salario en el año (más comisiones si así se configuró), si no se le ha pagado.
+        val year = lastDay.year
+        val bonusPaid = withContext(io) { db.timeClockQueries.paysOfNote(Bonus.note(year)).executeAsList() }.any { it.userId == u.id }
+        val yearStart = Time.startOfDay(kotlinx.datetime.LocalDate(year, 1, 1))
+        val inYear = mine.filter { it.first.fromAt >= yearStart && it.first.fromAt < endMs }
+        val salaryDays = if (from <= lastDay) (from.daysUntil(lastDay) + 1).coerceIn(0, 62) else 0
+        val pendingSalary = Math.round(u.salary / 30.0 * salaryDays)
+        // Lo pagado en las nóminas del año; si Vitrina no las tiene todas, lo que corresponde por su salario y los días trabajados.
+        val byDays = Math.round(u.salary / 30.0 * (maxOf(hired, kotlinx.datetime.LocalDate(year, 1, 1)).daysUntil(lastDay) + 1).coerceAtMost(360))
+        val salaryYear = maxOf(inYear.sumOf { it.second.salary } + pendingSalary, byDays)
+        val commYear = if (!s.bonusCommissions) 0L else inYear.sumOf { it.second.commissions } +
+            apart.filter { it.paidAt >= yearStart }.sumOf { it.amount } + (commRow?.total ?: 0L)
+        val advances = withContext(io) { db.payrollQueries.advances().executeAsList() }
+            .filter { it.userId == u.id && it.amount > it.paidBack }.sortedBy { it.createdAt }.map { it.id to (it.amount - it.paidBack) }
+        return Severances.compute(
+            u.id, u.name, u.cedula, u.jobTitle.ifBlank { Roles.label(u.role) }, reason, u.hiredAt, lastDay, noticeWorked,
+            avg, u.salary.takeIf { it > 0 } ?: avg, taken,
+            if (bonusPaid) null else salaryYear + commYear,
+            if (bonusPaid) "Ya se le pagó la de $year" else "Ganado en $year ${Money.format(salaryYear + commYear, s.currencySymbol)} ÷ 12",
+            from.takeIf { salaryDays > 0 }, commRow?.total ?: 0L, advances, r,
+        )
+    }
+
+    suspend fun paySeverance(sv: Severance, source: String) { run(Op.PaySeverance(sv.userId, sv.encode(), source, deviceId, userName)) }
+
     suspend fun payrollDraft(from: Long, to: Long): List<PayLine> {
         val s = currentSettings()
         val r = PayrollRates.parse(s.payrollRates)
@@ -4595,7 +4733,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val now = Time.now()
         // También quien se desactivó en el período pero trabajó en él (se le paga lo trabajado).
         val all = withContext(io) { db.appUserQueries.selectAll().executeAsList() }
-        return all.filter { u -> u.active == 1L || entries.any { it.userId == u.id } || comm[u.id] != null }.mapNotNull { u ->
+        // A quien se liquidó, lo que se le debía se le pagó en la liquidación.
+        val severed = withContext(io) { db.payrollQueries.severances().executeAsList() }.map { it.userId }.toSet()
+        return all.filter { u -> u.id !in severed && (u.active == 1L || entries.any { it.userId == u.id } || comm[u.id] != null) }.mapNotNull { u ->
             if (u.hiredAt > 0 && u.hiredAt >= to) return@mapNotNull null
             val monthly = u.payFreq == Bonus.MONTHLY
             // Quien cobra mensual cobra el mes completo en la segunda quincena (y su ISR y topes son de un mes).
@@ -4709,6 +4849,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Lo que ya se pagó en la nómina de ese período tampoco se vuelve a pagar aquí.
         val inPayroll = withContext(io) { db.payrollQueries.payrollOf(from, to).executeAsOneOrNull() }
         val payrollPaid = inPayroll?.let { p -> Payroll.decodeLines(p.lines).filter { it.commissions > 0 }.associate { it.userId to p.paidAt } }.orEmpty()
+        // A quien se liquidó, lo de ese período se le pagó en la liquidación.
+        val severed = withContext(io) { db.payrollQueries.severances().executeAsList() }
+            .filter { Time.startOfDay(kotlinx.datetime.LocalDate.parse(it.lastDay)) >= from }.associate { it.userId to it.paidAt }
         val usedCrew = mutableSetOf<String>()
         val rows = people.map { u ->
             val mine = sales[u.id].orEmpty() + sales[null].orEmpty().filter { it.userName == u.name }
@@ -4721,7 +4864,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 (w?.washes ?: 0) + (t?.sessions ?: 0),
                 listOfNotNull(w?.let { "${it.washes} lavados" }, t?.let { "${it.sessions} sesiones" }).joinToString(" · "),
                 (w?.services ?: 0) + (t?.value ?: 0), w?.pct ?: t?.pct ?: 0, (w?.commission ?: 0) + (t?.commission ?: 0), (w?.tips ?: 0) + (t?.tips ?: 0),
-                paid.lastOrNull { it.userId == u.id }?.paidAt ?: payrollPaid[u.id],
+                paid.lastOrNull { it.userId == u.id }?.paidAt ?: payrollPaid[u.id] ?: severed[u.id],
             )
         }
         // Lavadores y terapeutas que no tienen usuario: también se les paga.

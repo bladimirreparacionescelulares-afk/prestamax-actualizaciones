@@ -113,7 +113,9 @@ object Rules {
         // Un equipo solo libera sus propios números (se le pone su equipo al recibirla).
         is Op.ReleaseFiscalBlocks -> null
         is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches, is Op.SetUserProfile, is Op.SetUserWork, is Op.ClockFix, is Op.MarkCommissionPaid,
-        is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.SaveVacation -> listOf(Permission.USERS)
+        is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.SaveVacation, is Op.PaySeverance -> listOf(Permission.USERS)
+        // Lo de la TSS y la DGII: quien lleva la contabilidad o la nómina.
+        is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
         is Op.ClockPunch -> null
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
@@ -215,6 +217,9 @@ object Rules {
             // La hora del ponchado la pone la nube (no el reloj del equipo).
             is Op.ClockPunch -> op.copy(at = com.vitrinapos.data.Time.now(), device = deviceId)
             is Op.GiveAdvance -> op.copy(by = name, deviceId = deviceId)
+            is Op.PayGovernment -> op.copy(by = name, deviceId = deviceId)
+            is Op.VoidGovPayment -> op.copy(by = name, deviceId = deviceId)
+            is Op.PaySeverance -> op.copy(by = name, deviceId = deviceId)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
             is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op

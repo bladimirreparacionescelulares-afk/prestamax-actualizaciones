@@ -43,6 +43,35 @@ CREATE TABLE vacation (
   createdAt INTEGER NOT NULL
 );
 
+CREATE TABLE govPayment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  period TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  surcharge INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'BANK',
+  ref TEXT NOT NULL DEFAULT '',
+  byUser TEXT NOT NULL DEFAULT '',
+  voided INTEGER NOT NULL DEFAULT 0,
+  paidAt INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE severance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL,
+  userName TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL,
+  lastDay TEXT NOT NULL,
+  gross INTEGER NOT NULL,
+  net INTEGER NOT NULL,
+  employer INTEGER NOT NULL,
+  detail TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'CASH',
+  byUser TEXT NOT NULL DEFAULT '',
+  paidAt INTEGER NOT NULL
+);
+
 payrollOf:
 SELECT * FROM payroll WHERE fromAt = ? AND toAt = ? ORDER BY paidAt DESC LIMIT 1;
 
@@ -84,3 +113,33 @@ INSERT INTO vacation(userId, fromDay, toDay, days, note, createdAt) VALUES (?, ?
 
 vacationVoid:
 UPDATE vacation SET voided = 1 WHERE id = ?;
+
+payrollsAll:
+SELECT * FROM payroll ORDER BY fromAt;
+
+govPayments:
+SELECT * FROM govPayment ORDER BY paidAt DESC;
+
+govInsert:
+INSERT INTO govPayment(period, kind, amount, surcharge, source, ref, byUser, paidAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+govById:
+SELECT * FROM govPayment WHERE id = ?;
+
+govVoid:
+UPDATE govPayment SET voided = 1 WHERE id = ?;
+
+govPaidBetween:
+SELECT * FROM govPayment WHERE voided = 0 AND paidAt >= ? AND paidAt < ? ORDER BY paidAt;
+
+severances:
+SELECT * FROM severance ORDER BY paidAt DESC;
+
+severanceOf:
+SELECT * FROM severance WHERE userId = ? ORDER BY paidAt DESC LIMIT 1;
+
+severanceInsert:
+INSERT INTO severance(userId, userName, reason, lastDay, gross, net, employer, detail, source, byUser, paidAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+severancesPaidBetween:
+SELECT * FROM severance WHERE paidAt >= ? AND paidAt < ? ORDER BY paidAt;

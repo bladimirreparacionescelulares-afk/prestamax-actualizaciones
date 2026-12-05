@@ -519,6 +519,24 @@ sealed class Op {
         val fromCash: Boolean = false, val deviceId: String = "",
     ) : Op()
 
+    /**
+     * Pago a la TSS, al INFOTEP o a la DGII (IR-3) de lo que dejó la nómina de [period] ("2026-11"). Rebaja lo que se debe;
+     * solo los recargos cuentan como gasto. [source]: CASH (sale de la caja de este equipo), BANK u OTHER.
+     */
+    @Serializable @SerialName("govPayment")
+    data class PayGovernment(
+        val period: String, val kind: String, val amount: Long, val surcharge: Long = 0, val ref: String = "", val source: String = "BANK",
+        val paidAt: Long = 0, val deviceId: String = "", val by: String = "",
+    ) : Op()
+
+    /** Anula un pago a la TSS o la DGII anotado por error (si salió de la caja, el efectivo vuelve a la caja). */
+    @Serializable @SerialName("govPaymentVoid")
+    data class VoidGovPayment(val id: Long, val deviceId: String = "", val by: String = "") : Op()
+
+    /** Liquida a un empleado (prestaciones): guarda el detalle, descuenta sus avances, lo desactiva y, si se pidió, saca el neto de la caja. */
+    @Serializable @SerialName("severance")
+    data class PaySeverance(val userId: Long, val detail: String, val source: String = "CASH", val deviceId: String = "", val by: String = "") : Op()
+
     /** Ficha del usuario como empleado (foto, contacto y datos básicos). Aparte de [SaveUser] para que los equipos viejos no la borren. */
     @Serializable @SerialName("userProfile")
     data class SetUserProfile(

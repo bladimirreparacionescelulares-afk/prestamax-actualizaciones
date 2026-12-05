@@ -12,7 +12,7 @@ import kotlinx.serialization.json.longOrNull
  * cédula, dirección, contacto de emergencia, notas ni PIN, salvo el de los administradores). La nómina completa no le llega.
  */
 object MemberPrivacy {
-    private val own = setOf("timeClock", "advance", "vacation", "payrollAdjust", "commissionPay")
+    private val own = setOf("timeClock", "advance", "vacation", "payrollAdjust", "commissionPay", "severance")
     private val hidden = mapOf(
         "salary" to JsonPrimitive(0), "salesPct" to JsonPrimitive(0.0), "payFreq" to JsonPrimitive("QUINCENAL"),
         "cedula" to JsonPrimitive(""), "address" to JsonPrimitive(""), "phone" to JsonPrimitive(""),
@@ -25,7 +25,7 @@ object MemberPrivacy {
     fun filter(changes: List<Change>, me: Long): List<Change> = changes.mapNotNull { c ->
         val row = c.row ?: return@mapNotNull c
         when (c.t) {
-            "payroll" -> null
+            "payroll", "govPayment" -> null
             in own -> c.takeIf { row.long("userId") == me }
             // El PIN de los administradores sí llega: con él se autorizan descuentos y anulaciones en ese celular.
             "appUser" -> if (row.long("id") == me) c else c.copy(row = JsonObject(row + hidden.filterKeys { it in row } +

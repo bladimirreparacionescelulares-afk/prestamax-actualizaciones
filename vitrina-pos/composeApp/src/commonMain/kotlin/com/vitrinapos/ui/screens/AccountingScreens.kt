@@ -3,6 +3,7 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -113,11 +115,13 @@ fun AccountingScreen() {
     fun shift(d: Int) { val t = y * 12 + (m - 1) + d; ym = (t / 12) to (t % 12 + 1) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Contabilidad", subtitle = "Cómo va el negocio y lo del contador", onBack = { app.back() })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Resumen", "Gastos", "Contador").forEachIndexed { i, t -> Pill(t, i == tab) { tab = i } }
-            Spacer(Modifier.weight(1f))
+        // En el celular las pestañas se deslizan (no se cortan).
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Resumen", "Gastos", "TSS y DGII", "Contador").forEachIndexed { i, t -> Pill(t, i == tab) { tab = i } }
         }
-        Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Lo de la TSS y la DGII va por todos los meses (no por el mes elegido).
+        if (tab != 2) Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { shift(-1) }) { Text("‹ Anterior") }
             Text(Accounting.monthName(y, m), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
             TextButton(onClick = { shift(1) }, enabled = y * 12 + m < now.year * 12 + now.monthNumber) { Text("Siguiente ›") }
@@ -127,6 +131,7 @@ fun AccountingScreen() {
             when (tab) {
                 0 -> SummaryTab(month, prev, wide) { tab = 1 }
                 1 -> ExpensesTab(month, wide) { refresh++ }
+                2 -> GovTab(wide)
                 else -> AccountantTab(y, m, wide)
             }
         }
@@ -222,7 +227,7 @@ private fun SummaryTab(m: Accounting.Month?, prev: Accounting.Month?, wide: Bool
                         Line("Efectivo en caja", f(x.cash)); Divider()
                         Line("Inventario (al costo)", f(x.inventory)); Divider()
                         Line("Te deben (por cobrar)", f(x.receivable)); Divider()
-                        Line("Debes (por pagar)", f(x.payable), color = if (x.payable > 0) MaterialTheme.colorScheme.error else Color.Unspecified)
+                        Line("Debes (cuentas, TSS y DGII)", f(x.payable), color = if (x.payable > 0) MaterialTheme.colorScheme.error else Color.Unspecified)
                     }
                 }
             }
@@ -262,6 +267,7 @@ private fun ExpensesTab(m: Accounting.Month?, wide: Boolean, onChanged: () -> Un
                         }
                         Spacer(Modifier.height(8.dp))
                         if (e.source == Accounting.COMMISSION) Text("Nómina y comisiones (de Empleados)", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        else if (e.source == Accounting.GOV) Text("Recargos (de TSS y DGII)", fontSize = 12.sp, color = AppTheme.extra.muted)
                         else CategoryChips(cats, e.category) { c ->
                             scope.launch { runCatching { app.repo.setExpenseCategory(e, c) }.onSuccess { onChanged() }.onFailure { app.toast(it.message ?: "No se pudo") } }
                         }
@@ -388,6 +394,196 @@ private fun JournalPreview(y: Int, m: Int) {
                 Text(Money.plain(list.sumOf { it.credit }), Modifier.weight(1f), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, fontSize = 13.sp)
             }
             Text("Un asiento por día para las ventas (no uno por factura). Siempre cuadra: débitos = créditos.", fontSize = 12.sp, color = AppTheme.extra.muted)
+        }
+    }
+}
+
+// ---------- TSS, INFOTEP y DGII (IR-3) ----------
+
+/** Fecha corta: "3 dic". */
+private fun shortDay(d: kotlinx.datetime.LocalDate) = "${d.dayOfMonth} " + listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")[d.monthNumber - 1]
+
+@Composable
+private fun DueChip(text: String, kind: Int) {
+    val (fg, bg) = when (kind) {
+        1 -> AppTheme.extra.ok to AppTheme.extra.okSoft
+        2 -> AppTheme.extra.warn to AppTheme.extra.warnSoft
+        else -> MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.errorContainer
+    }
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp))
+}
+
+@Composable
+private fun GovTab(wide: Boolean) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val scope = rememberSafeScope()
+    var refresh by remember { mutableIntStateOf(0) }
+    val dues by produceState<List<com.vitrinapos.data.GovDue>?>(null, refresh) { value = app.repo.govDues() }
+    var paying by remember { mutableStateOf<com.vitrinapos.data.GovDue?>(null) }
+    var voiding by remember { mutableStateOf<com.vitrinapos.db.GovPayment?>(null) }
+    val list = dues
+    if (list == null) { Scroll(wide) { Text("Calculando…", color = AppTheme.extra.muted) }; return }
+    val today = Time.local(Time.now()).date
+    // Los meses con algo pendiente y los últimos seis.
+    val periods = list.map { it.period }.distinct().let { ps -> ps.filterIndexed { i, p -> i < 6 || list.any { it.period == p && it.left > 0 } } }
+    val total = list.sumOf { it.left }
+
+    val listCard: @Composable (Modifier) -> Unit = { md ->
+        AppCard(md) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text("Por pagar a la TSS y a la DGII", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Sale solo de cada nómina pagada: lo retenido a los empleados y lo que aporta el negocio", fontSize = 12.sp, color = AppTheme.extra.muted)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("Debes hoy", fontSize = 12.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
+                    Text(Money.format(total, sym), fontWeight = FontWeight.Black, fontSize = if (wide) 22.sp else 18.sp, color = if (total > 0) Color.Unspecified else AppTheme.extra.ok)
+                }
+            }
+            if (periods.isEmpty()) Text("Todavía no hay nóminas pagadas. Cuando pagues una (Empleados → Nómina), aquí sale lo que toca pagar a la TSS, al INFOTEP y a la DGII.",
+                fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 10.dp))
+            periods.forEach { p ->
+                val rows = list.filter { it.period == p }
+                Text(com.vitrinapos.data.Gov.periodName(p).uppercase(), fontWeight = FontWeight.Black, fontSize = 12.sp, color = AppTheme.extra.muted,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
+                rows.forEachIndexed { i, d ->
+                    if (i > 0) Divider()
+                    val due = com.vitrinapos.data.Gov.due(d.period, d.kind)
+                    val pays = d.payments.filter { it.voided == 0L }
+                    val sub = when {
+                        d.left == 0L && pays.isNotEmpty() -> pays.first().let { "Pagado el ${shortDay(Time.local(it.paidAt).date)} · ${com.vitrinapos.data.Gov.sourceLabel(it.source)}" + if (it.ref.isNotBlank()) " · ${it.ref}" else "" }
+                        pays.isNotEmpty() -> "Pagado ${Money.format(d.paid, sym)} · falta ${Money.format(d.left, sym)}"
+                        d.kind == com.vitrinapos.data.Gov.TSS -> "Empleados ${Money.format(d.employee, sym)} + patrono ${Money.format(d.employer, sym)} · factura del SUIR"
+                        d.kind == com.vitrinapos.data.Gov.INFOTEP -> "Se paga con la factura de la TSS"
+                        else -> "Lo retenido a los empleados · se declara en la Oficina Virtual"
+                    }
+                    val chip: @Composable () -> Unit = {
+                        when {
+                            d.left == 0L -> DueChip("Pagado", 1)
+                            today > due -> DueChip("Venció ${shortDay(due)}", 3)
+                            else -> DueChip("Vence ${shortDay(due)}", 2)
+                        }
+                    }
+                    if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(com.vitrinapos.data.Gov.label(d.kind), fontWeight = FontWeight.Bold)
+                            Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted)
+                        }
+                        chip()
+                        Text(Money.format(d.owed, sym), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 130.dp))
+                        Box(Modifier.width(92.dp), contentAlignment = Alignment.CenterEnd) {
+                            if (d.left > 0) Button(onClick = { paying = d }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Pagar") }
+                            else if (pays.isNotEmpty()) TextButton(onClick = { voiding = pays.first() }) { Text("Anular", fontSize = 12.sp, color = AppTheme.extra.muted) }
+                        }
+                    } else Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(com.vitrinapos.data.Gov.short(d.kind), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(Money.format(d.owed, sym), fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            chip()
+                            Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (d.left > 0) Button(onClick = { paying = d }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Pagar ${com.vitrinapos.data.Gov.short(d.kind)}") }
+                        else if (pays.isNotEmpty()) TextButton(onClick = { voiding = pays.first() }) { Text("Anular el pago", fontSize = 12.sp, color = AppTheme.extra.muted) }
+                    }
+                }
+            }
+        }
+    }
+    val explain: @Composable () -> Unit = {
+        AppCard(color = AppTheme.extra.okSoft) {
+            Text("¿Por qué un apartado aparte?", fontWeight = FontWeight.Bold)
+            Text("El costo de los empleados ya entró como gasto cuando se pagó la nómina. Al pagar aquí la TSS o el IR-3 solo se rebaja lo que debes: no se cuenta dos veces como gasto. Los recargos sí son gasto.",
+                fontSize = 13.sp)
+        }
+    }
+    val form: @Composable () -> Unit = { paying?.let { d -> GovPayForm(d, onDone = { ok -> paying = null; if (ok) refresh++ }) } }
+    if (wide) Scroll(wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listCard(Modifier.weight(1.45f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { form(); explain() }
+        }
+    } else {
+        Scroll(wide) { listCard(Modifier.fillMaxWidth()); explain() }
+        paying?.let { d ->
+            androidx.compose.ui.window.Dialog(onDismissRequest = { paying = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                Box(Modifier.fillMaxWidth(0.94f).widthIn(max = 460.dp)) { form() }
+            }
+        }
+    }
+    voiding?.let { g ->
+        com.vitrinapos.ui.components.ConfirmDialog(
+            title = "¿Anular este pago?",
+            message = "${com.vitrinapos.data.Gov.short(g.kind)} de ${com.vitrinapos.data.Gov.periodName(g.period)} · ${Money.format(g.amount + g.surcharge, sym)}" +
+                if (g.source == com.vitrinapos.data.Gov.CASH) ". El efectivo vuelve a la caja." else ".",
+            confirm = "Anular", destructive = true,
+            onConfirm = {
+                voiding = null
+                scope.launch { runCatching { app.repo.voidGovPayment(g.id) }.onSuccess { app.toast("Pago anulado"); refresh++ }.onFailure { app.toast(it.message ?: "No se pudo") } }
+            },
+            onDismiss = { voiding = null },
+        )
+    }
+}
+
+@Composable
+private fun GovPayForm(d: com.vitrinapos.data.GovDue, onDone: (Boolean) -> Unit) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val scope = rememberSafeScope()
+    val cash by app.repo.openCash.collectAsState()
+    var amount by remember(d) { mutableStateOf<Long?>(d.left) }
+    var surcharge by remember(d) { mutableStateOf<Long?>(null) }
+    var ref by remember(d) { mutableStateOf("") }
+    var dateText by remember(d) { mutableStateOf(Time.date(Time.now())) }
+    var source by remember(d) { mutableStateOf(com.vitrinapos.data.Gov.BANK) }
+    var busy by remember { mutableStateOf(false) }
+    val day = com.vitrinapos.data.Payroll.parseDay(dateText)
+    androidx.compose.material3.Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shadowElevation = 4.dp) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
+                Text("Pagar ${if (d.kind == com.vitrinapos.data.Gov.IR3) "el IR-3" else "la " + d.kind} de ${com.vitrinapos.data.Gov.periodName(d.period).substringBefore(' ').lowercase()}",
+                    fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Lo de la nómina: ${Money.format(d.left, sym)}", fontSize = 13.sp, color = AppTheme.extra.muted)
+            }
+            com.vitrinapos.ui.components.MoneyInput(amount, { amount = it }, "Monto pagado")
+            com.vitrinapos.ui.components.MoneyInput(surcharge, { surcharge = it }, "Recargos o multa (si pagaste tarde) · esto sí es gasto")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextInput(dateText, { dateText = it }, "Fecha (día/mes/año)", Modifier.weight(1f), error = if (day == null) "Ej.: 2/12/2026" else null)
+                TextInput(ref, { ref = it }, "Número de factura o recibo", Modifier.weight(1f))
+            }
+            Text("¿De dónde salió el dinero?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(com.vitrinapos.data.Gov.CASH, com.vitrinapos.data.Gov.BANK, com.vitrinapos.data.Gov.OTHER).forEach { k ->
+                    val on = source == k
+                    val enabled = k != com.vitrinapos.data.Gov.CASH || cash != null
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                        .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .clickable(enabled = enabled) { source = k }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                        Text(com.vitrinapos.data.Gov.sourceLabel(k), fontWeight = FontWeight.Bold, color = if (!enabled) AppTheme.extra.muted else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+            if (cash == null) Text("La caja de este equipo está cerrada: el pago no puede salir de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onDone(false) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Cancelar") }
+                Button(onClick = {
+                    if (busy || day == null) return@Button
+                    busy = true
+                    scope.launch {
+                        runCatching { app.repo.payGovernment(d, amount ?: 0, surcharge ?: 0, ref, source, Time.startOfDay(day) + 12 * 3_600_000L) }
+                            .onSuccess { app.toast("Pago guardado"); onDone(true) }.onFailure { app.toast(it.message ?: "No se pudo") }
+                        busy = false
+                    }
+                }, enabled = !busy && day != null && (amount ?: 0) + (surcharge ?: 0) > 0, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1.4f)) {
+                    Text(if (busy) "Guardando…" else "✓ Guardar el pago", maxLines = 1)
+                }
+            }
         }
     }
 }

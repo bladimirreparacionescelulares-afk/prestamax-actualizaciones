@@ -15,6 +15,10 @@ object Accounting {
     const val COMMISSION = "commission"
     const val PAYROLL = "payroll"
     const val COMMISSIONS = "Nómina y comisiones"
+    const val GOV = "gov"
+    const val SURCHARGES = "Recargos de la TSS y la DGII"
+    /** Lo que se le debe a la TSS, al INFOTEP y a la DGII por la nómina (cuenta del libro diario). */
+    const val GOV_PAYABLE = "TSS, ISR e INFOTEP por pagar"
 
     fun categories(s: AppSettings) = s.expenseCats.split(';').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
@@ -101,6 +105,12 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
         // Nómina pagada: el bruto y lo que aporta el patrono (TSS, riesgos e INFOTEP).
         db.payrollQueries.payrollsPaidBetween(from, to).executeAsList()
             .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Nómina ${Time.date(it.fromAt)} al ${Time.date(it.toAt - 1)}", "Empleados", it.gross + it.employer, Accounting.COMMISSIONS) }
+        // Liquidaciones: lo pagado al empleado y lo que aporta el patrono.
+        db.payrollQueries.severancesPaidBetween(from, to).executeAsList()
+            .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Liquidación de ${it.userName}", "Empleados", it.gross + it.employer, Accounting.COMMISSIONS) }
+        // Pagos a la TSS y la DGII: lo de la nómina ya es gasto; solo los recargos cuentan aquí.
+        db.payrollQueries.govPaidBetween(from, to).executeAsList().filter { it.surcharge > 0 }
+            .forEach { expenses += Accounting.Expense(Accounting.GOV, it.id, it.paidAt, "Recargos ${Gov.short(it.kind)} de ${Gov.periodName(it.period)}", Gov.sourceLabel(it.source), it.surcharge, Accounting.SURCHARGES) }
         Accounting.Month(
             year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
             dgii?.salesItbis ?: tax, dgii?.purchasesItbis ?: 0, dgii?.itbisToPay ?: tax,
@@ -114,7 +124,8 @@ suspend fun Repository.holdings(): Accounting.Holdings = withContext(platform.io
     val inventory = db.productQueries.inventoryValue().executeAsOne()
     // Solo las ventas con saldo (no todas las ventas del negocio).
     val receivable = db.saleQueries.receivables().executeAsList().sumOf { it.balance }
-    val payable = db.payableQueries.openAll().executeAsList().sumOf { it.balance }
+    // Lo que se debe: cuentas por pagar y lo pendiente con la TSS y la DGII de la nómina.
+    val payable = db.payableQueries.openAll().executeAsList().sumOf { it.balance } + govDuesSync().sumOf { it.left }
     Accounting.Holdings(cash, inventory, receivable, payable)
 }
 
@@ -177,11 +188,27 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
         out += Accounting.Entry(p.paidAt, "Gasto: " + Accounting.COMMISSIONS, detail, p.gross + p.employer, 0)
         out += Accounting.Entry(p.paidAt, cashAcc, "", 0, p.net)
         val withheld = lines.sumOf { it.afp + it.sfs + it.isr } + p.employer
-        if (withheld != 0L) out += Accounting.Entry(p.paidAt, "TSS, ISR e INFOTEP por pagar", "", 0, withheld)
+        if (withheld != 0L) out += Accounting.Entry(p.paidAt, Accounting.GOV_PAYABLE, "", 0, withheld)
         val adv = lines.sumOf { it.advances }
         if (adv != 0L) out += Accounting.Entry(p.paidAt, "Avances a empleados", "", 0, adv)
         val ded = lines.sumOf { it.deductions }
         if (ded != 0L) out += Accounting.Entry(p.paidAt, "Otros descuentos a empleados", "", 0, ded)
+    }
+    // Liquidaciones: como la nómina.
+    db.payrollQueries.severancesPaidBetween(from, to).executeAsList().forEach { sv ->
+        val d = Severance.decode(sv.detail) ?: return@forEach
+        out += Accounting.Entry(sv.paidAt, "Gasto: " + Accounting.COMMISSIONS, "Liquidación de ${sv.userName}", sv.gross + sv.employer, 0)
+        out += Accounting.Entry(sv.paidAt, cashAcc, "", 0, sv.net)
+        val withheld = d.afp + d.sfs + d.isr + sv.employer
+        if (withheld != 0L) out += Accounting.Entry(sv.paidAt, Accounting.GOV_PAYABLE, "", 0, withheld)
+        if (d.advances != 0L) out += Accounting.Entry(sv.paidAt, "Avances a empleados", "", 0, d.advances)
+    }
+    // Pagos a la TSS, al INFOTEP y a la DGII: rebajan lo que se debe; los recargos son gasto.
+    db.payrollQueries.govPaidBetween(from, to).executeAsList().forEach { g ->
+        val text = "Pago ${Gov.short(g.kind)} de ${Gov.periodName(g.period)}" + if (g.ref.isNotBlank()) " · ${g.ref}" else ""
+        if (g.amount != 0L) out += Accounting.Entry(g.paidAt, Accounting.GOV_PAYABLE, text, g.amount, 0)
+        if (g.surcharge != 0L) out += Accounting.Entry(g.paidAt, "Gasto: " + Accounting.SURCHARGES, if (g.amount == 0L) text else "", g.surcharge, 0)
+        out += Accounting.Entry(g.paidAt, cashAcc, "", 0, g.amount + g.surcharge)
     }
     db.payrollQueries.advancesBetween(from, to).executeAsList().forEach { a ->
         pair(a.createdAt, "Avance a ${a.userName}", "Avances a empleados", cashAcc, a.amount)
@@ -240,7 +267,7 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
         add(listOf("ITBIS cobrado en ventas", n(m.itbisSales))); add(listOf("ITBIS pagado en compras (606)", n(m.itbisPurchases))); add(listOf("ITBIS a pagar (estimado)", n(m.itbisToPay)))
         add(listOf("", ""))
         add(listOf("Efectivo en caja (hoy)", n(h.cash))); add(listOf("Inventario al costo (hoy)", n(h.inventory)))
-        add(listOf("Cuentas por cobrar (hoy)", n(h.receivable))); add(listOf("Cuentas por pagar (hoy)", n(h.payable)))
+        add(listOf("Cuentas por cobrar (hoy)", n(h.receivable))); add(listOf("Cuentas por pagar, TSS y DGII (hoy)", n(h.payable)))
     }
     withContext(platform.io) {
         if ("ventas" in which) sheets += "Ventas" to listOf(listOf("Fecha", "Venta", "Cliente", "Sin ITBIS", "ITBIS", "Total", "Forma de pago", "Estado")) +
@@ -255,6 +282,11 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
             sheets += "Por pagar" to listOf(listOf("Fecha", "Suplidor", "Concepto", "Documento", "Monto", "Debe", "Vence")) +
                 db.payableQueries.openAll().executeAsList().map {
                     listOf(Time.date(it.createdAt), it.supplierName, it.concept, it.docNumber, n(it.amount), n(it.balance), it.dueAt?.let { d -> Time.date(d) } ?: "")
+                }
+            val period = "$year-${month.toString().padStart(2, '0')}"
+            sheets += "TSS y DGII" to listOf(listOf("Mes", "Concepto", "De la nómina", "Retenido a empleados", "Del patrono", "Pagado", "Debe", "Vence")) +
+                govDuesSync().filter { it.period == period || it.left > 0 }.sortedWith(compareBy({ it.period }, { Gov.kinds.indexOf(it.kind) })).map {
+                    listOf(Gov.periodName(it.period), Gov.label(it.kind), n(it.owed), n(it.employee), n(it.employer), n(it.paid), n(it.left), Gov.due(it.period, it.kind).let { d -> "${d.dayOfMonth}/${d.monthNumber}/${d.year}" })
                 }
         }
         if ("caja" in which) sheets += "Caja" to listOf(listOf("Fecha", "Tipo", "Monto", "Detalle", "Categoría", "Usuario")) +

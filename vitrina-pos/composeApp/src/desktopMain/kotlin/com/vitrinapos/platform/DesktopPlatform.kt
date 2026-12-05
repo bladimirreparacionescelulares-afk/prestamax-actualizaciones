@@ -263,7 +263,8 @@ private class PdfBoxCanvas(private val doc: PDDocument, private val size: PDRect
     private fun clean(text: String, font: PDType1Font): String = buildString {
         text.forEach { c ->
             val ok = runCatching { font.encode(c.toString()); true }.getOrDefault(false)
-            append(if (ok) c else '?')
+            // Los que tienen uno parecido en la fuente (el signo menos, comillas tipográficas…) se cambian por ese.
+            append(if (ok) c else when (c) { '−', '‐', '‑' -> '-'; '\u2009', '\u202F', '\u00A0' -> ' '; else -> '?' })
         }
     }
 

@@ -151,6 +151,7 @@ sealed interface Screen {
     data object EmployeeAdvances : Screen
     data object EmployeeVacations : Screen
     data class EmployeeAttendance(val id: Long) : Screen
+    data class Severance(val id: Long) : Screen
     data object PaymentsReceived : Screen
     data class Dgii606(val year: Int, val month: Int) : Screen
     data object Categories : Screen
@@ -871,7 +872,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Reports, Screen.DgiiReports, is Screen.Dgii606 -> listOf(Permission.REPORTS)
         Screen.PayOnline -> listOf(Permission.SETTINGS)
         Screen.ScaleLabels -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
-        Screen.Employees, is Screen.EmployeeAttendance -> listOf(Permission.USERS)
+        Screen.Employees, is Screen.EmployeeAttendance, is Screen.Severance -> listOf(Permission.USERS)
         Screen.Accounting -> listOf(Permission.REPORTS)
         Screen.EmployeeAdvances, Screen.EmployeeVacations -> listOf(Permission.USERS)
         Screen.PaymentsReceived -> listOf(Permission.SALES_HISTORY, Permission.SETTINGS)

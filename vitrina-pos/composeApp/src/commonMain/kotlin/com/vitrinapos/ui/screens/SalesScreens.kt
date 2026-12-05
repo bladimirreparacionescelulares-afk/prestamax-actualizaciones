@@ -867,6 +867,10 @@ fun CashScreen() {
                         com.vitrinapos.data.CashMoveType.EXPENSE -> "En qué se gastó *"
                         else -> "Motivo * (retiro del dueño, depósito al banco…)"
                     })
+                    // El pago de la TSS o el IR-3 de la nómina no es otro gasto (la nómina ya lo es): va en Contabilidad.
+                    if (kind == com.vitrinapos.data.CashMoveType.EXPENSE && Regex("\\b(tss|ir-?3|infotep|suir)\\b", RegexOption.IGNORE_CASE).containsMatchIn(why))
+                        Text("¿Es el pago de la TSS o el IR-3 de la nómina? Anótalo en Contabilidad → TSS y DGII (puede salir de esta caja) para que no se cuente doble como gasto.",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     if (kind == com.vitrinapos.data.CashMoveType.EXPENSE) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Parqueo", "Peaje", "Transporte", "Mensajería").forEach { c ->
                             com.vitrinapos.ui.components.FlatFilterChip(selected = why.startsWith(c), onClick = { why = if (why.isBlank() || why.startsWith(c)) c else "$c · $why" }, label = { Text(c) })

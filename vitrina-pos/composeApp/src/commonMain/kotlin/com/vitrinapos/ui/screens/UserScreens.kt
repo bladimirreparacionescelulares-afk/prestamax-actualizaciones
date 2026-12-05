@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -442,6 +443,19 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
         Divider()
         AccessRow("Activo", if (u.active == 1L) "Puede entrar con su PIN" else "No puede entrar", null) {
             Pill(if (u.active == 1L) "Activo" else "Inactivo", if (u.active == 1L) AppTheme.extra.ok else AppTheme.extra.muted, MaterialTheme.colorScheme.surfaceContainer)
+        }
+        // Liquidar (prestaciones) a quien sale de la empresa; si ya se liquidó, su recibo.
+        val severed by produceState<com.vitrinapos.db.Severance?>(null, u.id, u.active) { value = app.repo.severanceOf(u.id) }
+        if (app.can(Permission.USERS) && (u.active == 1L || severed != null) && u.id != app.repo.currentUser.value?.id) {
+            Divider()
+            Row(Modifier.fillMaxWidth().clickable { app.open(com.vitrinapos.Screen.Severance(u.id)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (severed != null) "Liquidación" else "Liquidar (sale de la empresa)")
+                    Text(severed?.let { "Liquidado el ${com.vitrinapos.data.Time.date(it.paidAt)} · ver el recibo de descargo" } ?: "Prestaciones, recibo de descargo y baja",
+                        fontSize = 12.sp, color = AppTheme.extra.muted)
+                }
+                Text(if (severed != null) "Ver" else "Liquidar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
     // Sucursales donde trabaja (solo si el negocio tiene más de una).

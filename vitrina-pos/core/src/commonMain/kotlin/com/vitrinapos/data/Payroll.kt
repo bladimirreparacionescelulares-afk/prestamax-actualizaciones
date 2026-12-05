@@ -2,6 +2,8 @@ package com.vitrinapos.data
 
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.periodUntil
 import kotlinx.datetime.plus
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -145,5 +147,156 @@ object Payroll {
         val m = Regex("(\\d{1,2})/(\\d{1,2})/(\\d{4})").matchEntire(t.trim()) ?: return null
         val (d, mo, y) = m.destructured
         return runCatching { LocalDate(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()
+    }
+}
+
+// ---------- Lo que se le paga a la TSS, al INFOTEP y a la DGII (IR-3) ----------
+
+object Gov {
+    const val TSS = "TSS"
+    const val INFOTEP = "INFOTEP"
+    const val IR3 = "IR3"
+    const val CASH = "CASH"
+    const val BANK = "BANK"
+    const val OTHER = "OTHER"
+    val kinds = listOf(TSS, INFOTEP, IR3)
+
+    fun label(k: String) = when (k) { TSS -> "TSS"; INFOTEP -> "INFOTEP"; IR3 -> "ISR retenido · IR-3"; else -> k }
+    fun short(k: String) = if (k == IR3) "IR-3" else k
+    fun sourceLabel(s: String) = when (s) { CASH -> "Caja"; BANK -> "Banco"; else -> "Otro" }
+
+    /** "2026-11" */
+    fun period(ms: Long): String = Time.local(ms).date.let { "${it.year}-${it.monthNumber.toString().padStart(2, '0')}" }
+    fun parse(p: String): Pair<Int, Int>? = Regex("(\\d{4})-(\\d{2})").matchEntire(p)?.destructured?.let { (y, m) -> (y.toInt() to m.toInt()).takeIf { m.toInt() in 1..12 } }
+    fun periodName(p: String): String = parse(p)?.let { (y, m) -> Accounting.monthName(y, m) } ?: p
+
+    /** Vence en el mes siguiente: la TSS y el INFOTEP el día 3; el IR-3 el día 10. */
+    fun due(p: String, kind: String): LocalDate {
+        val (y, m) = parse(p) ?: return LocalDate(2000, 1, 1)
+        val n = LocalDate(y, m, 1).plus(DatePeriod(months = 1))
+        return LocalDate(n.year, n.monthNumber, if (kind == IR3) 10 else 3)
+    }
+
+    /** Lo que deja una línea de nómina: TSS (empleado + patrono), INFOTEP e ISR retenido. */
+    fun owed(l: PayLine): Map<String, Long> = mapOf(TSS to l.afp + l.sfs + l.afpPat + l.sfsPat + l.srl, INFOTEP to l.infotep, IR3 to l.isr)
+    fun owed(s: Severance): Map<String, Long> = mapOf(TSS to s.afp + s.sfs + s.afpPat + s.sfsPat + s.srl, INFOTEP to s.infotep, IR3 to s.isr)
+}
+
+/** Lo que se debe de un mes a la TSS, al INFOTEP o a la DGII, con lo ya pagado. [employee]: lo retenido a los empleados. */
+data class GovDue(val period: String, val kind: String, val owed: Long, val employee: Long, val payments: List<com.vitrinapos.db.GovPayment>) {
+    val paid get() = payments.filter { it.voided == 0L }.sumOf { it.amount }
+    val left get() = (owed - paid).coerceAtLeast(0)
+    val employer get() = owed - employee
+}
+
+// ---------- Liquidación (prestaciones laborales) ----------
+
+/** El cálculo de la liquidación de un empleado (centavos). */
+@Serializable
+data class Severance(
+    val userId: Long, val name: String, val cedula: String = "", val job: String = "",
+    val reason: String, val hiredAt: Long, val lastDay: String, val noticeWorked: Boolean = false,
+    val years: Int = 0, val months: Int = 0, val days: Int = 0,
+    /** Salario promedio del último año (salario + comisiones) y salario mensual actual. */
+    val monthly: Long, val monthlySalary: Long, val daily: Long,
+    val noticeDays: Int = 0, val notice: Long = 0,
+    val cesantiaDays: Int = 0, val cesantiaText: String = "", val cesantia: Long = 0,
+    val vacPending: Int = 0, val vacProp: Int = 0, val vacTaken: Int = 0, val vacation: Long = 0,
+    val bonus: Long = 0, val bonusText: String = "",
+    val salaryFrom: String = "", val salaryDays: Int = 0, val salary: Long = 0, val commissions: Long = 0,
+    val afp: Long = 0, val sfs: Long = 0, val isr: Long = 0, val afpPat: Long = 0, val sfsPat: Long = 0, val srl: Long = 0, val infotep: Long = 0,
+    val advances: Long = 0, val advanceParts: Map<Long, Long> = emptyMap(), val advanceLeft: Long = 0,
+) {
+    val gross get() = notice + cesantia + vacation + bonus + salary + commissions
+    val net get() = gross - afp - sfs - isr - advances
+    val employer get() = afpPat + sfsPat + srl + infotep
+    fun encode(): String = sevJson.encodeToString(this)
+
+    companion object {
+        private val sevJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        fun decode(s: String): Severance? = runCatching { sevJson.decodeFromString<Severance>(s) }.getOrNull()
+    }
+}
+
+object Severances {
+    const val RESIGN = "RESIGN"
+    const val FIRED = "FIRED"
+    const val DISMISS = "DISMISS"
+    val reasons = listOf(RESIGN, FIRED, DISMISS)
+
+    fun label(r: String) = when (r) { RESIGN -> "Renuncia"; FIRED -> "Despido con causa justificada"; DISMISS -> "Desahucio"; else -> r }
+    fun short(r: String) = when (r) { FIRED -> "Despido con causa"; else -> label(r) }
+    fun help(r: String) = when (r) {
+        DISMISS -> "El negocio termina el contrato sin causa: además, preaviso y cesantía"
+        FIRED -> "Igual que la renuncia (sin preaviso ni cesantía)"
+        else -> "Se le paga: vacaciones, regalía y lo trabajado"
+    }
+
+    /** Preaviso (Código de Trabajo, art. 76): 7 días de 3 a 6 meses, 14 de 6 meses a un año y 28 de ahí en adelante. */
+    fun noticeDays(totalMonths: Int) = when { totalMonths < 3 -> 0; totalMonths < 6 -> 7; totalMonths < 12 -> 14; else -> 28 }
+
+    /**
+     * Cesantía (art. 80): 6 días de 3 a 6 meses; 13 de 6 meses a un año; 21 por año de 1 a 5 años y 23 por año desde 5.
+     * Los meses de más se cuentan con la escala de menos de un año.
+     */
+    fun cesantia(years: Int, months: Int): Pair<Int, String> {
+        val total = years * 12 + months
+        return when {
+            total < 3 -> 0 to "Menos de 3 meses: no le toca"
+            total < 6 -> 6 to "De 3 a 6 meses: 6 días"
+            total < 12 -> 13 to "De 6 meses a un año: 13 días"
+            else -> {
+                val per = if (years >= 5) 23 else 21
+                val extra = when { months >= 6 -> 13; months >= 3 -> 6; else -> 0 }
+                val n = years * per + extra
+                n to ("$per días × $years año${if (years > 1) "s" else ""}" + (if (extra > 0) " + $extra días por los $months meses" else "") + " = $n días")
+            }
+        }
+    }
+
+    /** Vacaciones por la fracción de año (art. 180): desde 5 meses, 6 días y uno más por mes, hasta 12 a los 11 meses. */
+    fun vacProportional(months: Int) = if (months < 5) 0 else (months + 1).coerceAtMost(12)
+
+    /**
+     * Calcula la liquidación. [bonusEarned]: salario ganado en el año para la regalía (null si ya se le pagó).
+     * [salaryFrom]: desde qué día se le debe salario (null = nada). [advances]: id → lo que le falta por pagar de cada avance.
+     */
+    fun compute(
+        userId: Long, name: String, cedula: String, job: String, reason: String, hiredAt: Long, lastDay: LocalDate, noticeWorked: Boolean,
+        monthlyAvg: Long, monthlySalary: Long, vacTaken: Int, bonusEarned: Long?, bonusText: String,
+        salaryFrom: LocalDate?, commissions: Long, advances: List<Pair<Long, Long>>, r: PayrollRates,
+    ): Severance {
+        val hired = Time.local(hiredAt).date
+        val p = hired.periodUntil(lastDay.plus(DatePeriod(days = 1)))
+        val years = p.years.coerceAtLeast(0); val months = p.months.coerceAtLeast(0)
+        val total = years * 12 + months
+        val daily = (monthlyAvg / 23.83).roundToLong()
+        val nDays = if (reason == DISMISS && !noticeWorked) noticeDays(total) else 0
+        val (cDays, cText) = if (reason == DISMISS) cesantia(years, months) else (0 to "")
+        val entitled = Payroll.vacationDays(hiredAt, Time.startOfDay(lastDay))
+        val (pending, prop) = if (years >= 1) (entitled - vacTaken).coerceAtLeast(0) to vacProportional(months)
+            else 0 to (vacProportional(total) - vacTaken).coerceAtLeast(0)
+        val vacation = daily * (pending + prop)
+        val bonus = bonusEarned?.let { (it / 12.0).roundToLong() } ?: 0L
+        val sDays = if (salaryFrom != null && salaryFrom <= lastDay) (salaryFrom.daysUntil(lastDay) + 1).coerceIn(0, 62) else 0
+        val salary = (monthlySalary / 30.0 * sDays).roundToLong()
+        // TSS e ISR solo sobre el salario, las vacaciones y las comisiones; el preaviso, la cesantía y la regalía no pagan.
+        // Se calcula como un pago del mes (no de una quincena), para que las vacaciones juntas no suban el ISR de más.
+        val l = Payroll.line(userId, name, job, salary + vacation, commissions, 0, monthlySalary, 0, "", 0, "", emptyMap(), r, fortnights = 2)
+        val gross = daily * nDays + daily * cDays + vacation + bonus + salary + commissions
+        var avail = gross - l.afp - l.sfs - l.isr
+        val parts = LinkedHashMap<Long, Long>()
+        for ((id, left) in advances) {
+            val take = minOf(left, avail.coerceAtLeast(0))
+            if (take > 0) { parts[id] = take; avail -= take }
+        }
+        return Severance(
+            userId, name, cedula, job, reason, hiredAt, lastDay.toString(), noticeWorked, years, months, p.days.coerceAtLeast(0),
+            monthlyAvg, monthlySalary, daily, nDays, daily * nDays, cDays, cText, daily * cDays,
+            pending, prop, vacTaken, vacation, bonus, bonusText,
+            salaryFrom?.toString().orEmpty(), sDays, salary, commissions,
+            l.afp, l.sfs, l.isr, l.afpPat, l.sfsPat, l.srl, l.infotep,
+            parts.values.sum(), parts, advances.sumOf { it.second } - parts.values.sum(),
+        )
     }
 }

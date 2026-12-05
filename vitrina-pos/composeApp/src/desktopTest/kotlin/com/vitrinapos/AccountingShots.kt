@@ -85,7 +85,7 @@ class AccountingShots {
         assertTrue(h.inventory > 0 && h.cash > 0)
         // El Excel para el contador se arma con todas las hojas.
         val sheets = r.accountantSheets(now.year, now.monthNumber, setOf("resumen", "ventas", "gastos", "diario", "cuentas", "caja", "inventario"))
-        assertEquals(listOf("Resumen", "Ventas", "Por cobrar", "Por pagar", "Caja", "Inventario", "Compras y gastos (606)", "Gastos del mes", "Libro diario"), sheets.map { it.first })
+        assertEquals(listOf("Resumen", "Ventas", "Por cobrar", "Por pagar", "TSS y DGII", "Caja", "Inventario", "Compras y gastos (606)", "Gastos del mes", "Libro diario"), sheets.map { it.first })
         assertTrue(Sheets.writeXlsx(sheets).size > 1000)
         // Clasificar el que faltaba.
         r.setExpenseCategory("cash", m.unclassified.first().id, "Transporte")
@@ -101,7 +101,7 @@ class AccountingShots {
             Triple("conta-resumen-pc", 1440 to 900) { com.vitrinapos.ui.screens.AccountingPreview.tab = 0 },
             Triple("conta-resumen-cel", 412 to 1500) { com.vitrinapos.ui.screens.AccountingPreview.tab = 0 },
             Triple("conta-gastos-cel", 412 to 1200) { com.vitrinapos.ui.screens.AccountingPreview.tab = 1 },
-            Triple("conta-contador-pc", 1440 to 900) { com.vitrinapos.ui.screens.AccountingPreview.tab = 2 },
+            Triple("conta-contador-pc", 1440 to 900) { com.vitrinapos.ui.screens.AccountingPreview.tab = 3 },
         )
         for ((name, size, pre) in shots) {
             pre()
