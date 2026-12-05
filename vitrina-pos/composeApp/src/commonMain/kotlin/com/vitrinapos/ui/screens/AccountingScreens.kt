@@ -471,6 +471,9 @@ private fun GovTab(wide: Boolean) {
                         Column(Modifier.weight(1f)) {
                             Text(com.vitrinapos.data.Gov.label(d.kind), fontWeight = FontWeight.Bold)
                             Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted)
+                            // Un pago parcial anotado por error también se puede anular.
+                            if (d.left > 0 && pays.isNotEmpty()) Text("Anular el último pago", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable { voiding = pays.first() }.padding(top = 2.dp))
                         }
                         chip()
                         Text(Money.format(d.owed, sym), fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 130.dp))
@@ -488,7 +491,7 @@ private fun GovTab(wide: Boolean) {
                             Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         if (d.left > 0) Button(onClick = { paying = d }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Pagar ${com.vitrinapos.data.Gov.short(d.kind)}") }
-                        else if (pays.isNotEmpty()) TextButton(onClick = { voiding = pays.first() }) { Text("Anular el pago", fontSize = 12.sp, color = AppTheme.extra.muted) }
+                        if (pays.isNotEmpty()) TextButton(onClick = { voiding = pays.first() }) { Text(if (d.left > 0) "Anular el último pago" else "Anular el pago", fontSize = 12.sp, color = AppTheme.extra.muted) }
                     }
                 }
             }
@@ -559,17 +562,18 @@ private fun GovPayForm(d: com.vitrinapos.data.GovDue, onDone: (Boolean) -> Unit)
             }
             Text("¿De dónde salió el dinero?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(com.vitrinapos.data.Gov.CASH, com.vitrinapos.data.Gov.BANK, com.vitrinapos.data.Gov.OTHER).forEach { k ->
+                listOf(com.vitrinapos.data.Gov.CASH, com.vitrinapos.data.Gov.BANK, com.vitrinapos.data.Gov.OTHER, com.vitrinapos.data.Gov.PRIOR).forEach { k ->
                     val on = source == k
                     val enabled = k != com.vitrinapos.data.Gov.CASH || cash != null
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                         .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
                         .clickable(enabled = enabled) { source = k }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(com.vitrinapos.data.Gov.sourceLabel(k), fontWeight = FontWeight.Bold, color = if (!enabled) AppTheme.extra.muted else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        Text(com.vitrinapos.data.Gov.sourceLabel(k), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, color = if (!enabled) AppTheme.extra.muted else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
-            if (cash == null) Text("La caja de este equipo está cerrada: el pago no puede salir de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            if (source == com.vitrinapos.data.Gov.PRIOR) Text("Ya estaba pagado antes de usar Vitrina: solo se quita de lo que debes (no mueve la caja ni el libro diario).", fontSize = 12.sp, color = AppTheme.extra.muted)
+            else if (cash == null) Text("La caja de este equipo está cerrada: el pago no puede salir de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onDone(false) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Cancelar") }
                 Button(onClick = {

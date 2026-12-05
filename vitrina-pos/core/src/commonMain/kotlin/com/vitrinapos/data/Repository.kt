@@ -1174,7 +1174,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         }
                         if (dup) throw RuleException(if (bonus) "La regalía de ${op.name} ya se pagó" else "La comisión de ${op.name} ya se pagó")
                         if (!bonus && op.userId != null) db.payrollQueries.payrollOf(op.from, op.to).executeAsOneOrNull()?.let { p ->
-                            if (Payroll.decodeLines(p.lines).any { it.userId == op.userId && it.commissions > 0 }) throw RuleException("La comisión de ${op.name} ya se pagó en la nómina")
+                            if (Payroll.decodeLines(p.lines).any { it.userId == op.userId && it.commissions + it.tips > 0 }) throw RuleException("La comisión de ${op.name} ya se pagó en la nómina")
                         }
                         if (op.fromCash && op.amount > 0) cashOut(op.deviceId, op.amount, (if (bonus) "Regalía pascual" else "Comisión") + " · ${op.name}", op.by)
                         db.timeClockQueries.payInsert(op.userId, op.name.trim(), op.from, op.to, op.amount, op.note.take(200), op.by, now)
@@ -1812,7 +1812,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (refund > expectedCashSync(session)) throw RuleException("No hay suficiente efectivo en la caja para devolver")
             db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, refund, "Venta #${sale.number} · ${op.reason.trim()}", op.user, now)
         }
-        db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, op.refundMethod, op.reason.trim(), op.deviceId, op.user, now)
+        db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, op.refundMethod, op.reason.trim(), op.deviceId, op.user, now, owedOff)
         val id = db.inventoryQueries.lastId().executeAsOne()
         tagBranch("saleReturn", id)
         for (r in rows) {
@@ -2092,7 +2092,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         // Una comisión ya pagada aparte (Empleados → Comisiones) no se vuelve a pagar en la nómina.
         val paidApart = db.timeClockQueries.paysFor(op.from, op.to).executeAsList().filter { !it.note.startsWith(Bonus.NOTE) }.mapNotNull { it.userId }.toSet()
-        lines.firstOrNull { it.commissions > 0 && it.userId in paidApart }?.let { throw RuleException("La comisión de ${it.name} ya se pagó aparte: vuelve a abrir la nómina") }
+        lines.firstOrNull { it.commissions + it.tips > 0 && it.userId in paidApart }?.let { throw RuleException("La comisión de ${it.name} ya se pagó aparte: vuelve a abrir la nómina") }
         val net = lines.sumOf { it.net }
         if (op.fromCash) cashOut(op.deviceId, net, "Nómina ${Time.date(op.from)} al ${Time.date(op.to - 1)}", op.by)
         for (l in lines) for ((id, part) in l.advanceParts) db.payrollQueries.advancePay(part, id)
@@ -2103,7 +2103,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.kind !in Gov.kinds) throw RuleException("Pago no válido")
         val (y, m) = Gov.parse(op.period) ?: throw RuleException("Revisa el mes")
         if (op.amount < 0 || op.surcharge < 0 || op.amount + op.surcharge <= 0 || op.amount > 1_000_000_000L || op.surcharge > 100_000_000L) throw RuleException("Escribe el monto pagado")
-        if (op.source !in listOf(Gov.CASH, Gov.BANK, Gov.OTHER)) throw RuleException("Elige de dónde salió el dinero")
+        if (op.source !in listOf(Gov.CASH, Gov.BANK, Gov.OTHER, Gov.PRIOR)) throw RuleException("Elige de dónde salió el dinero")
         val due = govDuesSync().firstOrNull { it.period == op.period && it.kind == op.kind }
         val left = due?.left ?: 0L
         // Puede diferir un poco de lo calculado (redondeos de la TSS); mucho más de lo que se debe, no.
@@ -2119,7 +2119,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val sv = Severance.decode(op.detail) ?: throw RuleException("Revisa la liquidación")
         if (sv.userId != u.id) throw RuleException("Revisa la liquidación")
         if (u.active == 0L) throw RuleException("${u.name} ya está desactivado")
-        if (db.payrollQueries.severanceOf(u.id).executeAsOneOrNull() != null) throw RuleException("${u.name} ya se liquidó")
+        if (severanceNow(u.id) != null) throw RuleException("${u.name} ya se liquidó (si lo volviste a contratar, cambia su fecha de entrada en su ficha)")
         if (u.role == Roles.ADMIN && db.appUserQueries.selectAll().executeAsList().count { it.active == 1L && it.role == Roles.ADMIN } <= 1)
             throw RuleException("Es el único administrador: crea otro antes de liquidarlo")
         if (sv.reason !in Severances.reasons) throw RuleException("Elige por qué sale")
@@ -4678,7 +4678,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ---------- Liquidación ----------
 
-    suspend fun severanceOf(userId: Long) = withContext(io) { db.payrollQueries.severanceOf(userId).executeAsOneOrNull() }
+    /** La liquidación de su empleo actual (si lo volvieron a contratar con otra fecha de entrada, la vieja no cuenta). */
+    suspend fun severanceOf(userId: Long) = withContext(io) { severanceNow(userId) }
+    private fun severanceNow(userId: Long): com.vitrinapos.db.Severance? {
+        val sv = db.payrollQueries.severanceOf(userId).executeAsOneOrNull() ?: return null
+        val hired = db.appUserQueries.selectById(userId).executeAsOneOrNull()?.hiredAt ?: 0L
+        return sv.takeIf { hired <= 0 || hired <= Time.startOfDay(kotlinx.datetime.LocalDate.parse(sv.lastDay)) }
+    }
 
     /** Calcula la liquidación de [userId] con lo que hay en Vitrina: nóminas del último año, vacaciones, regalía, avances y comisiones. */
     suspend fun severanceDraft(userId: Long, reason: String, lastDay: kotlinx.datetime.LocalDate, noticeWorked: Boolean): Severance {
@@ -4695,15 +4701,33 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val yearAgo = endMs - 365L * 86_400_000L
         val lastYear = mine.filter { it.first.fromAt >= yearAgo && it.first.fromAt < endMs }
         val apart = withContext(io) { db.timeClockQueries.paysBetween(yearAgo, endMs).executeAsList() }.filter { it.userId == u.id && !it.note.startsWith(Bonus.NOTE) }
-        val months = lastYear.sumOf { (p, _) -> if (p.toAt - p.fromAt > 20L * 86_400_000L) 1.0 else 0.5 }
+        // Meses que cubre cada línea: su salario ÷ su salario mensual (quincena = ½, mes completo = 1, días sueltos = la parte);
+        // una línea solo de comisiones de quien tiene salario no suma meses (su salario va en la otra quincena).
+        val months = lastYear.sumOf { (p, l) ->
+            when {
+                l.monthlySalary > 0 && l.salary > 0 -> (l.salary.toDouble() / l.monthlySalary).coerceIn(0.0, 1.0)
+                l.monthlySalary > 0 -> 0.0
+                else -> if (p.toAt - p.fromAt > 20L * 86_400_000L) 1.0 else 0.5
+            }
+        }
         val earned = lastYear.sumOf { it.second.salary + it.second.commissions } + apart.sumOf { it.amount }
         // Si Vitrina no tiene todo el historial, por lo menos su salario actual.
         val avg = maxOf(u.salary, if (months > 0) Math.round(earned / months) else 0L)
         if (avg <= 0) throw RuleException("${u.name} no tiene salario: ponlo en su ficha (Datos de trabajo)")
         // Lo trabajado que no se le ha pagado: desde la última nómina (hasta dos meses atrás).
         val paidUntil = mine.filter { it.second.salary > 0 }.maxOfOrNull { it.first.toAt }?.let { Time.local(it).date }
-        val from = listOfNotNull(paidUntil, hired, lastDay.plus(kotlinx.datetime.DatePeriod(days = -60))).max()
-        val commRow = commissions(Time.startOfDay(from), endMs).firstOrNull { it.userId == u.id && it.paidAt == null }
+        // Sin nóminas en Vitrina (se le paga por fuera): solo desde el inicio de esta quincena (o de este mes si cobra mensual).
+        val periodStart = if (u.payFreq == Bonus.MONTHLY) kotlinx.datetime.LocalDate(lastDay.year, lastDay.monthNumber, 1) else Attendance.fortnight(Time.startOfDay(lastDay)).first
+        val from = listOfNotNull(paidUntil ?: periodStart, hired, lastDay.plus(kotlinx.datetime.DatePeriod(days = -60))).max()
+        val fromMs = Time.startOfDay(from)
+        val commRow = commissions(fromMs, endMs).firstOrNull { it.userId == u.id && it.paidAt == null }
+        // Lo que ya se le pagó aparte (Empleados → Comisiones) de esos días no se repite.
+        val paidApart = withContext(io) { db.timeClockQueries.paysBetween(fromMs - 62L * 86_400_000L, Long.MAX_VALUE).executeAsList() }
+            .filter { it.userId == u.id && !it.note.startsWith(Bonus.NOTE) && it.toAt > fromMs && it.fromAt < endMs }.sumOf { it.amount }
+        val commOnly = commRow?.let { it.salesCommission + it.serviceCommission } ?: 0L
+        val totalPending = ((commRow?.total ?: 0L) - paidApart).coerceAtLeast(0)
+        val commPending = minOf(totalPending, (commOnly - paidApart).coerceAtLeast(0))
+        val tipsPending = totalPending - commPending
         // Vacaciones tomadas desde su último aniversario.
         val since = Time.startOfDay(Payroll.lastAnniversary(u.hiredAt, Time.startOfDay(lastDay)))
         val taken = withContext(io) { db.payrollQueries.vacations().executeAsList() }
@@ -4719,7 +4743,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val byDays = Math.round(u.salary / 30.0 * (maxOf(hired, kotlinx.datetime.LocalDate(year, 1, 1)).daysUntil(lastDay) + 1).coerceAtMost(360))
         val salaryYear = maxOf(inYear.sumOf { it.second.salary } + pendingSalary, byDays)
         val commYear = if (!s.bonusCommissions) 0L else inYear.sumOf { it.second.commissions } +
-            apart.filter { it.paidAt >= yearStart }.sumOf { it.amount } + (commRow?.total ?: 0L)
+            apart.filter { it.paidAt >= yearStart }.sumOf { it.amount } + commPending
         val advances = withContext(io) { db.payrollQueries.advances().executeAsList() }
             .filter { it.userId == u.id && it.amount > it.paidBack }.sortedBy { it.createdAt }.map { it.id to (it.amount - it.paidBack) }
         return Severances.compute(
@@ -4727,7 +4751,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             avg, u.salary.takeIf { it > 0 } ?: avg, taken,
             if (bonusPaid) null else salaryYear + commYear,
             if (bonusPaid) "Ya se le pagó la de $year" else "Ganado en $year ${Money.format(salaryYear + commYear, s.currencySymbol)} ÷ 12",
-            from.takeIf { salaryDays > 0 }, commRow?.total ?: 0L, advances, r,
+            from.takeIf { salaryDays > 0 }, commPending, advances, r, tips = tipsPending, pendingFrom = from,
         )
     }
 
@@ -4751,7 +4775,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // También quien se desactivó en el período pero trabajó en él (se le paga lo trabajado).
         val all = withContext(io) { db.appUserQueries.selectAll().executeAsList() }
         // A quien se liquidó, lo que se le debía se le pagó en la liquidación.
-        val severed = withContext(io) { db.payrollQueries.severances().executeAsList() }.map { it.userId }.toSet()
+        // (Si lo volvieron a contratar, cobra de nuevo en las quincenas después de su último día.)
+        val severed = withContext(io) { db.payrollQueries.severances().executeAsList() }
+            .filter { kotlinx.datetime.LocalDate.parse(it.lastDay) >= a }.map { it.userId }.toSet()
         return all.filter { u -> u.id !in severed && (u.active == 1L || entries.any { it.userId == u.id } || comm[u.id] != null) }.mapNotNull { u ->
             if (u.hiredAt > 0 && u.hiredAt >= to) return@mapNotNull null
             val monthly = u.payFreq == Bonus.MONTHLY
@@ -4865,10 +4891,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val paid = withContext(io) { db.timeClockQueries.paysFor(from, to).executeAsList() }
         // Lo que ya se pagó en la nómina de ese período tampoco se vuelve a pagar aquí.
         val inPayroll = withContext(io) { db.payrollQueries.payrollOf(from, to).executeAsOneOrNull() }
-        val payrollPaid = inPayroll?.let { p -> Payroll.decodeLines(p.lines).filter { it.commissions > 0 }.associate { it.userId to p.paidAt } }.orEmpty()
+        val payrollPaid = inPayroll?.let { p -> Payroll.decodeLines(p.lines).filter { it.commissions + it.tips > 0 }.associate { it.userId to p.paidAt } }.orEmpty()
         // A quien se liquidó, lo de ese período se le pagó en la liquidación.
-        val severed = withContext(io) { db.payrollQueries.severances().executeAsList() }
-            .filter { Time.startOfDay(kotlinx.datetime.LocalDate.parse(it.lastDay)) >= from }.associate { it.userId to it.paidAt }
+        val severed = withContext(io) { db.payrollQueries.severances().executeAsList() }.filter {
+            val d = Severance.decode(it.detail)
+            val start = d?.pendingFrom?.takeIf { p -> p.isNotBlank() }?.let { p -> Time.startOfDay(kotlinx.datetime.LocalDate.parse(p)) } ?: Long.MAX_VALUE
+            from >= start && from <= Time.startOfDay(kotlinx.datetime.LocalDate.parse(it.lastDay))
+        }.associate { it.userId to it.paidAt }
         val usedCrew = mutableSetOf<String>()
         val rows = people.map { u ->
             val mine = sales[u.id].orEmpty() + sales[null].orEmpty().filter { it.userName == u.name }

@@ -141,7 +141,7 @@ object RowCodec {
         ),
         t(
             "saleReturn", "id" to L, "saleId" to L, "total" to L, "tax" to L, "cost" to L, "method" to S, "reason" to S, "deviceId" to S,
-            "userName" to S, "createdAt" to L, "branchId" to L,
+            "userName" to S, "createdAt" to L, "branchId" to L, "owedOff" to L,
         ),
         t(
             "saleReturnItem", "id" to L, "returnId" to L, "saleItemId" to L, "productId" to L, "name" to S, "qty" to D, "amount" to L,
@@ -233,6 +233,8 @@ object RowCodec {
                 if (v == null) {
                     // Sin sucursal (equipo anterior a la 2.2): es de la sucursal Principal.
                     if (name == "branchId") { bindLong(i, 1); return@forEachIndexed }
+                    // Devolución de un equipo anterior: no se sabe cuánto rebajó de lo que debía.
+                    if (name == "owedOff") { bindLong(i, -1); return@forEachIndexed }
                     when (type) { T.L -> bindLong(i, 0); T.D -> bindDouble(i, 0.0); T.S -> bindString(i, "") }
                     return@forEachIndexed
                 }

@@ -52,6 +52,9 @@ class PrestacionesShots {
             val pedro = emp("Pedro López", "8642", "Ayudante", LocalDate(2022, 3, 1), 2_200_000)
             emp("María Pérez", "1357", "Cajera", LocalDate(2024, 6, 1), 2_200_000)
             emp("Carlos Méndez", "3141", "Encargado", LocalDate(2019, 2, 1), 6_000_000)
+            // Cobra mensual (en la segunda quincena).
+            val luis = emp("Luis Peña", "5791", "Chofer", LocalDate(2023, 5, 2), 3_000_000)
+            r.setUserWork(luis, WorkSchedule(), false, 0.0, 3_000_000, Bonus.MONTHLY)
             r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }
             r.giveAdvance(pedro, 600_000, 2, "Avance", false)
             // La quincena anterior, pagada.
@@ -180,6 +183,18 @@ class PrestacionesShots {
         assertTrue(signed.empSignAt != null && signed.bizSignAt != null)
         assertEquals("Bladimir Rodríguez", signed.bizSigner)
         assertFailsWith<RuleException> { r.signSeverance(row.id, "OTRO", fakeSignature(1), "") }
+        // Quien cobra mensual: su promedio es su salario del mes (no el doble).
+        val luis = r.db.appUserQueries.selectAll().executeAsList().first { it.name == "Luis Peña" }
+        assertEquals(3_000_000, r.severanceDraft(luis.id, Severances.RESIGN, today, false).monthly)
+        // Lo que ya estaba pagado antes de Vitrina: se quita de lo que se debe sin tocar el diario.
+        val ir3 = r.govDues().first { it.period == period && it.kind == Gov.IR3 }
+        r.payGovernment(ir3, ir3.left, 0, "", Gov.PRIOR, Time.now())
+        assertEquals(0, r.govDues().first { it.period == period && it.kind == Gov.IR3 }.left)
+        assertTrue(r.journal(today.year, today.monthNumber).none { it.detail.startsWith("Pago IR-3") })
+        // Si lo vuelven a contratar (otra fecha de entrada), la liquidación vieja ya no es la de ahora.
+        r.saveUser(pedro.id, pedro.name, null, pedro.role, true)
+        r.setUserProfile(Op.SetUserProfile(pedro.id, jobTitle = "Ayudante", hiredAt = Time.startOfDay(today.plus(DatePeriod(days = 1))), cedula = "001-0000000-0"))
+        assertEquals(null, r.severanceOf(pedro.id))
     }
 
     @OptIn(ExperimentalComposeUiApi::class)

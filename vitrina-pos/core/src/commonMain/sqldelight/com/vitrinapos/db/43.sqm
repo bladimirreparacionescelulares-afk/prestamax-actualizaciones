@@ -1,0 +1,2 @@
+-- Devoluciones: cuánto rebajó de lo que debía el cliente (-1 = devolución anterior, no se sabe).
+ALTER TABLE saleReturn ADD COLUMN owedOff INTEGER NOT NULL DEFAULT -1;

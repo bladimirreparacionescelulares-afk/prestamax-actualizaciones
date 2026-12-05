@@ -79,6 +79,7 @@ fun severanceLines(sv: Severance, sym: String): List<SevRow> = buildList {
     add(SevRow("Regalía pascual proporcional", sv.bonusText, sv.bonus))
     add(SevRow("Salario pendiente", if (sv.salaryDays > 0) "Desde el ${sv.salaryFrom.toDayText()} (${sv.salaryDays} días)" else "Ya se le pagó hasta su último día", sv.salary))
     if (sv.commissions > 0) add(SevRow("Comisiones pendientes", "De ventas y servicios sin pagar", sv.commissions))
+    if (sv.tips > 0) add(SevRow("Propinas pendientes", "No pagan TSS ni ISR", sv.tips))
     if (sv.afp + sv.sfs + sv.isr > 0) add(SevRow("Descuentos de ley",
         (if (sv.isr > 0) "AFP, SFS e ISR" else "AFP y SFS") + " sobre salario y vacaciones · preaviso, cesantía y regalía no pagan TSS ni ISR", -(sv.afp + sv.sfs + sv.isr)))
     if (sv.advances > 0) add(SevRow("Avance pendiente", if (sv.advanceLeft > 0) "Queda debiendo ${d(sv.advanceLeft)} (no alcanzó)" else "Lo que le faltaba de sus avances", -sv.advances))

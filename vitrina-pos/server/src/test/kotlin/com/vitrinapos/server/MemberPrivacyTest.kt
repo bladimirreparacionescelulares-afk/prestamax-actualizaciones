@@ -26,5 +26,13 @@ class MemberPrivacyTest {
         assertEquals("h1", u(1)["pinHash"]!!.jsonPrimitive.content); assertEquals(JsonPrimitive(0), u(1)["salary"])
         assertEquals(1, out.count { it.t == "timeClock" }); assertEquals(0, out.count { it.t == "advance" || it.t == "payroll" })
         assertEquals(1, out.count { it.t == "product" })
+        // La actividad de nómina no llega; la caja llega sin el nombre.
+        val more = MemberPrivacy.filter(listOf(
+            Change("auditLog", "1", buildJsonObject { put("id", 1); put("action", "Liquidó a un empleado"); put("detail", "Ana · RD$ 50,000") }),
+            Change("auditLog", "2", buildJsonObject { put("id", 2); put("action", "Vendió"); put("detail", "#12") }),
+            Change("cashMove", "3", buildJsonObject { put("id", 3); put("note", "Avance a Ana"); put("amount", 100) }),
+        ), me = 2)
+        assertEquals(listOf("2"), more.filter { it.t == "auditLog" }.map { it.k })
+        assertEquals("Pago a empleados", more.first { it.t == "cashMove" }.row!!["note"]!!.jsonPrimitive.content)
     }
 }

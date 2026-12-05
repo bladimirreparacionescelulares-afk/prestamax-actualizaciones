@@ -109,7 +109,7 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
         db.payrollQueries.severancesPaidBetween(from, to).executeAsList()
             .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Liquidación de ${it.userName}", "Empleados", it.gross + it.employer, Accounting.COMMISSIONS) }
         // Pagos a la TSS y la DGII: lo de la nómina ya es gasto; solo los recargos cuentan aquí.
-        db.payrollQueries.govPaidBetween(from, to).executeAsList().filter { it.surcharge > 0 }
+        db.payrollQueries.govPaidBetween(from, to).executeAsList().filter { it.surcharge > 0 && it.source != Gov.PRIOR }
             .forEach { expenses += Accounting.Expense(Accounting.GOV, it.id, it.paidAt, "Recargos ${Gov.short(it.kind)} de ${Gov.periodName(it.period)}", Gov.sourceLabel(it.source), it.surcharge, Accounting.SURCHARGES) }
         Accounting.Month(
             year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
@@ -169,9 +169,12 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
     db.inventoryQueries.returnsBetween(from, to).executeAsList().sortedBy { it.createdAt }.forEach { r ->
         out += Accounting.Entry(r.createdAt, "Devoluciones en ventas", "Devolución de la venta #${r.saleId}", r.total - r.tax, 0)
         if (r.tax != 0L) out += Accounting.Entry(r.createdAt, "ITBIS por pagar", "", r.tax, 0)
-        // Si la venta fue a crédito, la devolución rebaja lo que debe el cliente; si no, sale de caja.
-        val onCredit = db.saleQueries.selectById(r.saleId).executeAsOneOrNull()?.dueAt != null
-        out += Accounting.Entry(r.createdAt, if (onCredit) "Cuentas por cobrar" else cashAcc, "", 0, r.total)
+        // Lo que rebajó de lo que debía el cliente va contra Cuentas por cobrar; lo devuelto, contra caja.
+        // (Devoluciones anteriores a la 1.66.1 no lo guardaban: si la venta fue a crédito, todo contra Cuentas por cobrar.)
+        val owed = if (r.owedOff >= 0) r.owedOff.coerceAtMost(r.total)
+            else if (db.saleQueries.selectById(r.saleId).executeAsOneOrNull()?.dueAt != null) r.total else 0L
+        if (owed > 0) out += Accounting.Entry(r.createdAt, "Cuentas por cobrar", "", 0, owed)
+        if (r.total - owed > 0) out += Accounting.Entry(r.createdAt, cashAcc, "", 0, r.total - owed)
         pair(r.createdAt, "Mercancía devuelta", "Inventario", "Costo de ventas", r.cost)
     }
     // Compras de mercancía.
@@ -204,7 +207,7 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
         if (d.advances != 0L) out += Accounting.Entry(sv.paidAt, "Avances a empleados", "", 0, d.advances)
     }
     // Pagos a la TSS, al INFOTEP y a la DGII: rebajan lo que se debe; los recargos son gasto.
-    db.payrollQueries.govPaidBetween(from, to).executeAsList().forEach { g ->
+    db.payrollQueries.govPaidBetween(from, to).executeAsList().filter { it.source != Gov.PRIOR }.forEach { g ->
         val text = "Pago ${Gov.short(g.kind)} de ${Gov.periodName(g.period)}" + if (g.ref.isNotBlank()) " · ${g.ref}" else ""
         if (g.amount != 0L) out += Accounting.Entry(g.paidAt, Accounting.GOV_PAYABLE, text, g.amount, 0)
         if (g.surcharge != 0L) out += Accounting.Entry(g.paidAt, "Gasto: " + Accounting.SURCHARGES, if (g.amount == 0L) text else "", g.surcharge, 0)

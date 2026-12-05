@@ -159,11 +159,13 @@ object Gov {
     const val CASH = "CASH"
     const val BANK = "BANK"
     const val OTHER = "OTHER"
+    /** Ya estaba pagado antes de anotarlo en Vitrina: rebaja lo que se debe sin mover caja ni el libro diario. */
+    const val PRIOR = "PRIOR"
     val kinds = listOf(TSS, INFOTEP, IR3)
 
     fun label(k: String) = when (k) { TSS -> "TSS"; INFOTEP -> "INFOTEP"; IR3 -> "ISR retenido · IR-3"; else -> k }
     fun short(k: String) = if (k == IR3) "IR-3" else k
-    fun sourceLabel(s: String) = when (s) { CASH -> "Caja"; BANK -> "Banco"; else -> "Otro" }
+    fun sourceLabel(s: String) = when (s) { CASH -> "Caja"; BANK -> "Banco"; PRIOR -> "Ya pagado"; else -> "Otro" }
 
     /** "2026-11" */
     fun period(ms: Long): String = Time.local(ms).date.let { "${it.year}-${it.monthNumber.toString().padStart(2, '0')}" }
@@ -206,8 +208,12 @@ data class Severance(
     val salaryFrom: String = "", val salaryDays: Int = 0, val salary: Long = 0, val commissions: Long = 0,
     val afp: Long = 0, val sfs: Long = 0, val isr: Long = 0, val afpPat: Long = 0, val sfsPat: Long = 0, val srl: Long = 0, val infotep: Long = 0,
     val advances: Long = 0, val advanceParts: Map<Long, Long> = emptyMap(), val advanceLeft: Long = 0,
+    /** Propinas pendientes (no pagan TSS ni ISR). */
+    val tips: Long = 0,
+    /** Desde qué día se le pagó lo pendiente (salario, comisiones y propinas). */
+    val pendingFrom: String = "",
 ) {
-    val gross get() = notice + cesantia + vacation + bonus + salary + commissions
+    val gross get() = notice + cesantia + vacation + bonus + salary + commissions + tips
     val net get() = gross - afp - sfs - isr - advances
     val employer get() = afpPat + sfsPat + srl + infotep
     fun encode(): String = sevJson.encodeToString(this)
@@ -265,6 +271,7 @@ object Severances {
         userId: Long, name: String, cedula: String, job: String, reason: String, hiredAt: Long, lastDay: LocalDate, noticeWorked: Boolean,
         monthlyAvg: Long, monthlySalary: Long, vacTaken: Int, bonusEarned: Long?, bonusText: String,
         salaryFrom: LocalDate?, commissions: Long, advances: List<Pair<Long, Long>>, r: PayrollRates,
+        tips: Long = 0, pendingFrom: LocalDate? = null,
     ): Severance {
         val hired = Time.local(hiredAt).date
         val p = hired.periodUntil(lastDay.plus(DatePeriod(days = 1)))
@@ -283,7 +290,7 @@ object Severances {
         // TSS e ISR solo sobre el salario, las vacaciones y las comisiones; el preaviso, la cesantía y la regalía no pagan.
         // Se calcula como un pago del mes (no de una quincena), para que las vacaciones juntas no suban el ISR de más.
         val l = Payroll.line(userId, name, job, salary + vacation, commissions, 0, monthlySalary, 0, "", 0, "", emptyMap(), r, fortnights = 2)
-        val gross = daily * nDays + daily * cDays + vacation + bonus + salary + commissions
+        val gross = daily * nDays + daily * cDays + vacation + bonus + salary + commissions + tips
         var avail = gross - l.afp - l.sfs - l.isr
         val parts = LinkedHashMap<Long, Long>()
         for ((id, left) in advances) {
@@ -297,6 +304,7 @@ object Severances {
             salaryFrom?.toString().orEmpty(), sDays, salary, commissions,
             l.afp, l.sfs, l.isr, l.afpPat, l.sfsPat, l.srl, l.infotep,
             parts.values.sum(), parts, advances.sumOf { it.second } - parts.values.sum(),
+            tips, (pendingFrom ?: salaryFrom)?.toString().orEmpty(),
         )
     }
 }

@@ -61,7 +61,8 @@ CREATE TABLE saleReturn (
   deviceId TEXT NOT NULL DEFAULT '',
   userName TEXT NOT NULL DEFAULT '',
   createdAt INTEGER NOT NULL,
-  branchId INTEGER NOT NULL DEFAULT 1
+  branchId INTEGER NOT NULL DEFAULT 1,
+  owedOff INTEGER NOT NULL DEFAULT -1
 );
 
 CREATE INDEX saleReturn_sale ON saleReturn(saleId);
@@ -168,7 +169,7 @@ WHERE productUnit.serial LIKE ('%' || ? || '%') ORDER BY productUnit.updatedAt D
 -- ---------- Devoluciones ----------
 
 insertReturn:
-INSERT INTO saleReturn(saleId, total, tax, cost, method, reason, deviceId, userName, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO saleReturn(saleId, total, tax, cost, method, reason, deviceId, userName, createdAt, owedOff) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertReturnItem:
 INSERT INTO saleReturnItem(returnId, saleItemId, productId, name, qty, amount, restock, serials) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
