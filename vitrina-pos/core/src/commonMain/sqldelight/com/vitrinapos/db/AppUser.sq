@@ -19,7 +19,10 @@ CREATE TABLE appUser (
   -- Empleados: horario ("123456|08:00|17:00|60|10"), ponchado obligatorio y comisión por ventas (%).
   schedule TEXT NOT NULL DEFAULT '',
   clockRequired INTEGER NOT NULL DEFAULT 0,
-  salesPct REAL NOT NULL DEFAULT 0
+  salesPct REAL NOT NULL DEFAULT 0,
+  -- Salario fijo mensual (centavos; 0 = solo comisión) y cada cuánto se le paga (QUINCENAL / MENSUAL).
+  salary INTEGER NOT NULL DEFAULT 0,
+  payFreq TEXT NOT NULL DEFAULT 'QUINCENAL'
 );
 
 selectAll:

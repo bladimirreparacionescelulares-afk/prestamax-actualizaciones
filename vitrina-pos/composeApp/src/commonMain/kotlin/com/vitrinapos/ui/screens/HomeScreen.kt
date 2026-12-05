@@ -108,6 +108,7 @@ fun HomeScreen() {
             OfflineBanner()
             PlanBanner()
             TodayShiftCard()
+            BonusReminderCard()
             FiscalAlertCards { app.open(Screen.Fiscal) }
             OverdueCreditCard()
             OverduePayablesCard()

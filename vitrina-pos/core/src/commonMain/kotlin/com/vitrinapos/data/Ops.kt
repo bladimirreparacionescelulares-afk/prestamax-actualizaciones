@@ -489,7 +489,11 @@ sealed class Op {
 
     /** Horario, ponchado obligatorio y comisión por ventas del empleado. */
     @Serializable @SerialName("userWork")
-    data class SetUserWork(val id: Long, val schedule: String, val clockRequired: Boolean, val salesPct: Double) : Op()
+    data class SetUserWork(
+        val id: Long, val schedule: String, val clockRequired: Boolean, val salesPct: Double,
+        /** Salario fijo mensual y cada cuánto se paga. null = no se tocan (equipos de antes). */
+        val salary: Long? = null, val payFreq: String? = null,
+    ) : Op()
 
     /** Comisión de la quincena pagada a un empleado. */
     @Serializable @SerialName("commissionPaid")

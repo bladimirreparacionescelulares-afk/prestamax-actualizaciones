@@ -47,6 +47,12 @@ INSERT INTO commissionPay(userId, name, fromAt, toAt, amount, note, byUser, paid
 paysFor:
 SELECT * FROM commissionPay WHERE fromAt = ? AND toAt = ? ORDER BY paidAt;
 
+setSalary:
+UPDATE appUser SET salary = ?, payFreq = ? WHERE id = ?;
+
+paysOfNote:
+SELECT * FROM commissionPay WHERE note = ? ORDER BY paidAt;
+
 setWork:
 UPDATE appUser SET schedule = ?, clockRequired = ?, salesPct = ? WHERE id = ?;
 

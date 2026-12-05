@@ -1101,6 +1101,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         if (s.isSet && s.end!! <= s.start!!) throw RuleException("La hora de salida va después de la de entrada")
                         if (op.clockRequired && !s.isSet) throw RuleException("Para que ponchar sea obligatorio, ponle su horario")
                         db.timeClockQueries.setWork(s.format(), if (op.clockRequired) 1 else 0, Math.round(op.salesPct * 100) / 100.0, op.id)
+                        if (op.salary != null) {
+                            if (op.salary !in 0..100_000_000L) throw RuleException("Revisa el salario")
+                            db.timeClockQueries.setSalary(op.salary, if (op.payFreq == Bonus.MONTHLY) Bonus.MONTHLY else Bonus.FORTNIGHTLY, op.id)
+                        }
                         JsonNull
                     }
                     is Op.MarkCommissionPaid -> {
@@ -4482,8 +4486,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun clockFix(userId: Long, day: String, inAt: Long?, outAt: Long?, lunchMin: Int, reason: String) {
         run(Op.ClockFix(userId, day, inAt, outAt, lunchMin, reason, userName))
     }
-    suspend fun setUserWork(id: Long, schedule: WorkSchedule, clockRequired: Boolean, salesPct: Double) {
-        run(Op.SetUserWork(id, schedule.format(), clockRequired, salesPct))
+    suspend fun setUserWork(id: Long, schedule: WorkSchedule, clockRequired: Boolean, salesPct: Double, salary: Long? = null, payFreq: String? = null) {
+        run(Op.SetUserWork(id, schedule.format(), clockRequired, salesPct, salary, payFreq))
+    }
+
+    /** Regalía pascual de [year] de cada empleado activo (con lo ya pagado). */
+    suspend fun bonuses(year: Int): List<Bonus.Row> {
+        val s = currentSettings()
+        val (from, to) = Bonus.yearRange(year)
+        val pays = withContext(io) { db.timeClockQueries.paysOfNote(Bonus.note(year)).executeAsList() }
+        val commissions = if (s.bonusCommissions) withContext(io) { db.timeClockQueries.paysBetween(from, to).executeAsList().filter { !it.note.startsWith(Bonus.NOTE) } } else emptyList()
+        return users.value.filter { it.active == 1L && (it.salary > 0 || it.role != Roles.ADMIN || pays.any { p -> p.userId == it.id }) }.map { u ->
+            Bonus.row(u, year, s.minWage, commissions.filter { it.userId == u.id }.sumOf { it.amount }, pays.lastOrNull { it.userId == u.id })
+        }
+    }
+
+    suspend fun payBonus(r: Bonus.Row, year: Int, amount: Long) {
+        val (from, to) = Bonus.yearRange(year)
+        run(Op.MarkCommissionPaid(r.userId, r.name, from, to, amount, Bonus.note(year), userName))
     }
     suspend fun markCommissionPaid(r: CommissionRow, from: Long, to: Long, note: String = "") {
         run(Op.MarkCommissionPaid(r.userId, r.name, from, to, r.total, note, userName))

@@ -284,6 +284,8 @@ fun WorkSection(u: AppUser) {
     var grace by remember(u.id) { mutableStateOf(saved.grace.toString()) }
     var required by remember(u.id) { mutableStateOf(u.clockRequired == 1L) }
     var pct by remember(u.id) { mutableStateOf(if (u.salesPct > 0) u.salesPct.toString().removeSuffix(".0") else "") }
+    var salary by remember(u.id) { mutableStateOf<Long?>(u.salary.takeIf { it > 0 }) }
+    var freq by remember(u.id) { mutableStateOf(u.payFreq) }
     val washer = if (s.modCarwash) app.repo.crewName(u, Therapists.parse(s.washers).map { it.name }) else null
     val therapist = if (s.modSpa) app.repo.crewName(u, Therapists.parse(s.spaTherapists).map { it.name }) else null
     val crewPct = (washer?.let { n -> Therapists.parse(s.washers).first { it.name == n } } ?: therapist?.let { n -> Therapists.parse(s.spaTherapists).first { it.name == n } })?.pct
@@ -304,6 +306,7 @@ fun WorkSection(u: AppUser) {
         else -> null
     }
     val dirty = sched.format() != saved.format() || required != (u.clockRequired == 1L) || (pct.toDoubleOrNull() ?: 0.0) != u.salesPct ||
+        (salary ?: 0L) != u.salary || freq != u.payFreq ||
         (crewPct != null && (service.toIntOrNull() ?: 0) != crewPct)
 
     AppCard(padding = PaddingValues(14.dp)) {
@@ -341,6 +344,22 @@ fun WorkSection(u: AppUser) {
             Switch(required, { required = it })
         }
         Spacer(Modifier.height(8.dp))
+        Text("Salario", fontSize = 12.sp, color = AppTheme.extra.muted, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.vitrinapos.ui.components.MoneyInput(salary, { salary = it }, "Salario fijo mensual", Modifier.weight(1f))
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(com.vitrinapos.data.Bonus.FORTNIGHTLY to "Quincenal", com.vitrinapos.data.Bonus.MONTHLY to "Mensual").forEach { (k, l) ->
+                    val on = freq == k
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                        .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .clickable { freq = k }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(l, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+        Text("Sirve para la regalía pascual y, más adelante, para la nómina. Si solo cobra comisión, déjelo vacío.", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextInput(pct, { pct = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, "Comisión por ventas (%)", Modifier.weight(1f), keyboard = KeyboardType.Decimal, placeholder = "0")
             if (crewPct != null) TextInput(service, { service = it.filter(Char::isDigit).take(3) }, if (washer != null) "Por lavados (%)" else "Por sesiones (%)", Modifier.weight(1f), keyboard = KeyboardType.Number)
@@ -354,7 +373,7 @@ fun WorkSection(u: AppUser) {
                 saving = true
                 scope.launch {
                     runCatching {
-                        app.repo.setUserWork(u.id, sched, required, pct.toDoubleOrNull() ?: 0.0)
+                        app.repo.setUserWork(u.id, sched, required, pct.toDoubleOrNull() ?: 0.0, salary ?: 0L, freq)
                         val sp = service.toIntOrNull()
                         if (crewPct != null && sp != null && sp != crewPct) app.repo.updateSettings { cur ->
                             if (washer != null) cur.copy(washers = Therapists.format(Therapists.parse(cur.washers).map { if (it.name == washer) it.copy(pct = sp) else it }))
@@ -396,28 +415,32 @@ private fun RangeChips(selected: Int, onSelect: (Int) -> Unit, modifier: Modifie
     }
 }
 
-object EmployeesPreview { var tab = 0; var punch = false }
+object EmployeesPreview { var tab = 0; var punch = false; var bonusOpen: Long? = null }
 
 @Composable
 fun EmployeesScreen() {
     val app = LocalAppState.current
-    var tab by remember { mutableIntStateOf(EmployeesPreview.tab) }
+    var tab by remember { mutableIntStateOf(EmployeesPreview.tab.also { EmployeesPreview.tab = 0 }) }
     var range by remember { mutableIntStateOf(if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Empleados", subtitle = "Asistencia y comisiones", onBack = { app.back() })
-        Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Asistencia", "Comisiones").forEachIndexed { i, t ->
+        ScreenHeader("Empleados", subtitle = "Asistencia, comisiones y regalía", onBack = { app.back() })
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Asistencia", "Comisiones", "Regalía").forEachIndexed { i, t ->
                 val on = i == tab
                 Box(
                     Modifier.clip(RoundedCornerShape(99.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                         .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(99.dp))
-                        .clickable { tab = i }.padding(horizontal = 16.dp, vertical = 8.dp),
-                ) { Text(t, fontWeight = FontWeight.Bold, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+                        .clickable { tab = i }.padding(horizontal = 14.dp, vertical = 8.dp),
+                ) { Text(t, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 900.dp
-            if (tab == 0) AttendanceTab(wide, range) { range = it } else CommissionsTab(wide, range) { range = it }
+            when (tab) {
+                0 -> AttendanceTab(wide, range) { range = it }
+                1 -> CommissionsTab(wide, range) { range = it }
+                else -> BonusTab(wide)
+            }
         }
     }
 }

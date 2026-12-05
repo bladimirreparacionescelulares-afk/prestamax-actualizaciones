@@ -157,7 +157,7 @@ object RowCodec {
         t("cashMove", "id" to L, "sessionId" to L, "type" to S, "amount" to L, "note" to S, "userName" to S, "createdAt" to L, "category" to S, "ref" to S),
         t("appUser", "id" to L, "name" to S, "pinHash" to S, "role" to S, "active" to L, "createdAt" to L, "permissions" to S, "branches" to S,
             "photo" to S, "phone" to S, "cedula" to S, "jobTitle" to S, "hiredAt" to L, "address" to S, "emergencyName" to S, "emergencyPhone" to S, "notes" to S,
-            "schedule" to S, "clockRequired" to L, "salesPct" to D),
+            "schedule" to S, "clockRequired" to L, "salesPct" to D, "salary" to L, "payFreq" to S),
         t("timeClock", "id" to L, "userId" to L, "userName" to S, "kind" to S, "at" to L, "day" to S, "note" to S, "byUser" to S, "device" to S, "voided" to L, "createdAt" to L),
         t("commissionPay", "id" to L, "userId" to L, "name" to S, "fromAt" to L, "toAt" to L, "amount" to L, "note" to S, "byUser" to S, "paidAt" to L),
         t(

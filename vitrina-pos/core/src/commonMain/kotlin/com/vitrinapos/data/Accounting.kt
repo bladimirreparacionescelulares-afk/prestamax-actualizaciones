@@ -93,7 +93,7 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
             .forEach { expenses += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName },
                 "Por pagar" + (if (it.supplierName.isNotBlank()) " · ${it.supplierName}" else "") + if (it.status == Payables.PAID) " · pagado" else "", it.amount, it.category) }
         db.timeClockQueries.paysBetween(from, to).executeAsList()
-            .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Comisión ${it.name}", "Empleados", it.amount, Accounting.COMMISSIONS) }
+            .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "Empleados", it.amount, Accounting.COMMISSIONS) }
         Accounting.Month(
             year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
             dgii?.salesItbis ?: tax, dgii?.purchasesItbis ?: 0, dgii?.itbisToPay ?: tax,
@@ -187,7 +187,7 @@ private fun Repository.accountingMonthNoDgii(from: Long, to: Long): List<Account
         .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept) }
         .forEach { list += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName }, "", it.amount, it.category) }
     db.timeClockQueries.paysBetween(from, to).executeAsList()
-        .forEach { list += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, "Comisión ${it.name}", "", it.amount, Accounting.COMMISSIONS) }
+        .forEach { list += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "", it.amount, Accounting.COMMISSIONS) }
     return list
 }
 

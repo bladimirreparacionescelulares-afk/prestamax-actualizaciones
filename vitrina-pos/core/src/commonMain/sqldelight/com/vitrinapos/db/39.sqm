@@ -1,0 +1,3 @@
+-- Regalía pascual (y nómina después): salario fijo mensual del empleado y cada cuánto se le paga.
+ALTER TABLE appUser ADD COLUMN salary INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE appUser ADD COLUMN payFreq TEXT NOT NULL DEFAULT 'QUINCENAL';

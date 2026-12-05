@@ -106,6 +106,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # A veces el repositorio de complementos de Gradle falla por un momento: se reintenta la descarga antes de probar.
+      - name: Descargar lo necesario (con reintentos)
+        run: for i in 1 2 3; do ./gradlew :server:help --no-daemon -q && break || { echo "Reintento $i"; sleep $((i*20)); }; done
       - name: Pruebas del servidor con PostgreSQL
         env:
           TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/vitrina_test?user=vitrina&password=vitrina
