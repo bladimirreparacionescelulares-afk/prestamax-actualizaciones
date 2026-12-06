@@ -98,17 +98,20 @@ object Sitio {
         val legal = name != ""
         val toc = if (!legal) "" else """<nav class="toc">""" + listOf("terminos" to "Términos de uso y licencia", "privacidad" to "Política de privacidad", "reembolsos" to "Reembolsos y cancelación")
             .joinToString("") { (k, t) -> """<a href="/sitio/$k"${if (k == name) " class=\"on\"" else ""}>$t</a>""" } + "{{#CONTACTO}}<a href=\"/sitio#contacto\">Contacto</a>{{/CONTACTO}}</nav>"
-        val main = if (legal) """<main class="legal"><div class="in">$toc<article class="doc">$body</article></div></main>""" else "<main>$body</main>"
+        val main = if (legal) """<main class="in legal">$toc<article class="doc">$body</article></main>""" else "<main>$body</main>"
+        val cover = if (legal) "" else res("portada.html")?.readText().orEmpty()
         val html = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>$title</title><meta name="description" content="Vitrina POS: punto de venta, facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana.">
-<link rel="stylesheet" href="/sitio/a/sitio.css"></head><body>
-<header><div class="in nav"><a class="logo" href="/sitio"><span class="lg">V</span>Vitrina POS</a>
-<nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
-<a class="btn" href="/sitio#descargar">Descargar la app</a><button class="menu" id="menu" aria-label="Menú">☰</button></div></header>
+<title>$title</title><meta name="description" content="Vitrina POS: punto de venta con facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana. Funciona sin internet.">
+<meta name="theme-color" content="#0B5E4E"><link rel="icon" href="/sitio/a/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Vitrina POS"><meta property="og:description" content="El sistema de ventas para tu negocio en República Dominicana.">
+<link rel="stylesheet" href="/sitio/a/sitio.css"></head><body class="${if (legal) "page" else "home"}">
+<header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg" alt="" width="38" height="38">Vitrina POS</a>
+<nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
+<a class="btn sm" href="/sitio#descargar">Descargar gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
 $main
-<footer><div class="in">
-<div><b>Vitrina POS</b>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · RNC {{RNC}}{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
-<div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#descargar">Descargar</a></div>
+<footer><div class="in fgrid">
+<div><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg" alt="" width="32" height="32">Vitrina POS</a>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · <span class="nw">RNC {{RNC}}</span>{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
+<div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#preguntas">Preguntas</a><a href="/sitio#descargar">Descargar</a></div>
 <div><b>Legal</b><a href="/sitio/terminos">Términos de uso</a><a href="/sitio/privacidad">Privacidad</a><a href="/sitio/reembolsos">Reembolsos y cancelación</a></div>
 {{#CONTACTO}}<div><b>Contacto</b>{{#WHATSAPP}}<a href="https://wa.me/{{WA}}">WhatsApp {{WHATSAPP}}</a>{{/WHATSAPP}}{{#CORREO}}<a href="mailto:{{CORREO}}">{{CORREO}}</a>{{/CORREO}}{{#HORARIO}}<span>{{HORARIO}}</span>{{/HORARIO}}</div>{{/CONTACTO}}
 </div><div class="copy">© 2026 {{NOMBRE}}. Todos los derechos reservados.</div></footer>
@@ -186,6 +189,7 @@ fun Route.sitioRoutes() {
 private fun assets(name: String): ContentType? = when {
     name == "sitio.css" -> ContentType.Text.CSS
     name == "sitio.js" -> ContentType.Application.JavaScript
+    name == "logo.svg" -> ContentType.Image.SVG
     Regex("[a-z]+\\.jpg").matches(name) -> ContentType.Image.JPEG
     else -> null
 }

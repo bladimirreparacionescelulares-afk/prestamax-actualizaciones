@@ -30,7 +30,7 @@ class SitioTest {
             File(out, "a").mkdirs()
             File(out, "index.html").writeText(Sitio.page("")!!)
             for (p in listOf("terminos", "privacidad", "reembolsos")) File(out, "$p.html").writeText(Sitio.page(p)!!)
-            for (f in listOf("sitio.css", "sitio.js", "vender.jpg", "inventario.jpg", "nomina.jpg", "contabilidad.jpg", "celular.jpg"))
+            for (f in listOf("sitio.css", "sitio.js", "logo.svg", "vender.jpg", "inventario.jpg", "nomina.jpg", "contabilidad.jpg", "celular.jpg"))
                 File(out, "a/$f").writeBytes(Sitio::class.java.getResource("/sitio/$f")!!.readBytes())
         }
     }
