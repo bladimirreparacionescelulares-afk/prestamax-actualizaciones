@@ -141,6 +141,14 @@ class SitioRegistroTest {
             assertTrue(page.contains("gtag/js?id=AW-123456789\"") && page.contains("data-ads=\"AW-123456789/AbC-dEf_1\""))
             assertTrue(c.get("/sitio").headers["Content-Security-Policy"]!!.contains("https://www.googletagmanager.com"))
             assertTrue(Sitio.page("privacidad")!!.contains("Google Ads"))
+            // La etiqueta de Google de las cuentas nuevas (GTM-…) también sirve.
+            f.writeText("SITIO_ADS=GTM-WBRMDKZF\n"); f.setLastModified(1_500_000L)
+            val gtm = Sitio.page("")!!
+            assert(gtm.contains("gtm.js?id=GTM-WBRMDKZF\"") && gtm.contains("data-ads=\"GTM-WBRMDKZF\""))
+            // La página de "cuenta creada" existe (ahí Google cuenta el registro) y no se indexa.
+            val ok = c.get("/sitio/cuenta-creada")
+            assertEquals(HttpStatusCode.OK, ok.status); assertEquals("noindex", ok.headers["X-Robots-Tag"])
+            assertTrue(ok.bodyAsText().contains("id=\"alta\""))
             // Una etiqueta mal copiada no se usa.
             f.writeText("SITIO_ADS=<script>alert(1)</script>\n"); f.setLastModified(2_000_000L)
             assertFalse(Sitio.page("")!!.contains("googletagmanager"))

@@ -81,7 +81,9 @@
   var ads = document.body.getAttribute('data-ads') || '';
   window.dataLayer = window.dataLayer || [];
   function gtag() { window.dataLayer.push(arguments); }
-  if (ads) { gtag('js', new Date()); gtag('config', ads.split('/')[0]); }
+  if (ads) { gtag('js', new Date()); if (ads.indexOf('GTM-') !== 0) gtag('config', ads.split('/')[0]); }
+  var KEY = 'vitrina-alta';
+  function store(fn) { try { return fn(window.sessionStorage); } catch (e) { return null; } }
   function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
   var ptxt = document.getElementById('ptxt'), ferr = document.getElementById('ferr'), btn = document.getElementById('crear');
   function chip() {
@@ -133,7 +135,14 @@
       '<li><div class="n">3</div><div><b>Agrega tus productos y empieza a vender</b><small>Puedes importarlos desde Excel.</small></div></li></ol>' +
       (wa ? '<a class="wa" href="' + esc(wa.getAttribute('href')) + '" target="_blank" rel="noopener">💬 ¿Te ayudamos a empezar? Escríbenos por WhatsApp</a>' : '');
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (ads.indexOf('/') > 0) gtag('event', 'conversion', { send_to: ads });
+    if (ads) { gtag('event', 'submit_lead_form'); if (ads.indexOf('/') > 0) gtag('event', 'conversion', { send_to: ads }); }
+  }
+  // La cuenta ya se creó: se muestra en /sitio/cuenta-creada (una página propia para que Google Ads cuente solo los registros).
+  if (/\/cuenta-creada\/?$/.test(location.pathname)) {
+    var saved = store(function (st) { var t = st.getItem(KEY); st.removeItem(KEY); return t; });
+    var d0 = null; try { d0 = saved ? JSON.parse(saved) : null; } catch (e) { d0 = null; }
+    if (d0) setTimeout(function () { done(d0); }, 50);
+    else history.replaceState(null, '', '/sitio#empezar');
   }
   form.addEventListener('submit', function (e) {
     e.preventDefault(); clear();
@@ -148,7 +157,11 @@
     fetch('/sitio/registro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return { error: 'No se pudo crear la cuenta. Inténtalo de nuevo.' }; }); })
       .then(function (d) {
-        if (d && d.ok) return done(d);
+        if (d && d.ok) {
+          // Se pasa a /sitio/cuenta-creada; si el navegador no deja guardar, se muestra aquí mismo.
+          if (store(function (st) { st.setItem(KEY, JSON.stringify(d)); return true; })) { location.assign('/sitio/cuenta-creada#empezar'); return; }
+          return done(d);
+        }
         err(d.field, d.error || 'No se pudo crear la cuenta. Inténtalo de nuevo.');
         btn.disabled = false; btn.textContent = 'Crear mi cuenta gratis →';
       })

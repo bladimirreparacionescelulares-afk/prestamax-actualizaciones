@@ -176,12 +176,12 @@ TMP=$(mktemp)
   pedir SITIO_HORARIO "Horario (ej. Lunes a sábado, 8:00 a. m. a 6:00 p. m.)"
   pedir SITIO_CIUDAD "Ciudad de los tribunales [Santo Domingo, Distrito Nacional]"
   pedir SITIO_HOST "Dominio propio sin www (ej. vitrinapos.com.do; vacío si todavía no tienes)"
-  pedir SITIO_ADS "Google Ads: etiqueta de conversión (ej. AW-123456789/AbCdEfGh; vacío si no usas anuncios)"
+  pedir SITIO_ADS "Google Ads: etiqueta de Google (ej. GTM-ABCD1234 o AW-123456789/AbCdEfGh; vacío si no usas anuncios)"
 } > "$TMP"
 mv "$TMP" "$F"; chmod 644 "$F"
 A=$(actual SITIO_ADS | tr -d ' ')
-if [ -n "$A" ] && ! printf '%s' "$A" | grep -Eq '^AW-[0-9]{6,14}(/[A-Za-z0-9_-]{1,60})?$'; then
-  echo "Ojo: la etiqueta de Google Ads no se entiende (debe verse como AW-123456789/AbCdEfGh). La página no la usa hasta que la corrijas."
+if [ -n "$A" ] && ! printf '%s' "$A" | grep -Eq '^(AW-[0-9]{6,14}(/[A-Za-z0-9_-]{1,60})?|(GTM|GT|G)-[A-Z0-9]{4,14})$'; then
+  echo "Ojo: la etiqueta de Google Ads no se entiende (debe verse como GTM-ABCD1234 o AW-123456789/AbCdEfGh). La página no la usa hasta que la corrijas."
 fi
 H=$(actual SITIO_HOST | tr -d ' ')
 if [ -n "$H" ] && ! grep -q "^$H, www.$H" /etc/caddy/Caddyfile; then

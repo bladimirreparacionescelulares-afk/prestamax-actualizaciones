@@ -75,9 +75,15 @@ object Sitio {
         )
     }
 
-    /** Google Ads (opcional, comando vitrina-sitio): "AW-123456789" o "AW-123456789/etiqueta" para contar cada registro. */
+    /**
+     * Google Ads (opcional, comando vitrina-sitio): la etiqueta de Google "GTM-XXXX" (cuentas nuevas) o "AW-123456789"
+     * / "AW-123456789/etiqueta". Cada cuenta creada abre /sitio/cuenta-creada y avisa el evento submit_lead_form.
+     */
     fun adsTag(): String = env("SITIO_ADS").takeIf { ADS.matches(it) }.orEmpty()
-    private val ADS = Regex("AW-\\d{6,14}(/[A-Za-z0-9_-]{1,60})?")
+    private val ADS = Regex("AW-\\d{6,14}(/[A-Za-z0-9_-]{1,60})?|(GTM|GT|G)-[A-Z0-9]{4,14}")
+    /** El script de Google que va en la cabeza de la página según el tipo de etiqueta. */
+    private fun adsScript(ads: String) = if (ads.startsWith("GTM-")) "https://www.googletagmanager.com/gtm.js?id=$ads"
+        else "https://www.googletagmanager.com/gtag/js?id=${ads.substringBefore('/')}"
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -118,7 +124,7 @@ object Sitio {
 <title>$title</title><meta name="description" content="Vitrina POS: punto de venta con facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana. Funciona sin internet.">
 <meta name="theme-color" content="#0B5E4E"><link rel="icon" href="/sitio/a/logo.svg?v=$ver" type="image/svg+xml">
 <meta property="og:title" content="Vitrina POS"><meta property="og:description" content="El sistema de ventas para tu negocio en República Dominicana.">
-<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="https://www.googletagmanager.com/gtag/js?id=${ads.substringBefore('/')}"></script>{{/ADS}}</head><body class="${if (legal) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
+<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="${adsScript(ads)}"></script>{{/ADS}}</head><body class="${if (legal) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
 <header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="38" height="38">Vitrina POS</a>
 <nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
 <a class="btn sm" href="/sitio#empezar">Prueba gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
@@ -203,7 +209,7 @@ $main
 private suspend fun ApplicationCall.sitioPage(name: String) {
     val html = Sitio.page(name) ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
     // Con Google Ads activo se permiten sus direcciones (para contar los registros); sin él, nada de afuera.
-    val g = if (Sitio.adsTag().isEmpty()) "" else " https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com"
+    val g = if (Sitio.adsTag().isEmpty()) "" else " https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://pagead2.googlesyndication.com https://ad.doubleclick.net"
     val frames = if (g.isEmpty()) "" else " frame-src https://td.doubleclick.net https://www.googletagmanager.com;"
     response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'$g; style-src 'self' 'unsafe-inline'; img-src 'self' data:$g${if (g.isEmpty()) "" else " https://www.google.com.do"}; connect-src 'self'$g;$frames frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     response.headers.append("X-Content-Type-Options", "nosniff")
@@ -223,6 +229,8 @@ fun Route.sitioRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
     // 20 por hora desde el mismo lugar: las compañías de celular comparten la misma dirección entre muchos clientes.
     val webLimit = RateLimiter(20, 3_600_000)
     get("/sitio") { call.sitioPage("") }
+    // La página a la que pasa el navegador al crear la cuenta: Google Ads cuenta el registro con esta dirección.
+    get("/sitio/cuenta-creada") { call.response.headers.append("X-Robots-Tag", "noindex"); call.sitioPage("") }
     post("/sitio/registro") {
         // Prueba gratis desde la página: la misma cuenta que crea la app, más el WhatsApp del dueño.
         val r = runCatching { call.receive<WebSignup>() }.getOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, WebSignupError("Revisa los datos del formulario"))
