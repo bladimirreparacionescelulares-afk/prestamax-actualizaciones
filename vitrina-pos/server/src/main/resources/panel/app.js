@@ -243,7 +243,7 @@ function row(b) {
   return `<div class="card item" data-biz="${b.id}">
     <div class="main">
       <div class="name">${esc(b.name)}</div>
-      <div class="sub">${esc(b.email)} · Plan ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)} · ${b.devices} ${b.devices === 1 ? "equipo" : "equipos"} · ${b.branches} ${b.branches === 1 ? "sucursal" : "sucursales"}${b.fiscalOn ? " · e-CF" : ""}</div>
+      <div class="sub">${b.origin === "web" ? "🌐 " : ""}${esc(b.email)} · Plan ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)} · ${b.devices} ${b.devices === 1 ? "equipo" : "equipos"} · ${b.branches} ${b.branches === 1 ? "sucursal" : "sucursales"}${b.fiscalOn ? " · e-CF" : ""}</div>
       ${ecfProblems(b).length ? `<div class="sub" style="color:var(--danger)">e-CF: ${esc(ecfProblems(b).join(" · "))}</div>` : ""}
     </div>
     <div class="right">${money(b.sales30)}<br>en 30 días</div>
@@ -255,7 +255,7 @@ function bindRows() { document.querySelectorAll("[data-biz]").forEach((el) => el
 function renderBusinesses() {
   const q = query.toLowerCase();
   const list = businesses.filter((b) => (filter === "all" || b.state === filter) &&
-    (!q || b.name.toLowerCase().includes(q) || b.email.toLowerCase().includes(q) || (b.ownerName || "").toLowerCase().includes(q)));
+    (!q || b.name.toLowerCase().includes(q) || b.email.toLowerCase().includes(q) || (b.ownerName || "").toLowerCase().includes(q) || (b.whatsapp || "").includes(q)));
   const chips = [["all", "Todos"], ...Object.entries(STATES)].map(([k, v]) =>
     `<button class="chip ${filter === k ? "on" : ""}" data-filter="${k}">${v} (${k === "all" ? businesses.length : businesses.filter((b) => b.state === k).length})</button>`).join("");
   $("view").innerHTML = `
@@ -293,6 +293,7 @@ async function renderDetail(id) {
     <div class="bhead">
       <div class="avatar">${esc(initials)}</div>
       <div class="grow"><h1>${esc(b.name)}</h1><div class="muted">${esc(meta)}</div>
+        ${b.whatsapp ? `<div class="small"><a href="https://wa.me/${esc(waNumber(b.whatsapp))}" target="_blank" rel="noopener">WhatsApp ${esc(b.whatsapp)}</a>${b.origin === "web" ? ' <span class="muted">· se registró en la página web</span>' : ""}</div>` : ""}
         <div class="small muted">Vendió ${money(b.sales30)} en 30 días (${b.sales30Count} ventas) · último uso ${dateTime(b.lastUse)}</div></div>
       <span class="pill ${esc(b.state)}">${esc(stateText)}</span>
       <button class="btn solid" id="pay">Registrar pago</button>
@@ -797,3 +798,6 @@ async function renderActivity() {
   if (!sessionStorage.getItem(KEY)) return logout();
   try { await load(); $("app").classList.remove("hidden"); show("resumen"); } catch (_) { logout(); }
 })();
+
+/** WhatsApp del dueño para wa.me: solo números; 10 dígitos de RD llevan el 1 delante. */
+function waNumber(t) { const d = String(t || "").replace(/\D/g, ""); return d.length === 10 ? "1" + d : d; }

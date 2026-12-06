@@ -89,6 +89,8 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
     // Para el panel: dueño, tamaño y uso.
     val ownerName: String = "", val branches: Int = 1, val users: Int = 0, val sales30: Long = 0, val sales30Count: Int = 0,
     val lastUse: Long? = null, val created: Long? = null,
+    /** WhatsApp del dueño y de dónde vino la cuenta ("web" = el formulario de la página). */
+    val whatsapp: String = "", val origin: String = "",
     // Facturación electrónica (2.4): si está activa, comprobantes por enviar o rechazados y vencimiento del certificado.
     val fiscalOn: Boolean = false, val fiscalEnv: String = "", val ecfPending: Int = 0, val ecfRejected: Int = 0, val ecfAccepted: Int = 0,
     val certHolder: String = "", val certUntil: Long? = null,
@@ -226,6 +228,12 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     /** Crea la cuenta, el negocio (con su base, sus módulos y el administrador) y, si se pide, autoriza el equipo. */
     suspend fun signup(r: SignupRequest): DeviceCredentials? {
+        val businessId = createFromSignup(r)
+        return if (r.deviceName.isNotBlank()) registerDevice(businessId, r.deviceName, r.platform, false) else null
+    }
+
+    /** Crea la cuenta y su primer negocio (con la prueba gratis); devuelve el negocio. Lo usan la app y la página web. */
+    suspend fun createFromSignup(r: SignupRequest): Long {
         val email = r.email.trim().lowercase()
         if (!EMAIL.matches(email)) throw ApiError(HttpStatusCode.BadRequest, "Escribe un correo válido")
         Secure.passwordProblem(r.password)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
@@ -243,7 +251,7 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
             if (wanted == true && module !in planModules) control.addExtraModule(businessId, module, control.setting("extra.precio.$module")?.toLongOrNull() ?: 0)
         }
         log.info("Cuenta nueva {} · negocio {}", accountId, businessId)
-        return if (r.deviceName.isNotBlank()) registerDevice(businessId, r.deviceName, r.platform, false) else null
+        return businessId
     }
 
     /** Planes que se ofrecen al crear la cuenta. */
@@ -510,7 +518,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         // Reservas en línea: la página pública de cada negocio.
         reservasRoutes(s, reservas)
         // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).
-        sitioRoutes()
+        sitioRoutes(s, loginLimit)
         // Servicios de receptor electrónico que pide la DGII (2.4b), uno por RNC.
         receptorRoutes(receptor)
         // ================= Panel web administrativo (solo para el dueño de Vitrina POS) =================
@@ -1046,6 +1054,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             get("/negocios") {
                 s.requireAdmin(call)
                 val monthAgo = System.currentTimeMillis() - 30 * 86_400_000L
+                val contacts = s.control.businessContacts()
                 val out = s.control.allBusinesses().map { b ->
                     val e = s.entitlements(b.id)
                     val sub = s.control.subscription(b.id)
@@ -1072,6 +1081,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         ecfRejected = fiscal?.rejected ?: 0, ecfAccepted = fiscal?.accepted ?: 0,
                         certHolder = fiscal?.holder.orEmpty(), certUntil = fiscal?.until,
                         extraPrices = s.control.extraPrices(b.id), photosBytes = s.photosUsed(b.id),
+                        whatsapp = contacts[b.id]?.first.orEmpty(), origin = contacts[b.id]?.second.orEmpty(),
                     )
                 }
                 call.respond(out)

@@ -164,8 +164,8 @@ F=/etc/vitrina/sitio.conf
 touch "$F"; chmod 644 "$F"
 actual() { grep -s "^$1=" "$F" | cut -d= -f2- || true; }
 printf '\n\033[1;32mDatos de la página web de Vitrina POS\033[0m\n'
-echo "Salen en la página para tus clientes y para el banco. Dale Enter para dejar lo que ya está [entre corchetes]."
-pedir() { local v; read -rp "$2 [$(actual "$1")]: " v; v=$(printf '%s' "$v" | tr -d '\r'); [ -n "$v" ] || v=$(actual "$1"); printf '%s=%s\n' "$1" "$v"; }
+echo "Salen en la página para tus clientes y para el banco. Dale Enter para dejar lo que ya está [entre corchetes]; escribe un guion (-) para borrarlo."
+pedir() { local v; read -rp "$2 [$(actual "$1")]: " v; v=$(printf '%s' "$v" | tr -d '\r'); [ -n "$v" ] || v=$(actual "$1"); [ "$v" != "-" ] || v=""; printf '%s=%s\n' "$1" "$v"; }
 TMP=$(mktemp)
 {
   pedir SITIO_NOMBRE "Nombre legal (como en el RNC)"
@@ -176,8 +176,13 @@ TMP=$(mktemp)
   pedir SITIO_HORARIO "Horario (ej. Lunes a sábado, 8:00 a. m. a 6:00 p. m.)"
   pedir SITIO_CIUDAD "Ciudad de los tribunales [Santo Domingo, Distrito Nacional]"
   pedir SITIO_HOST "Dominio propio sin www (ej. vitrinapos.com.do; vacío si todavía no tienes)"
+  pedir SITIO_ADS "Google Ads: etiqueta de conversión (ej. AW-123456789/AbCdEfGh; vacío si no usas anuncios)"
 } > "$TMP"
 mv "$TMP" "$F"; chmod 644 "$F"
+A=$(actual SITIO_ADS | tr -d ' ')
+if [ -n "$A" ] && ! printf '%s' "$A" | grep -Eq '^AW-[0-9]{6,14}(/[A-Za-z0-9_-]{1,60})?$'; then
+  echo "Ojo: la etiqueta de Google Ads no se entiende (debe verse como AW-123456789/AbCdEfGh). La página no la usa hasta que la corrijas."
+fi
 H=$(actual SITIO_HOST | tr -d ' ')
 if [ -n "$H" ] && ! grep -q "^$H, www.$H" /etc/caddy/Caddyfile; then
   printf '\n# Página web pública de Vitrina POS.\n%s, www.%s {\n    encode gzip\n    reverse_proxy 127.0.0.1:8080\n}\n' "$H" "$H" >> /etc/caddy/Caddyfile

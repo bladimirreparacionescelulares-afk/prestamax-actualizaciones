@@ -43,7 +43,7 @@
       var hl = p.id === 'negocio';
       return '<div class="plan' + (hl ? ' hl' : '') + '"><h3>' + esc(p.name) + (hl ? '<span class="tag">El más usado</span>' : '') + '</h3>' +
         '<div class="price">' + price(p) + '</div><div class="yr">' + yr(p) + '</div><p>' + esc(p.description) + '</p><ul>' +
-        feats(p).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul><a class="pb" href="#descargar">Empezar gratis</a></div>';
+        feats(p).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul><a class="pb" href="#empezar" data-plan="' + esc(p.id) + '">Empezar gratis</a></div>';
     }).join('');
     sp.innerHTML = rest.map(function (p) {
       return '<div class="special"><div class="e">' + (icons[p.id] || '⭐') + '</div><div><b>' + esc(p.name) + '</b><small>' + esc(p.description) + '</small></div><div class="pr">' + price(p) + '</div></div>';
@@ -54,8 +54,16 @@
       period = b.dataset.p; seg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); if (data) render();
     });
   });
+  // El formulario de registro usa el plan que se tocó y el período elegido.
+  box.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('[data-plan]') : null;
+    if (!a || !data) return;
+    var p = (data.plans || []).filter(function (x) { return x.id === a.dataset.plan; })[0];
+    if (p) document.dispatchEvent(new CustomEvent('vitrina-plan', { detail: { id: p.id, name: p.name, period: period === 'a' ? 'anual' : 'mensual', trialDays: data.trialDays } }));
+  });
   fetch('/v1/planes').then(function (r) { return r.json(); }).then(function (d) {
     data = d;
+    document.dispatchEvent(new CustomEvent('vitrina-prueba', { detail: { trialDays: d.trialDays } }));
     if (d.trialDays > 0) {
       document.querySelectorAll('.prueba').forEach(function (e) { e.textContent = 'Pruébalo gratis ' + d.trialDays + ' días'; });
       document.querySelectorAll('.prueba-texto').forEach(function (e) { e.textContent = 'Pruébalo gratis ' + d.trialDays + ' días.'; });
@@ -63,4 +71,87 @@
     }
     render();
   }).catch(function () { box.innerHTML = '<p class="sub">No se pudieron cargar los precios. Escríbenos y te los enviamos.</p>'; });
+})();
+
+// Registro desde la página (1.68): crea la cuenta con la prueba gratis y muestra cómo descargar y entrar.
+(function () {
+  var form = document.getElementById('alta'), card = document.getElementById('registro');
+  if (!form || !card) return;
+  var t0 = Date.now(), plan = '', period = '', trial = 0;
+  var ads = document.body.getAttribute('data-ads') || '';
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { window.dataLayer.push(arguments); }
+  if (ads) { gtag('js', new Date()); gtag('config', ads.split('/')[0]); }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+  var ptxt = document.getElementById('ptxt'), ferr = document.getElementById('ferr'), btn = document.getElementById('crear');
+  function chip() {
+    ptxt.innerHTML = plan ? 'Plan elegido: <b>' + esc(plan.name) + ' · ' + (period === 'anual' ? 'Anual' : 'Mensual') + '</b>' + (trial > 0 ? ' · ' + trial + ' días gratis' : '')
+      : (trial > 0 ? 'Prueba gratis de <b>' + trial + ' días</b>, con todo incluido' : 'Prueba gratis, con todo incluido');
+    var a = document.querySelector('#pchip a'); if (a) a.textContent = plan ? 'Cambiar' : 'Elegir plan';
+  }
+  document.addEventListener('vitrina-prueba', function (e) {
+    trial = e.detail.trialDays || 0;
+    document.querySelectorAll('.dias').forEach(function (x) { x.textContent = trial > 0 ? trial + ' días gratis' : 'Prueba gratis'; });
+    chip();
+  });
+  document.addEventListener('vitrina-plan', function (e) { plan = e.detail; period = e.detail.period; trial = e.detail.trialDays || trial; chip(); });
+  var ver = document.getElementById('ver'), pw = document.getElementById('r-password');
+  if (ver) ver.addEventListener('click', function () { var t = pw.type === 'password'; pw.type = t ? 'text' : 'password'; ver.textContent = t ? 'Ocultar' : 'Ver'; });
+  function clear() { form.querySelectorAll('.f.err').forEach(function (f) { f.classList.remove('err'); }); ferr.classList.remove('on'); }
+  function err(field, msg) {
+    var f = field && form.querySelector('.f[data-f="' + field + '"]');
+    if (f) { f.classList.add('err'); f.querySelector('small.e').textContent = msg; var i = f.querySelector('input,select'); if (i) i.focus(); }
+    else { ferr.textContent = msg; ferr.classList.add('on'); }
+  }
+  form.querySelectorAll('input,select').forEach(function (i) {
+    i.addEventListener('input', function () { var f = i.closest('.f'); if (f) f.classList.remove('err'); });
+  });
+  function platform() {
+    var ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'android';
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+    if (/Macintosh|Mac OS X/.test(ua)) return 'mac-apple';
+    return 'windows';
+  }
+  var names = { android: 'Android', windows: 'Windows', 'mac-apple': 'Mac (Apple)', 'mac-intel': 'Mac (Intel)' };
+  var icons = { android: '▶ ', windows: '⊞ ', 'mac-apple': ' ', 'mac-intel': ' ' };
+  var seen = { android: 'Vimos que estás en un celular Android.', windows: 'Vimos que estás en Windows.', 'mac-apple': 'Vimos que estás en una Mac. Si es una Mac con Intel, usa el botón de abajo.' };
+  function link(k, cls) { return '<a' + (cls ? ' class="' + cls + '"' : '') + ' href="/sitio/descargar/' + k + '">' + icons[k] + (cls ? 'Descargar para ' : '') + names[k] + '</a>'; }
+  function done(d) {
+    var k = platform(), all = ['android', 'windows', 'mac-apple', 'mac-intel'];
+    var others = all.filter(function (x) { return x !== k; }).map(function (x) { return link(x); }).join('');
+    var dl = k === 'ios' ? '<small>Vitrina POS todavía no está para iPhone. Descárgala en tu computadora o en un celular Android:</small><div class="dl"><div class="others">' + all.map(function (x) { return link(x); }).join('') + '</div></div>'
+      : '<small>' + seen[k] + '</small><div class="dl">' + link(k, 'main') + '<div class="others">' + others + '</div></div>';
+    var until = d.until ? new Date(d.until).toLocaleDateString('es-DO', { day: 'numeric', month: 'long' }) : '';
+    var wa = document.querySelector('#contacto a[href^="https://wa.me/"]');
+    card.classList.add('ok1');
+    card.innerHTML = '<div class="big">✓</div><h3>¡Listo, ' + esc(d.name) + '! Tu cuenta está creada</h3>' +
+      '<p><b>' + esc(d.business) + '</b>' + (d.plan ? ' · Plan ' + esc(d.plan) : '') + (until ? ' · gratis hasta el ' + esc(until) : '') + '</p>' +
+      '<div class="mail">✉️<span>Te enviamos un correo a <b>' + esc(d.email) + '</b> con los enlaces de descarga y los pasos para entrar.</span></div>' +
+      '<ol class="lst"><li><div class="n">1</div><div><b>Descarga Vitrina POS</b>' + dl + '</div></li>' +
+      '<li><div class="n">2</div><div><b>Abre la app y toca "Ya tengo cuenta: entrar"</b><small>Entra con tu correo y tu contraseña.</small><div class="who"><span>Correo</span><b>' + esc(d.email) + '</b></div></div></li>' +
+      '<li><div class="n">3</div><div><b>Agrega tus productos y empieza a vender</b><small>Puedes importarlos desde Excel.</small></div></li></ol>' +
+      (wa ? '<a class="wa" href="' + esc(wa.getAttribute('href')) + '" target="_blank" rel="noopener">💬 ¿Te ayudamos a empezar? Escríbenos por WhatsApp</a>' : '');
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (ads.indexOf('/') > 0) gtag('event', 'conversion', { send_to: ads });
+  }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault(); clear();
+    var v = function (n) { return (form.elements[n].value || '').trim(); };
+    var body = { name: v('name'), business: v('business'), type: v('type'), whatsapp: v('whatsapp'), email: v('email'), password: form.elements.password.value,
+      pin: v('pin'), plan: plan ? plan.id : '', period: period, accept: form.elements.accept.checked, web: v('web'), ms: Date.now() - t0 };
+    var need = [['name', 'Escribe tu nombre'], ['business', 'Escribe el nombre del negocio'], ['type', 'Elige el tipo de negocio'], ['whatsapp', 'Escribe tu WhatsApp'],
+      ['email', 'Escribe tu correo'], ['password', 'Escribe una contraseña'], ['pin', 'Escribe un PIN de 4 a 6 números']];
+    for (var i = 0; i < need.length; i++) if (!body[need[i][0]]) return err(need[i][0], need[i][1]);
+    if (!body.accept) return err('accept', 'Para crear la cuenta acepta los términos y la política de privacidad');
+    btn.disabled = true; btn.textContent = 'Creando tu cuenta…';
+    fetch('/sitio/registro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return { error: 'No se pudo crear la cuenta. Inténtalo de nuevo.' }; }); })
+      .then(function (d) {
+        if (d && d.ok) return done(d);
+        err(d.field, d.error || 'No se pudo crear la cuenta. Inténtalo de nuevo.');
+        btn.disabled = false; btn.textContent = 'Crear mi cuenta gratis →';
+      })
+      .catch(function () { err('', 'No hay conexión. Revisa tu internet y vuelve a intentarlo.'); btn.disabled = false; btn.textContent = 'Crear mi cuenta gratis →'; });
+  });
 })();

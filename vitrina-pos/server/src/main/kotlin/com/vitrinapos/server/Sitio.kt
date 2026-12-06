@@ -11,6 +11,12 @@ import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.request.receive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import com.vitrinapos.data.BusinessType
+import com.vitrinapos.net.SignupRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -65,8 +71,13 @@ object Sitio {
             "CORREO" to env("SITIO_CORREO"), "HORARIO" to env("SITIO_HORARIO"),
             "CIUDAD" to env("SITIO_CIUDAD").ifBlank { "Santo Domingo, Distrito Nacional" },
             "FECHA" to env("SITIO_FECHA").ifBlank { "diciembre de 2026" },
+            "ADS" to adsTag(),
         )
     }
+
+    /** Google Ads (opcional, comando vitrina-sitio): "AW-123456789" o "AW-123456789/etiqueta" para contar cada registro. */
+    fun adsTag(): String = env("SITIO_ADS").takeIf { ADS.matches(it) }.orEmpty()
+    private val ADS = Regex("AW-\\d{6,14}(/[A-Za-z0-9_-]{1,60})?")
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -102,14 +113,15 @@ object Sitio {
         val cover = if (legal) "" else res("portada.html")?.readText().orEmpty()
         // La versión en las direcciones del diseño: al publicar una nueva, el navegador no usa la vieja que tenía guardada.
         val ver = com.vitrinapos.AppInfo.VERSION
+        val ads = v["ADS"].orEmpty()
         val html = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>$title</title><meta name="description" content="Vitrina POS: punto de venta con facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana. Funciona sin internet.">
 <meta name="theme-color" content="#0B5E4E"><link rel="icon" href="/sitio/a/logo.svg?v=$ver" type="image/svg+xml">
 <meta property="og:title" content="Vitrina POS"><meta property="og:description" content="El sistema de ventas para tu negocio en República Dominicana.">
-<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver"></head><body class="${if (legal) "page" else "home"}">
+<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="https://www.googletagmanager.com/gtag/js?id=${ads.substringBefore('/')}"></script>{{/ADS}}</head><body class="${if (legal) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
 <header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="38" height="38">Vitrina POS</a>
 <nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
-<a class="btn sm" href="/sitio#descargar">Descargar gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
+<a class="btn sm" href="/sitio#empezar">Prueba gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
 $main
 <footer><div class="in fgrid">
 <div><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="32" height="32">Vitrina POS</a>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · <span class="nw">RNC {{RNC}}</span>{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
@@ -119,6 +131,40 @@ $main
 </div><div class="copy">© 2026 {{NOMBRE}}. Todos los derechos reservados.</div></footer>
 <script src="/sitio/a/sitio.js?v=$ver"></script></body></html>"""
         return render(html.replace(".jpg\"", ".jpg?v=$ver\""), v)
+    }
+
+    // ---------- Registro desde la página ----------
+
+    /** "20 de diciembre de 2026" en la hora de República Dominicana. */
+    fun dateEs(ms: Long): String = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.of("America/Santo_Domingo"))
+        .format(java.time.format.DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", java.util.Locale.forLanguageTag("es-DO")))
+
+    /** El correo de bienvenida: cómo descargar la app y entrar. */
+    fun welcomeText(first: String, business: String, email: String, until: Long?, trialDays: Int, origin: String): String {
+        val v = vars()
+        val trial = when {
+            until != null -> "Tienes $trialDays días gratis, hasta el ${dateEs(until)}."
+            trialDays > 0 -> "Tienes $trialDays días gratis."
+            else -> ""
+        }
+        val help = buildList {
+            if (v["WHATSAPP"].orEmpty().isNotBlank()) add("WhatsApp: ${v["WHATSAPP"]} (https://wa.me/${v["WA"]})")
+            if (v["CORREO"].orEmpty().isNotBlank()) add("Correo: ${v["CORREO"]}")
+        }
+        return buildString {
+            append("Hola, $first:\n\n")
+            append("Tu cuenta de Vitrina POS para $business ya está creada. $trial\n\n")
+            append("1. Descarga la app en el equipo donde vas a vender:\n")
+            append("   Android: $origin/sitio/descargar/android\n")
+            append("   Windows: $origin/sitio/descargar/windows\n")
+            append("   Mac (Apple): $origin/sitio/descargar/mac-apple\n")
+            append("   Mac (Intel): $origin/sitio/descargar/mac-intel\n\n")
+            append("2. Abre la app y toca \"Ya tengo cuenta: entrar\".\n")
+            append("3. Entra con este correo ($email) y la contraseña que elegiste.\n\n")
+            append("Puedes agregar tus productos a mano o importarlos desde Excel, y empezar a vender.\n\n")
+            if (help.isNotEmpty()) append("¿Necesitas ayuda para empezar? Escríbenos:\n" + help.joinToString("\n") { "   $it" } + "\n\n")
+            append("Si no creaste esta cuenta, ignora este correo.\n\n— Vitrina POS")
+        }
     }
 
     // ---------- Descargas: el instalador más nuevo publicado en GitHub ----------
@@ -156,7 +202,10 @@ $main
 
 private suspend fun ApplicationCall.sitioPage(name: String) {
     val html = Sitio.page(name) ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
-    response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    // Con Google Ads activo se permiten sus direcciones (para contar los registros); sin él, nada de afuera.
+    val g = if (Sitio.adsTag().isEmpty()) "" else " https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com"
+    val frames = if (g.isEmpty()) "" else " frame-src https://td.doubleclick.net https://www.googletagmanager.com;"
+    response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'$g; style-src 'self' 'unsafe-inline'; img-src 'self' data:$g${if (g.isEmpty()) "" else " https://www.google.com.do"}; connect-src 'self'$g;$frames frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     response.headers.append("X-Content-Type-Options", "nosniff")
     response.headers.append("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.append("Cache-Control", "public, max-age=300")
@@ -170,8 +219,15 @@ suspend fun ApplicationCall.sitioRoot(): Boolean {
     return true
 }
 
-fun Route.sitioRoutes() {
+fun Route.sitioRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
+    // 20 por hora desde el mismo lugar: las compañías de celular comparten la misma dirección entre muchos clientes.
+    val webLimit = RateLimiter(20, 3_600_000)
     get("/sitio") { call.sitioPage("") }
+    post("/sitio/registro") {
+        // Prueba gratis desde la página: la misma cuenta que crea la app, más el WhatsApp del dueño.
+        val r = runCatching { call.receive<WebSignup>() }.getOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, WebSignupError("Revisa los datos del formulario"))
+        call.webSignup(s, r, loginLimit, webLimit)
+    }
     get("/sitio/") { call.sitioPage("") }
     get("/sitio/a/{archivo}") {
         val name = call.parameters["archivo"].orEmpty()
@@ -194,4 +250,68 @@ private fun assets(name: String): ContentType? = when {
     name == "logo.svg" -> ContentType.Image.SVG
     Regex("[a-z]+\\.jpg").matches(name) -> ContentType.Image.JPEG
     else -> null
+}
+
+/** Lo que manda el formulario "Empieza gratis" de la página. web = campo trampa (las personas no lo ven); ms = cuánto tardó en llenarlo. */
+@Serializable data class WebSignup(
+    val name: String = "", val business: String = "", val type: String = "", val whatsapp: String = "", val email: String = "",
+    val password: String = "", val pin: String = "", val plan: String = "", val period: String = "", val accept: Boolean = false,
+    val web: String = "", val ms: Long = 0,
+)
+@Serializable data class WebSignupDone(val ok: Boolean = true, val name: String, val business: String, val plan: String, val until: Long?, val email: String, val trialDays: Int)
+/** field = el campo del formulario donde se muestra el error (vacío = arriba del botón). */
+@Serializable data class WebSignupError(val error: String, val field: String = "", val ok: Boolean = false)
+
+private val WEB_EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
+
+private suspend fun ApplicationCall.webSignup(s: VitrinaServer, r: WebSignup, loginLimit: RateLimiter, webLimit: RateLimiter) {
+    suspend fun no(msg: String, field: String = "", code: HttpStatusCode = HttpStatusCode.BadRequest) = respond(code, WebSignupError(msg, field))
+    // Robots: llenan el campo escondido o envían en menos de 3 segundos.
+    if (r.web.isNotBlank() || r.ms in 0..2_999) return no("No se pudo crear la cuenta. Espera unos segundos y vuelve a intentarlo.")
+    if (!loginLimit.allow("alta:" + ip()) || !webLimit.allow("web:" + ip())) return no("Demasiados intentos. Espera un rato y vuelve a intentarlo.", code = HttpStatusCode.TooManyRequests)
+    val email = r.email.trim().lowercase()
+    val wa = r.whatsapp.filter { it.isDigit() }
+    when {
+        r.name.isBlank() -> return no("Escribe tu nombre", "name")
+        r.business.isBlank() -> return no("Escribe el nombre del negocio", "business")
+        BusinessType.of(r.type) == null -> return no("Elige el tipo de negocio", "type")
+        wa.length !in 10..15 -> return no("Escribe tu WhatsApp con el código de área (ej. 809-555-1234)", "whatsapp")
+        !WEB_EMAIL.matches(email) -> return no("Escribe un correo válido", "email")
+    }
+    Secure.passwordProblem(r.password)?.let { return no(it, "password") }
+    if (!r.pin.matches(Regex("\\d{4,6}"))) return no("El PIN lleva de 4 a 6 números", "pin")
+    if (!r.accept) return no("Para crear la cuenta acepta los términos y la política de privacidad", "accept")
+    if (s.control.accountByEmail(email) != null) return no("Ya hay una cuenta con ese correo. Descarga la app y entra, o recupera la contraseña.", "email", HttpStatusCode.Conflict)
+    val req = SignupRequest(email = email, password = r.password, name = r.name.trim().take(80), businessName = r.business.trim().take(80),
+        businessType = r.type, ownerPin = r.pin, plan = r.plan.trim(), period = r.period)
+    val biz = try { s.createFromSignup(req) } catch (e: ApiError) {
+        return no(e.message ?: "No se pudo crear la cuenta", if (e.status == HttpStatusCode.Conflict) "email" else "", e.status)
+    }
+    val phone = r.whatsapp.trim().take(30)
+    s.control.setBusinessContact(biz, phone, "web")
+    val sub = s.control.subscription(biz)
+    val planName = sub?.planId?.let { s.control.plan(it)?.name } ?: ""
+    val origin = siteOrigin()
+    val until = sub?.trialUntil
+    val first = req.name.substringBefore(' ')
+    // Los correos salen aparte para que la persona no espere.
+    application.launch(Dispatchers.IO) {
+        runCatching { s.mailer.send(email, "Bienvenido a Vitrina POS: tu cuenta está lista", Sitio.welcomeText(first, req.businessName, email, until, s.config.trialDays, origin)) }
+        runCatching {
+            val to = s.monitor.email()
+            if (to.isNotBlank()) s.mailer.send(to, "Vitrina POS · Registro nuevo desde la página: ${req.businessName}", """
+                Se registró un negocio nuevo desde la página web.
+
+                Negocio: ${req.businessName}
+                Tipo: ${BusinessType.of(r.type)?.title.orEmpty()}
+                Dueño: ${req.name}
+                WhatsApp: $phone
+                Correo: $email
+                Plan: $planName${if (req.period == "anual") " (anual)" else ""}
+
+                Escríbele para ayudarlo a empezar. Lo ves en el panel, en Negocios.
+            """.trimIndent())
+        }
+    }
+    respond(HttpStatusCode.Created, WebSignupDone(name = first, business = req.businessName, plan = planName, until = until, email = email, trialDays = s.config.trialDays))
 }
