@@ -128,6 +128,8 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         if (addUnit(owner, u.serial)) toast("Agregado: ${owner.fullName} · IMEI ${u.serial}")
         return true
     }
+    // Producto por peso con la báscula conectada: se pesa.
+    if (weighsLive(p)) { weighing = p.id; return true }
     if (addToCart(p)) toast("Agregado: ${p.fullName}")
     return true
 }

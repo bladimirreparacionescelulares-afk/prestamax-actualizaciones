@@ -163,6 +163,68 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     private val tone by lazy { runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull() }
 
+    // ---------- Báscula conectada a la caja (1.69): USB con cable OTG ----------
+
+    private val usb get() = context.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+
+    override suspend fun serialPorts(): List<PrinterDevice> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        runCatching {
+            com.hoho.android.usbserial.driver.UsbSerialProber.getDefaultProber().findAllDrivers(usb).map { d ->
+                val dev = d.device
+                val name = dev.productName?.takeIf { it.isNotBlank() } ?: d.javaClass.simpleName.removeSuffix("SerialDriver").removeSuffix("Driver")
+                PrinterDevice(dev.deviceName, "$name USB-Serial", "USB %04X:%04X".format(dev.vendorId, dev.productId))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** Pide permiso para usar el USB (Android muestra "¿Permitir que Vitrina POS acceda…?"). */
+    private suspend fun askUsb(device: android.hardware.usb.UsbDevice): Boolean = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        val action = context.packageName + ".USB_PERMISSION"
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.action != action) return
+                runCatching { context.unregisterReceiver(this) }
+                if (cont.isActive) cont.resumeWith(Result.success(i.getBooleanExtra(android.hardware.usb.UsbManager.EXTRA_PERMISSION_GRANTED, false)))
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(context, receiver, android.content.IntentFilter(action), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        val flags = if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0
+        val pi = android.app.PendingIntent.getBroadcast(context, 0, Intent(action).setPackage(context.packageName), flags)
+        usb.requestPermission(device, pi)
+        cont.invokeOnCancellation { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
+    override suspend fun openSerial(id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link {
+        val drivers = kotlinx.coroutines.withContext(Dispatchers.IO) { com.hoho.android.usbserial.driver.UsbSerialProber.getDefaultProber().findAllDrivers(usb) }
+        val driver = drivers.firstOrNull { it.device.deviceName == id } ?: drivers.firstOrNull()
+            ?: throw IllegalStateException("No se ve ninguna báscula por USB. Conéctala con el cable OTG.")
+        if (!usb.hasPermission(driver.device) && !askUsb(driver.device)) throw IllegalStateException("Android no dio permiso para usar la báscula. Vuelve a intentarlo y toca Aceptar.")
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val conn = usb.openDevice(driver.device) ?: throw IllegalStateException("No se pudo abrir la báscula por USB.")
+            val port = driver.ports.first()
+            val (data, parity, stop) = com.vitrinapos.data.LiveScale.format(format)
+            try {
+                port.open(conn)
+                port.setParameters(baud, data,
+                    if (stop == 2) com.hoho.android.usbserial.driver.UsbSerialPort.STOPBITS_2 else com.hoho.android.usbserial.driver.UsbSerialPort.STOPBITS_1,
+                    when (parity) { 'E' -> com.hoho.android.usbserial.driver.UsbSerialPort.PARITY_EVEN; 'O' -> com.hoho.android.usbserial.driver.UsbSerialPort.PARITY_ODD; else -> com.hoho.android.usbserial.driver.UsbSerialPort.PARITY_NONE })
+                runCatching { port.dtr = true; port.rts = true }
+            } catch (e: Exception) {
+                runCatching { port.close() }
+                throw IllegalStateException("No se pudo abrir la báscula por USB: ${e.message}")
+            }
+            object : com.vitrinapos.data.LiveScale.Link {
+                override fun write(bytes: ByteArray) { port.write(bytes, 500) }
+                override fun read(maxMs: Int): ByteArray {
+                    val buf = ByteArray(512)
+                    val n = runCatching { port.read(buf, maxMs.coerceAtLeast(1)) }.getOrDefault(0)
+                    return if (n > 0) buf.copyOf(n) else ByteArray(0)
+                }
+                override fun close() { runCatching { port.close() } }
+            }
+        }
+    }
+
     override fun scanFeedback(ok: Boolean) {
         runCatching { tone?.startTone(if (ok) android.media.ToneGenerator.TONE_PROP_BEEP else android.media.ToneGenerator.TONE_PROP_NACK, 120) }
         runCatching {

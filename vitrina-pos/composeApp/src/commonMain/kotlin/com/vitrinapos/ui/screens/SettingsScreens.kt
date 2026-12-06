@@ -145,7 +145,10 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.AccountBalance, "Contabilidad", "Ganancia del mes, gastos y lo del contador", Screen.Accounting))
         add(MoreItem(Icons.Rounded.PointOfSale, "Caja", if (cash != null) "Abierta" else "Apertura y cierre", Screen.Cash))
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))
-        add(MoreItem(Icons.Rounded.Scale, "Etiquetas de báscula", if (s.scaleOn) "Leyendo etiquetas · empiezan con ${s.scalePrefixes.replace(",", ", ")}" else "Productos por peso (libra, kilo)", Screen.ScaleLabels))
+        add(MoreItem(Icons.Rounded.Scale, "Báscula", listOfNotNull(
+            if (s.liveScaleOn) "Conectada a la caja" else null,
+            if (s.scaleOn) "Leyendo etiquetas · empiezan con ${s.scalePrefixes.replace(",", ", ")}" else null,
+        ).joinToString(" · ").ifBlank { "Productos por peso (libra, kilo)" }, Screen.ScaleLabels))
         add(MoreItem(Icons.Rounded.Category, "Categorías", "${categories.size} categorías", Screen.Categories))
         add(MoreItem(Icons.Rounded.Inventory2, "Inventario", "Compras, conteo, mermas, IMEI y kardex", Screen.Inventory))
         add(MoreItem(Icons.Rounded.History, "Actividad", "Quién hizo qué y cuándo", Screen.Activity))

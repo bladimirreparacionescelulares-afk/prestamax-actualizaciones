@@ -431,8 +431,33 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Producto con presentaciones al que se le elige cómo venderlo (abre "Vender rápido"). */
     var packPicker by mutableStateOf<Long?>(null)
 
+    // ---------- Báscula conectada a la caja (1.69) ----------
+
+    /** La báscula de este equipo (abre el puerto solo mientras se usa). */
+    val liveScale by lazy { LiveScaleService(platform, scope) }
+
+    /** Producto que se está pesando (abre la ventana de pesar). */
+    var weighing by mutableStateOf<Long?>(null)
+
+    /** Con la báscula conectada encendida, un producto por libra/kilo/onza se pesa en vez de sumar 1. */
+    fun weighsLive(p: Product): Boolean = settingsNow.liveScaleOn && p.serialized != 1L && com.vitrinapos.data.Scale.isWeight(p.unit)
+
+    /** Agrega lo que se pesó: una línea propia con ese peso (no se junta con otras ni se cambia a mano sin permiso). */
+    fun addWeighed(p: Product, weight: Double, fromScale: Boolean): Boolean {
+        lastActivity = com.vitrinapos.data.Time.now()
+        val w = com.vitrinapos.data.Scale.round3(weight)
+        if (w <= 0) { toast("Pon el producto en la báscula"); return false }
+        val limit = stockLimit(p.id)
+        if (limit != null && qtyInCart(p.id) + w > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
+        val line = CartLine.of(p, w).let { if (fromScale) it.copy(scale = "peso:" + com.vitrinapos.data.Time.now() + ":" + cart.size) else it }
+        cart.add(line)
+        toast("⚖ ${p.name} · ${com.vitrinapos.data.Scale.fmt3(w)} ${p.unit} agregado")
+        return true
+    }
+
     /** Toque en un producto de Vender: si tiene presentaciones se elige cuál; si no, se agrega una unidad. */
     fun tapProduct(p: Product) {
+        if (weighsLive(p)) { weighing = p.id; return }
         if (p.packs.isNotEmpty() && com.vitrinapos.data.Packs.presentations(p).isNotEmpty() && p.serialized != 1L) packPicker = p.id else addToCart(p)
     }
 
@@ -564,7 +589,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val line = cart[index]
         // El peso de una etiqueta de báscula no se cambia a mano (con precio en la etiqueta, nunca).
         if (line.scale.isNotEmpty() && (line.packQty != 1.0 || !can(com.vitrinapos.data.Permission.CHANGE_PRICES))) {
-            toast("El peso viene de la etiqueta de la báscula. Para cambiarlo, quita la línea y escanea otra etiqueta.")
+            toast(if (line.scale.startsWith("peso:")) "El peso viene de la báscula. Para cambiarlo, quita la línea y vuelve a pesar."
+                else "El peso viene de la etiqueta de la báscula. Para cambiarlo, quita la línea y escanea otra etiqueta.")
             return
         }
         if (line.serials.isNotEmpty()) {

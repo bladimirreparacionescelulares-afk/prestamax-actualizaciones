@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ScaleDialogs() {
     val app = LocalAppState.current
+    WeighDialog()
     app.scaleDup?.let { line ->
         val unit = app.repo.products.value.firstOrNull { it.id == line.productId }?.unit ?: "lb"
         AlertDialog(
@@ -100,11 +101,11 @@ fun scaleLineText(app: AppState, line: com.vitrinapos.data.CartLine): String {
     val unit = p?.unit ?: "lb"
     val sym = app.settingsNow.currencySymbol
     return if (line.packQty != 1.0) "${Scale.fmt3(line.units)} $unit · precio de la etiqueta · ⚖"
-    else "${Scale.fmt3(line.qty)} $unit × ${Money.format(line.price, sym)} · ⚖ etiqueta"
+    else "${Scale.fmt3(line.qty)} $unit × ${Money.format(line.price, sym)} · ⚖ " + if (line.scale.startsWith("peso:")) "báscula" else "etiqueta"
 }
 
 @Composable
-private fun Seg(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun Seg(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (key, label) ->
             val on = key == selected
@@ -120,7 +121,7 @@ private fun Seg(options: List<Pair<String, String>>, selected: String, onSelect:
 }
 
 @Composable
-private fun Small(text: String) = Text(text, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+internal fun Small(text: String) = Text(text, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
 
 /** Productos que se venden por peso con código de báscula. */
 private fun weighed(products: List<Product>) = products.filter { it.active == 1L && Scale.isWeight(it.unit) && it.scaleCode.isNotBlank() }
@@ -142,6 +143,8 @@ fun ScaleLabelsScreen() {
     val files = rememberFileExchange()
     var test by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(sentPrices(app)) }
+    // Con la báscula conectada encendida, lo de etiquetas queda resumido (se abre con "Cambiar").
+    var labelsOpen by remember { mutableStateOf(!s.liveScaleOn) }
     val scanner = rememberBarcodeScanner { test = it.trim() }
 
     fun save(change: (AppSettings) -> AppSettings) = scope.launch {
@@ -291,15 +294,39 @@ fun ScaleLabelsScreen() {
         }
     }
 
+    /** Etiquetas resumidas: "Activo · empieza con 20, 21 · trae el peso · código de 5 números" y "Cambiar". */
+    @Composable
+    fun LabelsSummary() {
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Leer etiquetas de báscula", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (s.scaleOn) "Activo · empieza con ${Scale.prefixes(s).joinToString(", ")} · trae ${if (s.scaleMode == Scale.PRICE) "el precio" else "el peso"} · código de ${s.scaleCodeLen} números"
+                        else "Apagado · para básculas que imprimen etiqueta con código de barras",
+                        fontSize = 12.sp, color = AppTheme.extra.muted,
+                    )
+                }
+                Switch(s.scaleOn, { on -> save { it.copy(scaleOn = on) } })
+            }
+            TextButton(onClick = { labelsOpen = true }, contentPadding = PaddingValues(0.dp)) { Text("Cambiar ajustes de etiquetas ›", fontWeight = FontWeight.Bold) }
+        }
+    }
+
+    @Composable
+    fun Labels() { if (labelsOpen) { Settings(); Tester() } else LabelsSummary() }
+
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Etiquetas de báscula", subtitle = "Productos pesados con la etiqueta de tu báscula (cualquier marca)", onBack = { app.back() })
+        ScreenHeader("Báscula", subtitle = "Etiquetas de báscula y báscula conectada a la caja", onBack = { app.back() })
         BoxWithConstraints(Modifier.weight(1f)) {
             if (maxWidth >= 900.dp) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(Modifier.weight(1.1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Settings(); Tester()
+                    Column(Modifier.weight(1.25f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LiveScaleCard(compact = false)
+                        if (labelsOpen) Labels()
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!labelsOpen) LabelsSummary()
                         ProductsCard()
                     }
                 }
@@ -308,7 +335,7 @@ fun ScaleLabelsScreen() {
                     Column(
                         Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) { Tester(); Settings(); ProductsCard() }
+                    ) { LiveScaleCard(compact = true); Labels(); ProductsCard() }
                 }
             }
         }

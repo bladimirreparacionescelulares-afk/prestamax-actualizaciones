@@ -106,7 +106,7 @@ fun ScannerScreen(mode: String) {
         last = p
         session[p.id] = (session[p.id] ?: 0) + 1
         when (mode) {
-            ScanMode.SALE -> app.addToCart(p)
+            ScanMode.SALE -> if (app.weighsLive(p)) app.weighing = p.id else app.addToCart(p)
             ScanMode.LABELS -> {
                 val i = app.labelJob.indexOfFirst { it.productId == p.id }
                 if (i >= 0) app.labelJob[i] = app.labelJob[i].copy(copies = app.labelJob[i].copies + 1)

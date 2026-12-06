@@ -46,6 +46,16 @@ interface Platform : CorePlatform {
     /** Imprime el PDF en hojas con el cuadro de impresión del sistema. Devuelve un aviso si no se pudo (null si se envió). */
     suspend fun printPdf(file: File, title: String): String?
 
+    /** Puertos donde puede estar una báscula conectada a la caja (serie o USB). Vacío si este sistema no tiene. */
+    suspend fun serialPorts(): List<PrinterDevice> = emptyList()
+
+    /**
+     * Abre el puerto de la báscula con esa velocidad y formato ("7E1", "8N1"). Lanza un error con el motivo si no se
+     * puede (en Android pide permiso para usar el USB la primera vez).
+     */
+    suspend fun openSerial(id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link =
+        throw IllegalStateException("Este equipo no puede conectar básculas por cable.")
+
     /** Pitido (y vibración en el celular) al escanear: [ok] = encontrado. */
     fun scanFeedback(ok: Boolean)
 

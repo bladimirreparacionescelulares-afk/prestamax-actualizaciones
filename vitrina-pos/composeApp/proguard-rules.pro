@@ -8,3 +8,7 @@
 -keep class org.bouncycastle.jcajce.provider.** { *; }
 -keep class org.bouncycastle.jce.provider.** { *; }
 -dontwarn org.bouncycastle.**
+
+# Báscula conectada a la caja (1.69): los controladores USB-serie se buscan por reflexión (constructor y lista de equipos).
+-keep class com.hoho.android.usbserial.** { *; }
+-dontwarn com.hoho.android.usbserial.**

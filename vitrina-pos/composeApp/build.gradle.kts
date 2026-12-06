@@ -61,6 +61,8 @@ kotlin {
             implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
             // Lector de certificados .p12 modernos (AES/PBES2) que Android 8–11 no abre solo
             implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+            // Báscula conectada a la caja (1.69): controladores USB-serie (cable OTG).
+            implementation(project(":usbserial"))
         }
         desktopMain.dependencies {
             implementation(compose.desktop.currentOs)
@@ -69,6 +71,8 @@ kotlin {
             implementation("org.apache.pdfbox:pdfbox:3.0.3")
             // Tema (2.5): leer el modo oscuro de Windows y oscurecer la barra de título.
             implementation("net.java.dev.jna:jna-platform:5.14.0")
+            // Báscula conectada a la caja (1.69): puertos serie / USB-serie en Windows y Mac.
+            implementation("com.fazecast:jSerialComm:2.11.0")
         }
         val desktopTest by getting {
             dependencies {

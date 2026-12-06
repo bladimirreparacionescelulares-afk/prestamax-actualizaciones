@@ -146,6 +146,37 @@ class DesktopPlatform : Platform {
         }.getOrElse { "No se pudo imprimir: ${it.message ?: "revisa la impresora"}" }
     }
 
+    // ---------- Báscula conectada a la caja (1.69): puertos serie / USB-serie ----------
+
+    override suspend fun serialPorts(): List<PrinterDevice> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        runCatching {
+            com.fazecast.jSerialComm.SerialPort.getCommPorts().map { p ->
+                PrinterDevice(p.systemPortName, "${p.systemPortName} · ${p.portDescription.ifBlank { p.descriptivePortName }}", p.descriptivePortName)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    override suspend fun openSerial(id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val (data, parity, stop) = com.vitrinapos.data.LiveScale.format(format)
+            val port = com.fazecast.jSerialComm.SerialPort.getCommPort(id)
+            port.setComPortParameters(baud, data,
+                if (stop == 2) com.fazecast.jSerialComm.SerialPort.TWO_STOP_BITS else com.fazecast.jSerialComm.SerialPort.ONE_STOP_BIT,
+                when (parity) { 'E' -> com.fazecast.jSerialComm.SerialPort.EVEN_PARITY; 'O' -> com.fazecast.jSerialComm.SerialPort.ODD_PARITY; else -> com.fazecast.jSerialComm.SerialPort.NO_PARITY })
+            port.setFlowControl(com.fazecast.jSerialComm.SerialPort.FLOW_CONTROL_DISABLED)
+            if (!port.openPort()) throw IllegalStateException("No se pudo abrir $id. Revisa que la báscula esté conectada y que otro programa no esté usando ese puerto.")
+            object : com.vitrinapos.data.LiveScale.Link {
+                override fun write(bytes: ByteArray) { port.writeBytes(bytes, bytes.size) }
+                override fun read(maxMs: Int): ByteArray {
+                    port.setComPortTimeouts(com.fazecast.jSerialComm.SerialPort.TIMEOUT_READ_SEMI_BLOCKING, maxMs.coerceAtLeast(1), 0)
+                    val buf = ByteArray(512)
+                    val n = port.readBytes(buf, buf.size)
+                    return if (n > 0) buf.copyOf(n) else ByteArray(0)
+                }
+                override fun close() { runCatching { port.closePort() } }
+            }
+        }
+
     override fun scanFeedback(ok: Boolean) {
         runCatching { Toolkit.getDefaultToolkit().beep() }
     }
