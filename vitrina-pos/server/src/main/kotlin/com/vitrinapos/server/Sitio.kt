@@ -100,23 +100,25 @@ object Sitio {
             .joinToString("") { (k, t) -> """<a href="/sitio/$k"${if (k == name) " class=\"on\"" else ""}>$t</a>""" } + "{{#CONTACTO}}<a href=\"/sitio#contacto\">Contacto</a>{{/CONTACTO}}</nav>"
         val main = if (legal) """<main class="in legal">$toc<article class="doc">$body</article></main>""" else "<main>$body</main>"
         val cover = if (legal) "" else res("portada.html")?.readText().orEmpty()
+        // La versión en las direcciones del diseño: al publicar una nueva, el navegador no usa la vieja que tenía guardada.
+        val ver = com.vitrinapos.AppInfo.VERSION
         val html = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>$title</title><meta name="description" content="Vitrina POS: punto de venta con facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana. Funciona sin internet.">
-<meta name="theme-color" content="#0B5E4E"><link rel="icon" href="/sitio/a/logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0B5E4E"><link rel="icon" href="/sitio/a/logo.svg?v=$ver" type="image/svg+xml">
 <meta property="og:title" content="Vitrina POS"><meta property="og:description" content="El sistema de ventas para tu negocio en República Dominicana.">
-<link rel="stylesheet" href="/sitio/a/sitio.css"></head><body class="${if (legal) "page" else "home"}">
-<header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg" alt="" width="38" height="38">Vitrina POS</a>
+<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver"></head><body class="${if (legal) "page" else "home"}">
+<header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="38" height="38">Vitrina POS</a>
 <nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
 <a class="btn sm" href="/sitio#descargar">Descargar gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
 $main
 <footer><div class="in fgrid">
-<div><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg" alt="" width="32" height="32">Vitrina POS</a>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · <span class="nw">RNC {{RNC}}</span>{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
+<div><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="32" height="32">Vitrina POS</a>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · <span class="nw">RNC {{RNC}}</span>{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
 <div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#preguntas">Preguntas</a><a href="/sitio#descargar">Descargar</a></div>
 <div><b>Legal</b><a href="/sitio/terminos">Términos de uso</a><a href="/sitio/privacidad">Privacidad</a><a href="/sitio/reembolsos">Reembolsos y cancelación</a></div>
 {{#CONTACTO}}<div><b>Contacto</b>{{#WHATSAPP}}<a href="https://wa.me/{{WA}}">WhatsApp {{WHATSAPP}}</a>{{/WHATSAPP}}{{#CORREO}}<a href="mailto:{{CORREO}}">{{CORREO}}</a>{{/CORREO}}{{#HORARIO}}<span>{{HORARIO}}</span>{{/HORARIO}}</div>{{/CONTACTO}}
 </div><div class="copy">© 2026 {{NOMBRE}}. Todos los derechos reservados.</div></footer>
-<script src="/sitio/a/sitio.js"></script></body></html>"""
-        return render(html, v)
+<script src="/sitio/a/sitio.js?v=$ver"></script></body></html>"""
+        return render(html.replace(".jpg\"", ".jpg?v=$ver\""), v)
     }
 
     // ---------- Descargas: el instalador más nuevo publicado en GitHub ----------
