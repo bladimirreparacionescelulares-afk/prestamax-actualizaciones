@@ -134,7 +134,7 @@ $RESERVAS {
 }
 EOF
 # Página web de Vitrina POS en su dominio propio (si ya se configuró con vitrina-sitio).
-SITIO_HOST=$(grep -s '^SITIO_HOST=' /etc/vitrina/sitio.conf | cut -d= -f2- | tr -d ' ')
+SITIO_HOST=$( (grep -s '^SITIO_HOST=' /etc/vitrina/sitio.conf || true) | cut -d= -f2- | tr -d ' ')
 if [ -n "$SITIO_HOST" ]; then
 cat >> /etc/caddy/Caddyfile <<EOF
 
