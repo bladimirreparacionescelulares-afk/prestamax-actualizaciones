@@ -27,6 +27,8 @@ const date = (ms) => ms ? new Date(ms).toLocaleDateString("es-DO", { day: "numer
 const dateTime = (ms) => ms ? new Date(ms).toLocaleString("es-DO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
 const days = (ms) => ms ? Math.ceil((ms - Date.now()) / DAY) : null;
 const pill = (state) => `<span class="pill ${esc(state)}">${esc(STATES[state] || state)}</span>`;
+/** Días desde que el negocio entró a la nube (su primer equipo). */
+const age = (b) => b.created ? Math.max(0, Math.floor((Date.now() - b.created) / DAY)) : null;
 const until = (b) => Math.max(b.paidUntil || 0, b.trialUntil || 0) || null;
 
 function toast(msg) {
@@ -246,7 +248,7 @@ function row(b) {
       <div class="sub">${b.origin === "web" ? "🌐 " : ""}${esc(b.email)} · Plan ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)} · ${b.devices} ${b.devices === 1 ? "equipo" : "equipos"} · ${b.branches} ${b.branches === 1 ? "sucursal" : "sucursales"}${b.fiscalOn ? " · e-CF" : ""}</div>
       ${ecfProblems(b).length ? `<div class="sub" style="color:var(--danger)">e-CF: ${esc(ecfProblems(b).join(" · "))}</div>` : ""}
     </div>
-    <div class="right">${money(b.sales30)}<br>en 30 días</div>
+    <div class="right">${money(b.sales30)}<br>últimos 30 días</div>
     <div>${pill(b.state)}<div class="small muted" style="text-align:right">${u ? (d >= 0 ? "vence en " + d + " d" : "venció " + date(u)) : ""}</div></div>
   </div>`;
 }
@@ -294,7 +296,7 @@ async function renderDetail(id) {
       <div class="avatar">${esc(initials)}</div>
       <div class="grow"><h1>${esc(b.name)}</h1><div class="muted">${esc(meta)}</div>
         ${b.whatsapp ? `<div class="small"><a href="https://wa.me/${esc(waNumber(b.whatsapp))}" target="_blank" rel="noopener">WhatsApp ${esc(b.whatsapp)}</a>${b.origin === "web" ? ' <span class="muted">· se registró en la página web</span>' : ""}</div>` : ""}
-        <div class="small muted">Vendió ${money(b.sales30)} en 30 días (${b.sales30Count} ventas) · último uso ${dateTime(b.lastUse)}</div></div>
+        <div class="small muted">Ventas de los últimos 30 días: ${money(b.sales30)} (${b.sales30Count} ${b.sales30Count === 1 ? "venta" : "ventas"})${age(b) !== null && age(b) < 30 ? ` · en la nube desde hace ${age(b)} ${age(b) === 1 ? "día" : "días"} (${date(b.created)})` : ""} · último uso ${dateTime(b.lastUse)}</div></div>
       <span class="pill ${esc(b.state)}">${esc(stateText)}</span>
       <button class="btn solid" id="pay">Registrar pago</button>
     </div>
