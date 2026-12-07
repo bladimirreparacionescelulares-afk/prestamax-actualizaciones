@@ -753,7 +753,11 @@ private val MODULE_NAMES = mapOf(
     "ventas" to "Ventas y caja", "inventario" to "Inventario", "taller" to "Taller", "imei" to "IMEI y serie",
     "variantes" to "Variantes", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas",
     "facturacion" to "Facturación electrónica", "actividad" to "Actividad", "multiequipo" to "Varios equipos", "spa" to "Centro de masajes",
+    "carwash" to "Lavadero",
 )
+
+/** Nombre de un módulo del plan para mostrarlo. */
+internal fun moduleName(m: String) = MODULE_NAMES[m] ?: m.replaceFirstChar { it.uppercase() }
 
 /** Panel de la nube (en Trabajo en red): estado, plan, equipos y salir. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -812,24 +816,15 @@ fun CloudPanel() {
     }
 
     plan?.let { p ->
-        SectionTitle("Plan")
-        AppCard {
+        // El plan ahora tiene su pantalla (Configuración → Mi plan).
+        AppCard(onClick = { app.open(com.vitrinapos.Screen.MyPlan) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(p.planName, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Mi plan · ${p.planName}", fontWeight = FontWeight.Bold)
                     Text(planStateText(p), fontSize = 13.sp, color = when (p.state) { "GRACE" -> ex.warn; "READ_ONLY", "SUSPENDED" -> ex.danger; else -> ex.muted })
                 }
-                Text("${p.maxDevices} ${if (p.maxDevices == 1) "equipo" else "equipos"} · " + (if (p.maxUsers <= 0) "usuarios sin límite" else "${p.maxUsers} usuarios"),
-                    fontSize = 12.sp, color = ex.muted)
+                Text("Ver ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                p.modules.forEach { m -> Pill(MODULE_NAMES[m] ?: m, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer) }
-            }
-            if (app.can(com.vitrinapos.data.Permission.SETTINGS)) Button(onClick = { app.open(com.vitrinapos.Screen.PayPlan) }, Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(14.dp)) {
-                Text("Pagar el plan")
-            }
-            Text("Para cambiar de plan o agregar módulos, escríbenos.", fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
         }
     }
 

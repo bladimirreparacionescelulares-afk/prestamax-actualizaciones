@@ -131,6 +131,10 @@ sealed interface Screen {
     data object Receivables : Screen
     /** Pagar el plan de la nube (2.8). */
     data object PayPlan : Screen
+    /** Mi plan (1.70): plan, días, uso, lo que incluye y pagos. */
+    data object MyPlan : Screen
+    /** Una parte de Configuración (1.70): "impuestos", "ventas", "impresora"… */
+    data class SettingsSection(val key: String) : Screen
     /** Recibo de un abono a crédito. */
     data class CreditReceipt(val number: Long) : Screen
     data class ClientForm(val id: Long? = null) : Screen
@@ -880,7 +884,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
-        Screen.PayPlan, Screen.SpaSetup -> listOf(Permission.SETTINGS)
+        Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan -> listOf(Permission.SETTINGS)
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm, Screen.PurchaseEcf -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)

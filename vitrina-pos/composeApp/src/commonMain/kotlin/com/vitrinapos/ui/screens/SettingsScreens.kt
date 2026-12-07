@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -145,10 +148,6 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.AccountBalance, "Contabilidad", "Ganancia del mes, gastos y lo del contador", Screen.Accounting))
         add(MoreItem(Icons.Rounded.PointOfSale, "Caja", if (cash != null) "Abierta" else "Apertura y cierre", Screen.Cash))
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))
-        add(MoreItem(Icons.Rounded.Scale, "Báscula", listOfNotNull(
-            if (s.liveScaleOn) "Conectada a la caja" else null,
-            if (s.scaleOn) "Leyendo etiquetas · empiezan con ${s.scalePrefixes.replace(",", ", ")}" else null,
-        ).joinToString(" · ").ifBlank { "Productos por peso (libra, kilo)" }, Screen.ScaleLabels))
         add(MoreItem(Icons.Rounded.Category, "Categorías", "${categories.size} categorías", Screen.Categories))
         add(MoreItem(Icons.Rounded.Inventory2, "Inventario", "Compras, conteo, mermas, IMEI y kardex", Screen.Inventory))
         add(MoreItem(Icons.Rounded.History, "Actividad", "Quién hizo qué y cuándo", Screen.Activity))
@@ -157,14 +156,9 @@ fun MoreScreen() {
         if (app.graph.cloud != null && (s.modCarwash || s.modSpa)) add(MoreItem(Icons.Rounded.CreditCard, "Cobros en línea",
             com.vitrinapos.data.Payments.parseAccounts(s.payAccounts).joinToString(" · ") { com.vitrinapos.data.Payments.providerName(it.provider) }
                 .ifBlank { if (s.payPractice) "Práctica encendida" else "Depósitos con tarjeta" }, if (app.allows(Screen.PayOnline)) Screen.PayOnline else Screen.PaymentsReceived))
-        add(MoreItem(Icons.Rounded.Print, "Impresora", if (s.printerName.isNotBlank()) "${s.paperWidthMm} mm · ${s.printerName}" else "Sin configurar", Screen.Settings))
-        add(MoreItem(Icons.Rounded.Lan, "Trabajo en red", netText, Screen.Network))
         val branchList = app.repo.branches.collectAsState().value.filter { it.active == 1L }
         add(MoreItem(Icons.Rounded.Store, "Sucursales", if (branchList.size > 1) "${branchList.size} sucursales · aquí: ${app.repo.thisBranch?.name ?: "Principal"}" else "Locales del negocio", Screen.Branches))
         add(MoreItem(Icons.Rounded.Groups, "Empleados", "Asistencia, ponchado y comisiones", Screen.Employees))
-        add(MoreItem(Icons.Rounded.Badge, "Usuarios", if (users.isEmpty()) "Sin usuarios" else "${users.count { it.active == 1L }} activos", Screen.Users))
-        if (admin && app.graph.client == null && app.graph.cloud == null) add(MoreItem(Icons.Rounded.CloudUpload, "Respaldo", if (s.lastBackupAt > 0) "Último: ${Time.shortDate(s.lastBackupAt)}" else "Nunca", Screen.Settings))
-        add(MoreItem(Icons.Rounded.Settings, "Configuración", if (admin) "Negocio, impuestos" else "Impresora de este equipo", Screen.Settings))
     }.filter { app.allows(it.screen) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Más")
@@ -192,7 +186,7 @@ fun MoreScreen() {
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                AppCard(onClick = { if (admin) app.open(Screen.Settings) }) {
+                AppCard(onClick = { if (admin) app.open(Screen.SettingsSection("negocio")) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (s.logoPath != null) ProductImage(s.logoPath, s.businessName, Modifier.size(48.dp), RoundedCornerShape(14.dp))
                         else Avatar(s.businessName, 48.dp, square = true)
@@ -212,6 +206,20 @@ fun MoreScreen() {
                     Spacer(Modifier.height(10.dp))
                     Text(item.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(item.sub, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            // Configuración (1.70): una sola fila; los ajustes ya no se repiten en Más.
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                AppCard(onClick = { app.open(Screen.Settings) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        com.vitrinapos.ui.theme.IconTile(Icons.Rounded.Settings)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Configuración", fontWeight = FontWeight.Bold)
+                            Text(if (admin) "Impresora, impuestos, usuarios, plan…" else "Impresora de este equipo y actualizaciones", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        }
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = AppTheme.extra.muted)
+                    }
                 }
             }
             // Tema de este equipo (2.5), igual que en la barra lateral de la computadora.
@@ -247,7 +255,7 @@ fun MoreScreen() {
 // ================= Configuración =================
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(section: String? = null) {
     val app = LocalAppState.current
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val saved = app.settings
@@ -293,298 +301,316 @@ fun SettingsScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Configuración", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
-            if (dirty) TextButton(onClick = ::save) { Text("Guardar", fontWeight = FontWeight.Bold) }
-        }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
-                .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (admin) {
-            // ---- Negocio ----
-            SectionTitle("Negocio")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).clickable { logoPicker.pickFromGallery() }) {
-                    if (d.logoPath != null) ProductImage(d.logoPath, d.businessName, Modifier.fillMaxSize(), RoundedCornerShape(18.dp))
-                    else Avatar(d.businessName, 72.dp, square = true)
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Logo", fontWeight = FontWeight.SemiBold)
-                    Text("Sale en las cotizaciones en PDF", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    Row {
-                        TextButton(onClick = { logoPicker.pickFromGallery() }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                            Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Elegir imagen")
-                        }
-                        if (d.logoPath != null) TextButton(onClick = { d = d.copy(logoPath = null) }) { Text("Quitar") }
-                    }
-                }
-            }
-            TextInput(d.businessName, { d = d.copy(businessName = it) }, "Nombre del negocio")
-            TextInput(d.businessTagline, { d = d.copy(businessTagline = it) }, "Eslogan o actividad (opcional)")
-            TextInput(d.address, { d = d.copy(address = it) }, "Dirección")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextInput(d.phone, { d = d.copy(phone = it) }, "Teléfono", Modifier.weight(1f), keyboard = KeyboardType.Phone)
-                TextInput(d.taxId, { d = d.copy(taxId = it) }, "RNC", Modifier.weight(1f))
-            }
-            TextInput(d.sellerName, { d = d.copy(sellerName = it) }, "Nombre del vendedor (sale en el ticket)")
+    // ---------- Configuración en lista (1.70): cada parte en su pantalla; en la computadora, menú a la izquierda ----------
+    val entries = settingsEntries()
 
-            // ---- Impuestos ----
-            SectionTitle("Moneda e impuestos")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextInput(d.currencySymbol, { d = d.copy(currencySymbol = it.take(4)) }, "Moneda", Modifier.weight(1f))
-                TextInput(d.taxName, { d = d.copy(taxName = it.take(12)) }, "Impuesto", Modifier.weight(1f))
-                TextInput(taxText, { taxText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, "%", Modifier.weight(1f), keyboard = KeyboardType.Decimal)
-            }
-            SwitchRow("Los precios ya incluyen el impuesto", if (d.pricesIncludeTax) "El impuesto se muestra como incluido" else "El impuesto se suma al cobrar", d.pricesIncludeTax) {
-                d = d.copy(pricesIncludeTax = it)
-            }
-
-            }
-            // ---- Impresora ----
-            SectionTitle("Impresora de tickets")
-            AppCard {
-                Text("Ancho del papel", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(58, 80).forEachIndexed { i, w ->
-                        SegmentedButton(selected = d.paperWidthMm == w, onClick = { d = d.copy(paperWidthMm = w) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) {
-                            Text("$w mm")
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+    /** Lo de cada parte (con el borrador [d] y "Guardar"). */
+    @Composable
+    fun Body(key: String) {
+        when (key) {
+            "negocio" -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (app.platform.isDesktop) Icons.Rounded.Print else Icons.Rounded.Bluetooth, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).clickable { logoPicker.pickFromGallery() }) {
+                        if (d.logoPath != null) ProductImage(d.logoPath, d.businessName, Modifier.fillMaxSize(), RoundedCornerShape(18.dp))
+                        else Avatar(d.businessName, 72.dp, square = true)
+                    }
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(d.printerName.ifBlank { "Ninguna impresora elegida" }, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (app.platform.isDesktop) "Impresoras instaladas en Windows" else "Primero vincula la impresora en el Bluetooth del teléfono",
-                            fontSize = 12.sp, color = AppTheme.extra.muted,
-                        )
+                        Text("Logo", fontWeight = FontWeight.SemiBold)
+                        Text("Sale en las cotizaciones en PDF", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Row {
+                            TextButton(onClick = { logoPicker.pickFromGallery() }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                                Icon(Icons.Rounded.PhotoLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Elegir imagen")
+                            }
+                            if (d.logoPath != null) TextButton(onClick = { d = d.copy(logoPath = null) }) { Text("Quitar") }
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = ::searchPrinters, enabled = !searching, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Text(if (searching) "Buscando…" else "Buscar impresoras")
+                TextInput(d.businessName, { d = d.copy(businessName = it) }, "Nombre del negocio")
+                TextInput(d.businessTagline, { d = d.copy(businessTagline = it) }, "Eslogan o actividad (opcional)")
+                TextInput(d.address, { d = d.copy(address = it) }, "Dirección")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextInput(d.phone, { d = d.copy(phone = it) }, "Teléfono", Modifier.weight(1f), keyboard = KeyboardType.Phone)
+                    TextInput(d.taxId, { d = d.copy(taxId = it) }, "RNC", Modifier.weight(1f))
                 }
-                printers?.let { list ->
-                    if (list.isEmpty()) Text("No se encontraron impresoras.", color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
-                    list.forEach { p ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { d = d.copy(printerId = p.id, printerName = p.name) }.padding(vertical = 10.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(if (d.printerId == p.id) MaterialTheme.colorScheme.primary else AppTheme.extra.line))
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(p.name, fontWeight = if (d.printerId == p.id) FontWeight.Bold else FontWeight.Normal)
-                                if (p.detail.isNotBlank()) Text(p.detail, fontSize = 12.sp, color = AppTheme.extra.muted)
+                TextInput(d.sellerName, { d = d.copy(sellerName = it) }, "Nombre del vendedor (sale en el ticket)")
+            }
+            "impuestos" -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextInput(d.currencySymbol, { d = d.copy(currencySymbol = it.take(4)) }, "Moneda", Modifier.weight(1f))
+                    TextInput(d.taxName, { d = d.copy(taxName = it.take(12)) }, "Impuesto", Modifier.weight(1f))
+                    TextInput(taxText, { taxText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, "%", Modifier.weight(1f), keyboard = KeyboardType.Decimal)
+                }
+                SwitchRow("Los precios ya incluyen el impuesto", if (d.pricesIncludeTax) "El impuesto se muestra como incluido" else "El impuesto se suma al cobrar", d.pricesIncludeTax) {
+                    d = d.copy(pricesIncludeTax = it)
+                }
+            }
+            "impresora" -> {
+                AppCard {
+                    Text("Ancho del papel", fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf(58, 80).forEachIndexed { i, w ->
+                            SegmentedButton(selected = d.paperWidthMm == w, onClick = { d = d.copy(paperWidthMm = w) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) {
+                                Text("$w mm")
                             }
                         }
                     }
-                }
-                Spacer(Modifier.height(4.dp))
-                Button(onClick = { app.print(Ticket.test(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate)), d) }, enabled = d.printerId.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Imprimir ticket de prueba") }
-            }
-            AppCard(onClick = { app.open(Screen.LabelPrinter) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.QrCode2, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Etiquetadora", fontWeight = FontWeight.SemiBold)
-                        Text(saved.labelPrinterName.ifBlank { "Sin configurar" } + if (saved.labelPrinterId.isNotBlank()) " · ${saved.labelPrinter.language.title}" else "",
-                            fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (app.platform.isDesktop) Icons.Rounded.Print else Icons.Rounded.Bluetooth, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(d.printerName.ifBlank { "Ninguna impresora elegida" }, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (app.platform.isDesktop) "Impresoras instaladas en Windows" else "Primero vincula la impresora en el Bluetooth del teléfono",
+                                fontSize = 12.sp, color = AppTheme.extra.muted,
+                            )
+                        }
                     }
-                }
-            }
-            // ---- Diseño del ticket (2.6) ----
-            AppCard {
-                Text("Diseño del ticket", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    Ticket.Design.entries.forEachIndexed { i, design ->
-                        SegmentedButton(selected = d.ticketDesign == design.name, onClick = { d = d.copy(ticketDesign = design.name) },
-                            shape = SegmentedButtonDefaults.itemShape(i, Ticket.Design.entries.size)) { Text(design.title) }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = ::searchPrinters, enabled = !searching, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Text(if (searching) "Buscando…" else "Buscar impresoras")
                     }
-                }
-                Text(Ticket.Design.of(d.ticketDesign).detail, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
-                Spacer(Modifier.height(10.dp))
-                // Muestra con el diseño, el papel, el logo y el mensaje elegidos (sin guardar todavía).
-                val sample = Ticket.test(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate))
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.line).padding(vertical = 12.dp),
-                    contentAlignment = Alignment.TopCenter) {
-                    Surface(shape = RoundedCornerShape(4.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 2.dp) {
-                        TicketPreview(sample, Modifier.padding(horizontal = 8.dp, vertical = 12.dp), rememberTicketLogo(d))
+                    printers?.let { list ->
+                        if (list.isEmpty()) Text("No se encontraron impresoras.", color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
+                        list.forEach { p ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { d = d.copy(printerId = p.id, printerName = p.name) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(if (d.printerId == p.id) MaterialTheme.colorScheme.primary else AppTheme.extra.line))
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(p.name, fontWeight = if (d.printerId == p.id) FontWeight.Bold else FontWeight.Normal)
+                                    if (p.detail.isNotBlank()) Text(p.detail, fontSize = 12.sp, color = AppTheme.extra.muted)
+                                }
+                            }
+                        }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Button(onClick = { app.print(Ticket.test(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate)), d) }, enabled = d.printerId.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Imprimir ticket de prueba") }
                 }
-            }
-            SwitchRow("Logo en el ticket", if (d.logoPath == null) "Sube el logo en Datos del negocio" else "Se imprime en blanco y negro, con sombreado", d.ticketLogo) { d = d.copy(ticketLogo = it) }
-            SwitchRow("Código de barras de la venta", "Al final del ticket: escanéalo en Ventas para encontrar la venta al devolver", d.ticketBarcode) { d = d.copy(ticketBarcode = it) }
-            SwitchRow("Imprimir al cobrar", "Imprime el ticket automáticamente en cada venta", d.autoPrint) { d = d.copy(autoPrint = it) }
-            SwitchRow("Abrir gaveta de dinero", "Si tienes gaveta conectada a la impresora", d.openDrawer) { d = d.copy(openDrawer = it) }
-            SwitchRow("Imprimir sin acentos", "Actívalo si tu impresora muestra símbolos raros en á, é, ñ", d.ticketAscii) { d = d.copy(ticketAscii = it) }
-            TextInput(d.ticketFooter, { d = d.copy(ticketFooter = it) }, "Mensaje al final del ticket", singleLine = false)
-
-            if (admin) {
-            // ---- Cotizaciones ----
-            SectionTitle("Cotizaciones")
-            TextInput(d.quoteValidDays.toString(), { d = d.copy(quoteValidDays = it.filter(Char::isDigit).toIntOrNull() ?: 0) }, "Días de validez", keyboard = KeyboardType.Number)
-            TextInput(d.quoteTerms, { d = d.copy(quoteTerms = it) }, "Condiciones", singleLine = false, minLines = 3)
-
-            // ---- Ventas ----
-            SectionTitle("Reglas de venta")
-            SwitchRow("Exigir caja abierta para cobrar", "Las ventas, abonos y entregas solo se cobran con la caja del equipo abierta", d.requireCash) { d = d.copy(requireCash = it) }
-            TextInput(d.maxDiscountPct.toString(), { d = d.copy(maxDiscountPct = it.filter(Char::isDigit).take(3).toIntOrNull()?.coerceIn(0, 100) ?: 0) },
-                "Descuento máximo sin autorización (%)", keyboard = KeyboardType.Number)
-            SwitchRow("El administrador puede vender sin existencias", "Apagado: nadie vende más de lo que hay en stock. A otros usuarios se les da el permiso en Más → Usuarios", d.adminNoStock) { d = d.copy(adminNoStock = it) }
-            Text("Vender sin stock o cambiar precios se permite por usuario en Más → Usuarios.", fontSize = 12.sp, color = AppTheme.extra.muted)
-
-            // ---- Seguridad y controles ----
-            SectionTitle("Seguridad y controles")
-            TextInput(d.lockMinutes.toString(), { d = d.copy(lockMinutes = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) },
-                "Bloquear tras minutos sin uso (0 = nunca)", keyboard = KeyboardType.Number)
-            SwitchRow("Cierre de caja a ciegas", "Quien no es administrador cuenta el efectivo antes de ver lo que debía haber", d.blindClose) { d = d.copy(blindClose = it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                com.vitrinapos.ui.components.MoneyInput(d.cashDiffLimit, { d = d.copy(cashDiffLimit = it ?: 0) }, "Diferencia de caja que pide administrador", Modifier.weight(1f))
-                com.vitrinapos.ui.components.MoneyInput(d.approvalAmount, { d = d.copy(approvalAmount = it ?: 0) }, "Devolución o merma que pide administrador", Modifier.weight(1f))
-            }
-            TextInput(d.returnMaxDays.toString(), { d = d.copy(returnMaxDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) },
-                "Días para devolver sin autorización", keyboard = KeyboardType.Number)
-
-            // ---- Módulos ----
-            SectionTitle("Módulos del negocio")
-            Text("Apagar un módulo solo lo esconde: sus datos se conservan y vuelven al encenderlo. Aplica a todos los equipos.", fontSize = 12.sp, color = AppTheme.extra.muted)
-            com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { (it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != com.vitrinapos.data.BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }, { it.title },
-                { t -> d = if (t != null) t.apply(d) else d.copy(businessType = "") }, noneLabel = "Sin elegir")
-            val openRepairs = app.repo.repairs.collectAsState().value.count { !com.vitrinapos.data.RepairStatus.isClosed(it.status) }
-            SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
-            if (com.vitrinapos.Features.SPA || d.modSpa) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
-            if (d.modSpa) com.vitrinapos.ui.components.TextInput(d.spaRooms, { d = d.copy(spaRooms = it) }, "Cabinas o salas (separadas por coma)")
-            // Lavadero: en la nube, además, lo tiene que incluir el plan (o venderse como módulo extra desde el panel).
-            val planModules = app.graph.cloud?.plan?.collectAsState()?.value?.modules
-            if (com.vitrinapos.Features.CARWASH || d.modCarwash) SwitchRow("Lavadero de vehículos",
-                if (planModules != null && "carwash" !in planModules) "Tu plan no lo incluye: pide que lo activen para verlo en el menú"
-                else "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos", d.modCarwash) { d = d.copy(modCarwash = it) }
-            SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
-            SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
-            SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
-            SwitchRow("Etiquetas", "QR y precio para los productos", d.modLabels) { d = d.copy(modLabels = it) }
-
-            // ---- Taller ----
-            if (d.modTaller) {
-            SectionTitle("Taller de reparación")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                com.vitrinapos.ui.components.MoneyInput(d.repairDiagnosisFee, { d = d.copy(repairDiagnosisFee = it ?: 0) }, "Costo de diagnóstico", Modifier.weight(1f))
-                TextInput(d.repairWarrantyDays.toString(), { d = d.copy(repairWarrantyDays = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) }, "Días de garantía", Modifier.weight(1f), keyboard = KeyboardType.Number)
-            }
-            TextInput(d.repairAbandonDays.toString(), { d = d.copy(repairAbandonDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) }, "Días para considerar un equipo abandonado", keyboard = KeyboardType.Number)
-            TextInput(d.repairTerms, { d = d.copy(repairTerms = it) }, "Condiciones del comprobante de recepción", singleLine = false, minLines = 3)
-            TextInput(d.whatsappCountry, { d = d.copy(whatsappCountry = it.filter(Char::isDigit).take(4)) }, "Código de país para WhatsApp (1 = Rep. Dominicana)", keyboard = KeyboardType.Number)
-            AppCard(onClick = { app.open(Screen.RepairStatuses) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Estados del taller", fontWeight = FontWeight.SemiBold)
-                        Text(com.vitrinapos.data.RepairStatus.defs.joinToString(" · ") { it.label }, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
+                // ---- Diseño del ticket (2.6) ----
+                AppCard {
+                    Text("Diseño del ticket", fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        Ticket.Design.entries.forEachIndexed { i, design ->
+                            SegmentedButton(selected = d.ticketDesign == design.name, onClick = { d = d.copy(ticketDesign = design.name) },
+                                shape = SegmentedButtonDefaults.itemShape(i, Ticket.Design.entries.size)) { Text(design.title) }
+                        }
                     }
-                    Text("Editar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            }
-            }
-
-            if (dirty) {
-                Button(onClick = ::save, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Guardar cambios", fontWeight = FontWeight.Bold) }
-            }
-
-            // ---- Equipos y usuarios ----
-            if (admin) {
-            SectionTitle("Equipos y usuarios")
-            AppCard(onClick = { app.open(Screen.Network) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Lan, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Trabajo en red", fontWeight = FontWeight.SemiBold)
-                        Text("Usar los mismos datos en varios celulares y computadoras", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                }
-            }
-            AppCard(onClick = { app.open(Screen.Users) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Badge, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Usuarios y PIN", fontWeight = FontWeight.SemiBold)
-                        Text("Saber quién vendió, anuló o cambió algo", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                }
-            }
-            if (app.repo.users.collectAsState().value.isEmpty()) AppCard(onClick = { pinDialog = true }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("PIN para abrir la app", fontWeight = FontWeight.SemiBold)
-                        Text(if (saved.pin.isNotBlank()) "Activado" else "Desactivado", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                    Text(if (saved.pin.isNotBlank()) "Cambiar" else "Activar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            // ---- Actualizaciones ----
-            SectionTitle("Actualizaciones")
-            AppCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Vitrina POS ${com.vitrinapos.AppInfo.VERSION}", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            when {
-                                !app.canSelfUpdate -> "Este sistema se actualiza instalando la versión nueva a mano"
-                                app.update != null -> "Hay una versión nueva: ${app.update?.version}"
-                                else -> "Busca versiones nuevas sola cada vez que abres la app"
-                            },
-                            fontSize = 12.sp, color = if (app.update != null) MaterialTheme.colorScheme.primary else AppTheme.extra.muted,
-                        )
-                    }
-                }
-                if (app.canSelfUpdate) {
+                    Text(Ticket.Design.of(d.ticketDesign).detail, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(10.dp))
-                    if (app.update != null) Button(onClick = { app.updateMessage = null; app.showUpdate = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Text("Actualizar a la ${app.update?.version}")
-                    } else OutlinedButton(onClick = { app.checkForUpdates(manual = true) }, enabled = !app.checkingUpdate, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Text(if (app.checkingUpdate) "Buscando…" else "Buscar actualizaciones")
+                    // Muestra con el diseño, el papel, el logo y el mensaje elegidos (sin guardar todavía).
+                    val sample = Ticket.test(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate))
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.line).padding(vertical = 12.dp),
+                        contentAlignment = Alignment.TopCenter) {
+                        Surface(shape = RoundedCornerShape(4.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 2.dp) {
+                            TicketPreview(sample, Modifier.padding(horizontal = 8.dp, vertical = 12.dp), rememberTicketLogo(d))
+                        }
+                    }
+                }
+                SwitchRow("Logo en el ticket", if (d.logoPath == null) "Sube el logo en Datos del negocio" else "Se imprime en blanco y negro, con sombreado", d.ticketLogo) { d = d.copy(ticketLogo = it) }
+                SwitchRow("Código de barras de la venta", "Al final del ticket: escanéalo en Ventas para encontrar la venta al devolver", d.ticketBarcode) { d = d.copy(ticketBarcode = it) }
+                SwitchRow("Imprimir al cobrar", "Imprime el ticket automáticamente en cada venta", d.autoPrint) { d = d.copy(autoPrint = it) }
+                SwitchRow("Abrir gaveta de dinero", "Si tienes gaveta conectada a la impresora", d.openDrawer) { d = d.copy(openDrawer = it) }
+                SwitchRow("Imprimir sin acentos", "Actívalo si tu impresora muestra símbolos raros en á, é, ñ", d.ticketAscii) { d = d.copy(ticketAscii = it) }
+                TextInput(d.ticketFooter, { d = d.copy(ticketFooter = it) }, "Mensaje al final del ticket", singleLine = false)
+            }
+            "ventas" -> {
+                SectionTitle("Cotizaciones")
+                TextInput(d.quoteValidDays.toString(), { d = d.copy(quoteValidDays = it.filter(Char::isDigit).toIntOrNull() ?: 0) }, "Días de validez", keyboard = KeyboardType.Number)
+                TextInput(d.quoteTerms, { d = d.copy(quoteTerms = it) }, "Condiciones", singleLine = false, minLines = 3)
+                SectionTitle("Reglas de venta")
+                SwitchRow("Exigir caja abierta para cobrar", "Las ventas, abonos y entregas solo se cobran con la caja del equipo abierta", d.requireCash) { d = d.copy(requireCash = it) }
+                TextInput(d.maxDiscountPct.toString(), { d = d.copy(maxDiscountPct = it.filter(Char::isDigit).take(3).toIntOrNull()?.coerceIn(0, 100) ?: 0) },
+                    "Descuento máximo sin autorización (%)", keyboard = KeyboardType.Number)
+                SwitchRow("El administrador puede vender sin existencias", "Apagado: nadie vende más de lo que hay en stock. A otros usuarios se les da el permiso en Configuración → Usuarios y PIN", d.adminNoStock) { d = d.copy(adminNoStock = it) }
+                Text("Vender sin stock o cambiar precios se permite por usuario en Configuración → Usuarios y PIN.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+            "seguridad" -> {
+                TextInput(d.lockMinutes.toString(), { d = d.copy(lockMinutes = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) },
+                    "Bloquear tras minutos sin uso (0 = nunca)", keyboard = KeyboardType.Number)
+                SwitchRow("Cierre de caja a ciegas", "Quien no es administrador cuenta el efectivo antes de ver lo que debía haber", d.blindClose) { d = d.copy(blindClose = it) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    com.vitrinapos.ui.components.MoneyInput(d.cashDiffLimit, { d = d.copy(cashDiffLimit = it ?: 0) }, "Diferencia de caja que pide administrador", Modifier.weight(1f))
+                    com.vitrinapos.ui.components.MoneyInput(d.approvalAmount, { d = d.copy(approvalAmount = it ?: 0) }, "Devolución o merma que pide administrador", Modifier.weight(1f))
+                }
+                TextInput(d.returnMaxDays.toString(), { d = d.copy(returnMaxDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) },
+                    "Días para devolver sin autorización", keyboard = KeyboardType.Number)
+                if (app.repo.users.collectAsState().value.isEmpty()) AppCard(onClick = { pinDialog = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("PIN para abrir la app", fontWeight = FontWeight.SemiBold)
+                            Text(if (saved.pin.isNotBlank()) "Activado" else "Desactivado", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        }
+                        Text(if (saved.pin.isNotBlank()) "Cambiar" else "Activar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-
-            // ---- Respaldo ----
-            SectionTitle("Respaldo de datos")
-            if (app.graph.client != null) Text("Este equipo está conectado a un principal: los respaldos se hacen en el equipo principal, que guarda los datos de todos.", color = AppTheme.extra.muted, fontSize = 13.sp)
-            else AppCard {
-                Text("Tus datos viven solo en este equipo. Haz un respaldo seguido y guárdalo fuera (USB, correo, Drive).", color = AppTheme.extra.muted, fontSize = 13.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(if (saved.lastBackupAt > 0) "Último respaldo: ${Time.dateTime(saved.lastBackupAt)}" else "Todavía no has hecho un respaldo", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(10.dp))
+            "modulos" -> {
+                Text("Apagar un módulo solo lo esconde: sus datos se conservan y vuelven al encenderlo. Aplica a todos los equipos.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { (it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != com.vitrinapos.data.BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }, { it.title },
+                    { t -> d = if (t != null) t.apply(d) else d.copy(businessType = "") }, noneLabel = "Sin elegir")
+                val openRepairs = app.repo.repairs.collectAsState().value.count { !com.vitrinapos.data.RepairStatus.isClosed(it.status) }
+                SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
+                if (com.vitrinapos.Features.SPA || d.modSpa) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
+                if (d.modSpa) com.vitrinapos.ui.components.TextInput(d.spaRooms, { d = d.copy(spaRooms = it) }, "Cabinas o salas (separadas por coma)")
+                // Lavadero: en la nube, además, lo tiene que incluir el plan (o venderse como módulo extra desde el panel).
+                val planModules = app.graph.cloud?.plan?.collectAsState()?.value?.modules
+                if (com.vitrinapos.Features.CARWASH || d.modCarwash) SwitchRow("Lavadero de vehículos",
+                    if (planModules != null && "carwash" !in planModules) "Tu plan no lo incluye: pide que lo activen para verlo en el menú"
+                    else "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos", d.modCarwash) { d = d.copy(modCarwash = it) }
+                SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
+                SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
+                SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
+                SwitchRow("Etiquetas", "QR y precio para los productos", d.modLabels) { d = d.copy(modLabels = it) }
+                if (d.modTaller) {
+                SectionTitle("Taller de reparación")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            backupDialog = true
-                        },
-                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
-                    ) { Text("Crear respaldo") }
-                    OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Restaurar") }
+                    com.vitrinapos.ui.components.MoneyInput(d.repairDiagnosisFee, { d = d.copy(repairDiagnosisFee = it ?: 0) }, "Costo de diagnóstico", Modifier.weight(1f))
+                    TextInput(d.repairWarrantyDays.toString(), { d = d.copy(repairWarrantyDays = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) }, "Días de garantía", Modifier.weight(1f), keyboard = KeyboardType.Number)
+                }
+                TextInput(d.repairAbandonDays.toString(), { d = d.copy(repairAbandonDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) }, "Días para considerar un equipo abandonado", keyboard = KeyboardType.Number)
+                TextInput(d.repairTerms, { d = d.copy(repairTerms = it) }, "Condiciones del comprobante de recepción", singleLine = false, minLines = 3)
+                TextInput(d.whatsappCountry, { d = d.copy(whatsappCountry = it.filter(Char::isDigit).take(4)) }, "Código de país para WhatsApp (1 = Rep. Dominicana)", keyboard = KeyboardType.Number)
+                AppCard(onClick = { app.open(Screen.RepairStatuses) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Estados del taller", fontWeight = FontWeight.SemiBold)
+                            Text(com.vitrinapos.data.RepairStatus.defs.joinToString(" · ") { it.label }, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
+                        }
+                        Text("Editar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 }
             }
-            // Los ejemplos solo se cargan en un negocio sin productos (si no, se repetirían categorías y proveedores).
-            val catalog by app.repo.products.collectAsState()
-            if (catalog.isEmpty()) TextButton(onClick = { confirmSamples = true }) { Text("Cargar productos de ejemplo") }
+            "actualizaciones" -> {
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Vitrina POS ${com.vitrinapos.AppInfo.VERSION}", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                when {
+                                    !app.canSelfUpdate -> "Este sistema se actualiza instalando la versión nueva a mano"
+                                    app.update != null -> "Hay una versión nueva: ${app.update?.version}"
+                                    else -> "Busca versiones nuevas sola cada vez que abres la app"
+                                },
+                                fontSize = 12.sp, color = if (app.update != null) MaterialTheme.colorScheme.primary else AppTheme.extra.muted,
+                            )
+                        }
+                    }
+                    if (app.canSelfUpdate) {
+                        Spacer(Modifier.height(10.dp))
+                        if (app.update != null) Button(onClick = { app.updateMessage = null; app.showUpdate = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                            Text("Actualizar a la ${app.update?.version}")
+                        } else OutlinedButton(onClick = { app.checkForUpdates(manual = true) }, enabled = !app.checkingUpdate, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                            Text(if (app.checkingUpdate) "Buscando…" else "Buscar actualizaciones")
+                        }
+                    }
+                }
+                Text("Vitrina POS ${com.vitrinapos.AppInfo.VERSION} · equipo: ${app.graph.deviceName}", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
-            Text("Vitrina POS ${com.vitrinapos.AppInfo.VERSION} · equipo: ${app.graph.deviceName}", fontSize = 12.sp, color = AppTheme.extra.muted)
+            "datos" -> DataAndBackup(
+                saved = saved,
+                onBackup = { backupDialog = true },
+                onRestore = { confirmRestore = true },
+                onSamples = { confirmSamples = true },
+            )
+        }
+        if (dirty && key in SAVE_KEYS) {
+            Button(onClick = ::save, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Guardar cambios", fontWeight = FontWeight.Bold) }
+        }
+    }
+
+    fun go(e: SettingsEntry, wide: Boolean, pick: (String) -> Unit) {
+        val target = e.target
+        when {
+            target != null -> app.open(target)
+            wide -> pick(e.key)
+            else -> app.open(Screen.SettingsSection(e.key))
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 900.dp
+        val visible = entries.filter { it.visible(app, admin) }
+        if (wide) {
+            // Computadora: el menú a la izquierda y la parte elegida a la derecha.
+            var selected by remember { mutableStateOf(section ?: visible.firstOrNull { it.target == null }?.key ?: "impresora") }
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.width(300.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (app.stack.isNotEmpty()) TextButton(onClick = { app.back() }, contentPadding = PaddingValues(0.dp)) { Text("←", fontSize = 20.sp) }
+                        Text("Configuración", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp, top = 4.dp))
+                    }
+                    var q by remember { mutableStateOf("") }
+                    SettingsSearch(q) { q = it }
+                    Spacer(Modifier.height(8.dp))
+                    visible.filter { it.matches(q) }.forEach { e ->
+                        SettingsMenuRow(e, e.subtitle(app), selected = e.key == selected && e.target == null, compact = true) { go(e, true) { selected = it } }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    val e = visible.firstOrNull { it.key == selected }
+                    ScreenHeader(e?.title ?: "Configuración", subtitle = e?.hint) {
+                        if (dirty) TextButton(onClick = ::save) { Text("Guardar", fontWeight = FontWeight.Bold) }
+                    }
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).widthIn(max = 760.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { Body(selected) }
+                }
+            }
+        } else if (section == null) {
+            // Celular: la lista, con el buscador, el negocio y "Mi plan" arriba.
+            var q by remember { mutableStateOf("") }
+            Column(Modifier.fillMaxSize()) {
+                ScreenHeader("Configuración", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                        .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SettingsSearch(q) { q = it }
+                    if (q.isBlank()) {
+                        if (admin) SettingsBusinessCard { app.open(Screen.SettingsSection("negocio")) }
+                        SettingsPlanCard()
+                        SETTINGS_GROUPS.forEach { group ->
+                            val rows = visible.filter { it.group == group && it.key != "negocio" && it.key != "plan" }
+                            if (rows.isNotEmpty()) {
+                                Text(group.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, letterSpacing = 0.6.sp,
+                                    modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+                                SettingsList(rows) { go(it, false) {} }
+                            }
+                        }
+                    } else {
+                        val found = visible.filter { it.matches(q) }
+                        if (found.isEmpty()) Text("No hay ningún ajuste con \"$q\".", color = AppTheme.extra.muted, modifier = Modifier.padding(8.dp))
+                        else SettingsList(found) { go(it, false) {} }
+                    }
+                    Text("Vitrina POS ${com.vitrinapos.AppInfo.VERSION} · equipo: ${app.graph.deviceName}", fontSize = 12.sp, color = AppTheme.extra.muted,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        } else {
+            // Celular: una parte.
+            val e = entries.firstOrNull { it.key == section }
+            Column(Modifier.fillMaxSize()) {
+                ScreenHeader(e?.title ?: "Configuración", subtitle = e?.hint, onBack = { app.back() }) {
+                    if (dirty) TextButton(onClick = ::save) { Text("Guardar", fontWeight = FontWeight.Bold) }
+                }
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                        .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { Body(section) }
+            }
         }
     }
 

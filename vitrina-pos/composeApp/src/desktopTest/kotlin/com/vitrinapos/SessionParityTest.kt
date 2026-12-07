@@ -481,7 +481,7 @@ class SessionParityTest {
     fun disenoDelTicketEnLosDos() {
         for (phone in listOf(true, false)) {
             val graph = soloGraph()
-            run(graph, phone = phone, { it.open(Screen.Settings) }) {
+            run(graph, phone = phone, { it.open(Screen.SettingsSection("impresora")) }) {
                 onNodeWithText("Diseño del ticket").assertExists()
                 onNode(hasClickAction() and hasText("Ordenado")).assertExists()
                 onNode(hasClickAction() and hasText("Moderno")).assertExists()

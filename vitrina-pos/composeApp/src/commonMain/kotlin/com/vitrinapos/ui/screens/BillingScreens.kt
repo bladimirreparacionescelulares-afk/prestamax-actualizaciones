@@ -23,6 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
@@ -58,6 +62,7 @@ import com.vitrinapos.data.Money
 import com.vitrinapos.data.Time
 import com.vitrinapos.net.BillingView
 import com.vitrinapos.net.PaymentInfo
+import com.vitrinapos.net.PayOption
 import com.vitrinapos.net.TransferRequest
 import com.vitrinapos.platform.rememberImagePicker
 import com.vitrinapos.ui.components.AppCard
@@ -69,8 +74,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private fun monthsText(m: Int) = if (m == 12) "1 año" else if (m == 1) "1 mes" else "$m meses"
-private fun rd(c: Long) = Money.format(c, "RD$")
+internal fun monthsText(m: Int) = if (m == 12) "1 año" else if (m == 1) "1 mes" else "$m meses"
+internal fun rd(c: Long) = Money.format(c, "RD$")
 
 /** Estado de un pago, en palabras y colores. */
 @Composable
@@ -99,6 +104,8 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
     var transferStep by remember { mutableStateOf(startTransfer) }
     var reference by remember { mutableStateOf("") }
     var photo by remember { mutableStateOf<File?>(null) }
+    // Ventana "¿Cámara o galería?" para la foto del comprobante.
+    var askSource by remember { mutableStateOf(false) }
     // Foto que se está viendo en grande (la elegida o el comprobante de un pago ya enviado).
     var viewing by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     viewing?.let { ReceiptViewer(it) { viewing = null } }
@@ -146,8 +153,10 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
         }
     }
 
+    if (askSource) PhotoSourceSheet(onDismiss = { askSource = false }, onCamera = { askSource = false; picker.takePhoto() }, onGallery = { askSource = false; picker.pickFromGallery() })
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(if (transferStep) "Transferencia o depósito" else "Pagar tu plan", subtitle = view?.let { "Plan ${it.planName}" },
+        ScreenHeader(if (transferStep) "Transferencia o depósito" else "Pagar tu plan",
+            subtitle = view?.let { "Plan ${it.planName}" + if (transferStep) " · ${monthsText(months)}" else "" },
             onBack = { if (transferStep) transferStep = false else app.back() })
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
@@ -237,36 +246,14 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                 }
                 else -> {
                     val opt = v.options.first { it.months == months }
-                    Text("Envía ${rd(opt.amount)} a una de estas cuentas y sube la foto del comprobante.", color = ex.muted)
-                    val clipboard = LocalClipboardManager.current
-                    v.accounts.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { line ->
-                        AppCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(line, Modifier.weight(1f), fontSize = 14.sp)
-                                TextButton(onClick = { clipboard.setText(AnnotatedString(line.substringAfterLast("·").trim().ifBlank { line })); app.toast("Copiado") }) { Text("Copiar") }
-                            }
-                        }
-                    }
-                    TextInput(reference, { reference = it.take(40) }, "Número de referencia (opcional)")
-                    val chosen = photo
-                    if (chosen != null) ReceiptPhotoBox(chosen, picker.canTakePhoto, onView = { viewing = it },
-                        onChange = { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() }, onGallery = { picker.pickFromGallery() })
-                    else Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
-                            .border(2.dp, ex.line, RoundedCornerShape(16.dp))
-                            .clickable { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() }.padding(20.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(if (photo != null) Icons.Rounded.CheckCircle else Icons.Rounded.CameraAlt, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                            Text(if (photo != null) "Foto lista · toca para cambiarla" else "Tomar o elegir la foto del comprobante", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-                            if (picker.canTakePhoto) TextButton(onClick = { picker.pickFromGallery() }) { Text("Elegir de la galería") }
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            val f = photo ?: return@Button app.toast("Falta la foto del comprobante")
-                            if (busy) return@Button
+                    TransferBody(
+                        opt = opt, accounts = v.accounts, photo = photo, canTakePhoto = picker.canTakePhoto, reference = reference,
+                        onReference = { reference = it.take(40) }, busy = busy,
+                        onAddPhoto = { if (picker.canTakePhoto) askSource = true else picker.pickFromGallery() },
+                        onGallery = { picker.pickFromGallery() }, onView = { viewing = it }, onRemove = { photo?.delete(); photo = null },
+                        onSend = {
+                            val f = photo ?: return@TransferBody app.toast("Falta la foto del comprobante")
+                            if (busy) return@TransferBody
                             busy = true
                             scope.launch {
                                 runCatching {
@@ -280,17 +267,7 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                                 busy = false
                             }
                         },
-                        enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
-                    ) {
-                        if (busy) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(10.dp)) }
-                        Text(if (busy) "Enviando…" else "Enviar comprobante", fontSize = 16.sp)
-                    }
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp)) {
-                        Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Lo revisamos el mismo día. Mientras tanto sigues vendiendo normal; al aprobarlo, el plan se extiende solo y te llega el recibo por correo.",
-                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
+                    )
                 }
             }
         }
@@ -391,14 +368,15 @@ private fun ReceiptViewer(img: androidx.compose.ui.graphics.ImageBitmap, onClose
 
 /** La foto del comprobante ya elegida: se ve antes de enviarla, se puede ampliar o cambiar. */
 @Composable
-fun ReceiptPhotoBox(chosen: File, canTakePhoto: Boolean, onView: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit, onChange: () -> Unit, onGallery: () -> Unit) {
+fun ReceiptPhotoBox(chosen: File, canTakePhoto: Boolean, onView: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit, onChange: () -> Unit, onGallery: () -> Unit,
+    onRemove: (() -> Unit)? = null) {
     val img = com.vitrinapos.ui.components.rememberImage(chosen, 1200)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
             .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp)).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0E1412)).clickable { onView(img) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0E1412)).clickable { onView(img) }, contentAlignment = Alignment.Center) {
             if (img != null) androidx.compose.foundation.Image(img, "Foto del comprobante", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
             else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
@@ -407,9 +385,189 @@ fun ReceiptPhotoBox(chosen: File, canTakePhoto: Boolean, onView: (androidx.compo
             Text("Foto lista · revisa que se lea bien", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.OutlinedButton(onClick = { onView(img) }, Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Ver grande") }
-            androidx.compose.material3.OutlinedButton(onClick = onChange, Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Cambiar foto") }
+            val pad = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+            androidx.compose.material3.OutlinedButton(onClick = { onView(img) }, Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = pad) {
+                Text(if (onRemove != null) "Ver" else "Ver grande", maxLines = 1)
+            }
+            androidx.compose.material3.OutlinedButton(onClick = onChange, Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = pad) {
+                Text(if (onRemove != null) "Cambiar" else "Cambiar foto", maxLines = 1)
+            }
+            if (onRemove != null) androidx.compose.material3.OutlinedButton(onClick = onRemove, Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = pad,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)) { Text("Quitar", color = MaterialTheme.colorScheme.error, maxLines = 1) }
         }
-        if (canTakePhoto) TextButton(onClick = onGallery) { Text("Elegir otra de la galería") }
+        if (canTakePhoto && onRemove == null) TextButton(onClick = onGallery) { Text("Elegir otra de la galería") }
+    }
+}
+
+
+// ---------- Pago por transferencia (1.70): pasos, cuentas destacadas y la foto ----------
+
+/** "1  Transfiere a una de estas cuentas" (el número en un círculo). */
+@Composable
+private fun StepTitle(n: Int, title: String, extra: String = "") {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        Box(Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+            Text(n.toString(), color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        if (extra.isNotBlank()) Text("  $extra", fontSize = 13.sp, color = AppTheme.extra.muted)
+    }
+}
+
+/** Una cuenta escrita en el panel ("Banreservas · Ahorros · 9605028886 · A nombre de …"), separada en partes. */
+data class BankAccount(val bank: String, val number: String, val details: String) {
+    companion object {
+        fun parse(line: String): BankAccount {
+            val parts = line.split('·', '|', '•').map { it.trim() }.filter { it.isNotBlank() }
+            val num = parts.firstOrNull { p -> p.count(Char::isDigit) >= 6 && p.count(Char::isDigit) >= p.count(Char::isLetter) }
+            val bank = parts.firstOrNull { it != num } ?: line
+            val rest = parts.filter { it != num && it != bank }.joinToString(" · ") { it.removePrefix("A nombre de ").removePrefix("a nombre de ") }
+            return BankAccount(bank, num.orEmpty(), rest)
+        }
+        /** "BR" de Banreservas, "BP" de Banco Popular. */
+        fun initials(bank: String): String {
+            val w = bank.split(' ').filter { it.isNotBlank() }
+            return when {
+                w.isEmpty() -> "?"
+                w.size == 1 -> w[0].take(2).uppercase().let { if (w[0].lowercase().startsWith("banre")) "BR" else it }
+                else -> (w[0].take(1) + w[1].take(1)).uppercase()
+            }
+        }
+    }
+}
+
+@Composable
+private fun BankAccountCard(a: BankAccount, onCopy: (String) -> Unit) {
+    val palette = listOf(Color(0xFF1565C0), Color(0xFF0D47A1), Color(0xFF00695C), Color(0xFF6A1B9A), Color(0xFFC62828), Color(0xFFEF6C00))
+    val color = palette[(a.bank.lowercase().hashCode() and 0x7fffffff) % palette.size]
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(color), contentAlignment = Alignment.Center) {
+                Text(BankAccount.initials(a.bank), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.bank, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                if (a.number.isNotBlank()) Text(a.number, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, letterSpacing = 0.5.sp)
+                if (a.details.isNotBlank()) Text(a.details, fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            }
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.OutlinedButton(onClick = { onCopy(a.number.ifBlank { a.bank }.filter { it.isLetterOrDigit() || it == '-' }) }, shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Copiar", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** Borde punteado (se ve como un lugar donde "poner" algo). */
+private fun Modifier.dashedBorder(color: Color, radius: androidx.compose.ui.unit.Dp) = this.drawBehind {
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(),
+        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx())))
+    drawRoundRect(color = color, style = stroke, cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx()))
+}
+
+/** "¿De dónde sacas la foto?": cámara o galería, en una hoja que sube desde abajo. */
+@Composable
+fun PhotoSourceSheet(onDismiss: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, title: String = "Agregar el comprobante") {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
+            Column(
+                Modifier.fillMaxWidth().widthIn(max = 560.dp).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(MaterialTheme.colorScheme.surface)
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
+                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("¿De dónde sacas la foto?", fontSize = 13.sp, color = AppTheme.extra.muted)
+                SourceOption(Icons.Rounded.CameraAlt, "Tomar foto con la cámara", "Para el recibo en papel del banco", onCamera)
+                SourceOption(Icons.Rounded.PhotoLibrary, "Elegir de la galería", "Para la captura de la app del banco", onGallery)
+                TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Cancelar", color = AppTheme.extra.muted, fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceOption(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AppTheme.extra.line), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                Text(sub, fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            }
+        }
+    }
+}
+
+
+/** El paso de la transferencia (1.70): monto, cuentas, foto y referencia. */
+@Composable
+internal fun TransferBody(
+    opt: PayOption, accounts: String, photo: File?, canTakePhoto: Boolean, reference: String, onReference: (String) -> Unit, busy: Boolean,
+    onAddPhoto: () -> Unit, onGallery: () -> Unit, onView: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit, onRemove: () -> Unit, onSend: () -> Unit,
+) {
+    val app = LocalAppState.current
+    val ex = AppTheme.extra
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val clipboard = LocalClipboardManager.current
+                fun copy(text: String) { clipboard.setText(AnnotatedString(text)); app.toast("Copiado: $text") }
+                // El monto, grande y con su botón de copiar.
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Monto a transferir", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f))
+                        Text(rd(opt.amount), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                    Surface(onClick = { copy(String.format(java.util.Locale.US, "%.2f", opt.amount / 100.0)) }, shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.16f), contentColor = MaterialTheme.colorScheme.onPrimary) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Copiar", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                }
+                StepTitle(1, "Transfiere a una de estas cuentas")
+                accounts.lines().map { it.trim() }.filter { it.isNotBlank() }.forEach { line -> BankAccountCard(BankAccount.parse(line)) { copy(it) } }
+                StepTitle(2, "Sube la foto del comprobante")
+                val chosen = photo
+                if (chosen != null) ReceiptPhotoBox(chosen, canTakePhoto, onView = onView, onChange = onAddPhoto, onGallery = onGallery, onRemove = onRemove)
+                else Surface(
+                    onClick = onAddPhoto,
+                    shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.primary, 18.dp),
+                ) {
+                    Column(Modifier.padding(vertical = 20.dp, horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(54.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.CameraAlt, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
+                        }
+                        Text("Agregar foto del comprobante", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                        Text("Captura de la app del banco o foto del recibo", fontSize = 12.5.sp, color = ex.muted, textAlign = TextAlign.Center)
+                        Box(Modifier.padding(top = 8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 18.dp, vertical = 8.dp)) {
+                            Text("＋ Agregar foto", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+                }
+                StepTitle(3, "Número de referencia", "(opcional)")
+                TextInput(reference, onReference, "Referencia", placeholder = "Ej. 123456789")
+                Button(
+                    onClick = onSend,
+                    enabled = !busy && photo != null, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
+                ) {
+                    if (busy) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(10.dp)) }
+                    Text(if (busy) "Enviando…" else "Enviar comprobante", fontSize = 16.sp)
+                }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp)) {
+                    Icon(Icons.Rounded.Schedule, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Lo revisamos el mismo día. Mientras tanto sigues vendiendo normal; al aprobarlo, el plan se extiende solo y te llega el recibo por correo.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
     }
 }

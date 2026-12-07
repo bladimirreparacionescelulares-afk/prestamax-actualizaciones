@@ -414,6 +414,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.SessionTicket -> SessionTicketScreen(screen.id)
         Screen.Receivables -> ReceivablesScreen()
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()
+        Screen.MyPlan -> com.vitrinapos.ui.screens.MyPlanScreen()
+        is Screen.SettingsSection -> SettingsScreen(screen.key)
         Screen.SpaHome -> com.vitrinapos.ui.screens.SpaHomeScreen()
         Screen.WashHome -> com.vitrinapos.ui.screens.WashHomeScreen()
         Screen.WashBoard -> com.vitrinapos.ui.screens.WashBoardScreen()
@@ -649,7 +651,7 @@ private fun NoAccessScreen() {
         Spacer(Modifier.height(12.dp))
         Text("No tienes acceso a esta sección", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
-        Text("Pídele al administrador que te dé el permiso en Más → Usuarios.", color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text("Pídele al administrador que te dé el permiso en Configuración → Usuarios y PIN.", color = AppTheme.extra.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         androidx.compose.material3.OutlinedButton(onClick = { if (app.stack.isNotEmpty()) app.back() else app.selectTab(Screen.Home) }) { Text("Volver") }
     }
