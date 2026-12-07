@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.LocalCarWash
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Cloud
@@ -140,6 +141,7 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.LocalShipping, "Proveedores", "${suppliers.size} registrados", Screen.Suppliers))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
+        if (s.modInsurance) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.ReceiptLong, "Cuentas por pagar", "Compras a crédito, facturas de suplidores y gastos fijos", Screen.Payables))
@@ -466,6 +468,7 @@ fun SettingsScreen(section: String? = null) {
                 if (com.vitrinapos.Features.CARWASH || d.modCarwash) SwitchRow("Lavadero de vehículos",
                     if (planModules != null && "carwash" !in planModules) "Tu plan no lo incluye: pide que lo activen para verlo en el menú"
                     else "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos", d.modCarwash) { d = d.copy(modCarwash = it) }
+                SwitchRow("Seguros (ARS)", "Farmacia: cobrar con seguro, reclamaciones a las ARS, pagos y glosas", d.modInsurance) { d = d.copy(modInsurance = it) }
                 SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
                 SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
                 SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
@@ -516,6 +519,7 @@ fun SettingsScreen(section: String? = null) {
                 }
                 Text("Vitrina POS ${com.vitrinapos.AppInfo.VERSION} · equipo: ${app.graph.deviceName}", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
+            "seguros" -> InsurersSettings()
             "datos" -> DataAndBackup(
                 saved = saved,
                 onBackup = { backupDialog = true },

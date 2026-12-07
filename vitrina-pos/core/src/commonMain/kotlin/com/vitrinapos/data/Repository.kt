@@ -904,6 +904,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.VoidSale -> {
                         val sale = db.saleQueries.selectById(op.saleId).executeAsOneOrNull()
                         if (sale != null && sale.status != SaleStatus.VOID) {
+                            voidSaleInsurance(op.saleId, now)
                             if (db.inventoryQueries.returnsBySale(op.saleId).executeAsList().isNotEmpty())
                                 throw RuleException("Esta venta ya tiene devoluciones. Devuelve lo que falta desde Devolución.")
                             // Una venta con e-CF solo se anula con una nota de crédito E34 firmada.
@@ -915,8 +916,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             }
                             // Si la venta era de otro turno y se pagó en efectivo, el dinero sale de la caja de hoy.
                             val session = op.deviceId.takeIf { it.isNotBlank() }?.let { db.cashSessionQueries.selectOpen(it).executeAsOneOrNull() }
-                            if (session != null && sale.paymentMethod == PaymentMethods.CASH && sale.createdAt < session.openedAt && sale.total - sale.giftPaid > 0)
-                                db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, sale.total - sale.giftPaid, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
+                            if (session != null && sale.paymentMethod == PaymentMethods.CASH && sale.createdAt < session.openedAt && sale.total - sale.giftPaid - sale.insured > 0)
+                                db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, sale.total - sale.giftPaid - sale.insured, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
                             voidSaleGiftCards(op.saleId, now); db.paymentQueries.releaseSale(now, op.saleId)
                             // Paquetes de sesiones: si ya se usaron, no se anula; si no, quedan anulados.
                             val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
@@ -1106,6 +1107,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.LogEvent -> JsonNull
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
                     is Op.SetUserProfile -> { setUserProfileLocal(op); JsonNull }
+                    is Op.SaveInsurer -> JsonPrimitive(saveInsurerLocal(op, now))
+                    is Op.SetInsuranceRx -> { db.insuranceQueries.setAuthRx(if (op.rx) 1 else 0, op.doctor.trim().take(80), now, op.authId); JsonNull }
+                    is Op.CreateInsuranceClaim -> JsonPrimitive(createClaimLocal(op, now))
+                    is Op.PayInsuranceClaim -> { payClaimLocal(op, now); JsonNull }
+                    is Op.VoidInsuranceClaim -> { voidClaimLocal(op, now); JsonNull }
                     is Op.ClockPunch -> { clockLocal(op, now); JsonNull }
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
@@ -1767,6 +1773,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun returnSaleLocal(op: Op.ReturnSale, now: Long): Long {
         val sale = db.saleQueries.selectById(op.saleId).executeAsOneOrNull() ?: throw RuleException("La venta no existe")
         if (sale.status == SaleStatus.VOID) throw RuleException("Esta venta está anulada")
+        if (sale.insured > 0) throw RuleException("Una venta con seguro no se devuelve por partes: anúlala completa y, si hace falta, véndela otra vez.")
         if (op.reason.isBlank()) throw RuleException("Escribe el motivo de la devolución")
         val rules = currentSettings()
         if (rules.returnMaxDays > 0 && op.authorizedBy.isBlank() && now - sale.createdAt > rules.returnMaxDays * 86_400_000L)
@@ -2659,6 +2666,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.MarkCommissionPaid -> "Pagó comisión" to "${op.name} · ${Money.format(op.amount, currentSettings().currencySymbol)}"
             // Sin los datos personales en la actividad: solo quién.
             is Op.SetUserProfile -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió la ficha de un usuario" to it.name }
+            is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
+            is Op.CreateInsuranceClaim -> db.insuranceQueries.insurerById(op.insurerId).executeAsOneOrNull()?.let { "Armó una reclamación" to "${it.name} · ${Time.date(op.from)} al ${Time.date(op.to)}" }
+            is Op.PayInsuranceClaim -> db.insuranceQueries.claimById(op.claimId).executeAsOneOrNull()?.let {
+                "Anotó el pago de una ARS" to join("${it.insurerName} · reclamación #${it.number}", m(op.paid), if (op.glosses.isEmpty()) "" else "glosas ${m(op.glosses.sumOf { g -> g.amount })}")
+            }
+            is Op.VoidInsuranceClaim -> db.insuranceQueries.claimById(op.claimId).executeAsOneOrNull()?.let { "Deshizo una reclamación" to "${it.insurerName} · #${it.number}" }
             is Op.SaveBranch -> if (op.id == null) "Creó una sucursal" to op.name.trim()
                 else db.branchQueries.selectById(op.id).executeAsOneOrNull()?.let { old ->
                     when {
@@ -3197,6 +3210,95 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (amount > 0) db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, amount, note, user, now)
     }
 
+    // ---------- Farmacia: seguros (ARS), 1.72 ----------
+
+    /** Revisa la parte del seguro de una venta y devuelve cuánto cubre (0 si no lleva seguro). */
+    private fun checkInsurance(op: Op.RecordSale, total: Long, otherPaid: Long): Long {
+        val ins = op.insurance ?: return 0
+        val insurer = db.insuranceQueries.insurerById(ins.insurerId).executeAsOneOrNull()
+        if (insurer == null || insurer.active != 1L) throw RuleException("Esa ARS no está activa en Configuración → Seguros (ARS)")
+        if (ins.authCode.isBlank()) throw RuleException("Escribe el número de autorización que dio ${insurer.name}")
+        if (ins.affiliate.isBlank()) throw RuleException("Escribe el número de afiliado del cliente")
+        if (ins.covered <= 0) throw RuleException("Escribe cuánto cubre ${insurer.name}")
+        if (ins.covered > total) throw RuleException("Lo que cubre la ARS no puede pasar del total de la venta")
+        if (otherPaid > 0) throw RuleException("Una venta con seguro no se combina con tarjetas de regalo ni pagos en línea")
+        if (op.paymentMethod == PaymentMethods.CREDIT || op.paymentMethod == PaymentMethods.GIFT) throw RuleException("El copago de una venta con seguro se cobra en efectivo, tarjeta o transferencia")
+        if (insurer.requireRx == 1L && !ins.rx && !op.offline) throw RuleException("${insurer.name} pide la receta: márcala como recibida para cobrar")
+        // La misma autorización no se cobra dos veces (una venta hecha sin conexión entra igual y queda a la vista).
+        if (!op.offline && db.insuranceQueries.authByCode(ins.insurerId, ins.authCode).executeAsList().isNotEmpty())
+            throw RuleException("La autorización ${ins.authCode.trim()} de ${insurer.name} ya se usó en otra venta")
+        return ins.covered
+    }
+
+    /** Al anular una venta con seguro: su autorización se anula; si ya está en una reclamación, primero hay que deshacerla. */
+    private fun voidSaleInsurance(saleId: Long, now: Long) {
+        val a = db.insuranceQueries.authBySale(saleId).executeAsOneOrNull() ?: return
+        if (a.status == InsuranceStatus.VOID) return
+        if (a.status != InsuranceStatus.OPEN) {
+            val n = a.claimId?.let { db.insuranceQueries.claimById(it).executeAsOneOrNull()?.number }
+            throw RuleException("Esta venta está en la reclamación #${n ?: ""} de ${a.insurerName}. Deshaz la reclamación antes de anularla.")
+        }
+        db.insuranceQueries.setAuthStatus(InsuranceStatus.VOID, now, a.id)
+    }
+
+    private fun saveInsurerLocal(op: Op.SaveInsurer, now: Long): Long {
+        val name = op.name.trim()
+        if (name.isBlank()) throw RuleException("Escribe el nombre de la ARS")
+        if (op.coveragePct !in 0..100) throw RuleException("La cobertura va de 0 a 100 %")
+        val rnc = op.rnc.filter { it.isDigit() || it == '-' }.trim()
+        db.insuranceQueries.insurers().executeAsList().firstOrNull { it.id != op.id && it.name.trim().equals(name, ignoreCase = true) }
+            ?.let { throw RuleException("Ya tienes una ARS llamada ${it.name}") }
+        return if (op.id == null) {
+            db.insuranceQueries.insertInsurer(name, rnc, op.coveragePct.toLong(), op.payDays.coerceIn(0, 365).toLong(), op.pharmacyCode.trim(), op.portalUrl.trim(),
+                if (op.requireRx) 1 else 0, if (op.active) 1 else 0, now, now)
+            db.insuranceQueries.lastId().executeAsOne()
+        } else {
+            db.insuranceQueries.updateInsurer(name, rnc, op.coveragePct.toLong(), op.payDays.coerceIn(0, 365).toLong(), op.pharmacyCode.trim(), op.portalUrl.trim(),
+                if (op.requireRx) 1 else 0, if (op.active) 1 else 0, now, op.id)
+            op.id
+        }
+    }
+
+    private fun createClaimLocal(op: Op.CreateInsuranceClaim, now: Long): Long {
+        val insurer = db.insuranceQueries.insurerById(op.insurerId).executeAsOneOrNull() ?: throw RuleException("Esa ARS no existe")
+        if (op.to < op.from) throw RuleException("La fecha final va después de la inicial")
+        val auths = db.insuranceQueries.authsOpen(op.insurerId, op.from, op.to).executeAsList()
+        if (auths.isEmpty()) throw RuleException("${insurer.name} no tiene ventas por reclamar en esas fechas")
+        val total = auths.sumOf { it.covered }
+        db.insuranceQueries.insertClaim(db.insuranceQueries.nextClaimNumber().executeAsOne(), insurer.id, insurer.name, op.from, op.to, total, auths.size.toLong(), op.user, now, now)
+        val id = db.insuranceQueries.lastId().executeAsOne()
+        tagBranch("insuranceClaim", id)
+        auths.forEach { db.insuranceQueries.setAuthClaim(id, InsuranceStatus.CLAIMED, now, it.id) }
+        return id
+    }
+
+    private fun payClaimLocal(op: Op.PayInsuranceClaim, now: Long) {
+        val c = db.insuranceQueries.claimById(op.claimId).executeAsOneOrNull() ?: throw RuleException("Esa reclamación no existe")
+        if (c.status == InsuranceStatus.VOID) throw RuleException("Esa reclamación está deshecha")
+        if (op.paid < 0 || op.glosses.any { it.amount <= 0 }) throw RuleException("Revisa los montos")
+        val auths = db.insuranceQueries.authsOfClaim(c.id).executeAsList().associateBy { it.id }
+        op.glosses.forEach { g ->
+            val a = auths[g.authId] ?: throw RuleException("Esa autorización no es de esta reclamación")
+            if (g.amount + a.gloss > a.covered) throw RuleException("La glosa de ${a.authCode} pasa de lo que cubría (${Money.format(a.covered, currentSettings().currencySymbol)})")
+            if (g.reason.isBlank()) throw RuleException("Escribe el motivo de la glosa de ${a.authCode}")
+        }
+        val gloss = c.gloss + op.glosses.sumOf { it.amount }
+        val paid = c.paid + op.paid
+        if (op.paid == 0L && op.glosses.isEmpty()) throw RuleException("Escribe lo que pagó la ARS")
+        if (paid + gloss > c.total) throw RuleException("Lo pagado más lo glosado (${Money.format(paid + gloss, currentSettings().currencySymbol)}) pasa de lo reclamado (${Money.format(c.total, currentSettings().currencySymbol)})")
+        op.glosses.forEach { g -> val a = auths.getValue(g.authId); db.insuranceQueries.setAuthGloss(a.gloss + g.amount, g.reason.trim().take(120), now, a.id) }
+        val done = paid + gloss >= c.total
+        db.insuranceQueries.setClaimPaid(paid, gloss, now, op.method, if (done) InsuranceStatus.PAID else InsuranceStatus.CLAIMED, now, c.id)
+        if (done) auths.values.forEach { db.insuranceQueries.setAuthStatus(InsuranceStatus.PAID, now, it.id) }
+    }
+
+    private fun voidClaimLocal(op: Op.VoidInsuranceClaim, now: Long) {
+        val c = db.insuranceQueries.claimById(op.claimId).executeAsOneOrNull() ?: throw RuleException("Esa reclamación no existe")
+        if (c.paid > 0 || c.gloss > 0) throw RuleException("Esa reclamación ya tiene pagos anotados: no se puede deshacer")
+        db.insuranceQueries.authsOfClaim(c.id).executeAsList().forEach { db.insuranceQueries.setAuthClaim(null, InsuranceStatus.OPEN, now, it.id) }
+        db.insuranceQueries.setClaimStatus(InsuranceStatus.VOID, now, c.id)
+    }
+
     private fun insertSale(op: Op.RecordSale, number: Long): Long {
         if (db.branchQueries.selectById(opBranch).executeAsOneOrNull()?.warehouse == 1L)
             throw RuleException("Este equipo está en un almacén: los almacenes guardan mercancía pero no venden. Cámbialo a una sucursal en Trabajo en red.")
@@ -3213,7 +3315,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val giftPaid = checkGiftPays(op, totals.total, op.createdAt)
         // Lo pagado en línea (depósito de la reserva) tampoco entra a la caja.
         val prepaid = checkPrepaid(op, totals.total - giftPaid)
-        val due = totals.total - giftPaid - prepaid
+        // Farmacia: lo que cubre la ARS no entra a la caja; el cliente paga el resto (copago).
+        val insured = checkInsurance(op, totals.total, giftPaid + prepaid)
+        val due = totals.total - giftPaid - prepaid - insured
         val cash = op.paymentMethod == PaymentMethods.CASH
         val credit = op.paymentMethod == PaymentMethods.CREDIT
         if (credit) checkCredit(op, due)
@@ -3227,6 +3331,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val saleId = db.saleQueries.lastId().executeAsOne()
         tagBranch("sale", saleId)
         if (giftPaid > 0) db.saleQueries.setGiftPaid(giftPaid, saleId)
+        op.insurance?.let { ins ->
+            db.saleQueries.setInsured(insured, saleId)
+            db.insuranceQueries.insertAuth(saleId, ins.insurerId, ins.insurerName.trim(), ins.affiliate.trim().take(40), ins.patient.trim().ifBlank { op.clientName }.take(80),
+                ins.authCode.trim().take(40), insured, totals.total, totals.total - insured, if (ins.rx) 1 else 0, ins.doctor.trim().take(80), op.userName, op.createdAt, op.createdAt)
+            tagBranch("insuranceAuth", db.insuranceQueries.lastId().executeAsOne())
+        }
         applyGiftCards(op, lines, saleId)
         op.prepaid.forEach { db.paymentQueries.setSale(saleId, op.createdAt, it) }
         // Venta a crédito: queda el saldo con su vencimiento; el abono inicial es el primer recibo.
@@ -3317,6 +3427,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             pid = -(System.currentTimeMillis() * 10 + (0..9).random())
             val number = -(pending + 1)
             val totals = totalsFor(op.lines, op.discount)
+            val insured = op.insurance?.covered?.coerceIn(0, totals.total) ?: 0L
             val cash = op.paymentMethod == PaymentMethods.CASH
             db.transaction {
                 // Sin conexión la caja firma con su propio bloque de números y su copia del certificado.
@@ -3339,10 +3450,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "tax" to JsonPrimitive(totals.tax), "total" to JsonPrimitive(totals.total),
                     "costTotal" to JsonPrimitive(op.lines.sumOf { (it.qty * it.cost).roundToLong() }),
                     "taxIncluded" to JsonPrimitive(if (totals.taxIncluded) 1 else 0), "paymentMethod" to JsonPrimitive(op.paymentMethod),
-                    "received" to JsonPrimitive(if (cash || op.paymentMethod == PaymentMethods.CREDIT) op.received else totals.total),
+                    "received" to JsonPrimitive(if (cash || op.paymentMethod == PaymentMethods.CREDIT) op.received else totals.total - insured),
                     "balance" to JsonPrimitive(if (op.paymentMethod == PaymentMethods.CREDIT) (totals.total - op.received).coerceAtLeast(0) else 0),
                     "dueAt" to (if (op.paymentMethod == PaymentMethods.CREDIT) JsonPrimitive(creditDue(op)) else JsonNull),
-                    "changeDue" to JsonPrimitive(if (cash) (op.received - totals.total).coerceAtLeast(0) else 0),
+                    "changeDue" to JsonPrimitive(if (cash) (op.received - (totals.total - insured)).coerceAtLeast(0) else 0),
+                    "insured" to JsonPrimitive(insured),
                     "status" to JsonPrimitive(SaleStatus.OK), "quoteId" to (op.quoteId?.let { JsonPrimitive(it) } ?: JsonNull),
                     "createdAt" to JsonPrimitive(op.createdAt), "deviceId" to JsonPrimitive(op.deviceId),
                     "userId" to (op.userId?.let { JsonPrimitive(it) } ?: JsonNull), "userName" to JsonPrimitive(op.userName),
@@ -3964,16 +4076,37 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         washTicketId: Long? = null,
         washPlan: WashPlanSale? = null,
         prepaid: List<Long> = emptyList(),
+        insurance: SaleInsurance? = null,
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
+            insurance = insurance,
         )
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
         return once(op.copy(createdAt = 0), keepMs = 0) { recordSaleOp(op) }
     }
+
+    // ---------- Seguros (ARS): pantallas ----------
+
+    val insurers: StateFlow<List<com.vitrinapos.db.Insurer>> = db.insuranceQueries.insurers().asFlow().mapToList(io)
+        .stateIn(scope, SharingStarted.Eagerly, db.insuranceQueries.insurers().executeAsList())
+
+    /** Ventas con seguro (sin las anuladas), de la más nueva a la más vieja. */
+    fun insuranceAuthsFlow() = db.insuranceQueries.authsAll().asFlow().mapToList(io)
+    fun insuranceClaimsFlow() = db.insuranceQueries.claims().asFlow().mapToList(io)
+    suspend fun insuranceForSale(saleId: Long) = withContext(io) { db.insuranceQueries.authBySale(saleId).executeAsOneOrNull() }
+    suspend fun claimById(id: Long) = withContext(io) { db.insuranceQueries.claimById(id).executeAsOneOrNull() }
+    suspend fun authsOfClaim(id: Long) = withContext(io) { db.insuranceQueries.authsOfClaim(id).executeAsList() }
+
+    suspend fun saveInsurer(id: Long?, name: String, rnc: String, pct: Int, payDays: Int, code: String, portal: String, requireRx: Boolean, active: Boolean): Long =
+        run(Op.SaveInsurer(id, name, rnc, pct, payDays, code, portal, requireRx, active)).asId()
+    suspend fun setInsuranceRx(authId: Long, rx: Boolean, doctor: String) { run(Op.SetInsuranceRx(authId, rx, doctor)) }
+    suspend fun createInsuranceClaim(insurerId: Long, from: Long, to: Long): Long = run(Op.CreateInsuranceClaim(insurerId, from, to, userName)).asId()
+    suspend fun payInsuranceClaim(claimId: Long, paid: Long, method: String, glosses: List<InsuranceGloss>) { run(Op.PayInsuranceClaim(claimId, paid, method, glosses, userName)) }
+    suspend fun voidInsuranceClaim(claimId: Long) { run(Op.VoidInsuranceClaim(claimId)) }
 
     private suspend fun recordSaleOp(op: Op.RecordSale): Long {
         val lines = op.lines; val giftPays = op.giftPays
@@ -4593,7 +4726,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return session.openingAmount + sales.filter {
             it.status == SaleStatus.OK && it.paymentMethod == PaymentMethods.CASH &&
                 (session.deviceId.isBlank() || it.deviceId == session.deviceId)
-        }.sumOf { it.total - it.giftPaid } + moves.sumOf { CashMoveType.sign(it.type) * it.amount } + cashCollected(session)
+        }.sumOf { it.total - it.giftPaid - it.insured } + moves.sumOf { CashMoveType.sign(it.type) * it.amount } + cashCollected(session)
     }
 
     /** Abonos a crédito cobrados en efectivo en esta caja. */
@@ -4614,7 +4747,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val sales = db.saleQueries.selectBetween(session.openedAt, session.closedAt ?: Long.MAX_VALUE).executeAsList()
             .filter { it.status == SaleStatus.OK && (session.deviceId.isBlank() || it.deviceId == session.deviceId) }
         val moves = db.cashSessionQueries.movesBySession(session.id).executeAsList()
-        fun by(m: String) = sales.filter { it.paymentMethod == m }.sumOf { it.total - it.giftPaid }
+        fun by(m: String) = sales.filter { it.paymentMethod == m }.sumOf { it.total - it.giftPaid - it.insured }
         CashSummary(
             session.openingAmount, by(PaymentMethods.CASH), by(PaymentMethods.CARD), by(PaymentMethods.TRANSFER),
             moves.filter { it.type == CashMoveType.IN }.sumOf { it.amount },

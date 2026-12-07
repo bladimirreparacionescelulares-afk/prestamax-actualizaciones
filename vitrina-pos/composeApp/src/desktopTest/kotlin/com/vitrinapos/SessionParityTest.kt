@@ -159,7 +159,7 @@ class SessionParityTest {
         val graph = cloudGraph("Sucursal Norte")
         val b = graph.repo.db.branchQueries.selectAll().executeAsList().first { it.name == "Sucursal Norte" }
         val norte = b.id
-        val sale = com.vitrinapos.db.Sale(1, 7, null, "", 100000, 0, 15254, 100000, 50000, 1, "Efectivo", 100000, 0, "OK", null, 0, "d", null, "María", norte, 0, null, 0)
+        val sale = com.vitrinapos.db.Sale(1, 7, null, "", 100000, 0, 15254, 100000, 50000, 1, "Efectivo", 100000, 0, "OK", null, 0, "d", null, "María", norte, 0, null, 0, 0)
         val text = com.vitrinapos.print.Ticket.forSale(graph.repo.settings.value, sale, emptyList(), branch = b).preview()
         assertTrue("Sucursal Norte" in text && "Calle del Sol #12" in text && "809-555-0199" in text, text)
         graph.repo.close()

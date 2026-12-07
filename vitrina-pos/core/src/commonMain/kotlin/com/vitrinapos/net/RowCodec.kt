@@ -40,7 +40,7 @@ object RowCodec {
         t(
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
-            "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L, "giftPaid" to L,
+            "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L, "giftPaid" to L, "insured" to L,
         ),
         // Tarjetas de regalo: lotes, cada tarjeta y lo que se pagó con ellas.
         t(
@@ -202,6 +202,15 @@ object RowCodec {
             "createdAt" to L, "receivedAt" to L, "receivedBy" to S, "receiveNote" to S,
         ),
         t("transferItem", "id" to L, "transferId" to L, "productId" to L, "name" to S, "qty" to D, "received" to D, "serials" to S, "cost" to L),
+        // Farmacia: ARS, ventas con seguro y reclamaciones (1.72).
+        t("insurer", "id" to L, "name" to S, "rnc" to S, "coveragePct" to L, "payDays" to L, "pharmacyCode" to S, "portalUrl" to S,
+            "requireRx" to L, "active" to L, "createdAt" to L, "updatedAt" to L),
+        t("insuranceAuth", "id" to L, "saleId" to L, "insurerId" to L, "insurerName" to S, "affiliate" to S, "patient" to S, "authCode" to S,
+            "covered" to L, "saleTotal" to L, "copay" to L, "rx" to L, "doctor" to S, "claimId" to L, "status" to S, "gloss" to L,
+            "glossReason" to S, "branchId" to L, "userName" to S, "createdAt" to L, "updatedAt" to L),
+        t("insuranceClaim", "id" to L, "number" to L, "insurerId" to L, "insurerName" to S, "fromAt" to L, "toAt" to L, "total" to L,
+            "count" to L, "status" to S, "paid" to L, "gloss" to L, "paidAt" to L, "paidMethod" to S, "userName" to S, "branchId" to L,
+            "createdAt" to L, "updatedAt" to L),
     ).associateBy { it.name }
 
     fun read(driver: SqlDriver, table: String, key: String): JsonObject? {

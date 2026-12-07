@@ -76,6 +76,9 @@ object Rules {
     /** Permiso que necesita el usuario para la operación (null = cualquiera que haya entrado). */
     fun permissionFor(op: Op): List<Permission>? = when (op) {
         is Op.SaveSettings -> listOf(Permission.SETTINGS)
+        is Op.SaveInsurer -> listOf(Permission.SETTINGS)
+        is Op.SetInsuranceRx -> listOf(Permission.SELL, Permission.REPORTS)
+        is Op.CreateInsuranceClaim, is Op.PayInsuranceClaim, is Op.VoidInsuranceClaim -> listOf(Permission.REPORTS)
         is Op.SaveCategory, is Op.SaveProduct -> listOf(Permission.CATALOG_EDIT)
         is Op.DeleteCategory, is Op.DeleteProduct, is Op.DeleteClient, is Op.DeleteSupplier, is Op.DeleteQuote -> listOf(Permission.DELETE_RECORDS)
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
@@ -167,6 +170,8 @@ object Rules {
             is Op.UseSession -> op.copy(user = name, deviceId = deviceId)
             is Op.CreateGiftBatch -> op.copy(user = name)
             is Op.SavePayable -> op.copy(user = name)
+            is Op.CreateInsuranceClaim -> op.copy(user = name)
+            is Op.PayInsuranceClaim -> op.copy(user = name)
             is Op.MoveStock -> op.copy(user = name)
             is Op.ImportProducts -> op.copy(user = name)
             is Op.SaveWashTicket -> op.copy(user = name)

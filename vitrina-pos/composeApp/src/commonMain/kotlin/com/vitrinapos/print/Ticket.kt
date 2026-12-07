@@ -219,6 +219,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
         fun forSale(
             s: AppSettings, sale: Sale, items: List<SaleItem>, reprint: Boolean = false, repair: com.vitrinapos.db.RepairOrder? = null,
             ecf: com.vitrinapos.db.EcfDoc? = null, branch: com.vitrinapos.db.Branch? = null,
+            insurance: com.vitrinapos.db.InsuranceAuth? = null,
         ): Ticket {
             val t = of(s)
             val modern = t.design == Design.MODERN
@@ -278,6 +279,15 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             }
             if (modern) t.separator('.') else t.separator()
             totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L)
+            // Farmacia: lo que cubre el seguro y lo que paga el cliente (1.72).
+            val ins = insurance?.takeIf { sale.insured > 0 }
+            if (ins != null) {
+                if (modern) t.separator('.') else t.separator()
+                t.pair("Cubre ${ins.insurerName.uppercase()}".take(t.width - 12), "-" + Money.plain(sale.insured))
+                t.left("Afiliado ${ins.affiliate}")
+                t.left("Autorización ${ins.authCode}")
+                t.pair("PAGA EL CLIENTE", Money.plain(sale.total - sale.insured), Style.Bold)
+            }
             // Pago.
             val units = items.sumOf { it.qty }
             if (sale.paymentMethod == PaymentMethods.CASH) {
@@ -308,6 +318,11 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 t.blank(); t.blank()
                 t.center("______________________________".take(t.width - 4))
                 t.center("Recibí conforme")
+            }
+            if (ins != null) {
+                t.blank(); t.blank()
+                t.center("______________________________".take(t.width - 4))
+                t.center("Firma del afiliado")
             }
             if (sale.paymentMethod == PaymentMethods.CREDIT && !reprint) {
                 t.blank(); t.blank()

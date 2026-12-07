@@ -1,0 +1,63 @@
+-- Farmacia (1.72): las ARS con las que trabaja el negocio.
+CREATE TABLE insurer (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  rnc TEXT NOT NULL DEFAULT '',
+  coveragePct INTEGER NOT NULL DEFAULT 70,
+  payDays INTEGER NOT NULL DEFAULT 45,
+  pharmacyCode TEXT NOT NULL DEFAULT '',
+  portalUrl TEXT NOT NULL DEFAULT '',
+  requireRx INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Cada venta con seguro: lo que cubre la ARS con su autorización (status OPEN por reclamar, CLAIMED, PAID, VOID).
+CREATE TABLE insuranceAuth (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  saleId INTEGER NOT NULL,
+  insurerId INTEGER NOT NULL,
+  insurerName TEXT NOT NULL,
+  affiliate TEXT NOT NULL DEFAULT '',
+  patient TEXT NOT NULL DEFAULT '',
+  authCode TEXT NOT NULL,
+  covered INTEGER NOT NULL,
+  saleTotal INTEGER NOT NULL,
+  copay INTEGER NOT NULL,
+  rx INTEGER NOT NULL DEFAULT 0,
+  doctor TEXT NOT NULL DEFAULT '',
+  claimId INTEGER,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  gloss INTEGER NOT NULL DEFAULT 0,
+  glossReason TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX insuranceAuth_insurer ON insuranceAuth(insurerId, status);
+CREATE INDEX insuranceAuth_sale ON insuranceAuth(saleId);
+CREATE INDEX insuranceAuth_claim ON insuranceAuth(claimId);
+-- Reclamación: las autorizaciones de un período que se le cobran a una ARS (CLAIMED, PAID, VOID).
+CREATE TABLE insuranceClaim (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number INTEGER NOT NULL,
+  insurerId INTEGER NOT NULL,
+  insurerName TEXT NOT NULL,
+  fromAt INTEGER NOT NULL,
+  toAt INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  count INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'CLAIMED',
+  paid INTEGER NOT NULL DEFAULT 0,
+  gloss INTEGER NOT NULL DEFAULT 0,
+  paidAt INTEGER,
+  paidMethod TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX insuranceClaim_insurer ON insuranceClaim(insurerId, status);
+-- Lo que cubrió el seguro (ARS) en una venta de farmacia: no entra a la caja.
+ALTER TABLE sale ADD COLUMN insured INTEGER NOT NULL DEFAULT 0;

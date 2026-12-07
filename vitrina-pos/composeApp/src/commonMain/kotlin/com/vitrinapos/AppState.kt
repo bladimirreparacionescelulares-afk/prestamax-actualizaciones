@@ -133,6 +133,10 @@ sealed interface Screen {
     data object PayPlan : Screen
     /** Mi plan (1.70): plan, días, uso, lo que incluye y pagos. */
     data object MyPlan : Screen
+    /** Farmacia: lo que deben las ARS, reclamaciones y glosas (1.72). */
+    data object Insurance : Screen
+    data class InsurerClaims(val insurerId: Long) : Screen
+    data class InsuranceClaimDetail(val claimId: Long) : Screen
     /** Una parte de Configuración (1.70): "impuestos", "ventas", "impresora"… */
     data class SettingsSection(val key: String) : Screen
     /** Recibo de un abono a crédito. */
@@ -311,6 +315,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
             Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
+            Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
             else -> true
         }
     }
@@ -423,6 +428,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val cartGiftPays = mutableStateListOf<com.vitrinapos.data.GiftPay>()
     /** Depósitos pagados en línea (ids de cobros) que se descuentan de esta venta. */
     val cartPrepaid = mutableStateListOf<Long>()
+    /** Farmacia: lo que cubre el seguro en la venta del carrito (1.72). */
+    var cartInsurance by mutableStateOf<com.vitrinapos.data.SaleInsurance?>(null)
 
     val cartCount: Double get() = cart.sumOf { it.qty }
 
@@ -655,7 +662,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null
     }
 
     // ---------- Lavadero ----------
@@ -885,6 +892,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
         Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan -> listOf(Permission.SETTINGS)
+        Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> listOf(Permission.REPORTS)
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm, Screen.PurchaseEcf -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)

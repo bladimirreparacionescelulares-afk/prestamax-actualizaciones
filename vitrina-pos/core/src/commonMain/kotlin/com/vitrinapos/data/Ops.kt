@@ -97,6 +97,8 @@ sealed class Op {
         val washPlan: WashPlanSale? = null,
         /** Depósitos pagados en línea (cobros aprobados) que se descuentan de esta venta. */
         val prepaid: List<Long> = emptyList(),
+        /** Farmacia: la parte que cubre el seguro (ARS) con su autorización; el cliente paga el resto. */
+        val insurance: SaleInsurance? = null,
     ) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
@@ -547,6 +549,31 @@ sealed class Op {
         val id: Long, val photo: String = "", val phone: String = "", val cedula: String = "", val jobTitle: String = "", val hiredAt: Long = 0,
         val address: String = "", val emergencyName: String = "", val emergencyPhone: String = "", val notes: String = "",
     ) : Op()
+
+    // ---------- Farmacia: seguros (ARS), 1.72 ----------
+
+    /** Una ARS con la que trabaja el negocio (nueva o cambiada). Devuelve su id. */
+    @Serializable @SerialName("insurer")
+    data class SaveInsurer(
+        val id: Long?, val name: String, val rnc: String, val coveragePct: Int, val payDays: Int, val pharmacyCode: String = "",
+        val portalUrl: String = "", val requireRx: Boolean = true, val active: Boolean = true,
+    ) : Op()
+
+    /** Marca (o corrige) la receta de una venta con seguro. */
+    @Serializable @SerialName("insuranceRx")
+    data class SetInsuranceRx(val authId: Long, val rx: Boolean, val doctor: String) : Op()
+
+    /** Arma la reclamación de una ARS con sus autorizaciones por reclamar entre [from] y [to]. Devuelve su id. */
+    @Serializable @SerialName("insuranceClaim")
+    data class CreateInsuranceClaim(val insurerId: Long, val from: Long, val to: Long, val user: String = "") : Op()
+
+    /** Pago de la ARS a una reclamación, con lo que glosó (no pagó) y por qué. Puede llegar en partes. */
+    @Serializable @SerialName("insurancePay")
+    data class PayInsuranceClaim(val claimId: Long, val paid: Long, val method: String, val glosses: List<InsuranceGloss> = emptyList(), val user: String = "") : Op()
+
+    /** Deshace una reclamación sin pagos: sus autorizaciones vuelven a "por reclamar". */
+    @Serializable @SerialName("insuranceClaimVoid")
+    data class VoidInsuranceClaim(val claimId: Long) : Op()
 
     companion object {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "op" }

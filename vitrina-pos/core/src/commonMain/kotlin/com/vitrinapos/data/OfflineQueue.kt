@@ -33,7 +33,7 @@ object OfflineQueue {
         is Op.SavePurchase, is Op.SavePayable, is Op.PayPayable,
         is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.UseSession,
         is Op.SetRepairStatus, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded,
-        is Op.ClockPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent,
+        is Op.ClockPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent, is Op.SaveInsurer, is Op.SetInsuranceRx,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.

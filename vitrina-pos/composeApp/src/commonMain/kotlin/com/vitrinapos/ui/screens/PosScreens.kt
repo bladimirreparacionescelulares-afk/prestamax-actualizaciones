@@ -594,7 +594,9 @@ fun CheckoutScreen() {
     val prepaidList = unapplied.filter { it.id in app.cartPrepaid }
     val prepaidTotal = prepaidList.sumOf { it.amount }
     val prepaidOver = prepaidTotal > totals.total - giftTotal
-    val due = (totals.total - giftTotal - prepaidTotal).coerceAtLeast(0)
+    // Farmacia: lo que cubre el seguro (ARS) no lo paga el cliente (1.72).
+    val insured = app.cartInsurance?.covered?.coerceIn(0, totals.total) ?: 0L
+    val due = (totals.total - giftTotal - prepaidTotal - insured).coerceAtLeast(0)
     val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
     val change = (received ?: due) - due
     val bigConsumo = s.fiscalEnabled && ecfType == com.vitrinapos.fiscal.EcfType.CONSUMO && totals.total >= com.vitrinapos.fiscal.Ecf.RFCE_LIMIT
@@ -621,7 +623,8 @@ fun CheckoutScreen() {
     val packageOk = !hasPackage || (if (gift) giftTo != null else app.cartClient != null)
     // Un plan del lavadero necesita su cliente (la membresía queda a su nombre).
     val washPlanOk = app.cartWashPlan == null || app.cartClient != null
-    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
+    val insuranceOk = insured == 0L || (giftTotal == 0L && prepaidTotal == 0L && !credit)
+    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -649,6 +652,7 @@ fun CheckoutScreen() {
                     washTicketId = app.cartWashId,
                     prepaid = prepaidList.map { it.id },
                     washPlan = app.cartWashPlan?.takeIf { wp -> app.cart.any { it.productId == wp.productId } },
+                    insurance = app.cartInsurance,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -665,7 +669,7 @@ fun CheckoutScreen() {
             if (print) {
                 val sale = app.repo.saleById(saleId)
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
-                if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId)))
+                if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId)))
             }
             app.replace(Screen.SaleDetail(saleId))
             if (wasGift) app.repo.packagesOfSale(saleId).firstOrNull { it.giftFrom.isNotBlank() }?.let { app.open(Screen.GiftCard(it.id)) }
@@ -751,13 +755,15 @@ fun CheckoutScreen() {
                     com.vitrinapos.ui.components.TextInput(giftFrom, { giftFrom = it }, "De parte de")
                 } else if (app.cartClient == null) Text("Elige el cliente (arriba) para que el paquete quede en su ficha.", fontSize = 12.sp, color = AppTheme.extra.warn)
             }
-            CheckoutGiftCards(due)
+            if (s.modInsurance) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
+            if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)
             if (due == 0L && prepaidTotal > 0) Text("Toda la venta ya está pagada en línea.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
-            else Text("Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
+            else Text(if (insured > 0) "El cliente paga ${Money.format(due, s.currencySymbol)} con" else "Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
             if (payMethod != PaymentMethods.GIFT) {
-            val methods = if (app.can(com.vitrinapos.data.Permission.SELL_CREDIT)) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all
+            val methods = if (app.can(com.vitrinapos.data.Permission.SELL_CREDIT) && insured == 0L) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all
+            if (insured > 0 && method == PaymentMethods.CREDIT) method = PaymentMethods.CASH
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 methods.forEachIndexed { i, m ->
                     SegmentedButton(

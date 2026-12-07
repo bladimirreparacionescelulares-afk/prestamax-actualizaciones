@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Lock
@@ -79,7 +80,7 @@ internal class SettingsEntry(
     val subtitle: (AppState) -> String,
 ) {
     fun visible(app: AppState, admin: Boolean): Boolean = (!adminOnly || admin) && (target == null || app.allows(target)) &&
-        (key != "plan" || app.graph.cloud != null)
+        (key != "plan" || app.graph.cloud != null) && (key != "seguros" || app.settingsNow.modInsurance)
     fun matches(q: String): Boolean {
         val n = norm(q)
         return n.isBlank() || norm("$title $hint $words").contains(n)
@@ -101,6 +102,10 @@ internal fun settingsEntries(): List<SettingsEntry> = listOf(
             listOfNotNull("Taller".takeIf { s.modTaller }, "IMEI".takeIf { s.modImei }, "Variantes".takeIf { s.modVariants },
                 "Lavadero".takeIf { s.modCarwash }, "Masajes".takeIf { s.modSpa }, "Cotizaciones".takeIf { s.modQuotes }).joinToString(", ").ifBlank { "Ninguno extra" }
         }
+    },
+    SettingsEntry("seguros", Icons.Rounded.HealthAndSafety, Color(0xFF1E63C6), "Seguros (ARS)", "Las ARS con las que trabaja tu farmacia", SETTINGS_GROUPS[0],
+        "ars seguro farmacia senasa humano universal palic cobertura autorizacion reclamacion") { app ->
+        app.repo.insurers.value.count { it.active == 1L }.let { if (it == 0) "Sin ARS" else "$it ${if (it == 1) "ARS activa" else "ARS activas"}" }
     },
     SettingsEntry("impresora", Icons.Rounded.Print, Color(0xFF455A64), "Impresora y ticket", "La impresora de tickets de este equipo y cómo sale el ticket", SETTINGS_GROUPS[1],
         "impresora ticket papel 58 80 bluetooth gaveta logo acentos codigo de barras mensaje", adminOnly = false) { app ->

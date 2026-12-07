@@ -332,6 +332,10 @@ class Fiscal(private val repo: Repository) {
                 d.copy(payments = (rest + EcfPayment(EcfPay.CARD, pre)).filter { it.amount > 0 }.groupBy { it.form }.map { (f, l) -> EcfPayment(f, l.sumOf { it.amount }) })
             }
         }.let { d ->
+            // Farmacia: lo que cubre la ARS va como "otras formas de pago"; el cliente paga el resto con la suya (1.72).
+            val ins = op.insurance?.covered?.coerceIn(0, total) ?: 0L
+            if (ins == 0L) d else d.copy(payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total - ins), EcfPayment(EcfPay.OTHER, ins)).filter { it.amount > 0 })
+        }.let { d ->
             // Venta a crédito: tipo de pago "Crédito", fecha límite y plazo; el abono inicial va con su forma de pago (2.8).
             if (op.paymentMethod != PaymentMethods.CREDIT) d else {
                 val down = op.received.coerceIn(0, total)

@@ -204,8 +204,10 @@ fun SaleDetailScreen(id: Long) {
     var authVoid by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var voidReason by remember { mutableStateOf("") }
+    // Farmacia: lo que cubrió el seguro sale en el ticket (1.72).
+    val insurance by androidx.compose.runtime.produceState<com.vitrinapos.db.InsuranceAuth?>(null, sale.id, sale.insured) { value = if (sale.insured > 0) app.repo.insuranceForSale(sale.id) else null }
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId))
-        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId))
+        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance)
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
     val returns by produceState(emptyList<com.vitrinapos.db.SaleReturn>(), id, refresh) { value = app.repo.returnsBySale(id) }
@@ -228,7 +230,8 @@ fun SaleDetailScreen(id: Long) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Venta registrada", fontWeight = FontWeight.Bold, color = AppTheme.extra.ok, fontSize = 17.sp)
-                        Text(Money.format(sale.total, s.currencySymbol) + " · " + sale.paymentMethod, color = AppTheme.extra.ok)
+                        Text(Money.format(sale.total - sale.insured, s.currencySymbol) + " · " + sale.paymentMethod, color = AppTheme.extra.ok)
+                        if (sale.insured > 0) Text("+ ${Money.format(sale.insured, s.currencySymbol)} que cubre ${insurance?.insurerName ?: "el seguro"}", color = AppTheme.extra.ok, fontSize = 13.sp)
                     }
                     if (sale.paymentMethod == PaymentMethods.CASH && sale.changeDue > 0) {
                         Column(horizontalAlignment = Alignment.End) {
@@ -321,7 +324,7 @@ fun SaleDetailScreen(id: Long) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
-                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId))) { app.open(Screen.Settings) }
+                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance)) { app.open(Screen.Settings) }
                     }
                     SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
                     if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))
@@ -510,8 +513,10 @@ fun ReportsScreen() {
             AppCard {
                 (PaymentMethods.all + PaymentMethods.CREDIT).forEach { m ->
                     val list = sales.filter { it.paymentMethod == m }
-                    if (m != PaymentMethods.CREDIT || list.isNotEmpty()) KeyValue("$m · ${list.size}", Money.format(list.sumOf { it.total - it.giftPaid }, sym))
+                    if (m != PaymentMethods.CREDIT || list.isNotEmpty()) KeyValue("$m · ${list.size}", Money.format(list.sumOf { it.total - it.giftPaid - it.insured }, sym))
                 }
+                val insured = sales.filter { it.insured > 0 }
+                if (insured.isNotEmpty()) KeyValue("Cubierto por seguros (ARS) · ${insured.size}", Money.format(insured.sumOf { it.insured }, sym), valueColor = AppTheme.extra.muted)
                 val gift = sales.filter { it.giftPaid > 0 }
                 if (gift.isNotEmpty()) KeyValue("Pagado con tarjetas de regalo · ${gift.size}", Money.format(gift.sumOf { it.giftPaid }, sym), valueColor = AppTheme.extra.muted)
                 val credit = sales.filter { it.paymentMethod == PaymentMethods.CREDIT }
