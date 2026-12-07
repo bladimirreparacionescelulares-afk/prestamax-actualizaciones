@@ -273,7 +273,8 @@ class PayEngine(private val tenants: Tenants) {
     // ---------- Cobro ----------
 
     /** Número de orden: único, corto (Azul acepta hasta 15). */
-    fun newOrder(): String = "V" + (System.currentTimeMillis() / 1000).toString(36).uppercase() + Secure.digits(4)
+    /** Número de orden único (13 letras y números: Azul acepta hasta 15). Dos cobros del mismo segundo no pueden repetirlo. */
+    fun newOrder(): String = "V" + (System.currentTimeMillis() / 1000).toString(36).uppercase() + Secure.code(6)
 
     private val pending = ConcurrentHashMap.newKeySet<Long>()
     private val sweeper by lazy {

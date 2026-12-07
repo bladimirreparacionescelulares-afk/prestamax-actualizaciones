@@ -18,6 +18,7 @@ object Secure {
     fun bytes(n: Int) = ByteArray(n).also { random.nextBytes(it) }
     fun token(n: Int = 32): String = b64.encodeToString(bytes(n))
     fun digits(n: Int) = (1..n).map { random.nextInt(10) }.joinToString("")
+    fun code(n: Int) = (1..n).map { "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[random.nextInt(36)] }.joinToString("")
     fun sha256(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** Comparación en tiempo constante. */
