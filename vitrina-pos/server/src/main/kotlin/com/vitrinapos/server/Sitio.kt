@@ -108,7 +108,8 @@ object Sitio {
 
     private fun res(name: String) = Sitio::class.java.getResource("/sitio/$name")
 
-    fun page(name: String): String? {
+    /** [origin] = "https://dominio" de quien pide la página: WhatsApp y Facebook necesitan la imagen con la dirección completa. */
+    fun page(name: String, origin: String = ""): String? {
         val (file, title) = pages[name] ?: return null
         val body = res("$file.html")?.readText() ?: return null
         val v = vars()
@@ -123,7 +124,12 @@ object Sitio {
         val html = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>$title</title><meta name="description" content="Vitrina POS: punto de venta con facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana. Funciona sin internet.">
 <meta name="theme-color" content="#0B5E4E"><link rel="icon" href="/sitio/a/logo.svg?v=$ver" type="image/svg+xml">
-<meta property="og:title" content="Vitrina POS"><meta property="og:description" content="El sistema de ventas para tu negocio en República Dominicana.">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Vitrina POS"><meta property="og:locale" content="es_DO">
+<meta property="og:title" content="${if (legal) title else "Vitrina POS · Sistema de ventas y facturación"}"><meta property="og:description" content="Punto de venta con facturación electrónica de la DGII, inventario, caja y empleados para negocios en República Dominicana. Pruébalo gratis.">
+<meta property="og:url" content="$origin/sitio${if (legal) "/$name" else ""}"><meta property="og:image" content="$origin/sitio/a/compartir.jpg?v=$ver"><meta property="og:image:secure_url" content="$origin/sitio/a/compartir.jpg?v=$ver">
+<meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Vitrina POS en la computadora y el celular">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="$origin/sitio/a/compartir.jpg?v=$ver">
+<link rel="apple-touch-icon" href="/sitio/a/icono.png?v=$ver"><link rel="icon" href="/sitio/a/icono.png?v=$ver" type="image/png" sizes="512x512">
 <link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="${adsScript(ads)}"></script>{{/ADS}}</head><body class="${if (legal) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
 <header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="38" height="38">Vitrina POS</a>
 <nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
@@ -207,7 +213,7 @@ $main
 }
 
 private suspend fun ApplicationCall.sitioPage(name: String) {
-    val html = Sitio.page(name) ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+    val html = Sitio.page(name, siteOrigin()) ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
     // Con Google Ads activo se permiten sus direcciones (para contar los registros); sin él, nada de afuera.
     val g = if (Sitio.adsTag().isEmpty()) "" else " https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com https://pagead2.googlesyndication.com https://ad.doubleclick.net"
     val frames = if (g.isEmpty()) "" else " frame-src https://td.doubleclick.net https://www.googletagmanager.com;"
@@ -256,6 +262,7 @@ private fun assets(name: String): ContentType? = when {
     name == "sitio.css" -> ContentType.Text.CSS
     name == "sitio.js" -> ContentType.Application.JavaScript
     name == "logo.svg" -> ContentType.Image.SVG
+    name == "icono.png" -> ContentType.Image.PNG
     Regex("[a-z]+\\.jpg").matches(name) -> ContentType.Image.JPEG
     else -> null
 }

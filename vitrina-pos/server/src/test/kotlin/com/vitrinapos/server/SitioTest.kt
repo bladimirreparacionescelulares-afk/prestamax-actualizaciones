@@ -22,6 +22,11 @@ class SitioTest {
             assertTrue(html.contains("/sitio/terminos") && html.contains("/sitio/privacidad") && html.contains("/sitio/reembolsos"))
         }
         assertNull(Sitio.page("otra"))
+        // Vista previa al compartir el enlace (WhatsApp, Facebook): imagen con la dirección completa.
+        val home = Sitio.page("", "https://api.ejemplo.com")!!
+        assertTrue(home.contains("<meta property=\"og:image\" content=\"https://api.ejemplo.com/sitio/a/compartir.jpg?v="))
+        assertTrue(home.contains("og:url\" content=\"https://api.ejemplo.com/sitio\"") && home.contains("apple-touch-icon"))
+        for (f in listOf("compartir.jpg", "icono.png")) assertNotNull(Sitio::class.java.getResource("/sitio/$f"))
         assertTrue(Sitio.page("terminos")!!.contains("Ley 126-02"))
         assertTrue(Sitio.page("reembolsos")!!.contains("no ve ni guarda los datos de tu tarjeta"))
         // Para mirarlas en un navegador (-Dsitio=carpeta).
