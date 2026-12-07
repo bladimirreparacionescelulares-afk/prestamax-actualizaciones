@@ -108,8 +108,8 @@ fun SwitchBusinessDialog() {
                 Text("Con la misma cuenta, sin escribir el correo otra vez.", fontSize = 13.sp, color = AppTheme.extra.muted)
                 when {
                     pending > 0 -> Text(
-                        "Este equipo tiene $pending ${if (pending == 1L) "venta hecha" else "ventas hechas"} sin internet que todavía no llegan a la nube. " +
-                            "Conéctate para enviarlas antes de cambiar de negocio.",
+                        "Este equipo tiene $pending ${if (pending == 1L) "cambio hecho" else "cambios hechos"} sin internet que todavía no llegan a la nube. " +
+                            "Conéctate para enviarlos antes de cambiar de negocio.",
                         color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                         modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.warnSoft).padding(12.dp),
                     )

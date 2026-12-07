@@ -131,7 +131,7 @@ class CloudClient(
                 }
                 // Se espera un poco antes de volver a probar; si alguien hace algo y la red ya llega, se prueba enseguida.
                 withTimeoutOrNull(backoff) { wake.receive() }
-                backoff = (backoff * 2).coerceAtMost(15_000)
+                backoff = (backoff * 2).coerceAtMost(8_000)
             }
         }
     }
@@ -374,7 +374,7 @@ class CloudClient(
             val maybe = e is MaybeDeliveredException
             throw OfflineException(
                 if (maybe) "Se cortó el internet mientras se guardaba. Si el cambio llegó a la nube, aparecerá cuando vuelva la conexión."
-                else "Sin internet: esto se guarda en la nube y ahora no hay conexión. Las ventas sí se pueden hacer; lo demás, cuando vuelva el internet.",
+                else "Sin internet: esto necesita conexión con la nube. Ventas, clientes, productos y caja sí se guardan aquí y se envían solos; esto, cuando vuelva el internet.",
                 maybeApplied = maybe,
             )
         }
@@ -438,11 +438,24 @@ class CloudClient(
 
     /** Envía las ventas hechas sin conexión, en orden. */
     suspend fun flushOutbox() = flushLock.withLock {
-        for (row in withContext(repo.platform.io) { repo.outbox() }) {
-            val op = Op.json.decodeFromString(Op.serializer(), row.payload)
-            val resp = json.decodeFromString(ApiResponse.serializer(), send("POST", "/v1/operaciones", json.encodeToString(OpRequest.serializer(), OpRequest(row.opId, op))))
-            withContext(repo.platform.io) { repo.outboxDone(row.opId, row.provisionalSaleId, resp.orphanEncf) }
+        repo.sendOutbox { opId, op ->
+            val body = json.encodeToString(OpRequest.serializer(), OpRequest(opId, op))
+            val resp = try {
+                json.decodeFromString(ApiResponse.serializer(), send("POST", "/v1/operaciones", body))
+            } catch (e: HttpStatusException) {
+                // La sesión de la persona venció mientras no había internet: se renueva con su PIN y se envía igual.
+                if (e.code == 401 && e.message?.contains("PIN") == true && renewUser())
+                    json.decodeFromString(ApiResponse.serializer(), send("POST", "/v1/operaciones", body))
+                else throw e
+            }
+            resp.result to resp.orphanEncf
         }
+    }
+
+    /** Cambios en la cola con la red funcionando: se envían ya (y se trae lo que la nube hizo con ellos). */
+    override fun sendPending() {
+        if (netDown) { wake.trySend(Unit); return }
+        scope.launch { runCatching { flushOutbox(); pull() } }
     }
 
     // ---------- Equipos ----------
@@ -560,9 +573,9 @@ class CloudClient(
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
         /** Cada cuánto se revisa la red mientras una llamada tarda en responder. */
-        const val WATCH_MS = 3_000L
+        const val WATCH_MS = 1_500L
         /** Espera máxima de la revisión rápida de la red. */
-        const val PROBE_MS = 3_000
+        const val PROBE_MS = 2_500
         /** Espera máxima para encontrar la dirección del servidor. */
         const val DNS_MS = 4_000L
 

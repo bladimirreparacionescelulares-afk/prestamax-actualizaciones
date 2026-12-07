@@ -161,11 +161,34 @@ fun OfflineBanner() {
             when {
                 revoked && cloud != null -> "Este equipo ya no tiene acceso a la nube del negocio. Entra de nuevo con la cuenta en Más → Trabajo en red."
                 revoked -> "El equipo principal quitó el acceso a este equipo. Pide que lo vuelvan a unir."
-                pending > 0 -> "Sin conexión con $where. Puedes seguir vendiendo: $pending ${if (pending == 1L) "venta se enviará" else "ventas se enviarán"} al volver la red."
-                else -> "Sin conexión con $where. Puedes seguir vendiendo; las ventas se enviarán al volver la red."
+                pending > 0 -> "Sin conexión con $where. Puedes seguir trabajando: ${if (pending == 1L) "1 cambio se enviará" else "$pending cambios se enviarán"} solos al volver la red."
+                else -> "Sin conexión con $where. Puedes seguir trabajando: ventas, clientes, productos y caja se guardan aquí y se envían solos al volver la red."
             },
             color = if (revoked) AppTheme.extra.danger else AppTheme.extra.warn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         )
+    }
+}
+
+/** Cambios hechos sin internet que la nube no aceptó al enviarlos (se deshicieron en el equipo): se dice cuáles y por qué. */
+@Composable
+fun OfflineNoticesCard() {
+    val app = LocalAppState.current
+    val notices by app.repo.offlineNotices.collectAsState()
+    if (notices.isEmpty()) return
+    val ex = AppTheme.extra
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ex.dangerSoft).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            if (notices.size == 1) "Un cambio hecho sin internet no se guardó en la nube" else "${notices.size} cambios hechos sin internet no se guardaron en la nube",
+            color = ex.danger, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+        )
+        notices.takeLast(5).forEach { n ->
+            Text("• ${n.what} — ${n.why}", fontSize = 13.sp)
+        }
+        Text("En este equipo se dejó como estaba. Hazlo otra vez si todavía hace falta.", fontSize = 12.sp, color = ex.muted)
+        TextButton(onClick = { app.repo.clearOfflineNotices() }, modifier = Modifier.align(Alignment.End)) { Text("Entendido") }
     }
 }
 
@@ -381,7 +404,7 @@ private fun ClientPanel(onLeave: () -> Unit) {
         Text("Principal: ${meta["serverName"] ?: client.host}", fontWeight = FontWeight.SemiBold)
         Text("Dirección: ${client.host}", color = AppTheme.extra.muted, fontSize = 13.sp)
         if (st.lastSync > 0) Text("Última sincronización: ${Time.time(st.lastSync)}", color = AppTheme.extra.muted, fontSize = 13.sp)
-        if (pending > 0) Text("Ventas pendientes de enviar: $pending", color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold)
+        if (pending > 0) Text("Cambios pendientes de enviar: $pending", color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold)
         if (st.message.isNotBlank() && st.state != LinkState.ONLINE) Text(st.message, color = AppTheme.extra.muted, fontSize = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

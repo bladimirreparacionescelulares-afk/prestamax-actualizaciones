@@ -877,7 +877,7 @@ fun CloudPanel() {
     if (confirmLeave) ConfirmDialog(
         "Salir de la nube",
         "Este equipo deja de recibir los cambios y se queda trabajando solo con una copia de los datos de este momento. " +
-            (if (app.repo.pendingSales.value > 0) "Tiene ventas sin enviar: conéctalo a internet antes de salir. " else "") +
+            (if (app.repo.pendingSales.value > 0) "Tiene cambios sin enviar: conéctalo a internet antes de salir. " else "") +
             "Para volver, entra otra vez con la cuenta.",
         "Salir",
         onConfirm = { graph.leaveCloud(); app.toast("Este equipo ahora trabaja solo") },
@@ -970,12 +970,12 @@ fun CloseAccountDialog() {
     fun close() { app.askCloseAccount = false }
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
-        title = { Text(if (pending > 0) "Primero hay que enviar $pending ${if (pending == 1L) "venta" else "ventas"}" else "¿Cerrar la sesión de la cuenta?") },
+        title = { Text(if (pending > 0) "Primero hay que enviar $pending ${if (pending == 1L) "cambio" else "cambios"}" else "¿Cerrar la sesión de la cuenta?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (pending > 0) Text(
-                    "Este equipo tiene $pending ${if (pending == 1L) "venta hecha" else "ventas hechas"} sin internet que todavía no llegan a la nube. " +
-                        "Conéctate a internet para enviarlas; si cierras ahora se perderían.",
+                    "Este equipo tiene $pending ${if (pending == 1L) "cambio hecho" else "cambios hechos"} sin internet que todavía no llegan a la nube. " +
+                        "Conéctate a internet para enviarlos; si cierras ahora se perderían.",
                     color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.warnSoft).padding(12.dp),
                 ) else {

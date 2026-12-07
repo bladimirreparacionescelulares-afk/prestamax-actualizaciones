@@ -80,11 +80,13 @@ class NetworkTest {
         val offlineId = other.repo.recordSale(listOf(CartLine.of(cable, 1.0)), null, 0, PaymentMethods.CASH, 30000, null)
         assertTrue(offlineId < 0, "venta provisional")
         assertEquals(1L, other.repo.db.syncQueries.outboxCount().executeAsOne())
-        // Otros cambios sin conexión avisan con un error claro.
-        assertFailsWith<java.io.IOException> { other.repo.saveClient(null, "No debe guardarse", "", "", "", "", "") }
+        // Los demás cambios también se guardan aquí y se envían al volver (1.71).
+        other.repo.saveClient(null, "Cliente sin red", "", "", "", "", "")
+        assertEquals(2L, other.repo.db.syncQueries.outboxCount().executeAsOne())
 
         main.becomeServer()
         waitUntil("se envía la venta pendiente") { other.repo.db.syncQueries.outboxCount().executeAsOne() == 0L }
+        waitUntil("el cliente llegó al principal") { main.repo.db.clientQueries.selectAll().executeAsList().any { it.name == "Cliente sin red" } }
         waitUntil("el principal tiene las 3 ventas") { main.repo.db.saleQueries.selectRecent(10).executeAsList().size == 3 }
         assertEquals(cable.stock - 3, main.repo.db.productQueries.selectById(cable.id).executeAsOne().stock)
         waitUntil("el equipo conectado ya no tiene ventas provisionales") {

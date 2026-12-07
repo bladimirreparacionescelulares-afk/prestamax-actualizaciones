@@ -73,6 +73,11 @@ class SettingsShots {
         shot(dir, "config-datos-cel", 412, 800, app { it.open(Screen.SettingsSection("datos")) })
         shot(dir, "config-pc", 1440, 900, app { it.open(Screen.Settings) })
         shot(dir, "mas-cel", 412, 1500, app { it.selectTab(Screen.More) })
+        // 1.71: un cambio hecho sin internet que la nube no aceptó.
+        val notices = g.repo.offlineNotices.value
+        g.repo.offlineNotices.value = listOf(com.vitrinapos.data.OfflineNotice(Time.now(), "Creó el producto: Refresco (REF-1)", "El código REF-1 ya lo tiene \"Refresco rojo\""))
+        shot(dir, "aviso-sin-internet-cel", 412, 900, app { it.selectTab(Screen.Home) })
+        g.repo.offlineNotices.value = notices
 
         // Lo que depende de la nube, con datos de ejemplo.
         val day = 86_400_000L

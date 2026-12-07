@@ -106,6 +106,7 @@ fun HomeScreen() {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             OfflineBanner()
+            OfflineNoticesCard()
             PlanBanner()
             TodayShiftCard()
             BonusReminderCard()

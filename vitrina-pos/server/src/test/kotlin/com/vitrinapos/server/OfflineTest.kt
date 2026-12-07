@@ -25,6 +25,7 @@ import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -138,19 +139,24 @@ class OfflineTest {
         c.start()
         withTimeout(10_000) { while (c.status.value.state != LinkState.ONLINE) delay(50) }
 
-        // Se cae el internet.
+        // Se cae el internet: guardar sigue funcionando (queda en el equipo y se envía al volver la red, 1.71).
         bridge.cut(halfway)
         val first = timed("guardar un producto (primera vez)") { repo.saveProduct(ProductDraft(null, "Chicle", "CHI-1", null, null, 300, 500, 10.0, 1.0, "und", true, true, null, "")) }
-        assertTrue(first.first.isFailure)
-        assertTrue(first.second < 9_000, "la primera vez avisa en pocos segundos (${first.second} ms)")
-        val again = timed("guardar un producto (ya se sabe que no hay red)") { repo.saveProduct(ProductDraft(null, "Chicle", "CHI-1", null, null, 300, 500, 10.0, 1.0, "und", true, true, null, "")) }
-        assertTrue(again.second < 4_000, "ya sin red avisa casi enseguida (${again.second} ms)")
+        assertTrue(first.first.isSuccess, "${first.first.exceptionOrNull()}")
+        assertTrue(first.second < 5_000, "la primera vez se da cuenta en pocos segundos (${first.second} ms)")
+        val again = timed("guardar un producto (ya se sabe que no hay red)") { repo.saveProduct(ProductDraft(null, "Galleta", "GAL-1", null, null, 300, 500, 10.0, 1.0, "und", true, true, null, "")) }
+        assertTrue(again.first.isSuccess, "${again.first.exceptionOrNull()}")
+        assertTrue(again.second < 1_000, "ya sin red se guarda enseguida (${again.second} ms)")
+        // Lo que de verdad necesita la nube avisa enseguida, sin quedarse pensando.
+        val gift = timed("crear un usuario sin red") { repo.saveUser(null, "Pedro", "5678", com.vitrinapos.data.Roles.SELLER, true) }
+        assertTrue(gift.first.isFailure)
+        assertTrue(gift.second < 4_000, "lo que necesita la nube avisa rápido (${gift.second} ms)")
         // Varios toques seguidos no se acumulan uno detrás de otro.
         val t = System.currentTimeMillis()
         (1..3).map { i -> async { runCatching { repo.saveCategory(null, "Dulces $i", 0L) } } }.awaitAll()
         val three = ms(t)
         println("[sin internet] tres guardados a la vez: $three ms")
-        assertTrue(three < 6_000, "tres toques a la vez no se encadenan ($three ms)")
+        assertTrue(three < 2_000, "tres toques a la vez no se encadenan ($three ms)")
         // Vender sí se puede.
         val sale = timed("vender sin internet") { repo.recordSale(listOf(CartLine.of(repo.productById(pid)!!, 2.0)), null, 0, PaymentMethods.CASH, 1000, null) }
         assertTrue(sale.first.isSuccess, "${sale.first.exceptionOrNull()}")
@@ -161,7 +167,75 @@ class OfflineTest {
         val back = System.currentTimeMillis()
         withTimeout(20_000) { while (c.status.value.state != LinkState.ONLINE || repo.pendingSales.value > 0) delay(100) }
         println("[sin internet] se reconectó en ${ms(back)} ms")
-        val ok = timed("guardar al volver la red") { repo.saveProduct(ProductDraft(null, "Chicle", "CHI-1", null, null, 300, 500, 10.0, 1.0, "und", true, true, null, "")) }
+        val ok = timed("guardar al volver la red") { repo.saveProduct(ProductDraft(null, "Maní", "MAN-1", null, null, 300, 500, 10.0, 1.0, "und", true, true, null, "")) }
         assertTrue(ok.first.isSuccess, "${ok.first.exceptionOrNull()}")
+        // Lo guardado sin internet llegó a la nube, y en el equipo no quedan copias provisionales.
+        val cloud = server.tenants.repo(creds.businessId)
+        val names = cloud.db.productQueries.selectActive().executeAsList().map { it.code }
+        assertTrue("CHI-1" in names && "GAL-1" in names && "MAN-1" in names, "$names")
+        assertEquals(3, cloud.db.categoryQueries.selectAll().executeAsList().count { it.name.startsWith("Dulces") })
+        withTimeout(10_000) { while (repo.db.productQueries.selectActive().executeAsList().any { com.vitrinapos.data.OfflineQueue.isProvisional(it.id) }) delay(100) }
+        assertEquals(cloud.db.productQueries.selectActive().executeAsList().map { it.id }.sorted(), repo.db.productQueries.selectActive().executeAsList().map { it.id }.sorted())
+    }
+
+    /**
+     * Sin internet todo el día: cambia el nombre del negocio, crea un cliente, lo corrige y le vende; otro equipo crea
+     * un producto con un código que este también usó. Al volver la red todo sube en orden, la venta queda con el cliente
+     * de la nube y lo que la nube no acepta se deshace aquí con un aviso.
+     */
+    @Test
+    fun cambiosSinInternetSeEnvianAlVolver(): Unit = runBlocking {
+        val url = "http://127.0.0.1:${bridge.port}"
+        val creds = CloudClient.signup(url, SignupRequest("dia@tienda.com", "Clave2026", "Ana", "Colmado Ana", "GROCERY", "1234", "Caja", "Android"))
+        val dir = Files.createTempDirectory("equipo").toFile()
+        Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
+        val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))
+        val c = CloudClient(repo, url, creds.deviceId, creds.deviceSecret)
+        repo.remote = c
+        clients += repo to c
+        c.pull()
+        val admin = repo.db.appUserQueries.selectAll().executeAsList().single()
+        repo.currentUser.value = admin
+        assertTrue(c.loginUser(admin.id, "1234"))
+        repo.openCashSession(100000)
+        val pid = repo.saveProduct(ProductDraft(null, "Menta", "MEN-1", null, null, 300, 500, 50.0, 1.0, "und", true, true, null, ""))
+        c.start()
+        withTimeout(10_000) { while (c.status.value.state != LinkState.ONLINE) delay(50) }
+        val cloud = server.tenants.repo(creds.businessId)
+
+        bridge.cut()
+        repo.updateSettings { it.copy(businessName = "Colmado Ana y Hermanos") }
+        assertEquals("Colmado Ana y Hermanos", repo.currentSettings().businessName)
+        val cid = repo.saveClient(null, "José Pérez", "8095550000", "", "", "", "")
+        assertTrue(com.vitrinapos.data.OfflineQueue.isProvisional(cid), "número provisional: $cid")
+        repo.saveClient(cid, "José Pérez Gómez", "8095550000", "", "", "", "")
+        val sale = repo.recordSale(listOf(CartLine.of(repo.productById(pid)!!, 1.0)), repo.db.clientQueries.selectById(cid).executeAsOne(), 0, PaymentMethods.CASH, 500, null)
+        assertTrue(sale < 0)
+        repo.saveProduct(ProductDraft(null, "Refresco", "REF-1", null, null, 300, 500, 10.0, 1.0, "und", true, true, null, ""))
+        repo.adjustStock(pid, 70.0, "Conteo de la mañana")
+        // Mientras tanto, otra caja (con internet) crea un producto con el mismo código.
+        cloud.applyLocal(com.vitrinapos.data.Op.SaveProduct(ProductDraft(null, "Refresco rojo", "REF-1", null, null, 300, 500, 10.0, 1.0, "und", true, true, null, ""), "Otra caja"))
+        assertTrue(repo.pendingSales.value >= 5)
+
+        bridge.restore()
+        withTimeout(20_000) { while (c.status.value.state != LinkState.ONLINE || repo.pendingSales.value > 0) delay(100) }
+        c.pull()
+
+        assertEquals("Colmado Ana y Hermanos", cloud.currentSettings().businessName)
+        val jose = cloud.db.clientQueries.selectAll().executeAsList().single { it.name.startsWith("José") }
+        assertEquals("José Pérez Gómez", jose.name)
+        val cloudSale = cloud.db.saleQueries.selectRecent(100).executeAsList().single { it.clientName.startsWith("José") }
+        assertEquals(jose.id, cloudSale.clientId)
+        assertEquals(1, cloud.db.productQueries.selectActive().executeAsList().count { it.code == "REF-1" })
+        assertEquals(70.0, cloud.productById(pid)!!.stock)
+        // La nube no aceptó el producto repetido: aquí se deshizo y quedó el aviso.
+        val notices = repo.offlineNotices.value
+        assertEquals(1, notices.size, "$notices")
+        assertTrue("REF-1" in notices.single().why, notices.single().why)
+        withTimeout(10_000) { while (repo.db.clientQueries.selectAll().executeAsList().any { com.vitrinapos.data.OfflineQueue.isProvisional(it.id) }) delay(100) }
+        assertEquals(listOf(jose.id), repo.db.clientQueries.selectAll().executeAsList().filter { it.name.startsWith("José") }.map { it.id })
+        assertEquals(listOf("Refresco rojo"), repo.db.productQueries.selectActive().executeAsList().filter { it.code == "REF-1" }.map { it.name })
+        assertEquals(70.0, repo.productById(pid)!!.stock)
+        assertEquals("Colmado Ana y Hermanos", repo.currentSettings().businessName)
     }
 }

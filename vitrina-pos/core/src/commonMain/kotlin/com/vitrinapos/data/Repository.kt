@@ -344,6 +344,8 @@ object NetRole {
 interface RemoteGateway {
     /** Lanza IOException si no hay conexión con el principal. */
     suspend fun execute(op: Op, opId: String): JsonElement
+    /** Hay cambios guardados sin conexión en la cola: que se envíen ya si hay red (no espera). */
+    fun sendPending() {}
     /** A nombre de otra persona que puso su PIN en este equipo (en la nube pide su sesión; en la red local es igual). */
     suspend fun executeAs(userId: Long, pin: String, op: Op, opId: String): JsonElement = execute(op, opId)
     suspend fun uploadImage(name: String, file: File)
@@ -356,8 +358,15 @@ interface RemoteGateway {
 /** Una página de cambios para un equipo: los cambios, hasta dónde llega y si hay más. */
 data class ChangesPage(val changes: List<com.vitrinapos.net.Change>, val last: Long, val more: Boolean)
 
+/** Un cambio hecho sin conexión que la nube no aceptó al enviarlo (se deshizo en el equipo). */
+@Serializable
+data class OfflineNotice(val at: Long, val what: String, val why: String)
+
+/** Respuestas de la nube que dicen "así no se puede" (no se arreglan esperando): el cambio de la cola se deshace. */
+private val REJECTED = setOf(400, 403, 404, 409, 410, 422)
+
 /** Sin conexión. [maybeApplied]: la petición salió y se cortó la respuesta; pudo haberse aplicado (2.7b). */
-class OfflineException(message: String, val maybeApplied: Boolean = false) : IOException(message)
+class OfflineException(message: String, val maybeApplied: Boolean = false, val revoked: Boolean = false) : IOException(message)
 
 /** Marca el trabajo que sale de un toque en pantalla (cada toque, el suyo): ver Repository.once. */
 class UiTap : kotlin.coroutines.AbstractCoroutineContextElement(UiTap) {
@@ -672,9 +681,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             // Si se cortó la conexión mientras se guardaba y la persona lo intenta otra vez igual, se manda con el mismo
             // identificador: si la primera vez sí llegó, la nube no lo hace dos veces.
             val opId = synchronized(running) { uncertain.remove(key) } ?: UUID.randomUUID().toString()
+            val canWait = OfflineQueue.allowed(op)
+            if (!canWait && OfflineQueue.mentionsProvisional(Op.json.encodeToJsonElement(Op.serializer(), op)))
+                throw RuleException("Esto se creó sin internet y todavía se está enviando a la nube. Espera unos segundos e inténtalo otra vez.")
+            // Sin red (o con cambios esperando en la cola, para que lleguen en orden) se guarda aquí sin esperar (1.71).
+            if (canWait && (r.knownOffline || withContext(io) { db.syncQueries.outboxCount().executeAsOne() } > 0)) {
+                return@once withContext(io) { applyOffline(op, opId) }.also { r.sendPending() }
+            }
             try {
                 remoteWork { r.execute(op, opId) }
             } catch (e: OfflineException) {
+                // Con el mismo identificador: si la nube sí lo había recibido, al enviarlo otra vez no se repite.
+                // Un equipo al que le quitaron el acceso no guarda nada para después: nunca se enviaría.
+                if (canWait && !e.revoked) return@once withContext(io) { applyOffline(op, opId) }
                 if (e.maybeApplied) synchronized(running) { uncertain[key] = opId }
                 throw e
             }
@@ -3409,6 +3428,161 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         driver.notifyListeners("sale", "saleItem", "stockMove", "outbox")
     }
 
+    // ---------- Cambios guardados sin conexión (1.71) ----------
+
+    /**
+     * Guarda en este equipo un cambio que no pudo llegar a la nube (o al principal) y lo deja en la cola.
+     * Se anota cómo estaban antes las filas que toca: si la nube lo rechaza al enviarlo, se dejan como estaban.
+     */
+    fun applyOffline(original: Op, opId: String): JsonElement {
+        // Un producto nuevo lleva su código desde aquí: la etiqueta que se imprima sin internet vale también en la nube.
+        val op = if (original is Op.SaveProduct && original.draft.id == null && original.draft.code.isBlank())
+            original.copy(draft = original.draft.copy(code = newCode())) else original
+        var touched: List<Pair<String, String>> = emptyList()
+        val result = locked {
+            // Primero se prueba (y se deshace) para saber qué filas toca; después se aplica de verdad con su "antes".
+            touched = db.transactionWithResult {
+                provisionalIds()
+                val mark = db.syncQueries.maxSeq().executeAsOne()
+                applyLocal(op)
+                rollback(db.syncQueries.changesSince(mark, 1_000_000).executeAsList().map { it.tbl to it.rowKey })
+            }
+            db.transactionWithResult {
+                provisionalIds()
+                val before = touched.map { (t, k) -> Triple(t, k, RowCodec.read(driver, t, k)) }
+                val r = applyLocal(op)
+                db.syncQueries.outboxAdd(opId, Op.json.encodeToString(Op.serializer(), op), null, Time.now())
+                val undo = JsonObject(mapOf(
+                    "result" to r,
+                    "rows" to kotlinx.serialization.json.JsonArray(before.map { (t, k, row) ->
+                        JsonObject(mapOf("t" to JsonPrimitive(t), "k" to JsonPrimitive(k), "before" to (row ?: JsonNull)))
+                    }),
+                ))
+                db.syncQueries.metaPut("ob.$opId", undo.toString())
+                clearChangeLog()
+                r
+            }
+        }
+        driver.notifyListeners("outbox", *touched.map { it.first }.distinct().toTypedArray())
+        return result
+    }
+
+    /** Lo que se crea sin conexión toma números provisionales, muy por encima de los de la nube. */
+    private fun provisionalIds() {
+        val base = OfflineQueue.PROVISIONAL
+        driver.execute(null, "UPDATE sqlite_sequence SET seq = $base WHERE seq < $base", 0)
+        for (t in RowCodec.tables.values) {
+            if (t.keyIsText) continue
+            driver.execute(null, "INSERT INTO sqlite_sequence(name, seq) SELECT ?, $base WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", 2) {
+                bindString(0, t.name); bindString(1, t.name)
+            }
+        }
+    }
+
+    private fun undoOf(opId: String): Pair<JsonElement, List<Triple<String, String, JsonObject?>>>? {
+        val text = metaGet("ob.$opId")?.takeIf { it.isNotBlank() } ?: return null
+        val o = Json.parseToJsonElement(text) as JsonObject
+        val rows = (o["rows"] as kotlinx.serialization.json.JsonArray).map { e ->
+            val r = e as JsonObject
+            Triple(r["t"]!!.jsonPrimitive.content, r["k"]!!.jsonPrimitive.content, r["before"] as? JsonObject)
+        }
+        return (o["result"] ?: JsonNull) to rows
+    }
+
+    private fun forgetUndo(opId: String) = driver.execute(null, "DELETE FROM meta WHERE key = ?", 1) { bindString(0, "ob.$opId") }
+
+    /**
+     * La nube aplicó un cambio de la cola: se quitan las copias provisionales (llegan las suyas con sus números)
+     * y los cambios que siguen en la cola pasan a usar el número que le dio la nube.
+     */
+    fun outboxApplied(opId: String, result: JsonElement) {
+        val tables = mutableSetOf("outbox")
+        locked {
+            db.transaction {
+                val undo = undoOf(opId)
+                val local = (undo?.first as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+                val real = (result as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+                if (local != null && real != null && OfflineQueue.isProvisional(local) && local != real) {
+                    for (row in db.syncQueries.outboxAll().executeAsList()) {
+                        if (row.opId == opId) continue
+                        val before = Json.parseToJsonElement(row.payload)
+                        val after = OfflineQueue.remap(before, local, real)
+                        if (after != before) driver.execute(null, "UPDATE outbox SET payload = ? WHERE opId = ?", 2) { bindString(0, after.toString()); bindString(1, row.opId) }
+                    }
+                }
+                undo?.second?.forEach { (t, k, _) -> if (OfflineQueue.isProvisionalKey(k)) { RowCodec.delete(driver, t, k); tables += t } }
+                db.syncQueries.outboxRemove(opId)
+                forgetUndo(opId)
+                clearChangeLog()
+            }
+        }
+        driver.notifyListeners(*tables.toTypedArray())
+    }
+
+    /** La nube no aceptó un cambio de la cola: se deja todo como estaba antes de ese cambio y se avisa por qué. */
+    fun outboxRejected(opId: String, why: String) {
+        val tables = mutableSetOf("outbox")
+        var what = "Un cambio"
+        locked {
+            db.transaction {
+                db.syncQueries.outboxAll().executeAsList().firstOrNull { it.opId == opId }?.let { row ->
+                    runCatching { describe(Op.json.decodeFromString(Op.serializer(), row.payload)) }.getOrNull()?.let { (a, d) -> what = if (d.isBlank()) a else "$a: $d" }
+                }
+                undoOf(opId)?.second?.asReversed()?.forEach { (t, k, before) ->
+                    if (before == null) RowCodec.delete(driver, t, k) else RowCodec.upsert(driver, t, before)
+                    tables += t
+                }
+                db.syncQueries.outboxRemove(opId)
+                forgetUndo(opId)
+                clearChangeLog()
+            }
+        }
+        driver.notifyListeners(*tables.toTypedArray())
+        addOfflineNotice(OfflineNotice(Time.now(), what.take(160), why.take(240)))
+    }
+
+    private val noticeList = kotlinx.serialization.builtins.ListSerializer(OfflineNotice.serializer())
+
+    /** Cambios hechos sin conexión que la nube no aceptó (se muestran hasta que la persona los lee). */
+    val offlineNotices = MutableStateFlow(
+        runCatching { Json.decodeFromString(noticeList, metaGet("ob.notices").orEmpty().ifBlank { "[]" }) }.getOrDefault(emptyList())
+    )
+
+    private fun addOfflineNotice(n: OfflineNotice) {
+        val list = (offlineNotices.value + n).takeLast(30)
+        metaPut("ob.notices", Json.encodeToString(noticeList, list))
+        offlineNotices.value = list
+    }
+
+    fun clearOfflineNotices() { metaPut("ob.notices", "[]"); offlineNotices.value = emptyList() }
+
+    /**
+     * Envía la cola en orden (ventas y demás cambios hechos sin conexión). [send] manda uno y devuelve lo que
+     * respondió la nube (o el principal) y el e-NCF que quedó sin usar. Un cambio que la nube no acepta por sus
+     * reglas se deshace aquí y se avisa; los demás siguen. Sin red (o sin sesión) se detiene y sigue después.
+     */
+    suspend fun sendOutbox(send: suspend (opId: String, op: Op) -> Pair<JsonElement, String>) {
+        val skipped = mutableSetOf<String>()
+        while (true) {
+            val row = withContext(io) { outbox() }.firstOrNull { it.opId !in skipped } ?: return
+            val sale = row.provisionalSaleId != null
+            // Dependía de algo creado sin conexión que la nube no aceptó: tampoco puede entrar.
+            if (!sale && OfflineQueue.mentionsProvisional(Json.parseToJsonElement(row.payload))) {
+                withContext(io) { outboxRejected(row.opId, "Dependía de otro cambio hecho sin internet que la nube no aceptó.") }
+                continue
+            }
+            val op = Op.json.decodeFromString(Op.serializer(), row.payload)
+            val resp = try {
+                send(row.opId, op)
+            } catch (e: com.vitrinapos.net.HttpStatusException) {
+                // Una venta nunca se descarta: se reintenta (la nube acepta las hechas sin conexión).
+                if (!sale && e.code in REJECTED) { withContext(io) { outboxRejected(row.opId, e.message ?: "La nube no lo aceptó") }; continue }
+                throw e
+            }
+            withContext(io) { if (sale) outboxDone(row.opId, row.provisionalSaleId, resp.second) else outboxApplied(row.opId, resp.first) }
+        }
+    }
+
     // ---------- Para el principal ----------
 
     fun maxSeq(): Long = db.syncQueries.maxSeq().executeAsOne()
@@ -3536,7 +3710,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val ok = withContext(io) { platform.saveCompressedJpeg(temp, dest) }
         if (!ok) return null
         // Sin internet la foto se queda aquí y se sube sola cuando vuelva la conexión.
-        try { remote?.uploadImage(name, dest) } catch (e: IOException) { if (e is com.vitrinapos.net.HttpStatusException) throw e; queuePhoto(name) }
+        // Si ya se sabe que no hay red, ni se intenta: no se hace esperar a nadie (1.71).
+        val r = remote
+        if (r != null && r.knownOffline) queuePhoto(name)
+        else try { r?.uploadImage(name, dest) } catch (e: IOException) { if (e is com.vitrinapos.net.HttpStatusException) throw e; queuePhoto(name) }
         return name
     }
 

@@ -1,0 +1,60 @@
+package com.vitrinapos.data
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * Trabajar sin internet (1.71): lo de todos los días se guarda en el equipo y se envía solo al volver la red.
+ *
+ * Lo que el equipo crea sin conexión lleva un número provisional muy por encima de los de la nube (no chocan nunca);
+ * cuando la nube lo recibe, los cambios que siguen en la cola y lo nombraban pasan a usar el número de la nube.
+ * Lo que depende de la nube para estar bien (comprobantes fiscales, tarjetas de regalo, cobros en línea, usuarios,
+ * sucursales, nómina…) sigue pidiendo internet.
+ */
+object OfflineQueue {
+    /** Primer número provisional (por debajo de 2^53: cabe en cualquier JSON). Ninguna fecha ni monto llega aquí. */
+    const val PROVISIONAL = 4_000_000_000_000_000L
+
+    fun isProvisional(n: Long) = n >= PROVISIONAL
+
+    /** Una fila con número provisional (también la existencia "producto:sucursal" de un producto provisional). */
+    fun isProvisionalKey(key: String) = key.split(':').any { p -> p.toLongOrNull()?.let(::isProvisional) == true }
+
+    /** ¿Se puede guardar en el equipo sin conexión y enviarse después? */
+    fun allowed(op: Op): Boolean = when (op) {
+        is Op.SaveSettings, is Op.SaveCategory, is Op.DeleteCategory, is Op.SaveProduct, is Op.EnsureCodes, is Op.DeleteProduct,
+        is Op.AdjustStock, is Op.RegisterEntry, is Op.AddUnits, is Op.StockLoss, is Op.ApplyCount,
+        is Op.SaveClient, is Op.DeleteClient, is Op.SaveSupplier, is Op.DeleteSupplier,
+        is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.SetExpenseCategory, is Op.ReceiveCreditPayment,
+        is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote,
+        is Op.SavePurchase, is Op.SavePayable, is Op.PayPayable,
+        is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.UseSession,
+        is Op.SetRepairStatus, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded,
+        is Op.ClockPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent,
+        -> true
+        // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
+        // Cambiar uno que ya existe sí se puede sin internet.
+        is Op.SaveRepair -> op.draft.id != null
+        is Op.SaveWashTicket -> op.id != null
+        else -> false
+    }
+
+    /** ¿Nombra algo creado sin conexión que todavía no llegó a la nube? */
+    fun mentionsProvisional(e: JsonElement): Boolean = when (e) {
+        is JsonPrimitive -> !e.isString && e.longOrNull?.let(::isProvisional) == true
+        is JsonObject -> e.values.any(::mentionsProvisional)
+        is JsonArray -> e.any(::mentionsProvisional)
+        else -> false
+    }
+
+    /** Cambia el número provisional [from] por el de la nube [to] en un cambio que sigue en la cola. */
+    fun remap(e: JsonElement, from: Long, to: Long): JsonElement = when (e) {
+        is JsonPrimitive -> if (!e.isString && e.longOrNull == from) JsonPrimitive(to) else e
+        is JsonObject -> JsonObject(e.mapValues { remap(it.value, from, to) })
+        is JsonArray -> JsonArray(e.map { remap(it, from, to) })
+        else -> e
+    }
+}

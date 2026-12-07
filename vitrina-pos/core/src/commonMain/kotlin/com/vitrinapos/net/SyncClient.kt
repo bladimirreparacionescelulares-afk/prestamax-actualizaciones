@@ -191,7 +191,7 @@ class SyncClient(
         } catch (e: HttpStatusException) {
             if (e.code == 401) {
                 _status.value = NetStatus(LinkState.REVOKED, "El equipo principal quitó el acceso a este equipo")
-                throw com.vitrinapos.data.OfflineException("Este equipo ya no tiene acceso al equipo principal. Pide que lo vuelvan a unir.")
+                throw com.vitrinapos.data.OfflineException("Este equipo ya no tiene acceso al equipo principal. Pide que lo vuelvan a unir.", revoked = true)
             }
             throw e
         } catch (e: IOException) {
@@ -235,11 +235,16 @@ class SyncClient(
 
     /** Envía las ventas hechas sin conexión, en orden. */
     suspend fun flushOutbox() = flushLock.withLock {
-        for (row in withContext(repo.platform.io) { repo.outbox() }) {
-            val op = Op.json.decodeFromString(Op.serializer(), row.payload)
-            val resp = call(ApiRequest("op", opId = row.opId, op = op))
-            withContext(repo.platform.io) { repo.outboxDone(row.opId, row.provisionalSaleId, resp.orphanEncf) }
+        repo.sendOutbox { opId, op ->
+            val resp = call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: ""))
+            resp.result to resp.orphanEncf
         }
+    }
+
+    /** Cambios en la cola con la red funcionando: se envían ya. */
+    override fun sendPending() {
+        if (netDown) return
+        scope.launch { runCatching { flushOutbox(); pull() } }
     }
 
     companion object {
