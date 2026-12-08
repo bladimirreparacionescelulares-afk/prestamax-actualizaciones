@@ -75,6 +75,15 @@
   });
   fetch('/v1/planes').then(function (r) { return r.json(); }).then(function (d) {
     data = d;
+    // Lo que se ahorra al pagar el año sale de los precios del panel (no es un texto fijo).
+    var free = (d.plans || []).filter(function (p) { return p.monthly > 0 && p.yearly > 0; })
+      .map(function (p) { return Math.round(12 - p.yearly / p.monthly); });
+    var em = seg && seg.querySelector('em');
+    if (em) {
+      var m = free.length ? Math.min.apply(null, free) : 0;
+      em.textContent = m >= 1 ? (m === 1 ? '1 mes gratis' : m + ' meses gratis') : '';
+      em.style.display = m >= 1 ? '' : 'none';
+    }
     document.dispatchEvent(new CustomEvent('vitrina-prueba', { detail: { trialDays: d.trialDays } }));
     if (d.trialDays > 0) {
       document.querySelectorAll('.prueba').forEach(function (e) { e.textContent = 'Pruébalo gratis ' + d.trialDays + ' días'; });

@@ -26,6 +26,9 @@ const PLAN_KINDS = { GENERAL: "Generales", PHARMACY: "Farmacia", CARWASH: "Lavad
 const MOD_KIND = { farmacia: ["PHARMACY"], seguros: ["PHARMACY"], pedido: ["PHARMACY"], carwash: ["CARWASH"], pantalla: ["CARWASH"], spa: ["SPA"], comisiones: ["SPA"], reservas: ["CARWASH", "SPA"], membresias: ["CARWASH", "SPA"] };
 const kindModules = () => Object.entries(MODULES).filter(([k]) => !MOD_KIND[k] || MOD_KIND[k].includes(plansKind));
 let plansKind = "GENERAL";
+/** Meses gratis al pagar el año (igual que dice la página web: "2 meses gratis"). */
+const FREE_MONTHS = 2;
+const yearlyOf = (monthly) => Math.round(monthly * (12 - FREE_MONTHS) / 100) * 100;
 let businesses = [], plans = [], backups = null, filter = "all", query = "";
 
 // ---------- utilidades ----------
@@ -515,6 +518,8 @@ function renderPlans() {
   const head = `
     <div class="bhead"><div class="grow"><h1>Planes</h1><div class="muted">${plansNarrow ? "Elige un plan y cambia lo que necesites." : "Todo en una tabla: toca una casilla o un número para cambiarlo y guarda al final."} Aplica a todos los negocios de ese plan; 0 = sin límite.</div></div>
       <button class="btn solid" id="new-plan">+ Nuevo plan</button></div>
+    <p class="small muted" style="margin:6px 0 0">El precio anual se calcula solo al cambiar el mensual: se pagan ${12 - FREE_MONTHS} meses (${FREE_MONTHS} gratis). Puedes ajustarlo a mano.
+      <button class="btn ghost" id="fix-yearly" style="margin-left:6px">Calcular el anual de todos los planes</button></p>
     <div class="pselect" style="margin:6px 0 14px">${Object.entries(PLAN_KINDS).map(([k, v]) => `<button class="${k === plansKind ? "on" : ""}" data-kind="${k}">${esc(v)} · ${plans.filter((p) => kindOf(p) === k).length}</button>`).join("")}</div>`;
   const moneyIn = (p, f) => `<span class="cellin pre"><span>RD$</span><input type="number" min="0" step="1" data-p="${esc(p.id)}" data-f="${f}" value="${(d[p.id][f] / 100).toFixed(0)}"></span>`;
   const numIn = (p, f, min) => `<span class="cellin"><input type="number" min="${min}" step="1" data-p="${esc(p.id)}" data-f="${f}" value="${d[p.id][f]}"></span>`;
@@ -569,8 +574,18 @@ function renderPlans() {
     const f = inp.dataset.f, n = d[inp.dataset.p];
     const v = Math.max(0, Math.round(+inp.value || 0));
     n[f] = isMoney(f) ? v * 100 : v;
+    // Al cambiar el mensual, el anual se calcula solo: se pagan 10 meses (2 gratis). Se puede cambiar a mano después.
+    if (f === "monthly") {
+      n.yearly = yearlyOf(n.monthly);
+      const y = document.querySelector(`input[data-p="${CSS.escape(inp.dataset.p)}"][data-f="yearly"]`);
+      if (y) y.value = (n.yearly / 100).toFixed(0);
+    }
     updateSaveBar();
   }));
+  $("fix-yearly")?.addEventListener("click", () => {
+    plans.forEach((p) => { const n = d[p.id]; if (n && n.monthly > 0) n.yearly = yearlyOf(n.monthly); });
+    renderPlans(); updateSaveBar(); toast("Revisa los precios anuales y toca Guardar cambios");
+  });
   document.querySelectorAll("input[data-m]").forEach((c) => c.addEventListener("change", () => {
     const n = d[c.dataset.p], m = c.dataset.m;
     n.modules = c.checked ? [...new Set([...n.modules, m])] : n.modules.filter((x) => x !== m);
