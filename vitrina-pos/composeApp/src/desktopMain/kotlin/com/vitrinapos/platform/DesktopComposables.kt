@@ -56,13 +56,22 @@ actual fun rememberFileExchange(): FileExchange = remember {
     object : FileExchange {
         override fun saveAs(suggestedName: String, mime: String, write: (OutputStream) -> Unit, onDone: (Boolean) -> Unit) {
             val f = chooseFile("Guardar", FileDialog.SAVE, suggestedName) ?: return onDone(false)
-            val target = if (f.extension.isBlank()) File(f.path + ".zip") else f
-            onDone(runCatching { target.outputStream().use(write) }.isSuccess)
+            // Sin extensión: la del nombre sugerido o la de su tipo (antes siempre quedaba ".zip").
+            val ext = File(suggestedName).extension.ifBlank { extensionsOf(mime).firstOrNull().orEmpty() }
+            val target = if (f.extension.isBlank() && ext.isNotBlank()) File(f.path + "." + ext) else f
+            inBackground({ target.outputStream().use(write) }, onDone)
         }
 
         override fun open(mimes: Array<String>, read: (InputStream) -> Unit, onDone: (Boolean) -> Unit) {
-            val f = chooseFile("Abrir respaldo", FileDialog.LOAD) { it.endsWith(".zip") } ?: return onDone(false)
-            onDone(runCatching { f.inputStream().use(read) }.isSuccess)
+            // Solo los tipos que se piden (respaldo .zip, certificado .p12, Excel, CSV…); en la Mac el filtro sí se aplica.
+            val exts = mimes.flatMap { extensionsOf(it) }.toSet()
+            val title = when {
+                exts == setOf("zip") -> "Abrir respaldo"
+                "p12" in exts -> "Abrir certificado"
+                else -> "Abrir archivo"
+            }
+            val f = chooseFile(title, FileDialog.LOAD) { name -> exts.isEmpty() || name.substringAfterLast('.', "").lowercase() in exts } ?: return onDone(false)
+            inBackground({ f.inputStream().use(read) }, onDone)
         }
     }
 }
@@ -111,3 +120,30 @@ actual fun ContinuousScanner(onCode: (String) -> Unit, modifier: androidx.compos
 
 @Composable
 actual fun LockLandscape() {}
+
+/** Extensiones de un tipo de archivo (vacío = cualquiera). */
+private fun extensionsOf(mime: String): List<String> = when (mime.lowercase()) {
+    "application/zip", "application/x-zip-compressed" -> listOf("zip")
+    "application/pdf" -> listOf("pdf")
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> listOf("xlsx")
+    "application/vnd.ms-excel" -> listOf("xls", "xlsx")
+    "text/csv", "text/comma-separated-values" -> listOf("csv")
+    "text/plain" -> listOf("txt")
+    "application/x-pkcs12", "application/pkcs12" -> listOf("p12", "pfx")
+    "text/xml", "application/xml" -> listOf("xml")
+    "image/png" -> listOf("png")
+    "image/jpeg" -> listOf("jpg", "jpeg")
+    "image/*" -> listOf("png", "jpg", "jpeg", "webp")
+    else -> emptyList()
+}
+
+/**
+ * Leer o escribir el archivo sin trabar la ventana (un respaldo con muchas fotos tarda): se hace aparte y el
+ * resultado vuelve a la pantalla.
+ */
+private fun inBackground(work: () -> Unit, onDone: (Boolean) -> Unit) {
+    Thread({
+        val ok = runCatching(work).isSuccess
+        javax.swing.SwingUtilities.invokeLater { onDone(ok) }
+    }, "archivo").apply { isDaemon = false }.start()
+}

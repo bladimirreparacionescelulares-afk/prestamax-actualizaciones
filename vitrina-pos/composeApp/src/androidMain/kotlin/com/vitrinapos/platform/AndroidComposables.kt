@@ -136,7 +136,7 @@ actual fun rememberFileExchange(): FileExchange {
         done?.invoke(ok)
     }
 
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    val create = rememberLauncherForActivityResult(CreateDocumentOfType()) { uri ->
         val write = pendingWrite[0]
         if (uri == null || write == null) { finish(false); return@rememberLauncherForActivityResult }
         scope.launch {
@@ -160,7 +160,7 @@ actual fun rememberFileExchange(): FileExchange {
         object : FileExchange {
             override fun saveAs(suggestedName: String, mime: String, write: (OutputStream) -> Unit, onDone: (Boolean) -> Unit) {
                 pendingWrite[0] = write; pendingDone[0] = onDone
-                create.launch(suggestedName)
+                create.launch(suggestedName to mime)
             }
 
             override fun open(mimes: Array<String>, read: (InputStream) -> Unit, onDone: (Boolean) -> Unit) {
@@ -185,4 +185,19 @@ actual fun LockLandscape() {
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose { if (activity != null && before != null) activity.requestedOrientation = before }
     }
+}
+
+/**
+ * Guardar un archivo con su tipo real (el 606 en .txt, el Excel, el PDF): con un tipo fijo, Android le ponía ".zip"
+ * al nombre y la Oficina Virtual de la DGII no lo aceptaba.
+ */
+private class CreateDocumentOfType : androidx.activity.result.contract.ActivityResultContract<Pair<String, String>, android.net.Uri?>() {
+    override fun createIntent(context: android.content.Context, input: Pair<String, String>): android.content.Intent =
+        android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .setType(input.second.ifBlank { "application/octet-stream" })
+            .putExtra(android.content.Intent.EXTRA_TITLE, input.first)
+
+    override fun parseResult(resultCode: Int, intent: android.content.Intent?): android.net.Uri? =
+        intent?.takeIf { resultCode == android.app.Activity.RESULT_OK }?.data
 }
