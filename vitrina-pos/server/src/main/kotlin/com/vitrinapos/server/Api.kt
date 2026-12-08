@@ -100,8 +100,8 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
     companion object {
         fun of(repo: Repository): AdminFiscal {
             val st = repo.settings.value
-            // Se cuentan en la base (antes se cargaban todos los comprobantes con su XML para contarlos).
-            val counts = repo.db.fiscalQueries.statusCounts().executeAsList().associate { it.status to it.n.toInt() }
+            // Se cuentan en la base (antes se cargaban todos los comprobantes con su XML para contarlos). Solo los del ambiente actual.
+            val counts = repo.db.fiscalQueries.statusCounts(repo.fiscal.env.name).executeAsList().associate { it.status to it.n.toInt() }
             val cc = repo.fiscal.cloudCert
             return AdminFiscal(st.fiscalEnabled, st.fiscalEnv,
                 (counts["SIGNED"] ?: 0) + (counts["SENT"] ?: 0) + (counts["ERROR"] ?: 0), (counts["REJECTED"] ?: 0) + (counts["REVIEW"] ?: 0),

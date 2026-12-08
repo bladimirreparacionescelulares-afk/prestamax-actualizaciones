@@ -53,6 +53,11 @@ object EcfStatus {
     fun isFinal(s: String) = s == ACCEPTED || s == CONDITIONAL || s == REJECTED
 }
 
+/** Es del ambiente [env] de la DGII. Lo guardado sin ambiente (equipos anteriores) cuenta como del ambiente actual. */
+fun EcfDoc.inEnv(env: String) = this.env.isEmpty() || this.env == env
+fun FiscalSequence.inEnv(env: String) = this.env.isEmpty() || this.env == env
+fun com.vitrinapos.db.EcfVoid.inEnv(env: String) = this.env.isEmpty() || this.env == env
+
 /** Comprobante vigente de una venta: el último que no es nota de crédito ni fue reemplazado al volver a emitirlo (2.7c). */
 fun List<EcfDoc>.mainEcf(): EcfDoc? = lastOrNull { it.type != 34L && it.replacedBy.isEmpty() } ?: firstOrNull { it.type != 34L }
 
@@ -161,6 +166,10 @@ class Fiscal(private val repo: Repository) {
     /** Abre el .p12, lo prueba firmando y lo guarda cifrado en este equipo. */
     fun installCertificate(p12: ByteArray, password: CharArray): FiscalCertificate {
         val cert = FiscalCertificate.load(ByteArrayInputStream(p12), password, repo.platform.extraKeyStoreProvider)
+        // Un certificado vencido (o que todavía no vale) no se instala: todo lo que firme la DGII lo rechaza.
+        val now = Time.now()
+        if (now > cert.notAfter) throw FiscalException("Este certificado venció el ${Time.date(cert.notAfter)}. Pide la renovación a tu proveedor y sube el certificado nuevo.")
+        if (now < cert.notBefore) throw FiscalException("Este certificado todavía no es válido: empieza el ${Time.date(cert.notBefore)}. Revisa la fecha y la hora de este equipo.")
         val test = cert.sign("<?xml version=\"1.0\" encoding=\"utf-8\"?><Prueba><Valor>Vitrina POS</Valor></Prueba>")
         if (!com.vitrinapos.fiscal.XmlSigner.verify(test.xml)) throw FiscalException("El certificado no pudo firmar un documento de prueba.")
         val raw = String(password).toByteArray(Charsets.UTF_8) + byteArrayOf(0) + p12
@@ -217,7 +226,17 @@ class Fiscal(private val repo: Repository) {
         installShared(fetch())
     }
 
-    fun sign(xml: String) = cert().sign(xml)
+    /** Firma con el certificado de este equipo. Nunca firma con un certificado vencido (o que todavía no vale). */
+    fun sign(xml: String) = cert().also { c -> certProblem(c, Time.now())?.let { throw FiscalException(it) } }.sign(xml)
+
+    /** Por qué el certificado de este equipo no sirve ahora (vencido o todavía no válido); null si sirve o no hay. */
+    fun certProblem(now: Long = Time.now()): String? = cached?.let { certProblem(it, now) }
+
+    private fun certProblem(c: FiscalCertificate, now: Long): String? = when {
+        c.isValidAt(now) -> null
+        now > c.notAfter -> "El certificado digital venció el ${Time.date(c.notAfter)}: no se puede firmar. Renuévalo con tu proveedor y súbelo en Facturación electrónica → Certificado."
+        else -> "El certificado digital todavía no es válido (empieza el ${Time.date(c.notBefore)}): no se puede firmar. Revisa la fecha y la hora de este equipo."
+    }
 
     // ---------------- Datos del emisor ----------------
 
@@ -240,6 +259,35 @@ class Fiscal(private val repo: Repository) {
 
     val active: Boolean get() = settings.fiscalEnabled
     val env: DgiiEnv get() = DgiiEnv.of(settings.fiscalEnv)
+    /** Ambiente actual tal como se guarda en cada comprobante y secuencia. */
+    private val envName: String get() = env.name
+
+    /**
+     * Por qué no se puede pasar al ambiente [newEnv] ahora (null = se puede): hay comprobantes del ambiente actual
+     * sin terminar de enviar a la DGII. Así nada de pruebas se queda a medias ni llega a producción.
+     */
+    fun envChangeProblem(newEnv: String): String? {
+        val cur = env
+        if (DgiiEnv.of(newEnv) == cur) return null
+        val n = db.fiscalQueries.pendingDocsOf(cur.name).executeAsList().size
+        if (n == 0) return null
+        val what = if (n == 1) "hay 1 comprobante" else "hay $n comprobantes"
+        return "No se puede cambiar de ambiente: $what de ${cur.title} sin terminar de enviar a la DGII. " +
+            "Envíalos primero (Comprobantes e-CF → Enviar ahora) y vuelve a intentarlo."
+    }
+
+    /**
+     * Antes de guardar otro ambiente (dentro de la transacción de la configuración). Lo que no tenía ambiente queda
+     * como del ambiente que se deja: al pasar a producción se empieza limpio y nada de pruebas se envía ni gasta números.
+     */
+    fun beforeEnvChange(newEnv: String) {
+        val cur = envName
+        if (DgiiEnv.of(newEnv).name == cur) return
+        envChangeProblem(newEnv)?.let { throw FiscalException(it) }
+        db.fiscalQueries.stampDocEnv(cur)
+        db.fiscalQueries.stampSequenceEnv(cur)
+        db.fiscalQueries.stampVoidEnv(cur)
+    }
 
     // ---------------- Números e-NCF ----------------
 
@@ -249,7 +297,7 @@ class Fiscal(private val repo: Repository) {
     fun takeNumber(type: EcfType, now: Long): Pair<String, Long?> {
         val dev = repo.deviceId
         repeat(2) {
-            for (b in db.fiscalQueries.blocksFor(dev, type.code.toLong()).executeAsList()) {
+            for (b in db.fiscalQueries.blocksFor(dev, type.code.toLong()).executeAsList().filter { it.inEnv(envName) }) {
                 if (b.expiresAt != null && b.expiresAt < now) continue
                 val local = repo.metaGet(usedKey(b.id))?.toLongOrNull() ?: (b.fromNo - 1)
                 val used = maxOf(local, usedInDocs(type, b))
@@ -269,18 +317,19 @@ class Fiscal(private val repo: Repository) {
     private fun usedInDocs(type: EcfType, b: FiscalSequence): Long {
         // Los e-CF que ya están en la base cuentan como usados aunque el contador local se haya perdido.
         // Por rango de e-NCF (usa el índice: no recorre todos los comprobantes en cada venta).
-        val max = db.fiscalQueries.maxUsedBetween(Ecf.encf(type, b.fromNo), Ecf.encf(type, b.toNo)).executeAsOneOrNull()?.max
+        // Solo los del ambiente del bloque: un número usado en pruebas sigue libre en producción.
+        val max = db.fiscalQueries.maxUsedBetweenIn(Ecf.encf(type, b.fromNo), Ecf.encf(type, b.toNo), b.env.ifEmpty { envName }).executeAsOneOrNull()?.max
         return max?.drop(type.prefix.length)?.toLongOrNull() ?: (b.fromNo - 1)
     }
 
     /** Reserva un bloque del rango autorizado (solo en el principal). Devuelve el id del bloque. */
     fun reserveLocal(type: Int, deviceId: String, size: Int, now: Long): Long? {
-        for (range in db.fiscalQueries.ranges().executeAsList().filter { it.type == type.toLong() }) {
+        for (range in db.fiscalQueries.ranges().executeAsList().filter { it.type == type.toLong() && it.inEnv(envName) }) {
             if (range.expiresAt != null && range.expiresAt < now) continue
             val next = (db.fiscalQueries.blocksOfRange(range.id).executeAsList().maxOfOrNull { it.toNo } ?: (range.fromNo - 1)) + 1
             if (next > range.toNo) continue
             val to = minOf(range.toNo, next + size - 1)
-            db.fiscalQueries.insertSequence(type.toLong(), next, to, range.expiresAt, deviceId, range.id, now)
+            db.fiscalQueries.insertSequence(type.toLong(), next, to, range.expiresAt, deviceId, range.id, now, range.env.ifEmpty { envName })
             return db.fiscalQueries.lastSequenceId().executeAsOne()
         }
         return null
@@ -289,7 +338,7 @@ class Fiscal(private val repo: Repository) {
     /** Números libres de este equipo para un tipo. */
     fun freeNumbers(type: EcfType, now: Long = Time.now()): Long =
         db.fiscalQueries.blocksFor(repo.deviceId, type.code.toLong()).executeAsList()
-            .filter { it.expiresAt == null || it.expiresAt >= now }
+            .filter { it.inEnv(envName) && (it.expiresAt == null || it.expiresAt >= now) }
             .sumOf { b -> b.toNo - maxOf(repo.metaGet(usedKey(b.id))?.toLongOrNull() ?: (b.fromNo - 1), usedInDocs(type, b)) }
 
     // ---------------- Emisión ----------------
@@ -307,6 +356,8 @@ class Fiscal(private val repo: Repository) {
     fun issueForSale(op: Op.RecordSale, total: Long, now: Long): EcfIssued {
         // En la nube, este equipo solo firma (sin internet) si guarda una copia del certificado.
         if (cloudMode && cached == null) throw FiscalException(NO_COPY)
+        // Certificado vencido: no se firma. La venta no se guarda y queda en el carrito (como cuando falta el certificado).
+        certProblem(now)?.let { throw FiscalException("$it La venta queda en el carrito.") }
         val s = settings
         val type = EcfType.of(op.fiscal?.type ?: 32)
         val buyer = buyerFor(op.fiscal, op.clientId)
@@ -427,7 +478,7 @@ class Fiscal(private val repo: Repository) {
         val t = Ecf.totals(draft)
         return EcfIssued(
             type = draft.type.code, encf = draft.encf, xml = signed.xml, securityCode = signed.securityCode, signedAt = now,
-            total = t.total, buyerRnc = draft.buyer.rnc, buyerName = draft.buyer.name, reference = draft.reference?.encf ?: "",
+            total = t.total, buyerRnc = draft.buyer.rnc, buyerName = draft.buyer.name, reference = draft.reference?.encf ?: "", env = envName,
         ).also { lastDraft = draft }
     }
 
@@ -441,7 +492,8 @@ class Fiscal(private val repo: Repository) {
         } else ""
         db.fiscalQueries.insertDoc(
             saleId, e.type.toLong(), e.encf, EcfStatus.SIGNED, e.xml, summary, e.securityCode, e.signedAt, e.total,
-            e.buyerRnc, e.buyerName, e.reference, deviceId, settings.fiscalEnv, now, now,
+            // Con el ambiente en que se firmó (una caja sin conexión pudo firmarlo antes de un cambio de ambiente).
+            e.buyerRnc, e.buyerName, e.reference, deviceId, e.env.ifEmpty { envName }, now, now,
         )
     }
 
@@ -459,6 +511,7 @@ class Fiscal(private val repo: Repository) {
         if (old.status != EcfStatus.REJECTED && old.status != EcfStatus.ERROR)
             throw FiscalException("Solo se vuelve a emitir un comprobante rechazado por la DGII o con error")
         if (old.type == EcfType.NOTA_CREDITO.code.toLong()) throw FiscalException("Una nota de crédito no se vuelve a emitir desde aquí: haz la devolución de nuevo")
+        if (!old.inEnv(envName)) throw FiscalException("Este comprobante es del ambiente ${DgiiEnv.of(old.env).title}: no se vuelve a emitir en ${env.title}")
         val saleId = old.saleId?.takeIf { it > 0 } ?: throw FiscalException("Este comprobante no tiene una venta")
         val sale = db.saleQueries.selectById(saleId).executeAsOneOrNull() ?: throw FiscalException("No se encontró la venta")
         if (sale.status == SaleStatus.VOID) throw FiscalException("La venta está anulada")
@@ -483,9 +536,10 @@ class Fiscal(private val repo: Repository) {
         val issued = issue(draft, now)
         store(issued, saleId, op.deviceId.ifBlank { repo.deviceId }, now)
         db.fiscalQueries.setReplacedBy(issued.encf, now, old.id)
-        // Con error y sin TrackId: la DGII nunca lo recibió; ese número se anula.
+        // Con error y sin TrackId: la DGII no lo tiene registrado; ese número se anula. Antes de mandar la anulación
+        // se vuelve a preguntar a la DGII si lo tiene: si lo tiene, no se anula (ver sendVoids).
         if (old.status == EcfStatus.ERROR && old.trackId.isBlank()) {
-            old.encf.takeLast(10).toLongOrNull()?.let { n -> queueVoid(old.type.toInt(), n, n, EcfVoidReason.REPLACED, now) }
+            old.encf.takeLast(10).toLongOrNull()?.let { n -> queueVoid(old.type.toInt(), n, n, EcfVoidReason.REPLACED, now, old.env.ifEmpty { envName }) }
         }
         return issued.encf
     }
@@ -496,17 +550,17 @@ class Fiscal(private val repo: Repository) {
      * Anota números para anular ante la DGII (dentro de una transacción). Se salta lo que ya tiene comprobante
      * (eso se corrige con nota de crédito, no se anula) y lo que ya está anotado. Devuelve cuántos números anotó.
      */
-    fun queueVoid(type: Int, fromNo: Long, toNo: Long, reason: String, now: Long): Long {
+    fun queueVoid(type: Int, fromNo: Long, toNo: Long, reason: String, now: Long, env: String = envName): Long {
         if (fromNo > toNo || fromNo < 1) return 0
         val t = EcfType.of(type)
         // Un comprobante vuelto a emitir que nunca llegó a la DGII sí se anula, aunque esté guardado.
-        val used = if (reason == EcfVoidReason.REPLACED) emptyList() else db.fiscalQueries.encfsBetween(Ecf.encf(t, fromNo), Ecf.encf(t, toNo)).executeAsList()
+        val used = if (reason == EcfVoidReason.REPLACED) emptyList() else db.fiscalQueries.encfsBetweenIn(Ecf.encf(t, fromNo), Ecf.encf(t, toNo), env).executeAsList()
             .mapNotNull { it.drop(t.prefix.length).toLongOrNull() }.map { it to it }
-        val voided = db.fiscalQueries.voidsOfType(type.toLong()).executeAsList()
+        val voided = db.fiscalQueries.voidsOfTypeIn(type.toLong(), env).executeAsList()
             .filter { it.toNo >= fromNo && it.fromNo <= toNo }.map { it.fromNo to it.toNo }
         var n = 0L
         for ((a, b) in gaps(fromNo, toNo, used + voided)) {
-            db.fiscalQueries.insertVoid(type.toLong(), a, b, reason, settings.fiscalEnv, now, now)
+            db.fiscalQueries.insertVoid(type.toLong(), a, b, reason, env, now, now)
             n += b - a + 1
         }
         return n
@@ -536,7 +590,7 @@ class Fiscal(private val repo: Repository) {
         var n = 0L
         for (b in db.fiscalQueries.allBlocks().executeAsList().filter { it.deviceId == deviceId }) {
             val used = usedInDocs(EcfType.of(b.type.toInt()), b)
-            n += queueVoid(b.type.toInt(), used + 1, b.toNo, EcfVoidReason.RELEASE, now)
+            n += queueVoid(b.type.toInt(), used + 1, b.toNo, EcfVoidReason.RELEASE, now, b.env.ifEmpty { envName })
             db.fiscalQueries.releaseBlock(b.id)
         }
         return n
@@ -551,7 +605,7 @@ class Fiscal(private val repo: Repository) {
         if (repo.metaGet(EXPIRED_CHECK_KEY) == day) return
         synchronized(repo.writeLock) {
             db.transaction {
-                for (r in db.fiscalQueries.ranges().executeAsList()) {
+                for (r in db.fiscalQueries.ranges().executeAsList().filter { it.inEnv(envName) }) {
                     val exp = r.expiresAt ?: continue
                     if (now < exp + CONTINGENCY_MS || repo.metaGet("anecf.rango.${r.id}") == "1") continue
                     queueVoid(r.type.toInt(), r.fromNo, r.toNo, EcfVoidReason.EXPIRED, now)
@@ -569,12 +623,13 @@ class Fiscal(private val repo: Repository) {
 
     /** Manda a la DGII las anulaciones pendientes, todas en un solo ANECF. Devuelve cuántas cambiaron. */
     private fun sendVoids(now: Long): Int {
-        val env = settings.fiscalEnv
-        val pending = db.fiscalQueries.pendingVoids().executeAsList().filter { it.env == env && voidDue(it, now) }
+        val env = envName
+        val rnc = emitter().rnc
+        val pending = db.fiscalQueries.pendingVoids().executeAsList().filter { it.inEnv(env) && voidDue(it, now) }
+            .filter { v -> v.reason != EcfVoidReason.REPLACED || !replacedIsAtDgii(v, rnc, env, now) }
         if (pending.isEmpty()) return 0
         // Hasta 8 tipos por archivo (uno por línea) y 10,000 tramos por tipo.
         val batch = pending.groupBy { it.type }.entries.take(8).flatMap { it.value.take(10_000) }
-        val rnc = emitter().rnc
         val ranges = batch.map { v -> val t = EcfType.of(v.type.toInt()); Triple(t, Ecf.encf(t, v.fromNo), Ecf.encf(t, v.toNo)) }
         val xml = sign(Ecf.anecf(rnc, ranges, now)).xml
         fun mark(status: String, msg: String, tries: Long) {
@@ -591,9 +646,29 @@ class Fiscal(private val repo: Repository) {
         return batch.size
     }
 
-    /** Hay anulaciones por enviar o toca revisar las secuencias vencidas. */
+    /**
+     * Un comprobante vuelto a emitir solo se anula si la DGII no lo tiene: nunca se anula un número que un cliente
+     * ya tiene y que la DGII recibió. Si lo tiene, la anulación queda "Con error" para revisarla. Sin conexión, se lanza
+     * el error y se pregunta en la próxima vuelta.
+     */
+    private fun replacedIsAtDgii(v: com.vitrinapos.db.EcfVoid, rnc: String, env: String, now: Long): Boolean {
+        val t = EcfType.of(v.type.toInt())
+        val encf = Ecf.encf(t, v.fromNo)
+        val doc = db.fiscalQueries.docByEncfIn(encf, env).executeAsOneOrNull()
+        val atDgii = if (doc != null && doc.summaryXml.isNotBlank()) dgii().rfceStatus(rnc, encf, doc.securityCode).status != DgiiStatus.NOT_FOUND
+        else dgii().trackIds(rnc, encf).isNotEmpty()
+        if (atDgii) {
+            synchronized(repo.writeLock) {
+                db.fiscalQueries.setVoidStatus(EcfVoidStatus.ERROR, "La DGII ya tiene el comprobante $encf: no se anula. Revísalo antes de volver a intentarlo.", 1, now, v.id)
+            }
+            repo.driver.notifyListeners("ecfVoid")
+        }
+        return atDgii
+    }
+
+    /** Hay anulaciones por enviar (del ambiente actual) o toca revisar las secuencias vencidas. */
     private fun voidWork(now: Long) =
-        repo.metaGet(EXPIRED_CHECK_KEY) != Ecf.day(now) || db.fiscalQueries.pendingVoids().executeAsList().any { voidDue(it, now) }
+        repo.metaGet(EXPIRED_CHECK_KEY) != Ecf.day(now) || db.fiscalQueries.pendingVoids().executeAsList().any { it.inEnv(envName) && voidDue(it, now) }
 
     // ---------------- Avisos (2.7c) ----------------
 
@@ -606,6 +681,9 @@ class Fiscal(private val repo: Repository) {
             "Súbelo en Facturación electrónica → Certificarme con la DGII para seguir con las pruebas."))
         if (!active) return emptyList()
         val out = mutableListOf<FiscalAlert>()
+        // La DGII no aceptó el certificado al pedir la sesión: nada se envía hasta corregirlo.
+        if (!cloudMode && repo.metaGet(AUTH_KEY).orEmpty().isNotBlank()) out += FiscalAlert(true, "La DGII no aceptó el certificado",
+            "Revisa que no esté vencido y que sea el registrado en la DGII. Los comprobantes siguen pendientes y se envían solos cuando se corrija.")
         val certEnd = if (cloudMode) cloudCert?.notAfter else cached?.notAfter
         if (certEnd != null) {
             val days = Math.floorDiv(certEnd - now, DAY_MS)
@@ -614,8 +692,8 @@ class Fiscal(private val repo: Repository) {
             else if (days <= ALERT_DAYS) out += FiscalAlert(days <= 7, "El certificado digital vence ${inDays(days)}",
                 "Vence el ${Time.date(certEnd)}. Renuévalo con tu proveedor y súbelo en Facturación electrónica → Certificado.")
         }
-        val all = db.fiscalQueries.ranges().executeAsList()
-        val blocks = db.fiscalQueries.allBlocks().executeAsList()
+        val all = db.fiscalQueries.ranges().executeAsList().filter { it.inEnv(envName) }
+        val blocks = db.fiscalQueries.allBlocks().executeAsList().filter { it.inEnv(envName) }
         for ((code, ranges) in all.groupBy { it.type }) {
             val t = EcfType.of(code.toInt())
             val name = "${t.short.lowercase()} (${t.prefix})"
@@ -630,7 +708,7 @@ class Fiscal(private val repo: Repository) {
             val total = alive.sumOf { it.toNo - it.fromNo + 1 }
             val free = alive.sumOf { r ->
                 val own = blocks.filter { it.parentId == r.id }
-                val lastDoc = db.fiscalQueries.maxUsedBetween(Ecf.encf(t, r.fromNo), Ecf.encf(t, r.toNo)).executeAsOneOrNull()?.max?.drop(t.prefix.length)?.toLongOrNull()
+                val lastDoc = db.fiscalQueries.maxUsedBetweenIn(Ecf.encf(t, r.fromNo), Ecf.encf(t, r.toNo), envName).executeAsOneOrNull()?.max?.drop(t.prefix.length)?.toLongOrNull()
                 val tail = r.toNo - maxOf(own.maxOfOrNull { it.toNo } ?: (r.fromNo - 1), lastDoc ?: (r.fromNo - 1))
                 tail + own.filter { !it.deviceId.startsWith("baja:") }.sumOf { b -> (b.toNo - usedInDocs(t, b)).coerceAtLeast(0) }
             }
@@ -690,7 +768,22 @@ class Fiscal(private val repo: Repository) {
     }
 
     /** Prueba de conexión: pide un token a la DGII con el certificado de este equipo. */
-    fun testConnection(): String { client = null; dgii().token(); return "La DGII (${env.title}) aceptó el certificado." }
+    fun testConnection(): String {
+        certProblem()?.let { throw FiscalException(it) }
+        client = null
+        try { dgii().token() } catch (e: DgiiException) { if (e.auth) authFailed(); throw e }
+        authOk()
+        return "La DGII (${env.title}) aceptó el certificado."
+    }
+
+    /** La DGII no aceptó el certificado: se avisa al administrador (los comprobantes siguen pendientes). */
+    private fun authFailed() {
+        _sending.value = AUTH_MSG
+        if (repo.metaGet(AUTH_KEY).isNullOrBlank()) repo.metaPut(AUTH_KEY, Time.now().toString())
+    }
+
+    /** La DGII volvió a aceptar el certificado: se quita el aviso. */
+    private fun authOk() { if (!repo.metaGet(AUTH_KEY).isNullOrBlank()) repo.metaPut(AUTH_KEY, "") }
 
     /** Un solo envío a la vez: el automático y el botón "Enviar ahora" nunca mandan el mismo comprobante dos veces (2.7b). */
     private val sendLock = java.util.concurrent.locks.ReentrantLock()
@@ -705,15 +798,26 @@ class Fiscal(private val repo: Repository) {
     fun sendPending(now: Long = Time.now()): Int {
         // En la nube envía solo la nube; la copia de un equipo es para firmar sin internet, no para enviar.
         if (cached == null || cloudMode) return 0
+        // Certificado vencido (o que todavía no vale): no se firma ni se envía nada y nada pasa a "Con error";
+        // los comprobantes siguen pendientes hasta que se suba un certificado vigente (con espera cada vez mayor).
+        certProblem(now)?.let { _sending.value = it; failStreak++; return 0 }
         if (!sendLock.tryLock(2, java.util.concurrent.TimeUnit.MINUTES)) return 0
         try {
             var changed = 0
             var offline = false
-            for (d in db.fiscalQueries.pendingDocs().executeAsList()) {
+            var authFail = false
+            // Solo lo del ambiente actual: lo de pruebas nunca se envía a producción (ni al revés).
+            for (d in db.fiscalQueries.pendingDocsOf(envName).executeAsList()) {
                 if (!due(d, now)) continue
                 try {
                     changed += if (d.status == EcfStatus.SIGNED) sendOne(d, now) else checkOne(d, now)
                 } catch (e: DgiiException) {
+                    if (e.auth) {
+                        // La DGII no aceptó el certificado: es del negocio, no de este comprobante. No pasa a "Con error"
+                        // ni cuenta como intento; se anota el motivo y se vuelve a probar más tarde.
+                        update(d, d.status, d.trackId, AUTH_MSG, now, tries = 0)
+                        authFail = true; offline = true; break
+                    }
                     _sending.value = e.message ?: "Sin conexión con la DGII"
                     if (!e.retry && d.status == EcfStatus.SIGNED) { update(d, EcfStatus.ERROR, d.trackId, e.message ?: "Error", now, tries = 1); changed++ }
                     else update(d, d.status, d.trackId, e.message ?: "", now, tries = 1)
@@ -728,18 +832,27 @@ class Fiscal(private val repo: Repository) {
                 }
             }
             if (!offline) {
-                changed += sendAnswers(now)
-                changed += sendDeliveries(now)
+                try {
+                    changed += sendAnswers(now)
+                    changed += sendDeliveries(now)
+                } catch (e: DgiiException) {
+                    // Solo llega aquí si la DGII no aceptó el certificado.
+                    authFail = e.auth; offline = true
+                }
+            }
+            if (!offline) {
                 // Números sin usar: se anulan ante la DGII (2.7c).
                 try {
                     voidExpired(now)
                     changed += sendVoids(now)
                 } catch (e: DgiiException) {
+                    if (e.auth) authFail = true
                     if (e.retry && e.http !in 200..299) offline = true
                 } catch (e: Exception) {
                     _sending.value = "Anulación de e-NCF: ${e.message ?: e.javaClass.simpleName}"
                 }
             }
+            if (authFail) authFailed() else if (client?.hasToken == true) authOk()
             failStreak = if (offline) failStreak + 1 else 0
             if (changed > 0 && !offline) _sending.value = ""
             return changed
@@ -789,7 +902,7 @@ class Fiscal(private val repo: Repository) {
     /** Respuesta comercial de un cliente a una factura que emitió este negocio. Devuelve false si no es una factura de aquí. */
     fun recordBuyerApproval(a: com.vitrinapos.fiscal.Receptor.Approval, now: Long): Boolean = synchronized(repo.writeLock) {
         if (a.issuerRnc != emitter().rnc) return false
-        db.fiscalQueries.docByEncf(a.encf).executeAsOneOrNull() ?: return false
+        db.fiscalQueries.docByEncfIn(a.encf, envName).executeAsOneOrNull() ?: return false
         db.fiscalQueries.setBuyerApproval(if (a.approved) "APPROVED" else "REJECTED", a.reason.take(250), now, a.encf)
         repo.driver.notifyListeners("ecfDoc")
         true
@@ -819,6 +932,7 @@ class Fiscal(private val repo: Repository) {
             try {
                 dgii().sendApproval(file, r.answerXml)
             } catch (e: DgiiException) {
+                if (e.auth) throw e
                 setAnswer(r.id, if (e.retry && r.answerAttempts < 20) "PENDING" else "ERROR", "DGII: ${e.message}")
                 if (e.retry) break else continue
             }
@@ -853,7 +967,7 @@ class Fiscal(private val repo: Repository) {
     private fun sendDeliveries(now: Long): Int {
         var changed = 0
         val rnc = emitter().rnc
-        for (d in db.fiscalQueries.toDeliver().executeAsList()) {
+        for (d in deliverable()) {
             val dir = try { directoryOf(d.buyerRnc, now) } catch (e: DgiiException) { break }
             if (dir == null || dir.reception.isBlank()) {
                 setDelivery(d.id, "NOT_ELECTRONIC", "", now, "", 0); changed++; continue
@@ -880,6 +994,9 @@ class Fiscal(private val repo: Repository) {
         }
         return changed
     }
+
+    /** Comprobantes aceptados por entregar al cliente, solo del ambiente actual (uno de pruebas nunca llega a un cliente real). */
+    private fun deliverable() = db.fiscalQueries.toDeliver().executeAsList().filter { it.inEnv(envName) }
 
     private fun setDelivery(id: Long, state: String, note: String, at: Long, ack: String, attempt: Long) {
         synchronized(repo.writeLock) { db.fiscalQueries.setDelivery(state, note.take(300), at, ack, attempt, id) }
@@ -969,6 +1086,8 @@ class Fiscal(private val repo: Repository) {
      */
     fun retry(id: Long) {
         val d = db.fiscalQueries.docById(id).executeAsOneOrNull() ?: return
+        // Ya se volvió a emitir con otro número (y este puede estar anulado) o es de otro ambiente: no se reenvía.
+        if (d.replacedBy.isNotBlank() || !d.inEnv(envName)) return
         val back = if (d.trackId.isNotBlank()) EcfStatus.SENT else EcfStatus.SIGNED
         val now = Time.now()
         synchronized(repo.writeLock) {
@@ -985,8 +1104,8 @@ class Fiscal(private val repo: Repository) {
      */
     fun hasWork(now: Long = Time.now()): Boolean {
         if (!active || cached == null || cloudMode) return false
-        return db.fiscalQueries.pendingDocs().executeAsList().isNotEmpty() || db.ecfReceivedQueries.pendingAnswers().executeAsList().isNotEmpty() ||
-            db.fiscalQueries.toDeliver().executeAsList().isNotEmpty() || voidWork(now)
+        return db.fiscalQueries.pendingDocsOf(envName).executeAsList().isNotEmpty() || db.ecfReceivedQueries.pendingAnswers().executeAsList().isNotEmpty() ||
+            deliverable().isNotEmpty() || voidWork(now)
     }
 
     /** Espera hasta la próxima vuelta: 15 s, o más si la DGII no responde (20 s, 40 s… hasta 15 min). */
@@ -1008,9 +1127,9 @@ class Fiscal(private val repo: Repository) {
                         ensureOfflineNumbers()
                         120_000L
                     } else if (active && repo.remote == null) {
-                        val pending = db.fiscalQueries.pendingDocs().executeAsList()
+                        val pending = db.fiscalQueries.pendingDocsOf(envName).executeAsList()
                         val answers = db.ecfReceivedQueries.pendingAnswers().executeAsList()
-                        val deliveries = db.fiscalQueries.toDeliver().executeAsList()
+                        val deliveries = deliverable()
                         if (pending.isNotEmpty() || answers.isNotEmpty() || deliveries.isNotEmpty() || (cached != null && voidWork(Time.now()))) {
                             sendPending()
                             // Sin conexión con la DGII: 20 s, 40 s, 80 s… hasta 15 min entre vueltas.
@@ -1030,13 +1149,17 @@ class Fiscal(private val repo: Repository) {
 
     suspend fun ensureOfflineNumbers() {
         for (t in offlineTypes) {
-            val hasRange = db.fiscalQueries.ranges().executeAsList().any { it.type == t.code.toLong() }
+            val hasRange = db.fiscalQueries.ranges().executeAsList().any { it.type == t.code.toLong() && it.inEnv(envName) }
             if (hasRange && freeNumbers(t) < 10) runCatching { repo.reserveFiscalBlock(t.code) }
         }
     }
 
     companion object {
         private const val CERT_KEY = "fiscal.cert"
+        /** Desde cuándo la DGII no acepta el certificado (vacío = lo acepta). */
+        private const val AUTH_KEY = "dgii.auth.falla"
+        /** Aviso cuando la DGII no acepta el certificado al pedir la sesión. */
+        const val AUTH_MSG = "La DGII no aceptó el certificado: revisa que no esté vencido. Los comprobantes siguen pendientes y se envían solos cuando se corrija."
         /** Sin copia del certificado, un equipo de la nube no puede facturar sin internet. */
         const val NO_COPY = "Sin internet no se puede facturar: este equipo no tiene copia del certificado (el administrador no activó “Firmar sin internet”). La venta queda en el carrito; cóbrala cuando vuelva la red."
         /** Plazo para enviar un e-CF firmado sin conexión. */

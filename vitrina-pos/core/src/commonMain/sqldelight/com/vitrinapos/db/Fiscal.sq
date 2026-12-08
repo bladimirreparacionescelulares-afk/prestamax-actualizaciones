@@ -7,7 +7,9 @@ CREATE TABLE fiscalSequence (
   expiresAt INTEGER,
   deviceId TEXT NOT NULL DEFAULT '',
   parentId INTEGER,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  -- Ambiente de la DGII (TEST, CERT o PROD): los números de pruebas no cuentan en producción (y al revés).
+  env TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX fiscalSequence_type ON fiscalSequence(type, deviceId);
@@ -49,7 +51,8 @@ CREATE TABLE ecfDoc (
   replacedBy TEXT NOT NULL DEFAULT ''
 );
 
-CREATE UNIQUE INDEX ecfDoc_encf ON ecfDoc(encf);
+-- El mismo e-NCF puede existir una vez en cada ambiente (pruebas y producción tienen números aparte).
+CREATE UNIQUE INDEX ecfDoc_encf ON ecfDoc(encf, env);
 CREATE INDEX ecfDoc_sale ON ecfDoc(saleId);
 CREATE INDEX ecfDoc_status ON ecfDoc(status);
 
@@ -85,7 +88,7 @@ allBlocks:
 SELECT * FROM fiscalSequence WHERE deviceId != '' ORDER BY type, fromNo;
 
 insertSequence:
-INSERT INTO fiscalSequence(type, fromNo, toNo, expiresAt, deviceId, parentId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO fiscalSequence(type, fromNo, toNo, expiresAt, deviceId, parentId, createdAt, env) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteSequence:
 DELETE FROM fiscalSequence WHERE id = ?;
@@ -112,8 +115,34 @@ SELECT * FROM ecfDoc ORDER BY signedAt DESC LIMIT ?;
 pendingDocs:
 SELECT * FROM ecfDoc WHERE status IN ('SIGNED', 'SENT') ORDER BY signedAt;
 
+-- Lo pendiente de un ambiente (lo guardado sin ambiente cuenta como del ambiente actual). Solo esto se envía a la DGII.
+pendingDocsOf:
+SELECT * FROM ecfDoc WHERE status IN ('SIGNED', 'SENT') AND (env = ? OR env = '') ORDER BY signedAt;
+
+docByEncfIn:
+SELECT * FROM ecfDoc WHERE encf = ? AND (env = ? OR env = '') ORDER BY id LIMIT 1;
+
+encfsBetweenIn:
+SELECT encf FROM ecfDoc WHERE encf BETWEEN ? AND ? AND (env = ? OR env = '') ORDER BY encf;
+
+maxUsedBetweenIn:
+SELECT max(encf) FROM ecfDoc WHERE encf BETWEEN ? AND ? AND (env = ? OR env = '');
+
+voidsOfTypeIn:
+SELECT * FROM ecfVoid WHERE type = ? AND status != 'ERROR' AND (env = ? OR env = '') ORDER BY fromNo;
+
+-- Al cambiar de ambiente, lo que no tenía ambiente queda como del ambiente que se deja.
+stampDocEnv:
+UPDATE ecfDoc SET env = ? WHERE env = '';
+
+stampSequenceEnv:
+UPDATE fiscalSequence SET env = ? WHERE env = '';
+
+stampVoidEnv:
+UPDATE ecfVoid SET env = ? WHERE env = '';
+
 statusCounts:
-SELECT status, count(*) AS n FROM ecfDoc GROUP BY status;
+SELECT status, count(*) AS n FROM ecfDoc WHERE env = ? OR env = '' GROUP BY status;
 
 encfsBetween:
 SELECT encf FROM ecfDoc WHERE encf BETWEEN ? AND ? ORDER BY encf;

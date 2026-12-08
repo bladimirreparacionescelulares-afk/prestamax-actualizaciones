@@ -26,7 +26,12 @@ enum class DgiiStatus(val code: Int, val label: String) {
 
 data class DgiiResult(val status: DgiiStatus, val trackId: String = "", val message: String = "", val sequenceUsed: Boolean = true)
 
-class DgiiException(message: String, val http: Int = 0, val retry: Boolean = true) : IOException(message)
+/**
+ * Falla al hablar con la DGII. [retry]: se puede volver a intentar más tarde.
+ * [auth]: la DGII no aceptó el certificado (al pedir la sesión). Es un problema del negocio, no de un comprobante:
+ * ningún comprobante pasa a "Con error" por esto.
+ */
+class DgiiException(message: String, val http: Int = 0, val retry: Boolean = true, val auth: Boolean = false) : IOException(message)
 
 /**
  * Servicios web de la DGII (Descripción Técnica Servicios DGII):
@@ -89,12 +94,14 @@ class DgiiClient(
     @Synchronized
     fun token(now: Long = System.currentTimeMillis()): String {
         token?.let { if (now < tokenUntil - 60_000) return it }
+        token = null
         val (c1, seed) = call { http.get("$ecfBase/autenticacion/api/autenticacion/semilla", emptyMap()) }
         if (c1 != 200 || !seed.contains("SemillaModel")) throw DgiiException("La DGII no entregó la semilla (HTTP $c1)", c1)
         val signed = signer(seed)
         val (c2, body) = call { http.postXml("$ecfBase/autenticacion/api/autenticacion/validarsemilla", "semilla.xml", signed, emptyMap()) }
-        if (c2 != 200) throw DgiiException(dgiiMessage(body).ifBlank { "La DGII no aceptó la autenticación (HTTP $c2)" }, c2, retry = c2 >= 500)
-        val o = json.parseToJsonElement(body) as JsonObject
+        // 4xx: la DGII no aceptó la firma de la semilla (certificado vencido, revocado o no registrado). Se reintenta más tarde.
+        if (c2 != 200) throw DgiiException(dgiiMessage(body).ifBlank { "La DGII no aceptó la autenticación (HTTP $c2)" }, c2, retry = true, auth = c2 in 400..499)
+        val o = parseObject(body) ?: throw DgiiException("Respuesta de autenticación que no se pudo leer (HTTP $c2)", c2)
         val t = o.str("token") ?: throw DgiiException("Respuesta de autenticación sin token")
         token = t
         tokenUntil = o.str("expira")?.let { runCatching { OffsetDateTime.parse(it.trim()).toInstant().toEpochMilli() }.getOrNull() } ?: (now + 50 * 60_000)
@@ -102,6 +109,9 @@ class DgiiClient(
     }
 
     fun clearToken() { token = null }
+
+    /** Ya hay una sesión con la DGII (la DGII aceptó el certificado). */
+    val hasToken: Boolean get() = token != null
 
     /** Envía un e-CF completo. Devuelve el TrackId para consultar el resultado. */
     fun sendEcf(fileName: String, signedXml: String): DgiiResult {
@@ -234,7 +244,12 @@ class DgiiClient(
 
     private fun authed(block: Http.(Map<String, String>) -> Pair<Int, String>): Pair<Int, String> {
         var r = call { http.block(mapOf("Authorization" to "Bearer ${token()}")) }
-        if (r.first == 401) { clearToken(); r = call { http.block(mapOf("Authorization" to "Bearer ${token()}")) } }
+        if (r.first == 401) {
+            clearToken()
+            r = call { http.block(mapOf("Authorization" to "Bearer ${token()}")) }
+            // Con una sesión recién dada, la DGII sigue sin aceptar: es el certificado, no el comprobante.
+            if (r.first == 401) { clearToken(); throw DgiiException("La DGII no aceptó la sesión (HTTP 401)", 401, retry = true, auth = true) }
+        }
         return r
     }
 

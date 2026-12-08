@@ -765,7 +765,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun startFiscal() = fiscal.startWorker(scope)
 
     /** Comprobantes firmados que todavía no se envían a la DGII. */
-    fun unsentFiscalDocs(): Long = db.fiscalQueries.pendingDocs().executeAsList().count { it.status == EcfStatus.SIGNED }.toLong()
+    fun unsentFiscalDocs(): Long = db.fiscalQueries.pendingDocsOf(fiscal.env.name).executeAsList().count { it.status == EcfStatus.SIGNED }.toLong()
 
     fun close() {
         if (closed) return
@@ -883,7 +883,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 // Se describe antes de aplicar, para ver los valores anteriores (precio viejo, nombre de lo que se borra…).
                 val audit = runCatching { describe(op) }.getOrNull()
                 val r = when (op) {
-                    is Op.SaveSettings -> { op.values.forEach { (k, v) -> db.settingQueries.upsert(k, v) }; JsonNull }
+                    is Op.SaveSettings -> {
+                        // Cambio de ambiente de la DGII: no con comprobantes sin enviar, y lo de antes queda en su ambiente.
+                        op.values["fiscalEnv"]?.let { fiscal.beforeEnvChange(it) }
+                        op.values.forEach { (k, v) -> db.settingQueries.upsert(k, v) }; JsonNull
+                    }
                     is Op.SaveCategory -> JsonPrimitive(
                         if (op.id == null) {
                             db.categoryQueries.insert(op.name.trim(), op.color); db.categoryQueries.lastId().executeAsOne()
@@ -1166,9 +1170,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     }
                     is Op.SaveFiscalRange -> {
                         require(op.fromNo in 1..op.toNo && op.toNo <= 9_999_999_999L) { "El rango no es válido" }
-                        val overlap = db.fiscalQueries.ranges().executeAsList().any { it.type == op.ecfType.toLong() && op.fromNo <= it.toNo && op.toNo >= it.fromNo }
+                        val env = fiscal.env.name
+                        val overlap = db.fiscalQueries.ranges().executeAsList().any { it.inEnv(env) && it.type == op.ecfType.toLong() && op.fromNo <= it.toNo && op.toNo >= it.fromNo }
                         if (overlap) throw FiscalException("Ese rango se cruza con otro ya registrado")
-                        db.fiscalQueries.insertSequence(op.ecfType.toLong(), op.fromNo, op.toNo, op.expiresAt, "", null, now)
+                        db.fiscalQueries.insertSequence(op.ecfType.toLong(), op.fromNo, op.toNo, op.expiresAt, "", null, now, env)
                         JsonPrimitive(db.fiscalQueries.lastSequenceId().executeAsOne())
                     }
                     is Op.AnswerReceivedEcf -> { fiscal.answerReceived(op, now); JsonNull }
@@ -1371,7 +1376,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * e-NCF que un equipo firmó sin conexión para una venta que ya estaba aplicada con otro comprobante (2.7b):
      * ese número no se usó. Vacío si no aplica.
      */
-    fun orphanEcf(op: Op): String = (op as? Op.RecordSale)?.ecf?.encf?.takeIf { db.fiscalQueries.docByEncf(it).executeAsOneOrNull() == null }.orEmpty()
+    fun orphanEcf(op: Op): String = (op as? Op.RecordSale)?.ecf?.let { e -> e.encf.takeIf { db.fiscalQueries.docByEncfIn(it, e.env.ifEmpty { fiscal.env.name }).executeAsOneOrNull() == null } }.orEmpty()
 
     /** Como [orphanEcf]; además lo deja anotado para anularlo ante la DGII (lo hace quien envía: el principal o la nube, 2.7c). */
     fun voidOrphan(op: Op): String {
@@ -1379,7 +1384,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val e = (op as? Op.RecordSale)?.ecf
         if (encf.isNotBlank() && e != null) {
             val n = encf.takeLast(10).toLongOrNull() ?: return encf
-            locked { db.transaction { fiscal.queueVoid(e.type, n, n, EcfVoidReason.ORPHAN, Time.now()) } }
+            locked { db.transaction { fiscal.queueVoid(e.type, n, n, EcfVoidReason.ORPHAN, Time.now(), e.env.ifEmpty { fiscal.env.name }) } }
             driver.notifyListeners("ecfVoid")
         }
         return encf

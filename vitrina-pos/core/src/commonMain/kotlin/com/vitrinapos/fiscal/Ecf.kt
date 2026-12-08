@@ -125,6 +125,8 @@ data class EcfIssued(
     val buyerRnc: String = "",
     val buyerName: String = "",
     val reference: String = "",
+    /** Ambiente de la DGII en que se firmó (TEST, CERT o PROD); vacío en equipos anteriores. */
+    val env: String = "",
 )
 
 object Ecf {

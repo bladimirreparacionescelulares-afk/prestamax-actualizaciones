@@ -77,6 +77,7 @@ import com.vitrinapos.data.EcfVoidReason
 import com.vitrinapos.data.EcfVoidStatus
 import com.vitrinapos.data.Fiscal
 import com.vitrinapos.data.FiscalSteps
+import com.vitrinapos.data.inEnv
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.NetRole
 import com.vitrinapos.data.Time
@@ -145,8 +146,10 @@ fun FiscalScreen() {
     val s = app.settings
     val scope = rememberSafeScope()
     val cert by app.repo.fiscal.certificate.collectAsState()
-    val ranges by app.repo.fiscalRanges.collectAsState()
-    val docs by app.repo.ecfDocs.collectAsState()
+    val envName = DgiiEnv.of(s.fiscalEnv).name
+    // Solo lo del ambiente actual: lo de pruebas no se mezcla con producción.
+    val ranges = app.repo.fiscalRanges.collectAsState().value.filter { it.inEnv(envName) }
+    val docs = app.repo.ecfDocs.collectAsState().value.filter { it.inEnv(envName) }
     var testing by remember { mutableStateOf(false) }
     var confirmEnable by remember { mutableStateOf(false) }
     var confirmProd by remember { mutableStateOf(false) }
@@ -157,12 +160,21 @@ fun FiscalScreen() {
     val cloud = app.repo.fiscal.cloudMode
     val cloudCert = remember(s.fiscalCloudCert) { CloudCert.parse(s.fiscalCloudCert) }
 
-    fun setEnv(e: DgiiEnv) = scope.launch { app.repo.updateSettings { it.copy(fiscalEnv = e.name) }; app.toast("Ambiente: ${e.title}") }
+    // Con comprobantes del ambiente actual sin enviar no se cambia de ambiente (el núcleo lo revisa y explica por qué).
+    fun setEnv(e: DgiiEnv) = scope.launch {
+        runCatching { app.repo.updateSettings { it.copy(fiscalEnv = e.name) } }
+            .onSuccess { app.toast("Ambiente: ${e.title}") }
+            .onFailure { app.toast(it.message ?: "No se pudo cambiar el ambiente") }
+    }
+    fun askProd() = scope.launch {
+        val problem = withContext(app.platform.io) { app.repo.fiscal.envChangeProblem(DgiiEnv.PROD.name) }
+        if (problem != null) app.toast(problem) else confirmProd = true
+    }
 
     Page("Facturación electrónica", "DGII · e-CF") {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             DgiiEnv.entries.forEachIndexed { i, e ->
-                SegmentedButton(selected = s.fiscalEnv == e.name, onClick = { if (e == DgiiEnv.PROD) confirmProd = true else setEnv(e) },
+                SegmentedButton(selected = envName == e.name, onClick = { if (e.name != envName) { if (e == DgiiEnv.PROD) askProd() else setEnv(e) } },
                     shape = SegmentedButtonDefaults.itemShape(i, 3)) { Text(e.title, fontSize = 12.sp) }
             }
         }
@@ -270,7 +282,8 @@ fun FiscalScreen() {
     }
     if (confirmProd) {
         com.vitrinapos.ui.components.ConfirmDialog(
-            "Pasar a producción", "Úsalo solo cuando la DGII ya te autorizó como emisor electrónico y registraste las secuencias reales. Desde ahí las facturas tienen validez fiscal.",
+            "Pasar a producción", "Úsalo solo cuando la DGII ya te autorizó como emisor electrónico. Desde ahí las facturas tienen validez fiscal. " +
+                "Lo de pruebas queda aparte: no se envía a la DGII real y sus números no cuentan. Registra las secuencias reales en Secuencias e-NCF.",
             "Pasar a producción", onConfirm = { setEnv(DgiiEnv.PROD) }, onDismiss = { confirmProd = false },
         )
     }
@@ -619,9 +632,11 @@ private fun ProviderCard(name: String, price: String, url: String) {
 fun FiscalSequencesScreen() {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
-    val ranges by app.repo.fiscalRanges.collectAsState()
-    val blocks by app.repo.fiscalBlocks.collectAsState()
-    val docs by app.repo.ecfDocs.collectAsState()
+    // Secuencias y números del ambiente actual (las de pruebas no cuentan en producción).
+    val envName = DgiiEnv.of(app.settings.fiscalEnv).name
+    val ranges = app.repo.fiscalRanges.collectAsState().value.filter { it.inEnv(envName) }
+    val blocks = app.repo.fiscalBlocks.collectAsState().value.filter { it.inEnv(envName) }
+    val docs = app.repo.ecfDocs.collectAsState().value.filter { it.inEnv(envName) }
     var type by remember { mutableStateOf(EcfType.CONSUMO) }
     var from by remember { mutableStateOf("") }
     var to by remember { mutableStateOf("") }
@@ -632,7 +647,7 @@ fun FiscalSequencesScreen() {
     val toN = to.filter(Char::isDigit).toLongOrNull()
     val valid = fromN != null && toN != null && fromN in 1..toN && (expires.isBlank() || expDate != null)
 
-    Page("Secuencias e-NCF", "Números autorizados por la DGII") {
+    Page("Secuencias e-NCF", "Números autorizados por la DGII · ${DgiiEnv.of(envName).title}") {
         if (ranges.isEmpty()) Text("Todavía no hay rangos. En la Oficina Virtual pide la autorización de secuencias y escribe aquí lo que te asignen.", fontSize = 13.sp, color = AppTheme.extra.muted)
         ranges.forEach { r ->
             val t = EcfType.of(r.type.toInt())
@@ -688,7 +703,9 @@ fun FiscalSequencesScreen() {
 fun FiscalDocsScreen() {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
-    val docs by app.repo.ecfDocs.collectAsState()
+    // Comprobantes del ambiente actual: al pasar a producción, los de pruebas quedan aparte.
+    val envName = DgiiEnv.of(app.settings.fiscalEnv).name
+    val docs = app.repo.ecfDocs.collectAsState().value.filter { it.inEnv(envName) }
     val note by app.repo.fiscal.sendingNote.collectAsState()
     var sending by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(0) }
