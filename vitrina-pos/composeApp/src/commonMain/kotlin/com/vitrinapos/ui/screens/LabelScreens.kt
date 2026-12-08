@@ -237,8 +237,10 @@ fun LabelDesignerScreen() {
 
     fun printNow() {
         if (busy) return
-        busy = true
+        // "Ocupado" solo después del permiso: si se niega el Bluetooth, el botón no se queda trabado.
         app.withPrinterPermission(app.settingsNow.labelPrinterId) {
+            if (busy) return@withPrinterPermission
+            busy = true
             scope.launch {
                 try {
                     app.repo.saveSettings(app.settingsNow.withLabelOptions(opts).copy(labelOutput = output))
