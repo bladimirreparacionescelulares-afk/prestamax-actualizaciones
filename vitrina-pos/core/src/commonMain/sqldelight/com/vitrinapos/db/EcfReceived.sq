@@ -18,7 +18,14 @@ CREATE TABLE ecfReceived (
   answerXml TEXT NOT NULL DEFAULT '',
   answerState TEXT NOT NULL DEFAULT '',
   answerNote TEXT NOT NULL DEFAULT '',
-  answerAttempts INTEGER NOT NULL DEFAULT 0
+  answerAttempts INTEGER NOT NULL DEFAULT 0,
+  -- Confirmación con la DGII de que la factura existe: '' (de antes, se da por buena), PENDING (por verificar),
+  -- OK (la DGII la tiene aceptada), FAILED (la DGII no la tiene o la rechazó) o MANUAL (el dueño la aceptó de todos modos).
+  -- Solo las confirmadas (o aceptadas a mano) entran a cuentas por pagar y al 606.
+  dgiiCheck TEXT NOT NULL DEFAULT '',
+  dgiiCheckNote TEXT NOT NULL DEFAULT '',
+  dgiiCheckAt INTEGER,
+  dgiiCheckAttempts INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX ecfReceived_key ON ecfReceived(issuerRnc, encf);
@@ -26,6 +33,17 @@ CREATE UNIQUE INDEX ecfReceived_key ON ecfReceived(issuerRnc, encf);
 insert:
 INSERT INTO ecfReceived(issuerRnc, issuerName, encf, type, issuedOn, subtotal, tax, total, xml, receivedAt)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Llegó al receptor: queda por verificar con la DGII.
+insertToVerify:
+INSERT INTO ecfReceived(issuerRnc, issuerName, encf, type, issuedOn, subtotal, tax, total, xml, receivedAt, dgiiCheck)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING');
+
+toVerify:
+SELECT * FROM ecfReceived WHERE dgiiCheck = 'PENDING' AND dgiiCheckAttempts < ? ORDER BY receivedAt;
+
+setCheck:
+UPDATE ecfReceived SET dgiiCheck = ?, dgiiCheckNote = ?, dgiiCheckAt = ?, dgiiCheckAttempts = dgiiCheckAttempts + ? WHERE id = ?;
 
 lastId:
 SELECT last_insert_rowid();

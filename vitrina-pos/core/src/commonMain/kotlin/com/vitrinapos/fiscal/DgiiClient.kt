@@ -170,6 +170,25 @@ class DgiiClient(
         return DgiiResult(status, "", messages(o), o.str("secuenciaUtilizada")?.toBooleanStrictOrNull() ?: true)
     }
 
+    /** Estado de una e-CF según la DGII (Consulta Estado e-CF) y el monto total que tiene registrado. */
+    data class EcfState(val status: DgiiStatus, val total: String?, val message: String)
+
+    /**
+     * Consulta Estado e-CF: si la DGII tiene una e-CF (de cualquier emisor) y en qué estado está. Se usa para confirmar
+     * las facturas que llegan al receptor antes de creerles. Una respuesta que no se entiende es un error (se reintenta),
+     * nunca un "no existe".
+     */
+    fun ecfState(issuerRnc: String, encf: String, buyerRnc: String, securityCode: String): EcfState {
+        val enc = { v: String -> java.net.URLEncoder.encode(v, "UTF-8") }
+        val q = "rncemisor=${enc(issuerRnc)}&ncfelectronico=${enc(encf)}&rnccomprador=${enc(buyerRnc)}&codigoseguridad=${enc(securityCode)}"
+        val (code, body) = authed { get("$ecfBase/consultaestado/api/consultas/estado?$q", it) }
+        if (code !in 200..299) throw DgiiException("No se pudo consultar la e-CF $encf (HTTP $code)", code)
+        val o = parseObject(body) ?: throw DgiiException("Respuesta de la DGII que no se pudo leer al consultar la e-CF $encf", code)
+        val c = o.keys.firstOrNull { it.equals("codigo", true) }?.let { o[it] as? JsonPrimitive }
+        val status = DgiiStatus.of(c?.intOrNull ?: c?.contentOrNull?.toIntOrNull(), o.str("estado"))
+        return EcfState(status, o.str("montoTotal"), messages(o).ifBlank { o.str("estado").orEmpty() })
+    }
+
     private fun parseObject(body: String): JsonObject? = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
 
     /** Anula números que no se usaron. */

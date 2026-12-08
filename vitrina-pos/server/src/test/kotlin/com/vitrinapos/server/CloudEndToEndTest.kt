@@ -398,6 +398,34 @@ class CloudEndToEndTest {
         return f.readBytes()
     }
 
+    private fun keytool(vararg args: String) {
+        val p = ProcessBuilder(listOf(File(System.getProperty("java.home"), "bin/keytool").path) + args).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        check(p.waitFor() == 0) { out }
+    }
+
+    /** Entidad certificadora de prueba: su llave en ca.p12 y su certificado en ca.pem (la carpeta sirve de lista de autorizadas). */
+    private fun makeCa(name: String): File {
+        val dir = Files.createTempDirectory("ca").toFile()
+        keytool("-genkeypair", "-alias", "ca", "-keyalg", "RSA", "-keysize", "2048", "-dname", "CN=$name, O=Pruebas, C=DO", "-ext", "bc:c",
+            "-validity", "3650", "-storetype", "PKCS12", "-keystore", "$dir/ca.p12", "-storepass", certPw, "-keypass", certPw)
+        keytool("-exportcert", "-alias", "ca", "-rfc", "-keystore", "$dir/ca.p12", "-storepass", certPw, "-file", "$dir/ca.pem")
+        return dir
+    }
+
+    /** Certificado emitido por la entidad [ca] (con el RNC o la cédula en el SERIALNUMBER). */
+    private fun makeIssuedCert(ca: File, dname: String): com.vitrinapos.fiscal.FiscalCertificate {
+        val d = Files.createTempDirectory("c").toFile()
+        val ks = "$d/c.p12"
+        keytool("-genkeypair", "-alias", "f", "-keyalg", "RSA", "-keysize", "2048", "-dname", dname, "-validity", "365",
+            "-storetype", "PKCS12", "-keystore", ks, "-storepass", certPw, "-keypass", certPw)
+        keytool("-certreq", "-alias", "f", "-keystore", ks, "-storepass", certPw, "-file", "$d/c.csr")
+        keytool("-gencert", "-alias", "ca", "-keystore", "$ca/ca.p12", "-storepass", certPw, "-infile", "$d/c.csr", "-outfile", "$d/c.cer", "-validity", "365", "-rfc")
+        keytool("-importcert", "-alias", "ca", "-keystore", ks, "-storepass", certPw, "-file", "$ca/ca.pem", "-noprompt")
+        keytool("-importcert", "-alias", "f", "-keystore", ks, "-storepass", certPw, "-file", "$d/c.cer", "-noprompt")
+        return com.vitrinapos.fiscal.FiscalCertificate.load(java.io.ByteArrayInputStream(File(ks).readBytes()), certPw.toCharArray())
+    }
+
     /** DGII de mentira: comprueba la firma, acepta todo y anota lo que recibe. */
     class FakeDgii : com.vitrinapos.fiscal.DgiiClient.Http {
         val received = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -405,10 +433,14 @@ class CloudEndToEndTest {
         val delivered = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String>>())
         val deliveredEcf = java.util.Collections.synchronizedList(mutableListOf<String>())
         @Volatile var receptionDown = false
+        val ecfStates = java.util.concurrent.ConcurrentHashMap<String, String>()
         var ackSigner: ((String) -> String)? = null
         override fun get(url: String, headers: Map<String, String>): Pair<Int, String> = when {
             url.endsWith("/semilla") -> 200 to """<?xml version="1.0" encoding="utf-8"?><SemillaModel xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><valor>abc</valor><fecha>2026-11-26T10:00:00-04:00</fecha></SemillaModel>"""
             url.contains("consultaresultado") -> 200 to """{"trackId":"t","codigo":1,"estado":"Aceptado","mensajes":[]}"""
+            // Consulta Estado e-CF (facturas recibidas): las que están en [ecfStates] (e-NCF -> monto); las demás, no encontradas.
+            url.contains("consultaestado") -> 200 to (ecfStates[Regex("ncfelectronico=([A-Z0-9]+)").find(url)?.groupValues?.get(1)]
+                ?.let { """{"codigo":1,"estado":"Aceptado","montoTotal":$it}""" } ?: """{"codigo":0,"estado":"No encontrado"}""")
             url.contains("consultadirectorio") -> 200 to (if (url.contains("RNC=131880600"))
                 """[{"nombre":"TECNOIMPORT SRL","rnc":"131880600","urlRecepcion":"https://proveedor.example/rec","urlAceptacion":"https://proveedor.example/rec","urlOpcional":""}]""" else "[]")
             else -> 404 to ""
@@ -594,6 +626,13 @@ class CloudEndToEndTest {
 
     @Test
     fun receptorElectronico(): Unit = runBlocking {
+        // La lista de entidades certificadoras autorizadas (aquí, la de prueba).
+        val authority = makeCa("CA DE PRUEBA")
+        System.setProperty("vitrina.dgiiCaDir", authority.path)
+        try { receptor(authority) } finally { System.clearProperty("vitrina.dgiiCaDir") }
+    }
+
+    private suspend fun receptor(authority: File) {
         val dgii = FakeDgii()
         server.tenants.onOpen = { _, r -> r.fiscal.http = dgii }
         val creds = CloudClient.signup(url, SignupRequest("rec@tienda.com", "Clave2026", "Bladimir", "Repuestos Sánchez", "PHONES", "1234", "Caja 1", "Android"))
@@ -611,10 +650,18 @@ class CloudEndToEndTest {
         val http = com.vitrinapos.fiscal.DgiiClient.Http.Default
         val base = "$url/dgii/101010632"
 
-        // El suplidor (otro contribuyente, con su propio certificado) se autentica.
-        val supplier = com.vitrinapos.fiscal.FiscalCertificate.load(java.io.ByteArrayInputStream(makeP12("CN=JUAN DIAZ, SERIALNUMBER=00100000001, C=DO")), certPw.toCharArray())
+        // El suplidor (otro contribuyente, con su propio certificado de una entidad autorizada y su RNC) se autentica.
+        val supplier = makeIssuedCert(authority, "CN=JUAN DIAZ, SERIALNUMBER=131880600, O=TECNOIMPORT SRL, C=DO")
         val (c1, seed) = http.get("$base/fe/autenticacion/api/semilla", emptyMap())
         assertEquals(200, c1); assertTrue(seed.contains("<valor>"))
+        // Con un certificado auto-firmado (cualquiera puede hacerse uno) no se da token.
+        val selfSigned = com.vitrinapos.fiscal.FiscalCertificate.load(java.io.ByteArrayInputStream(makeP12("CN=TECNOIMPORT SRL, SERIALNUMBER=131880600, C=DO")), certPw.toCharArray())
+        val seedX = http.get("$base/fe/autenticacion/api/semilla", emptyMap()).second
+        assertEquals(401, http.postXml("$base/fe/autenticacion/api/validacioncertificado", "semilla.xml", selfSigned.sign(seedX).xml, emptyMap()).first)
+        // Ni con uno de una entidad que no está en la lista.
+        val outsider = makeIssuedCert(makeCa("OTRA CA"), "CN=JUAN DIAZ, SERIALNUMBER=131880600, C=DO")
+        val seedY = http.get("$base/fe/autenticacion/api/semilla", emptyMap()).second
+        assertEquals(401, http.postXml("$base/fe/autenticacion/api/validacioncertificado", "semilla.xml", outsider.sign(seedY).xml, emptyMap()).first)
         val (c2, tok) = http.postXml("$base/fe/autenticacion/api/validacioncertificado", "semilla.xml", supplier.sign(seed).xml, emptyMap())
         assertEquals(200, c2, tok)
         val token = Json.parseToJsonElement(tok).jsonObject["token"]!!.jsonPrimitive.content
@@ -623,7 +670,7 @@ class CloudEndToEndTest {
         assertEquals(401, http.postXml("$base/fe/autenticacion/api/validacioncertificado", "semilla.xml", supplier.sign(seed).xml, emptyMap()).first)
 
         // Su factura de crédito fiscal (E31) para este negocio.
-        fun ecf(n: Long, buyer: String = "101010632"): String {
+        fun ecf(n: Long, buyer: String = "101010632", signer: com.vitrinapos.fiscal.FiscalCertificate = supplier): String {
             val draft = com.vitrinapos.fiscal.EcfDraft(
                 type = com.vitrinapos.fiscal.EcfType.CREDITO_FISCAL, encf = com.vitrinapos.fiscal.Ecf.encf(com.vitrinapos.fiscal.EcfType.CREDITO_FISCAL, n),
                 emitter = com.vitrinapos.fiscal.EcfEmitter("131880600", "TECNOIMPORT SRL", "TecnoImport", "Calle 1, Santiago", "809-555-0177", ""),
@@ -632,7 +679,7 @@ class CloudEndToEndTest {
                 pricesIncludeTax = false, issuedAt = System.currentTimeMillis(), sequenceExpires = System.currentTimeMillis() + 300L * 86_400_000L,
                 payments = listOf(com.vitrinapos.fiscal.EcfPayment(com.vitrinapos.fiscal.EcfPay.CASH, 1_062_000)),
             )
-            return supplier.sign(com.vitrinapos.fiscal.Ecf.xml(draft, System.currentTimeMillis())).xml
+            return signer.sign(com.vitrinapos.fiscal.Ecf.xml(draft, System.currentTimeMillis())).xml
         }
         fun estado(ack: String) = Regex("<Estado>(\\d)</Estado>").find(ack)!!.groupValues[1].toInt()
         fun motivo(ack: String) = Regex("<CodigoMotivoNoRecibido>(\\d)</CodigoMotivoNoRecibido>").find(ack)?.groupValues?.get(1)?.toInt()
@@ -654,7 +701,24 @@ class CloudEndToEndTest {
         // Alterada después de firmar: error de firma.
         val tampered = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4523).replace("<MontoTotal>", "<MontoTotal>1"), auth).second
         assertEquals(1, estado(tampered)); assertEquals(2, motivo(tampered))
+        // Firmada con un certificado auto-firmado, o con el de otro RNC (aunque sea de una entidad autorizada): error de firma.
+        val fake = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4524, signer = selfSigned), auth).second
+        assertEquals(1, estado(fake)); assertEquals(2, motivo(fake))
+        val stranger = makeIssuedCert(authority, "CN=PEDRO GOMEZ, SERIALNUMBER=00100000001, C=DO")
+        val notIssuer = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4525, signer = stranger), auth).second
+        assertEquals(1, estado(notIssuer)); assertEquals(2, motivo(notIssuer))
+        val untrusted = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4526, signer = outsider), auth).second
+        assertEquals(1, estado(untrusted)); assertEquals(2, motivo(untrusted))
+        assertEquals(1, cloudRepo.db.ecfReceivedQueries.recent(10).executeAsList().size, "ninguna de esas se guardó")
         assertEquals(404, http.get("$url/dgii/999999999/fe/autenticacion/api/semilla", emptyMap()).first)
+
+        // La recibida queda por verificar hasta que la DGII confirme que existe.
+        assertEquals("PENDING", cloudRepo.db.ecfReceivedQueries.recent(10).executeAsOne().dgiiCheck)
+        cloudRepo.fiscal.sendPending()
+        assertEquals("PENDING", cloudRepo.db.ecfReceivedQueries.recent(10).executeAsOne().dgiiCheck, "la DGII todavía no la tiene")
+        dgii.ecfStates["E310000004521"] = com.vitrinapos.fiscal.Receptor.readEcf(invoice)!!.totalText
+        cloudRepo.fiscal.sendPending(com.vitrinapos.data.Time.now() + 120_000)
+        assertEquals("OK", cloudRepo.db.ecfReceivedQueries.recent(10).executeAsOne().dgiiCheck)
 
         // El equipo la ve en "Facturas recibidas" y la rechaza; la nube firma la respuesta.
         ca.pull()
@@ -688,6 +752,13 @@ class CloudEndToEndTest {
         val acecf = supplier.sign(com.vitrinapos.fiscal.Receptor.acecf("101010632", mine.encf, info.issuedOn, info.totalText, "131880600", false, "Falta la orden de compra", System.currentTimeMillis())).xml
         xsd("acecf.xsd", acecf)
         assertEquals(401, http.postXml("$base/fe/aprobacioncomercial/api/ecf", "a.xml", acecf, emptyMap()).first)
+        // Solo el comprador puede rechazarla: firmada por otro (aunque sepa el RNC), con un auto-firmado o diciendo ser otro comprador, no.
+        fun acecfBy(signer: com.vitrinapos.fiscal.FiscalCertificate, buyer: String) = signer.sign(com.vitrinapos.fiscal.Receptor.acecf(
+            "101010632", mine.encf, info.issuedOn, info.totalText, buyer, false, "Falsa", System.currentTimeMillis())).xml
+        assertEquals(400, http.postXml("$base/fe/aprobacioncomercial/api/ecf", "a.xml", acecfBy(stranger, "131880600"), auth).first)
+        assertEquals(400, http.postXml("$base/fe/aprobacioncomercial/api/ecf", "a.xml", acecfBy(selfSigned, "131880600"), auth).first)
+        assertEquals(400, http.postXml("$base/fe/aprobacioncomercial/api/ecf", "a.xml", acecfBy(stranger, "00100000001"), auth).first)
+        assertEquals("", cloudRepo.ecfForSale(sale).single().buyerApproval, "ninguna de esas se aplicó")
         assertEquals(200, http.postXml("$base/fe/aprobacioncomercial/api/ecf", "131880600${mine.encf}.xml", acecf, auth).first)
         val unknown = supplier.sign(com.vitrinapos.fiscal.Receptor.acecf("101010632", "E310000009999", info.issuedOn, info.totalText, "131880600", true, "", System.currentTimeMillis())).xml
         assertEquals(400, http.postXml("$base/fe/aprobacioncomercial/api/ecf", "a.xml", unknown, auth).first)

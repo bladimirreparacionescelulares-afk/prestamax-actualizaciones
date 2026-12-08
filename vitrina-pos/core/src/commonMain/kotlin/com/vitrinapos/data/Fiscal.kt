@@ -834,6 +834,7 @@ class Fiscal(private val repo: Repository) {
             if (!offline) {
                 try {
                     changed += sendAnswers(now)
+                    changed += verifyReceived(now)
                     changed += sendDeliveries(now)
                 } catch (e: DgiiException) {
                     // Solo llega aquí si la DGII no aceptó el certificado.
@@ -880,29 +881,96 @@ class Fiscal(private val repo: Repository) {
 
     /**
      * Guarda una e-CF que llegó de un suplidor (en la nube, al recibirla). Devuelve null si ya estaba (envío duplicado).
+     * Queda "por verificar": no entra a cuentas por pagar ni al 606 hasta que la DGII confirme que existe ([verifyReceived])
+     * o el dueño la acepte de todos modos ([acceptUnverified]). Una firma válida no basta: cualquiera puede hacerse un certificado.
      */
     fun storeReceived(r: com.vitrinapos.fiscal.Receptor.Received, xml: String, now: Long): Long? = synchronized(repo.writeLock) {
         if (db.ecfReceivedQueries.byKey(r.issuerRnc, r.encf).executeAsOneOrNull() != null) return null
         val id = db.transactionWithResult {
-            db.ecfReceivedQueries.insert(r.issuerRnc, r.issuerName, r.encf, r.type.toLong(), r.issuedOn, r.subtotal, r.tax, r.total, xml, now)
-            val id = db.ecfReceivedQueries.lastId().executeAsOne()
-            // Factura a crédito (tipo de pago 2): entra sola a cuentas por pagar, con su fecha límite (o a 30 días).
-            if (Regex("<TipoPago>\\s*2\\s*</TipoPago>").containsMatchIn(xml) && r.total > 0) {
-                val due = Payables.parseEcfDate(Regex("<FechaLimitePago>([^<]+)</FechaLimitePago>").find(xml)?.groupValues?.get(1))
-                    ?: (Time.startOfDay(now) + Payables.DEFAULT_DAYS * 86_400_000L + 86_399_000L)
-                val supplier = db.supplierQueries.selectAll().executeAsList().firstOrNull { it.docId.filter(Char::isDigit) == r.issuerRnc }
-                db.payableQueries.insert(Payables.ECF, supplier?.id, supplier?.name ?: r.issuerName.ifBlank { "RNC ${r.issuerRnc}" }, "e-CF recibido", r.encf,
-                    null, id, r.total, r.total, due, "", "", "", now, now)
-            }
-            id
+            db.ecfReceivedQueries.insertToVerify(r.issuerRnc, r.issuerName, r.encf, r.type.toLong(), r.issuedOn, r.subtotal, r.tax, r.total, xml, now)
+            db.ecfReceivedQueries.lastId().executeAsOne()
         }
-        id.also { repo.driver.notifyListeners("ecfReceived"); repo.driver.notifyListeners("payable") }
+        id.also { repo.driver.notifyListeners("ecfReceived") }
+    }
+
+    /** Factura a crédito (tipo de pago 2): entra a cuentas por pagar, con su fecha límite (o a 30 días). Solo una vez. */
+    private fun payableFor(r: com.vitrinapos.db.EcfReceived, now: Long) {
+        if (r.status == "REJECTED" || db.payableQueries.byReceived(r.id).executeAsList().isNotEmpty()) return
+        if (!Regex("<TipoPago>\\s*2\\s*</TipoPago>").containsMatchIn(r.xml) || r.total <= 0) return
+        val due = Payables.parseEcfDate(Regex("<FechaLimitePago>([^<]+)</FechaLimitePago>").find(r.xml)?.groupValues?.get(1))
+            ?: (Time.startOfDay(now) + Payables.DEFAULT_DAYS * 86_400_000L + 86_399_000L)
+        val supplier = db.supplierQueries.selectAll().executeAsList().firstOrNull { it.docId.filter(Char::isDigit) == r.issuerRnc }
+        db.payableQueries.insert(Payables.ECF, supplier?.id, supplier?.name ?: r.issuerName.ifBlank { "RNC ${r.issuerRnc}" }, "e-CF recibido", r.encf,
+            null, r.id, r.total, r.total, due, "", "", "", now, now)
+    }
+
+    /** Cambia el estado de verificación de una factura recibida; si queda buena (OK o MANUAL), crea su cuenta por pagar. */
+    private fun setCheck(id: Long, state: String, note: String, now: Long, attempt: Long) {
+        synchronized(repo.writeLock) {
+            db.transaction {
+                db.ecfReceivedQueries.setCheck(state, note.take(300), now, attempt, id)
+                if (state == "OK" || state == "MANUAL") db.ecfReceivedQueries.byId(id).executeAsOneOrNull()?.let { payableFor(it, now) }
+            }
+        }
+        repo.driver.notifyListeners("ecfReceived"); repo.driver.notifyListeners("payable")
+    }
+
+    /** ¿Le toca otra consulta a la DGII a esta factura por verificar? (1 min, 5 min, 15 min, 1 h… hasta [VERIFY_DELAYS]). */
+    private fun verifyDue(r: com.vitrinapos.db.EcfReceived, now: Long): Boolean {
+        val i = r.dgiiCheckAttempts.toInt().coerceIn(0, VERIFY_DELAYS.lastIndex)
+        return now - (r.dgiiCheckAt ?: r.receivedAt) >= VERIFY_DELAYS[i]
+    }
+
+    private fun toVerify(now: Long) = db.ecfReceivedQueries.toVerify(MAX_VERIFY_ATTEMPTS.toLong()).executeAsList().filter { verifyDue(it, now) }
+
+    /**
+     * Confirma con la DGII (Consulta Estado e-CF) las facturas recibidas por verificar. Aceptada y con el mismo monto: pasa
+     * a cuentas por pagar y al 606. Rechazada, o que la DGII sigue sin tener después de todos los intentos: "La DGII no la
+     * confirma". Sin conexión: sigue por verificar (el dueño puede aceptarla de todos modos). Devuelve cuántas cambiaron.
+     */
+    fun verifyReceived(now: Long = Time.now()): Int {
+        var changed = 0
+        val buyer = emitter().rnc
+        for (r in toVerify(now)) {
+            val code = Regex("<(?:\\w+:)?SignatureValue[^>]*>\\s*([^<]{6})").find(r.xml)?.groupValues?.get(1).orEmpty()
+            val last = r.dgiiCheckAttempts + 1 >= MAX_VERIFY_ATTEMPTS
+            val st = try {
+                dgii().ecfState(r.issuerRnc, r.encf, buyer, code)
+            } catch (e: DgiiException) {
+                if (e.auth) throw e
+                setCheck(r.id, "PENDING", "No se pudo consultar a la DGII: ${e.message}", now, 1)
+                if (e.retry && e.http !in 200..299) break else continue
+            }
+            val total = st.total?.trim()?.toBigDecimalOrNull()?.movePointRight(2)?.setScale(0, java.math.RoundingMode.HALF_UP)?.toLong()
+            when (st.status) {
+                DgiiStatus.ACCEPTED, DgiiStatus.CONDITIONAL ->
+                    if (total != null && total != r.total) setCheck(r.id, "FAILED", "El monto no coincide con el que tiene la DGII", now, 1)
+                    else setCheck(r.id, "OK", "Confirmada con la DGII", now, 1)
+                DgiiStatus.REJECTED -> setCheck(r.id, "FAILED", "La DGII rechazó esta factura", now, 1)
+                DgiiStatus.NOT_FOUND ->
+                    setCheck(r.id, if (last) "FAILED" else "PENDING", if (last) "La DGII no tiene esta factura" else "La DGII todavía no tiene esta factura", now, 1)
+                DgiiStatus.IN_PROCESS -> setCheck(r.id, "PENDING", "La DGII todavía la está procesando", now, 1)
+            }
+            changed++
+        }
+        return changed
+    }
+
+    /** "Aceptar de todos modos": el dueño confía en una factura que no se pudo confirmar con la DGII. Entra a cuentas por pagar. */
+    fun acceptUnverified(op: Op.AnswerReceivedEcf, now: Long) {
+        val r = db.ecfReceivedQueries.byId(op.id).executeAsOneOrNull() ?: throw FiscalException("Esa factura recibida no existe")
+        if (r.dgiiCheck != "PENDING" && r.dgiiCheck != "FAILED") throw FiscalException("Esta factura ya está aceptada.")
+        val who = listOfNotNull(op.user.takeIf { it.isNotBlank() }, Time.dateTime(now)).joinToString(" · ")
+        db.ecfReceivedQueries.setCheck("MANUAL", "Aceptada sin confirmar con la DGII · $who".take(300), now, 0, r.id)
+        db.ecfReceivedQueries.byId(r.id).executeAsOneOrNull()?.let { payableFor(it, now) }
     }
 
     /** Respuesta comercial de un cliente a una factura que emitió este negocio. Devuelve false si no es una factura de aquí. */
     fun recordBuyerApproval(a: com.vitrinapos.fiscal.Receptor.Approval, now: Long): Boolean = synchronized(repo.writeLock) {
         if (a.issuerRnc != emitter().rnc) return false
-        db.fiscalQueries.docByEncfIn(a.encf, envName).executeAsOneOrNull() ?: return false
+        val doc = db.fiscalQueries.docByEncfIn(a.encf, envName).executeAsOneOrNull() ?: return false
+        // Solo el comprador de la factura puede aprobarla o rechazarla.
+        if (a.buyerRnc.isBlank() || com.vitrinapos.fiscal.TaxId.digits(doc.buyerRnc) != com.vitrinapos.fiscal.TaxId.digits(a.buyerRnc)) return false
         db.fiscalQueries.setBuyerApproval(if (a.approved) "APPROVED" else "REJECTED", a.reason.take(250), now, a.encf)
         repo.driver.notifyListeners("ecfDoc")
         true
@@ -1105,7 +1173,7 @@ class Fiscal(private val repo: Repository) {
     fun hasWork(now: Long = Time.now()): Boolean {
         if (!active || cached == null || cloudMode) return false
         return db.fiscalQueries.pendingDocsOf(envName).executeAsList().isNotEmpty() || db.ecfReceivedQueries.pendingAnswers().executeAsList().isNotEmpty() ||
-            deliverable().isNotEmpty() || voidWork(now)
+            deliverable().isNotEmpty() || voidWork(now) || db.ecfReceivedQueries.toVerify(MAX_VERIFY_ATTEMPTS.toLong()).executeAsList().isNotEmpty()
     }
 
     /** Espera hasta la próxima vuelta: 15 s, o más si la DGII no responde (20 s, 40 s… hasta 15 min). */
@@ -1172,6 +1240,10 @@ class Fiscal(private val repo: Repository) {
         const val REVIEW_AFTER_MS = 72L * 3_600_000L
         /** Espera entre consultas de un comprobante "En proceso", según cuántas van. */
         val CHECK_DELAYS = longArrayOf(15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_800_000, 3_600_000, 7_200_000, 14_400_000, 21_600_000)
+        /** Espera entre consultas a la DGII de una factura recibida por verificar, según cuántas van (unas 48 horas en total). */
+        val VERIFY_DELAYS = longArrayOf(0, 60_000, 300_000, 900_000, 3_600_000, 3 * 3_600_000L, 6 * 3_600_000L, 12 * 3_600_000L, 24 * 3_600_000L)
+        /** Consultas a la DGII de una factura recibida antes de dejarla "La DGII no la confirma" (si no la tiene) o por verificar. */
+        const val MAX_VERIFY_ATTEMPTS = 10
         /** Avisos de certificado y secuencias: desde este número de días antes de vencer (2.7c). */
         const val ALERT_DAYS = 30L
         private const val DAY_MS = 86_400_000L

@@ -192,7 +192,8 @@ object RowCodec {
         t(
             "ecfReceived", "id" to L, "issuerRnc" to S, "issuerName" to S, "encf" to S, "type" to L, "issuedOn" to S, "subtotal" to L, "tax" to L,
             "total" to L, "xml" to S, "receivedAt" to L, "status" to S, "reason" to S, "answeredAt" to L, "answeredBy" to S, "answerXml" to S,
-            "answerState" to S, "answerNote" to S, "answerAttempts" to L,
+            "answerState" to S, "answerNote" to S, "answerAttempts" to L, "dgiiCheck" to S, "dgiiCheckNote" to S, "dgiiCheckAt" to L,
+            "dgiiCheckAttempts" to L,
         ),
         // Sucursales (2.2) y existencia de cada producto en cada sucursal.
         t("branch", "id" to L, "name" to S, "address" to S, "phone" to S, "active" to L, "createdAt" to L, "warehouse" to L),

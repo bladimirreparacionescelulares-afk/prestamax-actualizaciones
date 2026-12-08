@@ -84,6 +84,19 @@ object XmlSigner {
         }
     }.getOrDefault(false)
 
+    /**
+     * Certificados que trae la firma (KeyInfo/X509Data). El primero es el que firmó; los demás, si vienen, son su cadena.
+     * Ojo: [verify] solo dice que la firma cuadra con este certificado, no quién es. Para eso está [SignerCheck].
+     */
+    fun certificates(signedXml: String): List<X509Certificate> = runCatching {
+        val sig = parse(signedXml).documentElement.getElementsByTagNameNS(DSIG_NS, "Signature").item(0) as Element
+        val nodes = sig.getElementsByTagNameNS(DSIG_NS, "X509Certificate")
+        val cf = java.security.cert.CertificateFactory.getInstance("X.509")
+        (0 until nodes.length).map { i ->
+            cf.generateCertificate(ByteArrayInputStream(Base64.getMimeDecoder().decode(nodes.item(i).textContent.trim()))) as X509Certificate
+        }
+    }.getOrDefault(emptyList())
+
     // ---------- C14N 1.0 inclusiva, sin comentarios ----------
 
     /** Canonicaliza [node] y su contenido, incluyendo los espacios de nombres que hereda de sus ancestros. */

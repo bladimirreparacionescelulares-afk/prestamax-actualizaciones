@@ -210,9 +210,13 @@ sealed class Op {
     @Serializable @SerialName("ecfVoidRetry")
     data class RetryEcfVoid(val id: Long) : Op()
 
-    /** Aprueba o rechaza comercialmente una factura recibida de un suplidor (2.4b). La firma y la envía la nube. */
+    /**
+     * Aprueba o rechaza comercialmente una factura recibida de un suplidor (2.4b). La firma y la envía la nube.
+     * Con [acceptUnverified]: no se responde nada al suplidor; el dueño acepta una factura que no se pudo confirmar con la
+     * DGII ("Aceptar de todos modos") y entra a cuentas por pagar y al 606.
+     */
     @Serializable @SerialName("ecfAnswer")
-    data class AnswerReceivedEcf(val id: Long, val approve: Boolean, val reason: String, val user: String = "") : Op()
+    data class AnswerReceivedEcf(val id: Long, val approve: Boolean, val reason: String, val user: String = "", val acceptUnverified: Boolean = false) : Op()
 
     @Serializable @SerialName("quote")
     data class SaveQuote(

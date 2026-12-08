@@ -246,7 +246,9 @@ fun FiscalScreen() {
         if (cloud) {
             val received by app.repo.ecfReceived.collectAsState()
             val waiting = received.count { it.status == "PENDING" }
-            StepRow(received.isNotEmpty(), "Facturas recibidas", if (received.isEmpty()) "Las e-CF que te envían tus suplidores" else "${received.size} recibidas · $waiting por responder",
+            val unverified = received.count { it.dgiiCheck == "PENDING" || it.dgiiCheck == "FAILED" }
+            StepRow(received.isNotEmpty(), "Facturas recibidas", if (received.isEmpty()) "Las e-CF que te envían tus suplidores" else
+                "${received.size} recibidas · $waiting por responder" + (if (unverified > 0) " · $unverified por verificar" else ""),
                 badge = if (waiting > 0) "$waiting por responder" else null, badgeWarn = true) { app.open(Screen.FiscalReceived) }
         }
         if (app.allows(Screen.DgiiReports)) StepRow(true, "Reportes para la DGII", "606, ayuda para el IT-1 y el IR-17, y las fechas del mes") { app.open(Screen.DgiiReports) }
@@ -901,6 +903,13 @@ private fun ReceivedPill(status: String) {
     }
 }
 
+/** Confirmación con la DGII de una factura recibida: texto y si es un problema (null = está bien, no se muestra nada). */
+private fun receivedCheck(state: String): Pair<String, Boolean>? = when (state) {
+    "PENDING" -> "Por verificar con la DGII" to false
+    "FAILED" -> "La DGII no la confirma" to true
+    else -> null
+}
+
 @Composable
 fun FiscalReceivedScreen() {
     val app = LocalAppState.current
@@ -925,12 +934,16 @@ fun FiscalReceivedScreen() {
                         Text(r.issuerName.ifBlank { TaxId.format(r.issuerRnc) }, fontWeight = FontWeight.Bold)
                         Text(r.encf, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp)
                         Text("${Money.format(r.total, sym)} · ${Time.dateTime(r.receivedAt)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        receivedCheck(r.dgiiCheck)?.let { (t, bad) ->
+                            Text(t, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (bad) AppTheme.extra.danger else AppTheme.extra.warn)
+                        }
                     }
                     ReceivedPill(r.status)
                 }
             }
         }
-        Text("Llegan solas a la nube cuando un suplidor te factura con tu RNC. A cada una la nube ya le respondió “recibida”.", fontSize = 12.sp, color = AppTheme.extra.muted)
+        Text("Llegan solas a la nube cuando un suplidor te factura con tu RNC. A cada una la nube ya le respondió “recibida”. " +
+            "Las que dicen “Por verificar” todavía no se han confirmado con la DGII: no entran a cuentas por pagar ni al 606.", fontSize = 12.sp, color = AppTheme.extra.muted)
     }
 }
 
@@ -944,6 +957,7 @@ fun FiscalReceivedDetailScreen(id: Long) {
     var rejecting by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var accepting by remember { mutableStateOf(false) }
     if (r == null) { Page("Factura recibida") { Text("Esta factura ya no está.", color = AppTheme.extra.muted) }; return }
     val info = remember(r.xml) { com.vitrinapos.fiscal.Receptor.readEcf(r.xml) }
 
@@ -983,7 +997,26 @@ fun FiscalReceivedDetailScreen(id: Long) {
                 Icon(Icons.Rounded.Check, null, tint = AppTheme.extra.ok); Spacer(Modifier.width(8.dp))
                 Text("Acuse de recibo enviado al suplidor · firma válida", fontSize = 13.sp)
             }
+            if (r.dgiiCheck == "OK") Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                Icon(Icons.Rounded.Check, null, tint = AppTheme.extra.ok); Spacer(Modifier.width(8.dp))
+                Text("Confirmada con la DGII", fontSize = 13.sp)
+            }
         }
+        receivedCheck(r.dgiiCheck)?.let { (title, bad) ->
+            AppCard(color = if (bad) AppTheme.extra.dangerSoft else AppTheme.extra.warnSoft) {
+                Text(title, fontWeight = FontWeight.Bold, color = if (bad) AppTheme.extra.danger else AppTheme.extra.warn)
+                Text(
+                    if (bad) "La DGII no tiene esta factura como aceptada. Puede ser falsa: revísala con el suplidor antes de pagarla."
+                    else "Todavía no se ha confirmado con la DGII que esta factura existe. Se revisa sola; mientras tanto no entra a cuentas por pagar ni al 606.",
+                    fontSize = 13.sp,
+                )
+                if (r.dgiiCheckNote.isNotBlank()) Text(r.dgiiCheckNote, fontSize = 12.sp, color = AppTheme.extra.muted)
+                OutlinedButton(onClick = { accepting = true }, enabled = !busy, modifier = Modifier.padding(top = 6.dp).height(44.dp), shape = RoundedCornerShape(12.dp)) {
+                    Text("Aceptar de todos modos")
+                }
+            }
+        }
+        if (r.dgiiCheck == "MANUAL") Text(r.dgiiCheckNote.ifBlank { "Aceptada sin confirmar con la DGII" }, fontSize = 12.sp, color = AppTheme.extra.muted)
         if (r.status == "PENDING") {
             Text("¿Estás de acuerdo con esta factura?", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1011,6 +1044,28 @@ fun FiscalReceivedDetailScreen(id: Long) {
             app.open(Screen.StockEntry(rnc = r.issuerRnc, ncf = r.encf, date = date, tax = r.tax, note = "Factura electrónica de ${r.issuerName.ifBlank { r.issuerRnc }}"))
         }) { Text("Registrar como compra (con su NCF)") }
     }
+    if (accepting) AlertDialog(
+        onDismissRequest = { if (!busy) accepting = false },
+        title = { Text("Aceptar sin confirmar") },
+        text = {
+            Text(
+                (if (r.dgiiCheck == "FAILED") "La DGII no confirma esta factura. " else "Esta factura todavía no se ha confirmado con la DGII. ") +
+                    "Si la aceptas, entra a cuentas por pagar (si es a crédito) y al 606. Hazlo solo si conoces al suplidor y la compra es real.",
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { app.repo.acceptReceivedEcfAnyway(r.id) }
+                        .onSuccess { app.toast("Factura aceptada"); accepting = false }
+                        .onFailure { app.toast(cloudError(it)) }
+                    busy = false
+                }
+            }) { Text("Aceptar de todos modos") }
+        },
+        dismissButton = { TextButton(onClick = { accepting = false }) { Text("Cancelar") } },
+    )
     if (rejecting) AlertDialog(
         onDismissRequest = { if (!busy) rejecting = false },
         title = { Text("Rechazar la factura") },

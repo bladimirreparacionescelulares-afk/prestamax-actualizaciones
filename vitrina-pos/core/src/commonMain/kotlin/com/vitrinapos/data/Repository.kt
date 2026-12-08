@@ -1176,7 +1176,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         db.fiscalQueries.insertSequence(op.ecfType.toLong(), op.fromNo, op.toNo, op.expiresAt, "", null, now, env)
                         JsonPrimitive(db.fiscalQueries.lastSequenceId().executeAsOne())
                     }
-                    is Op.AnswerReceivedEcf -> { fiscal.answerReceived(op, now); JsonNull }
+                    is Op.AnswerReceivedEcf -> { if (op.acceptUnverified) fiscal.acceptUnverified(op, now) else fiscal.answerReceived(op, now); JsonNull }
                     is Op.ReissueEcf -> JsonPrimitive(fiscal.reissue(op, now))
                     is Op.ReleaseFiscalBlocks -> JsonPrimitive(fiscal.releaseDevice(op.deviceId, now))
                     is Op.RetryEcfVoid -> { db.fiscalQueries.setVoidStatus(EcfVoidStatus.PENDING, "", 0, now - 86_400_000L, op.id); JsonNull }
@@ -2863,6 +2863,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.DeleteQuote -> db.quoteQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró una cotización" to "#${it.number} · ${it.clientName}" }
             is Op.SaveFiscalRange -> "Registró números e-NCF" to "E${op.ecfType}: ${op.fromNo} a ${op.toNo}"
             is Op.AnswerReceivedEcf -> db.ecfReceivedQueries.byId(op.id).executeAsOneOrNull()?.let { r ->
+                if (op.acceptUnverified) "Aceptó una factura recibida sin confirmar con la DGII" to "${r.encf} · ${r.issuerName.ifBlank { r.issuerRnc }}" else
                 (if (op.approve) "Aprobó la factura de un suplidor" else "Rechazó la factura de un suplidor") to
                     "${r.encf} · ${r.issuerName.ifBlank { r.issuerRnc }}" + (if (!op.approve && op.reason.isNotBlank()) " · ${op.reason.trim()}" else "")
             }
@@ -4842,6 +4843,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     suspend fun answerReceivedEcf(id: Long, approve: Boolean, reason: String) { run(Op.AnswerReceivedEcf(id, approve, reason.trim(), userName)) }
+    /** "Aceptar de todos modos" una factura recibida que no se pudo confirmar con la DGII: pasa a cuentas por pagar y al 606. */
+    suspend fun acceptReceivedEcfAnyway(id: Long) { run(Op.AnswerReceivedEcf(id, true, "", userName, acceptUnverified = true)) }
 
     suspend fun ecfForSale(saleId: Long): List<com.vitrinapos.db.EcfDoc> = withContext(io) { db.fiscalQueries.docBySale(saleId).executeAsList() }
 
@@ -5099,7 +5102,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Facturas electrónicas que te enviaron tus suplidores.
         val dayFmt = java.time.format.DateTimeFormatter.ofPattern("d-M-yyyy")
         db.ecfReceivedQueries.receivedSince(from - 62L * 86_400_000L).executeAsList().forEach { r ->
-            if (r.status == "REJECTED" || r.encf in seen) return@forEach
+            // Las que todavía no se confirmaron con la DGII (o que la DGII no confirma) no cuentan hasta que se acepten.
+            if (r.status == "REJECTED" || r.dgiiCheck == "PENDING" || r.dgiiCheck == "FAILED" || r.encf in seen) return@forEach
             val date = runCatching { java.time.LocalDate.parse(r.issuedOn.trim(), dayFmt).atStartOfDay(zone).toInstant().toEpochMilli() }.getOrNull() ?: r.receivedAt
             if (date !in from until to) return@forEach
             val d = xmlDoc(r.xml)
