@@ -93,8 +93,10 @@ class SitioRegistroTest {
     @Test
     fun lavaderoConPlanElegido() = testApplication {
         val c = api()
-        val plan = server.publicPlans().plans.first()
-        val r = c.alta(ok.copy(email = "lava@bladi.com", business = "Lavadero Bladi", type = "CARWASH", plan = plan.id, period = "anual"))
+        // Tocó un plan general en los precios pero es un lavadero: entra al plan recomendado de los lavaderos.
+        val general = server.publicPlans().plans.first()
+        val plan = server.publicPlans().plans.first { it.kind == "CARWASH" && it.recommended }
+        val r = c.alta(ok.copy(email = "lava@bladi.com", business = "Lavadero Bladi", type = "CARWASH", plan = general.id, period = "anual"))
         assertEquals(HttpStatusCode.Created, r.status, r.bodyAsText())
         assertEquals(plan.name, r.body<WebSignupDone>().plan)
         val biz = server.control.businessesOf(server.control.accountByEmail("lava@bladi.com")!!.first.id).single()

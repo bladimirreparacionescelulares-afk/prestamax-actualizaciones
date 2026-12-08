@@ -124,6 +124,9 @@ class PharmaShots {
         // 1.75: la farmacia abre en su propio espacio (inicio, menú y barra de abajo).
         shot(dir, "farmacia-inicio-cel", 412, 1250, app { })
         shot(dir, "farmacia-inicio-pc", 1440, 900, app { })
+        // 1.76: solo el menú de farmacia (con Administración) y Configuración con lo suyo.
+        shot(dir, "farmacia-menu-cel", 412, 1000, app { it.moduleMenuOpen = true })
+        shot(dir, "farmacia-modulos-cel", 412, 1000, app { it.open(Screen.SettingsSection("modulos")) })
         for (dark in listOf(false, true)) shot(dir, "tipos-" + (if (dark) "oscuro" else "claro"), 412, 1000) {
             androidx.compose.runtime.CompositionLocalProvider(LocalAppState provides st) {
                 com.vitrinapos.ui.theme.VitrinaTheme(dark = dark) {

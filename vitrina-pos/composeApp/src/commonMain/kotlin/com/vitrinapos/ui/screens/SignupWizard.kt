@@ -184,6 +184,27 @@ internal fun BusinessType.colors(): Pair<Color, Color> = when (this) {
     BusinessType.OTHER -> Color(0xFF5F6B68) to Color(0xFF87938F)
 }
 
+/** El tipo de negocio elegido, arriba de los planes, con "Cambiar" para volver al paso anterior. */
+@Composable
+fun BusinessTypeChip(t: BusinessType, business: String, modifier: Modifier = Modifier, onChange: () -> Unit) {
+    val (c1, c2) = t.colors()
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp))
+            .clickable(onClick = onChange).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2))), contentAlignment = Alignment.Center) {
+            Icon(t.icon(), null, tint = Color.White, modifier = Modifier.size(21.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (business.isNotBlank()) Text(business, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
+        }
+        Text("Cambiar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+}
+
 /** Tarjeta de un tipo de negocio: ícono con su color y un brillo suave arriba; la elegida, con borde de su color y ✓. */
 @Composable
 private fun TypeTile(t: BusinessType, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
@@ -215,6 +236,34 @@ private fun TypeTile(t: BusinessType, selected: Boolean, modifier: Modifier, onC
 }
 
 // ---------- Paso 2: el plan ----------
+
+/** Planes que ve al registrarse: los de su tipo de negocio (farmacia, lavadero, masajes) o los generales. */
+fun plansFor(t: BusinessType?, plans: List<PublicPlan>): List<PublicPlan> {
+    val kind = when (t) { BusinessType.PHARMACY, BusinessType.CARWASH, BusinessType.SPA -> t.name; else -> "GENERAL" }
+    return plans.filter { it.kind == kind }.ifEmpty { plans.filter { it.kind == "GENERAL" } }.ifEmpty { plans }
+}
+
+/** Lo que trae un plan de farmacia, lavadero o masajes: el primero, lo básico del tipo; los demás, "Todo lo de …" y lo que suman. */
+private fun familyFeatures(p: PublicPlan, plans: List<PublicPlan>): List<String> {
+    val fam = plans.filter { it.kind == p.kind }
+    val i = fam.indexOfFirst { it.id == p.id }
+    if (i <= 0) return when (p.kind) {
+        "PHARMACY" -> listOf("Ventas y caja", "Lotes y vencimientos", "Libro de controlados", "Equivalentes")
+        "CARWASH" -> listOf("Turnos con ticket", "Lavadores y pagos", "Cobrar y caja", "Vehículos")
+        else -> listOf("Agenda y terapeutas", "Paquetes de sesiones", "Cabinas", "Ventas y caja")
+    } + p.modules.filter { it in setOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "facturacion") }.mapNotNull { FAMILY_EXTRAS[it] }
+    val prev = fam[i - 1]
+    val added = p.modules.filter { it !in prev.modules }.sortedBy { FAMILY_ORDER.indexOf(it).let { x -> if (x < 0) 99 else x } }.mapNotNull { FAMILY_EXTRAS[it] }
+    val branches = if (p.maxBranches != prev.maxBranches && (p.maxBranches == 0 || p.maxBranches > 1)) listOf("+ Sucursales") else emptyList()
+    return listOf("Todo lo de ${prev.name}") + added.map { "+ $it" } + branches
+}
+
+private val FAMILY_EXTRAS = mapOf(
+    "seguros" to "Ventas con seguro (ARS)", "pedido" to "Pedido sugerido", "reservas" to "Reservas en línea", "membresias" to "Membresías",
+    "pantalla" to "Pantalla de turnos", "comisiones" to "Comisiones", "facturacion" to "Facturación electrónica", "actividad" to "Actividad",
+    "inventario" to "Inventario y compras", "cotizaciones" to "Cotizaciones", "multiequipo" to "Varios equipos",
+)
+private val FAMILY_ORDER = listOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "facturacion", "inventario", "cotizaciones", "multiequipo", "actividad")
 
 /** Lo que trae cada módulo, como se lo decimos al cliente. */
 private val FEATURES = mapOf(
@@ -455,6 +504,7 @@ fun isSpecialized(p: PublicPlan) = "spa" in p.modules || "carwash" in p.modules 
 
 /** Ícono y color de cada plan. */
 private fun planLook(p: PublicPlan): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when {
+    p.kind != "GENERAL" && "facturacion" in p.modules -> Icons.Rounded.RocketLaunch to (BusinessType.of(p.kind)?.colors()?.first ?: Color(0xFFE07B1F))
     "carwash" in p.modules -> Icons.Rounded.LocalCarWash to Color(0xFF1E88C7)
     "spa" in p.modules -> Icons.Rounded.Spa to Color(0xFFC2477E)
     "farmacia" in p.modules -> Icons.Rounded.LocalPharmacy to Color(0xFF0D8F78)
@@ -465,6 +515,7 @@ private fun planLook(p: PublicPlan): Pair<androidx.compose.ui.graphics.vector.Im
 
 /** Una frase corta para la fila cerrada. */
 private fun planShort(p: PublicPlan): String = when {
+    p.kind != "GENERAL" && p.description.isNotBlank() -> p.description
     "carwash" in p.modules -> "Turnos, bahías y lavadores"
     "spa" in p.modules -> "Paquetes, agenda y terapeutas"
     "farmacia" in p.modules -> "Seguros (ARS), lotes y controlados"
@@ -476,6 +527,7 @@ private fun planShort(p: PublicPlan): String = when {
 
 /** Lo que trae el plan, como se lo decimos al cliente. */
 fun planFeatures(p: PublicPlan, plans: List<PublicPlan>): List<String> = when {
+    p.kind != "GENERAL" -> familyFeatures(p, plans)
     "carwash" in p.modules -> listOf("Turnos y bahías", "Lavadores y comisiones", "Reservas en línea", "Membresías", "Pantalla de turnos", "Ventas, caja e inventario")
     "spa" in p.modules -> listOf("Paquetes de sesiones", "Agenda y terapeutas", "Cabinas", "Comisiones", "Reservas en línea", "Ventas, caja e inventario")
     "farmacia" in p.modules -> listOf("Ventas con seguro (ARS)", "Lotes y vencimientos", "Libro de controlados", "Equivalentes", "Pedido sugerido", "Facturación electrónica")
@@ -623,6 +675,22 @@ fun PlanPicker(plans: List<PublicPlan>, rec: PublicPlan?, selectedId: String?, a
     val general = plans.filter { !isSpecialized(it) }
     val recFirst = rec != null && isSpecialized(rec)
     @Composable fun section(t: String) = Text(t, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = ex.muted, letterSpacing = 0.5.sp, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+    // Solo los planes de su tipo de negocio: en su orden (Básico, el del medio, Pro), sin grupos.
+    if (plans.map { it.kind }.distinct().size == 1 && plans.first().kind != "GENERAL") {
+        if (!wide) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            plans.forEach { p ->
+                if (p.id == selectedId) PlanOpenCard(p, plans, annual, trialDays, recommended = p.id == rec?.id)
+                else PlanRow(p, annual, trialDays, recommended = p.id == rec?.id) { onPick(p.id) }
+            }
+        } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            plans.take(4).forEach { p ->
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    PlanOpenCard(p, plans, annual, trialDays, recommended = p.id == rec?.id, wide = true, selected = p.id == selectedId, modifier = Modifier.fillMaxSize()) { onPick(p.id) }
+                }
+            }
+        }
+        return
+    }
     if (!wide) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         @Composable fun item(p: PublicPlan) {
             if (p.id == selectedId) PlanOpenCard(p, plans, annual, trialDays, recommended = p.id == rec?.id)

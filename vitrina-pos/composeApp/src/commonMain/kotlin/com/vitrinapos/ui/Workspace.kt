@@ -25,6 +25,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.SwitchAccount
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Receipt
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.MenuBook
@@ -61,6 +72,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +108,23 @@ class ModuleItem(
     val section: String? = null,
     /** En la barra de abajo: el botón grande del centro. */
     val raised: Boolean = false,
+    /** Si se muestra (además de los permisos de la pantalla). */
+    val visible: (AppState) -> Boolean = { true },
+)
+
+/**
+ * Lo que farmacia, lavadero y masajes necesitan del programa, al final de su menú: así no hace falta el menú del programa.
+ * "Más herramientas" lleva a lo demás (inventario, contabilidad, actividad, sucursales, usuarios…).
+ */
+private fun adminItems(withReports: Boolean): List<ModuleItem> = listOfNotNull(
+    ModuleItem("Caja", Icons.Rounded.PointOfSale, Screen.Cash, section = "ADMINISTRACIÓN"),
+    ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports).takeIf { withReports },
+    ModuleItem("Cuentas por pagar", Icons.Rounded.LocalShipping, Screen.Payables),
+    ModuleItem("Empleados y usuarios", Icons.Rounded.Badge, Screen.Employees),
+    ModuleItem("Facturación electrónica", Icons.Rounded.Receipt, Screen.Fiscal, visible = { it.planHas("facturacion") }),
+    ModuleItem("Configuración", Icons.Rounded.Settings, Screen.Settings),
+    ModuleItem("Mi plan", Icons.Rounded.WorkspacePremium, Screen.PayPlan, visible = { it.graph.cloud != null }),
+    ModuleItem("Más herramientas", Icons.Rounded.Apps, Screen.More),
 )
 
 /** Acción de escanear del módulo (la cámara del celular o de la computadora); la pone la pantalla del módulo. */
@@ -105,7 +137,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Nuevo turno", Icons.Rounded.Add, action = { it.open(Screen.WashTicketForm()) }),
         ModuleItem("Escanear ticket", Icons.Rounded.QrCodeScanner, action = { moduleScan?.invoke() ?: it.toast("Pasa el ticket por el lector o usa la cámara del celular") }),
         ModuleItem("Reservas", Icons.Rounded.EventAvailable, Screen.Bookings, count = { it.bookingsNew }),
-        ModuleItem("Pantalla de turnos", Icons.Rounded.Tv, action = { it.open(Screen.WashTv) }),
+        ModuleItem("Pantalla de turnos", Icons.Rounded.Tv, action = { it.open(Screen.WashTv) }, visible = { it.planHas("pantalla") }),
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
         ModuleItem("Vehículos", Icons.Rounded.DirectionsCar, Screen.WashVehicles),
         ModuleItem("Membresías", Icons.Rounded.CardMembership, Screen.WashMembers),
@@ -115,7 +147,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Bahías y lavadores", Icons.Rounded.Groups, Screen.WashSetup),
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
         ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.WashReports),
-    )
+    ) + adminItems(withReports = false)
     Workspace.SPA -> listOf(
         ModuleItem("Inicio", Icons.Rounded.Home, Screen.SpaHome),
         ModuleItem("Agenda", Icons.Rounded.CalendarMonth, Screen.Agenda),
@@ -128,7 +160,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
         ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),
-    )
+    ) + adminItems(withReports = false)
     Workspace.PHARMACY -> listOf(
         ModuleItem("Inicio", Icons.Rounded.Home, Screen.PharmaHome),
         ModuleItem("Vender", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
@@ -139,10 +171,9 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Pedido sugerido", Icons.Rounded.PlaylistAdd, Screen.Reorder),
         ModuleItem("Controlados", Icons.Rounded.MenuBook, Screen.ControlledBook),
         ModuleItem("Seguros por cobrar", Icons.Rounded.HealthAndSafety, Screen.Insurance, section = "SEGUROS"),
-        ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients, section = "NEGOCIO"),
-        ModuleItem("Caja", Icons.Rounded.PointOfSale, Screen.Cash),
-        ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),
-    )
+        ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients, section = "CLIENTES"),
+        ModuleItem("Por cobrar", Icons.Rounded.AccountBalanceWallet, Screen.Receivables),
+    ) + adminItems(withReports = true)
 }
 
 /** Barra de abajo del módulo en el celular (4 opciones y "Menú"). */
@@ -187,6 +218,8 @@ private fun ModuleItem.go(app: AppState) {
 @Composable
 fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
     val s = app.settings
+    // Farmacia, lavadero y masajes: el módulo es toda la app (con su Administración y el usuario al pie).
+    val closed = app.closedWorkspace(s) == ws
     Column(Modifier.width(232.dp).fillMaxHeight().background(ws.dark).padding(horizontal = 12.dp, vertical = 14.dp)) {
         Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(ws.accent.copy(alpha = 0.85f), ws.accent))),
@@ -200,13 +233,13 @@ fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
         Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            moduleItems(ws).filter { it.screen == null || app.allows(it.screen) }.forEach { item ->
+            moduleItems(ws).filter { (it.screen == null || app.allows(it.screen)) && it.visible(app) && (closed || it.section != "ADMINISTRACIÓN" && it.screen !in ADMIN_SCREENS) }.forEach { item ->
                 item.section?.let { Text(it, color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
-                    modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp)) }
+                    modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp)) }
                 val on = item.selected(app)
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-                        .clickable { app.moduleMenuOpen = false; item.go(app) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        .clickable { app.moduleMenuOpen = false; item.go(app) }.padding(horizontal = 12.dp, vertical = if (closed) 8.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (on) Box(Modifier.width(3.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(ws.accent))
@@ -222,7 +255,7 @@ fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
-        Row(
+        if (closed) ModuleUserRow(app) else Row(
             Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f))
                 .clickable { app.moduleMenuOpen = false; if (app.menuPinned) app.pinMenu(false) else app.mainMenuOpen = true }.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -277,6 +310,42 @@ fun MainMenuOverlay(app: AppState, sideBar: @Composable () -> Unit) {
                     Text("Dejar el menú fijo", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+    }
+}
+
+/** Pantallas de Administración: en un lavadero o centro de masajes que no es su tipo de negocio, van en el menú del programa. */
+private val ADMIN_SCREENS = setOf<Screen>(Screen.Cash, Screen.Payables, Screen.Employees, Screen.Fiscal, Screen.Settings, Screen.PayPlan, Screen.More)
+
+/** Quién usa la app, al pie del menú del módulo: cambiar de usuario o de negocio. */
+@Composable
+private fun ModuleUserRow(app: AppState) {
+    val me = app.user ?: return
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.padding(top = 10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f)).clickable { menu = true }.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            com.vitrinapos.ui.components.UserAvatar(me.name, me.photo, 34.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(me.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(com.vitrinapos.data.Roles.label(me.role), color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, maxLines = 1)
+            }
+            Icon(if (menu) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess, "Opciones de la sesión", tint = Color.White.copy(alpha = 0.7f))
+        }
+        androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text("Cambiar de usuario", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Rounded.SwitchAccount, null, tint = MaterialTheme.colorScheme.primary) },
+                onClick = { menu = false; app.moduleMenuOpen = false; app.logout() },
+            )
+            if (app.graph.inCloud && app.graph.memberUserId == null) androidx.compose.material3.DropdownMenuItem(
+                text = { Text("Cambiar de negocio", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary) },
+                onClick = { menu = false; app.moduleMenuOpen = false; app.askSwitchBusiness = true },
+            )
         }
     }
 }

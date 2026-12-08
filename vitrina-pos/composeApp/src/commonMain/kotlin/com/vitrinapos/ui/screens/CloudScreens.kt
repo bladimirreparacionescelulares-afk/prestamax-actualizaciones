@@ -257,7 +257,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
     // Sin haber tocado el plan, se sugiere el que trae lo que usa ese tipo de negocio.
     LaunchedEffect(type, offer) {
         val o = offer ?: return@LaunchedEffect
-        if (!planTouched || o.plans.none { it.id == planId }) planId = recommendedPlan(type, o.plans)?.id
+        val mine = plansFor(type, o.plans)
+        if (!planTouched || mine.none { it.id == planId }) { planId = recommendedPlan(type, mine)?.id; planTouched = false }
     }
 
     fun run(block: suspend () -> Unit) {
@@ -384,7 +385,8 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         val id = stepIds[cur]
         val o = offer
         val plan = o?.plans?.firstOrNull { it.id == planId }
-        val rec = o?.let { recommendedPlan(type, it.plans) }
+        val mine = o?.let { plansFor(type, it.plans) }.orEmpty()
+        val rec = o?.let { recommendedPlan(type, mine) }
         val steps = stepIds.map { sid ->
             when (sid) {
                 "negocio" -> WizardStep("Tu negocio", type?.let { t -> listOf(business.trim(), t.title).filter { it.isNotBlank() }.joinToString(" · ") } ?: "Nombre y tipo de negocio")
@@ -406,7 +408,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 Button(onClick = { next() }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
                     Text(plan?.let { "Continuar con ${it.name}" } ?: "Continuar", fontSize = 16.sp)
                 }
-                if (o != null) TextButton(onClick = { showCompare = true }, Modifier.fillMaxWidth()) { Text("Comparar todos los planes", fontWeight = FontWeight.Bold) }
+                if (o != null) TextButton(onClick = { showCompare = true }, Modifier.fillMaxWidth()) { Text(if (plansFor(type, o.plans).size == 3) "Comparar los 3 planes" else "Comparar todos los planes", fontWeight = FontWeight.Bold) }
             }) else null,
         ) { wide ->
             when (id) {
@@ -428,17 +430,18 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
                 }
                 "plan" -> {
                     WizardTitle("Elige tu plan", if (rec != null && type != null) "Para ${business.trim().ifBlank { "tu negocio" }} te recomendamos el plan ${rec.name}." else "Toca un plan para ver lo que trae.", wide)
+                    type?.let { t -> BusinessTypeChip(t, business.trim(), Modifier.widthIn(max = 560.dp).padding(bottom = 12.dp)) { wStep = 0 } }
                     if (o == null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 20.dp)) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)); Text("Cargando los planes…", color = AppTheme.extra.muted)
                     } else {
-                        val anyYearly = o.plans.any { it.yearly > 0 }
+                        val anyYearly = mine.any { it.yearly > 0 }
                         @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (anyYearly) PeriodSwitch(annual, yearlySavingMonths(o.plans)) { annual = it }
+                            if (anyYearly) PeriodSwitch(annual, yearlySavingMonths(mine)) { annual = it }
                             TrialBanner(o.trialDays, short = true)
                         }
                         Box(Modifier.widthIn(max = 1100.dp).padding(top = 8.dp)) {
-                            PlanPicker(o.plans, if (type != null) rec else null, planId, annual, o.trialDays, wide) { planId = it; planTouched = true }
+                            PlanPicker(mine, if (type != null) rec else null, planId, annual, o.trialDays, wide) { planId = it; planTouched = true }
                         }
                         if (wide) TextButton(onClick = { showCompare = true }) { Text("Comparar todos los planes", fontWeight = FontWeight.Bold) }
                         planError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
@@ -508,7 +511,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
             )
             Spacer(Modifier.height(24.dp))
         }
-        if (showCompare && o != null) ComparePlansDialog(o.plans, annual) { showCompare = false }
+        if (showCompare && o != null) ComparePlansDialog(plansFor(type, o.plans), annual) { showCompare = false }
     } else EntryFrame {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
@@ -690,6 +693,7 @@ private fun modulesFor(t: BusinessType?): List<String> = if (t == null) emptyLis
 
 /** El primer plan (en el orden del panel) que trae todo lo que usa ese tipo de negocio; si ninguno, el más completo. */
 fun recommendedPlan(t: BusinessType?, plans: List<com.vitrinapos.net.PublicPlan>): com.vitrinapos.net.PublicPlan? {
+    plans.firstOrNull { it.recommended && it.kind != "GENERAL" }?.let { return it }
     val need = modulesFor(t)
     return plans.firstOrNull { p -> need.all { it in p.modules } } ?: plans.maxByOrNull { it.modules.size }
 }

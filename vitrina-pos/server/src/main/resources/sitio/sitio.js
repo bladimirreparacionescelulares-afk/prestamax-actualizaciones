@@ -46,8 +46,19 @@
         '<div class="price">' + price(p) + '</div><div class="yr">' + yr(p) + '</div><p>' + esc(p.description) + '</p><ul>' +
         feats(p).map(function (i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul><a class="pb" href="#empezar" data-plan="' + esc(p.id) + '">Empezar gratis</a></div>';
     }).join('');
-    sp.innerHTML = rest.map(function (p) {
-      return '<div class="special"><div class="e">' + (icons[p.id] || '⭐') + '</div><div><b>' + esc(p.name) + '</b><small>' + esc(p.description) + '</small></div><div class="pr">' + price(p) + '</div></div>';
+    // Farmacias, lavaderos y centros de masajes tienen sus 3 planes: una fila por tipo, desde el más barato.
+    var kinds = { PHARMACY: ['💊', 'Farmacias'], CARWASH: ['🚗', 'Lavaderos'], SPA: ['💆', 'Centros de masajes'] };
+    var groups = [];
+    rest.forEach(function (p) {
+      var k = kinds[p.kind] ? p.kind : p.id, g = groups.filter(function (x) { return x.k === k; })[0];
+      if (!g) { g = { k: k, list: [] }; groups.push(g); }
+      g.list.push(p);
+    });
+    sp.innerHTML = groups.map(function (g) {
+      var kd = kinds[g.k], low = g.list.slice().sort(function (a, b) { return a.monthly - b.monthly; })[0];
+      if (!kd) return '<div class="special"><div class="e">' + (icons[low.id] || '⭐') + '</div><div><b>' + esc(low.name) + '</b><small>' + esc(low.description) + '</small></div><div class="pr">' + price(low) + '</div></div>';
+      return '<div class="special"><div class="e">' + kd[0] + '</div><div><b>' + kd[1] + '</b><small>' + g.list.map(function (p) { return esc(p.name); }).join(' · ') +
+        '</small></div><div class="pr"><small>desde </small>' + price(low) + '</div></div>';
     }).join('');
   }
   if (seg) seg.querySelectorAll('button').forEach(function (b) {
@@ -60,7 +71,7 @@
     var a = e.target.closest ? e.target.closest('[data-plan]') : null;
     if (!a || !data) return;
     var p = (data.plans || []).filter(function (x) { return x.id === a.dataset.plan; })[0];
-    if (p) document.dispatchEvent(new CustomEvent('vitrina-plan', { detail: { id: p.id, name: p.name, period: period === 'a' ? 'anual' : 'mensual', trialDays: data.trialDays } }));
+    if (p) document.dispatchEvent(new CustomEvent('vitrina-plan', { detail: { id: p.id, name: p.name, kind: p.kind || 'GENERAL', period: period === 'a' ? 'anual' : 'mensual', trialDays: data.trialDays } }));
   });
   fetch('/v1/planes').then(function (r) { return r.json(); }).then(function (d) {
     data = d;
@@ -97,7 +108,12 @@
     document.querySelectorAll('.dias').forEach(function (x) { x.textContent = trial > 0 ? trial + ' días gratis' : 'Prueba gratis'; });
     chip();
   });
-  document.addEventListener('vitrina-plan', function (e) { plan = e.detail; period = e.detail.period; trial = e.detail.trialDays || trial; chip(); });
+  document.addEventListener('vitrina-plan', function (e) { plan = e.detail; period = e.detail.period; trial = e.detail.trialDays || trial; fit(); chip(); });
+  // Una farmacia, un lavadero o un centro de masajes usa los planes de su tipo: si el plan elegido es de otro, se quita
+  // y la cuenta empieza con el recomendado de su tipo.
+  function kindOf(t) { return t === 'PHARMACY' || t === 'CARWASH' || t === 'SPA' ? t : 'GENERAL'; }
+  function fit() { var t = form.elements.type; if (plan && t && t.value && (plan.kind || 'GENERAL') !== kindOf(t.value)) plan = null; }
+  if (form.elements.type) form.elements.type.addEventListener('change', function () { fit(); chip(); });
   var ver = document.getElementById('ver'), pw = document.getElementById('r-password');
   if (ver) ver.addEventListener('click', function () { var t = pw.type === 'password'; pw.type = t ? 'text' : 'password'; ver.textContent = t ? 'Ocultar' : 'Ver'; });
   function clear() { form.querySelectorAll('.f.err').forEach(function (f) { f.classList.remove('err'); }); ferr.classList.remove('on'); }

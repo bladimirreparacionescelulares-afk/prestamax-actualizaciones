@@ -464,27 +464,42 @@ fun SettingsScreen(section: String? = null) {
             }
             "modulos" -> {
                 Text("Apagar un módulo solo lo esconde: sus datos se conservan y vuelven al encenderlo. Aplica a todos los equipos.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { (it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != com.vitrinapos.data.BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }, { it.title },
+                // Farmacia, lavadero y masajes: el tipo de negocio va con el plan (se cambia cambiando de plan) y solo se ve lo suyo.
+                val bt = com.vitrinapos.data.BusinessType.of(d.businessType)
+                val closedType = bt == com.vitrinapos.data.BusinessType.PHARMACY || bt == com.vitrinapos.data.BusinessType.CARWASH || bt == com.vitrinapos.data.BusinessType.SPA
+                if (closedType && bt != null) com.vitrinapos.ui.components.AppCard(onClick = { if (app.graph.cloud != null) app.open(Screen.PayPlan) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(bt.title, fontWeight = FontWeight.SemiBold)
+                            Text("El tipo de negocio va con tu plan", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        }
+                        if (app.graph.cloud != null) Text("Cambiar plan ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                } else com.vitrinapos.ui.components.DropdownField("Tipo de negocio", com.vitrinapos.data.BusinessType.of(d.businessType), com.vitrinapos.data.BusinessType.entries.filter { (it != com.vitrinapos.data.BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != com.vitrinapos.data.BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }, { it.title },
                     { t -> d = if (t != null) t.apply(d) else d.copy(businessType = "") }, noneLabel = "Sin elegir")
                 val openRepairs = app.repo.repairs.collectAsState().value.count { !com.vitrinapos.data.RepairStatus.isClosed(it.status) }
-                SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
-                if (com.vitrinapos.Features.SPA || d.modSpa) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
+                if (!closedType) SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
+                if ((com.vitrinapos.Features.SPA || d.modSpa) && (!closedType || bt == com.vitrinapos.data.BusinessType.SPA)) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
                 if (d.modSpa) com.vitrinapos.ui.components.TextInput(d.spaRooms, { d = d.copy(spaRooms = it) }, "Cabinas o salas (separadas por coma)")
                 // Lavadero: en la nube, además, lo tiene que incluir el plan (o venderse como módulo extra desde el panel).
                 val planModules = app.graph.cloud?.plan?.collectAsState()?.value?.modules
-                if (com.vitrinapos.Features.CARWASH || d.modCarwash) SwitchRow("Lavadero de vehículos",
+                if ((com.vitrinapos.Features.CARWASH || d.modCarwash) && (!closedType || bt == com.vitrinapos.data.BusinessType.CARWASH)) SwitchRow("Lavadero de vehículos",
                     if (planModules != null && "carwash" !in planModules) "Tu plan no lo incluye: pide que lo activen para verlo en el menú"
                     else "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos", d.modCarwash) { d = d.copy(modCarwash = it) }
                 // Farmacia y seguros: en la nube los trae el plan Farmacia (o un extra); sin él, con candado.
                 var pharmaAsk by remember { mutableStateOf(false) }
-                if (planModules != null && "farmacia" !in planModules) LockedSwitchRow("Medicamentos y vencimientos", "Lotes, equivalentes, controlados y pedido sugerido", "Plan Farmacia") { pharmaAsk = true }
+                if (closedType && bt != com.vitrinapos.data.BusinessType.PHARMACY) Unit
+                else if (planModules != null && "farmacia" !in planModules) LockedSwitchRow("Medicamentos y vencimientos", "Lotes, equivalentes, controlados y pedido sugerido", "Plan Farmacia") { pharmaAsk = true }
                 else SwitchRow("Medicamentos y vencimientos", "Farmacia: principio activo, equivalentes, lotes y avisos de vencimiento", d.modPharma) { d = d.copy(modPharma = it) }
-                if (planModules != null && "seguros" !in planModules) LockedSwitchRow("Seguros (ARS)", "Cobrar con seguro, reclamaciones y glosas", "Plan Farmacia") { pharmaAsk = true }
+                if (closedType && bt != com.vitrinapos.data.BusinessType.PHARMACY) Unit
+                else if (planModules != null && "seguros" !in planModules) LockedSwitchRow("Seguros (ARS)", "Cobrar con seguro, reclamaciones y glosas", "Plan Farmacia") { pharmaAsk = true }
                 else SwitchRow("Seguros (ARS)", "Farmacia: cobrar con seguro, reclamaciones a las ARS, pagos y glosas", d.modInsurance) { d = d.copy(modInsurance = it) }
                 if (pharmaAsk) PharmaPlanDialog { pharmaAsk = false }
-                SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
-                SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
-                SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
+                if (!closedType) {
+                    SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
+                    SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
+                    SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
+                }
                 SwitchRow("Etiquetas", "QR y precio para los productos", d.modLabels) { d = d.copy(modLabels = it) }
                 if (d.modTaller) {
                 SectionTitle("Taller de reparación")

@@ -638,13 +638,15 @@ fun TherapistsSection() {
     }
     var edit by remember { mutableStateOf(false) }
     val list = Therapists.parse(app.settings.spaTherapists)
+    // Las comisiones de los terapeutas vienen en el plan Masajes y en Masajes Pro.
+    val withCommission = app.planHas("comisiones")
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Terapeutas", fontWeight = FontWeight.Bold)
                 Text(if (list.isEmpty()) "Sin configurar: se usan los usuarios, sin comisión" else list.joinToString(" · ") { t ->
                     val (a, b) = t.start to t.end
-                    "${t.name} ${t.pct} %" + if (a != null && b != null) " (${com.vitrinapos.data.Clock.label(a)}–${com.vitrinapos.data.Clock.label(b)})" else ""
+                    t.name + (if (withCommission) " ${t.pct} %" else "") + if (a != null && b != null) " (${com.vitrinapos.data.Clock.label(a)}–${com.vitrinapos.data.Clock.label(b)})" else ""
                 }, fontSize = 12.sp, color = AppTheme.extra.muted)
                 val st = app.settings
                 if (st.spaOpen.isNotBlank() || st.spaBuffer > 0) Text(
@@ -670,7 +672,7 @@ fun TherapistsSection() {
                     Text(r.name, fontWeight = FontWeight.SemiBold)
                     Text("${r.sessions} ${if (r.sessions == 1) "sesión" else "sesiones"} · ${Money.format(r.value, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                if (withCommission) Column(horizontalAlignment = Alignment.End) {
                     Text(Money.format(r.commission + r.tips, sym), fontWeight = FontWeight.Bold)
                     Text("comisión ${r.pct} %" + if (r.tips > 0) " + propinas ${Money.format(r.tips, sym)}" else "", fontSize = 11.sp, color = AppTheme.extra.muted)
                 }

@@ -334,6 +334,15 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 else -> null
             }
             if (key != null && key !in p.modules) return false
+            // Partes que separan los planes de cada tipo (Básico, el del medio, Pro).
+            val part = when (screen) {
+                Screen.Reorder -> "pedido"
+                Screen.Bookings, is Screen.BookingForm -> "reservas"
+                Screen.WashTv -> "pantalla"
+                Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport, Screen.Memberships -> "membresias"
+                else -> null
+            }
+            if (part != null && part !in p.modules) return false
         }
         val s = repo.settings.value
         return when (screen) {
@@ -405,11 +414,39 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (stack.isNotEmpty() && unsaved == stack.last() && !confirmLeave) { confirmLeave = true; return true }
         confirmLeave = false
         if (stack.isNotEmpty()) { val s = stack.removeAt(stack.lastIndex); if (unsaved == s) unsaved = null; return true }
-        if (tab != Screen.Home) { tab = Screen.Home; return true }
+        val home = homeTab
+        if (tab != home) { selectTab(home); return true }
         return false
     }
 
-    fun selectTab(t: Screen) { stack.clear(); unsaved = null; tab = t; workspace = com.vitrinapos.ui.workspaceOf(t, workspace); mainMenuOpen = false; moduleMenuOpen = false }
+    fun selectTab(t: Screen) {
+        stack.clear(); unsaved = null; mainMenuOpen = false; moduleMenuOpen = false
+        // Farmacia, lavadero y masajes trabajan siempre en su módulo: su inicio es el del módulo y no hay menú del programa.
+        val closed = closedWorkspace()
+        if (closed != null) { tab = if (t == Screen.Home) closed.home else t; workspace = closed; return }
+        tab = t; workspace = com.vitrinapos.ui.workspaceOf(t, workspace)
+    }
+
+    /** Entra al módulo del negocio sin cerrar lo que esté abierto (al arrancar o si cambia el plan). */
+    fun enterClosedWorkspace() {
+        val closed = closedWorkspace() ?: return
+        workspace = closed
+        if (tab == Screen.Home) tab = closed.home
+    }
+
+    /** La pestaña de inicio: la del módulo para farmacia, lavadero y masajes; si no, la general. */
+    val homeTab: Screen get() = closedWorkspace()?.home ?: Screen.Home
+
+    /**
+     * Farmacia, lavadero y centro de masajes son negocios aparte: la app entera es su módulo (su menú y su inicio).
+     * Null para los demás tipos, o si el módulo está apagado o el plan no lo trae.
+     */
+    fun closedWorkspace(s: AppSettings = settingsNow): com.vitrinapos.ui.Workspace? = when (s.businessType) {
+        com.vitrinapos.data.BusinessType.PHARMACY.name -> com.vitrinapos.ui.Workspace.PHARMACY.takeIf { pharmaOn(s) }
+        com.vitrinapos.data.BusinessType.CARWASH.name -> com.vitrinapos.ui.Workspace.CARWASH.takeIf { s.modCarwash && planHas("carwash") }
+        com.vitrinapos.data.BusinessType.SPA.name -> com.vitrinapos.ui.Workspace.SPA.takeIf { s.modSpa && planHas("spa") }
+        else -> null
+    }
 
     /** Espacio de trabajo de un módulo (Lavadero, Masajes): su propio menú y el del programa escondido. */
     var workspace by mutableStateOf<com.vitrinapos.ui.Workspace?>(null)

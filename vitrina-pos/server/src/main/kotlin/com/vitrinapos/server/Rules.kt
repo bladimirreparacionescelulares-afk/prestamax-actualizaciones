@@ -27,7 +27,18 @@ object Modules {
     const val PHARMA = "farmacia"
     /** Ventas con seguro (ARS): reclamaciones, pagos y glosas. */
     const val INSURANCE = "seguros"
-    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH, PHARMA, INSURANCE)
+    /** Pedido sugerido al proveedor (farmacia). */
+    const val REORDER = "pedido"
+    /** Reservas en línea (lavadero y masajes). */
+    const val BOOKING = "reservas"
+    /** Membresías (lavadero y masajes). */
+    const val MEMBERSHIPS = "membresias"
+    /** Pantalla de turnos en la TV (lavadero). */
+    const val TV = "pantalla"
+    /** Comisiones de terapeutas (masajes). */
+    const val COMMISSIONS = "comisiones"
+    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH, PHARMA, INSURANCE,
+        REORDER, BOOKING, MEMBERSHIPS, TV, COMMISSIONS)
 }
 
 /** Estado del pago de un negocio. */
@@ -59,9 +70,11 @@ object Rules {
     fun moduleFor(op: Op): String? = when (op) {
         is Op.SavePurchase, is Op.VoidPurchase, is Op.StockLoss, is Op.ApplyCount, is Op.ReturnSale, is Op.MergeProducts -> Modules.INVENTORY
         is Op.SaveRepair, is Op.SetRepairStatus, is Op.DeliverRepair -> Modules.WORKSHOP
-        is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetMembership -> Modules.SPA
+        is Op.SetMembership -> Modules.MEMBERSHIPS
+        is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> Modules.SPA
         is Op.AddUnits -> Modules.IMEI
-        is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.CancelWashMember, is Op.SetWashMemberPlates, is Op.WashMemberCard, is Op.MarkWashReminded -> Modules.CARWASH
+        is Op.CancelWashMember, is Op.SetWashMemberPlates, is Op.WashMemberCard -> Modules.MEMBERSHIPS
+        is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded -> Modules.CARWASH
         is Op.SaveLot, is Op.RemoveLot -> Modules.PHARMA
         is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.CreateInsuranceClaim, is Op.PayInsuranceClaim, is Op.VoidInsuranceClaim -> Modules.INSURANCE
         is Op.CreateBooking -> if (op.kind == com.vitrinapos.data.BookingKind.SPA) Modules.SPA else Modules.CARWASH

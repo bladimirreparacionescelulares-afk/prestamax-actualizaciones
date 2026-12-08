@@ -18,7 +18,19 @@ data class PlanInfo(
     val public: Boolean = true,
     /** Espacio para fotos de cada negocio, en MB (0 = sin límite). */
     val maxPhotosMb: Int = 500,
+    /** Tipo de negocio del plan: GENERAL, PHARMACY, CARWASH o SPA (al registrarse, cada uno ve solo los de su tipo). */
+    val kind: String = PlanKinds.GENERAL,
+    /** El que sale marcado como recomendado entre los de su tipo. */
+    val recommended: Boolean = false,
 )
+
+/** Tipos de plan: los negocios especializados tienen sus propios planes. */
+object PlanKinds {
+    const val GENERAL = "GENERAL"
+    val SPECIAL = listOf("PHARMACY", "CARWASH", "SPA")
+    /** El tipo de plan que le toca a un tipo de negocio. */
+    fun of(businessType: String?): String = businessType?.takeIf { it in SPECIAL } ?: GENERAL
+}
 
 /** Un aviso que se le dio al dueño de Vitrina POS (2.7g). */
 @Serializable
@@ -100,8 +112,8 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun plans(): List<PlanInfo> = cached("planes") { loadPlans() }
 
-    private fun loadPlans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales, descripcion, publico, max_fotos_mb FROM plan WHERE activo ORDER BY orden, id") {
-        PlanInfo(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5), it.getInt(6), emptyList(), it.getInt(7), it.getString(8), it.getBoolean(9), it.getInt(10))
+    private fun loadPlans(): List<PlanInfo> = q("SELECT id, nombre, precio_mensual, precio_anual, max_equipos, max_usuarios, max_sucursales, descripcion, publico, max_fotos_mb, tipo, recomendado FROM plan WHERE activo ORDER BY orden, id") {
+        PlanInfo(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getInt(5), it.getInt(6), emptyList(), it.getInt(7), it.getString(8), it.getBoolean(9), it.getInt(10), it.getString(11), it.getBoolean(12))
     }.map { p -> p.copy(modules = q("SELECT modulo FROM plan_modulo WHERE plan_id = ? ORDER BY modulo", p.id) { it.getString(1) }) }
 
     fun plan(id: String): PlanInfo? = plans().firstOrNull { it.id == id }
@@ -207,9 +219,16 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
     fun setPlanInfo(id: String, name: String, description: String, public: Boolean) =
         u("UPDATE plan SET nombre = ?, descripcion = ?, publico = ? WHERE id = ?", name, description, public, id)
 
+    /** Tipo del plan y si es el recomendado de su tipo (solo uno por tipo). */
+    fun setPlanKind(id: String, kind: String, recommended: Boolean) = tx { c ->
+        c.u("UPDATE plan SET tipo = ? WHERE id = ?", kind, id)
+        if (recommended) c.u("UPDATE plan SET recomendado = (id = ?) WHERE tipo = ?", id, kind)
+        else c.u("UPDATE plan SET recomendado = FALSE WHERE id = ?", id)
+    }.also { cache.clear() }
+
     /** Plan nuevo (con Ventas, 1 equipo y 2 usuarios); el resto se ajusta desde el panel. */
-    fun createPlan(id: String, name: String) = tx { c ->
-        c.u("INSERT INTO plan(id, nombre, max_equipos, max_usuarios, orden, publico) VALUES (?, ?, 1, 2, (SELECT COALESCE(MAX(orden), 0) + 1 FROM plan), FALSE)", id, name)
+    fun createPlan(id: String, name: String, kind: String = PlanKinds.GENERAL) = tx { c ->
+        c.u("INSERT INTO plan(id, nombre, max_equipos, max_usuarios, orden, publico, tipo) VALUES (?, ?, 1, 2, (SELECT COALESCE(MAX(orden), 0) + 1 FROM plan), FALSE, ?)", id, name, kind)
         c.u("INSERT INTO plan_modulo(plan_id, modulo) VALUES (?, 'ventas')", id)
     }
 
@@ -434,7 +453,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

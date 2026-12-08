@@ -130,8 +130,8 @@ class Reservas(private val s: VitrinaServer) {
         val st = repo.currentSettings()
         if (!st.bookingOn || st.bookingSlug != clean) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         val kinds = buildList {
-            if (st.modCarwash && Modules.CARWASH in ent.modules) add(BookingKind.WASH)
-            if (st.modSpa && Modules.SPA in ent.modules) add(BookingKind.SPA)
+            if (st.modCarwash && Modules.CARWASH in ent.modules && Modules.BOOKING in ent.modules) add(BookingKind.WASH)
+            if (st.modSpa && Modules.SPA in ent.modules && Modules.BOOKING in ent.modules) add(BookingKind.SPA)
         }
         if (kinds.isEmpty()) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo reservas por internet ahora")
         return Biz(id, st.businessName.ifBlank { b.name }, repo, st, kinds)

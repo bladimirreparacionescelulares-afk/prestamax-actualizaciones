@@ -182,8 +182,12 @@ class ServerTest {
         val c = api()
         val offer = c.get("/v1/planes").body<PublicPlans>()
         val f = offer.plans.first { it.id == "farmacia" }
-        assertTrue("farmacia" in f.modules && "seguros" in f.modules && "facturacion" in f.modules)
-        assertTrue(offer.plans.filter { it.id != "farmacia" }.none { "farmacia" in it.modules || "seguros" in it.modules })
+        assertTrue("farmacia" in f.modules && "seguros" in f.modules && "pedido" in f.modules && f.recommended)
+        assertTrue(offer.plans.filter { it.kind != "PHARMACY" }.none { "farmacia" in it.modules || "seguros" in it.modules })
+        // Farmacia Básica: sin seguros ni pedido sugerido; Pro: con facturación electrónica.
+        val basic = offer.plans.first { it.id == "farmacia-basica" }
+        assertTrue("farmacia" in basic.modules && "seguros" !in basic.modules && "pedido" !in basic.modules)
+        assertTrue("facturacion" in offer.plans.first { it.id == "farmacia-pro" }.modules && "facturacion" !in f.modules)
 
         // Una tienda en plan Negocio: aseguradoras y lotes, rechazados.
         val shop = c.postJson("/v1/cuentas", SignupRequest("tienda@colmado.com", "Clave2026", "Ana", "Colmado Ana", "COLMADO", "1234", "Caja", "Android", plan = "negocio")).body<DeviceCredentials>()
@@ -205,9 +209,14 @@ class ServerTest {
         val put: UserTokenResponse = c.userToken(pt.token, padmin.id, "1234").body()
         assertEquals(HttpStatusCode.OK, c.op(Op.SaveInsurer(null, "ARS Humano", "", 80, 30), pt.token, put.token).status)
 
-        // Una farmacia que eligió otro plan recibe medicamentos y seguros como extra (no se le corta nada).
-        val ph2 = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android", plan = "negocio")).body<DeviceCredentials>()
-        assertEquals(listOf("farmacia", "seguros"), server.control.extraModules(ph2.businessId).sorted())
+        // Una farmacia no puede registrarse con un plan general ni de otro tipo; sin elegir, entra al recomendado de farmacia.
+        val wrong = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android", plan = "negocio"))
+        assertEquals(HttpStatusCode.BadRequest, wrong.status)
+        assertTrue(wrong.bodyAsText().contains("no es para farmacia"))
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", plan = "lavadero")).status)
+        val ph2 = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android")).body<DeviceCredentials>()
+        assertEquals("farmacia", server.control.subscription(ph2.businessId)!!.planId)
+        assertTrue(server.control.extraModules(ph2.businessId).isEmpty())
 
         // Quien ya los tenía encendidos antes del plan los conserva (una sola vez, al arrancar).
         server.tenants.use(shop.businessId) { it.applyLocal(Op.SaveSettings(mapOf("modPharma" to "true")), "Prueba", "Prueba") }
@@ -223,7 +232,13 @@ class ServerTest {
         val c = api()
         val offer = c.get("/v1/planes").body<PublicPlans>()
         assertEquals(14, offer.trialDays)
-        assertEquals(listOf("esencial", "negocio", "pro", "spa", "farmacia", "lavadero"), offer.plans.map { it.id })
+        assertEquals(listOf("esencial", "negocio", "pro", "farmacia-basica", "farmacia", "farmacia-pro", "masajes-basico", "spa", "masajes-pro",
+            "lavadero-basico", "lavadero", "lavadero-pro"), offer.plans.map { it.id })
+        // Cada tipo de negocio tiene sus 3 planes y uno recomendado.
+        for (k in listOf("PHARMACY", "CARWASH", "SPA")) {
+            assertEquals(3, offer.plans.count { it.kind == k })
+            assertEquals(1, offer.plans.count { it.kind == k && it.recommended })
+        }
         // El plan Lavadero se ofrece con su módulo y el mismo precio del Centro de masajes.
         val lav = offer.plans.first { it.id == "lavadero" }
         val spaPlan = offer.plans.first { it.id == "spa" }
@@ -231,7 +246,7 @@ class ServerTest {
         assertEquals(spaPlan.monthly to spaPlan.yearly, lav.monthly to lav.yearly)
         // Centro de masajes es un plan propio; ya no viene en los demás (se vende aparte).
         assertTrue("spa" in offer.plans.first { it.id == "spa" }.modules)
-        assertTrue(offer.plans.filter { it.id != "spa" }.none { "spa" in it.modules })
+        assertTrue(offer.plans.filter { it.kind != "SPA" }.none { "spa" in it.modules })
         assertTrue(offer.plans.all { it.description.isNotBlank() })
 
         // El cliente elige el plan al crear la cuenta: un centro de masajes llega con su plan y el módulo encendido.

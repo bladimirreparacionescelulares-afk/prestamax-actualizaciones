@@ -6,19 +6,26 @@ const DAY = 86400000;
 const MODULES = {
   ventas: "Ventas y caja", inventario: "Inventario", taller: "Taller", imei: "IMEI y serie", variantes: "Variantes",
   cotizaciones: "Cotizaciones", etiquetas: "Etiquetas", facturacion: "Facturación electrónica", actividad: "Actividad", multiequipo: "Varios equipos", spa: "Centro de masajes", carwash: "Lavadero",
-  farmacia: "Farmacia", seguros: "Seguros (ARS)",
+  farmacia: "Farmacia", seguros: "Seguros (ARS)", pedido: "Pedido sugerido", reservas: "Reservas en línea", membresias: "Membresías",
+  pantalla: "Pantalla de turnos", comisiones: "Comisiones",
 };
 const MOD_DESC = {
   inventario: "Compras, conteos, mermas y transferencias", taller: "Órdenes de reparación y garantía", imei: "Control por número de serie",
   variantes: "Tallas, colores y modelos", cotizaciones: "Cotizaciones que se vuelven venta", etiquetas: "Etiquetas con código de barras",
   facturacion: "e-CF ante la DGII desde la nube", actividad: "Quién hizo qué y cuándo", multiequipo: "Varias cajas y celulares a la vez",
   spa: "Paquetes, agenda y terapeutas", carwash: "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos",
-  farmacia: "Lotes y vencimientos, equivalentes, libro de controlados y pedido sugerido", seguros: "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
+  farmacia: "Lotes y vencimientos, equivalentes y libro de controlados", pedido: "Lo que hace falta pedir al proveedor",
+  reservas: "El cliente reserva desde su celular", membresias: "Planes mensuales para clientes", pantalla: "Turnos en la TV del local", comisiones: "Comisiones de terapeutas", seguros: "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
 };
 const TYPES = { PHONES: "Celulares", REPAIR: "Taller", COLMADO: "Colmado", SUPER: "Supermercado", HARDWARE: "Ferretería", CLOTHES: "Ropa y calzado", PHARMACY: "Farmacia", SPA: "Centro de masajes", CARWASH: "Lavadero", OTHER: "Otro" };
 const STATES = { TRIAL: "Prueba", ACTIVE: "Al día", GRACE: "Pago pendiente", READ_ONLY: "Vencido", SUSPENDED: "Suspendido" };
 const ENVS = { TEST: "Pruebas", CERT: "Certificación", PROD: "Producción" };
 
+const PLAN_KINDS = { GENERAL: "Generales", PHARMACY: "Farmacia", CARWASH: "Lavadero", SPA: "Masajes" };
+/** Módulos de un tipo de negocio (los demás son generales). */
+const MOD_KIND = { farmacia: ["PHARMACY"], seguros: ["PHARMACY"], pedido: ["PHARMACY"], carwash: ["CARWASH"], pantalla: ["CARWASH"], spa: ["SPA"], comisiones: ["SPA"], reservas: ["CARWASH", "SPA"], membresias: ["CARWASH", "SPA"] };
+const kindModules = () => Object.entries(MODULES).filter(([k]) => !MOD_KIND[k] || MOD_KIND[k].includes(plansKind));
+let plansKind = "GENERAL";
 let businesses = [], plans = [], backups = null, filter = "all", query = "";
 
 // ---------- utilidades ----------
@@ -502,35 +509,38 @@ function updateSaveBar() {
 function renderPlans() {
   plansNarrow = window.innerWidth < 760;
   const d = planDraft();
+  const kindOf = (p) => p.kind || "GENERAL";
+  const shown = plans.filter((p) => kindOf(p) === plansKind);
   const count = (id) => businesses.filter((b) => b.plan === id).length;
   const head = `
     <div class="bhead"><div class="grow"><h1>Planes</h1><div class="muted">${plansNarrow ? "Elige un plan y cambia lo que necesites." : "Todo en una tabla: toca una casilla o un número para cambiarlo y guarda al final."} Aplica a todos los negocios de ese plan; 0 = sin límite.</div></div>
-      <button class="btn solid" id="new-plan">+ Nuevo plan</button></div>`;
+      <button class="btn solid" id="new-plan">+ Nuevo plan</button></div>
+    <div class="pselect" style="margin:6px 0 14px">${Object.entries(PLAN_KINDS).map(([k, v]) => `<button class="${k === plansKind ? "on" : ""}" data-kind="${k}">${esc(v)} · ${plans.filter((p) => kindOf(p) === k).length}</button>`).join("")}</div>`;
   const moneyIn = (p, f) => `<span class="cellin pre"><span>RD$</span><input type="number" min="0" step="1" data-p="${esc(p.id)}" data-f="${f}" value="${(d[p.id][f] / 100).toFixed(0)}"></span>`;
   const numIn = (p, f, min) => `<span class="cellin"><input type="number" min="${min}" step="1" data-p="${esc(p.id)}" data-f="${f}" value="${d[p.id][f]}"></span>`;
   const box = (p, m) => m === "ventas" ? `<span class="box lock" title="Ventas va en todos los planes">🔒</span>`
     : `<label class="box"><input type="checkbox" data-p="${esc(p.id)}" data-m="${m}" ${d[p.id].modules.includes(m) ? "checked" : ""}><span></span></label>`;
   let body;
   if (!plansNarrow) {
-    const cols = plans.map((p) => {
+    const cols = shown.map((p) => {
       const n = d[p.id];
       return `<th class="ph"><div class="nm"><span>${esc(n.name)}</span><button class="icon" data-edit="${esc(p.id)}" title="Nombre y descripción">✎</button></div>
         <div class="d">${esc(n.description || "Sin descripción")}</div>
-        <span class="pill ${n.public ? "ACTIVE" : ""}">${n.public ? "Se ofrece" : "Oculto"}</span>
+        <span class="pill ${n.public ? "ACTIVE" : ""}">${n.public ? "Se ofrece" : "Oculto"}</span>${p.recommended ? ' <span class="pill ACTIVE">Recomendado</span>' : ` <button class="icon" data-rec="${esc(p.id)}" title="Marcar como recomendado">☆</button>`}
         <div class="small muted" style="margin-top:6px">${((c) => c === 1 ? "1 negocio" : c + " negocios")(count(p.id))} en este plan</div></th>`;
     }).join("");
-    const row = (label, cell) => `<tr><td>${label}</td>${plans.map((p) => `<td data-cell="${esc(p.id)}:${cell[1]}">${cell[0](p)}</td>`).join("")}</tr>`;
-    const grp = (t) => `<tr class="grp"><td colspan="${plans.length + 1}">${t}</td></tr>`;
+    const row = (label, cell) => `<tr><td>${label}</td>${shown.map((p) => `<td data-cell="${esc(p.id)}:${cell[1]}">${cell[0](p)}</td>`).join("")}</tr>`;
+    const grp = (t) => `<tr class="grp"><td colspan="${shown.length + 1}">${t}</td></tr>`;
     body = `<div class="mxwrap"><table class="mx">
       <thead><tr><th></th>${cols}</tr></thead><tbody>
       ${grp("Precio")}${row("Mensual", [(p) => moneyIn(p, "monthly"), "monthly"])}${row("Anual", [(p) => moneyIn(p, "yearly"), "yearly"])}
       ${grp("Límites")}${row("Equipos", [(p) => numIn(p, "maxDevices", 1), "maxDevices"])}${row("Usuarios", [(p) => numIn(p, "maxUsers", 0), "maxUsers"])}${row("Sucursales", [(p) => numIn(p, "maxBranches", 0), "maxBranches"])}${row("Fotos (MB)", [(p) => numIn(p, "maxPhotosMb", 0), "maxPhotosMb"])}
-      ${grp("Módulos")}${Object.entries(MODULES).map(([k, v]) => row(esc(v), [(p) => box(p, k), k])).join("")}
+      ${grp("Módulos")}${kindModules().map(([k, v]) => row(esc(v), [(p) => box(p, k), k])).join("")}
       </tbody></table></div>`;
   } else {
-    if (!plansSel || !d[plansSel]) plansSel = plans[0]?.id;
-    const p = plans.find((x) => x.id === plansSel), n = d[plansSel];
-    body = `<div class="pselect">${plans.map((x) => `<button class="${x.id === plansSel ? "on" : ""}" data-sel="${esc(x.id)}">${esc(d[x.id].name)}</button>`).join("")}</div>
+    if (!plansSel || !d[plansSel] || kindOf(d[plansSel]) !== plansKind) plansSel = shown[0]?.id;
+    const p = shown.find((x) => x.id === plansSel), n = d[plansSel];
+    body = `<div class="pselect">${shown.map((x) => `<button class="${x.id === plansSel ? "on" : ""}" data-sel="${esc(x.id)}">${esc(d[x.id].name)}</button>`).join("")}</div>
       ${p ? `<div class="card">
         <div class="title-row"><h2 style="margin:0">${esc(n.name)}</h2><span class="pill ${n.public ? "ACTIVE" : ""}">${n.public ? "Se ofrece" : "Oculto"}</span><button class="icon" data-edit="${esc(p.id)}">✎</button></div>
         <p class="small muted">${esc(n.description || "Sin descripción")} · ${count(p.id)} ${count(p.id) === 1 ? "negocio" : "negocios"}</p>
@@ -538,17 +548,19 @@ function renderPlans() {
         <div class="g3"><label data-cell="${esc(p.id)}:maxDevices">Equipos${numIn(p, "maxDevices", 1)}</label><label data-cell="${esc(p.id)}:maxUsers">Usuarios${numIn(p, "maxUsers", 0)}</label><label data-cell="${esc(p.id)}:maxBranches">Sucursales${numIn(p, "maxBranches", 0)}</label></div>
         <div class="g2"><label data-cell="${esc(p.id)}:maxPhotosMb">Fotos (MB)${numIn(p, "maxPhotosMb", 0)}</label></div>
         <div class="sect">Módulos</div>
-        ${Object.entries(MODULES).map(([k, v]) => `<div class="mrow" data-cell="${esc(p.id)}:${k}"><span>${esc(v)}</span>${k === "ventas" ? '<span class="small muted">Siempre</span>'
+        ${kindModules().map(([k, v]) => `<div class="mrow" data-cell="${esc(p.id)}:${k}"><span>${esc(v)}</span>${k === "ventas" ? '<span class="small muted">Siempre</span>'
           : `<label class="sw"><input type="checkbox" data-p="${esc(p.id)}" data-m="${k}" ${n.modules.includes(k) ? "checked" : ""}><span></span></label>`}</div>`).join("")}
       </div>` : ""}`;
   }
-  // Farmacias que ya usaban medicamentos o seguros antes del plan Farmacia: los tienen como extra sin costo.
-  const pharmaPlan = plans.find((p) => p.modules.includes("farmacia"));
-  const legacy = businesses.filter((b) => b.plan !== pharmaPlan?.id && (b.extras || []).some((k) => k === "farmacia" || k === "seguros"));
-  const legacyCard = pharmaPlan && legacy.length ? `<div class="card" style="margin-top:16px"><h2>Negocios que ya usan farmacia</h2>
-    <p class="small muted">Lo activaron antes de existir el plan. No se les corta: siguen igual hasta que decidas.</p>
-    ${legacy.map((b) => `<div class="mrow"><span><b>${esc(b.name)}</b> <span class="small muted">· ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)} · usa ${(b.extras || []).filter((k) => k === "farmacia" || k === "seguros").map((k) => MODULES[k]).join(" y ")}</span></span>
-      <button class="btn ghost" data-topharma="${b.id}">Pasar a ${esc(pharmaPlan.name)} ›</button></div>`).join("")}</div>` : "";
+  // Negocios de este tipo que están en un plan general: siguen igual hasta pasarlos al plan de su tipo.
+  const target = shown.find((p) => p.recommended) || shown[0];
+  const famMods = Object.keys(MOD_KIND).filter((k) => MOD_KIND[k].includes(plansKind));
+  const legacy = plansKind === "GENERAL" || !target ? [] : businesses.filter((b) => (b.type === plansKind || (b.extras || []).some((k) => famMods.includes(k)))
+    && kindOf(plans.find((p) => p.id === b.plan) || {}) === "GENERAL");
+  const legacyCard = legacy.length ? `<div class="card" style="margin-top:16px"><h2>Negocios de ${esc(PLAN_KINDS[plansKind].toLowerCase())} en un plan general</h2>
+    <p class="small muted">Siguen igual hasta que los pases. Al pasarlos al plan ${esc(target.name)}, se les quitan los extras que ese plan ya trae.</p>
+    ${legacy.map((b) => `<div class="mrow"><span><b>${esc(b.name)}</b> <span class="small muted">· ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)}${(b.extras || []).length ? " + extras" : ""}</span></span>
+      <button class="btn ghost" data-tokind="${b.id}">Pasar a ${esc(target.name)} ›</button></div>`).join("")}</div>` : "";
   $("view").innerHTML = head + body + legacyCard + `
     <div id="savebar" class="savebar hidden"><span class="dot"></span><div id="sb-text" class="grow"></div>
       <button class="btn ghost" id="sb-discard">Descartar</button><button class="btn solid" id="sb-save">Guardar cambios</button></div>`;
@@ -565,15 +577,22 @@ function renderPlans() {
     updateSaveBar();
   }));
   document.querySelectorAll("[data-sel]").forEach((btn) => btn.addEventListener("click", () => { plansSel = btn.dataset.sel; renderPlans(); }));
-  document.querySelectorAll("[data-topharma]").forEach((btn) => btn.addEventListener("click", async () => {
-    const b = businesses.find((x) => String(x.id) === btn.dataset.topharma);
-    if (!b || !pharmaPlan || !confirm(`¿Pasar ${b.name} al plan ${pharmaPlan.name}? Sus módulos de farmacia quedan incluidos en el plan.`)) return;
+  document.querySelectorAll("[data-kind]").forEach((btn) => btn.addEventListener("click", () => { plansKind = btn.dataset.kind; plansSel = null; renderPlans(); }));
+  document.querySelectorAll("[data-rec]").forEach((btn) => btn.addEventListener("click", async () => {
+    const p = plans.find((x) => x.id === btn.dataset.rec); if (!p) return;
+    try { plans = await api(`/planes/${p.id}/datos`, { method: "POST", body: { name: p.name, description: p.description || "", public: p.public, kind: kindOf(p), recommended: true } }); draft = null; renderPlans(); toast(`${p.name} queda como recomendado`); }
+    catch (e) { toast(e.message); }
+  }));
+  document.querySelectorAll("[data-tokind]").forEach((btn) => btn.addEventListener("click", async () => {
+    const b = businesses.find((x) => String(x.id) === btn.dataset.tokind);
+    if (!b || !target || !confirm(`¿Pasar ${b.name} al plan ${target.name}? Lo que ese plan trae deja de cobrarse como extra.`)) return;
     try {
-      await api(`/negocios/${b.id}/plan`, { method: "POST", body: { plan: pharmaPlan.id } });
-      for (const k of ["farmacia", "seguros"]) if ((b.extras || []).includes(k)) await api(`/negocios/${b.id}/modulos`, { method: "POST", body: { module: k, add: false, monthly: 0 } });
-      await load(); renderPlans(); toast(`${b.name} pasó al plan ${pharmaPlan.name}`);
+      await api(`/negocios/${b.id}/plan`, { method: "POST", body: { plan: target.id } });
+      for (const k of (b.extras || []).filter((k) => target.modules.includes(k))) await api(`/negocios/${b.id}/modulos`, { method: "POST", body: { module: k, add: false, monthly: 0 } });
+      await load(); renderPlans(); toast(`${b.name} pasó al plan ${target.name}`);
     } catch (e) { toast(e.message); }
   }));
+
   document.querySelectorAll("[data-edit]").forEach((btn) => btn.addEventListener("click", () => {
     const n = d[btn.dataset.edit];
     modal(`<h2>${esc(n.name)}</h2>
@@ -618,7 +637,7 @@ function renderPlans() {
     $("np-ok").addEventListener("click", async () => {
       const name = $("np-name").value.trim();
       if (!name) return toast("Escribe el nombre del plan");
-      try { await api("/planes", { method: "POST", body: { name } }); closeModal(); await load(); draft = null; plansSel = null; renderPlans(); toast("Plan creado"); }
+      try { await api("/planes", { method: "POST", body: { name, kind: plansKind } }); closeModal(); await load(); draft = null; plansSel = null; renderPlans(); toast("Plan creado"); }
       catch (err) { toast(err.message); }
     });
   });

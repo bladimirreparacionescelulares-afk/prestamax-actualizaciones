@@ -21,6 +21,10 @@ import kotlinx.serialization.Serializable
 @Serializable data class PublicPlan(
     val id: String, val name: String, val description: String = "", val monthly: Long = 0, val yearly: Long = 0,
     val maxDevices: Int = 1, val maxUsers: Int = 0, val maxBranches: Int = 1, val modules: List<String> = emptyList(),
+    /** Tipo de negocio del plan: GENERAL, PHARMACY, CARWASH o SPA. */
+    val kind: String = "GENERAL",
+    /** El recomendado entre los de su tipo. */
+    val recommended: Boolean = false,
 )
 @Serializable data class PublicPlans(val trialDays: Int, val plans: List<PublicPlan>)
 @Serializable data class LoginRequest(val email: String, val password: String, val deviceName: String, val platform: String = "", val businessId: Long? = null, val branchId: Long? = null)

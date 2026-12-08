@@ -120,8 +120,8 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
 @Serializable data class Suspend(val suspended: Boolean)
 @Serializable data class ModuleChange(val module: String, val add: Boolean, val monthly: Long = 0)
 @Serializable data class PlanPrices(val monthly: Long, val yearly: Long)
-@Serializable data class NewPlan(val name: String)
-@Serializable data class PlanData(val name: String, val description: String = "", val public: Boolean = true)
+@Serializable data class NewPlan(val name: String, val kind: String = "GENERAL")
+@Serializable data class PlanData(val name: String, val description: String = "", val public: Boolean = true, val kind: String? = null, val recommended: Boolean? = null)
 @Serializable data class TempPassword(val email: String, val temporaryPassword: String)
 @Serializable data class AdminLogEntry(val action: String, val detail: String, val at: Long)
 
@@ -250,7 +250,8 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     }
 
     /** Crea la cuenta y su primer negocio (con la prueba gratis); devuelve el negocio. Lo usan la app y la página web. */
-    suspend fun createFromSignup(r: SignupRequest): Long {
+    /** [fitPlan]: la página web, si el plan tocado en los precios no es de su tipo de negocio, usa el recomendado de su tipo. */
+    suspend fun createFromSignup(r: SignupRequest, fitPlan: Boolean = false): Long {
         val email = r.email.trim().lowercase()
         if (!EMAIL.matches(email)) throw ApiError(HttpStatusCode.BadRequest, "Escribe un correo válido")
         Secure.passwordProblem(r.password)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
@@ -259,12 +260,13 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         if (!r.ownerPin.matches(Regex("\\d{4,6}"))) throw ApiError(HttpStatusCode.BadRequest, "El PIN lleva de 4 a 6 números")
         if (control.accountByEmail(email) != null) throw ApiError(HttpStatusCode.Conflict, "Ya hay una cuenta con ese correo. Entra o recupera la contraseña.")
         val type = BusinessType.of(r.businessType)
-        val plan = chosenPlan(r.plan)
+        val plan = chosenPlan(r.plan.takeUnless { fitPlan && !planFits(it, type) } ?: "", type)
         val (accountId, businessId) = control.createAccount(email, Secure.hashPassword(r.password), r.name, r.businessName, type?.name ?: "", plan, config.trialDays, periodOf(r.period))
         seedBusiness(businessId, r.businessName, type, r.name, r.ownerPin, plan)
-        // Lavadero, centro de masajes o farmacia: su módulo es extra (no viene en los planes) y se activa solo al elegir ese negocio.
-        val planModules = control.plan(plan)?.modules.orEmpty()
-        for ((wanted, module) in listOf(type?.carwash to Modules.CARWASH, type?.spa to Modules.SPA, type?.pharma to Modules.PHARMA, type?.insurance to Modules.INSURANCE)) {
+        // Si no hay planes de su tipo (el panel los ocultó todos), entra a un plan general y su módulo va como extra.
+        val chosen = control.plan(plan)
+        val planModules = chosen?.modules.orEmpty()
+        if (chosen?.kind == PlanKinds.GENERAL) for ((wanted, module) in listOf(type?.carwash to Modules.CARWASH, type?.spa to Modules.SPA, type?.pharma to Modules.PHARMA, type?.insurance to Modules.INSURANCE)) {
             if (wanted == true && module !in planModules) control.addExtraModule(businessId, module, control.setting("extra.precio.$module")?.toLongOrNull() ?: 0)
         }
         log.info("Cuenta nueva {} · negocio {}", accountId, businessId)
@@ -273,15 +275,28 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     /** Planes que se ofrecen al crear la cuenta. */
     fun publicPlans() = PublicPlans(config.trialDays, control.plans().filter { it.public }.map {
-        PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules)
+        PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules, it.kind, it.recommended)
     })
 
     private fun periodOf(p: String) = if (p == "anual") "anual" else "mensual"
 
-    /** El plan que eligió al crear la cuenta (tiene que estar en la lista que se ofrece); sin elegir, el de prueba. */
-    private fun chosenPlan(id: String): String {
-        if (id.isBlank()) return config.trialPlan
-        val p = control.plan(id)?.takeIf { it.public } ?: throw ApiError(HttpStatusCode.BadRequest, "Ese plan ya no está disponible. Elige otro.")
+    /**
+     * El plan que eligió al crear la cuenta: tiene que estar en la lista que se ofrece y ser de su tipo de negocio
+     * (una farmacia, un lavadero o un centro de masajes, solo los suyos). Sin elegir: el recomendado de su tipo.
+     */
+    private fun planFits(id: String, type: BusinessType?): Boolean = control.plan(id)?.kind?.let { it == PlanKinds.of(type?.name) } ?: true
+
+    private fun chosenPlan(id: String, type: BusinessType?): String {
+        val kind = PlanKinds.of(type?.name)
+        val offered = control.plans().filter { it.public }
+        if (id.isBlank()) {
+            if (kind == PlanKinds.GENERAL) return config.trialPlan
+            val own = offered.filter { it.kind == kind }
+            return (own.firstOrNull { it.recommended } ?: own.firstOrNull())?.id ?: config.trialPlan
+        }
+        val p = offered.firstOrNull { it.id == id } ?: throw ApiError(HttpStatusCode.BadRequest, "Ese plan ya no está disponible. Elige otro.")
+        if (p.kind != kind && offered.any { it.kind == kind })
+            throw ApiError(HttpStatusCode.BadRequest, "El plan ${p.name} no es para ${type?.title?.lowercase() ?: "este tipo de negocio"}. Elige uno de sus planes.")
         return p.id
     }
 
@@ -353,7 +368,7 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         if (!r.ownerPin.matches(Regex("\\d{4,6}"))) throw ApiError(HttpStatusCode.BadRequest, "El PIN lleva de 4 a 6 números")
         if (control.businessesOf(acc.id).size >= MAX_BUSINESSES) throw ApiError(HttpStatusCode.Forbidden, "Esta cuenta ya tiene $MAX_BUSINESSES negocios")
         val type = BusinessType.of(r.businessType)
-        val plan = chosenPlan(r.plan)
+        val plan = chosenPlan(r.plan, type)
         val id = control.createBusiness(acc.id, r.businessName, type?.name ?: "", plan, config.trialDays, periodOf(r.period))
         seedBusiness(id, r.businessName, type, r.ownerName, r.ownerPin, plan)
         log.info("Negocio nuevo {} para la cuenta {}", id, acc.id)
@@ -1229,7 +1244,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 var id = base; var n = 2
                 val all = s.control.allPlanIds()
                 while (id in all) id = "$base-${n++}"
-                s.control.createPlan(id, name)
+                s.control.createPlan(id, name, r.kind.takeIf { it in PlanKinds.SPECIAL } ?: PlanKinds.GENERAL)
                 s.control.adminLog("Creó un plan", "$id · $name")
                 call.respond(s.control.plans())
             }
@@ -1238,6 +1253,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val id = call.parameters["id"]!!; val r = call.receive<PlanData>()
                 if (r.name.isBlank()) throw ApiError(HttpStatusCode.BadRequest, "Escribe el nombre del plan")
                 if (s.control.setPlanInfo(id, r.name.trim().take(40), r.description.trim().take(200), r.public) == 0) throw ApiError(HttpStatusCode.NotFound, "Ese plan no existe")
+                if (r.kind != null || r.recommended != null) {
+                    val cur = s.control.plan(id)
+                    s.control.setPlanKind(id, r.kind?.takeIf { it in PlanKinds.SPECIAL } ?: if (r.kind != null) PlanKinds.GENERAL else cur?.kind ?: PlanKinds.GENERAL, r.recommended ?: cur?.recommended ?: false)
+                }
                 s.control.adminLog("Cambió un plan", "$id: ${r.name}${if (r.public) "" else " (oculto al crear cuenta)"}")
                 call.respond(s.control.plans())
             }

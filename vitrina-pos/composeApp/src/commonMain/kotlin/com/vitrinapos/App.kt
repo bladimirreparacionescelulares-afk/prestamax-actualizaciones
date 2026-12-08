@@ -226,7 +226,7 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
 
 @Composable
 private fun MainShell(app: AppState) {
-    PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.tab != Screen.Home) { app.back() }
+    PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.tab != app.homeTab) { app.back() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); app.autoCheckUpdates() }
     val mods = app.settings
     LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa, mods.modPharma, mods.modInsurance) {
@@ -263,6 +263,9 @@ private fun MainShell(app: AppState) {
     if (mods.bookingOn && (mods.modCarwash || mods.modSpa)) LaunchedEffect(app.user?.id) { app.watchBookings() }
     app.bookingShown?.let { com.vitrinapos.ui.screens.BookingDialog(app, it) }
     // Un lavadero (o un centro de masajes) abre directo en su módulo.
+    // Farmacia, lavadero y masajes: siempre en su módulo (también si cambia el plan o se enciende el módulo).
+    val closedWs = app.closedWorkspace(mods)
+    LaunchedEffect(closedWs) { if (closedWs != null && app.workspace != closedWs) app.enterClosedWorkspace() }
     LaunchedEffect(app.user?.id) {
         if (app.tab != Screen.Home || app.stack.isNotEmpty()) return@LaunchedEffect
         when {
@@ -300,8 +303,10 @@ private fun MainShell(app: AppState) {
                 // La pantalla de turnos para la TV ocupa todo (sin menús).
                 val kiosk = app.current == Screen.WashTv
                 // En un módulo: su menú siempre a la vista y el del programa escondido (sale por el borde o con "Menú").
-                if (!kiosk && wide && (ws == null || app.menuPinned)) SideBar(app)
-                if (!kiosk && wide && ws != null && !app.menuPinned) com.vitrinapos.ui.EdgeReveal(app)
+                // Farmacia, lavadero y masajes: solo el menú de su módulo (sin el del programa).
+                val closed = app.closedWorkspace(app.settings)
+                if (!kiosk && wide && closed == null && (ws == null || app.menuPinned)) SideBar(app)
+                if (!kiosk && wide && closed == null && ws != null && !app.menuPinned) com.vitrinapos.ui.EdgeReveal(app)
                 if (!kiosk && wide && ws != null) com.vitrinapos.ui.ModuleSideBar(app, ws)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(
@@ -313,10 +318,10 @@ private fun MainShell(app: AppState) {
                 }
             }
             // El menú del programa por encima (en la computadora desde el borde; en el celular desde "Menú").
-            if (app.workspace != null && !(wide && app.menuPinned) && app.current != Screen.WashTv) Box(Modifier.fillMaxSize().padding(pad)) {
+            if (app.workspace != null && (!(wide && app.menuPinned) || app.closedWorkspace(app.settings) != null) && app.current != Screen.WashTv) Box(Modifier.fillMaxSize().padding(pad)) {
                 val ws = app.workspace
                 if (!wide && ws != null) com.vitrinapos.ui.ModuleMenuOverlay(app, ws)
-                com.vitrinapos.ui.MainMenuOverlay(app) { SideBar(app) }
+                if (app.closedWorkspace(app.settings) == null) com.vitrinapos.ui.MainMenuOverlay(app) { SideBar(app) }
             }
         }
     }
@@ -356,7 +361,12 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
     val app = LocalAppState.current
     if (!app.allows(screen)) { NoAccessScreen(); return }
     when (screen) {
-        Screen.Home -> HomeScreen()
+        Screen.Home -> when (LocalAppState.current.let { it.closedWorkspace(it.settings) }) {
+            com.vitrinapos.ui.Workspace.PHARMACY -> com.vitrinapos.ui.screens.PharmaHomeScreen()
+            com.vitrinapos.ui.Workspace.CARWASH -> com.vitrinapos.ui.screens.WashHomeScreen()
+            com.vitrinapos.ui.Workspace.SPA -> com.vitrinapos.ui.screens.SpaHomeScreen()
+            null -> HomeScreen()
+        }
         Screen.Catalog -> CatalogScreen()
         Screen.Pos -> PosScreen(wide)
         Screen.Clients -> ClientsScreen()

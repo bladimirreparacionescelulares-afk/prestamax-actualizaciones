@@ -16,6 +16,7 @@ import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.ui.screens.CloudAccountScreen
 import com.vitrinapos.ui.screens.CloudMode
 import com.vitrinapos.ui.screens.recommendedPlan
+import com.vitrinapos.ui.screens.plansFor
 import com.vitrinapos.ui.theme.VitrinaTheme
 import com.sun.net.httpserver.HttpServer
 import kotlinx.serialization.json.Json
@@ -34,19 +35,38 @@ class PlanesShots {
             listOf("ventas", "etiquetas", "inventario", "cotizaciones", "variantes", "actividad", "multiequipo")),
         PublicPlan("pro", "Pro", "Todo: taller, IMEI, facturación electrónica y sucursales sin límite.", 299_000, 2_990_000, 10, 0, 0,
             listOf("ventas", "etiquetas", "inventario", "cotizaciones", "variantes", "actividad", "multiequipo", "imei", "taller", "facturacion")),
-        PublicPlan("spa", "Centro de masajes", "Paquetes de sesiones, agenda, terapeutas, cabinas y comisiones.", 189_000, 1_890_000, 3, 6, 1,
-            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "actividad", "multiequipo", "spa")),
-        PublicPlan("lavadero", "Lavadero", "Turnos, bahías, lavadores, reservas en línea, membresías y pantalla de turnos.", 189_000, 1_890_000, 3, 6, 1,
-            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "actividad", "multiequipo", "carwash")),
+        PublicPlan("farmacia-basica", "Farmacia Básica", "Para empezar en un solo equipo: lotes, vencimientos y libro de controlados.", 120_000, 1_200_000, 1, 2, 1,
+            listOf("ventas", "etiquetas", "inventario", "farmacia"), "PHARMACY"),
+        PublicPlan("farmacia", "Farmacia", "Con seguros (ARS) y pedido sugerido.", 190_000, 1_900_000, 3, 6, 1,
+            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "multiequipo", "farmacia", "seguros", "pedido"), "PHARMACY", recommended = true),
+        PublicPlan("farmacia-pro", "Farmacia Pro", "Sucursales y facturación electrónica, sin límite de equipos.", 320_000, 3_200_000, 99, 0, 0,
+            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "multiequipo", "farmacia", "seguros", "pedido", "facturacion", "actividad"), "PHARMACY"),
+        PublicPlan("masajes-basico", "Masajes Básico", "Agenda, paquetes de sesiones y terapeutas en un equipo.", 100_000, 1_000_000, 1, 2, 1,
+            listOf("ventas", "etiquetas", "inventario", "spa"), "SPA"),
+        PublicPlan("spa", "Masajes", "Paquetes de sesiones, agenda, terapeutas, cabinas y comisiones.", 170_000, 1_700_000, 3, 6, 1,
+            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "multiequipo", "spa", "reservas", "membresias", "comisiones"), "SPA", recommended = true),
+        PublicPlan("masajes-pro", "Masajes Pro", "Sucursales y facturación electrónica, sin límite de equipos.", 290_000, 2_900_000, 99, 0, 0,
+            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "multiequipo", "spa", "reservas", "membresias", "comisiones", "facturacion", "actividad"), "SPA"),
+        PublicPlan("lavadero-basico", "Lavadero Básico", "Turnos con ticket, lavadores y caja en un equipo.", 100_000, 1_000_000, 1, 2, 1,
+            listOf("ventas", "etiquetas", "inventario", "carwash"), "CARWASH"),
+        PublicPlan("lavadero", "Lavadero", "Reservas en línea y membresías.", 170_000, 1_700_000, 3, 6, 1,
+            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "multiequipo", "carwash", "reservas", "membresias", "pantalla"), "CARWASH", recommended = true),
+        PublicPlan("lavadero-pro", "Lavadero Pro", "Sucursales y facturación electrónica, sin límite de equipos.", 290_000, 2_900_000, 99, 0, 0,
+            listOf("ventas", "etiquetas", "inventario", "cotizaciones", "multiequipo", "carwash", "reservas", "membresias", "pantalla", "facturacion", "actividad"), "CARWASH"),
     ))
 
     @Test
     fun planSugeridoSegunElNegocio() {
-        assertEquals("spa", recommendedPlan(BusinessType.SPA, offer.plans)?.id)
-        assertEquals("pro", recommendedPlan(BusinessType.PHONES, offer.plans)?.id)
-        assertEquals("negocio", recommendedPlan(BusinessType.CLOTHES, offer.plans)?.id)
-        assertEquals("esencial", recommendedPlan(BusinessType.COLMADO, offer.plans)?.id)
-        assertEquals("lavadero", recommendedPlan(BusinessType.CARWASH, offer.plans)?.id)
+        fun rec(t: BusinessType) = recommendedPlan(t, plansFor(t, offer.plans))?.id
+        assertEquals("spa", rec(BusinessType.SPA))
+        assertEquals("pro", rec(BusinessType.PHONES))
+        assertEquals("negocio", rec(BusinessType.CLOTHES))
+        assertEquals("esencial", rec(BusinessType.COLMADO))
+        assertEquals("lavadero", rec(BusinessType.CARWASH))
+        assertEquals("farmacia", rec(BusinessType.PHARMACY))
+        // Cada tipo ve solo sus planes: una farmacia, los 3 de farmacia; una tienda, los generales.
+        assertEquals(listOf("farmacia-basica", "farmacia", "farmacia-pro"), plansFor(BusinessType.PHARMACY, offer.plans).map { it.id })
+        assertEquals(listOf("esencial", "negocio", "pro"), plansFor(BusinessType.CLOTHES, offer.plans).map { it.id })
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -78,6 +98,8 @@ class PlanesShots {
                 File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }
+        shot("2f-celular-plan-farmacia", 412, 1100, BusinessType.PHARMACY, 1, "Farmacia Los Ángeles")
+        shot("5f-pc-plan-farmacia", 1280, 900, BusinessType.PHARMACY, 1, "Farmacia Los Ángeles")
         shot("1-celular-negocio", 412, 900, BusinessType.SPA, 0, "Spa Armonía")
         shot("2-celular-plan", 412, 1000, BusinessType.SPA, 1, "Spa Armonía")
         shot("3-celular-cuenta", 412, 900, BusinessType.SPA, 2, "Spa Armonía")

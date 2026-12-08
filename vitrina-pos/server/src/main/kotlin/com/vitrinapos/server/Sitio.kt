@@ -299,7 +299,7 @@ private suspend fun ApplicationCall.webSignup(s: VitrinaServer, r: WebSignup, lo
     if (s.control.accountByEmail(email) != null) return no("Ya hay una cuenta con ese correo. Descarga la app y entra, o recupera la contraseña.", "email", HttpStatusCode.Conflict)
     val req = SignupRequest(email = email, password = r.password, name = r.name.trim().take(80), businessName = r.business.trim().take(80),
         businessType = r.type, ownerPin = r.pin, plan = r.plan.trim(), period = r.period)
-    val biz = try { s.createFromSignup(req) } catch (e: ApiError) {
+    val biz = try { s.createFromSignup(req, fitPlan = true) } catch (e: ApiError) {
         return no(e.message ?: "No se pudo crear la cuenta", if (e.status == HttpStatusCode.Conflict) "email" else "", e.status)
     }
     val phone = r.whatsapp.trim().take(30)
