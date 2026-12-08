@@ -118,25 +118,27 @@ fun PharmaHomeScreen() {
             OfflineNoticesCard()
             PlanBanner()
             // Lo vencido que sigue en el estante va primero, en rojo.
-            if (expired.isNotEmpty() && !wide) ExpiredAlert(expired) { app.open(Screen.Expiry) }
+            val canExpiry = app.allows(Screen.Expiry)
+            if (expired.isNotEmpty() && !wide && canExpiry) ExpiredAlert(expired) { app.open(Screen.Expiry) }
 
             val canMoney = app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)
             val tiles = buildList {
                 if (canMoney) add(Tile("Vendido hoy", Money.format(sold.second, sym).substringBefore('.'), "${sold.first} ${if (sold.first == 1L) "venta" else "ventas"}", null) { app.open(Screen.SalesHistory) })
-                if (insuranceOn) add(Tile("Con seguro hoy", Money.format(insuredToday.sumOf { it.covered }, sym).substringBefore('.'),
+                if (insuranceOn && canMoney && app.allows(Screen.Insurance)) add(Tile("Con seguro hoy", Money.format(insuredToday.sumOf { it.covered }, sym).substringBefore('.'),
                     "${insuredToday.size} ${if (insuredToday.size == 1) "venta" else "ventas"}" + if (wide) " · lo paga la ARS" else "", TileTone.BLUE) { app.open(Screen.Insurance) })
-                add(Tile("Vencen en 60 días", "${soon.size} ${if (soon.size == 1) "lote" else "lotes"}",
-                    if (expired.isNotEmpty() && !wide) "${expired.size} ya ${if (expired.size == 1) "vencido" else "vencidos"}"
+                if (canExpiry) add(Tile("Vencen en 60 días", "${soon.size} ${if (soon.size == 1) "lote" else "lotes"}",
+                    // En el celular lo vencido ya sale en el aviso rojo de arriba: aquí, lo que vale al costo.
+                    if (!wide) Money.format(soon.sumOf { it.value }, sym).substringBefore('.') + " al costo"
                     else (if (expired.isNotEmpty()) "${expired.size} ya ${if (expired.size == 1) "vencido" else "vencidos"} · " else "") + Money.format(soon.sumOf { it.value }, sym).substringBefore('.') + " al costo",
                     if (soon.isNotEmpty() || expired.isNotEmpty()) TileTone.WARN else null) { app.open(Screen.Expiry) })
-                add(Tile("Para pedir", "${reorder.size} ${if (reorder.size == 1) "producto" else "productos"}",
+                if (app.allows(Screen.Reorder)) add(Tile("Para pedir", "${reorder.size} ${if (reorder.size == 1) "producto" else "productos"}",
                     reorder.count { it.stock <= 0 }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "agotado" else "agotados"}" } ?: "Pedido sugerido", null) { app.open(Screen.Reorder) })
             }
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { tiles.forEach { PharmaTile(it, Modifier.weight(1f), big = true) } }
             else tiles.chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { PharmaTile(it, Modifier.weight(1f)) }; if (row.size == 1) Spacer(Modifier.weight(1f)) } }
 
             val insuranceCard: @Composable () -> Unit = {
-                if (insuranceOn) HomeListCard("Seguros por cobrar", if (wide) "Abrir seguros ›" else "Ver todo ›", { app.open(Screen.Insurance) }) {
+                if (insuranceOn && canMoney && app.allows(Screen.Insurance)) HomeListCard("Seguros por cobrar", if (wide) "Abrir seguros ›" else "Ver todo ›", { app.open(Screen.Insurance) }) {
                     if (owed.isEmpty()) Text("Las ARS no te deben nada por ahora.", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                     owed.take(4).forEachIndexed { i, r ->
                         HomeRow(i > 0, { app.open(Screen.InsurerClaims(r.insurer.id)) }, { InsurerAvatar(r.insurer.name, r.insurer.id, 38) }, r.insurer.name, shortState(r)) {
@@ -146,7 +148,7 @@ fun PharmaHomeScreen() {
                 }
             }
             val controlledCard: @Composable () -> Unit = {
-                if (book.isNotEmpty()) HomeListCard("Controlados vendidos hoy", "Libro ›", { app.open(Screen.ControlledBook) }) {
+                if (book.isNotEmpty() && app.allows(Screen.ControlledBook)) HomeListCard("Controlados vendidos hoy", "Libro ›", { app.open(Screen.ControlledBook) }) {
                     book.take(5).forEachIndexed { i, b ->
                         val p = b.product
                         HomeRow(i > 0, { app.open(Screen.ControlledBook) }, { Initials(p?.name ?: "?", Color(0xFF7B1FA2)) },
@@ -158,7 +160,7 @@ fun PharmaHomeScreen() {
                 }
             }
             val expiryCard: @Composable () -> Unit = {
-                HomeListCard("Vence pronto", "Vencimientos ›", { app.open(Screen.Expiry) }) {
+                if (canExpiry) HomeListCard("Vence pronto", "Vencimientos ›", { app.open(Screen.Expiry) }) {
                     val list = (expired + soon).take(if (wide) 4 else 3)
                     if (list.isEmpty()) Text("Nada vence en los próximos 60 días.", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                     list.forEachIndexed { i, r ->
@@ -171,7 +173,7 @@ fun PharmaHomeScreen() {
                 }
             }
             val reorderCard: @Composable () -> Unit = {
-                if (reorder.isNotEmpty()) HomeListCard("Pedido sugerido", "Hacer el pedido ›", { app.open(Screen.Reorder) }) {
+                if (reorder.isNotEmpty() && app.allows(Screen.Reorder)) HomeListCard("Pedido sugerido", "Hacer el pedido ›", { app.open(Screen.Reorder) }) {
                     reorder.sortedBy { it.stock }.take(3).forEachIndexed { i, r ->
                         HomeRow(i > 0, { app.open(Screen.Reorder) }, { Initials(r.product.name, MaterialTheme.colorScheme.primary) }, r.product.name,
                             (if (r.stock <= 0) "Agotado" else "Quedan ${fmtQty(r.stock)}") + Math.round(r.perDay * 30).let { m -> if (m > 0) " · se venden $m al mes" else " · bajo el mínimo" }) {

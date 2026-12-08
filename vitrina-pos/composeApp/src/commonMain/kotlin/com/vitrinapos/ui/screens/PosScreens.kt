@@ -766,7 +766,8 @@ fun CheckoutScreen() {
                     com.vitrinapos.ui.components.TextInput(giftFrom, { giftFrom = it }, "De parte de")
                 } else if (app.cartClient == null) Text("Elige el cliente (arriba) para que el paquete quede en su ficha.", fontSize = 12.sp, color = AppTheme.extra.warn)
             }
-            if (app.pharmaOn(s)) CheckoutControlled()
+            // Si hay un controlado en el carrito, la receta se pide siempre (también si la farmacia se apagó): si no, no deja cobrar.
+            if (app.pharmaOn(s) || !rxOk) CheckoutControlled()
             if (app.insuranceOn(s)) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
             if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)

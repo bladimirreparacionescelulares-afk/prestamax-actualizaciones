@@ -229,7 +229,9 @@ private fun MainShell(app: AppState) {
     PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.tab != app.homeTab) { app.back() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); app.autoCheckUpdates() }
     val mods = app.settings
-    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa, mods.modPharma, mods.modInsurance) {
+    // El plan de la nube también decide qué se ve: si cambia (o llega después de abrir), se revisa la pantalla abierta.
+    val planNow = app.graph.cloud?.plan?.collectAsState()?.value
+    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa, mods.modPharma, mods.modInsurance, planNow) {
         if (!app.moduleOn(app.tab)) app.selectTab(Screen.Home)
         if (app.stack.any { !app.moduleOn(it) }) app.selectTab(Screen.Home)
     }
@@ -265,7 +267,11 @@ private fun MainShell(app: AppState) {
     // Un lavadero (o un centro de masajes) abre directo en su módulo.
     // Farmacia, lavadero y masajes: siempre en su módulo (también si cambia el plan o se enciende el módulo).
     val closedWs = app.closedWorkspace(mods)
-    LaunchedEffect(closedWs) { if (closedWs != null && app.workspace != closedWs) app.enterClosedWorkspace() }
+    LaunchedEffect(closedWs, planNow) {
+        if (closedWs != null && app.workspace != closedWs) app.enterClosedWorkspace()
+        // Dejó de ser un negocio de un solo módulo (cambió el plan o se apagó): vuelve al programa completo.
+        else if (closedWs == null && app.workspace != null && !app.moduleOn(app.tab)) app.selectTab(Screen.Home)
+    }
     LaunchedEffect(app.user?.id) {
         if (app.tab != Screen.Home || app.stack.isNotEmpty()) return@LaunchedEffect
         when {

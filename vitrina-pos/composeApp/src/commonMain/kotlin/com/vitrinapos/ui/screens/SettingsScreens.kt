@@ -168,7 +168,12 @@ fun MoreScreen() {
         val branchList = app.repo.branches.collectAsState().value.filter { it.active == 1L }
         add(MoreItem(Icons.Rounded.Store, "Sucursales", if (branchList.size > 1) "${branchList.size} sucursales · aquí: ${app.repo.thisBranch?.name ?: "Principal"}" else "Locales del negocio", Screen.Branches))
         add(MoreItem(Icons.Rounded.Groups, "Empleados", "Asistencia, ponchado y comisiones", Screen.Employees))
-    }.filter { app.allows(it.screen) }
+    }.filter { app.allows(it.screen) }.let { all ->
+        // Farmacia, lavadero y masajes: aquí solo lo que no está ya en el menú de su módulo.
+        val ws = app.closedWorkspace(s) ?: return@let all
+        val inMenu = com.vitrinapos.ui.moduleItems(ws).mapNotNull { it.screen }.toSet() + setOf(Screen.WashHome, Screen.SpaHome, Screen.PharmaHome, Screen.WashReports)
+        all.filter { it.screen !in inMenu }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Más")
         LazyVerticalGrid(
@@ -479,16 +484,17 @@ fun SettingsScreen(section: String? = null) {
                     { t -> d = if (t != null) t.apply(d) else d.copy(businessType = "") }, noneLabel = "Sin elegir")
                 val openRepairs = app.repo.repairs.collectAsState().value.count { !com.vitrinapos.data.RepairStatus.isClosed(it.status) }
                 if (!closedType) SwitchRow("Taller de reparación", if (!d.modTaller && openRepairs > 0) "Hay $openRepairs órdenes abiertas: se esconden, no se borran" else "Recibir equipos, órdenes, entregas y garantía", d.modTaller) { d = d.copy(modTaller = it) }
-                if ((com.vitrinapos.Features.SPA || d.modSpa) && (!closedType || bt == com.vitrinapos.data.BusinessType.SPA)) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
+                if ((com.vitrinapos.Features.SPA || d.modSpa) && !closedType) SwitchRow("Centro de masajes", "Paquetes de sesiones, uso con ticket y notas de salud", d.modSpa) { d = d.copy(modSpa = it) }
                 if (d.modSpa) com.vitrinapos.ui.components.TextInput(d.spaRooms, { d = d.copy(spaRooms = it) }, "Cabinas o salas (separadas por coma)")
                 // Lavadero: en la nube, además, lo tiene que incluir el plan (o venderse como módulo extra desde el panel).
                 val planModules = app.graph.cloud?.plan?.collectAsState()?.value?.modules
-                if ((com.vitrinapos.Features.CARWASH || d.modCarwash) && (!closedType || bt == com.vitrinapos.data.BusinessType.CARWASH)) SwitchRow("Lavadero de vehículos",
+                if ((com.vitrinapos.Features.CARWASH || d.modCarwash) && !closedType) SwitchRow("Lavadero de vehículos",
                     if (planModules != null && "carwash" !in planModules) "Tu plan no lo incluye: pide que lo activen para verlo en el menú"
                     else "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos", d.modCarwash) { d = d.copy(modCarwash = it) }
                 // Farmacia y seguros: en la nube los trae el plan Farmacia (o un extra); sin él, con candado.
                 var pharmaAsk by remember { mutableStateOf(false) }
-                if (closedType && bt != com.vitrinapos.data.BusinessType.PHARMACY) Unit
+                // En una farmacia el módulo de medicamentos es la farmacia misma: no se apaga desde aquí.
+                if (closedType) Unit
                 else if (planModules != null && "farmacia" !in planModules) LockedSwitchRow("Medicamentos y vencimientos", "Lotes, equivalentes, controlados y pedido sugerido", "Plan Farmacia") { pharmaAsk = true }
                 else SwitchRow("Medicamentos y vencimientos", "Farmacia: principio activo, equivalentes, lotes y avisos de vencimiento", d.modPharma) { d = d.copy(modPharma = it) }
                 if (closedType && bt != com.vitrinapos.data.BusinessType.PHARMACY) Unit

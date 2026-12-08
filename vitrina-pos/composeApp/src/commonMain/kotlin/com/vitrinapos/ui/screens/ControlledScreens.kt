@@ -184,7 +184,8 @@ fun ControlledBookScreen() {
     val files = rememberFileExchange()
     var monthStart by remember { mutableStateOf(Time.startOfMonth()) }
     val monthEnd = Time.startOfMonth(Time.addDays(monthStart, 32)) - 1
-    val rows by produceState(emptyList<Repository.BookRow>(), monthStart, app.repo.products.collectAsState().value.size) { value = app.repo.controlledBook(monthStart, monthEnd) }
+    val recent by app.repo.recentSales.collectAsState()
+    val rows by produceState(emptyList<Repository.BookRow>(), monthStart, app.repo.products.collectAsState().value.size, recent) { value = app.repo.controlledBook(monthStart, monthEnd) }
     var picked by remember { mutableStateOf<Long?>(null) }
     var editRegent by remember { mutableStateOf(false) }
     val s = app.settings

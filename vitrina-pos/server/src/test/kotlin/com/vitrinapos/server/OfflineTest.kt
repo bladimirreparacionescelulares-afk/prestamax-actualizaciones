@@ -238,4 +238,70 @@ class OfflineTest {
         assertEquals(70.0, repo.productById(pid)!!.stock)
         assertEquals("Colmado Ana y Hermanos", repo.currentSettings().businessName)
     }
+
+    /**
+     * Farmacia sin internet: ventas con seguro (una con más cobertura que el total y otra con una ARS creada sin internet)
+     * y con lotes. Al volver la red todo llega, nada se repite y la cola no se tranca aunque la ARS se haya desactivado en otra caja.
+     */
+    @Test
+    fun farmaciaSinInternetSeEnviaAlVolver(): Unit = runBlocking {
+        val url = "http://127.0.0.1:${bridge.port}"
+        val creds = CloudClient.signup(url, SignupRequest("farmacia@offline.com", "Clave2026", "Luis", "Farmacia Sol", "PHARMACY", "1234", "Caja", "Android"))
+        val dir = Files.createTempDirectory("farmacia").toFile()
+        Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
+        val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))
+        val c = CloudClient(repo, url, creds.deviceId, creds.deviceSecret)
+        repo.remote = c
+        clients += repo to c
+        c.pull()
+        val admin = repo.db.appUserQueries.selectAll().executeAsList().single()
+        repo.currentUser.value = admin
+        assertTrue(c.loginUser(admin.id, "1234"))
+        repo.openCashSession(100000)
+        val pid = repo.saveProduct(ProductDraft(null, "Amoxicilina 500 mg", "AMX-500", null, null, 1000, 2000, 0.0, 1.0, "und", true, true, null, ""))
+        val day = 86_400_000L
+        repo.savePurchase(null, "Distribuidora", "", "", System.currentTimeMillis(), listOf(com.vitrinapos.data.PurchaseLine(pid, 10.0, 1000,
+            lots = listOf(com.vitrinapos.data.LotIn("A1", System.currentTimeMillis() + 30 * day, 4.0), com.vitrinapos.data.LotIn("A2", System.currentTimeMillis() + 300 * day, 6.0)))), 0, "Contado", "")
+        val humano = repo.saveInsurer(null, "ARS Humano", "", 80, 30, "", "", false, true)
+        c.start()
+        withTimeout(10_000) { while (c.status.value.state != LinkState.ONLINE) delay(50) }
+        val cloud = server.tenants.repo(creds.businessId)
+
+        bridge.cut()
+        // Cubre más que el total: se ajusta al total aquí mismo.
+        val s1 = repo.recordSale(listOf(CartLine.of(repo.productById(pid)!!, 3.0)), null, 0, PaymentMethods.CASH, 0, null,
+            insurance = com.vitrinapos.data.SaleInsurance(humano, "ARS Humano", "AF-1", "AUT-1", 99_999))
+        assertTrue(s1 < 0)
+        val local = repo.db.insuranceQueries.authBySale(s1).executeAsOne()
+        assertEquals(6000L, local.covered)
+        // La misma autorización no se usa dos veces, tampoco sin internet.
+        assertTrue(runCatching { repo.recordSale(listOf(CartLine.of(repo.productById(pid)!!, 1.0)), null, 0, PaymentMethods.CASH, 2000, null,
+            insurance = com.vitrinapos.data.SaleInsurance(humano, "ARS Humano", "AF-1", "AUT-1", 500)) }.isFailure)
+        // Una ARS creada sin internet y una venta con ella.
+        val senasa = repo.saveInsurer(null, "Senasa", "", 90, 30, "", "", false, true)
+        assertTrue(com.vitrinapos.data.OfflineQueue.isProvisional(senasa))
+        repo.recordSale(listOf(CartLine.of(repo.productById(pid)!!, 2.0)), null, 0, PaymentMethods.CASH, 400, null,
+            insurance = com.vitrinapos.data.SaleInsurance(senasa, "Senasa", "AF-2", "AUT-2", 3600))
+        // Los lotes bajan como en la nube: primero el que vence antes.
+        assertEquals(listOf(5.0 to "A2"), repo.db.lotQueries.lotsOf(pid, 1).executeAsList().map { it.qty to it.lot })
+        // Mientras tanto, otra caja desactiva ARS Humano.
+        cloud.applyLocal(com.vitrinapos.data.Op.SaveInsurer(cloud.db.insuranceQueries.insurers().executeAsList().single { it.name == "ARS Humano" }.id,
+            "ARS Humano", "", 80, 30, active = false, requireRx = false), "Otra caja")
+
+        bridge.restore()
+        withTimeout(20_000) { while (c.status.value.state != LinkState.ONLINE || repo.pendingSales.value > 0) delay(100) }
+        c.pull()
+
+        // Llegaron las dos ventas con su seguro (la cola no se trancó) y nada se repitió.
+        val auths = cloud.db.insuranceQueries.authsAll().executeAsList()
+        assertEquals(listOf("AUT-1" to 6000L, "AUT-2" to 3600L), auths.sortedBy { it.authCode }.map { it.authCode to it.covered })
+        assertEquals(listOf("ARS Humano", "Senasa"), auths.sortedBy { it.authCode }.map { it.insurerName })
+        assertEquals(5.0, cloud.productById(pid)!!.stock)
+        assertEquals(listOf(5.0), cloud.db.lotQueries.lotsOf(pid, 1).executeAsList().map { it.qty })
+        // En el equipo: ya sin lo provisional, igual que la nube.
+        withTimeout(10_000) { while (repo.db.insuranceQueries.authsAll().executeAsList().any { it.saleId < 0 }) delay(100) }
+        assertEquals(2, repo.db.insuranceQueries.authsAll().executeAsList().size)
+        assertEquals(listOf(5.0), repo.db.lotQueries.lotsOf(pid, 1).executeAsList().map { it.qty })
+        assertEquals(5.0, repo.productById(pid)!!.stock)
+    }
 }

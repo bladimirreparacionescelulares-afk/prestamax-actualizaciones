@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.SwitchAccount
@@ -120,10 +121,11 @@ private fun adminItems(withReports: Boolean): List<ModuleItem> = listOfNotNull(
     ModuleItem("Caja", Icons.Rounded.PointOfSale, Screen.Cash, section = "ADMINISTRACIÓN"),
     ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports).takeIf { withReports },
     ModuleItem("Cuentas por pagar", Icons.Rounded.LocalShipping, Screen.Payables),
-    ModuleItem("Empleados y usuarios", Icons.Rounded.Badge, Screen.Employees),
+    ModuleItem("Empleados", Icons.Rounded.Badge, Screen.Employees),
+    ModuleItem("Usuarios y permisos", Icons.Rounded.SwitchAccount, Screen.Users),
     ModuleItem("Facturación electrónica", Icons.Rounded.Receipt, Screen.Fiscal, visible = { it.planHas("facturacion") }),
     ModuleItem("Configuración", Icons.Rounded.Settings, Screen.Settings),
-    ModuleItem("Mi plan", Icons.Rounded.WorkspacePremium, Screen.PayPlan, visible = { it.graph.cloud != null }),
+    ModuleItem("Mi plan", Icons.Rounded.WorkspacePremium, Screen.MyPlan, visible = { it.graph.cloud != null }),
     ModuleItem("Más herramientas", Icons.Rounded.Apps, Screen.More),
 )
 
@@ -144,7 +146,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients),
         ModuleItem("Servicios y precios", Icons.Rounded.Sell, Screen.WashServices),
         ModuleItem("Lavadores y pagos", Icons.Rounded.Payments, Screen.WashWashers),
-        ModuleItem("Bahías y lavadores", Icons.Rounded.Groups, Screen.WashSetup),
+        ModuleItem("Bahías", Icons.Rounded.Groups, Screen.WashSetup),
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
         ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.WashReports),
     ) + adminItems(withReports = false)
@@ -153,7 +155,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Agenda", Icons.Rounded.CalendarMonth, Screen.Agenda),
         ModuleItem("Nueva cita", Icons.Rounded.Add, action = { it.open(Screen.AppointmentForm()) }),
         ModuleItem("Reservas en línea", Icons.Rounded.EventAvailable, Screen.Bookings, count = { it.bookingsNew }),
-        ModuleItem("Clientes y paquetes", Icons.Rounded.Spa, Screen.Spa),
+        ModuleItem("Paquetes", Icons.Rounded.Spa, Screen.Spa),
         ModuleItem("Membresías", Icons.Rounded.CardMembership, Screen.Memberships),
         ModuleItem("Tarjetas de regalo", Icons.Rounded.CardGiftcard, Screen.GiftCards),
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
@@ -166,13 +168,13 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Vender", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
         ModuleItem("Medicamentos", Icons.Rounded.Medication, Screen.Catalog, section = "MEDICAMENTOS"),
-        ModuleItem("Recibir mercancía", Icons.Rounded.MoveToInbox, action = { it.open(Screen.StockEntry()) }),
+        ModuleItem("Recibir mercancía", Icons.Rounded.MoveToInbox, action = { it.open(Screen.StockEntry()) }, visible = { it.allows(Screen.StockEntry()) }),
         ModuleItem("Vencimientos", Icons.Rounded.EventBusy, Screen.Expiry, count = { it.expiringLots }),
         ModuleItem("Pedido sugerido", Icons.Rounded.PlaylistAdd, Screen.Reorder),
         ModuleItem("Controlados", Icons.Rounded.MenuBook, Screen.ControlledBook),
         ModuleItem("Seguros por cobrar", Icons.Rounded.HealthAndSafety, Screen.Insurance, section = "SEGUROS"),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients, section = "CLIENTES"),
-        ModuleItem("Por cobrar", Icons.Rounded.AccountBalanceWallet, Screen.Receivables),
+        ModuleItem("Cuentas por cobrar", Icons.Rounded.AccountBalanceWallet, Screen.Receivables),
     ) + adminItems(withReports = true)
 }
 
@@ -315,7 +317,7 @@ fun MainMenuOverlay(app: AppState, sideBar: @Composable () -> Unit) {
 }
 
 /** Pantallas de Administración: en un lavadero o centro de masajes que no es su tipo de negocio, van en el menú del programa. */
-private val ADMIN_SCREENS = setOf<Screen>(Screen.Cash, Screen.Payables, Screen.Employees, Screen.Fiscal, Screen.Settings, Screen.PayPlan, Screen.More)
+private val ADMIN_SCREENS = setOf<Screen>(Screen.Cash, Screen.Payables, Screen.Employees, Screen.Users, Screen.Fiscal, Screen.Settings, Screen.MyPlan, Screen.More)
 
 /** Quién usa la app, al pie del menú del módulo: cambiar de usuario o de negocio. */
 @Composable
@@ -345,6 +347,11 @@ private fun ModuleUserRow(app: AppState) {
                 text = { Text("Cambiar de negocio", fontWeight = FontWeight.SemiBold) },
                 leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null, tint = MaterialTheme.colorScheme.primary) },
                 onClick = { menu = false; app.moduleMenuOpen = false; app.askSwitchBusiness = true },
+            )
+            if (app.graph.inCloud) androidx.compose.material3.DropdownMenuItem(
+                text = { Text("Cerrar sesión de la cuenta", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = MaterialTheme.colorScheme.error) },
+                onClick = { menu = false; app.moduleMenuOpen = false; app.askCloseAccount = true },
             )
         }
     }

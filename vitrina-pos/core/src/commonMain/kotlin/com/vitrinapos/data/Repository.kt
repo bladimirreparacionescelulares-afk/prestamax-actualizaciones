@@ -635,7 +635,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * Al vender: se descuenta primero el lote que vence antes (sin los vencidos); lo que falte sale de lo que no tiene lote
      * y, si aun así falta, de los vencidos. Queda anotado de qué lote salió cada venta.
      */
-    private fun consumeLots(productId: Long, units: Double, saleId: Long, branch: Long, now: Long) {
+    private fun consumeLots(productId: Long, units: Double, saleId: Long?, branch: Long, now: Long) {
         val lots = db.lotQueries.lotsOf(productId, branch).executeAsList()
         if (lots.isEmpty() || units <= 0) return
         val loose = (stockAt(productId, branch) - lots.sumOf { it.qty }).coerceAtLeast(0.0)
@@ -644,7 +644,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val q = minOf(max, l.qty)
             if (q <= 0) return
             db.lotQueries.setLotQty(l.qty - q, now, l.id)
-            db.lotQueries.insertSaleLot(saleId, l.id, productId, q)
+            // Sin conexión no se anota de qué lote salió (lo anota la nube al recibir la venta y lo manda de vuelta).
+            if (saleId != null) db.lotQueries.insertSaleLot(saleId, l.id, productId, q)
             left -= q
         }
         lots.filter { !Lots.expired(it.expiresAt, now) }.forEach { if (left > 1e-9) take(it, left) }
@@ -784,6 +785,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val canWait = OfflineQueue.allowed(op)
             if (!canWait && OfflineQueue.mentionsProvisional(Op.json.encodeToJsonElement(Op.serializer(), op)))
                 throw RuleException("Esto se creó sin internet y todavía se está enviando a la nube. Espera unos segundos e inténtalo otra vez.")
+            // Un lote que entró con una compra hecha sin internet tiene su número de la nube solo cuando la compra llega.
+            val lotId = (op as? Op.SaveLot)?.id ?: (op as? Op.RemoveLot)?.lotId
+            if (lotId != null && OfflineQueue.isProvisional(lotId))
+                throw RuleException("Ese lote entró sin internet y todavía se está enviando a la nube. Espera unos segundos e inténtalo otra vez.")
+            // Una reclamación toma las ventas con seguro que hay en la nube: si quedan ventas sin enviar, se espera a que lleguen.
+            if (op is Op.CreateInsuranceClaim && withContext(io) { db.syncQueries.outboxCount().executeAsOne() } > 0) {
+                r.sendPending()
+                throw RuleException("Hay ventas hechas sin internet que todavía se están enviando a la nube. Espera unos segundos y crea la reclamación otra vez para que entren todas.")
+            }
             // Sin red (o con cambios esperando en la cola, para que lleguen en orden) se guarda aquí sin esperar (1.71).
             if (canWait && (r.knownOffline || withContext(io) { db.syncQueries.outboxCount().executeAsOne() } > 0)) {
                 return@once withContext(io) { applyOffline(op, opId) }.also { r.sendPending() }
@@ -3330,6 +3340,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Revisa la parte del seguro de una venta y devuelve cuánto cubre (0 si no lleva seguro). */
     private fun checkInsurance(op: Op.RecordSale, total: Long, otherPaid: Long): Long {
         val ins = op.insurance ?: return 0
+        // Venta hecha sin conexión: ya se cobró y el equipo la revisó al hacerla. Llega como vino (lo que cubre, sin pasar del
+        // total) para no trancar el envío de lo demás; si su ARS ya no existe, entra sin seguro y queda en la actividad.
+        if (op.offline) {
+            if (db.insuranceQueries.insurerById(ins.insurerId).executeAsOneOrNull() == null) {
+                db.auditQueries.insert("Venta con seguro para revisar", "Venta sin conexión con ${ins.insurerName.ifBlank { "una ARS" }} (aut. ${ins.authCode}): esa ARS ya no existe, entró sin seguro. Revísala.".take(400),
+                    op.userName, localDeviceName, op.createdAt)
+                return 0
+            }
+            return ins.covered.coerceIn(0, total)
+        }
         val insurer = db.insuranceQueries.insurerById(ins.insurerId).executeAsOneOrNull()
         if (insurer == null || insurer.active != 1L) throw RuleException("Esa ARS no está activa en Configuración → Seguros (ARS)")
         if (ins.authCode.isBlank()) throw RuleException("Escribe el número de autorización que dio ${insurer.name}")
@@ -3434,7 +3454,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val insured = checkInsurance(op, totals.total, giftPaid + prepaid)
         // Farmacia: un controlado no se vende sin los datos de su receta (quedan en el libro de controlados).
         val controlled = lines.mapNotNull { l -> l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } }.filter { it.controlled.isNotEmpty() }
-        if (controlled.isNotEmpty()) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
+        // Sin conexión el equipo ya pidió la receta al cobrar: no se rechaza al llegar (se anota lo que vino).
+        if (controlled.isNotEmpty() && !op.offline) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
         val due = totals.total - giftPaid - prepaid - insured
         val cash = op.paymentMethod == PaymentMethods.CASH
         val credit = op.paymentMethod == PaymentMethods.CREDIT
@@ -3454,7 +3475,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 rx.number.trim().take(30), rx.date, if (rx.kept) 1 else 0, op.createdAt)
             tagBranch("controlledRx", db.controlledQueries.lastId().executeAsOne())
         }
-        op.insurance?.let { ins ->
+        if (insured > 0) op.insurance?.let { ins ->
             db.saleQueries.setInsured(insured, saleId)
             db.insuranceQueries.insertAuth(saleId, ins.insurerId, ins.insurerName.trim(), ins.affiliate.trim().take(40), ins.patient.trim().ifBlank { op.clientName }.take(80),
                 ins.authCode.trim().take(40), insured, totals.total, totals.total - insured, if (ins.rx) 1 else 0, ins.doctor.trim().take(80), op.userName, op.createdAt, op.createdAt)
@@ -3551,7 +3572,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             pid = -(System.currentTimeMillis() * 10 + (0..9).random())
             val number = -(pending + 1)
             val totals = totalsFor(op.lines, op.discount)
-            val insured = op.insurance?.covered?.coerceIn(0, totals.total) ?: 0L
+            // Farmacia: lo mismo que revisa la nube se revisa aquí al cobrar, para que la venta no llegue con algo que falte.
+            op.insurance?.let { ins ->
+                op = op.copy(insurance = ins.copy(covered = ins.covered.coerceIn(0, totals.total)))
+                checkInsurance(op.copy(offline = false, insurance = op.insurance?.copy(rx = true)), totals.total, 0)
+            }
+            val controlled = op.lines.mapNotNull { l -> l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } }.filter { it.controlled.isNotEmpty() }
+            if (controlled.isNotEmpty()) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
+            val insured = op.insurance?.covered ?: 0L
             val cash = op.paymentMethod == PaymentMethods.CASH
             db.transaction {
                 // Sin conexión la caja firma con su propio bloque de números y su copia del certificado.
@@ -3592,6 +3620,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "serials" to JsonPrimitive(l.serials.joinToString(",")), "packQty" to JsonPrimitive(l.packQty),
                     )))
                     if (l.productId != null && l.trackStock) {
+                        // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
+                        consumeLots(l.productId, l.units, null, branchId, op.createdAt)
                         addStockAt(l.productId, -l.units, op.createdAt, branchId)
                         RowCodec.upsert(driver, "stockMove", JsonObject(mapOf(
                             "id" to JsonPrimitive(pid * 1000 - 500 - i), "productId" to JsonPrimitive(l.productId), "type" to JsonPrimitive(MoveType.SALE),
@@ -3599,6 +3629,28 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             "userName" to JsonPrimitive(op.userName), "branchId" to JsonPrimitive(branchId),
                         )))
                     }
+                }
+                // El seguro y la receta quedan aquí con la venta pendiente (para el ticket y el libro) hasta que llegue la de la nube.
+                op.insurance?.takeIf { insured > 0 }?.let { ins ->
+                    RowCodec.upsert(driver, "insuranceAuth", JsonObject(mapOf(
+                        "id" to JsonPrimitive(pid * 1000 - 900), "saleId" to JsonPrimitive(pid), "insurerId" to JsonPrimitive(ins.insurerId),
+                        "insurerName" to JsonPrimitive(ins.insurerName.trim()), "affiliate" to JsonPrimitive(ins.affiliate.trim().take(40)),
+                        "patient" to JsonPrimitive(ins.patient.trim().ifBlank { op.clientName }.take(80)), "authCode" to JsonPrimitive(ins.authCode.trim().take(40)),
+                        "covered" to JsonPrimitive(insured), "saleTotal" to JsonPrimitive(totals.total), "copay" to JsonPrimitive(totals.total - insured),
+                        "rx" to JsonPrimitive(if (ins.rx) 1 else 0), "doctor" to JsonPrimitive(ins.doctor.trim().take(80)), "claimId" to JsonNull,
+                        "status" to JsonPrimitive(InsuranceStatus.OPEN), "gloss" to JsonPrimitive(0), "glossReason" to JsonPrimitive(""),
+                        "branchId" to JsonPrimitive(branchId), "userName" to JsonPrimitive(op.userName),
+                        "createdAt" to JsonPrimitive(op.createdAt), "updatedAt" to JsonPrimitive(op.createdAt),
+                    )))
+                }
+                if (controlled.isNotEmpty()) op.rx?.let { rx ->
+                    RowCodec.upsert(driver, "controlledRx", JsonObject(mapOf(
+                        "id" to JsonPrimitive(pid * 1000 - 950), "saleId" to JsonPrimitive(pid), "patient" to JsonPrimitive(rx.patient.trim().take(80)),
+                        "cedula" to JsonPrimitive(rx.cedula.trim().take(20)), "doctor" to JsonPrimitive(rx.doctor.trim().take(80)),
+                        "exequatur" to JsonPrimitive(rx.exequatur.trim().take(20)), "rxNumber" to JsonPrimitive(rx.number.trim().take(30)),
+                        "rxDate" to (rx.date?.let { JsonPrimitive(it) } ?: JsonNull), "kept" to JsonPrimitive(if (rx.kept) 1 else 0),
+                        "branchId" to JsonPrimitive(branchId), "createdAt" to JsonPrimitive(op.createdAt),
+                    )))
                 }
                 db.syncQueries.outboxAdd(opId, Op.json.encodeToString(Op.serializer(), op), pid, Time.now())
             }
@@ -3655,13 +3707,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (provisionalSaleId != null) {
                     RowCodec.delete(driver, "sale", provisionalSaleId.toString())
                     driver.execute(null, "DELETE FROM saleItem WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
+                    // Lo de farmacia de la venta pendiente: la nube manda el suyo con la venta.
+                    driver.execute(null, "DELETE FROM insuranceAuth WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
+                    driver.execute(null, "DELETE FROM controlledRx WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
                     db.fiscalQueries.deleteDocsOfSale(provisionalSaleId)
                 }
                 if (db.syncQueries.outboxCount().executeAsOne() == 0L) db.stockMoveQueries.deleteProvisional()
             }
             clearChangeLog()
         }
-        driver.notifyListeners("sale", "saleItem", "stockMove", "outbox")
+        driver.notifyListeners("sale", "saleItem", "stockMove", "outbox", "insuranceAuth", "controlledRx")
     }
 
     // ---------- Cambios guardados sin conexión (1.71) ----------
@@ -3765,6 +3820,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     runCatching { describe(Op.json.decodeFromString(Op.serializer(), row.payload)) }.getOrNull()?.let { (a, d) -> what = if (d.isBlank()) a else "$a: $d" }
                 }
                 undoOf(opId)?.second?.asReversed()?.forEach { (t, k, before) ->
+                    // Una fila provisional de antes ya fue reemplazada por la de la nube: no se trae de vuelta (quedaría repetida).
+                    if (before != null && OfflineQueue.isProvisionalKey(k)) return@forEach
                     if (before == null) RowCodec.delete(driver, t, k) else RowCodec.upsert(driver, t, before)
                     tables += t
                 }
@@ -4283,6 +4340,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val noGiftOffline = "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
         if (r.knownOffline && gifts) throw RuleException(noGiftOffline)
         if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
+        // Si la venta nombra algo creado sin conexión que todavía está en la cola (un cliente o una ARS), va detrás de eso.
+        if (!gifts && withContext(io) { db.syncQueries.outboxCount().executeAsOne() } > 0 &&
+            OfflineQueue.mentionsProvisional(Op.json.encodeToJsonElement(Op.serializer(), op))) {
+            val id = withContext(io) { recordSaleOffline(op, opId, false) }
+            r.sendPending()
+            return id
+        }
         return try {
             remoteWork { r.execute(op, opId) }.asId()
         } catch (e: IOException) {

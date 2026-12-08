@@ -307,14 +307,16 @@ internal fun InsurersSettings() {
         }
     }
     OutlinedButton(onClick = { adding = true; editing = null }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("＋ Agregar ARS", fontWeight = FontWeight.Bold) }
-    val form = editing ?: insurers.firstOrNull().takeIf { !adding }
+    // Solo la ARS que se tocó (o la primera, la primera vez): al guardar otra, el formulario no salta.
+    var firstShown by remember { mutableStateOf(false) }
+    val form = editing ?: insurers.firstOrNull().takeIf { !adding && !firstShown }
     if (adding || form != null) key2(form?.id ?: -1L) {
         InsurerForm(form, onSave = { id, name, rnc, pct, days, code, portal, rx, active ->
             scope.launch {
                 app.repo.saveInsurer(id, name, rnc, pct, days, code, portal, rx, active)
-                app.toast("ARS guardada"); adding = false; editing = null
+                app.toast("ARS guardada"); adding = false; editing = null; firstShown = true
             }
-        }, onCancel = { adding = false; editing = null })
+        }, onCancel = { adding = false; editing = null; firstShown = true })
     }
 }
 
