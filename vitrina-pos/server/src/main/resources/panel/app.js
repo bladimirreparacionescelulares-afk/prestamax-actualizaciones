@@ -158,6 +158,8 @@ function backupProblems() {
   if (c && (!c.ok || (backups.cloudConfigured && !c.cloud))) out.push("Base central: " + (c.error || "sin copiar fuera del servidor"));
   const bad = Object.entries(backups.businesses || {}).filter(([, e]) => !e.ok || (backups.cloudConfigured && !e.cloud));
   if (bad.length) out.push(bad.length + (bad.length === 1 ? " negocio con la copia por revisar" : " negocios con la copia por revisar"));
+  const t = backups.restoreTest;
+  if (t && !t.ok) out.push("Falló la prueba semanal de restaurar: " + (t.detail || "una copia no se pudo abrir").split("\n")[0]);
   return out;
 }
 
@@ -195,6 +197,7 @@ async function renderBackups() {
         `<tr data-biz="${esc(id)}" class="clickable"><td><b>${esc(bizName(id))}</b></td><td>${esc(fday(e.day))}</td><td>${size(e.size)}</td><td>${okCell(e, b.cloudConfigured)}</td></tr>`).join("")}</table>`
         : `<p class="muted">Todavía no hay copias.</p>`}
       <p class="small muted">Se guardan 7 días en el servidor${b.cloudConfigured ? " y, fuera de él, 7 diarias, 4 semanales y 6 mensuales" : ""}. Para restaurar, abre el negocio.</p>
+      <p class="small muted">Prueba semanal de restaurar: ${!b.restoreTest ? "todavía no se ha hecho" : (b.restoreTest.ok ? "✓ bien" : "✗ falló") + " (" + dateTime(b.restoreTest.at) + ")"}.</p>
     </div>`;
   bindRows();
   $("bk-now").addEventListener("click", async () => {

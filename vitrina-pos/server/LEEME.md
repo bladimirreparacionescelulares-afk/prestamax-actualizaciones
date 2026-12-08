@@ -47,6 +47,7 @@ Usa el mismo núcleo (`:core`) que la app, así que las reglas del negocio (caja
 | `vitrina-revertir` | Vuelve el programa a la versión anterior (los datos no se tocan). Otra vez = regresa a la que tenías |
 | `vitrina-revertir --copias` | Lista las copias de la base central hechas antes de cada actualización |
 | `vitrina-revertir --base ARCHIVO` | Devuelve la base central a esa copia (pide escribir SI; la base de ese momento queda guardada como `vitrina_antes_FECHA`) |
+| `vitrina-copias restaurar-central ARCHIVO` | Abre una copia de la noche de la base central (`.dump` del servidor o `.dump.enc` bajada de Spaces) en una base NUEVA `vitrina_restaurada_FECHA`, sin tocar la de uso. Pide escribir SI y al final muestra los pasos exactos para cambiarla. Para copias de otro servidor, poner su llave en `BACKUP_KEYS_ANTERIORES=` de `/etc/vitrina/vitrina.env` |
 
 Qué hace cada actualización:
 

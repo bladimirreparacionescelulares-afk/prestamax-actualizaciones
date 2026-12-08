@@ -222,8 +222,9 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
      * las secuencias y las facturas recibidas posteriores (lo que ya conoce la DGII no puede volver atrás),
      * y los datos propios de la nube (certificado, números usados). Los equipos vuelven a bajar todo (época nueva).
      * Devuelve cuántos comprobantes fiscales posteriores se conservaron.
+     * Con [merge] = false (la base actual falta o está dañada) no se mezcla nada de ella: queda la copia tal cual.
      */
-    fun restore(businessId: Long, copy: File): Int = synchronized(open) {
+    fun restore(businessId: Long, copy: File, merge: Boolean = true): Int = synchronized(open) {
         // Se cierra la base abierta para que la actual quede completa en su archivo.
         open.remove(businessId)?.let { runCatching { it.close() } }
         val current = File(dir(businessId), "negocio.db")
@@ -236,17 +237,19 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
             fun cols(schema: String, table: String): List<String> = c.createStatement().use { st ->
                 st.executeQuery("PRAGMA $schema.table_info($table)").use { r -> buildList { while (r.next()) add(r.getString("name")) } }
             }
-            run("ATTACH DATABASE '${current.path.replace("'", "''")}' AS cur")
+            if (merge) run("ATTACH DATABASE '${current.path.replace("'", "''")}' AS cur")
             try {
                 c.autoCommit = false
-                val before = count("SELECT count(*) FROM main.ecfDoc")
-                for (t in listOf("ecfDoc", "fiscalSequence", "ecfReceived", "ecfVoid")) {
-                    val cs = cols("main", t).intersect(cols("cur", t).toSet()).joinToString(",")
-                    if (cs.isNotEmpty()) run("INSERT OR IGNORE INTO main.$t($cs) SELECT $cs FROM cur.$t WHERE id NOT IN (SELECT id FROM main.$t)")
-                }
-                kept = (count("SELECT count(*) FROM main.ecfDoc") - before).toInt()
-                run("DELETE FROM main.meta")
-                run("INSERT INTO main.meta(key, content) SELECT key, content FROM cur.meta")
+                if (merge) {
+                    val before = count("SELECT count(*) FROM main.ecfDoc")
+                    for (t in listOf("ecfDoc", "fiscalSequence", "ecfReceived", "ecfVoid")) {
+                        val cs = cols("main", t).intersect(cols("cur", t).toSet()).joinToString(",")
+                        if (cs.isNotEmpty()) run("INSERT OR IGNORE INTO main.$t($cs) SELECT $cs FROM cur.$t WHERE id NOT IN (SELECT id FROM main.$t)")
+                    }
+                    kept = (count("SELECT count(*) FROM main.ecfDoc") - before).toInt()
+                    run("DELETE FROM main.meta")
+                    run("INSERT INTO main.meta(key, content) SELECT key, content FROM cur.meta")
+                } else log.warn("Negocio {}: se restaura sin mezclar la base de ahora (falta o está dañada)", businessId)
                 run("INSERT OR REPLACE INTO main.meta(key, content) VALUES ('epoch', '${Secure.token(9)}')")
                 // Los equipos vuelven a recibir cada fila.
                 run("DELETE FROM main.changeLog")
@@ -258,7 +261,7 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
                 c.rollback(); throw e
             } finally {
                 c.autoCommit = true
-                run("DETACH DATABASE cur")
+                if (merge) run("DETACH DATABASE cur")
             }
         }
         val tmp = File(dir(businessId), "restaurada.db")

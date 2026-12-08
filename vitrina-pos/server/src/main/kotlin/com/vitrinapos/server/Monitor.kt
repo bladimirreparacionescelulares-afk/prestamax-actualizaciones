@@ -128,6 +128,9 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
         val todays = entries.filter { it.day == lastDay }
         val failed = todays.filter { !it.ok }
         val backupStale = b != null && b.lastRun > 0 && now - b.lastRun > 30 * 3_600_000L
+        // Copias sanas que se quedaron solo en este servidor: si se pierde el servidor, se pierden con él.
+        val notInCloud = if (b?.cloudConfigured == true) todays.filter { it.ok && !it.cloud } else emptyList()
+        val testFailed = b?.restoreTest?.takeIf { !it.ok }
 
         if (now - fiscal.third > 3_600_000L) fiscal = fiscalCounts(now)
         val errorsHour = runCatching { control.errorsSince(now - 3_600_000L) }.getOrDefault(0)
@@ -141,6 +144,13 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
         if (failed.isNotEmpty() || backupStale)
             problems["copias"] = (if (backupStale) "Las copias de la noche no se hicieron" else "Fallaron ${failed.size} copias de la noche") to
                 (if (backupStale) "La última fue hace más de 30 horas." else failed.take(5).joinToString("\n") { it.error.ifBlank { "Copia del ${it.day} sin revisar" } })
+        else if (testFailed != null)
+            problems["copias"] = "Falló la prueba semanal de restaurar una copia" to
+                (testFailed.detail.ifBlank { "Una copia no se pudo abrir." } + "\nMíralo en el panel → Copias.")
+        else if (notInCloud.isNotEmpty())
+            problems["copias"] = "Las copias no están subiendo a la nube" to
+                ("${notInCloud.size} copias de la noche quedaron solo en este servidor. Se vuelven a subir solas en la próxima copia; " +
+                    "si sigue, revisa Spaces con el comando vitrina-copias.\n" + notInCloud.take(3).joinToString("\n") { it.error })
         if (fiscal.first > 0 || fiscal.second > 0)
             problems["ecf"] = "Facturación electrónica: ${fiscal.first} rechazados, ${fiscal.second} atascados" to
                 "Revisa en el panel → Negocios cuáles tienen comprobantes rechazados o por enviar. Los rechazos los corrige cada negocio desde la app."
@@ -162,8 +172,9 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
 
         last = Health(
             startedAt = startedAt, checkedAt = now, diskUsed = used, diskTotal = total, memUsed = memUsed, memMax = memMax,
-            openBusinesses = server.tenants.openCount(), backupsOn = b != null, backupLastRun = b?.lastRun ?: 0, backupOk = failed.isEmpty() && !backupStale,
-            backupCount = todays.size, backupCloud = todays.isNotEmpty() && todays.all { it.cloud }, backupError = failed.firstOrNull()?.error.orEmpty(),
+            openBusinesses = server.tenants.openCount(), backupsOn = b != null, backupLastRun = b?.lastRun ?: 0, backupOk = failed.isEmpty() && !backupStale && testFailed == null && notInCloud.isEmpty(),
+            backupCount = todays.size, backupCloud = todays.isNotEmpty() && todays.all { it.cloud },
+            backupError = failed.firstOrNull()?.error ?: (if (testFailed != null) "Falló la prueba de restaurar" else notInCloud.firstOrNull()?.let { "No subieron a la nube" }).orEmpty(),
             ecfRejected = fiscal.first, ecfStuck = fiscal.second, ecfCheckedAt = fiscal.third, errorsHour = errorsHour, errorsDay = errorsDay,
             problems = problems.keys.toList(),
         )

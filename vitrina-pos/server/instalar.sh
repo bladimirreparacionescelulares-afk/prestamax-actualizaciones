@@ -412,6 +412,78 @@ poner_comando vitrina-copias <<'COPIAS'
 set -euo pipefail
 ENVF=/etc/vitrina/vitrina.env
 [ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+
+# vitrina-copias restaurar-central ARCHIVO
+# Abre una copia de la base central (cuentas, planes, equipos) en una base NUEVA para revisarla.
+# Nunca reemplaza la base en uso: al final dice los pasos exactos para cambiarla, si de verdad hace falta.
+# ARCHIVO: una copia del servidor (.dump, en /var/lib/vitrina/respaldos/central) o una bajada de Spaces (.dump.enc).
+if [ "${1:-}" = "restaurar-central" ]; then
+  F=${2:-}
+  if [ -z "$F" ]; then
+    echo "Uso: vitrina-copias restaurar-central ARCHIVO"
+    echo "ARCHIVO es una copia .dump de este servidor o una .dump.enc bajada de Spaces (carpeta central/)."
+    echo "Copias de la base central en este servidor (la primera es la más reciente):"
+    ls -1t /var/lib/vitrina/respaldos/central/*.dump 2>/dev/null | sed 's/^/  /' || true
+    exit 1
+  fi
+  [ -s "$F" ] || { echo "No existe el archivo $F"; exit 1; }
+  T=$(date +%Y%m%d%H%M%S)
+  NUEVA="vitrina_restaurada_$T"
+  TRAB=$(mktemp -d)
+  trap 'rm -rf "$TRAB"' EXIT
+  case "$F" in
+    *.enc)
+      echo "Abriendo la copia cifrada con las llaves de este servidor…"
+      # Las llaves se pasan al programa sin mostrarlas.
+      if ! env BACKUP_KEY="$(sed -n 's/^BACKUP_KEY=//p' "$ENVF")" MASTER_KEY="$(sed -n 's/^MASTER_KEY=//p' "$ENVF")" \
+           BACKUP_KEYS_ANTERIORES="$(sed -n 's/^BACKUP_KEYS_ANTERIORES=//p' "$ENVF")" \
+           java -cp "/opt/vitrina/actual/lib/*" com.vitrinapos.server.CopiasCliKt descifrar "$F" "$TRAB/copia.dump"; then
+        echo "No se pudo abrir la copia. No se cambió nada."
+        echo "Si la copia es de otro servidor, agrega su llave de copias al final de $ENVF así:"
+        echo "  BACKUP_KEYS_ANTERIORES=LLAVE_DEL_OTRO_SERVIDOR"
+        echo "y vuelve a ejecutar este comando."
+        exit 1
+      fi
+      ;;
+    *) cp "$F" "$TRAB/copia.dump" ;;
+  esac
+  if ! pg_restore -l "$TRAB/copia.dump" >/dev/null 2>&1; then
+    echo "La copia está dañada o no es de la base central. No se cambió nada."
+    exit 1
+  fi
+  echo
+  echo "Esto crea una base NUEVA llamada $NUEVA con el contenido de la copia $(basename "$F")."
+  echo "La base en uso (vitrina) NO se toca y el servidor sigue funcionando."
+  read -rp "Escribe SI para continuar: " R
+  [ "$R" = "SI" ] || { echo "No se cambió nada."; exit 1; }
+  # PostgreSQL lee la copia desde la carpeta temporal.
+  chown -R postgres "$TRAB"
+  sudo -u postgres createdb -O vitrina "$NUEVA"
+  if ! sudo -u postgres pg_restore --exit-on-error --single-transaction -d "$NUEVA" "$TRAB/copia.dump"; then
+    sudo -u postgres dropdb --if-exists "$NUEVA" || true
+    echo "No se pudo cargar la copia. No se cambió nada."
+    exit 1
+  fi
+  printf '\n\033[1;32mListo: la copia quedó en la base nueva %s. La base en uso no se tocó.\033[0m\n\n' "$NUEVA"
+  echo "1) Revísala, por ejemplo cuántos negocios tiene:"
+  echo "     sudo -u postgres psql -d $NUEVA -c \"SELECT count(*) FROM negocio\""
+  echo
+  echo "2) SOLO si de verdad hay que usarla en lugar de la de ahora (se pierde lo que cambió en"
+  echo "   cuentas, planes y equipos después de la copia), ejecuta estos pasos en orden:"
+  echo "     systemctl stop vitrina-vigia.timer"
+  echo "     systemctl stop vitrina"
+  echo "     sudo -u postgres psql -c \"ALTER DATABASE vitrina RENAME TO vitrina_antes_$T\""
+  echo "     sudo -u postgres psql -c \"ALTER DATABASE $NUEVA RENAME TO vitrina\""
+  echo "     systemctl start vitrina"
+  echo "     systemctl start vitrina-vigia.timer"
+  echo "   La base de antes queda guardada como vitrina_antes_$T. Cuando todo esté bien, bórrala con:"
+  echo "     sudo -u postgres dropdb vitrina_antes_$T"
+  echo
+  echo "3) Si no la necesitas, bórrala con:"
+  echo "     sudo -u postgres dropdb $NUEVA"
+  exit 0
+fi
+
 printf '\n\033[1;32mCopias de Vitrina POS fuera del servidor (DigitalOcean Spaces)\033[0m\n\n'
 read -rp "Nombre del bucket [vitrina-copias]: " B; B=${B:-vitrina-copias}
 read -rp "Región del bucket [sfo3]: " R; R=${R:-sfo3}

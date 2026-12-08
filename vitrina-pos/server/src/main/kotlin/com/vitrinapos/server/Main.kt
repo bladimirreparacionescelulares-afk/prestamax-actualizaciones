@@ -41,7 +41,8 @@ fun main() {
         ?: config.masterKey.also { log.warn("Sin BACKUP_KEY: las copias se cifran con MASTER_KEY (ejecuta vitrina-actualizar para crearla)") }
     val spaces = Spaces.fromEnv(::env)
     if (spaces == null) log.warn("Sin Spaces: las copias quedan solo en este servidor (configúralas con el comando vitrina-copias)")
-    val backups = Backups(config.dataDir, tenants, config.databaseUrl, backupKey, spaces)
+    // Las copias viejas (cifradas con MASTER_KEY antes de que existiera BACKUP_KEY) se siguen pudiendo abrir.
+    val backups = Backups(config.dataDir, tenants, config.databaseUrl, backupKey, spaces, Backups.oldKeys(::env, config.masterKey))
     val server = VitrinaServer(config, control, tenants, mailer, backups)
     // Sin la llave de Resend: aviso claro en el registro y en el panel → Vigilancia.
     runCatching { warnIfMailOff(control, mailer) }.onFailure { log.warn("No se pudo revisar el correo: {}", it.message) }
