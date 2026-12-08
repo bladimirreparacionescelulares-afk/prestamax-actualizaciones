@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
@@ -157,6 +158,7 @@ fun InventoryScreen() {
                 if (canStock) add(Triple(Icons.Rounded.RemoveShoppingCart, "Merma", "Dañado, vencido, pérdida…") to { loss = true })
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
                 if (canStock) add(Triple(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale") to { app.open(Screen.StockMoves) })
+                if (canBuy) add(Triple(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir") to { app.open(Screen.Reorder) })
                 if (canStock) {
                     val pending = app.repo.transfers.value.count { it.status == com.vitrinapos.data.TransferStatus.IN_TRANSIT && it.toBranch == app.repo.branchId }
                     add(Triple(Icons.Rounded.LocalShipping, "Transferencias", if (pending > 0) "$pending por recibir aquí" else "Pasar mercancía a otra sucursal") to { app.open(Screen.Transfers) })
@@ -317,7 +319,12 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
     var note by remember { mutableStateOf(prefill?.note.orEmpty()) }
     var tried by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    val lines = remember { mutableStateListOf<PurchaseDraftLine>() }
+    val lines = remember {
+        // Desde el pedido sugerido: ya vienen los productos con lo que se pidió.
+        mutableStateListOf<PurchaseDraftLine>().also { l ->
+            prefill?.items?.forEach { (id, q) -> products.firstOrNull { it.id == id }?.let { p -> l += PurchaseDraftLine(p, q, p.cost) } }
+        }
+    }
     var picking by remember { mutableStateOf(false) }
     var imeiFor by remember { mutableStateOf<Int?>(null) }
     fun add(p: Product) {

@@ -26,6 +26,8 @@ import kotlin.test.Test
 
 /** 1.73: capturas de medicamentos, lotes y vencimientos con datos de ejemplo. */
 class PharmaShots {
+    var clo = 0L
+    var supplierId = 0L
     @OptIn(ExperimentalComposeUiApi::class)
     private fun shot(dir: File, name: String, w: Int, h: Int, content: @Composable () -> Unit) {
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
@@ -54,7 +56,8 @@ class PharmaShots {
             val lasar = r.saveProduct(d("Lasartan 50 mg", "LAS-50", 26000, 52000, DrugInfo("Losartán potásico", "50 mg", "Tabletas", "Magnachem")))
             val amx = r.saveProduct(d("Amoxicilina 500 mg", "AMX-500", 14500, 29000, DrugInfo("Amoxicilina", "500 mg", "Cápsulas", "Lab. Rowe")))
             val ibu = r.saveProduct(d("Ibuprofeno 400 mg", "IBU-400", 4500, 12000, DrugInfo("Ibuprofeno", "400 mg", "Tabletas", "Lab. Rowe")))
-            val clo = r.saveProduct(d("Clonazepam 2 mg", "CLO-2", 24000, 48000, DrugInfo("Clonazepam", "2 mg", "Tabletas", "Roche", rx = true)))
+            clo = r.saveProduct(d("Clonazepam 2 mg", "CLO-2", 24000, 48000, DrugInfo("Clonazepam", "2 mg", "Tabletas", "Roche", rx = true, controlled = com.vitrinapos.data.Controlled.PSICO)))
+            supplierId = r.saveSupplier(null, "Distribuidora Caribe", "", "8095550000", "", "", "", "")
             val dic = r.saveProduct(d("Diclofenaco gel", "DIC-G", 19500, 39000, DrugInfo("Diclofenaco", "1 %", "Gel", "Novartis")))
             fun t(days: Int) = Time.startOfDay(Time.now() + days * day)
             r.savePurchase(null, "Distribuidora Caribe", "", "", Time.now(), listOf(
@@ -68,6 +71,15 @@ class PharmaShots {
                 PurchaseLine(clo, 12.0, 24000, lots = listOf(LotIn("K1102", t(55), 12.0))),
             ), 0, "Contado", "")
             cart = listOf(CartLine.of(r.productById(los)!!, 2.0), CartLine.of(r.productById(amx)!!), CartLine.of(r.productById(clo)!!))
+            // Ventas para el libro y el pedido sugerido.
+            r.updateSettings { it.copy(regent = "Lic. María Gómez (exequátur 4455-10)") }
+            listOf(coz, los, dic, ibu).forEach { pid -> r.productById(pid)?.let { p -> r.saveProduct(ProductDraft(p.id, p.name, p.code, null, supplierId, p.cost, p.price, 0.0, 10.0, "und", false, true, null, "")) } }
+            r.openCashSession(100000)
+            r.recordSale(listOf(CartLine.of(r.productById(los)!!, 14.0), CartLine.of(r.productById(ibu)!!, 12.0)), null, 0, com.vitrinapos.data.PaymentMethods.CASH, 2_000_000, null)
+            r.recordSale(listOf(CartLine.of(r.productById(clo)!!, 2.0)), null, 0, com.vitrinapos.data.PaymentMethods.CASH, 100000, null,
+                rx = com.vitrinapos.data.ControlledRx("José Peña", "402-2233445-1", "Dra. Ana Luna", "33210-01", "77812", Time.now()))
+            r.recordSale(listOf(CartLine.of(r.productById(clo)!!, 1.0)), null, 0, com.vitrinapos.data.PaymentMethods.CASH, 50000, null,
+                rx = com.vitrinapos.data.ControlledRx("Carmen Gil", "001-1234567-8", "Dr. Luis Pérez", "12345-05", "RC-0045871", Time.now()))
         }
         fun app(act: (AppState) -> Unit): @Composable () -> Unit = {
             App(g) { a -> a.repo.currentUser.value = a.repo.db.appUserQueries.selectAll().executeAsList().first(); act(a) }
@@ -91,5 +103,21 @@ class PharmaShots {
         shot(dir, "vencimientos-pc", 1440, 900, app { it.open(Screen.Expiry) })
         shot(dir, "inicio-farmacia-cel", 412, 900, app { it.selectTab(Screen.Home) })
         shot(dir, "carrito-farmacia-cel", 412, 1300, app { a -> a.cart.addAll(cart); a.open(Screen.Checkout) })
+        shot(dir, "ficha-controlado-cel", 412, 2600, app { it.open(Screen.ProductForm(clo)) })
+        shot(dir, "cobro-controlado-cel", 412, 1500, app { a -> a.cart.addAll(cart); a.open(Screen.Checkout) })
+        val st2 = AppState(g, kotlinx.coroutines.MainScope()).also { it.cart.addAll(cart) }
+        shot(dir, "receta-controlado-cel", 412, 1050) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalAppState provides st2) {
+                com.vitrinapos.ui.theme.VitrinaTheme(dark = false) {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        Box(Modifier.fillMaxSize()) { com.vitrinapos.ui.screens.ControlledSheet("Clonazepam 2 mg · 1 und") {} }
+                    }
+                }
+            }
+        }
+        shot(dir, "libro-cel", 412, 1250, app { it.open(Screen.ControlledBook) })
+        shot(dir, "libro-pc", 1440, 900, app { it.open(Screen.ControlledBook) })
+        shot(dir, "pedido-cel", 412, 1300, app { it.open(Screen.Reorder) })
+        shot(dir, "pedido-pc", 1440, 900, app { it.open(Screen.Reorder) })
     }
 }

@@ -1552,7 +1552,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** IMEI y variante del producto. Al crear una variante de otro producto, este entra al grupo. */
     private fun saveExtras(d: ProductDraft, id: Long) {
-        d.drug?.let { g -> db.productQueries.setDrug(g.active.trim().take(80), g.strength.trim().take(30), g.form.trim().take(40), g.lab.trim().take(60), if (g.rx) 1 else 0, id) }
+        d.drug?.let { g ->
+            val c = g.controlled.takeIf { it in Controlled.all } ?: ""
+            db.productQueries.setDrug(g.active.trim().take(80), g.strength.trim().take(30), g.form.trim().take(40), g.lab.trim().take(60), if (g.rx || c.isNotEmpty()) 1 else 0, c, id)
+        }
         db.productQueries.setExtras(if (d.serialized) 1 else 0, d.variantGroup.trim(), d.variantName.trim(), id)
         db.productQueries.setSessions(d.sessions.coerceIn(0, 1000).toLong(), d.sessionDays.coerceIn(0, 3650).toLong(), id)
         db.productQueries.setMembership(if (d.membership && d.sessions > 0) 1 else 0, if (d.membership && d.rollover) 1 else 0, id)
@@ -3429,6 +3432,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val prepaid = checkPrepaid(op, totals.total - giftPaid)
         // Farmacia: lo que cubre la ARS no entra a la caja; el cliente paga el resto (copago).
         val insured = checkInsurance(op, totals.total, giftPaid + prepaid)
+        // Farmacia: un controlado no se vende sin los datos de su receta (quedan en el libro de controlados).
+        val controlled = lines.mapNotNull { l -> l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } }.filter { it.controlled.isNotEmpty() }
+        if (controlled.isNotEmpty()) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
         val due = totals.total - giftPaid - prepaid - insured
         val cash = op.paymentMethod == PaymentMethods.CASH
         val credit = op.paymentMethod == PaymentMethods.CREDIT
@@ -3443,6 +3449,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val saleId = db.saleQueries.lastId().executeAsOne()
         tagBranch("sale", saleId)
         if (giftPaid > 0) db.saleQueries.setGiftPaid(giftPaid, saleId)
+        if (controlled.isNotEmpty()) op.rx?.let { rx ->
+            db.controlledQueries.insertRx(saleId, rx.patient.trim().take(80), rx.cedula.trim().take(20), rx.doctor.trim().take(80), rx.exequatur.trim().take(20),
+                rx.number.trim().take(30), rx.date, if (rx.kept) 1 else 0, op.createdAt)
+            tagBranch("controlledRx", db.controlledQueries.lastId().executeAsOne())
+        }
         op.insurance?.let { ins ->
             db.saleQueries.setInsured(insured, saleId)
             db.insuranceQueries.insertAuth(saleId, ins.insurerId, ins.insurerName.trim(), ins.affiliate.trim().take(40), ins.patient.trim().ifBlank { op.clientName }.take(80),
@@ -4190,16 +4201,51 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         washPlan: WashPlanSale? = null,
         prepaid: List<Long> = emptyList(),
         insurance: SaleInsurance? = null,
+        rx: ControlledRx? = null,
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
-            insurance = insurance,
+            insurance = insurance, rx = rx,
         )
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
         return once(op.copy(createdAt = 0), keepMs = 0) { recordSaleOp(op) }
+    }
+
+    // ---------- Controlados y pedido sugerido (1.74) ----------
+
+    /** Una línea del libro de controlados: un movimiento con su saldo y, si es venta, los datos de la receta. */
+    data class BookRow(val move: com.vitrinapos.db.StockMove, val product: Product?, val saleNumber: Long?, val rx: com.vitrinapos.db.ControlledRx?)
+
+    /** Movimientos de los medicamentos controlados de esta sucursal entre dos fechas. */
+    suspend fun controlledBook(from: Long, to: Long): List<BookRow> = withContext(io) {
+        val products = db.productQueries.selectActive().executeAsList().associateBy { it.id }
+        db.controlledQueries.movesOfControlled(branchId, from, to).executeAsList().map { m ->
+            val n = Regex("#(\\d+)").find(m.note)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { m.type == MoveType.SALE || m.type == MoveType.VOID || m.type == MoveType.RETURN }
+            val sale = n?.let { db.saleQueries.selectByNumber(it).executeAsList().firstOrNull() }
+            BookRow(m, products[m.productId] ?: db.productQueries.selectById(m.productId).executeAsOneOrNull(), n, sale?.let { db.controlledQueries.rxBySale(it.id).executeAsOneOrNull() })
+        }
+    }
+
+    /** Lo que conviene pedir: lo vendido por día (últimos [window] días) para que alcance [days] días, sin contar lo que vence antes y sin bajar del mínimo. */
+    data class Reorder(val product: Product, val perDay: Double, val stock: Double, val expiring: Double, val coverDays: Double?, val suggested: Double)
+
+    suspend fun reorderSuggestions(days: Int, window: Int = 60): List<Reorder> = withContext(io) {
+        val now = Time.now()
+        val sold = db.controlledQueries.soldSince(branchId, now - window * 86_400_000L).executeAsList().associate { it.productId to (it.sold ?: 0.0) }
+        val lots = db.lotQueries.lotsAll().executeAsList().filter { it.branchId == branchId }
+        db.productQueries.selectActive().executeAsList().filter { it.trackStock == 1L && it.isService == 0L }.mapNotNull { p ->
+            val perDay = (sold[p.id] ?: 0.0).coerceAtLeast(0.0) / window
+            val stock = stockAt(p.id).coerceAtLeast(0.0)
+            val expiring = lots.filter { it.productId == p.id && Lots.daysLeft(it.expiresAt, now) <= days }.sumOf { it.qty }.coerceAtMost(stock)
+            val usable = stock - expiring
+            val target = maxOf(perDay * days, p.minStock)
+            val need = kotlin.math.ceil(target - usable)
+            if (need <= 0 || (perDay == 0.0 && p.minStock <= 0)) null
+            else Reorder(p, perDay, stock, expiring, if (perDay > 0) usable / perDay else null, need)
+        }.sortedBy { it.coverDays ?: 0.0 }
     }
 
     // ---------- Lotes y vencimientos: pantallas ----------

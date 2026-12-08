@@ -62,6 +62,8 @@ data class AppSettings(
     val modInsurance: Boolean = false,
     /** Farmacia: ficha del medicamento, lotes y vencimientos (1.73). */
     val modPharma: Boolean = false,
+    /** Farmacia: regente (nombre y exequátur) que sale en el libro de controlados. */
+    val regent: String = "",
     /** Bahías del lavadero (cuántos vehículos se lavan a la vez). */
     val washBays: Int = 2,
     /** Lavadores y su comisión, como los terapeutas: "Pedro:20;Luis:20". */
@@ -265,6 +267,7 @@ data class AppSettings(
         "modCarwash" to modCarwash.toString(),
         "modInsurance" to modInsurance.toString(),
         "modPharma" to modPharma.toString(),
+        "regent" to regent,
         "washBays" to washBays.toString(),
         "washers" to washers,
         "washSetupDone" to washSetupDone.toString(),
@@ -438,6 +441,7 @@ data class AppSettings(
                 modCarwash = b("modCarwash", d.modCarwash),
                 modInsurance = b("modInsurance", d.modInsurance),
                 modPharma = b("modPharma", d.modPharma),
+                regent = m["regent"] ?: d.regent,
                 washBays = i("washBays", d.washBays).coerceIn(1, 30),
                 washers = m["washers"] ?: d.washers,
                 washSetupDone = b("washSetupDone", d.washSetupDone),

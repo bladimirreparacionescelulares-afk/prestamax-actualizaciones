@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Cloud
@@ -143,6 +145,8 @@ fun MoreScreen() {
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
         if (s.modPharma) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))
+        if (s.modPharma) add(MoreItem(Icons.Rounded.MenuBook, "Libro de controlados", "Recetas de psicotrópicos y estupefacientes", Screen.ControlledBook))
+        if (s.modPharma) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
         if (s.modInsurance) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))

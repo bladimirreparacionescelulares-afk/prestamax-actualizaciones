@@ -125,6 +125,29 @@ internal fun DrugFields(info: DrugInfo, onChange: (DrugInfo) -> Unit) {
             Switch(info.rx, { onChange(info.copy(rx = it)) })
         }
     }
+    // Controlado (1.74): pide la receta al venderlo y queda en el libro.
+    val on = info.controlled.isNotEmpty()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, if (on) AppTheme.extra.danger.copy(alpha = 0.4f) else AppTheme.extra.line, RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface).clickable { onChange(info.copy(controlled = if (on) "" else com.vitrinapos.data.Controlled.PSICO, rx = info.rx || !on)) }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Medicamento controlado", fontWeight = FontWeight.SemiBold)
+                Text("Pide los datos de la receta y queda en el libro de controlados", fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+            Switch(on, { onChange(info.copy(controlled = if (it) com.vitrinapos.data.Controlled.PSICO else "", rx = info.rx || it)) })
+        }
+        if (on) Row(Modifier.padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.vitrinapos.data.Controlled.all.forEach { c ->
+                com.vitrinapos.ui.components.FlatFilterChip(selected = info.controlled == c, onClick = { onChange(info.copy(controlled = c)) },
+                    label = { Text(com.vitrinapos.data.Controlled.label(c), fontSize = 12.5.sp) }, shape = RoundedCornerShape(10.dp))
+            }
+        }
+    }
+    if (on) Text("Al venderlo, la caja pide paciente, médico con su exequátur y el número de receta. Sin esos datos no deja cobrar.",
+        fontSize = 12.5.sp, color = Blue, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Blue.copy(alpha = 0.12f)).padding(10.dp))
 }
 
 @Composable

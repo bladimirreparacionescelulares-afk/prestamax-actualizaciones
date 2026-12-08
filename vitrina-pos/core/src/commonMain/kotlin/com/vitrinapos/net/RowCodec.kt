@@ -33,7 +33,7 @@ object RowCodec {
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
             "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S, "washPrices" to S, "washPlan" to S, "scaleCode" to S, "shelfDays" to L,
-            "activeIngredient" to S, "strength" to S, "dosageForm" to S, "lab" to S, "rxRequired" to L,
+            "activeIngredient" to S, "strength" to S, "dosageForm" to S, "lab" to S, "rxRequired" to L, "controlled" to S,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -206,6 +206,8 @@ object RowCodec {
         // Farmacia: lotes con vencimiento y de qué lote salió cada venta (1.73).
         t("productLot", "id" to L, "productId" to L, "branchId" to L, "lot" to S, "expiresAt" to L, "qty" to D, "supplierName" to S, "createdAt" to L, "updatedAt" to L),
         t("saleLot", "id" to L, "saleId" to L, "lotId" to L, "productId" to L, "qty" to D),
+        t("controlledRx", "id" to L, "saleId" to L, "patient" to S, "cedula" to S, "doctor" to S, "exequatur" to S, "rxNumber" to S, "rxDate" to L,
+            "kept" to L, "branchId" to L, "createdAt" to L),
         // Farmacia: ARS, ventas con seguro y reclamaciones (1.72).
         t("insurer", "id" to L, "name" to S, "rnc" to S, "coveragePct" to L, "payDays" to L, "pharmacyCode" to S, "portalUrl" to S,
             "requireRx" to L, "active" to L, "createdAt" to L, "updatedAt" to L),

@@ -632,7 +632,9 @@ fun CheckoutScreen() {
     // Un plan del lavadero necesita su cliente (la membresía queda a su nombre).
     val washPlanOk = app.cartWashPlan == null || app.cartClient != null
     val insuranceOk = insured == 0L || (giftTotal == 0L && prepaidTotal == 0L && !credit)
-    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
+    // Farmacia: un controlado no se cobra sin los datos de su receta (1.74).
+    val rxOk = app.cart.none { l -> allProducts.firstOrNull { it.id == l.productId }?.controlled?.isNotEmpty() == true } || com.vitrinapos.data.Controlled.missing(app.cartRx) == null
+    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -661,6 +663,7 @@ fun CheckoutScreen() {
                     prepaid = prepaidList.map { it.id },
                     washPlan = app.cartWashPlan?.takeIf { wp -> app.cart.any { it.productId == wp.productId } },
                     insurance = app.cartInsurance,
+                    rx = app.cartRx,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -763,6 +766,7 @@ fun CheckoutScreen() {
                     com.vitrinapos.ui.components.TextInput(giftFrom, { giftFrom = it }, "De parte de")
                 } else if (app.cartClient == null) Text("Elige el cliente (arriba) para que el paquete quede en su ficha.", fontSize = 12.sp, color = AppTheme.extra.warn)
             }
+            if (s.modPharma) CheckoutControlled()
             if (s.modInsurance) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
             if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)

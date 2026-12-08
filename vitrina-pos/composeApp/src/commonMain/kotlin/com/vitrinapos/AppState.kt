@@ -137,6 +137,9 @@ sealed interface Screen {
     data object Insurance : Screen
     /** Farmacia: lotes por vencer y vencidos (1.73). */
     data object Expiry : Screen
+    /** Farmacia: libro de controlados y pedido sugerido (1.74). */
+    data object ControlledBook : Screen
+    data object Reorder : Screen
     data class InsurerClaims(val insurerId: Long) : Screen
     data class InsuranceClaimDetail(val claimId: Long) : Screen
     /** Una parte de Configuración (1.70): "impuestos", "ventas", "impresora"… */
@@ -168,6 +171,8 @@ sealed interface Screen {
     /** Nueva compra. Desde una factura recibida (2.4b) llega con el RNC, el NCF, la fecha y el ITBIS del suplidor. */
     data class StockEntry(
         val supplierId: Long? = null, val rnc: String = "", val ncf: String = "", val date: Long? = null, val tax: Long? = null, val note: String = "",
+        /** Desde el pedido sugerido: los productos y cuántos (id a cantidad). */
+        val items: Map<Long, Double> = emptyMap(),
     ) : Screen
     data object Cash : Screen
     data object StockMoves : Screen
@@ -318,7 +323,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
-            Screen.Expiry -> s.modPharma
+            Screen.Expiry, Screen.ControlledBook -> s.modPharma
             else -> true
         }
     }
@@ -433,6 +438,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val cartPrepaid = mutableStateListOf<Long>()
     /** Farmacia: lo que cubre el seguro en la venta del carrito (1.72). */
     var cartInsurance by mutableStateOf<com.vitrinapos.data.SaleInsurance?>(null)
+    /** Farmacia: la receta de los controlados del carrito (1.74). */
+    var cartRx by mutableStateOf<com.vitrinapos.data.ControlledRx?>(null)
 
     val cartCount: Double get() = cart.sumOf { it.qty }
 
@@ -665,7 +672,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
     }
 
     // ---------- Lavadero ----------
@@ -897,6 +904,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan -> listOf(Permission.SETTINGS)
         Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> listOf(Permission.REPORTS)
         Screen.Expiry -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
+        Screen.ControlledBook -> listOf(Permission.REPORTS, Permission.ADJUST_STOCK)
+        Screen.Reorder -> listOf(Permission.PURCHASES)
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm, Screen.PurchaseEcf -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)

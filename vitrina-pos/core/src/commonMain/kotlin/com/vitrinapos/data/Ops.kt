@@ -99,6 +99,8 @@ sealed class Op {
         val prepaid: List<Long> = emptyList(),
         /** Farmacia: la parte que cubre el seguro (ARS) con su autorización; el cliente paga el resto. */
         val insurance: SaleInsurance? = null,
+        /** Farmacia: la receta de los medicamentos controlados de la venta (1.74). */
+        val rx: ControlledRx? = null,
     ) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */

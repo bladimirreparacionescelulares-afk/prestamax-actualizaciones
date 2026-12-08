@@ -7,7 +7,34 @@ import kotlinx.serialization.Serializable
 
 /** Farmacia (1.73): ficha del medicamento. */
 @Serializable
-data class DrugInfo(val active: String = "", val strength: String = "", val form: String = "", val lab: String = "", val rx: Boolean = false)
+data class DrugInfo(val active: String = "", val strength: String = "", val form: String = "", val lab: String = "", val rx: Boolean = false,
+    /** Controlado (1.74): "" no, PSICO, ESTUPE u OTRO. */
+    val controlled: String = "")
+
+/** Farmacia (1.74): la receta de una venta con medicamentos controlados. */
+@Serializable
+data class ControlledRx(
+    val patient: String, val cedula: String, val doctor: String, val exequatur: String, val number: String,
+    val date: Long? = null, val kept: Boolean = true,
+)
+
+object Controlled {
+    const val PSICO = "PSICO"
+    const val ESTUPE = "ESTUPE"
+    const val OTRO = "OTRO"
+    val all = listOf(PSICO, ESTUPE, OTRO)
+    fun label(c: String) = when (c) { PSICO -> "Psicotrópico"; ESTUPE -> "Estupefaciente"; OTRO -> "Otro controlado"; else -> "" }
+
+    /** Lo que falta en los datos de la receta (null = completa). */
+    fun missing(rx: ControlledRx?): String? = when {
+        rx == null -> "Escribe los datos de la receta del medicamento controlado"
+        rx.patient.isBlank() -> "Escribe el nombre del paciente"
+        rx.doctor.isBlank() -> "Escribe el nombre del médico"
+        rx.exequatur.isBlank() -> "Escribe el exequátur del médico"
+        rx.number.isBlank() -> "Escribe el número de la receta"
+        else -> null
+    }
+}
 
 /** Un lote que entra con una compra: su código, cuándo vence y cuántas unidades. */
 @Serializable

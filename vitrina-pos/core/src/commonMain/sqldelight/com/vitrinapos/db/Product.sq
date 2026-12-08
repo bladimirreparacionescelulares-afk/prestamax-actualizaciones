@@ -41,7 +41,9 @@ CREATE TABLE product (
   strength TEXT NOT NULL DEFAULT '',
   dosageForm TEXT NOT NULL DEFAULT '',
   lab TEXT NOT NULL DEFAULT '',
-  rxRequired INTEGER NOT NULL DEFAULT 0
+  rxRequired INTEGER NOT NULL DEFAULT 0,
+  -- Medicamento controlado: '' no, PSICO, ESTUPE u OTRO (1.74).
+  controlled TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX product_code ON product(code);
@@ -59,7 +61,7 @@ setScale:
 UPDATE product SET scaleCode = ?, shelfDays = ? WHERE id = ?;
 
 setDrug:
-UPDATE product SET activeIngredient = ?, strength = ?, dosageForm = ?, lab = ?, rxRequired = ? WHERE id = ?;
+UPDATE product SET activeIngredient = ?, strength = ?, dosageForm = ?, lab = ?, rxRequired = ?, controlled = ? WHERE id = ?;
 
 setPacks:
 UPDATE product SET packs = ? WHERE id = ?;
