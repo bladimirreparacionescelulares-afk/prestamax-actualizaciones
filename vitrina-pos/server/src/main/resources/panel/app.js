@@ -105,7 +105,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
 function show(tab) {
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   window.scrollTo(0, 0);
-  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, cobros: renderBilling, vigilancia: renderVigilance, errores: renderErrors, copias: renderBackups, actividad: renderActivity })[tab]();
+  ({ resumen: renderSummary, negocios: renderBusinesses, planes: renderPlans, cobros: renderBilling, vigilancia: renderVigilance, errores: renderErrors, versiones: renderVersions, copias: renderBackups, actividad: renderActivity })[tab]();
 }
 
 // ---------- Resumen ----------
@@ -861,6 +861,82 @@ async function showError(fp) {
       catch (err) { toast(err.message); }
     });
   } catch (err) { box.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+}
+
+// ---------- Versiones (versión mínima obligatoria) ----------
+let verSel = null;
+const dayWords = (ms) => new Date(ms).toLocaleDateString("es-DO", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Santo_Domingo" });
+
+async function renderVersions() {
+  $("view").innerHTML = `<p class="muted">Cargando…</p>`;
+  let req, view;
+  try { [req, view] = await Promise.all([api("/version-minima"), api("/versiones")]); }
+  catch (err) { $("view").innerHTML = `<h2>Versiones</h2><p class="error">${esc(err.message)}</p>`; return; }
+  const left = req.deadline ? days(req.deadline) : null;
+  const status = !req.minVersion ? `<p class="muted small" style="margin:2px 0 0">No se pide ninguna versión: todos los equipos cobran.</p>`
+    : left > 0 ? `<p class="small" style="margin:2px 0 0">Desde el <b>${esc(dayWords(req.deadline))}</b> las versiones menores que <b>${esc(req.minVersion)}</b> no cobran. Faltan ${left} ${left === 1 ? "día" : "días"}: la app ya les avisa.</p>`
+    : `<p class="small" style="margin:2px 0 0;color:var(--danger)"><b>Ya está activo:</b> las versiones menores que ${esc(req.minVersion)} no cobran ni guardan (pueden ver todo).</p>`;
+  const latestNote = req.latest
+    ? `Última publicada: <b>${esc(req.latest)}</b>. No se puede pedir una versión que todavía no está publicada.`
+    : `⚠ No se pudo saber cuál es la última versión publicada. Revisa que la que pidas ya esté publicada.`;
+  const behind = view.groups.filter((g) => g.version && !g.upToDate);
+  const tag = (g) => !g.version ? `<span class="pill">Sin dato</span>` : g.upToDate ? `<span class="pill ACTIVE">Al día</span>` : `<span class="pill GRACE">Debe actualizar</span>`;
+  $("view").innerHTML = `
+    <div class="bhead" style="margin-top:0"><div class="grow"><h1>Versión mínima obligatoria</h1>${status}</div></div>
+    <div class="cols2">
+      <div class="card">
+        <h2>Pedir actualizar</h2>
+        <div class="vgrid">
+          <label>Versión mínima<input id="v-min" placeholder="${esc(req.latest || "1.80.0")}" value="${esc(req.minVersion || "")}" inputmode="decimal" autocomplete="off"></label>
+          <label>Desde (se deja de cobrar)<input id="v-day" type="date" value="${esc(req.deadlineDay || "")}"></label>
+        </div>
+        <label>Mensaje para los negocios (opcional)<input id="v-msg" maxlength="300" placeholder="Ej.: Arreglo del ITBIS en las notas de crédito." value="${esc(req.message || "")}"></label>
+        <div class="row-btns" style="justify-content:flex-end;margin-top:14px">
+          ${req.minVersion ? `<button class="btn" id="v-clear" style="color:var(--brand)">Quitar requisito</button>` : ""}
+          <button class="btn solid" id="v-save">Guardar</button>
+        </div>
+        <p class="muted small" style="margin:12px 0 0">${latestNote}</p>
+        <p class="muted small" style="margin:6px 0 0">Antes de la fecha la app avisa una vez al día. Desde la fecha, la versión vieja puede ver todo pero no cobrar; las ventas hechas sin internet entran igual.</p>
+      </div>
+      <div class="card">
+        <h2>Equipos por versión</h2>
+        ${view.groups.length ? `<div class="tablewrap"><table class="vtable">
+          <tr><th>Versión</th><th class="num">Equipos</th><th class="num">Negocios</th><th></th></tr>
+          ${view.groups.map((g) => `<tr class="clickable ${verSel === g.version ? "sel" : ""}" data-ver="${esc(g.version)}"><td><b>${esc(g.version || "Sin dato")}</b></td>
+            <td class="num">${g.devices}</td><td class="num">${g.businesses}</td><td>${tag(g)}</td></tr>`).join("")}</table></div>
+          <p class="muted small" style="margin:10px 0 0">Toca una versión para ver qué negocios la tienen y llamarlos. Equipos usados en los últimos ${view.days} días${behind.length ? ` · ${behind.reduce((s, g) => s + g.devices, 0)} deben actualizar` : ""}.</p>`
+          : `<p class="muted">Todavía no hay equipos que hayan dicho su versión. Aparecen al abrir la app.</p>`}
+        <div id="ver-detail"></div>
+      </div>
+    </div>`;
+  const save = async (body, ok) => {
+    try {
+      const r = await api("/version-minima", { method: "POST", body });
+      toast(r.warning || ok); renderVersions();
+    } catch (err) { toast(err.message); }
+  };
+  $("v-save").addEventListener("click", () => {
+    const minVersion = $("v-min").value.trim(), deadline = $("v-day").value;
+    if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(minVersion)) { toast("Escribe la versión con tres números, por ejemplo 1.80.0"); $("v-min").focus(); return; }
+    if (!deadline) { toast("Elige desde qué día se deja de cobrar"); $("v-day").focus(); return; }
+    save({ minVersion, deadline, message: $("v-msg").value.trim() }, "Guardado: la app avisa a los equipos con una versión menor");
+  });
+  $("v-clear")?.addEventListener("click", () => {
+    modal(`<h2>Quitar el requisito</h2><p>Todos los equipos vuelven a cobrar, tengan la versión que tengan.</p>
+      <div class="row-btns" style="justify-content:flex-end"><button class="btn" data-close>Cancelar</button><button class="btn solid" id="v-clear-ok">Quitar</button></div>`);
+    $("v-clear-ok").addEventListener("click", () => { closeModal(); save({ minVersion: null }, "Requisito quitado: todos cobran"); });
+  });
+  document.querySelectorAll("[data-ver]").forEach((tr) => tr.addEventListener("click", () => { verSel = verSel === tr.dataset.ver ? null : tr.dataset.ver; renderVersions(); }));
+  const g = view.groups.find((x) => x.version === verSel);
+  if (g) {
+    const wa = (n) => waNumber(n) ? "https://wa.me/" + waNumber(n) : "";
+    $("ver-detail").innerHTML = `<h3>${g.version ? "Versión " + esc(g.version) : "Sin dato de versión"} · ${g.businesses} ${g.businesses === 1 ? "negocio" : "negocios"}</h3>
+      <div class="list">${g.list.map((b) => `<div class="card item vbiz" data-biz="${b.id}"><div class="main"><div class="name">${esc(b.name)}</div>
+        <div class="sub">${b.devices} ${b.devices === 1 ? "equipo" : "equipos"} · último uso ${dateTime(b.lastUse)}</div></div>
+        ${wa(b.whatsapp) ? `<a class="btn small" href="${wa(b.whatsapp)}" target="_blank" rel="noopener" data-stop>WhatsApp</a>` : `<span class="muted small">Sin WhatsApp</span>`}</div>`).join("")}</div>`;
+    document.querySelectorAll("[data-stop]").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
+    bindRows();
+  }
 }
 
 // ---------- Actividad ----------

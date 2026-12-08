@@ -144,6 +144,13 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
 
+    /** La versión más nueva publicada de la app (las entregas de GitHub). Las pruebas la cambian. */
+    var latestPublished: suspend () -> String? = { Sitio.latestVersion() }
+
+    /** La última que se vio publicada (sin salir a buscarla). */
+    @Volatile var latestSeen: String? = null
+    fun latestKnown(): String? = latestSeen ?: Sitio.latestKnown
+
     /** Lo que ocupan las fotos de cada negocio (se cuenta una vez y se va sumando). */
     private val photoBytes = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     fun photosUsed(businessId: Long): Long = photoBytes.getOrPut(businessId) {
@@ -550,6 +557,9 @@ private fun VitrinaServer.requireAdmin(call: ApplicationCall) {
 
 private val IMAGE_NAME = Regex("[A-Za-z0-9_.-]{1,80}")
 
+/** 426: esta versión de la app es vieja y hay que actualizarla (no está entre los que hacen que la app deshaga su cola). */
+private val UPGRADE_REQUIRED = HttpStatusCode(com.vitrinapos.data.MinVersion.CODE, "Upgrade Required")
+
 fun Application.vitrinaApi(s: VitrinaServer) {
     val log = LoggerFactory.getLogger("api")
     val loginLimit = RateLimiter(10)
@@ -633,6 +643,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             // ---------- Cuenta ----------
             // Planes para elegir al crear la cuenta (público: no lleva datos de nadie).
             get("/planes") { call.respond(s.publicPlans()) }
+            // Versión mínima obligatoria (también va con los cambios): pedido liviano, sin sesión.
+            get("/version-minima") { call.respond(s.minVersionInfo() ?: MinVersionInfo()) }
             post("/cuentas") {
                 if (!loginLimit.allow("alta:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
                 val creds = s.signup(call.receive())
@@ -701,7 +713,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val r = call.receive<TokenRequest>()
                 val (d, hash) = s.control.deviceSecretHash(r.deviceId) ?: throw ApiError(HttpStatusCode.Unauthorized, "Este equipo no está autorizado")
                 if (d.revoked || !Secure.same(Secure.sha256(r.deviceSecret), hash)) throw ApiError(HttpStatusCode.Unauthorized, "Este equipo ya no tiene acceso")
-                s.control.touchDevice(d.id)
+                // La versión de la app de este equipo (la dice en cada llamada): el panel cuenta los equipos por versión.
+                s.control.touchDevice(d.id, com.vitrinapos.data.MinVersion.fromUserAgent(call.request.header("User-Agent")))
                 val exp = System.currentTimeMillis() + VitrinaServer.DEVICE_TTL
                 val repo = s.tenants.repo(d.businessId)
                 call.respond(TokenResponse(Secure.sign(s.config.tokenSecret, Claims("eq", d.businessId, d.id, exp = exp)), exp, s.epoch(repo), s.entitlements(d.businessId), d.name, d.branchId))
@@ -784,6 +797,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     if (orphan.isNotBlank()) s.fiscalPoke(biz)
                     call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = orphan)); return@post
                 }
+                // Versión mínima obligatoria: desde la fecha, una versión vieja no cobra ni guarda (426: la app no deshace su cola
+                // con este código; lo hecho sin internet entra igual, ver versionBlock).
+                s.versionBlock(call.request.header("User-Agent"), r.op)?.let { throw ApiError(UPGRADE_REQUIRED, it) }
                 // Una venta hecha sin internet ya ocurrió (se cobró): entra aunque el plan haya vencido mientras tanto.
                 val offlineSale = (r.op as? Op.RecordSale)?.offline == true
                 if ((state == PlanState.READ_ONLY || state == PlanState.SUSPENDED) && !Rules.allowedReadOnly(r.op) && !offlineSale)
@@ -846,7 +862,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1")
                 // El celular propio de un empleado no recibe los datos de Recursos Humanos de los demás.
                 val changes = ctx.device.memberUserId?.let { MemberPrivacy.filter(page.changes, it) } ?: page.changes
-                call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = changes, result = JsonNull))
+                call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = changes, result = JsonNull, required = s.minVersionInfo()))
             }
             post("/errores") {
                 // Errores con los que se cerró la app en este equipo (2.7g · D3); los manda al volver a abrirla.
@@ -1393,6 +1409,17 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.control.resolveAppError(call.parameters["huella"]!!)
                 call.respond(Message(message = "Marcado como resuelto"))
             }
+            // ---------- Versión mínima obligatoria ----------
+            suspend fun latest(): String? = runCatching { s.latestPublished() }.getOrNull()?.also { s.latestSeen = it }
+            get("/version-minima") { s.requireAdmin(call); call.respond(s.minVersionAdmin(latest())) }
+            post("/version-minima") {
+                s.requireAdmin(call)
+                val r = call.receive<MinVersionSave>()
+                val latest = latest()
+                val warning = s.saveMinVersion(r, latest)
+                call.respond(s.minVersionAdmin(latest, warning))
+            }
+            get("/versiones") { s.requireAdmin(call); call.respond(s.versionsView()) }
             get("/actividad") {
                 s.requireAdmin(call)
                 call.respond(s.control.adminActivity().map { AdminLogEntry(it.first, it.second, it.third) })

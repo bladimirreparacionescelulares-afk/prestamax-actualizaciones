@@ -62,6 +62,14 @@ object Time {
 
     fun weekday(ms: Long): String = weekdays[local(ms).dayOfWeek.ordinal]
 
+    private val weekdaysLong = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+    /** viernes 20 de diciembre */
+    fun dayInWords(ms: Long): String {
+        val d = local(ms)
+        return "${weekdaysLong[d.dayOfWeek.ordinal]} ${d.dayOfMonth} de ${monthsLong[d.monthNumber - 1]}"
+    }
+
     /** "Hoy", "Ayer" o la fecha corta. */
     /** Para fechas que pueden ser futuras (reservas): "Hoy", "Mañana", "Ayer" o "vie 6 dic". */
     fun dayName(ms: Long): String {

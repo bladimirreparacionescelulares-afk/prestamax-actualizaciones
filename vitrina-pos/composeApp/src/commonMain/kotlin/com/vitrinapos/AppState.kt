@@ -261,6 +261,50 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         }
     }
 
+    // ---------- Versión mínima obligatoria ----------
+
+    /** La versión mínima que pide la nube (o la última que se supo, guardada en el equipo). */
+    var minVersion by mutableStateOf<com.vitrinapos.net.MinVersionInfo?>(null)
+    /** La nube ya no dejó cobrar con esta versión (su mensaje). */
+    var cloudBlocked by mutableStateOf<String?>(null)
+    /** El aviso "Actualiza Vitrina POS" (antes de la fecha). */
+    var minVersionNotice by mutableStateOf(false)
+    /** Eligió "Solo ver (sin cobrar)": puede navegar, pero no cobrar ni guardar (hasta cerrar la app). */
+    var viewOnly by mutableStateOf(false)
+    /** La hora con la que se revisa la fecha (se pone al día cada minuto con la app abierta). */
+    var versionClock by mutableStateOf(com.vitrinapos.data.Time.now())
+
+    val versionGate: com.vitrinapos.data.MinVersion.Gate
+        get() = if (cloudBlocked != null) com.vitrinapos.data.MinVersion.Gate.BLOCKED
+        else com.vitrinapos.data.MinVersion.gate(minVersion, AppInfo.VERSION, versionClock)
+
+    /** La versión a la que se actualiza (para el botón). */
+    val latestVersion: String? get() = update?.version ?: minVersion?.latest ?: minVersion?.minVersion
+
+    /**
+     * Revisa la versión mínima: desde la fecha, esta versión no cobra ni guarda (también sin internet);
+     * antes, el aviso sale como mucho una vez al día.
+     */
+    fun applyVersionGate() {
+        val g = versionGate
+        repo.mustUpdate = if (g == com.vitrinapos.data.MinVersion.Gate.BLOCKED) cloudBlocked ?: com.vitrinapos.data.MinVersion.blockedText() else null
+        if (g != com.vitrinapos.data.MinVersion.Gate.BLOCKED) viewOnly = false
+        if (g == com.vitrinapos.data.MinVersion.Gate.WARN) {
+            val today = com.vitrinapos.data.Time.date(com.vitrinapos.data.Time.now())
+            if (repo.metaGet("minver.aviso") != today) { repo.metaPut("minver.aviso", today); minVersionNotice = true }
+        } else minVersionNotice = false
+    }
+
+    /** "Actualizar ahora": abre el actualizador de la app (o busca la versión nueva). */
+    fun updateNow() {
+        minVersionNotice = false
+        when {
+            update != null -> { updateMessage = null; showUpdate = true }
+            canSelfUpdate -> checkForUpdates(manual = true)
+            !platform.openUrl(graph.cloudUrl.trimEnd('/') + "/sitio#descargar") -> toast("Descarga la versión nueva desde la página de Vitrina POS")
+        }
+    }
+
     val settingsNow: AppSettings get() = repo.settings.value
 
     // ---------- Usuario actual y permisos ----------

@@ -377,7 +377,11 @@ data class ChangesPage(val changes: List<com.vitrinapos.net.Change>, val last: L
 @Serializable
 data class OfflineNotice(val at: Long, val what: String, val why: String)
 
-/** Respuestas de la nube que dicen "así no se puede" (no se arreglan esperando): el cambio de la cola se deshace. */
+/**
+ * Respuestas de la nube que dicen "así no se puede" (no se arreglan esperando): el cambio de la cola se deshace.
+ * El 426 (versión vieja: hay que actualizar la app) NUNCA va aquí: la venta hecha sin internet espera en la cola
+ * y se envía al actualizar. No se deshace.
+ */
 private val REJECTED = setOf(400, 403, 404, 409, 410, 422)
 
 /** Sin conexión. [maybeApplied]: la petición salió y se cortó la respuesta; pudo haberse aplicado (2.7b). */
@@ -395,7 +399,10 @@ class RepeatedTap : kotlinx.coroutines.CancellationException("")
 const val REPEAT_MS = 2_500L
 
 /** Una regla del negocio impide la operación (caja cerrada, sin stock…). El mensaje se muestra tal cual. */
-class RuleException(message: String) : IllegalStateException(message)
+open class RuleException(message: String) : IllegalStateException(message)
+
+/** Esta versión de la app ya no puede cobrar ni guardar cambios: hay que actualizarla (versión mínima obligatoria). */
+class MustUpdateException(message: String) : RuleException(message)
 
 /** La sucursal Principal: a ella pasa todo lo que había antes de las sucursales. */
 const val MAIN_BRANCH = 1L
@@ -519,6 +526,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Se asigna cuando este equipo está conectado a un principal. */
     @Volatile var remote: RemoteGateway? = null
+
+    /**
+     * Versión mínima obligatoria: ya pasó la fecha y esta versión es vieja. Con el mensaje puesto, no se cobra ni se guarda
+     * nada (tampoco sin internet); se puede ver todo. Lo pone la app; null = trabaja normal.
+     */
+    @Volatile var mustUpdate: String? = null
+
+    /** Lanza [MustUpdateException] si esta versión ya no puede guardar cambios (anotar en la actividad sí se puede). */
+    private fun checkVersion(op: Op) {
+        val msg = mustUpdate ?: return
+        if (op !is Op.LogEvent) throw MustUpdateException(msg)
+    }
 
     /** Facturación electrónica de este equipo. */
     val fiscal: Fiscal by lazy { Fiscal(this) }
@@ -795,6 +814,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     // ================= Ejecutar operaciones =================
 
     private suspend fun run(op: Op, key: Any = op): JsonElement = once(key) {
+        checkVersion(op)
         val r = remote
         if (r == null) withContext(io) { applyLocal(op) }
         else {
@@ -4524,6 +4544,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun voidInsuranceClaim(claimId: Long) { run(Op.VoidInsuranceClaim(claimId)) }
 
     private suspend fun recordSaleOp(op: Op.RecordSale): Long {
+        checkVersion(op)
         val lines = op.lines; val giftPays = op.giftPays
         val r = remote ?: return withContext(io) { applyLocal(op) }.asId()
         val opId = UUID.randomUUID().toString()

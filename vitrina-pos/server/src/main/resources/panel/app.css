@@ -262,3 +262,11 @@ td.changed .cellin { border-color: var(--warn); }
 .thumb { width: 54px; height: 64px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--brand); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
 .gw { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
 .gw:first-of-type { border-top: 0; } .gw .grow { flex: 1; }
+
+/* Versiones (versión mínima obligatoria) */
+.vgrid { display: grid; gap: 0 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.vtable td, .vtable th { vertical-align: middle; }
+.vtable .num { text-align: right; padding-right: 18px; }
+.vtable tr.sel td { background: var(--brand-soft); }
+@media (max-width: 600px) { .vgrid { grid-template-columns: minmax(0, 1fr); } }
+.vbiz a.btn { text-decoration: none; }

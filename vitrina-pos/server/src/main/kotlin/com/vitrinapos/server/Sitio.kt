@@ -185,10 +185,19 @@ $main
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NORMAL).build()
     @Volatile private var cache: Pair<Long, Map<String, String>>? = null
 
+    /** La versión más nueva publicada que se conoce (sin buscarla: lo último que se vio en GitHub). */
+    @Volatile var latestKnown: String? = null
+        private set
+
+    /** La versión más nueva publicada en GitHub (se busca a lo más cada 10 minutos; null si no se pudo saber). */
+    suspend fun latestVersion(): String? = links()["version"]
+
     /** android | windows | mac-apple | mac-intel → enlace del archivo (se busca a lo más cada 10 minutos). */
-    suspend fun downloadUrl(kind: String): String? {
+    suspend fun downloadUrl(kind: String): String? = links()[kind]
+
+    private suspend fun links(): Map<String, String> {
         val now = System.currentTimeMillis()
-        val links = cache?.takeIf { now - it.first < 600_000 }?.second ?: withContext(Dispatchers.IO) {
+        return cache?.takeIf { now - it.first < 600_000 }?.second ?: withContext(Dispatchers.IO) {
             runCatching {
                 val req = HttpRequest.newBuilder(URI("https://api.github.com/repos/$REPO/releases?per_page=30"))
                     .header("Accept", "application/vnd.github+json").header("User-Agent", "VitrinaPOS-sitio").timeout(Duration.ofSeconds(10)).build()
@@ -201,15 +210,18 @@ $main
                 val files = (best["assets"]?.jsonArray ?: return@runCatching emptyMap()).map { it.jsonObject }
                 fun pick(f: (String) -> Boolean) = files.firstOrNull { f(it["name"]?.jsonPrimitive?.content.orEmpty()) }?.get("browser_download_url")?.jsonPrimitive?.content
                 buildMap {
+                    put("version", best["tag_name"]!!.jsonPrimitive.content.removePrefix("vitrina-v"))
                     pick { it.endsWith(".apk") }?.let { put("android", it) }
                     pick { it.endsWith(".msi") }?.let { put("windows", it) }
                     pick { it.endsWith(".dmg") && it.contains("Apple", true) }?.let { put("mac-apple", it) }
                     pick { it.endsWith(".dmg") && it.contains("Intel", true) }?.let { put("mac-intel", it) }
                 }
-            }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) cache = now to it }
+            }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) { cache = now to it; it["version"]?.let { v -> latestKnown = v } } }
         }
-        return links[kind]
     }
+
+    /** WhatsApp de soporte de Vitrina POS (el de la página), o vacío. */
+    fun supportLink(): String = vars()["WA"].orEmpty().takeIf { it.isNotBlank() }?.let { "https://wa.me/$it" }.orEmpty()
 }
 
 private suspend fun ApplicationCall.sitioPage(name: String) {

@@ -44,6 +44,12 @@ data class AppErrorGroup(
     val resolved: Boolean, val stack: String = "", val models: List<String> = emptyList(),
 )
 
+/** La versión mínima guardada: versión, desde cuándo (ms) y el mensaje. */
+data class MinVersionRow(val version: String? = null, val deadline: Long? = null, val message: String = "")
+
+/** Equipos de un negocio con una versión de la app ('' = todavía no se sabe). */
+data class DeviceVersionRow(val version: String, val businessId: Long, val business: String, val whatsapp: String, val devices: Int, val lastUse: Long)
+
 @Serializable
 data class Account(val id: Long, val email: String, val name: String, val mustChange: Boolean)
 
@@ -402,8 +408,10 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
 
     fun activeDeviceCount(businessId: Long): Int = q("SELECT count(*) FROM equipo WHERE negocio_id = ? AND NOT revocado", businessId) { it.getInt(1) }.single()
 
-    /** Último uso del equipo: no borra lo guardado en memoria (pasa en cada ficha). */
-    fun touchDevice(id: String) = ds.connection.use { c -> c.u("UPDATE equipo SET ultimo_uso = now() WHERE id = ?", id) }
+    /** Último uso del equipo y su versión de la app (si la mandó): no borra lo guardado en memoria (pasa en cada ficha). */
+    fun touchDevice(id: String, version: String? = null) = ds.connection.use { c ->
+        c.u("UPDATE equipo SET ultimo_uso = now(), version = COALESCE(?, version) WHERE id = ?", version?.take(20), id)
+    }
     fun revokeDevice(businessId: Long, id: String) = u("UPDATE equipo SET revocado = TRUE WHERE id = ? AND negocio_id = ?", id, businessId)
     fun renameDevice(businessId: Long, id: String, name: String) = u("UPDATE equipo SET nombre = ? WHERE id = ? AND negocio_id = ?", name.take(60), id, businessId)
 
@@ -473,6 +481,29 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         true
     }
 
+    // ---------- Versión mínima obligatoria ----------
+
+    /** Lo que se pide (se lee en cada operación: queda en memoria como lo demás). */
+    fun minVersion(): MinVersionRow = cached("version_minima") {
+        q("SELECT version, desde, mensaje FROM version_minima WHERE id = 1") { MinVersionRow(it.getString(1), it.getTimestamp(2)?.time, it.getString(3)) }.firstOrNull() ?: MinVersionRow()
+    }
+
+    /** Guarda el requisito; con [version] null se quita. */
+    fun setMinVersion(version: String?, deadline: Long?, message: String) {
+        u("INSERT INTO version_minima (id) VALUES (1) ON CONFLICT DO NOTHING")
+        u("UPDATE version_minima SET version = ?, desde = ?, mensaje = ?, actualizado = now() WHERE id = 1",
+            version, deadline?.let { Timestamp(it) }, if (version == null) "" else message.trim().take(300))
+    }
+
+    /** Equipos con acceso usados desde [since], juntos por versión y negocio (para el panel). */
+    fun devicesByVersion(since: Long): List<DeviceVersionRow> = q("""
+        SELECT e.version, n.id, n.nombre, n.whatsapp, COUNT(*), MAX(COALESCE(e.ultimo_uso, e.creado))
+        FROM equipo e JOIN negocio n ON n.id = e.negocio_id
+        WHERE NOT e.revocado AND COALESCE(e.ultimo_uso, e.creado) >= ?
+        GROUP BY e.version, n.id, n.nombre, n.whatsapp""", Timestamp(since)) {
+        DeviceVersionRow(it.getString(1), it.getLong(2), it.getString(3), it.getString(4).orEmpty(), it.getInt(5), it.getTimestamp(6).time)
+    }
+
     // ---------- Panel administrativo ----------
 
     fun adminLog(action: String, detail: String) = u("INSERT INTO admin_actividad(accion, detalle) VALUES (?, ?)", action, detail.take(500))
@@ -481,7 +512,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

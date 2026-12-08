@@ -103,6 +103,25 @@ data class Entitlements(
     val maxBranches: Int = 1,
 )
 
+/**
+ * Versión mínima obligatoria que pide Vitrina POS (se pone en el panel). Desde [deadline], los equipos con una versión
+ * menor que [minVersion] no pueden cobrar ni guardar cambios en la nube. Todos los campos tienen valor por defecto:
+ * una app que no los conoce los ignora.
+ */
+@Serializable
+data class MinVersionInfo(
+    /** "1.80.0" (null = no se pide ninguna). */
+    val minVersion: String? = null,
+    /** Desde cuándo se deja de cobrar con una versión menor (null = solo se avisa). */
+    val deadline: Long? = null,
+    /** Mensaje del equipo de Vitrina POS para los negocios (puede ir vacío). */
+    val message: String = "",
+    /** La versión más nueva publicada que conoce la nube (para el botón "Actualizar ahora"). */
+    val latest: String? = null,
+    /** Enlace de WhatsApp de soporte (vacío si no hay). */
+    val support: String = "",
+)
+
 /** Un equipo autorizado del negocio. */
 @Serializable
 data class Device(val id: String, val businessId: Long, val name: String, val platform: String, val created: Long, val lastUse: Long?, val revoked: Boolean, val branchId: Long = 1, val memberUserId: Long? = null)

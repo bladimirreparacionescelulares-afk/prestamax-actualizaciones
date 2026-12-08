@@ -230,6 +230,19 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
 private fun MainShell(app: AppState) {
     PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.tab != app.homeTab) { app.back() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); app.autoCheckUpdates() }
+    // Versión mínima obligatoria: lo que pide la nube (llega con los cambios y queda guardado en el equipo) y si ya no
+    // deja cobrar. Se revisa también cada minuto: la fecha puede llegar con la app abierta.
+    val cloudNow = app.graph.cloud
+    LaunchedEffect(cloudNow) {
+        val c = cloudNow ?: return@LaunchedEffect
+        launch { c.required.collect { app.minVersion = it; app.applyVersionGate() } }
+        launch { c.mustUpdate.collect { app.cloudBlocked = it; app.applyVersionGate() } }
+    }
+    LaunchedEffect(Unit) {
+        while (true) { app.versionClock = com.vitrinapos.data.Time.now(); app.applyVersionGate(); kotlinx.coroutines.delay(60_000) }
+    }
+    val gate = app.versionGate
+    if (app.minVersionNotice && gate == com.vitrinapos.data.MinVersion.Gate.WARN) com.vitrinapos.ui.screens.MinVersionDialog(app)
     val mods = app.settings
     // El plan de la nube también decide qué se ve: si cambia (o llega después de abrir), se revisa la pantalla abierta.
     val planNow = app.graph.cloud?.plan?.collectAsState()?.value
@@ -318,13 +331,17 @@ private fun MainShell(app: AppState) {
                 if (!kiosk && wide && closed == null && (ws == null || app.menuPinned)) SideBar(app)
                 if (!kiosk && wide && closed == null && ws != null && !app.menuPinned) com.vitrinapos.ui.EdgeReveal(app)
                 if (!kiosk && wide && ws != null) com.vitrinapos.ui.ModuleSideBar(app, ws)
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    AnimatedContent(
-                        targetState = app.current,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                        label = "screen",
-                    ) { screen -> ScreenContent(screen, wide) }
-                    WorkingBar(app)
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    // "Solo ver": esta versión ya no cobra (versión mínima obligatoria).
+                    if (gate == com.vitrinapos.data.MinVersion.Gate.BLOCKED && app.viewOnly) com.vitrinapos.ui.screens.ViewOnlyStrip(app)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        AnimatedContent(
+                            targetState = app.current,
+                            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                            label = "screen",
+                        ) { screen -> ScreenContent(screen, wide) }
+                        WorkingBar(app)
+                    }
                 }
             }
             // El menú del programa por encima (en la computadora desde el borde; en el celular desde "Menú").
@@ -334,6 +351,8 @@ private fun MainShell(app: AppState) {
                 if (app.closedWorkspace(app.settings) == null) com.vitrinapos.ui.MainMenuOverlay(app) { SideBar(app) }
             }
         }
+        // Ya pasó la fecha de la versión mínima: la pantalla de actualizar tapa la app (salvo en "Solo ver").
+        if (gate == com.vitrinapos.data.MinVersion.Gate.BLOCKED && !app.viewOnly) com.vitrinapos.ui.screens.UpdateRequiredScreen(app)
     }
 }
 

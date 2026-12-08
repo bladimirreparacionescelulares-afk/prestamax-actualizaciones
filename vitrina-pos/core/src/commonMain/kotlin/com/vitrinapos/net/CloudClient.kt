@@ -85,6 +85,36 @@ class CloudClient(
     private val _plan = MutableStateFlow<Entitlements?>(repo.metaGet("cloud.plan")?.let { runCatching { json.decodeFromString(Entitlements.serializer(), it) }.getOrNull() })
     val plan: StateFlow<Entitlements?> = _plan
 
+    /**
+     * Versión mínima obligatoria que pide la nube (llega con los cambios). Se guarda en el equipo para seguir
+     * sabiéndolo un rato sin internet.
+     */
+    private val _required = MutableStateFlow<MinVersionInfo?>(repo.metaGet("cloud.minVersion")?.takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString(MinVersionInfo.serializer(), it) }.getOrNull() })
+    val required: StateFlow<MinVersionInfo?> = _required
+
+    /** La nube no dejó cobrar ni guardar porque esta versión es vieja (su mensaje); null mientras no pase. */
+    private val _mustUpdate = MutableStateFlow<String?>(null)
+    val mustUpdate: StateFlow<String?> = _mustUpdate
+
+    private fun noteRequired(r: MinVersionInfo?) {
+        if (r == _required.value) return
+        _required.value = r
+        repo.metaPut("cloud.minVersion", r?.let { json.encodeToString(MinVersionInfo.serializer(), it) }.orEmpty())
+        // Quitaron el requisito (o ya no aplica a esta versión): se vuelve a trabajar normal.
+        if (r == null || !com.vitrinapos.data.MinVersion.below(AppInfo.VERSION, r.minVersion)) _mustUpdate.value = null
+    }
+
+    /**
+     * Envía la cola; si la nube responde que esta versión es vieja (426), la cola espera tal cual (no se deshace nada)
+     * y se siguen bajando los cambios: se puede ver todo. Se envía sola al actualizar la app.
+     */
+    private suspend fun flushOrHold() {
+        try { flushOutbox() } catch (e: HttpStatusException) {
+            if (e.code != com.vitrinapos.data.MinVersion.CODE) throw e
+            _mustUpdate.value = e.message ?: com.vitrinapos.data.MinVersion.blockedText()
+        }
+    }
+
     /** Avisa que hace falta volver a entrar con el PIN (la sesión del usuario venció en la nube). */
     private val _needPin = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val needPin: SharedFlow<String> = _needPin
@@ -104,7 +134,7 @@ class CloudClient(
             while (isActive) {
                 try {
                     ensureDeviceToken()
-                    flushOutbox()
+                    flushOrHold()
                     pull()
                     setOnline()
                     flushPhotos()
@@ -114,9 +144,10 @@ class CloudClient(
                         // Espera cambios de la nube (responde en cuanto hay algo nuevo, o a los 25 s).
                         val since = lastSeq
                         val resp = json.decodeFromString(ApiResponse.serializer(), send("GET", "/v1/cambios?desde=$since&esperar=1", null, timeoutMs = 35_000, watch = false, holder = Watch().also { poll = it }))
+                        noteRequired(resp.required)
                         if (apply(resp, since) || resp.more) pull()
                         setOnline()
-                        if (repo.pendingSales.value > 0) flushOutbox()
+                        if (repo.pendingSales.value > 0) flushOrHold()
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -303,6 +334,7 @@ class CloudClient(
             val since = lastSeq
             if (since == 0L) recent = true
             val resp = get("/v1/cambios?desde=$since" + if (recent) "&reciente=1" else "", ApiResponse.serializer())
+            noteRequired(resp.required)
             val again = apply(resp, since)
             if (!again && !resp.more) break
         }
@@ -376,6 +408,12 @@ class CloudClient(
             when {
                 e.code == 401 && e.message?.contains("PIN") == true -> { userToken = null; _needPin.tryEmit(e.message ?: "") }
                 e.code == 401 -> _status.value = NetStatus(LinkState.REVOKED, e.message ?: "Este equipo ya no tiene acceso")
+                // Versión vieja: no se cobró. La pantalla lo explica y ofrece actualizar (el carrito se queda).
+                e.code == com.vitrinapos.data.MinVersion.CODE -> {
+                    val msg = e.message ?: com.vitrinapos.data.MinVersion.blockedText()
+                    _mustUpdate.value = msg
+                    throw com.vitrinapos.data.MustUpdateException(msg)
+                }
             }
             throw e
         } catch (e: IOException) {
@@ -387,6 +425,7 @@ class CloudClient(
                 maybeApplied = maybe,
             )
         }
+        if (_mustUpdate.value != null) _mustUpdate.value = null
         runCatching { pull() }
         return resp.result
     }
@@ -464,7 +503,7 @@ class CloudClient(
     /** Cambios en la cola con la red funcionando: se envían ya (y se trae lo que la nube hizo con ellos). */
     override fun sendPending() {
         if (netDown) { wake.trySend(Unit); return }
-        scope.launch { runCatching { flushOutbox(); pull() } }
+        scope.launch { runCatching { flushOrHold(); pull() } }
     }
 
     // ---------- Equipos ----------

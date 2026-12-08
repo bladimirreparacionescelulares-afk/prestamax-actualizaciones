@@ -595,6 +595,9 @@ fun CheckoutScreen() {
     val cashBlocked = s.requireCash && openCash == null
     var busy by remember { mutableStateOf(false) }
     var confirmEmpty by remember { mutableStateOf(false) }
+    // Versión mínima obligatoria: no se cobró porque esta versión es vieja (el carrito se queda).
+    var mustUpdate by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(app.versionGate) { if (app.versionGate != com.vitrinapos.data.MinVersion.Gate.BLOCKED) mustUpdate = false }
     // Facturación electrónica: tipo de comprobante y datos del comprador.
     var ecfType by remember { mutableStateOf(com.vitrinapos.fiscal.EcfType.CONSUMO) }
     var buyerId by remember(app.cartClient) { mutableStateOf(app.cartClient?.docId ?: "") }
@@ -688,7 +691,11 @@ fun CheckoutScreen() {
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
-                if (it.message == com.vitrinapos.data.Fiscal.NO_COPY) noCopy = true else app.toast("No se pudo guardar la venta: ${it.message}")
+                when {
+                    it is com.vitrinapos.data.MustUpdateException -> mustUpdate = true
+                    it.message == com.vitrinapos.data.Fiscal.NO_COPY -> noCopy = true
+                    else -> app.toast("No se pudo guardar la venta: ${it.message}")
+                }
                 busy = false; return@launch
             }
             val wasGift = hasPackage && gift
@@ -844,7 +851,10 @@ fun CheckoutScreen() {
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val hasPrinter = s.printerId.isNotBlank()
-                Button(
+                if (mustUpdate) {
+                    NotChargedCard()
+                    UpdateNowCta(app)
+                } else Button(
                     onClick = { pay(print = hasPrinter && s.autoPrint) },
                     enabled = canPay,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -868,7 +878,7 @@ fun CheckoutScreen() {
                         Spacer(Modifier.width(4.dp))
                         Text("Vaciar carrito", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 16.sp)
                     }
-                    if (hasPrinter && s.autoPrint) OutlinedButton(
+                    if (hasPrinter && s.autoPrint && !mustUpdate) OutlinedButton(
                         onClick = { pay(print = false) }, enabled = canPay,
                         modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),

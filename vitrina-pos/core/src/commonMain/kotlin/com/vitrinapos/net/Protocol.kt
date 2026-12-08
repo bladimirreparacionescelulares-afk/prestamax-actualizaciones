@@ -60,6 +60,8 @@ data class ApiResponse(
      * no se usó y queda para anular ante la DGII.
      */
     val orphanEncf: String = "",
+    /** Versión mínima obligatoria (solo en la nube, con los cambios): null si no se pide ninguna. */
+    val required: MinVersionInfo? = null,
 )
 
 /**
