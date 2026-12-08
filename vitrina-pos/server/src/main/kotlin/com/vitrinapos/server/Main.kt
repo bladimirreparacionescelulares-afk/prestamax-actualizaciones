@@ -46,7 +46,7 @@ fun main() {
     val server = VitrinaServer(config, control, tenants, mailer, backups)
     // Vigilancia (2.7g): revisa cada 5 minutos y avisa por correo.
     server.monitor.start()
-    Thread({ runCatching { server.startFiscal() }.onFailure { log.error("No se pudo arrancar el envío a la DGII", it) } }, "dgii").apply { isDaemon = true }.start()
+    Thread({ runCatching { server.grandfatherPharmacy() }.onFailure { log.error("No se pudo revisar las farmacias", it) }; runCatching { server.startFiscal() }.onFailure { log.error("No se pudo arrancar el envío a la DGII", it) } }, "dgii").apply { isDaemon = true }.start()
 
     // Copias de todos los negocios y de la base central cada noche a las 3:00 a. m. (hora de República Dominicana).
     val scheduler = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "copias").apply { isDaemon = true } }

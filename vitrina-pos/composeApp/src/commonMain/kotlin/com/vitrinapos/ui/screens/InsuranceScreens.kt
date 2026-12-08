@@ -106,7 +106,7 @@ private fun avatarColor(name: String): Color {
 }
 
 @Composable
-private fun InsurerAvatar(name: String, id: Long, size: Int = 42) {
+internal fun InsurerAvatar(name: String, id: Long, size: Int = 42) {
     val c = avatarColor(name)
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(c.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
         Text(Insurance.initials(name), color = c, fontWeight = FontWeight.Black, fontSize = (size / 3).sp)
@@ -426,7 +426,7 @@ fun InsuranceScreen() {
     }
 }
 
-private fun shortState(r: InsurerSummary): String = when {
+internal fun shortState(r: InsurerSummary): String = when {
     r.waiting.isNotEmpty() && r.open.isNotEmpty() -> "${r.open.size} por reclamar · esperando pago"
     r.waiting.isNotEmpty() -> "esperando pago"
     r.open.isNotEmpty() -> "${r.open.size} aut. · reclamar"

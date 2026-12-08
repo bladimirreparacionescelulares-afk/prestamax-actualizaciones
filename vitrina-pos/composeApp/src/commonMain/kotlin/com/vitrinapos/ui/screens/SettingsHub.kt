@@ -80,7 +80,7 @@ internal class SettingsEntry(
     val subtitle: (AppState) -> String,
 ) {
     fun visible(app: AppState, admin: Boolean): Boolean = (!adminOnly || admin) && (target == null || app.allows(target)) &&
-        (key != "plan" || app.graph.cloud != null) && (key != "seguros" || app.settingsNow.modInsurance)
+        (key != "plan" || app.graph.cloud != null) && (key != "seguros" || app.insuranceOn())
     fun matches(q: String): Boolean {
         val n = norm(q)
         return n.isBlank() || norm("$title $hint $words").contains(n)

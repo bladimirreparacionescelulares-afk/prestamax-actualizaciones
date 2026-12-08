@@ -15,9 +15,10 @@
   function esc(t) { var d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; }
   var names = { facturacion: 'Facturación electrónica e-CF', inventario: 'Inventario y cotizaciones', taller: 'Taller de reparaciones', imei: 'IMEI y seriales',
     variantes: 'Variantes (talla, color)', carwash: 'Turnos, bahías y lavadores', spa: 'Agenda, paquetes y terapeutas', etiquetas: 'Etiquetas con código de barras',
-    actividad: 'Empleados y actividad', ventas: 'Ventas, caja y reportes' };
-  var order = ['facturacion', 'inventario', 'taller', 'imei', 'carwash', 'spa', 'variantes', 'actividad', 'etiquetas', 'ventas'];
-  var icons = { lavadero: '🚗', spa: '💆' };
+    actividad: 'Empleados y actividad', ventas: 'Ventas, caja y reportes',
+    farmacia: 'Lotes, vencimientos y controlados', seguros: 'Ventas con seguro (ARS)' };
+  var order = ['seguros', 'farmacia', 'facturacion', 'inventario', 'taller', 'imei', 'carwash', 'spa', 'variantes', 'actividad', 'etiquetas', 'ventas'];
+  var icons = { lavadero: '🚗', spa: '💆', farmacia: '💊' };
   var data = null, period = 'm';
   function feats(p) {
     var mods = p.modules || [];

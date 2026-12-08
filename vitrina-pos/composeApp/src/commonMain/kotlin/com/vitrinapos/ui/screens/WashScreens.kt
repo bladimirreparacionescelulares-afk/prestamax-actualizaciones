@@ -79,7 +79,7 @@ import kotlinx.coroutines.launch
 
 /** La hora de ahora, al día cada 30 segundos (para los minutos de espera y de lavado). */
 @Composable
-private fun rememberNow(): Long {
+internal fun rememberNow(): Long {
     val now by produceState(Time.now()) { while (true) { delay(30_000); value = Time.now() } }
     return now
 }

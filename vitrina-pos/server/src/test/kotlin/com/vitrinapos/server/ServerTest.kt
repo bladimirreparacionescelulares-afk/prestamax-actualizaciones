@@ -176,13 +176,54 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, c.op(Op.OpenCash(0, "", ""), t.token, ut.token).status)
     }
 
+    /** Plan Farmacia: trae medicamentos y seguros; sin él el servidor no los deja usar; una farmacia en otro plan los recibe como extra. */
+    @Test
+    fun planFarmacia() = testApplication {
+        val c = api()
+        val offer = c.get("/v1/planes").body<PublicPlans>()
+        val f = offer.plans.first { it.id == "farmacia" }
+        assertTrue("farmacia" in f.modules && "seguros" in f.modules && "facturacion" in f.modules)
+        assertTrue(offer.plans.filter { it.id != "farmacia" }.none { "farmacia" in it.modules || "seguros" in it.modules })
+
+        // Una tienda en plan Negocio: aseguradoras y lotes, rechazados.
+        val shop = c.postJson("/v1/cuentas", SignupRequest("tienda@colmado.com", "Clave2026", "Ana", "Colmado Ana", "COLMADO", "1234", "Caja", "Android", plan = "negocio")).body<DeviceCredentials>()
+        val t = c.deviceToken(shop)
+        val admin = server.tenants.repo(shop.businessId).db.appUserQueries.selectAll().executeAsList().single()
+        val ut: UserTokenResponse = c.userToken(t.token, admin.id, "1234").body()
+        val ins = c.op(Op.SaveInsurer(null, "ARS Humano", "", 80, 30), t.token, ut.token)
+        assertEquals(HttpStatusCode.Forbidden, ins.status)
+        assertTrue(ins.bodyAsText().contains("Seguros (ARS)"))
+        assertEquals(HttpStatusCode.Forbidden, c.op(Op.SaveLot(null, 1, "L1", System.currentTimeMillis(), 1.0), t.token, ut.token).status)
+
+        // Una farmacia con el plan Farmacia: llega con los dos módulos encendidos y puede registrar su ARS.
+        val ph = c.postJson("/v1/cuentas", SignupRequest("farmacia@angeles.com", "Clave2026", "Luis", "Farmacia Los Ángeles", "PHARMACY", "1234", "Caja", "Android", plan = "farmacia")).body<DeviceCredentials>()
+        val pt = c.deviceToken(ph)
+        assertTrue("farmacia" in pt.entitlements.modules && "seguros" in pt.entitlements.modules)
+        val st = server.tenants.repo(ph.businessId).settings.value
+        assertTrue(st.modPharma && st.modInsurance)
+        val padmin = server.tenants.repo(ph.businessId).db.appUserQueries.selectAll().executeAsList().single()
+        val put: UserTokenResponse = c.userToken(pt.token, padmin.id, "1234").body()
+        assertEquals(HttpStatusCode.OK, c.op(Op.SaveInsurer(null, "ARS Humano", "", 80, 30), pt.token, put.token).status)
+
+        // Una farmacia que eligió otro plan recibe medicamentos y seguros como extra (no se le corta nada).
+        val ph2 = c.postJson("/v1/cuentas", SignupRequest("farmacia@sanrafael.com", "Clave2026", "Rosa", "Farmacia San Rafael", "PHARMACY", "1234", "Caja", "Android", plan = "negocio")).body<DeviceCredentials>()
+        assertEquals(listOf("farmacia", "seguros"), server.control.extraModules(ph2.businessId).sorted())
+
+        // Quien ya los tenía encendidos antes del plan los conserva (una sola vez, al arrancar).
+        server.tenants.use(shop.businessId) { it.applyLocal(Op.SaveSettings(mapOf("modPharma" to "true")), "Prueba", "Prueba") }
+        server.control.setSetting("migrado.farmacia", "0")
+        server.grandfatherPharmacy()
+        assertTrue("farmacia" in server.entitlements(shop.businessId).modules)
+        assertTrue("seguros" !in server.entitlements(shop.businessId).modules)
+    }
+
     /** Planes al crear la cuenta: se ofrecen los públicos, el negocio llega con el plan elegido y Centro de masajes se vende aparte. */
     @Test
     fun planesAlCrearCuentaYMasajesAparte() = testApplication {
         val c = api()
         val offer = c.get("/v1/planes").body<PublicPlans>()
         assertEquals(14, offer.trialDays)
-        assertEquals(listOf("esencial", "negocio", "pro", "spa", "lavadero"), offer.plans.map { it.id })
+        assertEquals(listOf("esencial", "negocio", "pro", "spa", "farmacia", "lavadero"), offer.plans.map { it.id })
         // El plan Lavadero se ofrece con su módulo y el mismo precio del Centro de masajes.
         val lav = offer.plans.first { it.id == "lavadero" }
         val spaPlan = offer.plans.first { it.id == "spa" }

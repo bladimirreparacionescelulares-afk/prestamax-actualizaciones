@@ -181,24 +181,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                 1 -> {
                     Text("¿Qué tipo de negocio tienes?", style = MaterialTheme.typography.headlineSmall)
                     Text("Con esto preparamos la app. Lo puedes cambiar cuando quieras en Configuración.", color = AppTheme.extra.muted)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
-                        BusinessType.entries.filter { (it != BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }.forEach { t ->
-                            val sel = type == t
-                            Surface(
-                                onClick = { type = t; mods = t.apply(mods) },
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else AppTheme.extra.line),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(t.icon(), null, tint = MaterialTheme.colorScheme.primary)
-                                    Text(t.title, fontWeight = FontWeight.Bold)
-                                    Text(t.detail, fontSize = 12.sp, color = AppTheme.extra.muted)
-                                }
-                            }
-                        }
-                    }
+                    BusinessTypeGrid(type, 2) { t -> type = t; mods = t.apply(mods) }
                     Button(onClick = { step = 2 }, enabled = type != null, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Text("Continuar", fontSize = 16.sp) }
                 }
                 2 -> {

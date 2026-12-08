@@ -6,12 +6,14 @@ const DAY = 86400000;
 const MODULES = {
   ventas: "Ventas y caja", inventario: "Inventario", taller: "Taller", imei: "IMEI y serie", variantes: "Variantes",
   cotizaciones: "Cotizaciones", etiquetas: "Etiquetas", facturacion: "Facturación electrónica", actividad: "Actividad", multiequipo: "Varios equipos", spa: "Centro de masajes", carwash: "Lavadero",
+  farmacia: "Farmacia", seguros: "Seguros (ARS)",
 };
 const MOD_DESC = {
   inventario: "Compras, conteos, mermas y transferencias", taller: "Órdenes de reparación y garantía", imei: "Control por número de serie",
   variantes: "Tallas, colores y modelos", cotizaciones: "Cotizaciones que se vuelven venta", etiquetas: "Etiquetas con código de barras",
   facturacion: "e-CF ante la DGII desde la nube", actividad: "Quién hizo qué y cuándo", multiequipo: "Varias cajas y celulares a la vez",
   spa: "Paquetes, agenda y terapeutas", carwash: "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos",
+  farmacia: "Lotes y vencimientos, equivalentes, libro de controlados y pedido sugerido", seguros: "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
 };
 const TYPES = { PHONES: "Celulares", REPAIR: "Taller", COLMADO: "Colmado", SUPER: "Supermercado", HARDWARE: "Ferretería", CLOTHES: "Ropa y calzado", PHARMACY: "Farmacia", SPA: "Centro de masajes", CARWASH: "Lavadero", OTHER: "Otro" };
 const STATES = { TRIAL: "Prueba", ACTIVE: "Al día", GRACE: "Pago pendiente", READ_ONLY: "Vencido", SUSPENDED: "Suspendido" };
@@ -540,7 +542,14 @@ function renderPlans() {
           : `<label class="sw"><input type="checkbox" data-p="${esc(p.id)}" data-m="${k}" ${n.modules.includes(k) ? "checked" : ""}><span></span></label>`}</div>`).join("")}
       </div>` : ""}`;
   }
-  $("view").innerHTML = head + body + `
+  // Farmacias que ya usaban medicamentos o seguros antes del plan Farmacia: los tienen como extra sin costo.
+  const pharmaPlan = plans.find((p) => p.modules.includes("farmacia"));
+  const legacy = businesses.filter((b) => b.plan !== pharmaPlan?.id && (b.extras || []).some((k) => k === "farmacia" || k === "seguros"));
+  const legacyCard = pharmaPlan && legacy.length ? `<div class="card" style="margin-top:16px"><h2>Negocios que ya usan farmacia</h2>
+    <p class="small muted">Lo activaron antes de existir el plan. No se les corta: siguen igual hasta que decidas.</p>
+    ${legacy.map((b) => `<div class="mrow"><span><b>${esc(b.name)}</b> <span class="small muted">· ${esc(plans.find((p) => p.id === b.plan)?.name || b.plan)} · usa ${(b.extras || []).filter((k) => k === "farmacia" || k === "seguros").map((k) => MODULES[k]).join(" y ")}</span></span>
+      <button class="btn ghost" data-topharma="${b.id}">Pasar a ${esc(pharmaPlan.name)} ›</button></div>`).join("")}</div>` : "";
+  $("view").innerHTML = head + body + legacyCard + `
     <div id="savebar" class="savebar hidden"><span class="dot"></span><div id="sb-text" class="grow"></div>
       <button class="btn ghost" id="sb-discard">Descartar</button><button class="btn solid" id="sb-save">Guardar cambios</button></div>`;
 
@@ -556,6 +565,15 @@ function renderPlans() {
     updateSaveBar();
   }));
   document.querySelectorAll("[data-sel]").forEach((btn) => btn.addEventListener("click", () => { plansSel = btn.dataset.sel; renderPlans(); }));
+  document.querySelectorAll("[data-topharma]").forEach((btn) => btn.addEventListener("click", async () => {
+    const b = businesses.find((x) => String(x.id) === btn.dataset.topharma);
+    if (!b || !pharmaPlan || !confirm(`¿Pasar ${b.name} al plan ${pharmaPlan.name}? Sus módulos de farmacia quedan incluidos en el plan.`)) return;
+    try {
+      await api(`/negocios/${b.id}/plan`, { method: "POST", body: { plan: pharmaPlan.id } });
+      for (const k of ["farmacia", "seguros"]) if ((b.extras || []).includes(k)) await api(`/negocios/${b.id}/modulos`, { method: "POST", body: { module: k, add: false, monthly: 0 } });
+      await load(); renderPlans(); toast(`${b.name} pasó al plan ${pharmaPlan.name}`);
+    } catch (e) { toast(e.message); }
+  }));
   document.querySelectorAll("[data-edit]").forEach((btn) => btn.addEventListener("click", () => {
     const n = d[btn.dataset.edit];
     modal(`<h2>${esc(n.name)}</h2>

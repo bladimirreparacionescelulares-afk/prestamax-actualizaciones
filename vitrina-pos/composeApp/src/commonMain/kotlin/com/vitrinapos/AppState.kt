@@ -97,6 +97,8 @@ sealed interface Screen {
     data object Memberships : Screen
     /** Inicio del centro de masajes (su espacio de trabajo). */
     data object SpaHome : Screen
+    /** Inicio de la farmacia (su espacio de trabajo). */
+    data object PharmaHome : Screen
     /** Lavadero: inicio, tablero de turnos, turno nuevo o a editar, un turno, servicios y precios, bahías y lavadores. */
     data object WashHome : Screen
     data object WashBoard : Screen
@@ -291,6 +293,25 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         repo.currentUser.value = null
     }
 
+    /** Farmacia: lotes vencidos o que vencen en 30 días (el número del menú). */
+    var expiringLots by mutableStateOf(0)
+
+    /** Mantiene al día el número de lotes por vencer mientras se trabaja en la farmacia. */
+    suspend fun watchExpiringLots() {
+        repo.lotsFlow().collect { lots ->
+            expiringLots = lots.count { it.branchId == repo.branchId && it.qty > 0 && com.vitrinapos.data.Lots.daysLeft(it.expiresAt) <= com.vitrinapos.data.Lots.SOON_DAYS }
+        }
+    }
+
+    /** En la nube: si el plan del negocio (o un extra) trae el módulo. Sin nube, o sin saberlo todavía, sí. */
+    fun planHas(module: String): Boolean = graph.cloud?.plan?.value?.let { module in it.modules } ?: true
+
+    /** Farmacia (lotes, vencimientos, controlados, equivalentes): encendida y, en la nube, incluida en el plan. */
+    fun pharmaOn(s: AppSettings = settingsNow): Boolean = s.modPharma && planHas("farmacia")
+
+    /** Seguros (ARS): encendido y, en la nube, incluido en el plan. */
+    fun insuranceOn(s: AppSettings = settingsNow): Boolean = s.modInsurance && planHas("seguros")
+
     /** Si el módulo de la pantalla está encendido en Configuración → Módulos. */
     fun moduleOn(screen: Screen): Boolean {
         // En la nube, además, el plan del negocio dice qué módulos tiene.
@@ -306,6 +327,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
                 Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
+                Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> "seguros"
+                Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> "farmacia"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.PurchaseEcf, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
@@ -323,7 +346,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
-            Screen.Expiry, Screen.ControlledBook -> s.modPharma
+            Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> s.modPharma
             else -> true
         }
     }

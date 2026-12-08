@@ -169,7 +169,7 @@ fun PosScreen(wide: Boolean) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 SearchBox(
-                    query, { query = it }, if (s.modPharma) "Nombre, código o principio activo" else if (scanner != null) "Buscar por nombre o código" else "Buscar o escanear código (lector USB)",
+                    query, { query = it }, if (app.pharmaOn(s)) "Nombre, código o principio activo" else if (scanner != null) "Buscar por nombre o código" else "Buscar o escanear código (lector USB)",
                     Modifier.weight(1f),
                     onSubmit = {
                         if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
@@ -215,7 +215,7 @@ fun PosScreen(wide: Boolean) {
                             if (group.size > 1) ProductListRow(p, group.sumOf { app.qtyInCart(it.id) }, variants = group.size, onAdd = { app.variantPicker = p.variantGroup }, onEdit = {})
                             else ProductListRow(
                                 p, app.qtyInCart(p.id), onAdd = { app.tapProduct(p) },
-                                onEdit = { if (s.modPharma && p.activeIngredient.isNotBlank()) equiv = p else if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
+                                onEdit = { if (app.pharmaOn(s) && p.activeIngredient.isNotBlank()) equiv = p else if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
                                 onRemove = { app.removeOne(p.id) },
                             )
                         }
@@ -231,7 +231,7 @@ fun PosScreen(wide: Boolean) {
                             if (group.size > 1) VariantTile(p, group, group.sumOf { app.qtyInCart(it.id) }) { app.variantPicker = p.variantGroup }
                             else ProductTile(
                                 p, app.qtyInCart(p.id), onAdd = { app.tapProduct(p) },
-                                onEdit = { if (s.modPharma && p.activeIngredient.isNotBlank()) equiv = p else if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
+                                onEdit = { if (app.pharmaOn(s) && p.activeIngredient.isNotBlank()) equiv = p else if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
                                 onRemove = { app.removeOne(p.id) },
                             )
                         }
@@ -349,7 +349,7 @@ fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> 
             val detail = when {
                 variants > 0 -> "$variants opciones"
                 // Farmacia: el principio activo y el laboratorio, para reconocer el genérico.
-                app.settings.modPharma && p.activeIngredient.isNotBlank() -> listOfNotNull(listOf(p.activeIngredient, p.strength).filter { it.isNotBlank() }.joinToString(" "),
+                app.pharmaOn(app.settings) && p.activeIngredient.isNotBlank() -> listOfNotNull(listOf(p.activeIngredient, p.strength).filter { it.isNotBlank() }.joinToString(" "),
                     p.lab.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} und" else null).joinToString(" · ")
                 else -> listOfNotNull(p.code.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} ${if (p.stock == 1.0) "unidad" else "und"}" else null).joinToString(" · ")
             }
@@ -766,8 +766,8 @@ fun CheckoutScreen() {
                     com.vitrinapos.ui.components.TextInput(giftFrom, { giftFrom = it }, "De parte de")
                 } else if (app.cartClient == null) Text("Elige el cliente (arriba) para que el paquete quede en su ficha.", fontSize = 12.sp, color = AppTheme.extra.warn)
             }
-            if (s.modPharma) CheckoutControlled()
-            if (s.modInsurance) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
+            if (app.pharmaOn(s)) CheckoutControlled()
+            if (app.insuranceOn(s)) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
             if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)
             if (due == 0L && prepaidTotal > 0) Text("Toda la venta ya está pagada en línea.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)

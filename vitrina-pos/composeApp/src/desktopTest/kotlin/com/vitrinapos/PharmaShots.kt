@@ -2,6 +2,8 @@ package com.vitrinapos
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -119,5 +121,21 @@ class PharmaShots {
         shot(dir, "libro-pc", 1440, 900, app { it.open(Screen.ControlledBook) })
         shot(dir, "pedido-cel", 412, 1300, app { it.open(Screen.Reorder) })
         shot(dir, "pedido-pc", 1440, 900, app { it.open(Screen.Reorder) })
+        // 1.75: la farmacia abre en su propio espacio (inicio, menú y barra de abajo).
+        shot(dir, "farmacia-inicio-cel", 412, 1250, app { })
+        shot(dir, "farmacia-inicio-pc", 1440, 900, app { })
+        for (dark in listOf(false, true)) shot(dir, "tipos-" + (if (dark) "oscuro" else "claro"), 412, 1000) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalAppState provides st) {
+                com.vitrinapos.ui.theme.VitrinaTheme(dark = dark) {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp)) {
+                            com.vitrinapos.ui.screens.BusinessTypeGrid(BusinessType.PHARMACY, 2) {}
+                            androidx.compose.foundation.layout.Spacer(Modifier.padding(8.dp))
+                            com.vitrinapos.ui.screens.LockedSwitchRow("Seguros (ARS)", "Cobrar con seguro, reclamaciones y glosas", "Plan Farmacia") {}
+                        }
+                    }
+                }
+            }
+        }
     }
 }

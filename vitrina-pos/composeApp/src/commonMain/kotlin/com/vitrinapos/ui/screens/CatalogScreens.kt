@@ -348,7 +348,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                         if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) scaleCode.trim() else "",
                         shelfDays.toIntOrNull() ?: 0,
                     ),
-                    drug = if (s.modPharma && !isService) drug else null,
+                    drug = if (app.pharmaOn(s) && !isService) drug else null,
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -486,7 +486,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
 
             if (sellsByPack) PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null)
 
-            if (s.modPharma && !isService) DrugFields(drug) { drug = it }
+            if (app.pharmaOn(s) && !isService) DrugFields(drug) { drug = it }
 
             if (!isService) SectionTitle("Inventario")
             if (!isService && !serialized) AppCard(onClick = { trackStock = !trackStock }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
@@ -542,7 +542,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     QtyInput(minStock, { minStock = it }, "Avisar cuando queden", Modifier.weight(1f))
                 }
             }
-            if (s.modPharma && !isService && trackStock && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
+            if (app.pharmaOn(s) && !isService && trackStock && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
             if (!isService) ProductScaleSection(unit, { unit = it }, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it },
                 products.filter { it.id != id }, price)
             if (isService || !com.vitrinapos.data.Scale.isWeight(unit)) DropdownField("Unidad", unit, units, { it }, { unit = it ?: "und" }, noneLabel = null)

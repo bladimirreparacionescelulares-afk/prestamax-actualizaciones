@@ -25,6 +25,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PointOfSale
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.MoveToInbox
+import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.LocalPharmacy
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Description
@@ -75,10 +83,17 @@ import com.vitrinapos.Screen
 enum class Workspace(val title: String, val icon: ImageVector, val dark: Color, val accent: Color, val home: Screen) {
     CARWASH("Lavadero", Icons.Rounded.LocalCarWash, Color(0xFF0D2A40), Color(0xFF36C2F0), Screen.WashHome),
     SPA("Masajes", Icons.Rounded.Spa, Color(0xFF3D2438), Color(0xFFE79BB8), Screen.SpaHome),
+    PHARMACY("Farmacia", Icons.Rounded.LocalPharmacy, Color(0xFF0F2A3F), Color(0xFF3FD1B0), Screen.PharmaHome),
 }
 
 /** Una opción del menú del módulo: una pantalla o una acción (escanear, nuevo turno). */
-class ModuleItem(val label: String, val icon: ImageVector, val screen: Screen? = null, val count: (AppState) -> Int = { 0 }, val action: ((AppState) -> Unit)? = null)
+class ModuleItem(
+    val label: String, val icon: ImageVector, val screen: Screen? = null, val count: (AppState) -> Int = { 0 }, val action: ((AppState) -> Unit)? = null,
+    /** Título del grupo que empieza con esta opción (menú de la computadora). */
+    val section: String? = null,
+    /** En la barra de abajo: el botón grande del centro. */
+    val raised: Boolean = false,
+)
 
 /** Acción de escanear del módulo (la cámara del celular o de la computadora); la pone la pantalla del módulo. */
 var moduleScan: (() -> Unit)? = null
@@ -114,6 +129,20 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
         ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),
     )
+    Workspace.PHARMACY -> listOf(
+        ModuleItem("Inicio", Icons.Rounded.Home, Screen.PharmaHome),
+        ModuleItem("Vender", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
+        ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
+        ModuleItem("Medicamentos", Icons.Rounded.Medication, Screen.Catalog, section = "MEDICAMENTOS"),
+        ModuleItem("Recibir mercancía", Icons.Rounded.MoveToInbox, action = { it.open(Screen.StockEntry()) }),
+        ModuleItem("Vencimientos", Icons.Rounded.EventBusy, Screen.Expiry, count = { it.expiringLots }),
+        ModuleItem("Pedido sugerido", Icons.Rounded.PlaylistAdd, Screen.Reorder),
+        ModuleItem("Controlados", Icons.Rounded.MenuBook, Screen.ControlledBook),
+        ModuleItem("Seguros por cobrar", Icons.Rounded.HealthAndSafety, Screen.Insurance, section = "SEGUROS"),
+        ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients, section = "NEGOCIO"),
+        ModuleItem("Caja", Icons.Rounded.PointOfSale, Screen.Cash),
+        ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports),
+    )
 }
 
 /** Barra de abajo del módulo en el celular (4 opciones y "Menú"). */
@@ -130,12 +159,20 @@ private fun bottomItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Nueva", Icons.Rounded.Add, action = { it.open(Screen.AppointmentForm()) }),
         ModuleItem("Cobrar", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
     )
+    Workspace.PHARMACY -> listOf(
+        ModuleItem("Inicio", Icons.Rounded.Home, Screen.PharmaHome),
+        ModuleItem("Medicinas", Icons.Rounded.Medication, Screen.Catalog),
+        ModuleItem("Vender", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }, raised = true),
+        ModuleItem("Seguros", Icons.Rounded.HealthAndSafety, Screen.Insurance),
+        ModuleItem("Vencimientos", Icons.Rounded.EventBusy, Screen.Expiry, count = { it.expiringLots }),
+    )
 }
 
 /** El módulo al que pertenece una pantalla (al elegirla en un menú): sigue en el módulo si es una de sus opciones. */
 fun workspaceOf(screen: Screen, current: Workspace?): Workspace? = when {
     screen == Screen.WashHome || screen == Screen.WashBoard || screen == Screen.WashServices || screen == Screen.WashSetup -> Workspace.CARWASH
     screen == Screen.SpaHome || screen == Screen.Spa || screen == Screen.Agenda || screen == Screen.Memberships -> Workspace.SPA
+    screen == Screen.PharmaHome -> Workspace.PHARMACY
     current != null && moduleItems(current).any { it.screen == screen } -> current
     else -> null
 }
@@ -164,6 +201,8 @@ fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
         Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             moduleItems(ws).filter { it.screen == null || app.allows(it.screen) }.forEach { item ->
+                item.section?.let { Text(it, color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp)) }
                 val on = item.selected(app)
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
@@ -259,9 +298,9 @@ fun ModuleBottomBar(app: AppState, ws: Workspace) {
     val ex = com.vitrinapos.ui.theme.AppTheme.extra
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(70.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            bottomItems(ws).forEach { item ->
+            bottomItems(ws).filter { it.screen == null || app.allows(it.screen) }.take(4).forEach { item ->
                 val on = item.selected(app) && app.stack.isEmpty()
-                val center = item.action != null && item.icon == Icons.Rounded.Add
+                val center = item.raised || (item.action != null && item.icon == Icons.Rounded.Add)
                 Column(Modifier.weight(1f).fillMaxHeight().clickable { item.go(app) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     if (center) {
                         Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {

@@ -134,7 +134,8 @@ private val sideItems = listOf(
 
 /** Pantallas que ocupan todo el alto (sin barra de pestañas). */
 private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || this is Screen.Pos || this is Screen.Taller || this is Screen.More ||
-    this is Screen.WashHome || this is Screen.WashBoard || this is Screen.SpaHome || this is Screen.Agenda
+    this is Screen.WashHome || this is Screen.WashBoard || this is Screen.SpaHome || this is Screen.Agenda ||
+    this is Screen.PharmaHome || this is Screen.Insurance || this is Screen.Expiry
 
 /** Lo que un negocio de un solo módulo no usa: no se muestra en su menú (queda en "Otras funciones" si es un módulo). */
 private fun hiddenFor(type: String, s: Screen): Boolean =
@@ -228,7 +229,7 @@ private fun MainShell(app: AppState) {
     PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.tab != Screen.Home) { app.back() }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); app.autoCheckUpdates() }
     val mods = app.settings
-    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa) {
+    LaunchedEffect(mods.modTaller, mods.modQuotes, mods.modLabels, mods.modImei, mods.modCarwash, mods.modSpa, mods.modPharma, mods.modInsurance) {
         if (!app.moduleOn(app.tab)) app.selectTab(Screen.Home)
         if (app.stack.any { !app.moduleOn(it) }) app.selectTab(Screen.Home)
     }
@@ -247,6 +248,7 @@ private fun MainShell(app: AppState) {
         }
     }
     if (app.washScanOpen) com.vitrinapos.ui.screens.WashScanDialog(app)
+    if (app.workspace == com.vitrinapos.ui.Workspace.PHARMACY) LaunchedEffect(Unit) { app.watchExpiringLots() }
     // Masajes: el código de una reserva ("R-7K3P") pasado por el lector abre la reserva.
     if (app.workspace == com.vitrinapos.ui.Workspace.SPA) {
         val spaScope = rememberCoroutineScope()
@@ -266,6 +268,7 @@ private fun MainShell(app: AppState) {
         when {
             mods.businessType == com.vitrinapos.data.BusinessType.CARWASH.name && mods.modCarwash && app.allows(Screen.WashHome) -> app.selectTab(Screen.WashHome)
             mods.businessType == com.vitrinapos.data.BusinessType.SPA.name && mods.modSpa && app.allows(Screen.SpaHome) -> app.selectTab(Screen.SpaHome)
+            mods.businessType == com.vitrinapos.data.BusinessType.PHARMACY.name && app.pharmaOn(mods) && app.allows(Screen.PharmaHome) -> app.selectTab(Screen.PharmaHome)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -423,6 +426,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.InsuranceClaimDetail -> com.vitrinapos.ui.screens.InsuranceClaimDetailScreen(screen.claimId)
         is Screen.SettingsSection -> SettingsScreen(screen.key)
         Screen.SpaHome -> com.vitrinapos.ui.screens.SpaHomeScreen()
+        Screen.PharmaHome -> com.vitrinapos.ui.screens.PharmaHomeScreen()
         Screen.WashHome -> com.vitrinapos.ui.screens.WashHomeScreen()
         Screen.WashBoard -> com.vitrinapos.ui.screens.WashBoardScreen()
         is Screen.WashTicketForm -> com.vitrinapos.ui.screens.WashTicketFormScreen(screen.id, screen.plate)

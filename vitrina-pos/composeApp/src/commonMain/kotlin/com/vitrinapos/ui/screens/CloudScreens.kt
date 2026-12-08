@@ -685,7 +685,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
 
 /** Módulos que usa cada tipo de negocio (para sugerir el plan). */
 private fun modulesFor(t: BusinessType?): List<String> = if (t == null) emptyList() else listOfNotNull(
-    "taller".takeIf { t.taller }, "imei".takeIf { t.imei }, "spa".takeIf { t.spa }, "carwash".takeIf { t.carwash }, "variantes".takeIf { t.variants }, "cotizaciones".takeIf { t.quotes },
+    "taller".takeIf { t.taller }, "imei".takeIf { t.imei }, "spa".takeIf { t.spa }, "carwash".takeIf { t.carwash }, "farmacia".takeIf { t.pharma }, "seguros".takeIf { t.insurance }, "variantes".takeIf { t.variants }, "cotizaciones".takeIf { t.quotes },
 )
 
 /** El primer plan (en el orden del panel) que trae todo lo que usa ese tipo de negocio; si ninguno, el más completo. */
@@ -753,7 +753,7 @@ private val MODULE_NAMES = mapOf(
     "ventas" to "Ventas y caja", "inventario" to "Inventario", "taller" to "Taller", "imei" to "IMEI y serie",
     "variantes" to "Variantes", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas",
     "facturacion" to "Facturación electrónica", "actividad" to "Actividad", "multiequipo" to "Varios equipos", "spa" to "Centro de masajes",
-    "carwash" to "Lavadero",
+    "carwash" to "Lavadero", "farmacia" to "Farmacia", "seguros" to "Seguros (ARS)",
 )
 
 /** Nombre de un módulo del plan para mostrarlo. */

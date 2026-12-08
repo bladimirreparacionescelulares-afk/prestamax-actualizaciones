@@ -3,6 +3,7 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.LocalPharmacy
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Storefront
@@ -157,9 +160,9 @@ fun WizardTitle(title: String, subtitle: String?, wide: Boolean) {
 @Composable
 fun BusinessTypeGrid(selected: BusinessType?, columns: Int, onSelect: (BusinessType) -> Unit) {
     val types = BusinessType.entries.filter { (it != BusinessType.SPA || com.vitrinapos.Features.SPA) && (it != BusinessType.CARWASH || com.vitrinapos.Features.CARWASH) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         types.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEach { t -> TypeTile(t, t == selected, Modifier.weight(1f).fillMaxHeight()) { onSelect(t) } }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -167,26 +170,47 @@ fun BusinessTypeGrid(selected: BusinessType?, columns: Int, onSelect: (BusinessT
     }
 }
 
+/** Color de cada tipo de negocio (el ícono va en degradado de [first] a [second]). */
+internal fun BusinessType.colors(): Pair<Color, Color> = when (this) {
+    BusinessType.PHONES -> Color(0xFF3557C9) to Color(0xFF5B7CF0)
+    BusinessType.REPAIR -> Color(0xFF6A4BD6) to Color(0xFF8F74F0)
+    BusinessType.COLMADO -> Color(0xFFE0701B) to Color(0xFFF59A3F)
+    BusinessType.SUPER -> Color(0xFF16855F) to Color(0xFF2FB383)
+    BusinessType.HARDWARE -> Color(0xFFA35A12) to Color(0xFFCF8433)
+    BusinessType.CLOTHES -> Color(0xFFCF3F6B) to Color(0xFFEF6D93)
+    BusinessType.PHARMACY -> Color(0xFF0D8F78) to Color(0xFF21B59A)
+    BusinessType.SPA -> Color(0xFF9A4677) to Color(0xFFC76AA0)
+    BusinessType.CARWASH -> Color(0xFF0F7FA8) to Color(0xFF28A9D6)
+    BusinessType.OTHER -> Color(0xFF5F6B68) to Color(0xFF87938F)
+}
+
+/** Tarjeta de un tipo de negocio: ícono con su color y un brillo suave arriba; la elegida, con borde de su color y ✓. */
 @Composable
 private fun TypeTile(t: BusinessType, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val ex = AppTheme.extra
-    val primary = MaterialTheme.colorScheme.primary
-    Surface(
-        onClick = onClick, modifier = modifier, shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) primary else ex.line),
+    val (c1, c2) = t.colors()
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier.then(if (selected) Modifier.border(4.dp, c1.copy(alpha = if (ex.isDark) 0.28f else 0.18f), RoundedCornerShape(21.dp)).padding(3.dp) else Modifier.padding(3.dp))
+            .clip(shape).background(MaterialTheme.colorScheme.surface)
+            .border(if (selected) 2.dp else 1.dp, if (selected) c1 else ex.line, shape)
+            .clickable(onClick = onClick),
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to c1.copy(alpha = if (ex.isDark) 0.22f else 0.12f), 0.55f to Color.Transparent)))
+        Column(Modifier.padding(12.dp)) {
             Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (selected) primary else MaterialTheme.colorScheme.surfaceContainer),
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2))),
                 contentAlignment = Alignment.Center,
-            ) { Icon(t.icon(), null, tint = if (selected) Color.White else MaterialTheme.colorScheme.secondary, modifier = Modifier.size(21.dp)) }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(t.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp)
-                Text(t.detail, fontSize = 12.sp, color = ex.muted, lineHeight = 15.sp, modifier = Modifier.padding(top = 2.dp))
-            }
+            ) { Icon(t.icon(), null, tint = Color.White, modifier = Modifier.size(25.dp)) }
+            Spacer(Modifier.height(10.dp))
+            Text(t.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp)
+            Text(t.detail, fontSize = 11.5.sp, color = ex.muted, lineHeight = 15.sp, modifier = Modifier.padding(top = 3.dp))
         }
+        if (selected) Box(
+            Modifier.align(Alignment.TopEnd).padding(10.dp).size(24.dp).clip(RoundedCornerShape(12.dp)).background(c1),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Check, "Elegido", tint = Color.White, modifier = Modifier.size(16.dp)) }
     }
 }
 
@@ -197,8 +221,9 @@ private val FEATURES = mapOf(
     "ventas" to "Ventas y caja", "inventario" to "Inventario", "taller" to "Taller de reparación", "imei" to "IMEI y serie",
     "variantes" to "Variantes", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas", "facturacion" to "Facturación electrónica",
     "actividad" to "Actividad", "multiequipo" to "Varios equipos", "spa" to "Paquetes y agenda", "carwash" to "Lavadero",
+    "farmacia" to "Lotes, vencimientos y controlados", "seguros" to "Ventas con seguro (ARS)",
 )
-private val FEATURE_ORDER = listOf("ventas", "spa", "carwash", "taller", "imei", "facturacion", "inventario", "cotizaciones", "variantes", "multiequipo", "actividad", "etiquetas")
+private val FEATURE_ORDER = listOf("ventas", "seguros", "farmacia", "spa", "carwash", "taller", "imei", "facturacion", "inventario", "cotizaciones", "variantes", "multiequipo", "actividad", "etiquetas")
 
 /**
  * Qué trae el plan, sin repetir: "Todo lo de Esencial, más: …" (el plan anterior más grande que cabe en este).
@@ -426,12 +451,13 @@ fun SignupSummary(type: BusinessType?, business: String, planName: String?, tria
 // ---------- Planes: rediseño (celular primero) ----------
 
 /** Plan para un tipo de negocio (masajes, lavadero); los demás son generales. */
-fun isSpecialized(p: PublicPlan) = "spa" in p.modules || "carwash" in p.modules
+fun isSpecialized(p: PublicPlan) = "spa" in p.modules || "carwash" in p.modules || "farmacia" in p.modules
 
 /** Ícono y color de cada plan. */
 private fun planLook(p: PublicPlan): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when {
     "carwash" in p.modules -> Icons.Rounded.LocalCarWash to Color(0xFF1E88C7)
     "spa" in p.modules -> Icons.Rounded.Spa to Color(0xFFC2477E)
+    "farmacia" in p.modules -> Icons.Rounded.LocalPharmacy to Color(0xFF0D8F78)
     "facturacion" in p.modules || "taller" in p.modules -> Icons.Rounded.RocketLaunch to Color(0xFFE07B1F)
     "inventario" in p.modules -> Icons.Rounded.Inventory2 to Color(0xFF0E7C66)
     else -> Icons.Rounded.Storefront to Color(0xFF3F6FD8)
@@ -441,6 +467,7 @@ private fun planLook(p: PublicPlan): Pair<androidx.compose.ui.graphics.vector.Im
 private fun planShort(p: PublicPlan): String = when {
     "carwash" in p.modules -> "Turnos, bahías y lavadores"
     "spa" in p.modules -> "Paquetes, agenda y terapeutas"
+    "farmacia" in p.modules -> "Seguros (ARS), lotes y controlados"
     "facturacion" in p.modules || "taller" in p.modules -> "Todo, con facturación DGII"
     "inventario" in p.modules -> "Inventario y varios equipos"
     p.maxDevices == 1 -> "Vender y cobrar en 1 equipo"
@@ -451,6 +478,7 @@ private fun planShort(p: PublicPlan): String = when {
 fun planFeatures(p: PublicPlan, plans: List<PublicPlan>): List<String> = when {
     "carwash" in p.modules -> listOf("Turnos y bahías", "Lavadores y comisiones", "Reservas en línea", "Membresías", "Pantalla de turnos", "Ventas, caja e inventario")
     "spa" in p.modules -> listOf("Paquetes de sesiones", "Agenda y terapeutas", "Cabinas", "Comisiones", "Reservas en línea", "Ventas, caja e inventario")
+    "farmacia" in p.modules -> listOf("Ventas con seguro (ARS)", "Lotes y vencimientos", "Libro de controlados", "Equivalentes", "Pedido sugerido", "Facturación electrónica")
     else -> planIncludes(p, plans).let { (base, names) -> listOfNotNull(base?.let { "Todo lo de ${it.name}" }) + names }
 }
 

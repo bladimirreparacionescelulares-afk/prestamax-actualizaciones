@@ -202,6 +202,23 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
      * Al arrancar: anota los negocios con facturación electrónica para que el despachador los revise (sin abrirlos todos a la vez)
      * y arranca el despachador.
      */
+    /**
+     * Una sola vez (al llegar el plan Farmacia): los negocios que ya usaban medicamentos o seguros sin ese plan
+     * los conservan como módulo extra sin costo, para no cortarles nada. Desde el panel se pasan al plan Farmacia.
+     */
+    fun grandfatherPharmacy() {
+        if (control.setting(PHARMA_DONE) == "1") return
+        control.allBusinesses().filter { tenants.exists(it.id) }.forEach { b ->
+            runCatching {
+                val st = tenants.use(b.id) { it.currentSettings() }
+                val mods = entitlements(b.id).modules
+                if (st.modPharma && Modules.PHARMA !in mods) control.addExtraModule(b.id, Modules.PHARMA, 0)
+                if (st.modInsurance && Modules.INSURANCE !in mods) control.addExtraModule(b.id, Modules.INSURANCE, 0)
+            }.onFailure { log.warn("No se pudo revisar farmacia en el negocio {}: {}", b.id, it.message) }
+        }
+        control.setSetting(PHARMA_DONE, "1")
+    }
+
     fun startFiscal() {
         val d = dispatcher ?: FiscalDispatcher(tenants, { id -> runCatching { Modules.FISCAL in entitlements(id).modules }.getOrDefault(false) }).also { dispatcher = it }
         markFiscalBusinesses()
@@ -245,9 +262,9 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         val plan = chosenPlan(r.plan)
         val (accountId, businessId) = control.createAccount(email, Secure.hashPassword(r.password), r.name, r.businessName, type?.name ?: "", plan, config.trialDays, periodOf(r.period))
         seedBusiness(businessId, r.businessName, type, r.name, r.ownerPin, plan)
-        // Lavadero o centro de masajes: su módulo es extra (no viene en los planes) y se activa solo al elegir ese negocio.
+        // Lavadero, centro de masajes o farmacia: su módulo es extra (no viene en los planes) y se activa solo al elegir ese negocio.
         val planModules = control.plan(plan)?.modules.orEmpty()
-        for ((wanted, module) in listOf(type?.carwash to Modules.CARWASH, type?.spa to Modules.SPA)) {
+        for ((wanted, module) in listOf(type?.carwash to Modules.CARWASH, type?.spa to Modules.SPA, type?.pharma to Modules.PHARMA, type?.insurance to Modules.INSURANCE)) {
             if (wanted == true && module !in planModules) control.addExtraModule(businessId, module, control.setting("extra.precio.$module")?.toLongOrNull() ?: 0)
         }
         log.info("Cuenta nueva {} · negocio {}", accountId, businessId)
@@ -280,6 +297,8 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
         repo.saveSettings(typed.copy(
             modSpa = typed.modSpa || (plan != null && Modules.SPA in plan.modules),
             modCarwash = typed.modCarwash || (plan != null && Modules.CARWASH in plan.modules),
+            modPharma = typed.modPharma || (plan != null && Modules.PHARMA in plan.modules),
+            modInsurance = typed.modInsurance || (plan != null && Modules.INSURANCE in plan.modules),
         ))
         repo.saveUser(null, ownerName.trim(), ownerPin, Roles.ADMIN, true)
     }
@@ -379,7 +398,9 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     companion object {
         /** Módulo del plan → interruptor en Configuración → Módulos de la app. */
         private val MODULE_SETTING = mapOf(Modules.SPA to "modSpa", Modules.CARWASH to "modCarwash", Modules.WORKSHOP to "modTaller", Modules.IMEI to "modImei",
-            Modules.VARIANTS to "modVariants", Modules.QUOTES to "modQuotes", Modules.LABELS to "modLabels")
+            Modules.VARIANTS to "modVariants", Modules.QUOTES to "modQuotes", Modules.LABELS to "modLabels",
+            Modules.PHARMA to "modPharma", Modules.INSURANCE to "modInsurance")
+        private const val PHARMA_DONE = "migrado.farmacia"
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$")
         fun isEmail(s: String) = EMAIL.matches(s)
         private val DUMMY_HASH = Secure.hashPassword("no-existe-123")

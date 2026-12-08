@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LocalPharmacy
 import androidx.compose.material.icons.rounded.MoveToInbox
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PointOfSale
@@ -144,10 +145,10 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.LocalShipping, "Proveedores", "${suppliers.size} registrados", Screen.Suppliers))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
-        if (s.modPharma) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))
-        if (s.modPharma) add(MoreItem(Icons.Rounded.MenuBook, "Libro de controlados", "Recetas de psicotrópicos y estupefacientes", Screen.ControlledBook))
-        if (s.modPharma) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
-        if (s.modInsurance) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
+        if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))
+        if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.MenuBook, "Libro de controlados", "Recetas de psicotrópicos y estupefacientes", Screen.ControlledBook))
+        if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
+        if (app.insuranceOn(s)) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.ReceiptLong, "Cuentas por pagar", "Compras a crédito, facturas de suplidores y gastos fijos", Screen.Payables))
@@ -474,8 +475,13 @@ fun SettingsScreen(section: String? = null) {
                 if (com.vitrinapos.Features.CARWASH || d.modCarwash) SwitchRow("Lavadero de vehículos",
                     if (planModules != null && "carwash" !in planModules) "Tu plan no lo incluye: pide que lo activen para verlo en el menú"
                     else "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos", d.modCarwash) { d = d.copy(modCarwash = it) }
-                SwitchRow("Medicamentos y vencimientos", "Farmacia: principio activo, equivalentes, lotes y avisos de vencimiento", d.modPharma) { d = d.copy(modPharma = it) }
-                SwitchRow("Seguros (ARS)", "Farmacia: cobrar con seguro, reclamaciones a las ARS, pagos y glosas", d.modInsurance) { d = d.copy(modInsurance = it) }
+                // Farmacia y seguros: en la nube los trae el plan Farmacia (o un extra); sin él, con candado.
+                var pharmaAsk by remember { mutableStateOf(false) }
+                if (planModules != null && "farmacia" !in planModules) LockedSwitchRow("Medicamentos y vencimientos", "Lotes, equivalentes, controlados y pedido sugerido", "Plan Farmacia") { pharmaAsk = true }
+                else SwitchRow("Medicamentos y vencimientos", "Farmacia: principio activo, equivalentes, lotes y avisos de vencimiento", d.modPharma) { d = d.copy(modPharma = it) }
+                if (planModules != null && "seguros" !in planModules) LockedSwitchRow("Seguros (ARS)", "Cobrar con seguro, reclamaciones y glosas", "Plan Farmacia") { pharmaAsk = true }
+                else SwitchRow("Seguros (ARS)", "Farmacia: cobrar con seguro, reclamaciones a las ARS, pagos y glosas", d.modInsurance) { d = d.copy(modInsurance = it) }
+                if (pharmaAsk) PharmaPlanDialog { pharmaAsk = false }
                 SwitchRow("IMEI y número de serie", "Celulares y equipos que se venden por unidad", d.modImei) { d = d.copy(modImei = it) }
                 SwitchRow("Variantes", "Color, capacidad o talla del mismo producto", d.modVariants) { d = d.copy(modVariants = it) }
                 SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
@@ -679,6 +685,48 @@ fun SettingsScreen(section: String? = null) {
                 }
             }, onDismiss = { confirmSamples = false })
     }
+}
+
+/** Un módulo que el plan no trae: con candado y el plan que lo incluye; al tocarlo se explica. */
+@Composable
+fun LockedSwitchRow(title: String, sub: String, planName: String, onClick: () -> Unit) {
+    AppCard(onClick = onClick, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Lock, null, tint = AppTheme.extra.muted, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(planName, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
+            }
+        }
+    }
+}
+
+/** Lo que trae el plan Farmacia, para quien toca un módulo con candado. */
+@Composable
+fun PharmaPlanDialog(onDismiss: () -> Unit) {
+    val app = LocalAppState.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.LocalPharmacy, null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("Plan Farmacia") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("No está incluido en tu plan actual.", color = AppTheme.extra.muted)
+                listOf("Ventas con seguro y reclamaciones a las ARS", "Lotes, vencimientos y avisos", "Libro de controlados con receta",
+                    "Equivalentes por principio activo", "Pedido sugerido al proveedor").forEach { Text("✓  $it") }
+            }
+        },
+        confirmButton = { Button(onClick = { onDismiss(); app.open(Screen.PayPlan) }) { Text("Ver precio y cambiar de plan") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Ahora no") } },
+    )
 }
 
 @Composable

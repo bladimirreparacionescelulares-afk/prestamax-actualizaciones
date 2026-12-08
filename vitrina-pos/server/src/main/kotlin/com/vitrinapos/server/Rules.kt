@@ -23,7 +23,11 @@ object Modules {
     const val SPA = "spa"
     /** Lavadero de vehículos: turnos con ticket. */
     const val CARWASH = "carwash"
-    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH)
+    /** Farmacia: lotes y vencimientos, controlados, equivalentes y pedido sugerido. */
+    const val PHARMA = "farmacia"
+    /** Ventas con seguro (ARS): reclamaciones, pagos y glosas. */
+    const val INSURANCE = "seguros"
+    val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH, PHARMA, INSURANCE)
 }
 
 /** Estado del pago de un negocio. */
@@ -58,6 +62,8 @@ object Rules {
         is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.SetMembership -> Modules.SPA
         is Op.AddUnits -> Modules.IMEI
         is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.CancelWashMember, is Op.SetWashMemberPlates, is Op.WashMemberCard, is Op.MarkWashReminded -> Modules.CARWASH
+        is Op.SaveLot, is Op.RemoveLot -> Modules.PHARMA
+        is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.CreateInsuranceClaim, is Op.PayInsuranceClaim, is Op.VoidInsuranceClaim -> Modules.INSURANCE
         is Op.CreateBooking -> if (op.kind == com.vitrinapos.data.BookingKind.SPA) Modules.SPA else Modules.CARWASH
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES

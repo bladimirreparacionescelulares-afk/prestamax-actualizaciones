@@ -413,7 +413,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                         MoneyInput(l.cost, { lines[i] = l.copy(cost = it) }, if (l.pack != null) "Costo por ${l.pack.name.lowercase()} sin ${s.taxName}" else "Costo unitario sin ${s.taxName}", Modifier.weight(1f))
                     }
                     // Farmacia: lote y vencimiento de lo que entra (uno o varios lotes).
-                    if (s.modPharma && l.product.serialized != 1L && l.product.trackStock == 1L) PurchaseLots(l.lots) { lines[i] = l.copy(lots = it) }
+                    if (app.pharmaOn(s) && l.product.serialized != 1L && l.product.trackStock == 1L) PurchaseLots(l.lots) { lines[i] = l.copy(lots = it) }
                     // Se compra por unidad o en una de sus presentaciones (al comprar fundas entran 300 cada una).
                     val pres = if (l.product.serialized == 1L) emptyList() else com.vitrinapos.data.Packs.presentations(l.product)
                     if (pres.isNotEmpty()) {
@@ -437,7 +437,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                     }
                 }
             }
-            if (s.modPharma && lines.isNotEmpty()) item {
+            if (app.pharmaOn(s) && lines.isNotEmpty()) item {
                 Text("Los productos que no son medicamentos (crema, pañales…) no necesitan lote: déjalo vacío.", fontSize = 12.5.sp, color = Color(0xFF1E63C6),
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1E63C6).copy(alpha = 0.10f)).padding(10.dp))
             }

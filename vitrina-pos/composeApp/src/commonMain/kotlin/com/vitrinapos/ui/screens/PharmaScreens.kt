@@ -376,7 +376,7 @@ private fun Chip(text: String, color: Color) {
 @Composable
 internal fun CartPharmaNotes(productId: Long?) {
     val app = LocalAppState.current
-    if (!app.settings.modPharma || productId == null) return
+    if (!app.pharmaOn(app.settings) || productId == null) return
     val products by app.repo.products.collectAsState()
     val all by remember { app.repo.lotsFlow() }.collectAsState(emptyList())
     val p = products.firstOrNull { it.id == productId } ?: return
@@ -400,7 +400,7 @@ internal class ExpiryRow(val lot: ProductLot, val product: Product?) {
 @Composable
 fun ExpiryHomeCard() {
     val app = LocalAppState.current
-    if (!app.settings.modPharma || !app.allows(Screen.Expiry)) return
+    if (!app.pharmaOn(app.settings) || !app.allows(Screen.Expiry)) return
     val all by remember { app.repo.lotsFlow() }.collectAsState(emptyList())
     val products by app.repo.products.collectAsState()
     val byId = products.associateBy { it.id }

@@ -554,9 +554,9 @@ enum class BusinessType(val title: String, val detail: String, val taller: Boole
     SUPER("Supermercado", "Muchos productos y varias cajas", false, false, false, false, true),
     HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true),
     CLOTHES("Ropa y calzado", "Tallas y colores", false, false, true, false, true),
-    PHARMACY("Farmacia", "Medicamentos con lotes y vencimientos, ventas con seguro (ARS)", false, false, false, false, true, insurance = true),
-    SPA("Centro de masajes o spa", "Paquetes de sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
-    CARWASH("Lavadero de vehículos", "Turnos con ticket, bahías, lavadores y reservas", false, false, false, false, false, carwash = true),
+    PHARMACY("Farmacia", "Seguros (ARS), lotes y controlados", false, false, false, false, true, insurance = true),
+    SPA("Centro de masajes o spa", "Sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
+    CARWASH("Lavadero de vehículos", "Turnos, bahías y reservas", false, false, false, false, false, carwash = true),
     OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true);
 
     fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash, modInsurance = insurance, modPharma = pharma)
