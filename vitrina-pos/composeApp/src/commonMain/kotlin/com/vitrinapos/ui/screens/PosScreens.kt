@@ -801,6 +801,7 @@ fun CheckoutScreen() {
                 }
             }
             }
+            if (insured > 0) CheckoutInsurance(totals.total, blocked = false, part = 1)
         }
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {

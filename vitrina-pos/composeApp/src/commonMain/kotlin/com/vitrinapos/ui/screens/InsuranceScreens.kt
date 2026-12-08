@@ -92,9 +92,22 @@ private val BlueSoft: Color @Composable get() = Blue.copy(alpha = 0.13f)
 
 private val avatarColors = listOf(Color(0xFF1E63C6), Color(0xFFC0392B), Color(0xFF11796A), Color(0xFF7B1FA2), Color(0xFFB86E00), Color(0xFF00838F))
 
+/** Las ARS conocidas con su color de siempre; las demás, uno según su nombre. */
+private fun avatarColor(name: String): Color {
+    val n = name.lowercase()
+    return when {
+        "humano" in n -> avatarColors[0]
+        "universal" in n -> avatarColors[1]
+        "senasa" in n -> avatarColors[2]
+        "palic" in n -> avatarColors[3]
+        "mapfre" in n -> avatarColors[4]
+        else -> avatarColors[(n.hashCode() and 0x7fffffff) % avatarColors.size]
+    }
+}
+
 @Composable
 private fun InsurerAvatar(name: String, id: Long, size: Int = 42) {
-    val c = avatarColors[(id % avatarColors.size).toInt()]
+    val c = avatarColor(name)
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(c.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
         Text(Insurance.initials(name), color = c, fontWeight = FontWeight.Black, fontSize = (size / 3).sp)
     }
@@ -115,10 +128,35 @@ private fun money(c: Long) = Money.format(c, LocalAppState.current.settings.curr
  * [blocked]: la venta tiene tarjetas de regalo o pagos en línea (no se combinan con el seguro).
  */
 @Composable
-internal fun CheckoutInsurance(total: Long, blocked: Boolean) {
+internal fun CheckoutInsurance(total: Long, blocked: Boolean, part: Int = 0) {
     val app = LocalAppState.current
     var sheet by remember { mutableStateOf(false) }
     val ins = app.cartInsurance
+    // Arriba (part 0): el reparto entre la ARS y el cliente. Abajo (part 1): lo que pasa al cobrar.
+    if (part == 1) {
+        if (ins != null) AppCard(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Text("Al cobrar:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            val copay = total - ins.covered.coerceAtMost(total)
+            Text("• El cliente recibe su comprobante por ${money(copay)}.\n• Los ${money(ins.covered.coerceAtMost(total))} quedan en Seguros por cobrar → ${ins.insurerName} para la reclamación.\n• La autorización ${ins.authCode} no se puede usar dos veces.",
+                fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 18.sp)
+        }
+        return
+    }
+    if (ins != null) {
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Total de la venta", fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f))
+                Text(money(total), fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            SplitBoxes(ins.insurerName, ins.covered.coerceAtMost(total), total - ins.covered.coerceAtMost(total), "Aut. ${ins.authCode}")
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Afiliado ${ins.affiliate}" + (if (ins.rx) " · receta ${ins.doctor.ifBlank { "recibida" }}" else " · sin receta"), fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f))
+                TextButton(onClick = { sheet = true }) { Text("Editar", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(false, true).forEach { on ->
             val selected = (ins != null) == on
@@ -132,16 +170,6 @@ internal fun CheckoutInsurance(total: Long, blocked: Boolean) {
                     if (on) { Icon(Icons.Rounded.HealthAndSafety, null, Modifier.size(16.dp), tint = Blue); Spacer(Modifier.width(5.dp)) }
                     Text(if (on) "Con seguro" else "Sin seguro", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (on) Blue else if (selected) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted)
                 }
-            }
-        }
-    }
-    if (ins != null) {
-        AppCard {
-            SplitBoxes(ins.insurerName, ins.covered.coerceAtMost(total), total - ins.covered.coerceAtMost(total), "Aut. ${ins.authCode}")
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Afiliado ${ins.affiliate}" + (if (ins.rx) " · receta ${ins.doctor.ifBlank { "recibida" }}" else " · sin receta"), fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.weight(1f))
-                TextButton(onClick = { sheet = true }) { Text("Editar", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -234,9 +262,10 @@ internal fun InsuranceSheet(total: Long, onDismiss: () -> Unit) {
                     fontSize = 12.5.sp, color = Blue, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BlueSoft).padding(10.dp),
                 )
                 SplitBoxes(insurer?.name ?: "la ARS", cov.coerceIn(0, total), (total - cov).coerceAtLeast(0))
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { rx = !rx }) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { rx = !rx }) {
                     Checkbox(rx, { rx = it })
-                    Text("Recibí la receta", fontWeight = FontWeight.SemiBold)
+                    Text(if (rx) "📄 Receta recibida" + (doctor.trim().takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else "Recibí la receta",
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 }
                 if (rx) TextInput(doctor, { doctor = it.take(60) }, "Médico (opcional)")
                 if (needRx) Text("${insurer?.name} pide la receta: márcala para cobrar.", fontSize = 12.5.sp, color = AppTheme.extra.warn)
@@ -263,7 +292,6 @@ internal fun InsurersSettings() {
     val insurers by app.repo.insurers.collectAsState()
     var editing by remember { mutableStateOf<Insurer?>(null) }
     var adding by remember { mutableStateOf(false) }
-    Text("Las ARS con las que trabaja tu farmacia. Al cobrar con seguro se elige una y se sugiere su cobertura.", fontSize = 12.sp, color = AppTheme.extra.muted)
     if (insurers.isNotEmpty()) AppCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
         insurers.forEachIndexed { i, ins ->
             if (i > 0) HorizontalDivider(color = AppTheme.extra.line)
@@ -279,7 +307,7 @@ internal fun InsurersSettings() {
         }
     }
     OutlinedButton(onClick = { adding = true; editing = null }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("＋ Agregar ARS", fontWeight = FontWeight.Bold) }
-    val form = editing
+    val form = editing ?: insurers.firstOrNull().takeIf { !adding }
     if (adding || form != null) key2(form?.id ?: -1L) {
         InsurerForm(form, onSave = { id, name, rnc, pct, days, code, portal, rx, active ->
             scope.launch {
@@ -532,12 +560,12 @@ fun InsurerClaimsScreen(insurerId: Long) {
     val app = LocalAppState.current
     val insurer = app.repo.insurers.collectAsState().value.firstOrNull { it.id == insurerId }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(insurer?.name ?: "ARS", insurer?.let { insurerLine(it) }, onBack = { app.back() })
+        ScreenHeader(insurer?.name ?: "ARS", insurer?.let { insurerLine(it, code = false) }, onBack = { app.back() })
         Box(Modifier.weight(1f)) { InsurerClaimsBody(insurerId, wide = false) }
     }
 }
 
-private fun insurerLine(i: Insurer) = listOfNotNull(i.rnc.takeIf { it.isNotBlank() }?.let { "RNC $it" }, i.pharmacyCode.takeIf { it.isNotBlank() }?.let { "código $it" },
+private fun insurerLine(i: Insurer, code: Boolean = true) = listOfNotNull(i.rnc.takeIf { it.isNotBlank() }?.let { "RNC $it" }, i.pharmacyCode.takeIf { code && it.isNotBlank() }?.let { "código $it" },
     "cubre ${i.coveragePct} %", "paga a ${i.payDays} días").joinToString(" · ")
 
 /** Períodos para la reclamación: todo lo pendiente, el mes pasado, este mes y las quincenas. */
@@ -575,6 +603,9 @@ internal fun InsurerClaimsBody(insurerId: Long, wide: Boolean) {
     val glossYear = mine.filter { (it.paidAt ?: 0) >= Time.startOfMonth(Time.now()) - 335L * 86_400_000L }
     var rxFor by remember { mutableStateOf<InsuranceAuth?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val saleNumbers by produceState(emptyMap<Long, Long>(), inPeriod.map { it.saleId }) {
+        value = withContext(app.platform.io) { inPeriod.associate { it.saleId to (app.repo.db.saleQueries.selectById(it.saleId).executeAsOneOrNull()?.number ?: 0L) } }
+    }
 
     fun build() {
         if (busy) return
@@ -618,16 +649,17 @@ internal fun InsurerClaimsBody(insurerId: Long, wide: Boolean) {
                 FlatFilterChip(selected = period == i, onClick = { period = i }, label = { Text(label) }, shape = RoundedCornerShape(10.dp))
             }
         }
-        if (noRx.isNotEmpty()) Text(
-            "⚠ ${if (noRx.size == 1) "1 venta no tiene" else "${noRx.size} ventas no tienen"} la receta marcada como recibida. Toca la venta para marcarla antes de enviar, para que no te la gloseen.",
-            fontSize = 12.5.sp, color = AppTheme.extra.warn, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.warnSoft).padding(10.dp),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DateBox("Desde", if (from == 0L) (inPeriod.firstOrNull()?.createdAt?.let { Time.longDate(it).removePrefix("") } ?: "—") else Time.longDate(from), Modifier.weight(1f))
+            DateBox("Hasta", Time.longDate(minOf(to, Time.now())), Modifier.weight(1f))
+        }
+        if (wide) RxWarning(noRx)
         if (inPeriod.isEmpty()) Text("No hay ventas por reclamar en ese período.", color = AppTheme.extra.muted)
         else AppCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-            if (wide) AuthHeader()
+            AuthHeader(wide)
             inPeriod.forEachIndexed { i, a ->
                 if (i > 0) HorizontalDivider(color = AppTheme.extra.line)
-                AuthRow(a, wide) { rxFor = a }
+                AuthRow(a, wide, saleNumbers[a.saleId]) { rxFor = a }
             }
             HorizontalDivider(color = AppTheme.extra.line)
             Row(Modifier.padding(vertical = 9.dp)) {
@@ -635,6 +667,7 @@ internal fun InsurerClaimsBody(insurerId: Long, wide: Boolean) {
                 Text(money(inPeriod.sumOf { it.covered }), fontWeight = FontWeight.Black)
             }
         }
+        if (!wide) RxWarning(noRx)
         if (!wide) {
             Button(onClick = ::build, enabled = inPeriod.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
                 Text("Armar reclamación", fontWeight = FontWeight.Bold)
@@ -659,37 +692,62 @@ private fun StatCard(label: String, value: String, sub: String, modifier: Modifi
 }
 
 @Composable
-private fun AuthHeader() {
+private fun DateBox(label: String, value: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(12.dp)).border(1.5.dp, AppTheme.extra.line, RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(label, fontSize = 11.5.sp, color = AppTheme.extra.muted)
+        Text(value, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun RxWarning(noRx: List<InsuranceAuth>) {
+    if (noRx.isEmpty()) return
+    val list = noRx.take(4).joinToString(", ") { "${Time.shortDate(it.createdAt)} (${it.authCode})" }
+    Text(
+        "⚠ ${if (noRx.size == 1) "1 venta no tiene" else "${noRx.size} ventas no tienen"} la receta marcada como recibida: $list. Tócala en la lista para marcarla antes de enviar, para que no te la gloseen.",
+        fontSize = 12.5.sp, color = AppTheme.extra.warn, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.warnSoft).padding(10.dp),
+    )
+}
+
+private val END = androidx.compose.ui.text.style.TextAlign.End
+private val wideCols = listOf("Fecha" to 0.8f, "Venta" to 0.7f, "Autorización" to 1.1f, "Afiliado" to 1.35f, "Paciente" to 1.5f, "Receta" to 1.15f, "Total" to 1f, "Pagó cliente" to 1.1f, "Cubre ARS" to 1.05f)
+private val phoneCols = listOf("Fecha" to 0.8f, "Autorización" to 1.25f, "Paciente" to 1.35f, "Cubre" to 1f)
+
+@Composable
+private fun AuthHeader(wide: Boolean) {
+    val cols = if (wide) wideCols else phoneCols
     Row(Modifier.padding(vertical = 8.dp)) {
-        listOf("Fecha" to 0.9f, "Autorización" to 1.2f, "Afiliado" to 1.4f, "Paciente" to 1.6f, "Receta" to 1.2f, "Total" to 1f, "Pagó cliente" to 1.15f, "Cubre ARS" to 1.05f).forEachIndexed { i, (t, w) ->
-            Text(t, Modifier.weight(w), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, textAlign = if (i >= 5) androidx.compose.ui.text.style.TextAlign.End else null)
+        cols.forEachIndexed { i, (t, w) ->
+            Text(t, Modifier.weight(w), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, textAlign = if (i >= cols.size - (if (wide) 3 else 1)) END else null)
         }
     }
     HorizontalDivider(color = AppTheme.extra.line)
 }
 
+/** "Juan Martínez" → "J. Martínez" (para la tabla del celular). */
+private fun shortName(n: String): String = n.trim().split(' ').filter { it.isNotBlank() }.let { if (it.size >= 2) "${it[0].first()}. ${it[1]}" else n.trim() }
+
 @Composable
-private fun AuthRow(a: InsuranceAuth, wide: Boolean, onClick: () -> Unit) {
+private fun AuthRow(a: InsuranceAuth, wide: Boolean, saleNumber: Long?, onClick: () -> Unit) {
     val rx = if (a.rx == 1L) "✓ ${a.doctor.ifBlank { "recibida" }}" else "⚠ falta"
     val rxColor = if (a.rx == 1L) Color.Unspecified else AppTheme.extra.warn
+    val w = wideCols.map { it.second }
     if (wide) Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(Time.shortDate(a.createdAt), Modifier.weight(0.9f), fontSize = 13.sp)
-        Text(a.authCode, Modifier.weight(1.2f), fontSize = 13.sp)
-        Text(a.affiliate, Modifier.weight(1.4f), fontSize = 13.sp, maxLines = 1)
-        Text(a.patient, Modifier.weight(1.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(rx, Modifier.weight(1.2f), fontSize = 13.sp, color = rxColor, maxLines = 1)
-        Text(Money.plain(a.saleTotal), Modifier.weight(1f), fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-        Text(Money.plain(a.copay), Modifier.weight(1.15f), fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-        Text(Money.plain(a.covered), Modifier.weight(1.05f), fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Text(Time.shortDate(a.createdAt), Modifier.weight(w[0]), fontSize = 13.sp)
+        Text(saleNumber?.let { if (it > 0) "#$it" else if (it < 0) "P${-it}" else "" } ?: "", Modifier.weight(w[1]), fontSize = 13.sp)
+        Text(a.authCode, Modifier.weight(w[2]), fontSize = 13.sp)
+        Text(a.affiliate, Modifier.weight(w[3]), fontSize = 13.sp, maxLines = 1)
+        Text(a.patient, Modifier.weight(w[4]), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(rx, Modifier.weight(w[5]), fontSize = 13.sp, color = rxColor, maxLines = 1)
+        Text(Money.plain(a.saleTotal), Modifier.weight(w[6]), fontSize = 13.sp, textAlign = END)
+        Text(Money.plain(a.copay), Modifier.weight(w[7]), fontSize = 13.sp, textAlign = END)
+        Text(Money.plain(a.covered), Modifier.weight(w[8]), fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = END)
     } else Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("${a.authCode} · ${a.patient}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row {
-                Text("${Time.shortDate(a.createdAt)} · afil. ${a.affiliate} · ", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
-                Text(if (a.rx == 1L) "✓ receta" else "⚠ sin receta", fontSize = 12.sp, color = if (a.rx == 1L) AppTheme.extra.muted else AppTheme.extra.warn, maxLines = 1)
-            }
-        }
-        Text(Money.plain(a.covered), fontWeight = FontWeight.Bold)
+        val p = phoneCols.map { it.second }
+        Text(Time.shortDate(a.createdAt), Modifier.weight(p[0]), fontSize = 13.sp)
+        Text(a.authCode + if (a.rx == 1L) "" else " ⚠", Modifier.weight(p[1]), fontSize = 13.sp, color = rxColor, maxLines = 1)
+        Text(shortName(a.patient), Modifier.weight(p[2]), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(Money.plain(a.covered), Modifier.weight(p[3]), fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = END)
     }
 }
 
@@ -762,6 +820,12 @@ fun InsuranceClaimDetailScreen(claimId: Long) {
                         if (ok) app.toast("Excel guardado")
                     }
                 }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("📊 Excel", fontWeight = FontWeight.Bold) }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        runCatching { app.platform.shareFile(claimPdf(app, c, auths, insurer), "application/pdf", "Reclamación #${c.number} ${c.insurerName}") }
+                            .onFailure { app.toast(it.message ?: "No se pudo compartir") }
+                    }
+                }, Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("📤 Enviar", fontWeight = FontWeight.Bold) }
             }
             if (c.status == InsuranceStatus.CLAIMED) {
                 Text("Registrar el pago", fontSize = 17.sp, fontWeight = FontWeight.Black)

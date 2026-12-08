@@ -253,7 +253,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (sale.number < 0) t.center("Venta sin conexión: el número final se asigna al sincronizar")
             if (reprint) t.center("*** COPIA ***", Style.Bold)
             if (sale.status != "OK") t.center("*** VENTA ANULADA ***", Style.Bold)
-            // Artículos.
+            // Artículos. En farmacia, los exentos de ITBIS (medicamentos) llevan (E), como en la factura.
+            val markExempt = s.modInsurance && items.any { it.taxable == 0L }
+            fun itemName(it: SaleItem) = if (markExempt && it.taxable == 0L) "${it.name} (E)" else it.name
             if (modern) { t.blank(); t.band("ARTÍCULOS", Align.Left) } else t.separator()
             if (!modern && !narrow) {
                 // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE; debajo, el código y el precio de cada uno.
@@ -261,7 +263,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 t.pair("CANT DESCRIPCIÓN", "IMPORTE", Style.Bold)
                 items.forEach {
                     val amount = Money.plain(Math.round(it.qty * it.price))
-                    val names = wrap(it.name, t.width - 6 - amountW)
+                    val names = wrap(itemName(it), t.width - 6 - amountW)
                     t.raw(it.qty.fmtQty().padStart(4).take(4) + "  " + names.first().padEnd(t.width - 6 - amountW) + amount.padStart(amountW))
                     names.drop(1).forEach { n -> t.raw("      $n") }
                     val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
@@ -272,7 +274,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 // 58 mm y Moderno: el nombre completo y debajo cantidad x precio con su importe.
                 if (!modern) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
                 items.forEach {
-                    t.left(it.name, if (modern) Style.Bold else Style.Normal)
+                    t.left(itemName(it), if (modern) Style.Bold else Style.Normal)
                     t.pair("  ${it.qty.fmtQty()} x ${Money.plain(it.price)}", Money.plain(Math.round(it.qty * it.price)))
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.left("  IMEI: $sn") }
                 }
@@ -319,6 +321,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 t.center("______________________________".take(t.width - 4))
                 t.center("Recibí conforme")
             }
+            if (markExempt) t.center("(E) Exento de ITBIS")
             if (ins != null) {
                 t.blank(); t.blank()
                 t.center("______________________________".take(t.width - 4))
