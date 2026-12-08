@@ -754,9 +754,13 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             val rateLines = byRate?.entries?.sortedByDescending { it.key }?.filter { it.value != 0L }
                 ?.map { (r, v) -> "${s.taxName} ${r.fmtQty()}% (${com.vitrinapos.data.Itbis.letter(r)})" to Money.plain(v) }
             val exemptText = if (byRate != null && exempt > 0) "(exento E: ${Money.plain(exempt)})" else null
+            // Con varias tasas y el ITBIS incluido: el subtotal va sin ITBIS para que subtotal + ITBIS = total (como en la maqueta).
+            val base = if (rateLines != null && included) total - tax else null
+            val sub = if (base != null && discount == 0L) base else gross
             if (t.design == Design.MODERN) {
-                t.pair("Subtotal", Money.plain(gross))
+                t.pair("Subtotal", Money.plain(sub))
                 if (discount > 0) t.pair("Descuento", "-" + Money.plain(discount))
+                if (base != null && discount > 0) t.pair("Sin ITBIS", Money.plain(base))
                 if (rateLines != null) { rateLines.forEach { (a, b) -> t.pair(a, b) }; exemptText?.let { t.left(it) } }
                 else if (tax > 0) t.pair(taxLabel, Money.plain(tax))
                 t.blank()
@@ -769,8 +773,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             // Ordenado: los importes con sangría, alineados a la derecha, y el total en una franja negra.
             val ind = if (t.width >= 48) 18 else 8
             fun right(a: String, b: String) = t.raw(" ".repeat(ind) + a.padEnd(t.width - ind - b.length) + b)
-            right("Subtotal", Money.plain(gross))
+            right("Subtotal", Money.plain(sub))
             if (discount > 0) right("Descuento", "-" + Money.plain(discount))
+            if (base != null && discount > 0) right("Sin ITBIS", Money.plain(base))
             if (rateLines != null) { rateLines.forEach { (a, b) -> right(a, b) }; exemptText?.let { t.raw(" ".repeat(ind) + it) } }
             else if (tax > 0) right(taxLabel, Money.plain(tax))
             val amount = Money.format(total, s.currencySymbol)
