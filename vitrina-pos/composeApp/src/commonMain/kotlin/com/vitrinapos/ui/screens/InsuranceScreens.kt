@@ -650,8 +650,8 @@ internal fun InsurerClaimsBody(insurerId: Long, wide: Boolean) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DateBox("Desde", if (from == 0L) (inPeriod.firstOrNull()?.createdAt?.let { Time.longDate(it).removePrefix("") } ?: "—") else Time.longDate(from), Modifier.weight(1f))
-            DateBox("Hasta", Time.longDate(minOf(to, Time.now())), Modifier.weight(1f))
+            DateBox("Desde", if (from == 0L) (inPeriod.firstOrNull()?.createdAt?.let(::dayYear) ?: "—") else dayYear(from), Modifier.weight(1f))
+            DateBox("Hasta", dayYear(minOf(to, Time.now())), Modifier.weight(1f))
         }
         if (wide) RxWarning(noRx)
         if (inPeriod.isEmpty()) Text("No hay ventas por reclamar en ese período.", color = AppTheme.extra.muted)
@@ -690,6 +690,9 @@ private fun StatCard(label: String, value: String, sub: String, modifier: Modifi
         Text(sub, fontSize = 12.5.sp, color = AppTheme.extra.muted)
     }
 }
+
+/** "1 nov 2026" */
+private fun dayYear(ms: Long) = "${Time.shortDate(ms)} ${Time.local(ms).year}"
 
 @Composable
 private fun DateBox(label: String, value: String, modifier: Modifier) {
