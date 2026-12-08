@@ -129,12 +129,19 @@ class AndroidPlatform(private val context: Context) : Platform {
                 (m.invoke(device, 1) as BluetoothSocket).also { it.connect() }
             }
             val out = socket.outputStream
-            bytes.toList().chunked(512).forEach { chunk ->
-                out.write(chunk.toByteArray())
+            // De a 512 bytes sin copiar byte por byte (un ticket con logo pesa decenas de KB).
+            var from = 0
+            while (from < bytes.size) {
+                val to = min(from + 512, bytes.size)
+                out.write(bytes, from, to - from)
                 out.flush()
+                from = to
                 delay(20)
             }
             delay(600) // dejar que la impresora reciba todo antes de cerrar
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Se canceló (por ejemplo, se salió de la pantalla): no es un error de la impresora.
+            throw e
         } catch (e: Exception) {
             error("No se pudo conectar con ${printer.name}. ¿Está encendida y cerca?")
         } finally {

@@ -95,7 +95,7 @@ fun LabelPrinterScreen() {
         testing = true
         val o = LabelOptions(LabelTemplate.PRICE_QR, d.labelW, d.labelH)
         val content = LabelContent("Prueba de etiqueta ${o.widthMm.roundToInt()} × ${o.heightMm.roundToInt()} mm", "$1,234.00", "2000000000008", d.businessName)
-        app.requestPrinterPermission {
+        app.withPrinterPermission(d.labelPrinterId) {
             scope.launch {
                 try {
                     app.repo.saveSettings(d)

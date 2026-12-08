@@ -879,6 +879,14 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Lo asigna la interfaz: en Android pide permiso de Bluetooth antes de imprimir. */
     var requestPrinterPermission: (onGranted: () -> Unit) -> Unit = { it() }
 
+    /**
+     * El permiso de Bluetooth solo hace falta para una impresora Bluetooth: con una de red (IP) se imprime
+     * directo, aunque la persona haya negado el Bluetooth.
+     */
+    fun withPrinterPermission(printerId: String, onGranted: () -> Unit) {
+        if (com.vitrinapos.labels.NetworkPrinter.parse(printerId) != null) onGranted() else requestPrinterPermission(onGranted)
+    }
+
     fun print(ticket: Ticket, settings: AppSettings = settingsNow, onNoPrinter: (() -> Unit)? = null) {
         val s = settings
         if (s.printerId.isBlank()) {
@@ -886,7 +894,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             onNoPrinter?.invoke()
             return
         }
-        requestPrinterPermission {
+        withPrinterPermission(s.printerId) {
             scope.launch {
                 val result = runCatching {
                     val logo = withContext(platform.io) { ticketLogo(s) }

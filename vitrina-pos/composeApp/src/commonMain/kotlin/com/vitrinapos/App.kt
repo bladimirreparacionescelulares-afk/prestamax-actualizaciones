@@ -153,6 +153,8 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
         kotlinx.coroutines.CoroutineExceptionHandler { _, e -> runCatching { com.vitrinapos.data.CrashLog.record(e) }; e.printStackTrace() }
     }
     val app = remember(graph) { AppState(graph, scope).also(onReady) }
+    // El carrito queda guardado en el equipo: si Android cierra la app, la venta no se pierde.
+    LaunchedEffect(app) { CartKeeper.keep(app) }
     app.requestPrinterPermission = rememberPrinterPermission()
     // Tema (2.5): el que eligió este equipo, o el del sistema al día aunque la app esté abierta.
     val systemFlow = remember(graph) { graph.platform.systemDark() }

@@ -238,7 +238,7 @@ fun LabelDesignerScreen() {
     fun printNow() {
         if (busy) return
         busy = true
-        app.requestPrinterPermission {
+        app.withPrinterPermission(app.settingsNow.labelPrinterId) {
             scope.launch {
                 try {
                     app.repo.saveSettings(app.settingsNow.withLabelOptions(opts).copy(labelOutput = output))
