@@ -23,6 +23,8 @@ class FiscalDispatcher(
     private val running = ConcurrentHashMap.newKeySet<Long>()
     private val pool = Executors.newFixedThreadPool(threads) { r -> Thread(r, "dgii-envio").apply { isDaemon = true } }
     private val clock = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "dgii-reloj").apply { isDaemon = true } }
+    /** Se está apagando el servidor: no se empieza ningún envío nuevo. */
+    @Volatile private var stopping = false
 
     fun start() { clock.scheduleWithFixedDelay({ runCatching { tick() }.onFailure { log.error("Despachador de la DGII", it) } }, 5, 5, TimeUnit.SECONDS) }
 
@@ -35,11 +37,14 @@ class FiscalDispatcher(
     /** Reparte a los negocios anotados que ya les toca. Devuelve cuántos mandó a atender. */
     fun tick(now: Long = System.currentTimeMillis()): Int {
         var n = 0
+        if (stopping) return 0
         for (id in tenants.fiscalMarked()) {
             if (now < (nextAt[id] ?: 0L)) continue
             if (!running.add(id)) continue
             n++
             pool.execute {
+                // Si el servidor se está apagando, este negocio queda anotado y se atiende al volver a arrancar.
+                if (stopping) { running.remove(id); return@execute }
                 try { process(id, System.currentTimeMillis()) } catch (e: Exception) {
                     log.warn("Negocio {}: no se pudo enviar a la DGII: {}", id, e.message)
                     nextAt[id] = System.currentTimeMillis() + 60_000L
@@ -64,9 +69,19 @@ class FiscalDispatcher(
         }
     }
 
-    override fun close() {
+    override fun close() { stop(10) }
+
+    /**
+     * Al apagar el servidor: no empieza envíos nuevos y espera (hasta [waitSeconds]) a que terminen los que están en curso,
+     * para no cortar un e-CF ya enviado a la DGII antes de guardar su respuesta. No se interrumpe a nadie.
+     * Devuelve true si todos terminaron a tiempo.
+     */
+    fun stop(waitSeconds: Long = 20): Boolean {
+        stopping = true
         clock.shutdownNow()
         pool.shutdown()
-        runCatching { pool.awaitTermination(10, TimeUnit.SECONDS) }
+        val done = runCatching { pool.awaitTermination(waitSeconds, TimeUnit.SECONDS) }.getOrDefault(false)
+        if (!done) log.warn("Un envío a la DGII seguía en curso al apagar; se revisa al volver a arrancar")
+        return done
     }
 }

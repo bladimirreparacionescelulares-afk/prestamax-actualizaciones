@@ -387,18 +387,19 @@ class Billing(private val s: VitrinaServer) {
 
     /**
      * Avisos de vencimiento (cada día): 7, 3 y 1 día antes, y el día que vence (con los días de gracia).
-     * Cada aviso se manda una sola vez por fecha de vencimiento.
+     * Cada aviso se manda una sola vez por fecha de vencimiento, y se anota solo después de enviarlo bien.
      */
     fun sendReminders(now: Long = System.currentTimeMillis()): Int {
         if (!remindersOn()) return 0
         var sent = 0
+        var failed = 0
         for (b in control.allBusinesses()) {
             if (b.suspended) continue
             val sub = control.subscription(b.id) ?: continue
             val until = maxOf(sub.paidUntil ?: 0, sub.trialUntil ?: 0).takeIf { it > 0 } ?: continue
             val left = Math.ceil((until - now) / 86_400_000.0).toInt()
             val step = listOf(7, 3, 1, 0).firstOrNull { left in (if (it == 0) -graceDays()..0 else (if (it == 1) 1..1 else if (it == 3) 2..3 else 4..7)) } ?: continue
-            if (!control.markReminder(b.id, until, step)) continue
+            if (control.reminderSent(b.id, until, step)) continue
             val to = ownerEmail(b.id) ?: continue
             val trial = (sub.paidUntil ?: 0) < until
             val what = if (trial) "Tu prueba gratis de Vitrina POS" else "Tu plan de Vitrina POS"
@@ -406,9 +407,12 @@ class Billing(private val s: VitrinaServer) {
             val body = if (step == 0)
                 "$what de ${b.name} venció el ${date(until)}. Puedes seguir vendiendo ${graceDays()} días más; después solo podrás consultar.\nPaga desde la app: Más → Trabajo en red → Pagar (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
             else "$what de ${b.name} vence el ${date(until)}.\nPaga desde la app para seguir sin cortes: Más → Trabajo en red → Pagar (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
-            if (s.mailer.send(to, "Vitrina POS · $subject", body)) sent++
+            // Se anota solo si salió: si el correo falló, se intenta otra vez en la revisión del día siguiente.
+            if (s.mailer.send(to, "Vitrina POS · $subject", body)) { if (control.markReminder(b.id, until, step)) sent++ }
+            else failed++
         }
         if (sent > 0) log.info("Avisos de vencimiento enviados: {}", sent)
+        if (failed > 0) log.warn("Avisos de vencimiento que no salieron (se intentan otra vez mañana): {}", failed)
         return sent
     }
 

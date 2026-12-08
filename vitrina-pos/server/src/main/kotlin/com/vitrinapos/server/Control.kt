@@ -188,6 +188,10 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         u("UPDATE pago SET estado = ?, nota = ?, hasta = ?, resuelto = now() WHERE id = ? AND estado = 'pendiente'",
             if (approved) "aprobado" else "rechazado", note.take(300), until?.let { Timestamp(it) }, id) == 1
 
+    /** Si ese aviso de vencimiento ya se envió. */
+    fun reminderSent(business: Long, until: Long, days: Int): Boolean =
+        q("SELECT 1 FROM aviso_cobro WHERE negocio_id = ? AND hasta = ? AND dias = ?", business, until, days) { true }.isNotEmpty()
+
     /** Anota un aviso de vencimiento; false si ya se había enviado. */
     fun markReminder(business: Long, until: Long, days: Int): Boolean =
         u("INSERT INTO aviso_cobro(negocio_id, hasta, dias) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", business, until, days) == 1

@@ -635,9 +635,12 @@ else
   echo "$SUMA" > "$NUEVA/.vitrina-sha256"
 fi
 
-# Memoria para Java: el 60 % del Droplet (mínimo 512 MB). Si se acaba, el servicio se reinicia solo en vez de quedarse trabado.
+# Memoria para Java: el 45 % del Droplet (mínimo 512 MB); el resto es para PostgreSQL, las bases de los negocios y el sistema.
+# Si se acaba, el servicio se reinicia solo en vez de quedarse trabado. Tope del servicio entero: el 80 % (así el sistema
+# no mata a PostgreSQL por falta de memoria).
 MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-XMX=$(( MEM_MB * 60 / 100 )); [ "$XMX" -lt 512 ] && XMX=512
+XMX=$(( MEM_MB * 45 / 100 )); [ "$XMX" -lt 512 ] && XMX=512
+MEMMAX=$(( MEM_MB * 80 / 100 )); [ "$MEMMAX" -lt $(( XMX + 256 )) ] && MEMMAX=$(( XMX + 256 ))
 cat > /etc/systemd/system/vitrina.service <<EOF
 [Unit]
 Description=Servidor de Vitrina POS
@@ -650,6 +653,7 @@ User=vitrina
 EnvironmentFile=$ENVF
 Environment="JAVA_OPTS=-Xmx${XMX}m -XX:+ExitOnOutOfMemoryError"
 ExecStart=$APP/actual/bin/vitrina-server
+MemoryMax=${MEMMAX}M
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

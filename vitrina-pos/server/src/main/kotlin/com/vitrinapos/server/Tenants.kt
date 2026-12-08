@@ -32,7 +32,11 @@ class ServerPlatform(override val dataDir: File, private val masterKey: ByteArra
     init { dataDir.mkdirs() }
 
     override fun createDriver(): SqlDriver =
-        com.vitrinapos.data.pooledSqlite("jdbc:sqlite:${databaseFile.path}", Properties().apply { put("journal_mode", "WAL"); put("busy_timeout", "8000") }, VitrinaDb.Schema)
+        com.vitrinapos.data.pooledSqlite("jdbc:sqlite:${databaseFile.path}", Properties().apply {
+            put("journal_mode", "WAL"); put("busy_timeout", "8000")
+            // Caché de páginas de unos 2 MB por conexión (fuera de la memoria de Java): con muchos negocios abiertos, se nota.
+            put("cache_size", "-2000")
+        }, VitrinaDb.Schema)
 
     override fun saveCompressedJpeg(src: File, dest: File, maxSide: Int, quality: Int): Boolean = runCatching {
         val img = ImageIO.read(src) ?: return false
@@ -86,25 +90,33 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
             synchronized(open) { open[businessId]?.let { return it } }
             val r = Repository(ServerPlatform(dir(businessId), masterKey), keepLists = false)
             runCatching { onOpen(businessId, r) }
-            synchronized(open) {
+            val extra = synchronized(open) {
                 open[businessId] = r
                 evict()
             }
+            closeAll(extra)
             return r
         }
     }
 
-    /** Cierra las bases menos usadas que sobran, sin tocar las que están en uso. */
-    private fun evict() {
-        if (open.size <= maxOpen) return
+    /**
+     * Saca las bases menos usadas que sobran, sin tocar las que están en uso, y las devuelve para cerrarlas
+     * fuera del candado general (cerrar una base grande no detiene a los demás negocios).
+     */
+    private fun evict(): List<Repository> {
+        if (open.size <= maxOpen) return emptyList()
+        val out = mutableListOf<Repository>()
         val it = open.entries.iterator()
         while (open.size > maxOpen && it.hasNext()) {
             val e = it.next()
             if ((pins[e.key] ?: 0) > 0) continue
-            runCatching { e.value.close() }
+            out += e.value
             it.remove()
         }
+        return out
     }
+
+    private fun closeAll(list: List<Repository>) = list.forEach { runCatching { it.close() } }
 
     /** Usa la base del negocio sin que se cierre mientras tanto (el envío a la DGII). */
     fun <T> use(businessId: Long, block: (Repository) -> T): T {
@@ -112,11 +124,12 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
         try {
             return block(repo(businessId))
         } finally {
-            synchronized(open) {
+            val extra = synchronized(open) {
                 val n = (pins[businessId] ?: 1) - 1
                 if (n <= 0) pins.remove(businessId) else pins[businessId] = n
                 evict()
             }
+            closeAll(extra)
         }
     }
 
@@ -289,5 +302,17 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
 
     companion object {
         val ZONE: ZoneId = ZoneId.of("America/Santo_Domingo")
+
+        /**
+         * Cuántas bases dejar abiertas según la memoria del servidor: unas 10 por GB (mínimo 20, máximo 200).
+         * Cada base abierta usa memoria fuera de Java (su caché) y en el mismo Droplet corre PostgreSQL.
+         */
+        fun maxOpenFor(totalRamBytes: Long): Int =
+            if (totalRamBytes <= 0) 200 else Math.round(totalRamBytes / (1024.0 * 1024 * 1024) * 10).toInt().coerceIn(20, 200)
+
+        /** La memoria total del equipo (0 si no se puede saber). */
+        fun totalRam(): Long = runCatching {
+            (java.lang.management.ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
+        }.getOrDefault(0L)
     }
 }
