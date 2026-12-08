@@ -241,18 +241,23 @@ object RowCodec {
 
     fun upsert(driver: SqlDriver, table: String, row: JsonObject) {
         val t = tables[table] ?: return
-        val sql = "INSERT OR REPLACE INTO ${t.name}(${t.cols.joinToString { it.first }}) VALUES (${t.cols.joinToString { "?" }})"
-        driver.execute(null, sql, t.cols.size) {
-            t.cols.forEachIndexed { i, (name, type) ->
+        // Columnas que no vienen (equipo con una versión anterior): las que admiten NULL o tienen un valor por defecto en la
+        // tabla no se escriben, así quedan vacías (NULL) o con su valor por defecto, como si la fila se hubiera creado aquí.
+        // Antes se ponía 0 o "", y una fecha que falta (vence, pausada, reclamación…) quedaba como "1 de enero de 1970".
+        val info = columnsOf(driver, t.name)
+        val cols = t.cols.filter { (name, _) ->
+            row[name] != null || name == "branchId" || name == "owedOff" || info[name]?.let { it.notNull && !it.hasDefault } ?: true
+        }
+        val sql = "INSERT OR REPLACE INTO ${t.name}(${cols.joinToString { it.first }}) VALUES (${cols.joinToString { "?" }})"
+        driver.execute(null, sql, cols.size) {
+            cols.forEachIndexed { i, (name, type) ->
                 val v = row[name]
-                // Columna que no viene (equipo con una versión anterior): se usa el valor por defecto de la tabla.
                 if (v == null) {
                     // Sin sucursal (equipo anterior a la 2.2): es de la sucursal Principal.
                     if (name == "branchId") { bindLong(i, 1); return@forEachIndexed }
                     // Devolución de un equipo anterior: no se sabe cuánto rebajó de lo que debía.
                     if (name == "owedOff") { bindLong(i, -1); return@forEachIndexed }
-                    // ITBIS de un equipo anterior a la 49: sin tasa propia (la del negocio).
-                    if (name == "taxRate") { bindDouble(i, null); return@forEachIndexed }
+                    // Obligatoria y sin valor por defecto en la tabla: cero o vacío.
                     when (type) { T.L -> bindLong(i, 0); T.D -> bindDouble(i, 0.0); T.S -> bindString(i, "") }
                     return@forEachIndexed
                 }
@@ -264,6 +269,27 @@ object RowCodec {
                 }
             }
         }
+    }
+
+    /** Cómo es cada columna en la base: si es obligatoria (NOT NULL) y si tiene valor por defecto. */
+    class ColumnInfo(val notNull: Boolean, val hasDefault: Boolean)
+
+    private val schemaCache = java.util.WeakHashMap<SqlDriver, HashMap<String, Map<String, ColumnInfo>>>()
+
+    /** Se lee una vez por base y tabla (PRAGMA table_info). */
+    fun columnsOf(driver: SqlDriver, table: String): Map<String, ColumnInfo> {
+        synchronized(schemaCache) { schemaCache[driver]?.get(table)?.let { return it } }
+        val read = driver.executeQuery(null, "PRAGMA table_info($table)", { c ->
+            val m = HashMap<String, ColumnInfo>()
+            // cid, name, type, notnull, dflt_value, pk
+            while (c.next().value) {
+                val name = c.getString(1) ?: continue
+                m[name] = ColumnInfo(notNull = (c.getLong(3) ?: 0L) != 0L || (c.getLong(5) ?: 0L) != 0L, hasDefault = c.getString(4) != null)
+            }
+            QueryResult.Value(m as Map<String, ColumnInfo>)
+        }, 0).value
+        synchronized(schemaCache) { schemaCache.getOrPut(driver) { HashMap() }[table] = read }
+        return read
     }
 
     fun delete(driver: SqlDriver, table: String, key: String) {

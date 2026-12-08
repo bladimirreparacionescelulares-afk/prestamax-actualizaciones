@@ -187,7 +187,7 @@ class SyncClient(
 
     override suspend fun execute(op: Op, opId: String): JsonElement {
         val resp = try {
-            call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: ""))
+            call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
             if (e.code == 401) {
                 _status.value = NetStatus(LinkState.REVOKED, "El equipo principal quitó el acceso a este equipo")
@@ -201,6 +201,22 @@ class SyncClient(
             throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal. Revisa el Wi-Fi e intenta de nuevo.", maybeApplied = e is java.net.SocketTimeoutException)
         }
         // Trae enseguida el resultado para que la pantalla lo muestre.
+        runCatching { pull() }
+        return resp.result
+    }
+
+    /** Ponchar desde la pantalla de entrada: va con el PIN de esa persona (el principal lo revisa). */
+    override suspend fun executeAs(userId: Long, pin: String, op: Op, opId: String): JsonElement {
+        val user = repo.db.appUserQueries.selectById(userId).executeAsOneOrNull()
+        val resp = try {
+            call(ApiRequest("op", opId = opId, op = op, user = user?.name ?: "", userId = userId, pin = pin))
+        } catch (e: HttpStatusException) {
+            throw e
+        } catch (e: IOException) {
+            _status.value = NetStatus(LinkState.OFFLINE, "Sin conexión con el equipo principal", _status.value.lastSync)
+            netDown = true
+            throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal. Revisa el Wi-Fi e intenta de nuevo.", maybeApplied = e is java.net.SocketTimeoutException)
+        }
         runCatching { pull() }
         return resp.result
     }
@@ -236,7 +252,7 @@ class SyncClient(
     /** Envía las ventas hechas sin conexión, en orden. */
     suspend fun flushOutbox() = flushLock.withLock {
         repo.sendOutbox { opId, op ->
-            val resp = call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: ""))
+            val resp = call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             resp.result to resp.orphanEncf
         }
     }

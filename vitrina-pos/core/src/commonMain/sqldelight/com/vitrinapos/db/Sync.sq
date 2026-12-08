@@ -14,11 +14,13 @@ CREATE TABLE changeLog (
 CREATE INDEX changeLog_key ON changeLog(tbl, rowKey, seq);
 
 -- Ventas hechas sin conexión, pendientes de enviar al principal.
+-- seq: orden en que se guardó (no depende del reloj del equipo, que se puede cambiar).
 CREATE TABLE outbox (
   opId TEXT NOT NULL PRIMARY KEY,
   payload TEXT NOT NULL,
   provisionalSaleId INTEGER,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0
 );
 
 -- Operaciones ya aplicadas en el principal (evita duplicar una venta reenviada).
@@ -55,11 +57,13 @@ SELECT tbl, rowKey, MAX(seq) AS seq FROM changeLog WHERE seq > ? GROUP BY tbl, r
 clearChangeLog:
 DELETE FROM changeLog;
 
+-- En el orden en que se guardaron (si cambian la hora del equipo, la cola no se desordena).
 outboxAll:
-SELECT * FROM outbox ORDER BY createdAt;
+SELECT * FROM outbox ORDER BY seq, createdAt;
 
+-- Cada cambio va detrás del último que sigue en la cola.
 outboxAdd:
-INSERT INTO outbox(opId, payload, provisionalSaleId, createdAt) VALUES (?, ?, ?, ?);
+INSERT INTO outbox(opId, payload, provisionalSaleId, createdAt, seq) VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM outbox));
 
 outboxRemove:
 DELETE FROM outbox WHERE opId = ?;

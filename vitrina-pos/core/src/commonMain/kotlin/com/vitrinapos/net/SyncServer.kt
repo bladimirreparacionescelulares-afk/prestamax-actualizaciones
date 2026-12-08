@@ -1,6 +1,7 @@
 package com.vitrinapos.net
 
 import com.vitrinapos.data.Op
+import com.vitrinapos.data.OpRules
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
 import com.vitrinapos.db.Device
@@ -113,7 +114,8 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
             .getOrElse { return 401 to "No se pudo leer el pedido".toByteArray() }
         synchronized(repo.writeLock) { repo.db.syncQueries.deviceSeen(Time.now(), deviceId) }
         val resp = runCatching { answer(req, deviceId) }.getOrElse {
-            ApiResponse(ok = false, error = it.message ?: "Error en el equipo principal", code = if (it is com.vitrinapos.data.RuleException) 422 else 500)
+            ApiResponse(ok = false, error = it.message ?: "Error en el equipo principal",
+                code = when (it) { is Denied -> 403; is com.vitrinapos.data.RuleException -> 422; else -> 500 })
         }
         return 200 to Crypto.seal(key, json.encodeToString(ApiResponse.serializer(), resp).toByteArray())
     }
@@ -135,8 +137,9 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
                 ApiResponse(result = Json.parseToJsonElement(previous), orphanEncf = repo.voidOrphan(op))
             } else {
                 val device = repo.db.syncQueries.deviceGet(deviceId).executeAsOneOrNull()?.name ?: ""
-                val (result, repeated) = repo.applyLocalOnce(op, req.user, device, opId = req.opId)
-                ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else "")
+                val (checked, actor) = verified(op, req, deviceId)
+                val (result, repeated) = repo.applyLocalOnce(checked, actor, device, opId = req.opId)
+                ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(checked) else "")
             }
         }
         "fiscalCert" -> {
@@ -159,6 +162,40 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
             ApiResponse()
         }
         else -> ApiResponse(ok = false, error = "Pedido desconocido: ${req.type}")
+    }
+
+    /** El usuario del equipo no puede hacer eso (como en la nube: 403; el equipo lo deshace y avisa). */
+    private class Denied(message: String) : Exception(message)
+
+    /**
+     * Revisa una operación que llega de otro equipo de la red con las mismas reglas de permisos que la nube (OpRules).
+     * En la red del local no hay sesión de usuario: el usuario que dice el equipo tiene que existir, estar activo y tener el
+     * permiso; si viene con PIN (ponchar desde la pantalla de entrada), se revisa también el PIN. La operación queda a
+     * nombre del usuario revisado. Devuelve la operación y quién la hizo (para la actividad).
+     */
+    internal fun verified(op: Op, req: ApiRequest, deviceId: String): Pair<Op, String> {
+        val users = repo.db.appUserQueries.selectAll().executeAsList()
+        // Negocio sin usuarios: trabaja como el dueño, igual que en la nube.
+        if (users.none { it.active == 1L }) return op to req.user
+        // Venta hecha sin conexión: es de quien la vendió (aunque ahora esté otra persona en el equipo), como en la nube.
+        val seller = (op as? Op.RecordSale)?.takeIf { it.offline && it.userId != null }?.let { s -> users.firstOrNull { it.id == s.userId } }
+        val user = seller ?: when {
+            req.pin.isNotBlank() -> users.firstOrNull { it.id == req.userId }?.takeIf { repo.checkPin(it, req.pin) } ?: throw Denied("PIN incorrecto")
+            // Equipos nuevos mandan el número del usuario; los viejos, solo el nombre.
+            req.userId != null -> users.firstOrNull { it.id == req.userId }
+            req.user.isNotBlank() -> users.filter { it.name == req.user.trim() }.let { same -> same.firstOrNull { it.active == 1L } ?: same.firstOrNull() }
+            else -> null
+        }
+        if (user == null) {
+            // Sin usuario solo pasa lo que no pide permiso (anotar en la actividad, liberar sus números, ponchar a alguien activo).
+            // Un equipo solo libera sus propios números.
+            if (OpRules.permissionFor(op) == null && !OpRules.cloudOnly(op)) return (if (op is Op.ReleaseFiscalBlocks) op.copy(deviceId = deviceId) else op) to req.user
+            throw Denied(if (req.user.isBlank()) "Entra con tu usuario en este equipo para continuar" else "El usuario ${req.user} no existe en el equipo principal")
+        }
+        OpRules.deny(op, user)?.let { throw Denied(it) }
+        // El ponchado conserva su hora (pudo hacerse sin conexión con el principal); lo demás queda a nombre del usuario revisado.
+        val stamped = if (op is Op.ClockPunch) op else OpRules.stamp(op, user, deviceId)
+        return stamped to user.name
     }
 
     private fun changes(since: Long, recent: Boolean = false): ApiResponse {

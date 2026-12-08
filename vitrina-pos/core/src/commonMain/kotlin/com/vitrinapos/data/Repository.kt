@@ -977,9 +977,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         val p = db.productQueries.selectById(op.productId).executeAsOneOrNull()
                         if (p?.serialized == 1L) throw RuleException("Este producto se controla por IMEI: registra los IMEI o usa una merma")
                         val here = stockAt(op.productId)
-                        if (p != null && op.newStock != here) {
-                            setStockAt(op.productId, op.newStock, now)
-                            logMove(op.productId, MoveType.ADJUST, op.newStock - here, op.note, now, op.user)
+                        // Con la existencia que se veía, se aplica la diferencia (como en el conteo): lo que otras cajas vendieron
+                        // mientras tanto no se borra. Equipos viejos no la mandan: queda el valor que se escribió.
+                        val target = op.expected?.let { (op.newStock + (here - it)).coerceAtLeast(0.0) } ?: op.newStock
+                        if (p != null && kotlin.math.abs(target - here) > 1e-9) {
+                            setStockAt(op.productId, target, now)
+                            logMove(op.productId, MoveType.ADJUST, target - here, op.note, now, op.user)
                         }
                         JsonNull
                     }
@@ -1786,11 +1789,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     private fun payPayableLocal(op: Op.PayPayable, now: Long): Long {
         val p = db.payableQueries.byId(op.payableId).executeAsOneOrNull() ?: throw RuleException("La cuenta no existe")
+        if (op.offline && p.status != Payables.OPEN && op.amount > 0 && op.method in PaymentMethods.all) return payPayableExtra(op, p, now)
         if (p.status != Payables.OPEN) throw RuleException("Esta cuenta ya está ${if (p.status == Payables.PAID) "pagada" else "anulada"}")
         val sym = currentSettings().currencySymbol
         if (op.amount <= 0) throw RuleException("Escribe cuánto pagas")
-        if (op.amount > p.balance) throw RuleException("Se deben ${Money.format(p.balance, sym)}: no puedes pagar más")
         if (op.method !in PaymentMethods.all) throw RuleException("Forma de pago no válida")
+        // Pagado sin internet: el dinero ya salió. Si mientras tanto otra caja pagó lo mismo, se aplica lo que se debía y lo
+        // demás queda anotado para reclamarlo al suplidor (no se rechaza: se perdería de vista).
+        if (op.offline && op.amount > p.balance) return payPayableExtra(op, p, now)
+        if (op.amount > p.balance) throw RuleException("Se deben ${Money.format(p.balance, sym)}: no puedes pagar más")
         // En efectivo, el dinero sale de la caja abierta de este equipo.
         if (op.method == PaymentMethods.CASH) {
             val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
@@ -1812,6 +1819,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val due = Payables.nextMonth(p.dueAt ?: now)
             db.payableQueries.insert(p.kind, p.supplierId, p.supplierName, p.concept, "", null, null, p.amount, p.amount, due, Payables.MONTHLY, p.note, op.user, now, now)
             tagBranch("payable", db.payableQueries.lastId().executeAsOne())
+        }
+        return payId
+    }
+
+    /**
+     * Pago hecho sin internet a una cuenta que ya se debía menos (o ya estaba pagada o anulada): se paga lo que quedaba
+     * y lo demás queda anotado en la actividad para reclamarlo; el efectivo que salió de la caja sale completo.
+     */
+    private fun payPayableExtra(op: Op.PayPayable, p: com.vitrinapos.db.Payable, now: Long): Long {
+        val sym = currentSettings().currencySymbol
+        val owed = if (p.status == Payables.OPEN) p.balance.coerceAtLeast(0) else 0L
+        val extra = op.amount - owed
+        val who = p.supplierName.ifBlank { p.concept }
+        db.auditQueries.insert("Pago de más para revisar",
+            "Se pagaron ${Money.format(extra, sym)} de más a $who (pagado sin internet, ya se debía menos). Reclámalo o anótalo a favor.".take(400),
+            op.user, localDeviceName, now)
+        var payId = 0L
+        if (owed > 0) payId = payPayableLocal(op.copy(amount = owed), now)
+        // El efectivo de más también salió de la caja.
+        if (op.method == PaymentMethods.CASH) db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let {
+            db.cashSessionQueries.insertMove(it.id, CashMoveType.EXPENSE, extra, "Pago de más a $who (por revisar)".take(200), op.user, now)
         }
         return payId
     }
@@ -2007,10 +2035,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.inventoryQueries.insertReturnItem(id, r.item.id, r.item.productId, r.item.name, r.line.qty, r.amount, if (r.line.restock) 1 else 0, r.serials.joinToString(","))
             val pid = r.item.productId ?: continue
             val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
+            // Lo devuelto vuelve a la sucursal de la venta (como al anularla), aunque la devolución se haga en otra: así la
+            // existencia y los lotes de los que salió quedan en el mismo sitio.
             if (r.line.restock && p.trackStock == 1L) {
-                addStockAt(pid, r.line.qty * r.item.packQty, now)
+                addStockAt(pid, r.line.qty * r.item.packQty, now, sale.branchId)
                 restoreLots(sale.id, pid, r.line.qty * r.item.packQty, now)
-                logMove(pid, MoveType.RETURN, r.line.qty * r.item.packQty, "Devolución venta #${sale.number} · ${op.reason.trim()}", now, op.user, Math.round(r.item.cost / r.item.packQty))
+                logMove(pid, MoveType.RETURN, r.line.qty * r.item.packQty, "Devolución venta #${sale.number} · ${op.reason.trim()}", now, op.user, Math.round(r.item.cost / r.item.packQty), branch = sale.branchId)
             }
             r.serials.forEach { sn ->
                 db.inventoryQueries.unitBySerial(sn).executeAsList().firstOrNull { it.saleId == sale.id }?.let { u ->
@@ -2018,7 +2048,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         if (r.line.restock) UnitStatus.AVAILABLE else UnitStatus.LOST, null,
                         "Devuelto de la venta #${sale.number}" + if (r.line.restock) "" else " (dañado)", now, u.id,
                     )
-                    tagBranch("productUnit", u.id)
+                    tagBranch("productUnit", u.id, sale.branchId)
                 }
             }
         }
@@ -2279,10 +2309,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val lines = Payroll.decodeLines(op.lines)
         if (lines.isEmpty()) throw RuleException("La nómina está vacía")
         if (lines.any { it.net < 0 }) throw RuleException("${lines.first { it.net < 0 }.name} queda con el neto en negativo: revisa sus descuentos")
+        // Cada parte de un avance: positiva, del mismo empleado y sin pasar de lo que falta (sumando si el avance se repite).
+        val taken = HashMap<Long, Long>()
         for (l in lines) for ((id, part) in l.advanceParts) {
             val a = db.payrollQueries.advanceById(id).executeAsOneOrNull() ?: throw RuleException("Un avance de ${l.name} ya no existe")
             if (part <= 0 || a.userId != l.userId) throw RuleException("Revisa los avances de ${l.name}")
-            if (part > a.amount - a.paidBack) throw RuleException("El avance de ${l.name} ya se descontó")
+            val total = (taken[id] ?: 0L) + part
+            if (total > a.amount - a.paidBack) throw RuleException("El avance de ${l.name} ya se descontó")
+            taken[id] = total
         }
         // Una comisión ya pagada aparte (Empleados → Comisiones) no se vuelve a pagar en la nómina.
         val paidApart = db.timeClockQueries.paysFor(op.from, op.to).executeAsList().filter { !it.note.startsWith(Bonus.NOTE) }.mapNotNull { it.userId }.toSet()
@@ -3350,12 +3384,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             else db.saleQueries.openByClient(op.clientId ?: throw RuleException("Elige el cliente")).executeAsList()
         val owed = sales.sumOf { it.balance }
         val sym = currentSettings().currencySymbol
-        if (owed <= 0) throw RuleException("No hay nada pendiente por cobrar")
-        if (op.amount > owed) throw RuleException("El abono pasa lo que debe (${Money.format(owed, sym)})")
+        // Cobrado sin internet: el dinero ya se recibió. Si mientras tanto otra caja cobró lo mismo, no se rechaza (se
+        // perdería de vista): se aplica lo que se debe y lo demás queda anotado, y el efectivo de más entra a la caja.
+        val extra = if (op.offline) (op.amount - owed.coerceAtLeast(0)).coerceAtLeast(0) else 0L
+        if (!op.offline && owed <= 0) throw RuleException("No hay nada pendiente por cobrar")
+        if (!op.offline && op.amount > owed) throw RuleException("El abono pasa lo que debe (${Money.format(owed, sym)})")
         if (op.method == PaymentMethods.CASH && currentSettings().requireCash && db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() == null)
             throw RuleException("Para cobrar en efectivo abre la caja de este equipo")
         val number = db.creditQueries.nextNumber().executeAsOne()
-        var left = op.amount
+        if (extra > 0) {
+            val who = op.clientId?.let { db.clientQueries.selectById(it).executeAsOneOrNull()?.name }
+                ?: sales.firstOrNull()?.clientName ?: op.saleId?.let { db.saleQueries.selectById(it).executeAsOneOrNull()?.clientName } ?: "el cliente"
+            val text = "$who pagó ${Money.format(extra, sym)} de más (cobrado sin internet, ya se debía menos). Devuélveselo o anótalo a su favor."
+            db.auditQueries.insert("Abono de más para revisar", text.take(400), op.user, localDeviceName, now)
+            if (op.method == PaymentMethods.CASH) db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let {
+                db.cashSessionQueries.insertMove(it.id, CashMoveType.IN, extra, "Abono de más de $who (por revisar)".take(200), op.user, now)
+            }
+        }
+        var left = op.amount - extra
         for (sale in sales) {
             if (left <= 0) break
             val a = minOf(left, sale.balance)
@@ -3486,6 +3532,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.insuranceQueries.setClaimStatus(InsuranceStatus.VOID, now, c.id)
     }
 
+    /**
+     * Totales de una venta y la tasa de ITBIS con que se calculan. En línea: con la configuración leída aquí mismo, dentro de
+     * la transacción (no la copia en memoria, que puede ir atrasada). Sin conexión o con el e-CF ya firmado: como los calculó
+     * el equipo al cobrar (es lo que se cobró, se imprimió y se firmó). La tasa que manda el equipo se acota; si el equipo es
+     * viejo y no la manda, se busca la forma que da el mismo total que su e-CF firmado.
+     */
+    private fun saleTotals(op: Op.RecordSale, lines: List<CartLine>, s: AppSettings): Pair<Totals, Double> {
+        if (!op.offline && op.ecf == null) return totalsFor(lines, op.discount, s) to s.taxRate
+        val rate = op.taxRate?.takeIf { it.isFinite() }?.coerceIn(0.0, 30.0) ?: s.taxRate
+        val included = op.pricesIncludeTax ?: s.pricesIncludeTax
+        fun calc(r: Double, inc: Boolean) = Totals.compute(lines.map { it.input }, op.discount, r, inc)
+        val sent = calc(rate, included)
+        val signed = op.ecf?.total ?: return sent to rate
+        if (sent.total == signed) return sent to rate
+        for ((r, inc) in listOf(rate to !included, s.taxRate to s.pricesIncludeTax, s.taxRate to !s.pricesIncludeTax)) {
+            val t = calc(r, inc)
+            if (t.total == signed) return t to r
+        }
+        return sent to rate
+    }
+
     private fun insertSale(op: Op.RecordSale, number: Long): Long {
         if (db.branchQueries.selectById(opBranch).executeAsOneOrNull()?.warehouse == 1L)
             throw RuleException("Este equipo está en un almacén: los almacenes guardan mercancía pero no venden. Cámbialo a una sucursal en Trabajo en red.")
@@ -3496,7 +3563,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val costs = l.serials.mapNotNull { db.inventoryQueries.availableUnit(it).executeAsOneOrNull()?.cost }
             if (costs.size == l.serials.size && costs.isNotEmpty()) l.copy(cost = costs.sum() / costs.size) else l
         }
-        val totals = totalsFor(lines, op.discount)
+        val (totals, rate) = saleTotals(op, lines, currentSettings())
         val cost = lines.sumOf { (it.qty * it.cost).roundToLong() }
         // Lo que se paga con tarjetas de regalo no entra a la caja: el resto es lo que se cobra.
         val giftPaid = checkGiftPays(op, totals.total, op.createdAt)
@@ -3546,7 +3613,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         for (l in lines) {
             db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","), l.packQty,
-                Itbis.used(l.taxable, l.taxRate, settings.value.taxRate))
+                Itbis.used(l.taxable, l.taxRate, rate))
             if (l.productId != null && l.trackStock) {
                 consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
@@ -3621,10 +3688,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         var op = original.copy(offline = true)
         var pid = 0L
         locked {
-            val pending = db.syncQueries.outboxCount().executeAsOne()
+            // La configuración con que se cobra va con la venta: la nube calcula los mismos totales aunque la cambien mientras tanto.
+            val rules = currentSettings()
+            op = op.copy(taxRate = op.taxRate ?: rules.taxRate, pricesIncludeTax = op.pricesIncludeTax ?: rules.pricesIncludeTax)
             pid = -(System.currentTimeMillis() * 10 + (0..9).random())
-            val number = -(pending + 1)
-            val totals = totalsFor(op.lines, op.discount)
+            val number = -nextPendingNumber()
+            val totals = totalsFor(op.lines, op.discount, rules)
             // Farmacia: lo mismo que revisa la nube se revisa aquí al cobrar, para que la venta no llegue con algo que falte.
             op.insurance?.let { ins ->
                 op = op.copy(insurance = ins.copy(covered = ins.covered.coerceIn(0, totals.total)))
@@ -3671,7 +3740,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "name" to JsonPrimitive(l.name), "code" to JsonPrimitive(l.code), "qty" to JsonPrimitive(l.qty), "price" to JsonPrimitive(l.price),
                         "cost" to JsonPrimitive(l.cost), "taxable" to JsonPrimitive(if (l.taxable) 1 else 0),
                         "serials" to JsonPrimitive(l.serials.joinToString(",")), "packQty" to JsonPrimitive(l.packQty),
-                        "taxRate" to JsonPrimitive(Itbis.used(l.taxable, l.taxRate, settings.value.taxRate)),
+                        "taxRate" to JsonPrimitive(Itbis.used(l.taxable, l.taxRate, rules.taxRate)),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
@@ -3716,6 +3785,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return pid
     }
 
+    /**
+     * Número de la próxima venta pendiente (P1, P2…). No se repite: sigue contando aunque la cola se vacíe, y nunca queda
+     * por debajo de una venta pendiente que siga en este equipo (por ejemplo, una que la nube no aceptó y quedó aparte).
+     */
+    private fun nextPendingNumber(): Long {
+        val counted = metaGet("pendingSaleNo")?.toLongOrNull() ?: 0L
+        val kept = driver.executeQuery(null, "SELECT COALESCE(-MIN(number), 0) FROM sale WHERE number < 0", { c ->
+            QueryResult.Value(if (c.next().value) c.getLong(0) ?: 0L else 0L)
+        }, 0).value
+        val n = maxOf(counted, kept) + 1
+        db.syncQueries.metaPut("pendingSaleNo", n.toString())
+        return n
+    }
+
     /** Copia en este equipo los cambios que llegan del principal. */
     fun applyRemoteChanges(changes: List<Triple<String, String, JsonObject?>>) {
         if (changes.isEmpty()) return
@@ -3750,14 +3833,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Ventas pendientes, en orden, para enviarlas al principal. */
     fun outbox() = db.syncQueries.outboxAll().executeAsList()
 
-    /** La venta pendiente ya llegó al principal: se quita la copia provisional. */
-    fun outboxDone(opId: String, provisionalSaleId: Long?, orphanEncf: String = "") {
+    /**
+     * La venta pendiente ya llegó al principal: se quita la copia provisional. [result]: el número que le dio la nube;
+     * lo que sigue en la cola y nombraba la venta pendiente (un abono a una venta a crédito hecha sin internet) pasa a usarlo.
+     */
+    fun outboxDone(opId: String, provisionalSaleId: Long?, orphanEncf: String = "", result: JsonElement = JsonNull) {
         // La venta ya estaba con otro comprobante: el e-NCF firmado aquí sin conexión no se usó (se anula ante la DGII).
         if (orphanEncf.isNotBlank()) addUnusedEcf(orphanEncf)
         if (provisionalSaleId != null) locked { db.syncQueries.metaPut("dudosa.$provisionalSaleId", "") }
         locked {
             db.transaction {
                 db.syncQueries.outboxRemove(opId)
+                val real = (result as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+                if (provisionalSaleId != null && real != null && real != provisionalSaleId) remapOutbox(provisionalSaleId, real)
                 if (provisionalSaleId != null) {
                     RowCodec.delete(driver, "sale", provisionalSaleId.toString())
                     driver.execute(null, "DELETE FROM saleItem WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
@@ -3796,9 +3884,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 provisionalIds()
                 val before = touched.map { (t, k) -> Triple(t, k, RowCodec.read(driver, t, k)) }
                 val r = applyLocal(op)
-                db.syncQueries.outboxAdd(opId, Op.json.encodeToString(Op.serializer(), op), null, Time.now())
+                db.syncQueries.outboxAdd(opId, Op.json.encodeToString(Op.serializer(), queued(op)), null, Time.now())
                 val undo = JsonObject(mapOf(
                     "result" to r,
+                    // Hasta dónde había bajado los cambios de la nube (si se rechaza, se vuelve a pedir desde aquí).
+                    "seq" to JsonPrimitive(metaGet("lastSeq")?.toLongOrNull() ?: 0),
                     "rows" to kotlinx.serialization.json.JsonArray(before.map { (t, k, row) ->
                         JsonObject(mapOf("t" to JsonPrimitive(t), "k" to JsonPrimitive(k), "before" to (row ?: JsonNull)))
                     }),
@@ -3810,6 +3900,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         driver.notifyListeners("outbox", *touched.map { it.first }.distinct().toTypedArray())
         return result
+    }
+
+    /** Cómo va a la cola: los cobros y pagos ya movieron dinero, la nube no los rechaza por un saldo que cambió mientras tanto. */
+    private fun queued(op: Op): Op = when (op) {
+        is Op.ReceiveCreditPayment -> op.copy(offline = true)
+        is Op.PayPayable -> op.copy(offline = true)
+        else -> op
     }
 
     /** Lo que se crea sin conexión toma números provisionales, muy por encima de los de la nube. */
@@ -3834,6 +3931,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return (o["result"] ?: JsonNull) to rows
     }
 
+    private fun undoSeq(opId: String): Long? = metaGet("ob.$opId")?.takeIf { it.isNotBlank() }?.let {
+        ((Json.parseToJsonElement(it) as JsonObject)["seq"] as? JsonPrimitive)?.longOrNull
+    }
+
     private fun forgetUndo(opId: String) = driver.execute(null, "DELETE FROM meta WHERE key = ?", 1) { bindString(0, "ob.$opId") }
 
     /**
@@ -3847,14 +3948,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 val undo = undoOf(opId)
                 val local = (undo?.first as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
                 val real = (result as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
-                if (local != null && real != null && OfflineQueue.isProvisional(local) && local != real) {
-                    for (row in db.syncQueries.outboxAll().executeAsList()) {
-                        if (row.opId == opId) continue
-                        val before = Json.parseToJsonElement(row.payload)
-                        val after = OfflineQueue.remap(before, local, real)
-                        if (after != before) driver.execute(null, "UPDATE outbox SET payload = ? WHERE opId = ?", 2) { bindString(0, after.toString()); bindString(1, row.opId) }
-                    }
-                }
+                if (local != null && real != null && OfflineQueue.isProvisional(local) && local != real) remapOutbox(local, real, skip = opId)
                 undo?.second?.forEach { (t, k, _) -> if (OfflineQueue.isProvisionalKey(k)) { RowCodec.delete(driver, t, k); tables += t } }
                 db.syncQueries.outboxRemove(opId)
                 forgetUndo(opId)
@@ -3864,7 +3958,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         driver.notifyListeners(*tables.toTypedArray())
     }
 
-    /** La nube no aceptó un cambio de la cola: se deja todo como estaba antes de ese cambio y se avisa por qué. */
+    /** Los cambios que siguen en la cola y nombraban el número provisional [local] pasan a usar el de la nube [real] (dentro de la transacción). */
+    private fun remapOutbox(local: Long, real: Long, skip: String? = null) {
+        for (row in db.syncQueries.outboxAll().executeAsList()) {
+            if (row.opId == skip) continue
+            val before = Json.parseToJsonElement(row.payload)
+            val after = OfflineQueue.remap(before, local, real)
+            if (after != before) driver.execute(null, "UPDATE outbox SET payload = ? WHERE opId = ?", 2) { bindString(0, after.toString()); bindString(1, row.opId) }
+        }
+    }
+
     /**
      * Venta hecha sin internet que la nube no aceptó (por ejemplo, el turno ya se cobró en otra caja): sale de la cola para no
      * trancar lo demás, se guarda entera en este equipo y queda el aviso para revisarla. El dinero cobrado no se pierde de vista.
@@ -3884,6 +3987,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             ("$why. Quedó guardada en este equipo: revísala en Ventas y, si hace falta, vuelve a cobrarla o anúlala.").take(240)))
     }
 
+    /** La nube no aceptó un cambio de la cola: se deja todo como estaba antes de ese cambio y se avisa por qué. */
     fun outboxRejected(opId: String, why: String) {
         val tables = mutableSetOf("outbox")
         var what = "Un cambio"
@@ -3895,9 +3999,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 undoOf(opId)?.second?.asReversed()?.forEach { (t, k, before) ->
                     // Una fila provisional de antes ya fue reemplazada por la de la nube: no se trae de vuelta (quedaría repetida).
                     if (before != null && OfflineQueue.isProvisionalKey(k)) return@forEach
+                    // Lo mismo con la copia de una venta pendiente (número negativo) que ya llegó a la nube y se quitó de aquí.
+                    if (before != null && k.split(':').any { (it.toLongOrNull() ?: 0) < 0 } && RowCodec.read(driver, t, k) == null) return@forEach
                     if (before == null) RowCodec.delete(driver, t, k) else RowCodec.upsert(driver, t, before)
                     tables += t
                 }
+                // Lo que se dejó como estaba puede ser más viejo que lo que ya bajó de la nube (otra caja lo cambió mientras
+                // tanto): se vuelve a pedir a la nube todo lo que cambió desde que se hizo este cambio, para quedar al día.
+                undoSeq(opId)?.let { from -> if (from > 0 && from < (metaGet("lastSeq")?.toLongOrNull() ?: 0)) db.syncQueries.metaPut("lastSeq", from.toString()) }
                 db.syncQueries.outboxRemove(opId)
                 forgetUndo(opId)
                 clearChangeLog()
@@ -3946,7 +4055,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (sale && e.code in REJECTED) { withContext(io) { outboxSetAside(row.opId, row.provisionalSaleId!!, row.payload, e.message ?: "La nube no la aceptó") }; continue }
                 throw e
             }
-            withContext(io) { if (sale) outboxDone(row.opId, row.provisionalSaleId, resp.second) else outboxApplied(row.opId, resp.first) }
+            withContext(io) { if (sale) outboxDone(row.opId, row.provisionalSaleId, resp.second, resp.first) else outboxApplied(row.opId, resp.first) }
         }
     }
 
@@ -4126,9 +4235,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return (r as? JsonObject)?.mapNotNull { (k, v) -> k.toLongOrNull()?.let { it to v.jsonPrimitive.content } }?.toMap() ?: emptyMap()
     }
 
-    suspend fun adjustStock(productId: Long, newStock: Double, note: String) {
+    /** [seen]: la existencia que se mostraba al escribir el ajuste (sin ella, la que hay ahora en este equipo). */
+    suspend fun adjustStock(productId: Long, newStock: Double, note: String, seen: Double? = null) {
         require(note.isNotBlank()) { "Escribe el motivo del ajuste" }
-        run(Op.AdjustStock(productId, newStock, note.trim(), userName))
+        val expected = seen ?: withContext(io) { stockAt(productId, branchId) }
+        run(Op.AdjustStock(productId, newStock, note.trim(), userName, expected))
     }
 
     suspend fun registerEntry(lines: List<EntryLine>, supplierName: String?, note: String) { run(Op.RegisterEntry(lines, supplierName, note, userName)) }

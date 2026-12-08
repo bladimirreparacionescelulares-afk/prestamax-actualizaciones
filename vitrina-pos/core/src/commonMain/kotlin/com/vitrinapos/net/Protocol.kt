@@ -26,6 +26,10 @@ data class ApiRequest(
     val data: String = "",
     /** Usuario que hizo la operación en el equipo (para la actividad). */
     val user: String = "",
+    /** Su número (equipos nuevos): el principal revisa que exista, esté activo y tenga el permiso. */
+    val userId: Long? = null,
+    /** PIN de quien hace la operación sin haber entrado a la app (ponchar desde la pantalla de entrada). */
+    val pin: String = "",
     /** Primera descarga de un equipo: sin el historial viejo (2.7f). */
     val recent: Boolean = false,
     /** Ventas viejas que el equipo pide al abrirlas (2.7f). */

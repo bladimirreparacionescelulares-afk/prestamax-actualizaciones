@@ -37,9 +37,9 @@ class MigracionesTest {
     fun pasoHechoAMediasConLaBaseReal() {
         val f = tempDb()
         PooledSqliteDriver.open(url(f), props, VitrinaDb.Schema).close()
-        val last = VitrinaDb.Schema.version - 1
-        // Como si el programa se hubiera cerrado a mitad del último paso (49, ITBIS por producto): la columna del producto
-        // ya está, las de las ventas y cotizaciones faltan y la versión es la vieja.
+        val last = 49L
+        // Como si el programa se hubiera cerrado a mitad del paso 49 (ITBIS por producto): la columna del producto
+        // ya está, las de las ventas y cotizaciones faltan y la versión es la vieja (los pasos siguientes ya estaban).
         sql(f, "ALTER TABLE saleItem DROP COLUMN taxRate", "ALTER TABLE quoteItem DROP COLUMN taxRate", "PRAGMA user_version = $last")
         assertEquals(last, version(f))
         assertFalse("taxRate" in columns(f, "saleItem"))

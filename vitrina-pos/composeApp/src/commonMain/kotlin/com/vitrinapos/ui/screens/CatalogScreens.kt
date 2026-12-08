@@ -745,10 +745,12 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
             onDismiss = { confirmDelete = false }, destructive = true)
     }
     if (adjust && id != null) {
-        AdjustStockDialog(original?.stock ?: 0.0, onDismiss = { adjust = false }) { qty, note ->
+        val seen = original?.stock
+        AdjustStockDialog(seen ?: 0.0, onDismiss = { adjust = false }) { qty, note ->
             adjust = false
             scope.launch {
-                app.repo.adjustStock(id, qty, note)
+                // Con la existencia que se veía: si otra caja vendió mientras tanto, esa venta no se borra.
+                app.repo.adjustStock(id, qty, note, seen)
                 original = app.repo.productById(id)
                 moves = app.repo.movesByProduct(id)
                 app.toast("Stock actualizado")

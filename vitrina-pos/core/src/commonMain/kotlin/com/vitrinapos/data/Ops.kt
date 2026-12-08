@@ -33,8 +33,12 @@ sealed class Op {
     @Serializable @SerialName("productsTax")
     data class SetProductsTax(val ids: List<Long>, val taxable: Boolean, val rate: Double?, val user: String = "") : Op()
 
+    /**
+     * Ajuste de existencias a [newStock]. [expected]: la existencia que se veía al ajustar (null en equipos viejos). Si viene,
+     * se aplica la diferencia: lo que otras cajas vendieron mientras tanto (por ejemplo, con el ajuste esperando sin internet) no se borra.
+     */
     @Serializable @SerialName("adjust")
-    data class AdjustStock(val productId: Long, val newStock: Double, val note: String, val user: String) : Op()
+    data class AdjustStock(val productId: Long, val newStock: Double, val note: String, val user: String, val expected: Double? = null) : Op()
 
     @Serializable @SerialName("entry")
     data class RegisterEntry(val lines: List<EntryLine>, val supplierName: String?, val note: String, val user: String) : Op()
@@ -105,6 +109,12 @@ sealed class Op {
         val insurance: SaleInsurance? = null,
         /** Farmacia: la receta de los medicamentos controlados de la venta (1.74). */
         val rx: ControlledRx? = null,
+        /**
+         * Venta sin conexión: la tasa de ITBIS y si los precios lo incluyen, como estaban en el equipo al cobrar. La nube
+         * calcula los totales con eso (lo que se cobró y se imprimió), no con su configuración de ahora. Null en equipos viejos.
+         */
+        val taxRate: Double? = null,
+        val pricesIncludeTax: Boolean? = null,
     ) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
@@ -155,6 +165,11 @@ sealed class Op {
     data class ReceiveCreditPayment(
         val clientId: Long?, val saleId: Long?, val amount: Long, val method: String, val note: String = "",
         val deviceId: String = "", val user: String = "",
+        /**
+         * Cobrado sin internet (el dinero ya se recibió): si al llegar ya se debe menos (otra caja cobró lo mismo), la nube
+         * no lo rechaza; aplica lo que se debe y deja el resto anotado para devolverlo o tenerlo a favor del cliente.
+         */
+        val offline: Boolean = false,
     ) : Op()
 
     /** Centro de masajes: el cliente usa una sesión de su paquete. Devuelve el id del uso (para el ticket). */
@@ -313,7 +328,11 @@ sealed class Op {
 
     /** Pago (o abono) a una cuenta por pagar. Si es en efectivo, sale de la caja abierta del equipo. Devuelve el id del pago. */
     @Serializable @SerialName("payablePay")
-    data class PayPayable(val payableId: Long, val amount: Long, val method: String, val note: String, val deviceId: String = "", val user: String = "") : Op()
+    data class PayPayable(
+        val payableId: Long, val amount: Long, val method: String, val note: String, val deviceId: String = "", val user: String = "",
+        /** Pagado sin internet (el dinero ya salió): si al llegar ya se debe menos, se aplica lo que se debe y el resto queda anotado. */
+        val offline: Boolean = false,
+    ) : Op()
 
     /** Anula un pago: el saldo vuelve a la cuenta (y el efectivo, a la caja). */
     @Serializable @SerialName("payablePayVoid")
