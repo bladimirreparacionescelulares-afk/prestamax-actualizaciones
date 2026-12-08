@@ -112,7 +112,7 @@ class SyncClient(
             throw IOException("El equipo principal no responde")
         }
         val resp = json.decodeFromString(ApiResponse.serializer(), String(Crypto.open(key, raw)))
-        if (!resp.ok) throw HttpStatusException(500, resp.error)
+        if (!resp.ok) throw HttpStatusException(resp.code.takeIf { it > 0 } ?: 500, resp.error)
         resp
     }
 

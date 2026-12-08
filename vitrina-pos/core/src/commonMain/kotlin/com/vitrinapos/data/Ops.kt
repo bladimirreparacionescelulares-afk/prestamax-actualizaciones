@@ -135,7 +135,9 @@ sealed class Op {
         /** Gasto con su comprobante de gasto menor (E43). */
         val ecf43: Boolean = false,
         /** Contabilidad: categoría del gasto. */
-        val category: String = "") : Op()
+        val category: String = "",
+        /** Cuándo se hizo en el equipo. */
+        val at: Long? = null) : Op()
 
     /** Contabilidad: la categoría de un gasto ([source] "cash" = de la caja, "payable" = cuenta por pagar). */
     @Serializable @SerialName("expenseCategory")
@@ -225,10 +227,14 @@ sealed class Op {
     data class DeleteQuote(val id: Long) : Op()
 
     @Serializable @SerialName("cashOpen")
-    data class OpenCash(val amount: Long, val deviceId: String, val user: String) : Op()
+    data class OpenCash(val amount: Long, val deviceId: String, val user: String,
+        /** Cuándo se abrió en el equipo (sin internet llega después): la caja cuenta las ventas desde esa hora. */
+        val at: Long? = null) : Op()
 
     @Serializable @SerialName("cashClose")
-    data class CloseCash(val sessionId: Long, val counted: Long, val notes: String, val authorizedBy: String = "", val user: String = "") : Op()
+    data class CloseCash(val sessionId: Long, val counted: Long, val notes: String, val authorizedBy: String = "", val user: String = "",
+        /** Cuándo se cerró en el equipo. */
+        val at: Long? = null) : Op()
 
     /** Recibe o edita un equipo. El abono (si hay) entra como cobro en Caja. */
     @Serializable @SerialName("repair")

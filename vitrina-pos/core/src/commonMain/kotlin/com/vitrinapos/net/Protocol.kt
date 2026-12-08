@@ -43,6 +43,8 @@ data class Change(val t: String, val k: String, val row: JsonObject? = null)
 data class ApiResponse(
     val ok: Boolean = true,
     val error: String = "",
+    /** Por qué no se pudo (como en la nube): 422 = una regla no lo permite. Así la caja sabe si reintentar. */
+    val code: Int = 0,
     val result: JsonElement = JsonNull,
     val epoch: String = "",
     val last: Long = 0,

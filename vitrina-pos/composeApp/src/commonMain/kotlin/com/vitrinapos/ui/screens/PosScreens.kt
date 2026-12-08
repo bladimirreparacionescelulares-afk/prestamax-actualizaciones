@@ -647,7 +647,10 @@ fun CheckoutScreen() {
     fun pay(print: Boolean) {
         if (busy) return
         busy = true
-        scope.launch {
+        // La venta se guarda aunque se salga de esta pantalla a mitad (si se cortara, podría quedar cobrada dos veces):
+        // corre con la app, no con la pantalla. Lleva la marca del toque para que un toque repetido no la repita.
+        val tap = scope.coroutineContext[com.vitrinapos.data.UiTap] ?: com.vitrinapos.data.UiTap()
+        app.scope.launch(tap + kotlinx.coroutines.CoroutineExceptionHandler { _, e -> app.toast(e.message ?: "Ocurrió un error") }) {
             val saleId = runCatching {
                 val fiscal = if (s.fiscalEnabled) com.vitrinapos.data.FiscalChoice(
                     ecfType.code, if (buyerCheck.valid) buyerCheck.digits else "", if (buyerCheck.valid) buyerName.trim() else "",
@@ -682,13 +685,17 @@ fun CheckoutScreen() {
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
                 if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId)))
             }
+            busy = false
+            if (app.current != Screen.Checkout) { app.toast("Venta guardada"); return@launch }
             app.replace(Screen.SaleDetail(saleId))
             if (wasGift) app.repo.packagesOfSale(saleId).firstOrNull { it.giftFrom.isNotBlank() }?.let { app.open(Screen.GiftCard(it.id)) }
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Cobrar venta", onBack = { app.back() }) {
+        // Mientras se guarda la venta no se sale de aquí (ni con el botón atrás del teléfono).
+        com.vitrinapos.platform.PlatformBackHandler(enabled = busy) { app.toast("Guardando la venta…") }
+        ScreenHeader("Cobrar venta", onBack = { if (busy) app.toast("Guardando la venta…") else app.back() }) {
             TextButton(onClick = { pickClient = true }) {
                 Icon(Icons.Rounded.Person, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
                 Text(app.cartClient?.name ?: "Consumidor final", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))

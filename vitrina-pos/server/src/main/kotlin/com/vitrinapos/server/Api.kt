@@ -743,29 +743,33 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val biz = ctx.claims.business
                 val ent = s.entitlements(biz)
                 val state = PlanState.valueOf(ent.state)
-                if ((state == PlanState.READ_ONLY || state == PlanState.SUSPENDED) && !Rules.allowedReadOnly(r.op))
+                val repo = s.tenants.repo(biz)
+                // Lo que ya se aplicó (el equipo lo reenvía porque no supo la respuesta) se contesta igual, antes de revisar
+                // plan o permisos: si no, el equipo lo deshace aunque la nube sí lo guardó.
+                r.opId.takeIf { it.isNotBlank() }?.let { repo.appliedResult(it) }?.let { previous ->
+                    val orphan = repo.voidOrphan(r.op)
+                    if (orphan.isNotBlank()) s.fiscalPoke(biz)
+                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = orphan)); return@post
+                }
+                // Una venta hecha sin internet ya ocurrió (se cobró): entra aunque el plan haya vencido mientras tanto.
+                val offlineSale = (r.op as? Op.RecordSale)?.offline == true
+                if ((state == PlanState.READ_ONLY || state == PlanState.SUSPENDED) && !Rules.allowedReadOnly(r.op) && !offlineSale)
                     throw ApiError(HttpStatusCode.PaymentRequired,
                         if (state == PlanState.SUSPENDED) "Este negocio está suspendido. Comunícate con Vitrina POS." else "El plan venció: puedes consultar y respaldar, pero no registrar. Renueva para seguir vendiendo.")
-                val repo = s.tenants.repo(biz)
                 var user = s.user(call, ctx, repo)
                 val active = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
-                if (user == null && active.isNotEmpty()) {
-                    // Ventas hechas sin conexión: el equipo autorizado las envía después con el usuario que vendió.
-                    val op = r.op
-                    user = if (op is Op.RecordSale && op.offline && op.userId != null) active.firstOrNull { it.id == op.userId } else null
-                    if (user == null) throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu PIN para continuar")
+                // Ventas hechas sin conexión: son de quien vendió (aunque ahora esté otro conectado o ya no esté activo).
+                // En el celular personal de un empleado, solo las suyas.
+                (r.op as? Op.RecordSale)?.takeIf { it.offline && it.userId != null }?.let { sale ->
+                    val seller = repo.db.appUserQueries.selectAll().executeAsList().firstOrNull { it.id == sale.userId }
+                    if (seller != null && (ctx.device.memberUserId == null || ctx.device.memberUserId == seller.id)) user = seller
                 }
+                if (user == null && active.isNotEmpty()) throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu PIN para continuar")
                 Rules.moduleFor(r.op)?.let { m -> if (m !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de ${Billing.MODULE_NAMES[m] ?: m}") }
                 val op = r.op
                 if (op is Op.SaveUser && op.id == null && op.active && ent.maxUsers > 0 && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios activos")
                 Rules.deny(op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
-                val previous = r.opId.takeIf { it.isNotBlank() }?.let { repo.appliedResult(it) }
-                if (previous != null) {
-                    val orphan = repo.voidOrphan(r.op)
-                    if (orphan.isNotBlank()) s.fiscalPoke(biz)
-                    call.respond(ApiResponse(result = Json.parseToJsonElement(previous), last = repo.maxSeq(), orphanEncf = orphan)); return@post
-                }
                 // Sucursales que permite el plan.
                 // Los almacenes (solo guardan, no venden) no cuentan para el límite de sucursales del plan.
                 if (op is Op.SaveBranch && op.id == null && op.warehouse != true && ent.maxBranches > 0 &&

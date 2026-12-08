@@ -304,4 +304,54 @@ class OfflineTest {
         assertEquals(listOf(5.0), repo.db.lotQueries.lotsOf(pid, 1).executeAsList().map { it.qty })
         assertEquals(5.0, repo.productById(pid)!!.stock)
     }
+
+    /**
+     * Caja abierta y cerrada sin internet, con ventas en medio: llega a la nube con sus horas del equipo y cerrada.
+     * Una venta que la nube no acepta (un paquete sin cliente) queda aparte para revisarla y no tranca la cola.
+     */
+    @Test
+    fun cajaSinInternetYVentaRechazada(): Unit = runBlocking {
+        val url = "http://127.0.0.1:${bridge.port}"
+        val creds = CloudClient.signup(url, SignupRequest("caja@offline.com", "Clave2026", "Rosa", "Colmado Rosa", "COLMADO", "1234", "Caja", "Android"))
+        val dir = Files.createTempDirectory("caja").toFile()
+        Repository(ServerPlatform(dir, Secure.bytes(32))).apply { metaPut("deviceId", creds.deviceId); metaPut("role", "cloud"); close() }
+        val repo = Repository(ServerPlatform(dir, Secure.bytes(32)))
+        val c = CloudClient(repo, url, creds.deviceId, creds.deviceSecret)
+        repo.remote = c
+        clients += repo to c
+        c.pull()
+        val admin = repo.db.appUserQueries.selectAll().executeAsList().single()
+        repo.currentUser.value = admin
+        assertTrue(c.loginUser(admin.id, "1234"))
+        val pid = repo.saveProduct(ProductDraft(null, "Arroz", "ARR-1", null, null, 300, 500, 50.0, 1.0, "und", true, true, null, ""))
+        val pack = repo.saveProduct(ProductDraft(null, "Paquete 5 sesiones", "PAQ-5", null, null, 0, 5000, 0.0, 0.0, "und", false, false, null, "", sessions = 5))
+        c.start()
+        withTimeout(10_000) { while (c.status.value.state != LinkState.ONLINE) delay(50) }
+        val cloud = server.tenants.repo(creds.businessId)
+
+        bridge.cut()
+        val opened = System.currentTimeMillis()
+        repo.openCashSession(100000)
+        repo.recordSale(listOf(CartLine.of(repo.productById(pid)!!, 2.0)), null, 0, PaymentMethods.CASH, 1000, null)
+        // Esta la nube no la acepta (un paquete se vende con cliente): no debe trancar lo demás.
+        repo.recordSale(listOf(CartLine.of(repo.productById(pack)!!, 1.0)), null, 0, PaymentMethods.CASH, 5000, null)
+        repo.recordSale(listOf(CartLine.of(repo.productById(pid)!!, 1.0)), null, 0, PaymentMethods.CASH, 500, null)
+        val session = repo.openCash.value ?: repo.db.cashSessionQueries.selectOpen(repo.deviceId).executeAsOne()
+        repo.closeCashSession(session, 106500, "")
+        Thread.sleep(1500)
+
+        bridge.restore()
+        withTimeout(25_000) { while (c.status.value.state != LinkState.ONLINE || repo.pendingSales.value > 0) delay(100) }
+        c.pull()
+
+        // La caja llegó con la hora del equipo y cerrada; cuenta las ventas que sí entraron (1,000 + 500).
+        val cs = cloud.db.cashSessionQueries.selectRecent(creds.deviceId).executeAsList().single()
+        assertTrue(cs.closedAt != null, "la caja quedó cerrada en la nube")
+        assertTrue(kotlin.math.abs(cs.openedAt - opened) < 5_000, "abrió a la hora del equipo")
+        assertEquals(100000L + 1500L, cs.expectedAmount)
+        assertEquals(2, cloud.db.saleQueries.selectRecent(100).executeAsList().size)
+        // La venta que no entró quedó aparte con su aviso, y la cola está vacía.
+        assertEquals(0L, repo.db.syncQueries.outboxCount().executeAsOne())
+        assertTrue(repo.offlineNotices.value.any { "no entró a la nube" in it.what }, "${repo.offlineNotices.value}")
+    }
 }

@@ -112,7 +112,9 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
         val req = runCatching { json.decodeFromString(ApiRequest.serializer(), String(Crypto.open(key, body))) }
             .getOrElse { return 401 to "No se pudo leer el pedido".toByteArray() }
         synchronized(repo.writeLock) { repo.db.syncQueries.deviceSeen(Time.now(), deviceId) }
-        val resp = runCatching { answer(req, deviceId) }.getOrElse { ApiResponse(ok = false, error = it.message ?: "Error en el equipo principal") }
+        val resp = runCatching { answer(req, deviceId) }.getOrElse {
+            ApiResponse(ok = false, error = it.message ?: "Error en el equipo principal", code = if (it is com.vitrinapos.data.RuleException) 422 else 500)
+        }
         return 200 to Crypto.seal(key, json.encodeToString(ApiResponse.serializer(), resp).toByteArray())
     }
 

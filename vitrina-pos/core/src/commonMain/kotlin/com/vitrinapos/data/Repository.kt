@@ -616,6 +616,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (delta < 0) fitLots(productId, branch, now)
     }
 
+    /**
+     * La hora en que pasó algo en el equipo (sin internet llega más tarde a la nube). Nunca en el futuro ni más de 3 días
+     * atrás, por si el reloj del equipo está mal.
+     */
+    private fun deviceTime(at: Long?, now: Long): Long = at?.coerceIn(now - 3 * 86_400_000L, now) ?: now
+
     // ---------- Farmacia: lotes y vencimientos (1.73) ----------
 
     /** Los lotes nunca suman más que la existencia: si bajó por otro motivo (ajuste, merma, conteo), salen los que vencen antes. */
@@ -1098,10 +1104,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.DeleteQuote -> { db.quoteQueries.deleteItems(op.id); db.quoteQueries.delete(op.id); JsonNull }
                     is Op.OpenCash -> {
                         if (op.amount < 0) throw RuleException("El efectivo inicial no puede ser negativo")
-                        if (db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() == null)
-                            db.cashSessionQueries.open(now, op.amount, op.deviceId, op.user)
-                            tagBranch("cashSession", lastRowId())
-                        JsonNull
+                        // Devuelve la caja (la nueva o la que ya estaba abierta): si se abrió sin internet, su cierre la encuentra.
+                        val open = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
+                        if (open != null) JsonPrimitive(open.id) else {
+                            db.cashSessionQueries.open(deviceTime(op.at, now), op.amount, op.deviceId, op.user)
+                            val id = lastRowId()
+                            tagBranch("cashSession", id)
+                            JsonPrimitive(id)
+                        }
                     }
                     is Op.CashMove -> {
                         if (op.amount <= 0) throw RuleException("El monto debe ser mayor que cero")
@@ -1110,7 +1120,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             ?: throw RuleException("La caja de este equipo está cerrada")
                         if (op.kind != CashMoveType.IN && op.amount > expectedCashSync(session))
                             throw RuleException("No hay tanto efectivo en la caja")
-                        db.cashSessionQueries.insertMove(session.id, op.kind, op.amount, op.note.trim(), op.user, now)
+                        db.cashSessionQueries.insertMove(session.id, op.kind, op.amount, op.note.trim(), op.user, deviceTime(op.at, now))
                         if (op.category.isNotBlank() && op.kind == CashMoveType.EXPENSE) db.cashSessionQueries.setLastMove(op.category.trim().take(40), "")
                         // Gasto con comprobante de gasto menor (E43).
                         if (op.ecf43 && op.kind == CashMoveType.EXPENSE) {
@@ -1133,7 +1143,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             }
                             val notes = listOf(op.notes.trim(), op.authorizedBy.takeIf { it.isNotBlank() && it != op.user }?.let { "Autorizó: $it" } ?: "")
                                 .filter { it.isNotBlank() }.joinToString(" · ")
-                            db.cashSessionQueries.close(now, expected, op.counted, notes, s.id)
+                            db.cashSessionQueries.close(deviceTime(op.at, now).coerceAtLeast(s.openedAt), expected, op.counted, notes, s.id)
                         }
                         JsonNull
                     }
@@ -3811,6 +3821,25 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** La nube no aceptó un cambio de la cola: se deja todo como estaba antes de ese cambio y se avisa por qué. */
+    /**
+     * Venta hecha sin internet que la nube no aceptó (por ejemplo, el turno ya se cobró en otra caja): sale de la cola para no
+     * trancar lo demás, se guarda entera en este equipo y queda el aviso para revisarla. El dinero cobrado no se pierde de vista.
+     */
+    fun outboxSetAside(opId: String, provisionalSaleId: Long, payload: String, why: String) {
+        var label = "Venta pendiente"
+        locked {
+            db.transaction {
+                db.saleQueries.selectById(provisionalSaleId).executeAsOneOrNull()?.let { label = it.label }
+                db.syncQueries.metaPut("revisar.$opId", payload)
+                db.syncQueries.outboxRemove(opId)
+            }
+            clearChangeLog()
+        }
+        driver.notifyListeners("outbox", "sale")
+        addOfflineNotice(OfflineNotice(Time.now(), "$label: no entró a la nube".take(160),
+            ("$why. Quedó guardada en este equipo: revísala en Ventas y, si hace falta, vuelve a cobrarla o anúlala.").take(240)))
+    }
+
     fun outboxRejected(opId: String, why: String) {
         val tables = mutableSetOf("outbox")
         var what = "Un cambio"
@@ -3868,8 +3897,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val resp = try {
                 send(row.opId, op)
             } catch (e: com.vitrinapos.net.HttpStatusException) {
-                // Una venta nunca se descarta: se reintenta (la nube acepta las hechas sin conexión).
                 if (!sale && e.code in REJECTED) { withContext(io) { outboxRejected(row.opId, e.message ?: "La nube no lo aceptó") }; continue }
+                // Una venta nunca se borra: si la nube no la acepta por una regla, queda aparte para revisarla y la cola sigue.
+                if (sale && e.code in REJECTED) { withContext(io) { outboxSetAside(row.opId, row.provisionalSaleId!!, row.payload, e.message ?: "La nube no la aceptó") }; continue }
                 throw e
             }
             withContext(io) { if (sale) outboxDone(row.opId, row.provisionalSaleId, resp.second) else outboxApplied(row.opId, resp.first) }
@@ -4340,9 +4370,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val noGiftOffline = "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
         if (r.knownOffline && gifts) throw RuleException(noGiftOffline)
         if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
-        // Si la venta nombra algo creado sin conexión que todavía está en la cola (un cliente o una ARS), va detrás de eso.
-        if (!gifts && withContext(io) { db.syncQueries.outboxCount().executeAsOne() } > 0 &&
-            OfflineQueue.mentionsProvisional(Op.json.encodeToJsonElement(Op.serializer(), op))) {
+        // Con cambios esperando en la cola (hechos sin internet), la venta va detrás de ellos para llegar en orden
+        // (la caja que se abrió, el cliente o la ARS que se creó, el conteo que se hizo antes).
+        if (!gifts && withContext(io) { db.syncQueries.outboxCount().executeAsOne() } > 0) {
             val id = withContext(io) { recordSaleOffline(op, opId, false) }
             r.sendPending()
             return id
@@ -4948,7 +4978,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Caja (una por equipo) =================
 
-    suspend fun openCashSession(amount: Long) { run(Op.OpenCash(amount, deviceId, userName)) }
+    suspend fun openCashSession(amount: Long) { run(Op.OpenCash(amount, deviceId, userName, at = Time.now())) }
 
     private fun expectedCashSync(session: CashSession): Long {
         val sales = db.saleQueries.selectBetween(session.openedAt, session.closedAt ?: Long.MAX_VALUE).executeAsList()
@@ -4989,7 +5019,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Devuelve el e-NCF del comprobante de gasto menor, si se emitió. */
     suspend fun cashMove(kind: String, amount: Long, note: String, ecf43: Boolean = false, category: String = ""): String? =
-        (run(Op.CashMove(deviceId, kind, amount, note, userName, ecf43, category)) as? JsonPrimitive)?.takeIf { it.isString }?.content
+        (run(Op.CashMove(deviceId, kind, amount, note, userName, ecf43, category, at = Time.now())) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /** Carnet del socio: (código, clave). */
     suspend fun washMemberCard(id: Long): Pair<String, String> =
@@ -5144,7 +5174,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun expectedCash(session: CashSession): Long = withContext(io) { expectedCashSync(session) }
 
     suspend fun closeCashSession(session: CashSession, counted: Long, notes: String, authorizedBy: String = "") {
-        run(Op.CloseCash(session.id, counted, notes, authorizedBy, userName))
+        run(Op.CloseCash(session.id, counted, notes, authorizedBy, userName, at = Time.now()))
     }
 
     suspend fun cashHistory(): List<CashSession> = withContext(io) { db.cashSessionQueries.selectRecent(deviceId).executeAsList() }
