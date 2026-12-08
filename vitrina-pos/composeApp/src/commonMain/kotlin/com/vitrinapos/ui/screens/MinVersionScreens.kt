@@ -167,7 +167,7 @@ fun UpdateRequiredScreen(app: AppState) {
                 val support = info?.support.orEmpty()
                 if (support.isNotBlank()) Text(
                     "¿Problemas para actualizar? WhatsApp de soporte", fontSize = 12.sp, color = ex.muted, textAlign = TextAlign.Center,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
                         if (!app.platform.openUrl(support)) app.toast("No se pudo abrir WhatsApp")
                     }.padding(horizontal = 8.dp, vertical = 6.dp),
                 )
