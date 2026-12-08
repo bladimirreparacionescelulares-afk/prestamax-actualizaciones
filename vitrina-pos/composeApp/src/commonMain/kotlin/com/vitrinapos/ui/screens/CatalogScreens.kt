@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
@@ -89,6 +90,7 @@ import com.vitrinapos.data.ProductDraft
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.fmtQty
+import com.vitrinapos.data.itbisRate
 import com.vitrinapos.db.Category
 import com.vitrinapos.db.Product
 import com.vitrinapos.db.StockMove
@@ -127,6 +129,12 @@ fun CatalogScreen() {
     var filter by remember { mutableStateOf(app.catalogPreset ?: "all") }
     var category by remember { mutableStateOf<Long?>(null) }
     var grid by remember { mutableStateOf(false) }
+    // Elegir varios productos para cambiarles el ITBIS de una vez.
+    var selecting by remember { mutableStateOf(false) }
+    val selected = remember { mutableStateListOf<Long>() }
+    var taxDialog by remember { mutableStateOf(false) }
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
+    val canEdit = app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)
     LaunchedEffect(Unit) { app.catalogPreset = null }
 
     val low = products.count { it.trackStock == 1L && it.stock > 0 && it.stock <= it.minStock }
@@ -146,6 +154,9 @@ fun CatalogScreen() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Catálogo", subtitle = "${products.size} productos") {
+                if (canEdit && products.isNotEmpty()) SquareIconButton(Icons.Rounded.Checklist, if (selecting) "Terminar de elegir" else "Elegir varios", primary = selecting) {
+                    selecting = !selecting; selected.clear()
+                }
                 SquareIconButton(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, "Cambiar vista") { grid = !grid }
                 SquareIconButton(Icons.Rounded.QrCode2, "Etiquetas") { app.open(Screen.Labels) }
                 SquareIconButton(Icons.Rounded.MoveToInbox, "Entrada de mercancía") { app.open(Screen.StockEntry()) }
@@ -174,10 +185,10 @@ fun CatalogScreen() {
                     }
                 }
             }
-            when {
+            Box(Modifier.weight(1f).fillMaxWidth()) { when {
                 products.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Tu catálogo está vacío", "Agrega productos con foto, nombre y precio.")
                 list.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Sin resultados", "Prueba con otra búsqueda o quita los filtros.")
-                grid -> LazyVerticalGrid(
+                grid && !selecting -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(150.dp),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -186,11 +197,17 @@ fun CatalogScreen() {
                     items(list, key = { it.id }) { p -> ProductTile(p, 0.0, onAdd = { app.open(Screen.ProductForm(p.id)) }, onEdit = { app.open(Screen.ProductForm(p.id)) }) }
                 }
                 else -> LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(list, key = { it.id }) { p -> ProductRow(p, catNames[p.categoryId]) { app.open(Screen.ProductForm(p.id)) } }
+                    items(list, key = { it.id }) { p ->
+                        if (selecting) ProductRow(p, catNames[p.categoryId], checked = p.id in selected) { if (p.id in selected) selected.remove(p.id) else selected.add(p.id) }
+                        else ProductRow(p, catNames[p.categoryId]) { app.open(Screen.ProductForm(p.id)) }
+                    }
                 }
-            }
+            } }
+            if (selecting) SelectionBar(selected.size, allSelected = list.isNotEmpty() && list.all { it.id in selected },
+                onAll = { if (list.all { it.id in selected }) selected.removeAll(list.map { it.id }.toSet()) else list.forEach { if (it.id !in selected) selected.add(it.id) } },
+                onCancel = { selecting = false; selected.clear() }, onTax = { taxDialog = true })
         }
-        if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) ExtendedFloatingActionButton(
+        if (canEdit && !selecting) ExtendedFloatingActionButton(
             onClick = { app.open(Screen.ProductForm()) },
             containerColor = AppTheme.extra.cta,
             contentColor = AppTheme.extra.onCta,
@@ -200,13 +217,27 @@ fun CatalogScreen() {
             text = { Text("Producto", fontWeight = FontWeight.Bold) },
         )
     }
+    if (taxDialog) BulkTaxDialog(selected.size, onDismiss = { taxDialog = false }) { choice ->
+        taxDialog = false
+        val ids = selected.toList()
+        scope.launch {
+            runCatching { app.repo.setProductsTax(ids, choice) }
+                .onSuccess { n ->
+                    app.toast(if (n == 1) "1 producto cambiado a ${choice.title}" else "$n productos cambiados a ${choice.title}")
+                    selected.clear(); selecting = false
+                }
+                .onFailure { app.toast(it.message ?: "No se pudo cambiar el ITBIS") }
+        }
+    }
 }
 
 @Composable
-private fun ProductRow(p: Product, category: String?, onClick: () -> Unit) {
+private fun ProductRow(p: Product, category: String?, checked: Boolean? = null, onClick: () -> Unit) {
     val app = LocalAppState.current
-    AppCard(onClick = onClick, padding = PaddingValues(10.dp)) {
+    val business = app.settings.taxRate
+    AppCard(onClick = onClick, padding = PaddingValues(10.dp), color = if (checked == true) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (checked != null) { androidx.compose.material3.Checkbox(checked, { onClick() }); Spacer(Modifier.width(4.dp)) }
             ProductImage(p.imagePath, p.name, Modifier.size(64.dp), textSize = 18)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -215,8 +246,128 @@ private fun ProductRow(p: Product, category: String?, onClick: () -> Unit) {
                     fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
                 Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             }
-            StockPill(p)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                StockPill(p)
+                // ITBIS del producto (18 %, 16 % o exento), solo si el negocio cobra ITBIS.
+                if (business > 0) com.vitrinapos.ui.components.ItbisPill(p.itbisRate(business))
+            }
         }
+    }
+}
+
+/** Barra de abajo al elegir varios productos: cuántos, elegir todos y cambiar el ITBIS. */
+@Composable
+private fun SelectionBar(count: Int, allSelected: Boolean, onAll: () -> Unit, onCancel: () -> Unit, onTax: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (count == 1) "1 producto elegido" else "$count productos elegidos", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onAll) { Text(if (allSelected) "Quitar todos" else "Elegir todos") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Cancelar") }
+                Button(onClick = onTax, enabled = count > 0, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("Cambiar ITBIS", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Cambiar el ITBIS de los productos elegidos: 18 %, 16 % o exento. */
+@Composable
+fun BulkTaxDialog(count: Int, onDismiss: () -> Unit, initial: com.vitrinapos.data.Itbis.Choice? = null, onConfirm: (com.vitrinapos.data.Itbis.Choice) -> Unit) {
+    var choice by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (count == 1) "Cambiar ITBIS de 1 producto" else "Cambiar ITBIS de $count productos") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TaxChoiceRow(choice) { choice = it }
+                com.vitrinapos.ui.components.InfoNote("Las ventas ya hechas no cambian; solo las nuevas.")
+            }
+        },
+        confirmButton = {
+            Button(onClick = { choice?.let(onConfirm) }, enabled = choice != null, shape = RoundedCornerShape(12.dp)) {
+                Text(when (choice) {
+                    null -> "Elige una opción"
+                    com.vitrinapos.data.Itbis.Choice.EXEMPT -> "Cambiar a exento"
+                    else -> "Cambiar a ${choice!!.title}"
+                })
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+// ================= ITBIS del producto =================
+
+/** Las tres opciones de ITBIS en fila, con lo que lleva el precio y la guía de cuál le toca. */
+@Composable
+fun ProductTaxSection(choice: com.vitrinapos.data.Itbis.Choice, onChange: (com.vitrinapos.data.Itbis.Choice) -> Unit, price: Long?) {
+    val app = LocalAppState.current
+    val s = app.settings
+    SectionTitle(s.taxName)
+    TaxChoiceRow(choice, onChange)
+    val (taxable, rate) = com.vitrinapos.data.Itbis.draftOf(choice)
+    val r = com.vitrinapos.data.Itbis.lineRate(taxable, rate, s.taxRate)
+    val p = price?.takeIf { it > 0 }
+    val pct = com.vitrinapos.data.percentText(r)
+    val note = when {
+        s.taxRate <= 0 -> "Tu negocio está puesto sin ${s.taxName} (Ajustes → Impuestos): no se le cobra a ningún producto."
+        r <= 0 -> if (p != null) "Este producto no lleva ${s.taxName}: el cliente paga ${Money.format(p, s.currencySymbol)} y nada más." else "Este producto no lleva ${s.taxName}."
+        s.pricesIncludeTax -> if (p != null) {
+            val tax = p - Math.round(p / (1 + r / 100.0))
+            "El precio ya incluye el ${s.taxName} ($pct): de ${Money.format(p, s.currencySymbol)}, ${Money.format(tax, s.currencySymbol)} son ${s.taxName}."
+        } else "El precio ya incluye el ${s.taxName} ($pct)."
+        else -> if (p != null) {
+            val tax = Math.round(p * r / 100.0)
+            "El ${s.taxName} se suma al precio: al cobrar se agregan ${Money.format(tax, s.currencySymbol)} ($pct) y el cliente paga ${Money.format(p + tax, s.currencySymbol)}."
+        } else "El ${s.taxName} ($pct) se suma al precio al cobrar."
+    }
+    com.vitrinapos.ui.components.InfoNote(note)
+    TaxGuideCard()
+}
+
+/** Selector de 3 opciones: 18 % Normal, 16 % Tasa reducida, Exento Sin ITBIS. */
+@Composable
+fun TaxChoiceRow(choice: com.vitrinapos.data.Itbis.Choice?, onChange: (com.vitrinapos.data.Itbis.Choice) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        com.vitrinapos.data.Itbis.Choice.entries.forEach { c ->
+            val on = c == choice
+            Surface(
+                onClick = { onChange(c) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line),
+            ) {
+                Column(Modifier.padding(vertical = 10.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(c.title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1,
+                        color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                    Text(c.hint, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else AppTheme.extra.muted)
+                }
+            }
+        }
+    }
+}
+
+/** Guía corta de qué productos llevan cada tasa. */
+@Composable
+private fun TaxGuideCard() {
+    AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+        Text("¿Cuál le toca?", fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        @Composable fun row(rate: Double, text: String) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.width(74.dp)) { com.vitrinapos.ui.components.ItbisPill(rate) }
+                Text(text, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        row(com.vitrinapos.data.Itbis.NORMAL, "Casi todo lo demás.")
+        row(com.vitrinapos.data.Itbis.REDUCED, "Yogurt, mantequilla, café, aceites, azúcar, cacao y chocolate.")
+        row(0.0, "Arroz, habichuelas, pan, leche, huevos, carnes, víveres, medicinas, libros, servicios de salud y educación.")
+        Spacer(Modifier.height(4.dp))
+        Text("Si tienes duda, pregunta a tu contador.", fontSize = 12.sp, color = AppTheme.extra.muted)
     }
 }
 
@@ -247,7 +398,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var unit by remember { mutableStateOf("und") }
     var scaleCode by remember { mutableStateOf("") }
     var shelfDays by remember { mutableStateOf("") }
-    var taxable by remember { mutableStateOf(true) }
+    // ITBIS del producto: 18 % (normal), 16 % (tasa reducida) o exento.
+    var taxChoice by remember { mutableStateOf(com.vitrinapos.data.Itbis.Choice.NORMAL) }
     var trackStock by remember { mutableStateOf(true) }
     var isService by remember { mutableStateOf(false) }
     var serialized by remember { mutableStateOf(false) }
@@ -279,7 +431,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 name = p.name; code = p.code; categoryId = p.categoryId; supplierId = p.supplierId
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
                 scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
-                taxable = p.taxable == 1L; trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
+                taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
+                trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
                 sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
                 packs.clear(); packs.addAll(com.vitrinapos.data.Packs.of(p))
@@ -292,7 +445,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
             // Nueva variante: copia los datos del producto y entra en su grupo.
             app.repo.productById(copyOf)?.let { p ->
                 name = p.name; categoryId = p.categoryId; supplierId = p.supplierId; cost = p.cost; price = p.price; unit = p.unit
-                taxable = p.taxable == 1L; trackStock = p.trackStock == 1L; imagePath = p.imagePath; description = p.description
+                taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
+                trackStock = p.trackStock == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup.ifBlank { "g${p.id}" }
                 drug = com.vitrinapos.data.DrugInfo(p.activeIngredient, p.strength, p.dosageForm, p.lab, p.rxRequired == 1L, p.controlled)
             }
@@ -320,7 +474,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     val priceError = if (showErrors && price == null) "Escribe el precio" else if (price != null && price!! <= 0) "El precio debe ser mayor que cero" else null
     val codeError = if (duplicate) "Ya existe otro producto con este código" else null
 
-    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug)
+    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -337,7 +491,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 ProductDraft(
                     id = id, name = name, code = code, categoryId = categoryId, supplierId = supplierId,
                     cost = cost ?: 0, price = price ?: 0, initialStock = if (id == null) stock ?: 0.0 else 0.0,
-                    minStock = minStock ?: 0.0, unit = unit, taxable = taxable, trackStock = trackStock && !isService,
+                    minStock = minStock ?: 0.0, unit = unit, taxable = com.vitrinapos.data.Itbis.draftOf(taxChoice).first,
+                    taxRate = com.vitrinapos.data.Itbis.draftOf(taxChoice).second, trackStock = trackStock && !isService,
                     imagePath = imagePath, description = description, isService = isService,
                     serialized = serialized && !isService, variantGroup = if (isService) "" else variantGroup,
                     variantName = if (isService) "" else variantName.trim(),
@@ -546,15 +701,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
             if (!isService) ProductScaleSection(unit, { unit = it }, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it },
                 products.filter { it.id != id }, price)
             if (isService || !com.vitrinapos.data.Scale.isWeight(unit)) DropdownField("Unidad", unit, units, { it }, { unit = it ?: "und" }, noneLabel = null)
-            AppCard(onClick = { taxable = !taxable }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Cobra ${s.taxName}", fontWeight = FontWeight.SemiBold)
-                        Text(if (s.pricesIncludeTax) "El precio ya incluye ${s.taxRate.fmtQty()} %" else "Se suma ${s.taxRate.fmtQty()} % al cobrar", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                    Switch(taxable, { taxable = it })
-                }
-            }
+            ProductTaxSection(taxChoice, { taxChoice = it }, price)
             TextInput(description, { description = it }, "Descripción (opcional)", singleLine = false, minLines = 2)
 
             if (id != null && !isService && s.modVariants && app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {

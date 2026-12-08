@@ -456,9 +456,11 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                     KeyValue("Subtotal", Money.format(subtotal, s.currencySymbol))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MoneyInput(tax, { tax = it }, "${s.taxName} de la factura", Modifier.weight(1f))
+                        // Cada producto con su tasa (18 %, 16 % o exento).
+                        val rates = lines.map { com.vitrinapos.data.Itbis.lineRate(it.product.taxable == 1L, it.product.taxRate, s.taxRate) }.filter { it > 0 }.toSet()
                         TextButton(onClick = {
-                            tax = lines.filter { it.product.taxable == 1L }.sumOf { ((it.qty ?: 0.0) * (it.cost ?: 0) * s.taxRate / 100.0).roundToLong() }
-                        }) { Text("Calcular ${s.taxRate.fmtQty()} %") }
+                            tax = lines.sumOf { ((it.qty ?: 0.0) * (it.cost ?: 0) * com.vitrinapos.data.Itbis.lineRate(it.product.taxable == 1L, it.product.taxRate, s.taxRate) / 100.0).roundToLong() }
+                        }) { Text("Calcular " + (rates.singleOrNull() ?: s.taxRate).let { if (rates.size > 1) "${s.taxName}" else "${it.fmtQty()} %" }) }
                     }
                     Divider()
                     KeyValue("Total de la factura", Money.format(subtotal + (tax ?: 0), s.currencySymbol), strong = true)

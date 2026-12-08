@@ -38,16 +38,20 @@ class MigracionesTest {
         val f = tempDb()
         PooledSqliteDriver.open(url(f), props, VitrinaDb.Schema).close()
         val last = VitrinaDb.Schema.version - 1
-        // Como si el programa se hubiera cerrado a mitad del último paso: dos columnas ya están, dos faltan y la versión es la vieja.
-        sql(f, "ALTER TABLE ecfReceived DROP COLUMN dgiiCheckAt", "ALTER TABLE ecfReceived DROP COLUMN dgiiCheckAttempts", "PRAGMA user_version = $last")
+        // Como si el programa se hubiera cerrado a mitad del último paso (49, ITBIS por producto): la columna del producto
+        // ya está, las de las ventas y cotizaciones faltan y la versión es la vieja.
+        sql(f, "ALTER TABLE saleItem DROP COLUMN taxRate", "ALTER TABLE quoteItem DROP COLUMN taxRate", "PRAGMA user_version = $last")
         assertEquals(last, version(f))
+        assertFalse("taxRate" in columns(f, "saleItem"))
 
-        // Antes fallaba con "duplicate column name: dgiiCheck" en cada inicio; ahora abre y completa lo que faltaba.
+        // Antes fallaba con "duplicate column name: taxRate" en cada inicio; ahora abre y completa lo que faltaba.
         val d = PooledSqliteDriver.open(url(f), props, VitrinaDb.Schema)
         VitrinaDb(d).settingQueries.selectAll().executeAsList()
         d.close()
         assertEquals(VitrinaDb.Schema.version, version(f))
-        assertTrue(columns(f, "ecfReceived").containsAll(listOf("dgiiCheck", "dgiiCheckNote", "dgiiCheckAt", "dgiiCheckAttempts")))
+        assertTrue(columns(f, "product").contains("taxRate"))
+        assertTrue(columns(f, "saleItem").contains("taxRate"))
+        assertTrue(columns(f, "quoteItem").contains("taxRate"))
     }
 
     /** Esquema pequeño: 1 -> 2 agrega b; 2 -> 3 agrega c y, si [fallar], luego da un error. */

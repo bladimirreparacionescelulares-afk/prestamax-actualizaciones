@@ -43,7 +43,9 @@ CREATE TABLE product (
   lab TEXT NOT NULL DEFAULT '',
   rxRequired INTEGER NOT NULL DEFAULT 0,
   -- Medicamento controlado: '' no, PSICO, ESTUPE u OTRO (1.74).
-  controlled TEXT NOT NULL DEFAULT ''
+  controlled TEXT NOT NULL DEFAULT '',
+  -- ITBIS de este producto: NULL = la tasa del negocio (18 %), 16 = tasa reducida. Exento es taxable = 0 (49).
+  taxRate REAL
 );
 
 CREATE INDEX product_code ON product(code);
@@ -65,6 +67,12 @@ UPDATE product SET activeIngredient = ?, strength = ?, dosageForm = ?, lab = ?, 
 
 setPacks:
 UPDATE product SET packs = ? WHERE id = ?;
+
+setTaxRate:
+UPDATE product SET taxRate = ? WHERE id = ?;
+
+setTax:
+UPDATE product SET taxable = ?, taxRate = ?, updatedAt = ? WHERE id = ?;
 
 selectById:
 SELECT * FROM product WHERE id = ?;

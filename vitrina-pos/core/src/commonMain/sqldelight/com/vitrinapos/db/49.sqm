@@ -1,0 +1,5 @@
+-- ITBIS por producto: 18 % (normal), 16 % (tasa reducida) o exento.
+-- NULL = la tasa del negocio, así los productos, ventas y cotizaciones de antes no cambian.
+ALTER TABLE product ADD COLUMN taxRate REAL;
+ALTER TABLE saleItem ADD COLUMN taxRate REAL;
+ALTER TABLE quoteItem ADD COLUMN taxRate REAL;

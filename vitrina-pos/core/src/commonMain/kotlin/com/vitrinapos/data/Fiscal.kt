@@ -343,7 +343,7 @@ class Fiscal(private val repo: Repository) {
 
     // ---------------- Emisión ----------------
 
-    private fun lineOf(l: CartLine) = EcfLine(l.name, l.code, l.qty, l.price, l.taxable, service = l.service || l.productId == null)
+    private fun lineOf(l: CartLine) = EcfLine(l.name, l.code, l.qty, l.price, l.taxable, service = l.service || l.productId == null, rate = l.taxRate)
 
     private fun buyerFor(choice: FiscalChoice?, clientId: Long?): EcfBuyer {
         val c = clientId?.let { db.clientQueries.selectById(it).executeAsOneOrNull() }
@@ -407,7 +407,7 @@ class Fiscal(private val repo: Repository) {
         val (encf, _) = takeNumber(EcfType.NOTA_CREDITO, now)
         val lines = items.map { item ->
             val isService = item.productId == null || item.productId.let { db.productQueries.selectById(it).executeAsOneOrNull()?.isService == 1L }
-            EcfLine(item.name, item.code, item.qty, item.price, item.taxable == 1L, service = isService)
+            EcfLine(item.name, item.code, item.qty, item.price, item.taxable == 1L, service = isService, rate = item.taxRate)
         }
         val draft = EcfDraft(
             type = EcfType.NOTA_CREDITO, encf = encf, emitter = emitter(s), buyer = EcfBuyer(original.buyerRnc, original.buyerName),
@@ -525,7 +525,7 @@ class Fiscal(private val repo: Repository) {
         val (encf, expires) = takeNumber(type, now)
         val lines = db.saleQueries.itemsBySale(saleId).executeAsList().map { item ->
             val isService = item.productId == null || db.productQueries.selectById(item.productId).executeAsOneOrNull()?.isService == 1L
-            EcfLine(item.name, item.code, item.qty, item.price, item.taxable == 1L, service = isService)
+            EcfLine(item.name, item.code, item.qty, item.price, item.taxable == 1L, service = isService, rate = item.taxRate)
         }
         val draft = EcfDraft(
             type = type, encf = encf, emitter = emitter(s), buyer = if (rnc.isEmpty()) EcfBuyer() else EcfBuyer(rnc, op.name.trim()),
@@ -737,9 +737,13 @@ class Fiscal(private val repo: Repository) {
         val taxedBase = cents("MontoGravadoTotal")
         val itbis = cents("TotalITBIS")
         val exempt = cents("MontoExento")
-        // Se reconstruyen líneas equivalentes para obtener los mismos totales.
+        // Se reconstruyen líneas equivalentes para obtener los mismos totales (una por tasa: 18 % y 16 % pueden ir juntas).
+        val byRate = listOf(1 to 18.0, 2 to 16.0, 3 to 0.0).mapNotNull { (i, r) ->
+            val base = cents("MontoGravadoI$i")
+            if (base > 0) EcfLine("Gravado", "", 1.0, base + cents("TotalITBIS$i"), true, rate = r.takeIf { it > 0 }) else null
+        }
         val lines = buildList {
-            if (taxedBase > 0) add(EcfLine("Gravado", "", 1.0, taxedBase + itbis, true))
+            if (byRate.size > 1) addAll(byRate) else if (taxedBase > 0) add(EcfLine("Gravado", "", 1.0, taxedBase + itbis, true))
             if (exempt > 0) add(EcfLine("Exento", "", 1.0, exempt, false))
         }
         val draft = EcfDraft(

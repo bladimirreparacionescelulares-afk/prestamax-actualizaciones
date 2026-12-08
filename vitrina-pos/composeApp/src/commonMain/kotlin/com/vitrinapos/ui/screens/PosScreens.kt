@@ -1,6 +1,8 @@
 package com.vitrinapos.ui.screens
 
 import com.vitrinapos.data.mainEcf
+import com.vitrinapos.data.Itbis
+import com.vitrinapos.data.percentText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -491,11 +493,14 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(line.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+            // Con productos de distinta tasa (18 %, 16 %, exento) cada línea dice la suya.
+            val rateTag = if (Itbis.mixed(app.cart.map { it.rate(s.taxRate) })) line.rate(s.taxRate) else null
             if (scale) Text(scaleLineText(app, line), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
             else Text(
                 "${Money.format(line.price, s.currencySymbol)} · ${Money.format(line.amount, s.currencySymbol)}",
                 fontSize = 12.sp, color = AppTheme.extra.muted,
             )
+            if (rateTag != null) com.vitrinapos.ui.components.ItbisPill(rateTag, Modifier.padding(top = 2.dp))
             if (line.serials.isNotEmpty()) Text("IMEI " + line.serials.joinToString(", "), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 3)
             CartPharmaNotes(line.productId)
         }
@@ -558,9 +563,18 @@ fun LineEditDialog(line: CartLine, canChangePrice: Boolean = true, onDismiss: ()
 @Composable
 fun TotalsBlock(t: Totals, symbol: String, taxName: String) {
     Column {
-        KeyValue("Subtotal", Money.format(t.gross, symbol))
-        if (t.discount > 0) KeyValue("Descuento", "-" + Money.format(t.discount, symbol), valueColor = AppTheme.extra.cta)
-        if (t.tax > 0) KeyValue(if (t.taxIncluded) "$taxName incluido" else taxName, Money.format(t.tax, symbol))
+        if (t.mixed) {
+            // Varias tasas (18 %, 16 % o exento): lo que cuesta sin ITBIS y el ITBIS de cada tasa.
+            if (t.discount > 0) KeyValue("Descuento", "-" + Money.format(t.discount, symbol), valueColor = AppTheme.extra.cta)
+            KeyValue("Subtotal (sin $taxName)", Money.format(t.beforeTax, symbol))
+            if (t.exempt > 0) Text("De eso, exento ${Money.format(t.exempt, symbol)}", fontSize = 12.sp, color = AppTheme.extra.muted,
+                modifier = Modifier.padding(bottom = 2.dp))
+            t.byRate.entries.sortedByDescending { it.key }.forEach { (rate, tax) -> KeyValue("$taxName ${percentText(rate)}", Money.format(tax, symbol)) }
+        } else {
+            KeyValue("Subtotal", Money.format(t.gross, symbol))
+            if (t.discount > 0) KeyValue("Descuento", "-" + Money.format(t.discount, symbol), valueColor = AppTheme.extra.cta)
+            if (t.tax > 0) KeyValue(if (t.taxIncluded) "$taxName incluido" else taxName, Money.format(t.tax, symbol))
+        }
         KeyValue("Total", Money.format(t.total, symbol), strong = true)
     }
 }

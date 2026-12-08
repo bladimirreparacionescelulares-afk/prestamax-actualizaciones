@@ -253,16 +253,20 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (sale.number < 0) t.center("Venta sin conexión: el número final se asigna al sincronizar")
             if (reprint) t.center("*** COPIA ***", Style.Bold)
             if (sale.status != "OK") t.center("*** VENTA ANULADA ***", Style.Bold)
+            // ITBIS de cada artículo: con más de una tasa (18 %, 16 % o exento) cada línea lleva su letra G, R o E.
+            fun rateOf(it: SaleItem) = com.vitrinapos.data.Itbis.lineRate(it.taxable == 1L, it.taxRate, s.taxRate)
+            val mixed = com.vitrinapos.data.Itbis.mixed(items.map(::rateOf))
+            fun mark(it: SaleItem) = if (mixed) " " + com.vitrinapos.data.Itbis.letter(rateOf(it)) else ""
             // Artículos. En farmacia, los exentos de ITBIS (medicamentos) llevan (E), como en la factura.
-            val markExempt = s.modInsurance && items.any { it.taxable == 0L }
+            val markExempt = !mixed && s.modInsurance && items.any { it.taxable == 0L }
             fun itemName(it: SaleItem) = if (markExempt && it.taxable == 0L) "${it.name} (E)" else it.name
             if (modern) { t.blank(); t.band("ARTÍCULOS", Align.Left) } else t.separator()
             if (!modern && !narrow) {
                 // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE; debajo, el código y el precio de cada uno.
-                val amountW = 12
-                t.pair("CANT DESCRIPCIÓN", "IMPORTE", Style.Bold)
+                val amountW = if (mixed) 14 else 12
+                t.pair("CANT DESCRIPCIÓN", "IMPORTE" + (if (mixed) "  " else ""), Style.Bold)
                 items.forEach {
-                    val amount = Money.plain(Math.round(it.qty * it.price))
+                    val amount = Money.plain(Math.round(it.qty * it.price)) + mark(it)
                     val names = wrap(itemName(it), t.width - 6 - amountW)
                     t.raw(it.qty.fmtQty().padStart(4).take(4) + "  " + names.first().padEnd(t.width - 6 - amountW) + amount.padStart(amountW))
                     names.drop(1).forEach { n -> t.raw("      $n") }
@@ -275,12 +279,20 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 if (!modern) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
                 items.forEach {
                     t.left(itemName(it), if (modern) Style.Bold else Style.Normal)
-                    t.pair("  ${it.qty.fmtQty()} x ${Money.plain(it.price)}", Money.plain(Math.round(it.qty * it.price)))
+                    t.pair("  ${it.qty.fmtQty()} x ${Money.plain(it.price)}", Money.plain(Math.round(it.qty * it.price)) + mark(it))
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.left("  IMEI: $sn") }
                 }
             }
             if (modern) t.separator('.') else t.separator()
-            totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L)
+            if (mixed) {
+                // El ITBIS de cada tasa (cuadra con el de la venta) y lo exento.
+                val calc = com.vitrinapos.data.Totals.compute(items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) },
+                    sale.discount, s.taxRate, sale.taxIncluded == 1L)
+                val byRate = calc.byRate.toMutableMap()
+                val diff = sale.tax - byRate.values.sum()
+                if (diff != 0L) byRate.maxByOrNull { it.value }?.key?.let { k -> byRate[k] = byRate.getValue(k) + diff }
+                totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, byRate, calc.exempt)
+            } else totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, rate = items.firstOrNull()?.let(::rateOf)?.takeIf { it > 0 })
             // Farmacia: lo que cubre el seguro y lo que paga el cliente (1.72).
             val ins = insurance?.takeIf { sale.insured > 0 }
             if (ins != null) {
@@ -322,6 +334,10 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 t.center("Recibí conforme")
             }
             if (markExempt) t.center("(E) Exento de ITBIS")
+            if (mixed) {
+                val present = items.map { com.vitrinapos.data.Itbis.letter(rateOf(it)) }.toSet()
+                t.center(listOf("G" to "G = gravado 18%", "R" to "R = reducido 16%", "E" to "E = exento").filter { it.first in present }.joinToString(" · ") { it.second })
+            }
             if (ins != null) {
                 t.blank(); t.blank()
                 t.center("______________________________".take(t.width - 4))
@@ -726,12 +742,23 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
         private fun xmlValue(xml: String, tag: String): String? =
             Regex("<$tag>([^<]*)</$tag>").find(xml)?.groupValues?.get(1)
 
-        private fun totals(t: Ticket, s: AppSettings, gross: Long, discount: Long, tax: Long, total: Long, included: Boolean) {
-            val taxLabel = "${s.taxName} ${s.taxRate.fmtQty()}%" + if (included) " incl." else ""
+        /**
+         * Totales del ticket. Con [byRate] (venta con más de una tasa) sale el ITBIS de cada tasa con su letra
+         * ("ITBIS 18% (G)", "ITBIS 16% (R)") y lo exento; si no, una sola línea de ITBIS a la tasa [rate] (la del negocio si es null).
+         */
+        private fun totals(
+            t: Ticket, s: AppSettings, gross: Long, discount: Long, tax: Long, total: Long, included: Boolean,
+            byRate: Map<Double, Long>? = null, exempt: Long = 0, rate: Double? = null,
+        ): Unit {
+            val taxLabel = "${s.taxName} ${(rate ?: s.taxRate).fmtQty()}%" + if (included) " incl." else ""
+            val rateLines = byRate?.entries?.sortedByDescending { it.key }?.filter { it.value != 0L }
+                ?.map { (r, v) -> "${s.taxName} ${r.fmtQty()}% (${com.vitrinapos.data.Itbis.letter(r)})" to Money.plain(v) }
+            val exemptText = if (byRate != null && exempt > 0) "(exento E: ${Money.plain(exempt)})" else null
             if (t.design == Design.MODERN) {
                 t.pair("Subtotal", Money.plain(gross))
                 if (discount > 0) t.pair("Descuento", "-" + Money.plain(discount))
-                if (tax > 0) t.pair(taxLabel, Money.plain(tax))
+                if (rateLines != null) { rateLines.forEach { (a, b) -> t.pair(a, b) }; exemptText?.let { t.left(it) } }
+                else if (tax > 0) t.pair(taxLabel, Money.plain(tax))
                 t.blank()
                 t.center("TOTAL A PAGAR", Style.Bold)
                 val amount = Money.format(total, s.currencySymbol)
@@ -744,7 +771,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             fun right(a: String, b: String) = t.raw(" ".repeat(ind) + a.padEnd(t.width - ind - b.length) + b)
             right("Subtotal", Money.plain(gross))
             if (discount > 0) right("Descuento", "-" + Money.plain(discount))
-            if (tax > 0) right(taxLabel, Money.plain(tax))
+            if (rateLines != null) { rateLines.forEach { (a, b) -> right(a, b) }; exemptText?.let { t.raw(" ".repeat(ind) + it) } }
+            else if (tax > 0) right(taxLabel, Money.plain(tax))
             val amount = Money.format(total, s.currencySymbol)
             if ("TOTAL".length + amount.length + 1 <= t.width / 2) {
                 t.pair("TOTAL", amount, Style.Big, inverse = true)

@@ -15,7 +15,8 @@ object QuotePdf {
     fun quoteCode(number: Long) = "COT-" + number.toString().padStart(4, '0')
 
     fun doc(s: AppSettings, quote: Quote, items: List<QuoteItem>, client: Client?): DocPdf.Doc {
-        val rows = items.map { DocPdf.Row(it.code, it.name, it.qty, it.price, (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L) }
+        val rows = items.map { DocPdf.Row(it.code, it.name, it.qty, it.price, (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = SalePdf.rateOf(s, it.taxable, it.taxRate)) }
+        val byRate = SalePdf.byRate(s, items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }, quote.discount, quote.taxIncluded == 1L)
         val exempt = rows.filter { it.exempt }.sumOf { it.amount }
         val validUntil = quote.createdAt + quote.validDays * 86_400_000L
         val terms = quote.notes.ifBlank { s.quoteTerms }.trim()
@@ -40,7 +41,7 @@ object QuotePdf {
                 quote.userName.ifBlank { s.sellerName }.takeIf { it.isNotBlank() }?.let { Triple("Atendió", it, false) },
             ),
             rows = rows,
-            amounts = DocPdf.amounts(s, quote.gross, quote.discount, quote.tax, quote.total, exempt),
+            amounts = DocPdf.amounts(s, quote.gross, quote.discount, quote.tax, quote.total, exempt, byRate),
             total = Money.format(quote.total, s.currencySymbol),
             notesTitle = if (notes.isNotBlank()) "Condiciones" else "",
             notes = notes,

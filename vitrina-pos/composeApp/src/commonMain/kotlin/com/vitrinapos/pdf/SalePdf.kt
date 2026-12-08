@@ -29,8 +29,9 @@ object SalePdf {
         val rows = items.map {
             val imei = it.serials.split(',').filter { sn -> sn.isNotBlank() }
             DocPdf.Row(it.code, it.name + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,
-                (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L)
+                (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = rateOf(s, it.taxable, it.taxRate))
         }
+        val byRate = byRate(s, items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }, sale.discount, sale.taxIncluded == 1L)
         val exempt = rows.filter { it.exempt }.sumOf { it.amount }
         val number = if (sale.number < 0) "P${-sale.number}" else Ticket.saleCode(sale.number)
         val buyerName = ecf?.buyerName?.ifBlank { null } ?: client?.name ?: sale.clientName
@@ -69,7 +70,7 @@ object SalePdf {
                 Triple("Forma de pago", if (sale.paymentMethod == PaymentMethods.CASH) "Efectivo" else sale.paymentMethod, false),
             ),
             rows = rows,
-            amounts = DocPdf.amounts(s, sale.gross, sale.discount, sale.tax, sale.total, exempt),
+            amounts = DocPdf.amounts(s, sale.gross, sale.discount, sale.tax, sale.total, exempt, byRate),
             total = Money.format(sale.total, s.currencySymbol),
             notesTitle = "Pago",
             notes = payment + if (exempt > 0) "\n(E) Exento de ${s.taxName}." else "",
@@ -88,6 +89,14 @@ object SalePdf {
 
     fun draw(c: PdfCanvas, s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, logo: File?) =
         DocPdf.draw(c, issuer(s, ecf), logo, doc(s, sale, items, client, ecf))
+
+    /** Tasa de una línea (null si es exenta). */
+    internal fun rateOf(s: AppSettings, taxable: Long, rate: Double?): Double? =
+        com.vitrinapos.data.Itbis.lineRate(taxable == 1L, rate, s.taxRate).takeIf { it > 0 }
+
+    /** ITBIS de cada tasa de las líneas (para el desglose del final). */
+    internal fun byRate(s: AppSettings, lines: List<com.vitrinapos.data.LineInput>, discount: Long, included: Boolean): Map<Double, Long> =
+        com.vitrinapos.data.Totals.compute(lines, discount, s.taxRate, included).byRate
 
     private fun xmlValue(xml: String, tag: String): String? = Regex("<$tag>([^<]*)</$tag>").find(xml)?.groupValues?.get(1)
 }

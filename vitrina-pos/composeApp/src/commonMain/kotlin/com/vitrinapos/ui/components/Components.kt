@@ -258,6 +258,32 @@ fun Pill(text: String, color: Color, background: Color, modifier: Modifier = Mod
     )
 }
 
+/** Etiqueta del ITBIS de una línea o producto: "18%" verde, "16%" ámbar, "Exento" gris. */
+@Composable
+fun ItbisPill(rate: Double, modifier: Modifier = Modifier) {
+    val ex = AppTheme.extra
+    when {
+        rate <= 0 -> Pill("Exento", ex.muted, ex.line, modifier)
+        rate == com.vitrinapos.data.Itbis.REDUCED -> Pill(com.vitrinapos.data.Itbis.short(rate), ex.warn, ex.warnSoft, modifier)
+        else -> Pill(com.vitrinapos.data.Itbis.short(rate), ex.ok, ex.okSoft, modifier)
+    }
+}
+
+/** Azul de los avisos que explican algo (no es un error ni una alerta). */
+@Composable
+fun infoColors(): Pair<Color, Color> =
+    if (AppTheme.extra.isDark) Color(0xFF9CC3F5) to Color(0xFF1B2A3C) else Color(0xFF1F5FA8) to Color(0xFFE7F0FB)
+
+/** Aviso azul con un texto corto. */
+@Composable
+fun InfoNote(text: String, modifier: Modifier = Modifier) {
+    val (fg, bg) = infoColors()
+    Text(
+        text, modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 14.dp, vertical = 10.dp),
+        color = fg, fontSize = 13.sp, lineHeight = 18.sp,
+    )
+}
+
 @Composable
 fun StockPill(p: Product, modifier: Modifier = Modifier) {
     if (p.trackStock != 1L) return

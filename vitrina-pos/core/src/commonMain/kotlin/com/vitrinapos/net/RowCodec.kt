@@ -33,7 +33,7 @@ object RowCodec {
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
             "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S, "washPrices" to S, "washPlan" to S, "scaleCode" to S, "shelfDays" to L,
-            "activeIngredient" to S, "strength" to S, "dosageForm" to S, "lab" to S, "rxRequired" to L, "controlled" to S,
+            "activeIngredient" to S, "strength" to S, "dosageForm" to S, "lab" to S, "rxRequired" to L, "controlled" to S, "taxRate" to D,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -124,12 +124,12 @@ object RowCodec {
             "creditPayment", "id" to L, "number" to L, "clientId" to L, "saleId" to L, "amount" to L, "method" to S, "note" to S,
             "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L,
         ),
-        t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D),
+        t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,
         ),
-        t("quoteItem", "id" to L, "quoteId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "taxable" to L, "imagePath" to S),
+        t("quoteItem", "id" to L, "quoteId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "taxable" to L, "imagePath" to S, "taxRate" to D),
         t("stockMove", "id" to L, "productId" to L, "type" to S, "qty" to D, "note" to S, "createdAt" to L, "userName" to S, "unitCost" to L, "balance" to D, "branchId" to L),
         t(
             "purchase", "id" to L, "number" to L, "supplierId" to L, "supplierName" to S, "supplierRnc" to S, "ncf" to S, "docDate" to L,
@@ -251,6 +251,8 @@ object RowCodec {
                     if (name == "branchId") { bindLong(i, 1); return@forEachIndexed }
                     // Devolución de un equipo anterior: no se sabe cuánto rebajó de lo que debía.
                     if (name == "owedOff") { bindLong(i, -1); return@forEachIndexed }
+                    // ITBIS de un equipo anterior a la 49: sin tasa propia (la del negocio).
+                    if (name == "taxRate") { bindDouble(i, null); return@forEachIndexed }
                     when (type) { T.L -> bindLong(i, 0); T.D -> bindDouble(i, 0.0); T.S -> bindString(i, "") }
                     return@forEachIndexed
                 }

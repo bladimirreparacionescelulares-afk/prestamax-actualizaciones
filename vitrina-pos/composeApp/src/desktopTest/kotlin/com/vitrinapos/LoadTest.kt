@@ -41,8 +41,8 @@ class LoadTest {
                     val at = now - (s % 365) * 86_400_000L
                     repo.db.saleQueries.insert(s.toLong(), null, "Consumidor final", 20_000, 0, 3_051, 20_000, 10_000, 1, PaymentMethods.CASH, 20_000, 0, null, at, repo.deviceId, null, "Caja")
                     val sid = repo.db.saleQueries.lastId().executeAsOne()
-                    repo.db.saleQueries.insertItem(sid, (s % nProducts + 1).toLong(), "Producto", "P", 1.0, 10_000, 5_000, 1, "", 1.0)
-                    repo.db.saleQueries.insertItem(sid, ((s * 7) % nProducts + 1).toLong(), "Producto", "P", 1.0, 10_000, 5_000, 1, "", 1.0)
+                    repo.db.saleQueries.insertItem(sid, (s % nProducts + 1).toLong(), "Producto", "P", 1.0, 10_000, 5_000, 1, "", 1.0, null)
+                    repo.db.saleQueries.insertItem(sid, ((s * 7) % nProducts + 1).toLong(), "Producto", "P", 1.0, 10_000, 5_000, 1, "", 1.0, null)
                 }
             }
         }

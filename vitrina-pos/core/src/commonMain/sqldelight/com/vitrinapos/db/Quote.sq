@@ -17,6 +17,7 @@ CREATE TABLE quote (
   userName TEXT NOT NULL DEFAULT ''
 );
 
+-- taxRate: tasa de ITBIS que se usó en la línea (18, 16); NULL = exenta o anterior a la 49 (usa la tasa del negocio).
 CREATE TABLE quoteItem (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   quoteId INTEGER NOT NULL,
@@ -26,7 +27,8 @@ CREATE TABLE quoteItem (
   qty REAL NOT NULL,
   price INTEGER NOT NULL,
   taxable INTEGER NOT NULL,
-  imagePath TEXT
+  imagePath TEXT,
+  taxRate REAL
 );
 
 CREATE INDEX quoteItem_quote ON quoteItem(quoteId);
@@ -58,7 +60,7 @@ lastId:
 SELECT last_insert_rowid();
 
 insertItem:
-INSERT INTO quoteItem(quoteId, productId, name, code, qty, price, taxable, imagePath) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO quoteItem(quoteId, productId, name, code, qty, price, taxable, imagePath, taxRate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 itemsByQuote:
 SELECT * FROM quoteItem WHERE quoteId = ? ORDER BY id;

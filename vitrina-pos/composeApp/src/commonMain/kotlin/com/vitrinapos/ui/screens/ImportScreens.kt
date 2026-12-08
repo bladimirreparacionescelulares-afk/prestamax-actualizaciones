@@ -112,7 +112,7 @@ fun ImportProductsScreen() {
     LaunchedEffect(rows, map, header, policy, products, step) {
         val r = rows ?: return@LaunchedEffect
         if (step < 3) return@LaunchedEffect
-        view = withContext(app.platform.io) { ProductImport.preview(r, map, header, products, policy, sym) }
+        view = withContext(app.platform.io) { ProductImport.preview(r, map, header, products, policy, sym, app.settingsNow.taxRate) }
     }
     val dataCount = rows?.let { (it.size - if (header) 1 else 0).coerceAtLeast(0) } ?: 0
     val recognized = map.count { it != null && it != ImportField.IGNORE }
@@ -416,7 +416,7 @@ fun ExportProductsScreen() {
     val list = when (which) { "cat" -> active.filter { it.categoryId == category?.id }; "low" -> low; "nocode" -> noCode; else -> active }
     val catName = categories.associate { it.id to it.name }
     fun export() {
-        val rows = listOf(ProductImport.exportHeader) + list.map { ProductImport.exportRow(it, catName[it.categoryId].orEmpty(), prices, stock, packs) }
+        val rows = listOf(ProductImport.exportHeader) + list.map { ProductImport.exportRow(it, catName[it.categoryId].orEmpty(), prices, stock, packs, app.settingsNow.taxRate) }
         val day = Time.date(Time.now()).replace("/", "-")
         when (format) {
             "xlsx" -> {

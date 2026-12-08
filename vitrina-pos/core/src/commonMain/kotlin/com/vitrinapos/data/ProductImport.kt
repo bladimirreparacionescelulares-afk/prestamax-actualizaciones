@@ -44,6 +44,8 @@ data class ImportItem(
     val packPrice: Long? = null,
     val packCode: String = "",
     val taxable: Boolean? = null,
+    /** ITBIS: 16 = tasa reducida, 18 = normal; null con [taxable] = true es la tasa normal ("sí"). */
+    val taxRate: Double? = null,
 )
 
 enum class ImportStatus { NEW, UPDATE, SAME, ERROR }
@@ -56,6 +58,8 @@ data class ImportRowView(val row: Int, val cells: List<String>, val item: Import
 data class ImportUndo(
     val id: Long, val created: Boolean, val name: String = "", val cost: Long = 0, val price: Long = 0,
     val categoryId: Long? = null, val minStock: Double = 0.0, val stockDelta: Double = 0.0, val packs: String? = null,
+    /** ITBIS de antes (null = la importación no lo cambió). */
+    val taxable: Long? = null, val taxRate: Double? = null,
 )
 
 object ProductImport {
@@ -104,9 +108,15 @@ object ProductImport {
 
     fun parseMoney(raw: String): Long? = parseNumber(raw)?.let { Math.round(it * 100) }
 
-    private fun parseBool(raw: String): Boolean? = when (norm(raw)) {
-        "si", "sí", "s", "yes", "y", "1", "x", "true", "verdadero", "18", "18%", "16", "16%" -> true
-        "no", "n", "0", "false", "falso", "exento", "e" -> false
+    /**
+     * La columna ITBIS: "18", "18%" (normal), "16", "16%" (tasa reducida), "exento", "no", "0" (sin ITBIS)
+     * o "sí", "si", "1" (la tasa normal). Devuelve si lleva ITBIS y la tasa (null = la normal), o null si no se entiende.
+     */
+    fun parseTax(raw: String): Pair<Boolean, Double?>? = when (norm(raw).replace(" ", "").removeSuffix("%")) {
+        "si", "s", "yes", "y", "1", "x", "true", "verdadero", "gravado", "normal" -> true to null
+        "18", "18.0", "18,0", "0.18", "0,18" -> true to Itbis.NORMAL
+        "16", "16.0", "16,0", "0.16", "0,16", "reducido", "reducida" -> true to Itbis.REDUCED
+        "no", "n", "0", "0.0", "false", "falso", "exento", "exenta", "e" -> false to null
         else -> null
     }
 
@@ -120,11 +130,15 @@ object ProductImport {
             fun qty(f: ImportField): Pair<Double?, String?> { val c = cell(f); if (c.isEmpty()) return null to null; val v = parseNumber(c); return v to (if (v == null || v < 0) "${f.label} no válido: $c" else null) }
             val (cost, e1) = money(ImportField.COST); val (price, e2) = money(ImportField.PRICE); val (packPrice, e3) = money(ImportField.PACK_PRICE)
             val (stock, e4) = qty(ImportField.STOCK); val (min, e5) = qty(ImportField.MIN_STOCK); val (pq, e6) = qty(ImportField.PACK_QTY)
-            val err = listOfNotNull(e1, e2, e3, e4, e5, e6).firstOrNull()
+            val taxCell = cell(ImportField.TAXABLE)
+            val tax = taxCell.takeIf { it.isNotEmpty() }?.let(::parseTax)
+            val e7 = if (taxCell.isNotEmpty() && tax == null) "ITBIS no válido: $taxCell (usa 18, 16 o exento)" else null
+            val err = listOfNotNull(e1, e2, e3, e4, e5, e6, e7).firstOrNull()
             ImportItem(
                 row = n, code = cell(ImportField.CODE).removeSuffix(".0"), name = cell(ImportField.NAME).take(120), cost = cost, price = price, stock = stock,
                 category = cell(ImportField.CATEGORY).take(60), minStock = min, unit = cell(ImportField.UNIT).take(12), packQty = pq?.takeIf { it > 1 },
-                packPrice = packPrice, packCode = cell(ImportField.PACK_CODE).removeSuffix(".0"), taxable = cell(ImportField.TAXABLE).takeIf { it.isNotEmpty() }?.let(::parseBool),
+                packPrice = packPrice, packCode = cell(ImportField.PACK_CODE).removeSuffix(".0"),
+                taxable = tax?.first, taxRate = tax?.second,
             ) to err
         }
 
@@ -144,7 +158,8 @@ object ProductImport {
     }
 
     /** La revisión: qué pasa con cada fila (nuevo, se actualiza, sin cambios, error) sin guardar nada. */
-    fun preview(rows: List<List<String>>, map: List<ImportField?>, header: Boolean, products: List<Product>, policy: String, sym: String): List<ImportRowView> {
+    fun preview(rows: List<List<String>>, map: List<ImportField?>, header: Boolean, products: List<Product>, policy: String, sym: String,
+                business: Double = Itbis.NORMAL): List<ImportRowView> {
         val (byCode, byName) = indexes(products)
         val packCodes = HashMap<String, Product>()
         products.filter { it.active == 1L && it.packs.isNotEmpty() }.forEach { p -> Packs.presentations(p).filter { it.code.isNotBlank() }.forEach { packCodes[it.code.lowercase()] = p } }
@@ -171,13 +186,13 @@ object ProductImport {
             }
             if (policy == ImportPolicy.SKIP) return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.SAME, "Ya existe: no se toca")
             if (p.serialized == 1L && it.stock != null && policy != ImportPolicy.PRICES) return@mapIndexedNotNull bad("${p.fullName} se controla por IMEI: su existencia no se importa")
-            val changes = changes(p, it, policy, sym)
+            val changes = changes(p, it, policy, sym, business)
             ImportRowView(n, cells, it, if (changes.isEmpty()) ImportStatus.SAME else ImportStatus.UPDATE, changes.ifEmpty { listOf("Sin cambios") }.joinToString(" · "))
         }
     }
 
     /** "Precio 40 → 45 · Existencia +96". */
-    fun changes(p: Product, it: ImportItem, policy: String, sym: String): List<String> = buildList {
+    fun changes(p: Product, it: ImportItem, policy: String, sym: String, business: Double = Itbis.NORMAL): List<String> = buildList {
         fun m(v: Long) = Money.plain(v).removeSuffix(".00")
         if (it.name.isNotBlank() && it.code.isNotBlank() && it.name != p.name) add("Nombre")
         it.price?.takeIf { v -> v > 0 && v != p.price }?.let { v -> add("Precio ${m(p.price)} → ${m(v)}") }
@@ -188,7 +203,20 @@ object ProductImport {
         }
         it.minStock?.takeIf { v -> v != p.minStock }?.let { add("Mínimo") }
         if (it.packQty != null && Packs.presentations(p).none { k -> k.qty == it.packQty }) add("Paquete de ${it.packQty.fmtQty()}")
+        taxChange(p, it, business)?.let { (a, b) -> add("ITBIS ${Itbis.label(a)} → ${Itbis.label(b)}") }
     }
+
+    /** El ITBIS de antes y el nuevo, si la fila lo cambia (0 = exento). */
+    fun taxChange(p: Product, it: ImportItem, business: Double): Pair<Double, Double>? {
+        val t = it.taxable ?: return null
+        val old = Itbis.lineRate(p.taxable == 1L, p.taxRate, business)
+        val new = Itbis.lineRate(t, it.taxRate, business)
+        return if (old != new || (p.taxable == 1L) != t) old to new else null
+    }
+
+    /** "18", "16" o "EXENTO". */
+    fun exportTax(p: Product, business: Double = Itbis.NORMAL): String =
+        if (p.taxable != 1L) "EXENTO" else (p.taxRate?.takeIf { it > 0 } ?: business.takeIf { it > 0 } ?: Itbis.NORMAL).fmtQty()
 
     // ---------- Exportar ----------
 
@@ -196,13 +224,13 @@ object ProductImport {
     val exportHeader = listOf("Código", "Nombre", "Categoría", "Costo", "Precio", "Existencia", "Mínimo", "Unidad", "ITBIS",
         "Unid. por paquete", "Precio del paquete", "Código del paquete", "Ofertas")
 
-    fun exportRow(p: Product, category: String, prices: Boolean, stock: Boolean, packs: Boolean): List<String> {
+    fun exportRow(p: Product, category: String, prices: Boolean, stock: Boolean, packs: Boolean, business: Double = Itbis.NORMAL): List<String> {
         fun m(v: Long) = Money.plain(v).replace(",", "")
         val big = Packs.presentations(p).maxByOrNull { it.qty }
         val deals = Packs.deals(p).joinToString("; ") { "${it.qty.fmtQty()} por ${m(it.price)}" }
         return listOf(
             p.code, p.fullName, category, if (prices) m(p.cost) else "", if (prices) m(p.price) else "",
-            if (stock && p.trackStock == 1L) p.stock.fmtQty() else "", if (stock) p.minStock.fmtQty() else "", p.unit, if (p.taxable == 1L) "SI" else "NO",
+            if (stock && p.trackStock == 1L) p.stock.fmtQty() else "", if (stock) p.minStock.fmtQty() else "", p.unit, exportTax(p, business),
             if (packs) big?.qty?.fmtQty().orEmpty() else "", if (packs && big != null) m(big.price) else "", if (packs) big?.code.orEmpty() else "", if (packs) deals else "",
         )
     }

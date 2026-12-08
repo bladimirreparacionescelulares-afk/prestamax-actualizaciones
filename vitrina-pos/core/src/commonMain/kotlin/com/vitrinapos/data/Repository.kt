@@ -80,24 +80,32 @@ data class CartLine(
     val deal: Boolean = false,
     /** Vino de una etiqueta de báscula (su código de barras): el peso no se cambia a mano. */
     val scale: String = "",
+    /** Tasa de ITBIS del producto (16 = reducida); null = la del negocio. Exento es [taxable] = false. */
+    val taxRate: Double? = null,
 ) {
     /** Unidades del inventario que lleva la línea. */
     val units: Double get() = qty * packQty
 
     val amount: Long get() = LineInput(qty, price, taxable).amount
 
+    /** La línea para calcular los totales. */
+    val input: LineInput get() = LineInput(qty, price, taxable, taxRate)
+
+    /** Tasa de ITBIS que paga (0 = exenta). */
+    fun rate(business: Double): Double = Itbis.lineRate(taxable, taxRate, business)
+
     companion object {
         fun of(p: Product, qty: Double = 1.0, serials: List<String> = emptyList()) = CartLine(
             productId = p.id, name = p.fullName, code = p.code, qty = qty, price = p.price, cost = p.cost,
             taxable = p.taxable == 1L, imagePath = p.imagePath, trackStock = p.trackStock == 1L, service = p.isService == 1L,
-            serials = serials,
+            serials = serials, taxRate = p.taxRate,
         )
 
         /** [count] de una presentación u oferta del producto: precio y costo de la presentación completa. */
         fun ofPack(p: Product, k: Pack, count: Double = 1.0, sym: String = "") = CartLine(
             productId = p.id, name = "${p.fullName} · ${k.label(sym)}", code = k.code.ifBlank { p.code }, qty = count, price = k.price,
             cost = Math.round(p.cost * k.qty), taxable = p.taxable == 1L, imagePath = p.imagePath, trackStock = p.trackStock == 1L,
-            packQty = k.qty, deal = k.deal,
+            packQty = k.qty, deal = k.deal, taxRate = p.taxRate,
         )
     }
 }
@@ -200,6 +208,11 @@ data class ProductDraft(
     val scale: ScaleInfo? = null,
     /** Farmacia: principio activo, concentración, forma, laboratorio y receta. null = no se tocan. */
     val drug: DrugInfo? = null,
+    /**
+     * Tasa de ITBIS: 18 (normal) o 16 (reducida). null = no se toca (pantallas y equipos anteriores).
+     * Exento es [taxable] = false (con 0 aquí).
+     */
+    val taxRate: Double? = null,
 )
 
 @Serializable
@@ -929,6 +942,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         }
                     }
                     is Op.DeleteProduct -> { db.productQueries.deactivate(now, op.id); JsonNull }
+                    is Op.SetProductsTax -> {
+                        val rate = if (op.taxable) Itbis.stored(op.rate, settings.value.taxRate) else null
+                        var n = 0
+                        for (pid in op.ids.distinct()) {
+                            if (db.productQueries.selectById(pid).executeAsOneOrNull() == null) continue
+                            db.productQueries.setTax(if (op.taxable) 1 else 0, rate, now, pid); n++
+                        }
+                        JsonPrimitive(n)
+                    }
                     is Op.EnsureCodes -> {
                         val out = LinkedHashMap<String, JsonElement>()
                         for (id in op.ids) {
@@ -1097,7 +1119,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             op.id
                         }
                         for (l in op.lines) {
-                            db.quoteQueries.insertItem(quoteId, l.productId, l.name, l.code, l.qty, l.price, if (l.taxable) 1 else 0, l.imagePath)
+                            db.quoteQueries.insertItem(quoteId, l.productId, l.name, l.code, l.qty, l.price, if (l.taxable) 1 else 0, l.imagePath, Itbis.used(l.taxable, l.taxRate, settings.value.taxRate))
                         }
                         JsonPrimitive(quoteId)
                     }
@@ -1577,6 +1599,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** IMEI y variante del producto. Al crear una variante de otro producto, este entra al grupo. */
     private fun saveExtras(d: ProductDraft, id: Long) {
+        d.taxRate?.let { r -> db.productQueries.setTaxRate(if (d.taxable) Itbis.stored(r, settings.value.taxRate) else null, id) }
         d.drug?.let { g ->
             val c = g.controlled.takeIf { it in Controlled.all } ?: ""
             db.productQueries.setDrug(g.active.trim().take(80), g.strength.trim().take(30), g.form.trim().take(40), g.lab.trim().take(60), if (g.rx || c.isNotEmpty()) 1 else 0, c, id)
@@ -2018,6 +2041,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
         }
         val undo = mutableListOf<ImportUndo>()
+        val business = settings.value.taxRate
         var created = 0; var updated = 0; var skipped = 0
         val note = "Importación ${op.fileName}".trim()
         for (it in op.items) {
@@ -2030,6 +2054,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 db.productQueries.insert(it.name.trim(), code, category(it.category), null, it.cost ?: 0, it.price!!, stock, it.minStock ?: 0.0,
                     it.unit.ifBlank { "und" }, if (it.taxable == false) 0 else 1, 1, null, "", now, now)
                 val id = db.productQueries.lastId().executeAsOne()
+                if (it.taxable == true) Itbis.stored(it.taxRate, business)?.let { r -> db.productQueries.setTaxRate(r, id) }
                 db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, stock)
                 if (stock != 0.0) logMove(id, MoveType.INITIAL, stock, note, now, op.user)
                 if (it.packQty != null && it.packQty >= 2) db.productQueries.setPacks(Packs.encode(listOf(packOf(it, it.price))), id)
@@ -2044,6 +2069,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val cat = if (it.category.isNotBlank()) category(it.category) else p.categoryId
             val min = it.minStock ?: p.minStock
             val taxable = it.taxable?.let { t -> if (t) 1L else 0L } ?: p.taxable
+            val newRate = if (ProductImport.taxChange(p, it, business) != null) (if (it.taxable == true) Itbis.stored(it.taxRate ?: business, business) else null) else p.taxRate
             val newPacks = if (it.packQty != null && it.packQty >= 2 && Packs.presentations(p).none { k -> k.qty == it.packQty })
                 Packs.encode(Packs.of(p) + packOf(it, price)) else null
             var delta = 0.0
@@ -2051,12 +2077,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 val here = stockAt(p.id)
                 delta = when (op.policy) { ImportPolicy.ADD_STOCK -> it.stock; ImportPolicy.SET_STOCK -> it.stock - here; else -> 0.0 }
             }
-            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newPacks != null || delta != 0.0
+            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newRate != p.taxRate || newPacks != null || delta != 0.0
             if (!changed) { skipped++; continue }
+            val taxChanged = taxable != p.taxable || newRate != p.taxRate
             undo += ImportUndo(p.id, created = false, name = p.name, cost = p.cost, price = p.price, categoryId = p.categoryId, minStock = p.minStock, stockDelta = delta,
-                packs = newPacks?.let { p.packs })
+                packs = newPacks?.let { p.packs }, taxable = if (taxChanged) p.taxable else null, taxRate = if (taxChanged) p.taxRate else null)
             db.productQueries.update(name, p.code, cat, p.supplierId, cost, price, min, it.unit.ifBlank { p.unit }, taxable, p.trackStock, p.imagePath, p.description, now, p.id)
             newPacks?.let { v -> db.productQueries.setPacks(v, p.id) }
+            if (newRate != p.taxRate) db.productQueries.setTaxRate(newRate, p.id)
             if (delta != 0.0) { addStockAt(p.id, delta, now); logMove(p.id, MoveType.ADJUST, delta, note, now, op.user) }
             updated++
         }
@@ -2695,6 +2723,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 } else {
                     db.productQueries.update(u.name, p.code, u.categoryId, p.supplierId, u.cost, u.price, u.minStock, p.unit, p.taxable, p.trackStock, p.imagePath, p.description, now, p.id)
                     u.packs?.let { v -> db.productQueries.setPacks(v, p.id) }
+                    u.taxable?.let { t -> db.productQueries.setTax(t, u.taxRate, now, p.id) }
                     if (u.stockDelta != 0.0) { addStockAt(p.id, -u.stockDelta, now); logMove(p.id, MoveType.ADJUST, -u.stockDelta, note, now, op.user) }
                 }
             }
@@ -2763,6 +2792,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
             }
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
+            is Op.SetProductsTax -> "Cambió el ITBIS" to "${op.ids.size} productos a ${if (op.taxable) Itbis.label(op.rate ?: currentSettings().taxRate) else "Exento"}"
             is Op.AdjustStock -> prod(op.productId)?.let { "Ajustó existencias" to join("${it.fullName}: ${it.stock.fmtQty()} → ${op.newStock.fmtQty()}", op.note) }
             is Op.VoidSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let { "Anuló la venta #${it.number}" to join(m(it.total), op.reason) }
             is Op.ReturnSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let {
@@ -3511,7 +3541,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
         }
         for (l in lines) {
-            db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","), l.packQty)
+            db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","), l.packQty,
+                Itbis.used(l.taxable, l.taxRate, settings.value.taxRate))
             if (l.productId != null && l.trackStock) {
                 consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
@@ -3636,6 +3667,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "name" to JsonPrimitive(l.name), "code" to JsonPrimitive(l.code), "qty" to JsonPrimitive(l.qty), "price" to JsonPrimitive(l.price),
                         "cost" to JsonPrimitive(l.cost), "taxable" to JsonPrimitive(if (l.taxable) 1 else 0),
                         "serials" to JsonPrimitive(l.serials.joinToString(",")), "packQty" to JsonPrimitive(l.packQty),
+                        "taxRate" to JsonPrimitive(Itbis.used(l.taxable, l.taxRate, settings.value.taxRate)),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
@@ -4076,6 +4108,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun deleteProduct(id: Long) { run(Op.DeleteProduct(id)) }
 
+    /** Cambia el ITBIS de varios productos (exento, 18 % o 16 %). Devuelve cuántos cambió. */
+    suspend fun setProductsTax(ids: List<Long>, choice: Itbis.Choice): Int {
+        if (ids.isEmpty()) return 0
+        val (taxable, rate) = Itbis.draftOf(choice)
+        return (run(Op.SetProductsTax(ids, taxable, if (taxable) rate else null, userName)) as? JsonPrimitive)?.intOrNull ?: ids.size
+    }
+
     /** Asegura que los productos tengan código (para su QR). Devuelve id → código. */
     suspend fun ensureCodes(ids: List<Long>): Map<Long, String> {
         if (ids.isEmpty()) return emptyMap()
@@ -4272,7 +4311,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     // ================= Ventas =================
 
     fun totalsFor(lines: List<CartLine>, discount: Long, s: AppSettings = settings.value): Totals =
-        Totals.compute(lines.map { LineInput(it.qty, it.price, it.taxable) }, discount, s.taxRate, s.pricesIncludeTax)
+        Totals.compute(lines.map { it.input }, discount, s.taxRate, s.pricesIncludeTax)
 
     /**
      * Registra la venta, descuenta el inventario y devuelve el id de la venta.
@@ -4639,7 +4678,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             productId = null, name = "Tarjeta de regalo · ${g.what(settings.value.currencySymbol)}", code = g.card.code, qty = 1.0, price = g.batch.price,
             cost = if (amount) g.batch.price else if (product != null && product.isService != 1L)
                 GiftItems.of(g.batch).sumOf { i -> ((products.value.firstOrNull { it.id == i.productId }?.cost ?: 0) * i.qty).toLong() } else 0, taxable = if (amount) false else product?.taxable != 0L, imagePath = null, trackStock = false,
-            service = true, giftCode = g.card.code,
+            service = true, giftCode = g.card.code, taxRate = if (amount) null else product?.taxRate,
         )
     }
 
@@ -4981,7 +5020,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             CartLine(
                 productId = p?.id, name = qi.name, code = qi.code, qty = qi.qty, price = qi.price,
                 cost = p?.cost ?: 0, taxable = qi.taxable == 1L, imagePath = p?.imagePath ?: qi.imagePath,
-                trackStock = p?.trackStock == 1L,
+                trackStock = p?.trackStock == 1L, taxRate = qi.taxRate,
             )
         }
     }

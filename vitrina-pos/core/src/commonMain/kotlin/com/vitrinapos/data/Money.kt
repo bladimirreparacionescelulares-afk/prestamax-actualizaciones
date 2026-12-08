@@ -78,8 +78,8 @@ fun parseQty(input: String): Double? = input.trim().replace(',', '.').toDoubleOr
 
 fun percentText(rate: Double): String = rate.fmtQty() + " %"
 
-/** Una línea vendible: venta, cotización o carrito. */
-data class LineInput(val qty: Double, val price: Long, val taxable: Boolean) {
+/** Una línea vendible: venta, cotización o carrito. [rate] = tasa de ITBIS de la línea (null = la del negocio). */
+data class LineInput(val qty: Double, val price: Long, val taxable: Boolean, val rate: Double? = null) {
     val amount: Long get() = (qty * price).roundToLong()
 }
 
@@ -89,6 +89,8 @@ data class LineInput(val qty: Double, val price: Long, val taxable: Boolean) {
  * - discount: monto descontado del total.
  * - tax: impuesto (incluido en el precio o sumado aparte según [taxIncluded]).
  * - total: lo que paga el cliente.
+ * - byRate: el ITBIS de cada tasa (18 → …, 16 → …); suma exactamente [tax].
+ * - exempt: lo que va sin ITBIS (después del descuento).
  */
 data class Totals(
     val gross: Long,
@@ -96,7 +98,15 @@ data class Totals(
     val tax: Long,
     val total: Long,
     val taxIncluded: Boolean,
+    val byRate: Map<Double, Long> = emptyMap(),
+    val exempt: Long = 0,
 ) {
+    /** Lo que se cobra sin el ITBIS. */
+    val beforeTax: Long get() = total - tax
+
+    /** Lleva más de una tasa (o tasa y exento): se muestra el ITBIS de cada una. */
+    val mixed: Boolean get() = byRate.size + (if (exempt > 0) 1 else 0) > 1
+
     companion object {
         val Empty = Totals(0, 0, 0, 0, true)
 
@@ -104,16 +114,23 @@ data class Totals(
             val gross = lines.sumOf { it.amount }
             val d = discount.coerceIn(0, gross)
             val factor = if (gross == 0L) 0.0 else (gross - d).toDouble() / gross
-            val r = taxRatePercent / 100.0
-            var tax = 0.0
+            // ITBIS de cada tasa, sin redondear todavía.
+            val raw = LinkedHashMap<Double, Double>()
+            var exempt = 0.0
             for (l in lines) {
-                if (!l.taxable || r <= 0) continue
+                val rate = Itbis.lineRate(l.taxable, l.rate, taxRatePercent)
                 val adj = l.amount * factor
-                tax += if (taxIncluded) adj - adj / (1 + r) else adj * r
+                if (rate <= 0) { if (!l.taxable) exempt += adj; continue }
+                val r = rate / 100.0
+                raw[rate] = (raw[rate] ?: 0.0) + if (taxIncluded) adj - adj / (1 + r) else adj * r
             }
-            val taxCents = tax.roundToLong()
+            // Se redondea el ITBIS de cada tasa y el total es la suma (con una sola tasa, igual que siempre;
+            // con varias, igual que el comprobante electrónico, que también redondea cada tasa por separado).
+            val byRate = LinkedHashMap<Double, Long>()
+            raw.forEach { (k, v) -> byRate[k] = v.roundToLong() }
+            val taxCents = byRate.values.sum()
             val total = if (taxIncluded) gross - d else gross - d + taxCents
-            return Totals(gross, d, taxCents, total, taxIncluded)
+            return Totals(gross, d, taxCents, total, taxIncluded, byRate.filterValues { it != 0L }, exempt.roundToLong())
         }
     }
 }

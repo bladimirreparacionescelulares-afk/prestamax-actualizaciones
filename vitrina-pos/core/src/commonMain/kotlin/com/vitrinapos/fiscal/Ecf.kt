@@ -76,6 +76,8 @@ data class EcfLine(
     /** Comprobante de compras (E41): ITBIS e ISR que retiene el comprador, en centavos. */
     val itbisRet: Long = 0,
     val isrRet: Long = 0,
+    /** Tasa de ITBIS de la línea (16 = reducida); null = la del documento ([EcfDraft.taxRate]). */
+    val rate: Double? = null,
 ) {
     val gross: Long get() = (qty * price).roundToLong()
     val amount: Long get() = gross - discount
@@ -111,7 +113,12 @@ data class EcfTotals(
     val itbis: Long,
     val exempt: Long,
     val total: Long,
+    /** Monto gravado (sin ITBIS) e ITBIS de cada indicador (1 = 18 %, 2 = 16 %, 3 = 0 %), en ese orden. */
+    val groups: List<EcfTaxGroup> = emptyList(),
 )
+
+/** Lo gravado a una misma tasa: [indicator] es el de la DGII (1, 2 o 3). */
+data class EcfTaxGroup(val indicator: Int, val base: Long, val itbis: Long)
 
 /** Documento ya firmado, listo para guardar, imprimir y enviar. */
 @Serializable
@@ -169,25 +176,54 @@ object Ecf {
 
     fun encf(type: EcfType, n: Long) = type.prefix + n.toString().padStart(10, '0')
 
-    /** Indicador de facturación de una línea según la tasa del negocio. */
-    fun indicator(line: EcfLine, rate: Double): Int = when {
-        !line.taxable -> TaxIndicator.EXEMPT
-        rate == 18.0 -> TaxIndicator.ITBIS1
-        rate == 16.0 -> TaxIndicator.ITBIS2
-        rate == 0.0 -> TaxIndicator.ITBIS3
-        else -> TaxIndicator.ITBIS1
+    /** Tasa de una línea gravada: la suya (16 = reducida) o la del documento. Si el negocio no cobra ITBIS (0 %), 0. */
+    fun rateOf(line: EcfLine, docRate: Double): Double = if (docRate <= 0) docRate else line.rate?.takeIf { it > 0 } ?: docRate
+
+    /** Indicador de facturación de una línea: exenta 4; si no, según su tasa (18 → 1, 16 → 2, 0 → 3). */
+    fun indicator(line: EcfLine, rate: Double): Int =
+        if (!line.taxable) TaxIndicator.EXEMPT else indicatorForRate(rateOf(line, rate))
+
+    /**
+     * Totales del documento. Lo gravado se agrupa por tasa (18 % y 16 % pueden ir en la misma factura);
+     * con una sola tasa da exactamente lo mismo que antes.
+     */
+    fun totals(d: EcfDraft): EcfTotals {
+        val exempt = d.lines.filter { !it.taxable }.sumOf { it.amount }
+        val byRate = d.lines.filter { it.taxable }.groupBy { rateOf(it, d.taxRate) }
+        var taxedIncl = 0L
+        var taxedBase = 0L
+        var itbisTotal = 0L
+        val groups = LinkedHashMap<Int, EcfTaxGroup>()
+        for ((rate, lines) in byRate) {
+            val r = rate / 100.0
+            val taxed = lines.sumOf { it.amount }
+            // Con el ITBIS incluido se saca la base; si no, el precio es la base y el ITBIS se suma.
+            val base = if (d.pricesIncludeTax) (taxed / (1 + r)).roundToLong() else taxed
+            val itbis = if (d.pricesIncludeTax) taxed - base else (taxed * r).roundToLong()
+            taxedIncl += taxed
+            taxedBase += base
+            itbisTotal += itbis
+            val ind = indicatorForRate(rate)
+            val g = groups[ind]
+            groups[ind] = if (g == null) EcfTaxGroup(ind, base, itbis) else g.copy(base = g.base + base, itbis = g.itbis + itbis)
+        }
+        val total = if (d.pricesIncludeTax) taxedIncl + exempt else taxedBase + itbisTotal + exempt
+        return EcfTotals(taxedIncl, taxedBase, itbisTotal, exempt, total, groups.values.sortedBy { it.indicator })
     }
 
-    fun totals(d: EcfDraft): EcfTotals {
-        val r = d.taxRate / 100.0
-        val taxed = d.lines.filter { it.taxable }.sumOf { it.amount }
-        val exempt = d.lines.filter { !it.taxable }.sumOf { it.amount }
-        return if (d.pricesIncludeTax) {
-            val base = (taxed / (1 + r)).roundToLong()
-            EcfTotals(taxed, base, taxed - base, exempt, taxed + exempt)
-        } else {
-            val itbis = (taxed * r).roundToLong()
-            EcfTotals(taxed, taxed, itbis, exempt, taxed + itbis + exempt)
+    /** Los montos de Totales en el orden del XSD: MontoGravadoTotal, MontoGravadoI1..I3, MontoExento, ITBIS1..3, TotalITBIS, TotalITBIS1..3. */
+    private fun taxTotals(x: Xml, t: EcfTotals, anyTaxed: Boolean, rates: Boolean) {
+        if (anyTaxed) {
+            x.leaf("MontoGravadoTotal", money(t.taxedBase))
+            t.groups.forEach { g -> x.leaf("MontoGravadoI${g.indicator}", money(g.base)) }
+        }
+        if (t.exempt > 0) x.leaf("MontoExento", money(t.exempt))
+        if (anyTaxed) {
+            if (rates) t.groups.forEach { g ->
+                when (g.indicator) { TaxIndicator.ITBIS1 -> x.leaf("ITBIS1", "18"); TaxIndicator.ITBIS2 -> x.leaf("ITBIS2", "16"); else -> x.leaf("ITBIS3", "0") }
+            }
+            x.leaf("TotalITBIS", money(t.itbis))
+            t.groups.forEach { g -> x.leaf("TotalITBIS${g.indicator}", money(g.itbis)) }
         }
     }
 
@@ -266,28 +302,7 @@ object Ecf {
             x.close()
         }
         x.open("Totales")
-        if (anyTaxed) {
-            x.leaf("MontoGravadoTotal", money(t.taxedBase))
-            when (indicatorForRate(rate)) {
-                TaxIndicator.ITBIS1 -> x.leaf("MontoGravadoI1", money(t.taxedBase))
-                TaxIndicator.ITBIS2 -> x.leaf("MontoGravadoI2", money(t.taxedBase))
-                else -> x.leaf("MontoGravadoI3", money(t.taxedBase))
-            }
-        }
-        if (t.exempt > 0) x.leaf("MontoExento", money(t.exempt))
-        if (anyTaxed) {
-            when (indicatorForRate(rate)) {
-                TaxIndicator.ITBIS1 -> x.leaf("ITBIS1", "18")
-                TaxIndicator.ITBIS2 -> x.leaf("ITBIS2", "16")
-                else -> x.leaf("ITBIS3", "0")
-            }
-            x.leaf("TotalITBIS", money(t.itbis))
-            when (indicatorForRate(rate)) {
-                TaxIndicator.ITBIS1 -> x.leaf("TotalITBIS1", money(t.itbis))
-                TaxIndicator.ITBIS2 -> x.leaf("TotalITBIS2", money(t.itbis))
-                else -> x.leaf("TotalITBIS3", money(t.itbis))
-            }
-        }
+        taxTotals(x, t, anyTaxed, rates = true)
         x.leaf("MontoTotal", money(t.total))
         if (purchase) {
             val itbisRet = d.lines.sumOf { it.itbisRet }
@@ -369,15 +384,8 @@ object Ecf {
         if (d.buyer.name.isNotBlank()) x.leaf("RazonSocialComprador", d.buyer.name.take(150))
         x.close()
         x.open("Totales")
-        if (anyTaxed) {
-            x.leaf("MontoGravadoTotal", money(t.taxedBase))
-            x.leaf(if (indicatorForRate(d.taxRate) == TaxIndicator.ITBIS1) "MontoGravadoI1" else if (indicatorForRate(d.taxRate) == TaxIndicator.ITBIS2) "MontoGravadoI2" else "MontoGravadoI3", money(t.taxedBase))
-        }
-        if (t.exempt > 0) x.leaf("MontoExento", money(t.exempt))
-        if (anyTaxed) {
-            x.leaf("TotalITBIS", money(t.itbis))
-            x.leaf(if (indicatorForRate(d.taxRate) == TaxIndicator.ITBIS1) "TotalITBIS1" else if (indicatorForRate(d.taxRate) == TaxIndicator.ITBIS2) "TotalITBIS2" else "TotalITBIS3", money(t.itbis))
-        }
+        // El resumen (RFCE) no lleva las tasas ITBIS1/2/3, solo los montos.
+        taxTotals(x, t, anyTaxed, rates = false)
         x.leaf("MontoTotal", money(t.total))
         x.close()
         x.leaf("CodigoSeguridadeCF", securityCode)

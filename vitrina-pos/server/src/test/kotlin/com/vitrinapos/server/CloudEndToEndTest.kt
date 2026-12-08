@@ -231,7 +231,7 @@ class CloudEndToEndTest {
         fun sale(n: Long, at: Long): Long {
             cloud.db.saleQueries.insert(n, null, "Consumidor final", 10_000, 0, 1_525, 10_000, 5_000, 1, PaymentMethods.CASH, 10_000, 0, null, at, "eq-x", null, "Ana")
             val id = cloud.db.saleQueries.lastId().executeAsOne()
-            cloud.db.saleQueries.insertItem(id, null, "Arroz", "A1", 1.0, 10_000, 5_000, 1, "", 1.0)
+            cloud.db.saleQueries.insertItem(id, null, "Arroz", "A1", 1.0, 10_000, 5_000, 1, "", 1.0, null)
             return id
         }
         lateinit var ids: List<Long>

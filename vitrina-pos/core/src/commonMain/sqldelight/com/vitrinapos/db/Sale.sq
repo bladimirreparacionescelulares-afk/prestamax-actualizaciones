@@ -33,6 +33,7 @@ CREATE INDEX sale_client ON sale(clientId);
 CREATE INDEX sale_number ON sale(number);
 CREATE INDEX sale_balance ON sale(balance);
 
+-- taxRate: tasa de ITBIS que se usó en la línea (18, 16); NULL = exenta o anterior a la 49 (usa la tasa del negocio).
 CREATE TABLE saleItem (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   saleId INTEGER NOT NULL,
@@ -44,7 +45,8 @@ CREATE TABLE saleItem (
   cost INTEGER NOT NULL,
   taxable INTEGER NOT NULL,
   serials TEXT NOT NULL DEFAULT '',
-  packQty REAL NOT NULL DEFAULT 1
+  packQty REAL NOT NULL DEFAULT 1,
+  taxRate REAL
 );
 
 CREATE INDEX saleItem_sale ON saleItem(saleId);
@@ -100,7 +102,7 @@ lastId:
 SELECT last_insert_rowid();
 
 insertItem:
-INSERT INTO saleItem(saleId, productId, name, code, qty, price, cost, taxable, serials, packQty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO saleItem(saleId, productId, name, code, qty, price, cost, taxable, serials, packQty, taxRate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 itemById:
 SELECT * FROM saleItem WHERE id = ?;

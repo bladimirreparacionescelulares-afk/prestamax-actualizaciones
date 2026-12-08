@@ -27,7 +27,8 @@ object DocPdf {
     private const val ROW = 14.5f      // alto de cada producto
     private const val FOOT = 22f       // pie con "Página 1 de 2"
 
-    class Row(val code: String, val name: String, val qty: Double, val price: Long, val amount: Long, val exempt: Boolean = false)
+    /** [rate]: tasa de ITBIS de la línea (18, 16) cuando se sabe; con tasas distintas en el documento sale al lado del nombre. */
+    class Row(val code: String, val name: String, val qty: Double, val price: Long, val amount: Long, val exempt: Boolean = false, val rate: Double? = null)
 
     /** Bloque fiscal del e-CF: el QR de consulta de la DGII y sus datos al lado. */
     class Fiscal(val qr: String, val lines: List<String>, val warning: String? = null)
@@ -60,7 +61,7 @@ object DocPdf {
      * Desglose de los importes. El exento y el gravado se calculan después del descuento (repartido en proporción)
      * para que sin ITBIS + exento + ITBIS sumen exactamente el total.
      */
-    fun amounts(s: AppSettings, gross: Long, discount: Long, tax: Long, total: Long, exemptGross: Long): List<Amount> {
+    fun amounts(s: AppSettings, gross: Long, discount: Long, tax: Long, total: Long, exemptGross: Long, byRate: Map<Double, Long>? = null): List<Amount> {
         val out = mutableListOf(Amount("Subtotal", Money.plain(gross)))
         if (discount > 0) out += Amount("Descuento", "-" + Money.plain(discount), red = true)
         if (tax > 0 || exemptGross > 0) {
@@ -68,9 +69,23 @@ object DocPdf {
             val base = total - tax - exempt
             out += Amount("Gravado (sin ${s.taxName})", Money.plain(base), gap = true)
             if (exempt > 0) out += Amount("Exento", Money.plain(exempt))
-            out += Amount("${s.taxName} ${s.taxRate.fmtQty()} %", Money.plain(tax))
+            val rates = byRate?.filterValues { it != 0L }.orEmpty()
+            if (rates.size > 1) {
+                // Varias tasas: el ITBIS de cada una (cuadra con el total de la venta).
+                val fixed = rates.toMutableMap()
+                val diff = tax - fixed.values.sum()
+                if (diff != 0L) fixed.maxByOrNull { it.value }?.key?.let { k -> fixed[k] = fixed.getValue(k) + diff }
+                fixed.entries.sortedByDescending { it.key }.forEach { (r, v) -> out += Amount("${s.taxName} ${r.fmtQty()} %", Money.plain(v)) }
+            } else out += Amount("${s.taxName} ${(rates.keys.singleOrNull() ?: s.taxRate).fmtQty()} %", Money.plain(tax))
         }
         return out
+    }
+
+    /** Lo que va al lado del nombre: (E) si es exento y, con tasas distintas en el documento, (18%) o (16%). */
+    private fun rateTag(r: Row, mixed: Boolean): String = when {
+        r.exempt -> "  (E)"
+        mixed && r.rate != null -> "  (${r.rate.fmtQty()}%)"
+        else -> ""
     }
 
     // ---------- Columnas ----------
@@ -87,6 +102,7 @@ object DocPdf {
 
     fun draw(c: PdfCanvas, s: AppSettings, logo: File?, d: Doc) {
         val hasCodes = d.rows.any { it.code.isNotBlank() }
+        val mixedRates = d.rows.filter { !it.exempt }.mapNotNull { it.rate }.toSet().size > 1
         val cols = Cols(c, hasCodes)
         val right = cols.right
         val width = right - M
@@ -143,7 +159,7 @@ object DocPdf {
                     val base = y + 10f
                     c.text(cols.num, base, "$n", 7.8f, false, SOFT, TextAlign.Right)
                     if (hasCodes) c.text(cols.code, base, ellipsize(c, r.code, 7.8f, false, cols.desc - cols.code - 6f), 7.8f, false, SOFT)
-                    c.text(cols.desc, base, ellipsize(c, r.name + if (r.exempt) "  (E)" else "", 7.8f, false, cols.descMax), 7.8f, false, INK)
+                    c.text(cols.desc, base, ellipsize(c, r.name + rateTag(r, mixedRates), 7.8f, false, cols.descMax), 7.8f, false, INK)
                     c.text(cols.qty, base, r.qty.fmtQty(), 7.8f, false, INK, TextAlign.Right)
                     c.text(cols.price, base, Money.plain(r.price), 7.8f, false, INK, TextAlign.Right)
                     c.text(right, base, Money.plain(r.amount), 7.8f, false, INK, TextAlign.Right)
