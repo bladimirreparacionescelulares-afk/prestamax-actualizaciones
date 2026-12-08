@@ -159,10 +159,14 @@ fun PosScreen(wide: Boolean) {
         }
     }
     val listView = app.settings.posView == "LIST"
-    val matching = products.filter { (category == null || it.categoryId == category) && it.matches(query) }
-    // Las variantes de un mismo producto salen en una sola tarjeta (al buscar, cada una por separado).
-    val list = if (query.isNotBlank()) matching else matching.filter { p ->
-        p.variantGroup.isBlank() || matching.first { it.variantGroup == p.variantGroup } == p
+    // Se calcula solo cuando cambian los productos, la búsqueda o la categoría (no en cada toque del carrito).
+    val list = remember(products, query, category) {
+        val matching = products.filter { (category == null || it.categoryId == category) && it.matches(query) }
+        // Las variantes de un mismo producto salen en una sola tarjeta (al buscar, cada una por separado).
+        if (query.isNotBlank()) matching else {
+            val seen = HashSet<String>()
+            matching.filter { p -> p.variantGroup.isBlank() || seen.add(p.variantGroup) }
+        }
     }
 
     Row(Modifier.fillMaxSize()) {

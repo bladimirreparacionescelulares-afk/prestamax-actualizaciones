@@ -726,3 +726,10 @@ fun FlatFilterChip(
         elevation = 0.dp, pressedElevation = 0.dp, focusedElevation = 0.dp, hoveredElevation = 0.dp, draggedElevation = 0.dp, disabledElevation = 0.dp,
     ),
 )
+
+/**
+ * Un nombre de archivo que vale en Windows, Mac y Android: sin / \\ : * ? " < > | ni saltos de línea (un cliente
+ * "Taller J/R" o "¿Ana?" hacía fallar el PDF), y no muy largo.
+ */
+fun safeFileName(name: String): String =
+    name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim().trimEnd('.').take(120).ifBlank { "documento" }

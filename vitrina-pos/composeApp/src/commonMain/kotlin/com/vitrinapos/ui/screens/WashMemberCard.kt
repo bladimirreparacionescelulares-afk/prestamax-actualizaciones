@@ -168,7 +168,7 @@ suspend fun AppState.memberCardPdf(m: WashMember, code: String, qr: String): jav
     val w = 243f
     val h = 153f
     return kotlinx.coroutines.withContext(platform.io) {
-        val f = java.io.File(repo.docsDir, "Carnet ${m.clientName}.pdf")
+        val f = java.io.File(repo.docsDir, com.vitrinapos.ui.components.safeFileName("Carnet ${m.clientName}") + ".pdf")
         platform.writePdf(f, w, h) { c ->
             c.rect(0f, 0f, w, h, 0xFF0E7C66)
             c.rect(12f, 12f, 24f, 24f, 0xFFFFFFFF, 5f)

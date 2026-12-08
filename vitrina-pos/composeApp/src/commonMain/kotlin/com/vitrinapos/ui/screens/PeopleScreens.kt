@@ -214,6 +214,7 @@ fun ClientDetailScreen(id: Long) {
     val repairs by app.repo.repairs.collectAsState()
     val client = clients.firstOrNull { it.id == id }
     val sales by produceState(emptyList<Sale>(), id, client) { value = app.repo.salesByClient(id) }
+    var shownSales by remember(id) { mutableStateOf(50) }
     if (client == null) {
         Column { ScreenHeader("Cliente", onBack = { app.back() }) }
         return
@@ -267,12 +268,13 @@ fun ClientDetailScreen(id: Long) {
             }
             item { SectionTitle("Historial de compras") }
             if (sales.isEmpty()) item { Text("Todavía no tiene compras.", color = AppTheme.extra.muted) }
-            else item {
-                AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-                    sales.forEachIndexed { i, sale ->
-                        if (i > 0) Divider()
-                        SaleRow(sale) { app.open(Screen.SaleDetail(sale.id)) }
-                    }
+            // Por partes (un cliente con miles de compras abría lento): 50 y "Ver más".
+            items(sales.take(shownSales), key = { "s${it.id}" }) { sale ->
+                AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) { SaleRow(sale) { app.open(Screen.SaleDetail(sale.id)) } }
+            }
+            if (sales.size > shownSales) item {
+                androidx.compose.material3.OutlinedButton(onClick = { shownSales += 50 }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Text("Ver más compras (${sales.size - shownSales})")
                 }
             }
         }

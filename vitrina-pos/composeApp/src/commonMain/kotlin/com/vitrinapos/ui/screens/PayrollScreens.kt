@@ -355,7 +355,7 @@ suspend fun AppState.payslipsPdf(lines: List<PayLine>, from: Long, to: Long, pai
     val sym = s.currencySymbol
     val people = repo.users.value.associateBy { it.id }
     return withContext(platform.io) {
-        val f = java.io.File(repo.docsDir, if (lines.size == 1) "Volante ${lines[0].name}.pdf" else "Volantes ${Time.date(from).replace('/', '-')}.pdf")
+        val f = java.io.File(repo.docsDir, if (lines.size == 1) com.vitrinapos.ui.components.safeFileName("Volante ${lines[0].name}") + ".pdf" else "Volantes ${Time.date(from).replace('/', '-')}.pdf")
         platform.writePdf(f) { p ->
             lines.forEachIndexed { i, l ->
                 if (i > 0) p.newPage()

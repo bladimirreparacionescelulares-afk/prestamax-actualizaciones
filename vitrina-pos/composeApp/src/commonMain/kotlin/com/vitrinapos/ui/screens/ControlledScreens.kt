@@ -342,7 +342,7 @@ private suspend fun bookPdf(app: AppState, rows: List<Repository.BookRow>, title
         thanks = "",
     )
     return withContext(app.platform.io) {
-        val file = java.io.File(app.repo.docsDir, "Libro de controlados $title.pdf")
+        val file = java.io.File(app.repo.docsDir, com.vitrinapos.ui.components.safeFileName("Libro de controlados $title") + ".pdf")
         app.platform.writePdf(file) { c -> DocPdf.draw(c, s, app.repo.imageFile(s.logoPath), doc) }
         file
     }

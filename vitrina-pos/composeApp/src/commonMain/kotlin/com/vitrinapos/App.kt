@@ -273,6 +273,8 @@ private fun MainShell(app: AppState) {
         else if (closedWs == null && app.workspace != null && !app.moduleOn(app.tab)) app.selectTab(Screen.Home)
     }
     LaunchedEffect(app.user?.id) {
+        // Negocio de un solo módulo: al cambiar de usuario, si no puede ver la pestaña abierta, va a su inicio.
+        if (closedWs != null) { if (app.stack.isEmpty() && !app.allows(app.tab)) app.selectTab(Screen.Home); return@LaunchedEffect }
         if (app.tab != Screen.Home || app.stack.isNotEmpty()) return@LaunchedEffect
         when {
             mods.businessType == com.vitrinapos.data.BusinessType.CARWASH.name && mods.modCarwash && app.allows(Screen.WashHome) -> app.selectTab(Screen.WashHome)

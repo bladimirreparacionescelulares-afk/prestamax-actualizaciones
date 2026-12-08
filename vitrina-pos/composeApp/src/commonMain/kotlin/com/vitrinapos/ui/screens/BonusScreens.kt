@@ -272,7 +272,7 @@ suspend fun AppState.bonusReceiptsPdf(rows: List<Bonus.Row>, year: Int): java.io
     val sym = s.currencySymbol
     val profiles = repo.users.value.associateBy { it.id }
     return withContext(platform.io) {
-        val f = java.io.File(repo.docsDir, if (rows.size == 1) "Recibo regalía ${rows[0].name}.pdf" else "Recibos regalía $year.pdf")
+        val f = java.io.File(repo.docsDir, if (rows.size == 1) com.vitrinapos.ui.components.safeFileName("Recibo regalía ${rows[0].name}") + ".pdf" else "Recibos regalía $year.pdf")
         platform.writePdf(f) { p ->
             rows.forEachIndexed { i, r ->
                 if (i > 0) p.newPage()

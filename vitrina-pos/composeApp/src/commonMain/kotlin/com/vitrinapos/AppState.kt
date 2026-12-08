@@ -423,7 +423,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         stack.clear(); unsaved = null; mainMenuOpen = false; moduleMenuOpen = false
         // Farmacia, lavadero y masajes trabajan siempre en su módulo: su inicio es el del módulo y no hay menú del programa.
         val closed = closedWorkspace()
-        if (closed != null) { tab = if (t == Screen.Home) closed.home else t; workspace = closed; return }
+        if (closed != null) { tab = if (t == Screen.Home) startOf(closed) else t; workspace = closed; return }
         tab = t; workspace = com.vitrinapos.ui.workspaceOf(t, workspace)
     }
 
@@ -431,11 +431,16 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     fun enterClosedWorkspace() {
         val closed = closedWorkspace() ?: return
         workspace = closed
-        if (tab == Screen.Home) tab = closed.home
+        if (tab == Screen.Home || !allows(tab)) tab = startOf(closed)
     }
 
     /** La pestaña de inicio: la del módulo para farmacia, lavadero y masajes; si no, la general. */
-    val homeTab: Screen get() = closedWorkspace()?.home ?: Screen.Home
+    val homeTab: Screen get() = closedWorkspace()?.let { startOf(it) } ?: Screen.Home
+
+    /** Inicio del módulo; si este usuario no puede verlo (p. ej. no vende), la primera opción del menú que sí puede abrir. */
+    fun startOf(ws: com.vitrinapos.ui.Workspace): Screen =
+        if (allows(ws.home)) ws.home
+        else com.vitrinapos.ui.moduleItems(ws).firstNotNullOfOrNull { i -> i.screen?.takeIf { i.visible(this) && allows(it) } } ?: ws.home
 
     /**
      * Farmacia, lavadero y centro de masajes son negocios aparte: la app entera es su módulo (su menú y su inicio).

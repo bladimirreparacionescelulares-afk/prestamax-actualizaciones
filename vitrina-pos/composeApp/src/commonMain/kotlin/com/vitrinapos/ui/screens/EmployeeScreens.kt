@@ -690,7 +690,7 @@ suspend fun AppState.commissionReceiptPdf(c: CommissionRow, period: String): jav
     val s = settingsNow
     val sym = s.currencySymbol
     return withContext(platform.io) {
-        val f = java.io.File(repo.docsDir, "Recibo comisión ${c.name}.pdf")
+        val f = java.io.File(repo.docsDir, com.vitrinapos.ui.components.safeFileName("Recibo comisión ${c.name}") + ".pdf")
         platform.writePdf(f) { p ->
             val w = p.pageWidth
             var y = 70f
