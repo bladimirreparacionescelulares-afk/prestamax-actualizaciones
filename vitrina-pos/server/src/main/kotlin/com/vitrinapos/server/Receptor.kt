@@ -61,9 +61,15 @@ class ReceptorService(private val s: VitrinaServer) {
     }
 
     /** Revisa quién firmó; si no se puede confiar, lo anota (sin el documento) y devuelve el motivo. */
-    private fun signer(xml: String, expected: String?, rnc: String, what: String, now: Long): SignerCheck.Result =
-        SignerCheck.check(xml, expected, now, trust()).also {
+    /**
+     * [strict]: el certificado tiene que decir el RNC esperado. Para una aprobación comercial sí (si no se aplica, no se
+     * pierde nada); para una factura recibida no (muchas se firman con el certificado de la persona, con su cédula, y
+     * la factura igual se confirma con la DGII antes de pasar a cuentas por pagar).
+     */
+    private fun signer(xml: String, expected: String?, rnc: String, what: String, now: Long, strict: Boolean = false): SignerCheck.Result =
+        SignerCheck.check(xml, expected, now, trust(), strictId = strict || System.getenv("RECEPTOR_RNC_ESTRICTO") == "1").also {
             if (!it.ok) log.warn("Receptor {}: {} no aceptada: {} (certificado de {})", rnc, what, it.problem?.text, it.ids.joinToString().ifBlank { "nadie" })
+            else it.mismatch?.let { m -> log.info("Receptor {}: {} aceptada con aviso: {} (certificado de {})", rnc, what, m.text, it.ids.joinToString().ifBlank { "nadie" }) }
         }
 
     private fun purge(now: Long) {
@@ -153,7 +159,7 @@ class ReceptorService(private val s: VitrinaServer) {
                 val xml = call.xmlBody()
                 val a = Receptor.readApproval(xml) ?: throw ApiError(HttpStatusCode.BadRequest, "El archivo no es una aprobación comercial válida")
                 // Solo el comprador de la factura puede aprobarla o rechazarla: el certificado tiene que ser de su RNC o cédula.
-                val check = signer(xml, a.buyerRnc.ifBlank { "-" }, rnc, "aprobación comercial ${a.encf}", now)
+                val check = signer(xml, a.buyerRnc.ifBlank { "-" }, rnc, "aprobación comercial ${a.encf}", now, strict = true)
                 if (!check.ok) throw ApiError(HttpStatusCode.BadRequest, "La firma de la aprobación comercial no es válida: ${check.problem?.text}")
                 if (a.issuerRnc != rnc || !repo.fiscal.recordBuyerApproval(a, now)) throw ApiError(HttpStatusCode.BadRequest, "Factura no encontrada para esta aprobación comercial")
                 runCatching {

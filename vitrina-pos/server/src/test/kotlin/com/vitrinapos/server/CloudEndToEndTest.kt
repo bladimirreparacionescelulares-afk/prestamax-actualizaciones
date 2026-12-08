@@ -701,15 +701,21 @@ class CloudEndToEndTest {
         // Alterada después de firmar: error de firma.
         val tampered = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4523).replace("<MontoTotal>", "<MontoTotal>1"), auth).second
         assertEquals(1, estado(tampered)); assertEquals(2, motivo(tampered))
-        // Firmada con un certificado auto-firmado, o con el de otro RNC (aunque sea de una entidad autorizada): error de firma.
+        // Firmada con un certificado auto-firmado o de una entidad no autorizada: error de firma.
         val fake = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4524, signer = selfSigned), auth).second
         assertEquals(1, estado(fake)); assertEquals(2, motivo(fake))
-        val stranger = makeIssuedCert(authority, "CN=PEDRO GOMEZ, SERIALNUMBER=00100000001, C=DO")
-        val notIssuer = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4525, signer = stranger), auth).second
-        assertEquals(1, estado(notIssuer)); assertEquals(2, motivo(notIssuer))
         val untrusted = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4526, signer = outsider), auth).second
         assertEquals(1, estado(untrusted)); assertEquals(2, motivo(untrusted))
         assertEquals(1, cloudRepo.db.ecfReceivedQueries.recent(10).executeAsList().size, "ninguna de esas se guardó")
+        // El certificado de la persona que firma (trae su cédula, no el RNC de la empresa) se recibe: queda por verificar
+        // con la DGII antes de pasar a cuentas por pagar.
+        val stranger = makeIssuedCert(authority, "CN=PEDRO GOMEZ, SERIALNUMBER=00100000001, C=DO")
+        val person = stranger
+        val byPerson = http.postXml("$base/fe/recepcion/api/ecf", "x.xml", ecf(4525, signer = person), auth).second
+        assertEquals(0, estado(byPerson))
+        assertEquals("PENDING", cloudRepo.db.ecfReceivedQueries.recent(10).executeAsList().single { it.encf == "E310000004525" }.dgiiCheck)
+        // (se quita para seguir la prueba con una sola recibida)
+        cloudRepo.driver.execute(null, "DELETE FROM ecfReceived WHERE encf = 'E310000004525'", 0)
         assertEquals(404, http.get("$url/dgii/999999999/fe/autenticacion/api/semilla", emptyMap()).first)
 
         // La recibida queda por verificar hasta que la DGII confirme que existe.

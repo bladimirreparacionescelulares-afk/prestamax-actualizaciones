@@ -96,7 +96,9 @@ class ReceptorSeguroTest {
         assertTrue(SignerCheck.check(good, "1-31-88060-0", now).ok, "el RNC se compara sin guiones")
         assertTrue(SignerCheck.check(good, null, now).ok)
         // RNC de otro: no.
-        assertEquals(SignerCheck.Problem.WRONG_ID, SignerCheck.check(good, "101010632", now).problem)
+        assertEquals(SignerCheck.Problem.WRONG_ID, SignerCheck.check(good, "101010632", now, strictId = true).problem)
+        // Sin el modo estricto se acepta con aviso (muchos certificados traen la cédula de quien firma, no el RNC).
+        SignerCheck.check(good, "101010632", now).let { assertEquals(null, it.problem); assertEquals(SignerCheck.Problem.WRONG_ID, it.mismatch) }
         // Auto-firmado (cualquiera puede hacerse uno): no, aunque diga el RNC correcto.
         val self = makeCert(null, "CN=TECNOIMPORT SRL, SERIALNUMBER=131880600, C=DO")
         assertEquals(SignerCheck.Problem.SELF_SIGNED, SignerCheck.check(ecf(2, self), "131880600", now).problem)
@@ -107,7 +109,7 @@ class ReceptorSeguroTest {
         assertEquals(SignerCheck.Problem.EXPIRED, SignerCheck.check(ecf(3, old), "131880600", now).problem)
         // Sin RNC ni cédula en el certificado.
         val anon = makeCert(ca, "CN=ALGUIEN, O=Sin datos, C=DO")
-        assertEquals(SignerCheck.Problem.NO_ID, SignerCheck.check(ecf(4, anon), null, now).problem)
+        assertEquals(SignerCheck.Problem.NO_ID, SignerCheck.check(ecf(4, anon), null, now, strictId = true).problem)
         // El RNC escrito con guiones en el CN también cuenta.
         val inCn = makeCert(ca, "CN=TECNOIMPORT SRL RNC 1-31-88060-0, C=DO")
         assertEquals(setOf("131880600"), SignerCheck.ids(inCn.cert))

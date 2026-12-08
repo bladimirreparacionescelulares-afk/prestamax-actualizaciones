@@ -36,7 +36,7 @@ object SignerCheck {
     }
 
     /** Resultado: [problem] null = se puede confiar. [ids]: los RNC o cédulas que dice el certificado. */
-    data class Result(val problem: Problem?, val ids: Set<String> = emptySet()) {
+    data class Result(val problem: Problem?, val ids: Set<String> = emptySet(), val mismatch: Problem? = null) {
         val ok: Boolean get() = problem == null
     }
 
@@ -48,7 +48,7 @@ object SignerCheck {
      * Revisa la firma de [signedXml] y a quién pertenece. [expectedId]: el RNC o la cédula que tiene que decir el certificado
      * (el emisor de una e-CF, el comprador de una aprobación comercial); null = basta con que diga alguno (semilla).
      */
-    fun check(signedXml: String, expectedId: String?, now: Long, trust: Trust? = null): Result {
+    fun check(signedXml: String, expectedId: String?, now: Long, trust: Trust? = null, strictId: Boolean = false): Result {
         if (!XmlSigner.verify(signedXml)) return Result(Problem.SIGNATURE)
         val certs = XmlSigner.certificates(signedXml)
         val cert = certs.firstOrNull() ?: return Result(Problem.SIGNATURE)
@@ -57,9 +57,16 @@ object SignerCheck {
         if (selfSigned(cert)) return Result(Problem.SELF_SIGNED)
         if (trust != null && !trust.validates(cert, certs.drop(1), at)) return Result(Problem.UNTRUSTED)
         val ids = ids(cert)
-        if (ids.isEmpty()) return Result(Problem.NO_ID, ids)
-        if (expectedId != null && TaxId.digits(expectedId) !in ids) return Result(Problem.WRONG_ID, ids)
-        return Result(null, ids)
+        // Muchos certificados de firma de RD son de la persona que firma (traen su cédula, no el RNC de la empresa):
+        // exigir el RNC rechazaría facturas buenas. Sin [strictId] solo se avisa ([mismatch]); la factura recibida igual
+        // se confirma con la DGII antes de pasar a cuentas por pagar.
+        val problem = when {
+            ids.isEmpty() -> Problem.NO_ID
+            expectedId != null && TaxId.digits(expectedId) !in ids -> Problem.WRONG_ID
+            else -> null
+        }
+        if (problem != null && strictId) return Result(problem, ids)
+        return Result(null, ids, mismatch = problem)
     }
 
     /** Auto-firmado: el emisor es el mismo titular, o el certificado se valida con su propia llave. */
