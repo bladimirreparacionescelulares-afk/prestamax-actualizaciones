@@ -22,7 +22,8 @@ class LogMailer : Mailer {
     val sent = mutableListOf<Triple<String, String, String>>()
     override fun send(to: String, subject: String, text: String): Boolean {
         sent += Triple(to, subject, text)
-        log.info("Correo (sin enviar) a {}: {}", to, subject)
+        // Sin el código (recuperar contraseña, invitación): los registros del servidor no deben guardarlo.
+        log.info("Correo (sin enviar) a {}: {}", to, subject.replace(Regex("[A-Za-z0-9]*\\d[A-Za-z0-9]{3,}"), "••••"))
         return true
     }
 }

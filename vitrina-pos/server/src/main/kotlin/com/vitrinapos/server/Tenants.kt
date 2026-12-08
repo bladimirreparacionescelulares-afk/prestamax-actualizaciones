@@ -163,6 +163,16 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
         try {
             JdbcSqliteDriver("jdbc:sqlite:${tmp.path}", Properties(), VitrinaDb.Schema).use { d ->
                 fun run(sql: String) = d.execute(null, sql, 0)
+                // Un archivo subido no trae instrucciones propias: se quitan sus disparadores y vistas (la app pone los suyos).
+                run("PRAGMA trusted_schema = OFF")
+                val ok = d.executeQuery(null, "PRAGMA integrity_check", { c -> c.next(); QueryResult.Value(c.getString(0)) }, 0).value
+                require(ok == "ok") { "el archivo está dañado" }
+                val extra = d.executeQuery(null, "SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view')", { c ->
+                    val out = mutableListOf<Pair<String, String>>()
+                    while (c.next().value) out += c.getString(0)!! to c.getString(1)!!
+                    QueryResult.Value(out)
+                }, 0).value
+                extra.forEach { (type, name) -> run("DROP ${if (type == "view") "VIEW" else "TRIGGER"} IF EXISTS \"${name.replace("\"", "\"\"")}\"") }
                 // Debe tener las tablas de la app.
                 d.executeQuery(null, "SELECT count(*) FROM product", { c -> c.next(); QueryResult.Value(c.getLong(0)) }, 0)
                 listOf("meta", "outbox", "appliedOp", "device", "changeLog").forEach { run("DELETE FROM $it") }
@@ -171,7 +181,8 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
             }
         } catch (e: Exception) {
             tmp.delete()
-            throw IllegalArgumentException("El archivo no es una base de Vitrina POS válida: ${e.message}")
+            log.warn("Negocio {}: archivo subido no válido: {}", businessId, e.message)
+            throw IllegalArgumentException("El archivo no es una base de Vitrina POS válida")
         }
         swapIn(businessId, tmp)
         log.info("Negocio {}: datos subidos desde un equipo", businessId)
