@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 # Instalador del servidor de Vitrina POS en un Droplet con Ubuntu 24.04.
-# Se pega en la consola del Droplet (como root):
-#   curl -fsSL <dirección de este archivo> | bash
-# Se puede volver a ejecutar: actualiza el servidor y conserva las llaves y los datos.
+# La primera vez se pega en la consola del Droplet (como root). Primero se descarga entero y después se ejecuta:
+#   curl -fsSL -o instalar.sh https://github.com/bladimirreparacionescelulares-afk/prestamax-actualizaciones/releases/download/vitrina-servidor/instalar.sh && bash instalar.sh
+# Después, para actualizar, basta con:  vitrina-actualizar
+# Y si una actualización sale mal:      vitrina-revertir
+# Se puede volver a ejecutar: actualiza el servidor y conserva las llaves, los datos y la versión anterior.
+#
+# Cómo cuida el servidor al actualizar:
+#  - descarga el servidor de la entrega "vitrina-servidor" de GitHub y revisa su huella (sha256) antes de instalarlo;
+#  - antes de reiniciar guarda una copia de la base central (pg_dump) en /var/lib/vitrina/respaldos/antes-de-actualizar
+#    (se quedan las 5 últimas);
+#  - cada versión queda en su carpeta (/opt/vitrina/versiones/...); "actual" y "anterior" son enlaces a ellas, y la
+#    anterior no se borra hasta que la nueva responde bien;
+#  - si la nueva no responde en 2 minutos, vuelve sola a la anterior.
+#
+# Todo el trabajo está dentro de la función "principal", que se llama en la última línea: si la descarga de este
+# archivo llegara cortada, bash no ejecuta nada (la función queda incompleta y no se entiende).
 set -euo pipefail
 
 DOMINIO="${DOMINIO:-api.facturaprord.online}"
@@ -13,29 +26,83 @@ DESCARGA="https://github.com/$REPO/releases/download/vitrina-servidor"
 ENVF=/etc/vitrina/vitrina.env
 DATOS=/var/lib/vitrina
 APP=/opt/vitrina
+VERS=$APP/versiones
+# Copias de la base central hechas justo antes de cada actualización (solo root las puede leer).
+COPIAS_BASE=$DATOS/respaldos/antes-de-actualizar
+# Opcional: si existe esta llave pública, además de la huella se exige la firma (minisign) de lo descargado.
+LLAVE_FIRMA=/etc/vitrina/minisign.pub
+CANDADO=/run/vitrina-actualizar.lock
+TMP=""
 
 paso() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
+aviso() { printf '\033[1;33m%s\033[0m\n' "$*"; }
+falla() { printf '\n\033[1;31m%s\033[0m\n' "$*"; }
+
+limpiar() {
+  [ -n "$TMP" ] && rm -rf "$TMP"
+  # El vigía se pausa mientras se cambia de versión (para que no reinicie a mitad); aquí se vuelve a encender.
+  systemctl start vitrina-vigia.timer >/dev/null 2>&1 || true
+}
+
+# Espera hasta 2 minutos a que el servidor responda en /salud y sigue respondiendo unos segundos después.
+esperar_salud() {
+  local fin=$((SECONDS + 120))
+  printf 'Esperando a que arranque'
+  while [ "$SECONDS" -lt "$fin" ]; do
+    if systemctl is-active --quiet vitrina && curl -fs -m 5 http://127.0.0.1:8080/salud >/dev/null; then
+      sleep 5
+      if systemctl is-active --quiet vitrina && curl -fs -m 5 http://127.0.0.1:8080/salud >/dev/null; then echo; return 0; fi
+    fi
+    printf '.'; sleep 3
+  done
+  echo
+  return 1
+}
+
+# Cambia un enlace (actual o anterior) de una sola vez, sin un momento en que no exista.
+enlazar() { ln -sfn "$2" "$APP/$1.nuevo" && mv -Tf "$APP/$1.nuevo" "$APP/$1"; }
+# Carpeta a la que apunta "actual" o "anterior" (vacío si no hay).
+destino() { if [ -L "$APP/$1" ] && [ -d "$APP/$1" ]; then readlink -f "$APP/$1"; fi; }
+# Número de la última migración aplicada a la base central (0 si todavía no hay tablas).
+version_esquema() { sudo -u postgres psql -d vitrina -tAc "SELECT coalesce(max(version),0) FROM esquema" 2>/dev/null | tr -d '[:space:]' || true; }
+
+# Instala un comando en /usr/local/bin sin escribir encima del archivo viejo: se escribe aparte y se cambia de una vez.
+# Importa porque vitrina-actualizar puede estar ejecutándose en este momento (bash lee el archivo mientras avanza).
+poner_comando() { local f="/usr/local/bin/$1"; cat > "$f.nuevo" && chmod 755 "$f.nuevo" && mv -f "$f.nuevo" "$f"; }
+
+# Revisa la firma opcional (minisign) de un archivo descargado, solo si el dueño creó la llave pública.
+revisar_firma() {
+  [ -f "$LLAVE_FIRMA" ] || return 0
+  curl -fsSL --retry 3 --retry-delay 5 -o "$1.minisig" "$2.minisig" || { falla "Falta la firma de $(basename "$1") en la entrega."; return 1; }
+  minisign -Vq -p "$LLAVE_FIRMA" -m "$1" -x "$1.minisig" || { falla "La firma de $(basename "$1") no es válida."; return 1; }
+}
+
+principal() {
 [ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
+# Una sola actualización (o vuelta atrás) a la vez.
+exec 9>"$CANDADO"
+flock -n 9 || { echo "Ya hay una actualización o una vuelta atrás en curso. Espera a que termine."; exit 1; }
+trap limpiar EXIT
 
-paso "1/7 Programas del sistema (Java, PostgreSQL, Caddy, cortafuegos)"
+paso "1/8 Programas del sistema (Java, PostgreSQL, Caddy, cortafuegos)"
 apt-get update -q
 apt-get install -y -q openjdk-17-jre-headless postgresql caddy ufw fail2ban curl openssl unattended-upgrades
 systemctl enable --now postgresql fail2ban
 
-paso "2/7 Memoria de apoyo (swap de 2 GB)"
+paso "2/8 Memoria de apoyo (swap de 2 GB)"
 if ! swapon --show | grep -q /swapfile; then
   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
   grep -q /swapfile /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-paso "3/7 Cortafuegos: solo SSH, HTTP y HTTPS"
+paso "3/8 Cortafuegos: solo SSH, HTTP y HTTPS"
 ufw allow OpenSSH >/dev/null
 ufw allow 80/tcp >/dev/null
 ufw allow 443/tcp >/dev/null
 ufw --force enable >/dev/null
 
-paso "4/7 Llaves y base de datos (se crean aquí y no salen del servidor)"
+paso "4/8 Llaves y base de datos (se crean aquí y no salen del servidor)"
 id vitrina >/dev/null 2>&1 || useradd --system --home "$APP" --shell /usr/sbin/nologin vitrina
 mkdir -p /etc/vitrina "$DATOS" "$APP"
 chown vitrina:vitrina "$DATOS"
@@ -77,50 +144,32 @@ if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='vitrin
   sudo -u postgres createdb -O vitrina vitrina
 fi
 
-paso "5/7 Descargando el servidor de Vitrina POS"
+paso "5/8 Descargando el servidor de Vitrina POS y revisando que llegó completo"
+if [ -f "$LLAVE_FIRMA" ]; then apt-get install -y -q minisign >/dev/null; fi
 TMP=$(mktemp -d)
-curl -fsSL -o "$TMP/vitrina-server.tar" "$DESCARGA/vitrina-server.tar"
-curl -fsSL -o "$TMP/vitrina-server.tar.sha256" "$DESCARGA/vitrina-server.tar.sha256"
-echo "$(cat "$TMP/vitrina-server.tar.sha256")  $TMP/vitrina-server.tar" | sha256sum -c --quiet
-rm -rf "$APP/nuevo" && mkdir -p "$APP/nuevo"
-tar -xf "$TMP/vitrina-server.tar" -C "$APP/nuevo"
-rm -rf "$APP/anterior"
-[ -d "$APP/actual" ] && mv "$APP/actual" "$APP/anterior"
-mv "$APP/nuevo/vitrina-server" "$APP/actual"
-rm -rf "$APP/nuevo" "$TMP"
+# Se descarga de la entrega "vitrina-servidor" de GitHub (no de una rama). La huella (sha256) se revisa antes de
+# instalar. Si justo se está publicando una versión, el archivo y su huella pueden no cuadrar un momento: se reintenta.
+SUMA=""
+for intento in 1 2 3; do
+  if curl -fsSL --retry 3 --retry-delay 5 -o "$TMP/vitrina-server.tar" "$DESCARGA/vitrina-server.tar" &&
+     curl -fsSL --retry 3 --retry-delay 5 -o "$TMP/vitrina-server.tar.sha256" "$DESCARGA/vitrina-server.tar.sha256"; then
+    SUMA=$(tr -d '[:space:]' < "$TMP/vitrina-server.tar.sha256" | cut -c1-64)
+    if [ "${#SUMA}" = 64 ] && echo "$SUMA  $TMP/vitrina-server.tar" | sha256sum -c --quiet - >/dev/null 2>&1; then break; fi
+    aviso "La huella del servidor descargado no coincide (intento $intento de 3)."
+  else
+    aviso "No se pudo descargar el servidor (intento $intento de 3)."
+  fi
+  SUMA=""
+  [ "$intento" = 3 ] || sleep 20
+done
+if [ -z "$SUMA" ]; then
+  falla "No se pudo descargar el servidor completo. No se cambió nada; intenta de nuevo en unos minutos."
+  exit 1
+fi
+revisar_firma "$TMP/vitrina-server.tar" "$DESCARGA/vitrina-server.tar" || { falla "No se cambió nada."; exit 1; }
+tar -tf "$TMP/vitrina-server.tar" | grep -q '^vitrina-server/bin/vitrina-server$' || { falla "El archivo del servidor no trae el programa. No se cambió nada."; exit 1; }
 
-paso "6/7 Servicio (arranca solo al prender el servidor)"
-# Memoria para Java: el 60 % del Droplet (mínimo 512 MB). Si se acaba, el servicio se reinicia solo en vez de quedarse trabado.
-MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
-XMX=$(( MEM_MB * 60 / 100 )); [ "$XMX" -lt 512 ] && XMX=512
-cat > /etc/systemd/system/vitrina.service <<EOF
-[Unit]
-Description=Servidor de Vitrina POS
-After=network-online.target postgresql.service
-Wants=network-online.target
-Requires=postgresql.service
-
-[Service]
-User=vitrina
-EnvironmentFile=$ENVF
-Environment="JAVA_OPTS=-Xmx${XMX}m -XX:+ExitOnOutOfMemoryError"
-ExecStart=$APP/actual/bin/vitrina-server
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=$DATOS
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl enable vitrina >/dev/null
-systemctl restart vitrina
-
-paso "7/7 HTTPS con candado para $DOMINIO"
+paso "6/8 Comandos del servidor y HTTPS con candado para $DOMINIO"
 cat > /etc/caddy/Caddyfile <<EOF
 $DOMINIO {
     encode gzip
@@ -148,15 +197,178 @@ fi
 systemctl enable caddy >/dev/null
 systemctl restart caddy
 
-# Comando para actualizar después: "vitrina-actualizar"
-cat > /usr/local/bin/vitrina-actualizar <<EOF
+# Comando para actualizar después: "vitrina-actualizar".
+# Descarga el instalador entero a un archivo, lo revisa y solo entonces lo ejecuta (nunca "curl | bash").
+poner_comando vitrina-actualizar <<'ACTUALIZAR'
 #!/usr/bin/env bash
-curl -fsSL https://raw.githubusercontent.com/$REPO/claude/android-product-catalog-app-oef20t/vitrina-pos/server/instalar.sh | bash
-EOF
-chmod +x /usr/local/bin/vitrina-actualizar
+# Actualiza el servidor de Vitrina POS:
+#  1) descarga el instalador completo a un archivo (no se ejecuta nada mientras baja);
+#  2) revisa que llegó entero: su huella (sha256) publicada en la entrega, que empieza y termina como debe y que
+#     bash lo entiende; y su firma, si existe la llave /etc/vitrina/minisign.pub (opcional);
+#  3) solo entonces lo ejecuta. Si algo no cuadra, no cambia nada.
+# Todo va entre llaves: bash lo lee completo antes de empezar, aunque el archivo se reemplace mientras corre.
+{
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+REPO="bladimirreparacionescelulares-afk/prestamax-actualizaciones"
+ENTREGA="https://github.com/$REPO/releases/download/vitrina-servidor"
+# Solo para entregas viejas que todavía no traen el instalador (se publican con el flujo de GitHub, opción "servidor").
+RAMA="https://raw.githubusercontent.com/$REPO/claude/android-product-catalog-app-oef20t/vitrina-pos/server/instalar.sh"
+LLAVE=/etc/vitrina/minisign.pub
+FIN='# FIN DEL INSTALADOR DE VITRINA POS'
+D=$(mktemp -d)
+trap 'rm -rf "$D"' EXIT
+bajar() { curl -fsSL --retry 3 --retry-delay 5 -o "$2" "$1"; }
+mal() { printf '\033[1;31m%s No se cambió nada.\033[0m\n' "$*"; exit 1; }
+
+# ¿La entrega trae la huella del instalador? (404 = entrega vieja, sin instalador)
+CODIGO=$(curl -sSL -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 5 "$ENTREGA/instalar.sh.sha256" || true)
+if [ "$CODIGO" = 200 ]; then
+  bajar "$ENTREGA/instalar.sh" "$D/instalar.sh" || mal "No se pudo descargar el instalador."
+  bajar "$ENTREGA/instalar.sh.sha256" "$D/instalar.sh.sha256" || mal "No se pudo descargar la huella del instalador."
+  H=$(tr -d '[:space:]' < "$D/instalar.sh.sha256" | cut -c1-64)
+  if [ "${#H}" != 64 ] || ! echo "$H  $D/instalar.sh" | sha256sum -c --quiet - >/dev/null 2>&1; then
+    mal "El instalador descargado no coincide con su huella (quizá se está publicando ahora). Intenta en unos minutos."
+  fi
+  if [ -f "$LLAVE" ]; then
+    command -v minisign >/dev/null || mal "Existe $LLAVE pero falta el programa minisign (apt-get install minisign)."
+    bajar "$ENTREGA/instalar.sh.minisig" "$D/instalar.sh.minisig" || mal "Falta la firma del instalador en la entrega."
+    minisign -Vq -p "$LLAVE" -m "$D/instalar.sh" -x "$D/instalar.sh.minisig" || mal "La firma del instalador no es válida."
+  fi
+elif [ "$CODIGO" = 404 ]; then
+  [ ! -f "$LLAVE" ] || mal "La entrega no trae el instalador firmado."
+  echo "Aviso: la entrega del servidor todavía no trae el instalador; se usa el de la rama del proyecto."
+  echo "       (Se corrige solo la próxima vez que se publique el servidor desde GitHub.)"
+  bajar "$RAMA" "$D/instalar.sh" || mal "No se pudo descargar el instalador."
+else
+  mal "No se pudo conectar con GitHub (respuesta: ${CODIGO:-ninguna}). Revisa el internet del servidor."
+fi
+
+# Que esté completo: empieza como un programa de bash, termina con su marca de final y bash lo entiende entero.
+[ -s "$D/instalar.sh" ] || mal "El instalador llegó vacío."
+[ "$(head -n1 "$D/instalar.sh")" = '#!/usr/bin/env bash' ] || mal "El instalador no empieza como debe."
+[ "$(grep -v '^[[:space:]]*$' "$D/instalar.sh" | tail -n1)" = "$FIN" ] || mal "El instalador llegó cortado."
+bash -n "$D/instalar.sh" || mal "El instalador tiene errores."
+bash "$D/instalar.sh" "$@"
+exit
+}
+ACTUALIZAR
+
+# Comando para volver atrás: "vitrina-revertir" (el programa) y "vitrina-revertir --base ARCHIVO" (la base central).
+poner_comando vitrina-revertir <<'REVERTIR'
+#!/usr/bin/env bash
+# Vuelve atrás el servidor de Vitrina POS.
+#   vitrina-revertir                 Vuelve el programa a la versión anterior (los datos no se tocan).
+#                                    Si lo ejecutas otra vez, regresa a la que tenías (se intercambian).
+#   vitrina-revertir --copias        Muestra las copias de la base central hechas antes de cada actualización.
+#   vitrina-revertir --base ARCHIVO  Devuelve la base central (cuentas, planes, equipos) a esa copia.
+#                                    Se pierde lo que cambió en la base central después de la copia.
+#                                    Los datos de cada negocio (ventas, inventario…) no se tocan.
+set -euo pipefail
+APP=/opt/vitrina
+COPIAS=/var/lib/vitrina/respaldos/antes-de-actualizar
+[ "$(id -u)" = 0 ] || { echo "Ejecuta esto como root"; exit 1; }
+if [ -z "${VITRINA_EN_ACTUALIZACION:-}" ]; then
+  exec 9>/run/vitrina-actualizar.lock
+  flock -n 9 || { echo "Hay una actualización en curso. Espera a que termine."; exit 1; }
+fi
+verde() { printf '\033[1;32m%s\033[0m\n' "$*"; }
+rojo() { printf '\033[1;31m%s\033[0m\n' "$*"; }
+salud() {
+  local fin=$((SECONDS + 120))
+  printf 'Esperando a que arranque'
+  while [ "$SECONDS" -lt "$fin" ]; do
+    if systemctl is-active --quiet vitrina && curl -fs -m 5 http://127.0.0.1:8080/salud >/dev/null; then echo; return 0; fi
+    printf '.'; sleep 3
+  done
+  echo; return 1
+}
+enlazar() { ln -sfn "$2" "$APP/$1.nuevo" && mv -Tf "$APP/$1.nuevo" "$APP/$1"; }
+destino() { if [ -L "$APP/$1" ] && [ -d "$APP/$1" ]; then readlink -f "$APP/$1"; fi; }
+copias() { find "$COPIAS" -maxdepth 1 -name 'vitrina-*.dump' 2>/dev/null | sort -r; }
+
+restaurar_base() {
+  local f=$1 t pg
+  t=$(date +%Y%m%d%H%M%S)
+  [ -s "$f" ] || { rojo "No existe la copia $f"; return 1; }
+  pg_restore -l "$f" >/dev/null 2>&1 || { rojo "La copia $f está dañada; no se tocó la base."; return 1; }
+  # PostgreSQL lee la copia desde una carpeta temporal suya (la de las copias solo la abre root).
+  pg=$(mktemp -d); cp "$f" "$pg/copia.dump"; chown -R postgres "$pg"
+  systemctl stop vitrina
+  sudo -u postgres psql -qtAc "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='vitrina' AND pid<>pg_backend_pid()" >/dev/null
+  # La base de ahora no se borra: se le cambia el nombre (vitrina_antes_FECHA) por si hace falta.
+  if ! sudo -u postgres psql -qc "ALTER DATABASE vitrina RENAME TO vitrina_antes_$t"; then
+    rm -rf "$pg"; systemctl start vitrina
+    rojo "No se pudo apartar la base de ahora; no se tocó nada."
+    return 1
+  fi
+  if sudo -u postgres createdb -O vitrina vitrina &&
+     sudo -u postgres pg_restore --exit-on-error --single-transaction -d vitrina "$pg/copia.dump"; then
+    rm -rf "$pg"
+    verde "Base central devuelta a la copia $(basename "$f")."
+    echo "La base que había quedó guardada como vitrina_antes_$t. Cuando todo esté bien, bórrala con:"
+    echo "  sudo -u postgres dropdb vitrina_antes_$t"
+  else
+    rm -rf "$pg"
+    sudo -u postgres dropdb --if-exists vitrina || true
+    sudo -u postgres psql -qc "ALTER DATABASE vitrina_antes_$t RENAME TO vitrina"
+    rojo "No se pudo devolver la base; quedó como estaba."
+    systemctl start vitrina
+    return 1
+  fi
+  systemctl start vitrina
+}
+
+case "${1:-}" in
+  --copias)
+    echo "Copias de la base central hechas antes de actualizar (la primera es la más reciente):"
+    copias | sed 's/^/  /'
+    ;;
+  --base)
+    F=${2:-}
+    if [ -z "$F" ]; then
+      echo "Uso: vitrina-revertir --base ARCHIVO   (estas son las copias, la primera es la más reciente):"
+      copias | sed 's/^/  /'
+      exit 1
+    fi
+    if [ "${3:-}" != "--si" ]; then
+      echo "Esto devuelve la base central a la copia $(basename "$F")."
+      echo "Lo que cambió en cuentas, planes y equipos después de esa copia se pierde."
+      read -rp "Escribe SI para continuar: " R
+      [ "$R" = "SI" ] || { echo "No se cambió nada."; exit 1; }
+    fi
+    restaurar_base "$F"
+    if salud; then verde "Listo: el servidor responde."; else rojo "El servidor no responde. Mira el motivo con: journalctl -u vitrina -n 50"; exit 1; fi
+    ;;
+  "")
+    ACT=$(destino actual); ANT=$(destino anterior)
+    [ -n "$ANT" ] || { rojo "No hay una versión anterior guardada."; exit 1; }
+    echo "Versión en uso:     $(basename "${ACT:-ninguna}")"
+    echo "Se vuelve a:        $(basename "$ANT")"
+    enlazar actual "$ANT"
+    if [ -n "$ACT" ]; then enlazar anterior "$ACT"; fi
+    systemctl restart vitrina
+    if salud; then
+      verde "Listo: el servidor funciona con la versión anterior. Los datos no se tocaron."
+      echo "Para regresar a la versión que tenías, ejecuta vitrina-revertir otra vez."
+    else
+      rojo "La versión anterior no responde. Mira el motivo con: journalctl -u vitrina -n 50"
+      echo "Si la actualización cambió la base central y la versión anterior no la entiende, devuelve también la base"
+      echo "a la copia hecha antes de actualizar:"
+      U=$(copias | head -n1)
+      echo "  vitrina-revertir --base ${U:-ARCHIVO}"
+      exit 1
+    fi
+    ;;
+  *)
+    echo "Uso: vitrina-revertir  |  vitrina-revertir --copias  |  vitrina-revertir --base ARCHIVO"
+    exit 1
+    ;;
+esac
+REVERTIR
 
 # Comando para los datos de la página web (nombre legal, RNC, contacto y dominio): "vitrina-sitio". Son datos públicos.
-cat > /usr/local/bin/vitrina-sitio <<'SITIO'
+poner_comando vitrina-sitio <<'SITIO'
 #!/usr/bin/env bash
 set -euo pipefail
 F=/etc/vitrina/sitio.conf
@@ -193,10 +405,9 @@ echo "Listo. La página ya muestra los datos nuevos."
 if [ -n "$H" ]; then echo "Ábrela en: https://$H (cuando el dominio apunte a este servidor)"; fi
 echo "También se ve siempre en el dominio de la nube, agregando /sitio al final."
 SITIO
-chmod +x /usr/local/bin/vitrina-sitio
 
 # Comando para configurar las copias fuera del servidor: "vitrina-copias" (pide las llaves de Spaces aquí, no en el chat).
-cat > /usr/local/bin/vitrina-copias <<'COPIAS'
+poner_comando vitrina-copias <<'COPIAS'
 #!/usr/bin/env bash
 set -euo pipefail
 ENVF=/etc/vitrina/vitrina.env
@@ -247,12 +458,11 @@ else
   exit 1
 fi
 COPIAS
-chmod +x /usr/local/bin/vitrina-copias
 
 # Vigía (2.7g): cada 5 minutos mira si el servidor responde. Si no, avisa por correo (al correo guardado en el
 # panel → Vigilancia), intenta reiniciarlo y avisa cuando vuelve. Un servidor caído no puede avisar de sí mismo.
 mkdir -p /var/lib/vitrina-vigia
-cat > /usr/local/bin/vitrina-vigia <<'VIGIA'
+poner_comando vitrina-vigia <<'VIGIA'
 #!/usr/bin/env bash
 ENVF=/etc/vitrina/vitrina.env
 DATOS=/var/lib/vitrina
@@ -285,7 +495,6 @@ else
   fi
 fi
 VIGIA
-chmod +x /usr/local/bin/vitrina-vigia
 cat > /etc/systemd/system/vitrina-vigia.service <<'EOF'
 [Unit]
 Description=Vigía de Vitrina POS (avisa si el servidor no responde)
@@ -309,7 +518,7 @@ systemctl daemon-reload
 systemctl enable --now vitrina-vigia.timer >/dev/null
 
 # Comando para que el servidor pueda enviar correos (alertas y códigos): "vitrina-correo" (pide la llave aquí, no en el chat).
-cat > /usr/local/bin/vitrina-correo <<'CORREO'
+poner_comando vitrina-correo <<'CORREO'
 #!/usr/bin/env bash
 set -euo pipefail
 ENVF=/etc/vitrina/vitrina.env
@@ -333,10 +542,9 @@ else
   echo "Llave guardada. Ahora abre el panel → Vigilancia, guarda tu correo y toca «Enviar una prueba»."
 fi
 CORREO
-chmod +x /usr/local/bin/vitrina-correo
 
 # Comando para las claves con que Vitrina POS cobra los planes: "vitrina-cobros azul|cardnet|paypal" (se piden aquí, no en el chat).
-cat > /usr/local/bin/vitrina-cobros <<'COBROS'
+poner_comando vitrina-cobros <<'COBROS'
 #!/usr/bin/env bash
 set -euo pipefail
 ENVF=/etc/vitrina/vitrina.env
@@ -378,19 +586,133 @@ printf 'Reiniciando el servidor'
 for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
 echo "Listo: claves de $P guardadas. En el panel → Cobros verás «Claves puestas» y ahí lo enciendes."
 COBROS
-chmod +x /usr/local/bin/vitrina-cobros
 
-printf 'Esperando a que arranque'
-for i in $(seq 1 60); do
-  if curl -fs http://127.0.0.1:8080/salud >/dev/null; then break; fi
-  printf '.'; sleep 2
+paso "7/8 Copia de la base central antes de actualizar"
+# Sin copia no se actualiza: si la versión nueva cambia la base y sale mal, esta copia permite volver atrás.
+mkdir -p "$COPIAS_BASE"
+chmod 700 "$COPIAS_BASE"
+DUMP="$COPIAS_BASE/vitrina-$(date +%Y%m%d-%H%M%S).dump"
+# La redirección la hace root a propósito: PostgreSQL no puede escribir en la carpeta de las copias.
+# shellcheck disable=SC2024
+if sudo -u postgres pg_dump -Fc vitrina > "$DUMP.parcial" && [ -s "$DUMP.parcial" ] && pg_restore -l "$DUMP.parcial" >/dev/null 2>&1; then
+  mv "$DUMP.parcial" "$DUMP"
+  chmod 600 "$DUMP"
+  echo "Copia guardada: $DUMP"
+else
+  rm -f "$DUMP.parcial"
+  falla "No se pudo copiar la base central. No se cambió el servidor (sigue la versión de antes)."
+  exit 1
+fi
+# Se quedan las 5 copias más recientes.
+find "$COPIAS_BASE" -maxdepth 1 -name 'vitrina-*.dump' | sort -r | tail -n +6 | xargs -r rm -f
+ESQ_ANTES=$(version_esquema)
+
+paso "8/8 Cambio de versión del servidor (arranca solo al prender el servidor)"
+mkdir -p "$VERS"
+rm -rf "$APP/nuevo" "$VERS"/*.parcial
+T=$(date +%Y%m%d-%H%M%S)
+# Las instalaciones anteriores a este arreglo tienen "actual" y "anterior" como carpetas: pasan a versiones/.
+for n in anterior actual; do
+  if [ -d "$APP/$n" ] && [ ! -L "$APP/$n" ]; then
+    mv "$APP/$n" "$VERS/previa-$T-$n"
+    enlazar "$n" "$VERS/previa-$T-$n"
+  fi
 done
-echo
-if curl -fs http://127.0.0.1:8080/salud; then
+ACT=$(destino actual)
+ANT=$(destino anterior)
+if [ -n "$ACT" ] && [ "$(cat "$ACT/.vitrina-sha256" 2>/dev/null || true)" = "$SUMA" ]; then
+  # Ya está instalada esta misma versión: no se toca "anterior" (así ejecutarlo dos veces no pierde la versión buena).
+  MISMA=1
+  NUEVA=$ACT
+  echo "Esta versión del servidor ya está instalada; solo se reinicia."
+else
+  MISMA=0
+  NUEVA="$VERS/$T-${SUMA:0:12}"
+  mkdir -p "$NUEVA.parcial"
+  tar -xf "$TMP/vitrina-server.tar" -C "$NUEVA.parcial"
+  mv "$NUEVA.parcial/vitrina-server" "$NUEVA"
+  rm -rf "$NUEVA.parcial"
+  echo "$SUMA" > "$NUEVA/.vitrina-sha256"
+fi
+
+# Memoria para Java: el 60 % del Droplet (mínimo 512 MB). Si se acaba, el servicio se reinicia solo en vez de quedarse trabado.
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+XMX=$(( MEM_MB * 60 / 100 )); [ "$XMX" -lt 512 ] && XMX=512
+cat > /etc/systemd/system/vitrina.service <<EOF
+[Unit]
+Description=Servidor de Vitrina POS
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=vitrina
+EnvironmentFile=$ENVF
+Environment="JAVA_OPTS=-Xmx${XMX}m -XX:+ExitOnOutOfMemoryError"
+ExecStart=$APP/actual/bin/vitrina-server
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$DATOS
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable vitrina >/dev/null
+# El vigía se pausa mientras se cambia de versión; "limpiar" lo vuelve a encender al terminar.
+systemctl stop vitrina-vigia.timer >/dev/null 2>&1 || true
+if [ "$MISMA" = 0 ]; then
+  # La versión que estaba pasa a ser "anterior"; la que era "anterior" se queda en disco hasta que la nueva funcione.
+  if [ -n "$ACT" ]; then enlazar anterior "$ACT"; fi
+  enlazar actual "$NUEVA"
+fi
+systemctl restart vitrina
+
+if esperar_salud; then
+  # La nueva funciona: se borran las versiones viejas (se quedan solo "actual" y "anterior").
+  ACT2=$(destino actual); ANT2=$(destino anterior)
+  for d in "$VERS"/*; do
+    [ -d "$d" ] || continue
+    if [ "$d" != "$ACT2" ] && [ "$d" != "$ANT2" ]; then rm -rf "$d"; fi
+  done
+  curl -fs http://127.0.0.1:8080/salud || true
   echo
   printf '\n\033[1;32mListo: el servidor de Vitrina POS está funcionando.\033[0m\n'
+  if [ -n "$ANT2" ]; then echo "Si notas algo raro con esta versión, vuelve a la anterior con:  vitrina-revertir"; fi
+elif [ "$MISMA" = 0 ] && [ -n "$ACT" ]; then
+  falla "La versión nueva no respondió en 2 minutos. Volviendo sola a la versión anterior…"
+  systemctl stop vitrina
+  ESQ_DESPUES=$(version_esquema)
+  enlazar actual "$ACT"
+  if [ -n "$ANT" ]; then enlazar anterior "$ANT"; else rm -f "$APP/anterior"; fi
+  touch "$NUEVA/.fallida"
+  # Las migraciones de la base central se aplican al arrancar, todas juntas o ninguna (una sola transacción).
+  # Si la versión nueva no llegó a cambiar la base, basta con volver al programa anterior y no se pierde nada.
+  # Si sí la cambió, se devuelve la base a la copia de hace un momento (el servidor nuevo no llegó a responder,
+  # así que no recibió trabajo de los negocios). La base cambiada no se borra: queda como vitrina_antes_FECHA.
+  # Ojo: los datos de cada negocio (archivos .db) no se devuelven; tienen sus propias copias de la noche.
+  if [ "$ESQ_DESPUES" != "$ESQ_ANTES" ]; then
+    echo "La versión nueva cambió la base central (migración $ESQ_ANTES → ${ESQ_DESPUES:-?}). Se devuelve a la copia de antes."
+    VITRINA_EN_ACTUALIZACION=1 /usr/local/bin/vitrina-revertir --base "$DUMP" --si \
+      || falla "No se pudo devolver la base sola. Hazlo con:  vitrina-revertir --base $DUMP"
+  fi
+  systemctl restart vitrina
+  if esperar_salud; then
+    printf '\n\033[1;33mEl servidor volvió a la versión anterior y funciona. La versión nueva no se instaló.\033[0m\n'
+  else
+    falla "Tampoco responde la versión anterior. Mira el motivo con: journalctl -u vitrina -n 50"
+  fi
+  echo "La copia de la base de antes de actualizar quedó en: $DUMP"
+  echo "Para ver el motivo del fallo de la versión nueva: journalctl -u vitrina -n 100"
+  exit 1
 else
-  printf '\n\033[1;31mEl servidor no arrancó. Mira el motivo con: journalctl -u vitrina -n 50\033[0m\n'
+  falla "El servidor no arrancó. Mira el motivo con: journalctl -u vitrina -n 50"
+  if [ -n "$ANT" ]; then echo "Para volver a la versión anterior:  vitrina-revertir"; fi
+  echo "La copia de la base de antes de actualizar quedó en: $DUMP"
   exit 1
 fi
 if [ "$NUEVO" = 1 ]; then
@@ -407,3 +729,7 @@ if [ "$NUEVO" = 1 ]; then
 EOF
 fi
 echo "Cuando el dominio apunte aquí, abre https://$DOMINIO/salud en el navegador."
+}
+
+principal "$@" </dev/null
+# FIN DEL INSTALADOR DE VITRINA POS

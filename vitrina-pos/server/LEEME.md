@@ -38,6 +38,31 @@ Usa el mismo núcleo (`:core`) que la app, así que las reglas del negocio (caja
 | `POST /v1/contrasena/cambiar` | Cambiar la contraseña |
 | `/admin/v1/...` | Panel administrativo (con `ADMIN_TOKEN`): negocios, plan, pago, prueba, suspender, módulos extra, equipos, contraseña temporal, respaldo, precios, actividad |
 
+## En el Droplet: instalar, actualizar y volver atrás
+
+| Comando (como root) | Qué hace |
+|---|---|
+| `curl -fsSL -o instalar.sh https://github.com/bladimirreparacionescelulares-afk/prestamax-actualizaciones/releases/download/vitrina-servidor/instalar.sh && bash instalar.sh` | Primera instalación (se descarga entero y después se ejecuta) |
+| `vitrina-actualizar` | Descarga el instalador de la entrega `vitrina-servidor`, revisa su huella (sha256), que llegó completo y que bash lo entiende; solo entonces lo ejecuta |
+| `vitrina-revertir` | Vuelve el programa a la versión anterior (los datos no se tocan). Otra vez = regresa a la que tenías |
+| `vitrina-revertir --copias` | Lista las copias de la base central hechas antes de cada actualización |
+| `vitrina-revertir --base ARCHIVO` | Devuelve la base central a esa copia (pide escribir SI; la base de ese momento queda guardada como `vitrina_antes_FECHA`) |
+
+Qué hace cada actualización:
+
+1. Descarga `vitrina-server.tar` de la entrega `vitrina-servidor` y revisa su huella antes de instalar (si justo se está publicando, reintenta).
+2. Guarda una copia de la base central (`pg_dump -Fc`) en `/var/lib/vitrina/respaldos/antes-de-actualizar/` (quedan las 5 últimas). Sin copia no actualiza.
+3. Instala la versión en su carpeta `/opt/vitrina/versiones/...`; `actual` y `anterior` son enlaces. La anterior no se borra hasta que la nueva funciona.
+4. Reinicia y espera hasta 2 minutos a que `/salud` responda. Si no responde, vuelve sola a la versión anterior; si la nueva alcanzó a cambiar la base central (migración), también devuelve la base a la copia del paso 2. Los archivos de cada negocio no se devuelven (tienen sus copias de la noche).
+5. Ejecutarla dos veces seguidas con la misma versión no pierde la versión anterior buena.
+
+El instalador y el servidor se publican juntos desde GitHub (flujo "Vitrina POS", opción **servidor**, solo desde la rama
+`claude/android-product-catalog-app-oef20t`). Un cambio en `instalar.sh` llega al Droplet cuando se publica el servidor.
+
+Firma opcional (más seguridad, no hace falta para funcionar): crea una llave con `minisign -G -W`, guarda la llave secreta
+en el secreto `VITRINA_MINISIGN_KEY` de GitHub y copia la pública a `/etc/vitrina/minisign.pub` en el Droplet. Desde ese
+momento el Droplet exige la firma del instalador y del servidor.
+
 ## Probarlo en una computadora
 
 ```bash

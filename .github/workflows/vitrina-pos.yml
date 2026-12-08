@@ -24,9 +24,14 @@ on:
       - ".github/workflows/vitrina-pos.yml"
 permissions:
   contents: read
+env:
+  # Única rama desde la que se puede publicar el servidor de la nube.
+  RAMA_PUBLICAR: claude/android-product-catalog-app-oef20t
 concurrency:
-  group: vitrina-pos-${{ github.ref }}
-  cancel-in-progress: true
+  # Un cambio nuevo (push) cancela la compilación anterior de la misma rama. Una ejecución manual (la que publica)
+  # va en su propio grupo y nunca se cancela a mitad: así no queda una versión publicada a medias.
+  group: vitrina-pos-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   android:
     name: APK de Android y pruebas
@@ -113,6 +118,11 @@ jobs:
         env:
           TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/vitrina_test?user=vitrina&password=vitrina
         run: ./gradlew :server:test :server:installDist :server:distTar --no-daemon
+      - name: Revisar el instalador del Droplet
+        run: |
+          bash -n server/instalar.sh
+          [ "$(grep -v '^[[:space:]]*$' server/instalar.sh | tail -n1)" = "# FIN DEL INSTALADOR DE VITRINA POS" ] \
+            || { echo "::error::Al instalador le falta su marca de final."; exit 1; }
       - name: Construir la imagen Docker
         run: docker build -t vitrina-servidor:prueba server
       - uses: actions/upload-artifact@v4
@@ -190,9 +200,19 @@ jobs:
     needs: [servidor]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Una publicación a la vez y sin cancelar la que está en curso.
+    concurrency:
+      group: vitrina-pos-publicar-servidor
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
+      - name: Solo desde la rama del proyecto
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/$RAMA_PUBLICAR" ]; then
+            echo "::error::El servidor solo se publica desde la rama $RAMA_PUBLICAR (esta es $GITHUB_REF_NAME)."
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -200,19 +220,51 @@ jobs:
         with:
           name: vitrina-server
           path: srv
+      - name: Preparar el servidor y el instalador con sus huellas
+        run: |
+          cp vitrina-pos/server/instalar.sh srv/instalar.sh
+          sha256sum srv/vitrina-server.tar | cut -d' ' -f1 > srv/vitrina-server.tar.sha256
+          sha256sum srv/instalar.sh | cut -d' ' -f1 > srv/instalar.sh.sha256
+      # Opcional: si existe el secreto VITRINA_MINISIGN_KEY (llave secreta de minisign creada sin contraseña con
+      # "minisign -G -W"), se firman el servidor y el instalador. El Droplet exige la firma solo si tiene la llave
+      # pública en /etc/vitrina/minisign.pub. Sin el secreto todo funciona igual (solo con la huella sha256).
+      - name: Firma opcional (minisign)
+        env:
+          FIRMA: ${{ secrets.VITRINA_MINISIGN_KEY }}
+        run: |
+          if [ -z "$FIRMA" ]; then echo "Sin firma (no hay secreto VITRINA_MINISIGN_KEY)."; exit 0; fi
+          sudo apt-get install -y -q minisign >/dev/null
+          umask 077
+          printf '%s\n' "$FIRMA" > "$RUNNER_TEMP/minisign.key"
+          for f in srv/vitrina-server.tar srv/instalar.sh; do minisign -S -s "$RUNNER_TEMP/minisign.key" -m "$f" < /dev/null; done
+          rm -f "$RUNNER_TEMP/minisign.key"
       - name: Subir a la entrega "vitrina-servidor"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' vitrina-pos/core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
-          sha256sum srv/vitrina-server.tar | cut -d' ' -f1 > srv/vitrina-server.tar.sha256
+          TAG=vitrina-servidor
+          # Orden: cada archivo seguido de su huella (y las firmas, si hay). El instalador del Droplet revisa la huella
+          # y reintenta si justo la encuentra a medio cambiar.
+          ARCHIVOS=(srv/vitrina-server.tar srv/vitrina-server.tar.sha256 srv/instalar.sh srv/instalar.sh.sha256)
+          for f in srv/*.minisig; do [ -e "$f" ] && ARCHIVOS+=("$f"); done
+          NOTAS="Servidor de la nube $VERSION ($GITHUB_SHA). Lo descargan el instalador del Droplet y vitrina-actualizar."
           # Una sola entrega fija para el servidor (no empieza con "vitrina-v": las apps no la ven como actualización).
-          if ! gh release view vitrina-servidor >/dev/null 2>&1; then
-            gh release create vitrina-servidor --target "$GITHUB_SHA" --title "Servidor de Vitrina POS" --notes "Servidor de la nube. Lo descarga el instalador del Droplet." --latest=false --prerelease
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1; then
+            for f in "${ARCHIVOS[@]}"; do gh release upload "$TAG" "$f" --clobber; done
+            gh release edit "$TAG" --notes "$NOTAS"
+          else
+            # Primera vez: se crea como borrador, se suben todos los archivos y al final se publica (sin marcarla
+            # como "última versión": esa es la de PrestaMax). Un borrador viejo de un intento cortado se borra antes.
+            for ID in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+            done
+            ID=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+              -f name="Servidor de Vitrina POS" -f body="$NOTAS" -F draft=true -F prerelease=true -f make_latest=false --jq .id)
+            gh release upload "$TAG" "${ARCHIVOS[@]}"
+            gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null
           fi
-          gh release upload vitrina-servidor srv/vitrina-server.tar srv/vitrina-server.tar.sha256 --clobber
-          gh release edit vitrina-servidor --notes "Servidor de la nube $VERSION ($GITHUB_SHA). Lo descarga el instalador del Droplet."
 
   publicar:
     name: Publicar la versión
@@ -221,6 +273,10 @@ jobs:
     needs: [android, windows, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Una publicación a la vez y sin cancelar la que está en curso.
+    concurrency:
+      group: vitrina-pos-publicar-apps
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -241,12 +297,20 @@ jobs:
         run: |
           VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' vitrina-pos/core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
           TAG="vitrina-v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1; then
             echo "::error::La versión $VERSION ya está publicada. Sube el número en AppInfo.kt."
             exit 1
           fi
           BODY="$NOTAS"
           if [ "$IMPORTANTE" = "true" ]; then BODY="[importante] $BODY"; fi
           ls -la entregas
-          # --latest=false: la "última versión" del repositorio es el canal de PrestaMax y no se toca.
-          gh release create "$TAG" entregas/* --target "$GITHUB_SHA" --title "Vitrina POS $VERSION" --notes "$BODY" --latest=false
+          # Si un intento anterior se cortó, puede haber quedado un borrador con esta etiqueta: se borra.
+          for ID in $(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            gh api -X DELETE "repos/$GH_REPO/releases/$ID"
+          done
+          # 1) borrador (las apps no ven los borradores), 2) se suben todos los archivos, 3) se publica al final.
+          # make_latest=false: la "última versión" del repositorio es el canal de PrestaMax y no se toca.
+          ID=$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            -f name="Vitrina POS $VERSION" -f body="$BODY" -F draft=true -F prerelease=false -f make_latest=false --jq .id)
+          gh release upload "$TAG" entregas/*
+          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false -f make_latest=false >/dev/null

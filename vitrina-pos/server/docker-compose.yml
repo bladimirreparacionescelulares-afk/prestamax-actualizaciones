@@ -2,6 +2,7 @@
 # 1) ./gradlew :server:installDist   2) copia .env.ejemplo a .env y llénalo   3) docker compose up -d --build
 services:
   db:
+    # Si se cambia la versión de PostgreSQL, cambia también postgresql-client-16 en el Dockerfile (pg_dump de las copias).
     image: postgres:16
     restart: unless-stopped
     environment:
