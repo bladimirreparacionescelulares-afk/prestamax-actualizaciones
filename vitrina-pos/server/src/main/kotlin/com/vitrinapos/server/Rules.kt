@@ -77,6 +77,7 @@ object Rules {
         is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded -> Modules.CARWASH
         is Op.SaveLot, is Op.RemoveLot -> Modules.PHARMA
         is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.CreateInsuranceClaim, is Op.PayInsuranceClaim, is Op.VoidInsuranceClaim -> Modules.INSURANCE
+        is Op.SetBookingStatus, is Op.MoveBooking, is Op.ArriveBooking -> Modules.BOOKING
         is Op.CreateBooking -> if (op.kind == com.vitrinapos.data.BookingKind.SPA) Modules.SPA else Modules.CARWASH
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> Modules.INVENTORY
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote -> Modules.QUOTES

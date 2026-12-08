@@ -5556,6 +5556,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return registerPinFailure("admin") to null
     }
 
+    /**
+     * Igual que [authorizeAdmin], pero si este equipo no tiene el PIN de los administradores (celular personal de un
+     * empleado) se revisa en la nube.
+     */
+    suspend fun authorizeAdminAnywhere(pin: String): Pair<PinResult, String?> {
+        val local = authorizeAdmin(pin)
+        if (local.first is PinResult.Ok || local.first is PinResult.Locked) return local
+        val cloud = remote as? com.vitrinapos.net.CloudClient ?: return local
+        val admins = users.value.filter { it.active == 1L && it.role == Roles.ADMIN && it.pinHash.isBlank() }
+        for (a in admins) if (cloud.checkPinOnline(a.id, pin)) { metaPut(failKey("admin"), "0:0"); return PinResult.Ok to a.name }
+        return local
+    }
+
     // ================= Respaldo =================
 
     /** Pasa los cambios pendientes al archivo principal antes de copiarlo. */

@@ -54,7 +54,8 @@ object Crypto {
     /** Huella anterior del PIN (versiones hasta la 1.7). Solo se usa para reconocerla y cambiarla por la nueva. */
     fun legacyPinHash(pin: String): String = sha256Hex("vitrina-pin:$pin")
 
-    private const val PIN_ITERATIONS = 20_000
+    /** Más vueltas hacen mucho más lento adivinar un PIN copiando la base de un equipo (los PIN viejos siguen valiendo). */
+    private const val PIN_ITERATIONS = 120_000
 
     /** Huella del PIN con sal y PBKDF2: "p2$iteraciones$sal$huella". Nunca se guarda el PIN tal cual. */
     fun pinHash(pin: String): String {

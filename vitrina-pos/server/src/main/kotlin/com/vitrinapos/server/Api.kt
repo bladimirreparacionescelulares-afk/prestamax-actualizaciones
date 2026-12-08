@@ -29,6 +29,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.header
 import io.ktor.server.request.host
 import io.ktor.server.request.path
+import io.ktor.server.application.call
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respond
@@ -429,7 +430,11 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 /** Límite simple de pedidos por minuto (inicio de sesión, recuperar contraseña). */
 class RateLimiter(private val perMinute: Int, private val windowMs: Long = 60_000) {
     private val hits = ConcurrentHashMap<String, ArrayDeque<Long>>()
+    private val calls = java.util.concurrent.atomic.AtomicLong()
     fun allow(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        // Cada tanto se olvidan las llaves viejas (correos, IP): si no, la memoria crece sin fin.
+        if (calls.incrementAndGet() % 500 == 0L || hits.size > 20_000)
+            hits.entries.removeIf { (_, q) -> synchronized(q) { q.isEmpty() || now - q.last() > windowMs } }
         val q = hits.getOrPut(key) { ArrayDeque() }
         synchronized(q) {
             while (q.isNotEmpty() && now - q.first() > windowMs) q.removeFirst()
@@ -440,7 +445,22 @@ class RateLimiter(private val perMinute: Int, private val windowMs: Long = 60_00
     }
 }
 
-internal fun ApplicationCall.ip(): String = request.header("X-Forwarded-For")?.substringBefore(',')?.trim() ?: request.origin.remoteHost
+/**
+ * La IP de quien pide. Solo se cree a X-Forwarded-For si el pedido llega del proxy del mismo servidor (Caddy):
+ * si el puerto queda abierto directo, cualquiera podría inventarse otra IP para saltarse los límites.
+ */
+/** El módulo del plan que hace falta para encender cada parte en Configuración. */
+private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modules.CARWASH, "modPharma" to Modules.PHARMA,
+    "modInsurance" to Modules.INSURANCE, "modTaller" to Modules.WORKSHOP, "modImei" to Modules.IMEI, "modVariants" to Modules.VARIANTS)
+
+/** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
+private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/")
+
+internal fun ApplicationCall.ip(): String {
+    val direct = request.origin.remoteHost
+    val local = direct == "127.0.0.1" || direct == "::1" || direct == "0:0:0:0:0:0:0:1" || direct == "localhost"
+    return if (local) request.header("X-Forwarded-For")?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() } ?: direct else direct
+}
 
 private fun ApplicationCall.bearer(): String? = request.header("Authorization")?.removePrefix("Bearer ")?.trim()?.takeIf { it.isNotBlank() }
 
@@ -537,10 +557,23 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
     install(ContentNegotiation) { json(Json(Op.json) { explicitNulls = false }) }
     install(CallLogging) { level = Level.INFO; filter { !it.request.path().startsWith("/salud") } }
+    // Los formularios públicos (crear cuenta, entrar, reservar) son pequeños: un pedido enorme se corta antes de leerlo.
+    intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
+        val path = call.request.path()
+        if (call.request.httpMethod == io.ktor.http.HttpMethod.Post && PUBLIC_FORMS.any { path.startsWith(it) }) {
+            val len = call.request.header(io.ktor.http.HttpHeaders.ContentLength)?.toLongOrNull()
+            if (len == null || len > 64 * 1024) {
+                call.respond(if (len == null) HttpStatusCode.LengthRequired else HttpStatusCode.PayloadTooLarge, ErrorBody(error = "Pedido demasiado grande"))
+                finish(); return@intercept
+            }
+        }
+    }
     install(StatusPages) {
         exception<ApiError> { call, e -> call.respond(e.status, ErrorBody(error = e.message ?: "Error")) }
         exception<RuleException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
         exception<IllegalStateException> { call, e -> call.respond(HttpStatusCode.UnprocessableEntity, ErrorBody(error = e.message ?: "No se pudo")) }
+        // Un número mal escrito en la dirección no debe mostrar detalles internos.
+        exception<NumberFormatException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ErrorBody(error = "Pedido no válido")) }
         exception<IllegalArgumentException> { call, e -> call.respond(HttpStatusCode.BadRequest, ErrorBody(error = e.message ?: "Pedido no válido")) }
         exception<Throwable> { call, e ->
             log.error("Error en {}", call.request.path(), e)
@@ -766,7 +799,11 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 if (user == null && active.isNotEmpty()) throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu PIN para continuar")
                 Rules.moduleFor(r.op)?.let { m -> if (m !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de ${Billing.MODULE_NAMES[m] ?: m}") }
-                val op = r.op
+                // Encender en Configuración un módulo que el plan no trae no tiene efecto (esa parte del pedido se ignora).
+                val op = r.op.let { o ->
+                    if (o !is Op.SaveSettings) o
+                    else o.copy(values = o.values.filterNot { (k, v) -> v == "true" && SETTING_MODULE[k]?.let { m -> m !in ent.modules } == true })
+                }
                 if (op is Op.SaveUser && op.id == null && op.active && ent.maxUsers > 0 && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios activos")
                 Rules.deny(op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
@@ -932,9 +969,16 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.requireFiscalModule(biz)
                 val repo = s.tenants.repo(biz)
                 if (!repo.settings.value.fiscalCertOnClients) throw ApiError(HttpStatusCode.Forbidden, "El administrador no permite firmar sin internet en los equipos")
+                // La firma legal del negocio: nunca a un celular personal de empleado, y solo con el PIN de quien maneja la facturación.
+                if (ctx.device.memberUserId != null) throw ApiError(HttpStatusCode.Forbidden, "Un celular personal no guarda la firma del negocio")
+                val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+                val who = s.user(call, ctx, repo)
+                if (users.isNotEmpty() && (who == null || !Rules.can(who, Permission.FISCAL)))
+                    throw ApiError(HttpStatusCode.Forbidden, "Para copiar el certificado a este equipo entra con el PIN de quien maneja la facturación electrónica")
                 val raw = repo.fiscal.certificateForDevices() ?: throw ApiError(HttpStatusCode.NotFound, "La nube no tiene certificado digital")
                 val copies = repo.fiscal.certCopies.filter { it.deviceId != ctx.device.id } + CertCopy(ctx.device.id, ctx.device.name, System.currentTimeMillis())
-                repo.applyLocal(Op.SaveSettings(mapOf("fiscalCertCopies" to CertCopy.format(copies))), "Nube", ctx.device.name, ctx.device.branchId)
+                repo.applyLocal(Op.SaveSettings(mapOf("fiscalCertCopies" to CertCopy.format(copies))), who?.name ?: "Nube", ctx.device.name, ctx.device.branchId)
+                repo.applyLocal(Op.LogEvent("Copió el certificado digital", "Al equipo ${ctx.device.name}"), who?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)
                 call.respond(CertCopyData(java.util.Base64.getEncoder().encodeToString(raw)))
             }
             post("/fiscal/probar") {

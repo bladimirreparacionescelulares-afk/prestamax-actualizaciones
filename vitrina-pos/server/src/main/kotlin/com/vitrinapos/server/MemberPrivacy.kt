@@ -39,9 +39,9 @@ object MemberPrivacy {
             "cashMove" -> row["note"]?.jsonPrimitive?.content?.takeIf { n -> hrNotes.any { n.startsWith(it) } }
                 ?.let { c.copy(row = JsonObject(row + ("note" to JsonPrimitive("Pago a empleados")))) } ?: c
             in own -> c.takeIf { row.long("userId") == me }
-            // El PIN de los administradores sí llega: con él se autorizan descuentos y anulaciones en ese celular.
-            "appUser" -> if (row.long("id") == me) c else c.copy(row = JsonObject(row + hidden.filterKeys { it in row } +
-                if (row["role"]?.jsonPrimitive?.content == "ADMIN") emptyMap() else pin.filterKeys { it in row }))
+            // Ningún PIN ajeno llega al celular personal (ni el del administrador): la autorización de un administrador
+            // ahí se revisa en la nube.
+            "appUser" -> if (row.long("id") == me) c else c.copy(row = JsonObject(row + hidden.filterKeys { it in row } + pin.filterKeys { it in row }))
             else -> c
         }
     }

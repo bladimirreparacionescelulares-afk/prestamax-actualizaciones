@@ -20,10 +20,10 @@ class MemberPrivacyTest {
             row("advance", 3), Change("payroll", "1", buildJsonObject { put("id", 1) }), Change("product", "1", buildJsonObject { put("id", 1) }))
         val out = MemberPrivacy.filter(all, me = 2)
         fun u(id: Long) = out.first { it.t == "appUser" && it.k == "$id" }.row!!
-        // Lo suyo, completo; de los demás, sin salario ni cédula; el PIN solo de los administradores.
+        // Lo suyo, completo; de los demás, sin salario, cédula ni PIN (tampoco el del administrador: se revisa en la nube).
         assertEquals("001", u(2)["cedula"]!!.jsonPrimitive.content); assertEquals("h2", u(2)["pinHash"]!!.jsonPrimitive.content)
         assertEquals(JsonPrimitive(0), u(3)["salary"]); assertEquals("", u(3)["cedula"]!!.jsonPrimitive.content); assertEquals("", u(3)["pinHash"]!!.jsonPrimitive.content)
-        assertEquals("h1", u(1)["pinHash"]!!.jsonPrimitive.content); assertEquals(JsonPrimitive(0), u(1)["salary"])
+        assertEquals("", u(1)["pinHash"]!!.jsonPrimitive.content); assertEquals(JsonPrimitive(0), u(1)["salary"])
         assertEquals(1, out.count { it.t == "timeClock" }); assertEquals(0, out.count { it.t == "advance" || it.t == "payroll" })
         assertEquals(1, out.count { it.t == "product" })
         // La actividad de nómina no llega; la caja llega sin el nombre.

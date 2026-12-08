@@ -505,6 +505,8 @@ class Reservas(private val s: VitrinaServer) {
 
     fun screen(slug: String, key: String): PubScreen {
         val b = washBiz(slug)
+        // La pantalla de turnos en la TV viene en el plan Lavadero y en Lavadero Pro (el ticket del cliente, en todos).
+        if (Modules.TV !in s.entitlements(b.id).modules) throw ApiError(HttpStatusCode.Gone, "La pantalla de turnos no está incluida en el plan de este lavadero")
         val st = b.settings
         if (st.washScreenKey.isBlank() || !Secure.same(st.washScreenKey, key)) throw ApiError(HttpStatusCode.NotFound, "Este enlace de pantalla no es válido. Pide el nuevo en el programa.")
         val now = Time.now()

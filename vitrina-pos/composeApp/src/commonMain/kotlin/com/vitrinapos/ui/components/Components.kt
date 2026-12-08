@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.components
 
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -679,14 +680,15 @@ fun AdminAuthDialog(title: String, message: String, onAuthorized: (String) -> Un
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(enabled = pin.length >= 4, onClick = {
-                val (r, name) = app.repo.authorizeAdmin(pin)
+            val authScope = androidx.compose.runtime.rememberCoroutineScope()
+            androidx.compose.material3.TextButton(enabled = pin.length >= 4, onClick = { authScope.launch {
+                val (r, name) = app.repo.authorizeAdminAnywhere(pin)
                 when (r) {
                     is com.vitrinapos.data.Repository.PinResult.Ok -> { app.toast("Autorizado por $name"); onAuthorized(name ?: "") }
                     is com.vitrinapos.data.Repository.PinResult.Locked -> { error = "Demasiados intentos. Espera unos minutos."; pin = "" }
                     is com.vitrinapos.data.Repository.PinResult.Wrong -> { error = "PIN incorrecto. Quedan ${r.attemptsLeft} intentos."; pin = "" }
                 }
-            }) { Text("Autorizar") }
+            } }) { Text("Autorizar") }
         },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )

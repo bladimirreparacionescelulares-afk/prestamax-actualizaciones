@@ -176,6 +176,24 @@ class ServerTest {
         assertEquals(HttpStatusCode.OK, c.op(Op.OpenCash(0, "", ""), t.token, ut.token).status)
     }
 
+    /** La copia del certificado para firmar sin internet solo sale con el PIN de quien maneja la facturación. */
+    @Test
+    fun copiaDelCertificadoPidePin() = testApplication {
+        val c = api()
+        val creds = c.signup("cert@tienda.com")
+        val t = c.deviceToken(creds)
+        val repo = server.tenants.repo(creds.businessId)
+        repo.applyLocal(Op.SaveSettings(mapOf("fiscalCertOnClients" to "true")), "Prueba", "Prueba")
+        val sinPin = c.get("/v1/fiscal/certificado/copia") { header("Authorization", "Bearer ${t.token}") }
+        assertEquals(HttpStatusCode.Forbidden, sinPin.status)
+        assertTrue(sinPin.bodyAsText().contains("PIN"), sinPin.bodyAsText())
+        val admin = repo.db.appUserQueries.selectAll().executeAsList().single()
+        val ut: UserTokenResponse = c.userToken(t.token, admin.id, "1234").body()
+        // Con el PIN del administrador pasa (aquí no hay certificado cargado: responde que no lo tiene).
+        val conPin = c.get("/v1/fiscal/certificado/copia") { header("Authorization", "Bearer ${t.token}"); header("X-Usuario", ut.token) }
+        assertEquals(HttpStatusCode.NotFound, conPin.status, conPin.bodyAsText())
+    }
+
     /** Plan Farmacia: trae medicamentos y seguros; sin él el servidor no los deja usar; una farmacia en otro plan los recibe como extra. */
     @Test
     fun planFarmacia() = testApplication {

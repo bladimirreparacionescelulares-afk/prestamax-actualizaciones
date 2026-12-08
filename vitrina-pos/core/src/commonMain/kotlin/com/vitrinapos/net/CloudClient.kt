@@ -243,6 +243,13 @@ class CloudClient(
 
     fun logoutUser() { userToken = null; pinMemo = null }
 
+    /** Revisa en la nube el PIN de otro usuario (un administrador que autoriza), sin cambiar quién está trabajando. */
+    suspend fun checkPinOnline(userId: Long, pin: String): Boolean = try {
+        ensureDeviceToken()
+        send("POST", "/v1/sesion/usuario", json.encodeToString(UserLoginRequest.serializer(), UserLoginRequest(userId, pin)))
+        true
+    } catch (e: IOException) { false }
+
     /** PIN del usuario que entró (solo en memoria): con él se renueva su sesión en la nube cuando vence. */
     @Volatile private var pinMemo: Pair<Long, String>? = null
 
