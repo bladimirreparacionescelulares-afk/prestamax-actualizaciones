@@ -84,11 +84,15 @@ object Updater {
         } finally { c.disconnect() }
     }
 
-    /** Descarga el instalador y comprueba que llegó completo y sin alterar. */
+    /**
+     * Descarga el instalador y comprueba que llegó completo y sin alterar. Se baja a un archivo aparte (.part) y solo
+     * toma su nombre final al terminar bien: nunca queda un instalador vacío o cortado listo para abrirse.
+     */
     fun download(u: AppUpdate, dir: File, progress: (Float) -> Unit): File {
         dir.mkdirs()
         dir.listFiles()?.forEach { it.delete() } // descargas viejas
         val dest = File(dir, File(u.fileName).name)
+        val part = File(dir, dest.name + ".part")
         val c = URL(u.url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 60_000
         c.instanceFollowRedirects = true
@@ -96,10 +100,11 @@ object Updater {
         val md = MessageDigest.getInstance("SHA-256")
         try {
             if (c.responseCode != 200) throw IOException("La descarga respondió ${c.responseCode}")
-            val total = c.contentLengthLong.takeIf { it > 0 } ?: u.size
+            val announced = c.contentLengthLong
+            val total = announced.takeIf { it > 0 } ?: u.size
             var done = 0L
             c.inputStream.use { input ->
-                dest.outputStream().use { out ->
+                part.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buf)
@@ -109,10 +114,14 @@ object Updater {
                     }
                 }
             }
-            if (u.size > 0 && done != u.size) throw IOException("La descarga quedó incompleta")
+            if (done == 0L) throw IOException("La descarga llegó vacía. Inténtalo otra vez.")
+            if ((u.size > 0 && done != u.size) || (announced > 0 && done != announced)) throw IOException("La descarga quedó incompleta")
+        } catch (e: Exception) {
+            part.delete(); throw e
         } finally { c.disconnect() }
         val hash = md.digest().joinToString("") { "%02x".format(it) }
-        if (u.sha256.isNotBlank() && hash != u.sha256) { dest.delete(); throw IOException("El archivo descargado no coincide con el publicado. Inténtalo otra vez.") }
+        if (u.sha256.isNotBlank() && hash != u.sha256) { part.delete(); throw IOException("El archivo descargado no coincide con el publicado. Inténtalo otra vez.") }
+        if (!part.renameTo(dest)) { part.delete(); throw IOException("No se pudo guardar el instalador descargado") }
         return dest
     }
 }

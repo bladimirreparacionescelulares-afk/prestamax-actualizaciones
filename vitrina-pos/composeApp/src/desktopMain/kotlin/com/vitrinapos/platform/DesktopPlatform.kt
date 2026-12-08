@@ -36,6 +36,12 @@ class DesktopPlatform : Platform {
     override fun systemDark(): kotlinx.coroutines.flow.StateFlow<Boolean>? = SystemTheme.flow
 
     override val isDesktop = true
+
+    /** Ventana principal (la pone main): dueña de los cuadros del sistema, como el de imprimir. */
+    @Volatile var mainWindow: java.awt.Window? = null
+
+    /** Lo que se hace antes de cerrar la app para instalar una versión nueva (main cierra la base en orden). */
+    @Volatile var beforeUpdateExit: () -> Unit = {}
     override val platformName: String = if (System.getProperty("os.name").orEmpty().startsWith("Windows")) "Windows" else System.getProperty("os.name").orEmpty().ifBlank { "PC" }
     override val defaultDeviceName: String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "PC"
 
@@ -133,18 +139,33 @@ class DesktopPlatform : Platform {
 
     override fun openPdf(file: File): PdfPages? = runCatching { PdfBoxPages(file) }.getOrNull()
 
-    override suspend fun printPdf(file: File, title: String): String? = kotlinx.coroutines.withContext(io) {
-        runCatching {
-            org.apache.pdfbox.Loader.loadPDF(file).use { doc ->
-                val job = java.awt.print.PrinterJob.getPrinterJob()
-                job.jobName = title
-                job.setPageable(org.apache.pdfbox.printing.PDFPageable(doc))
-                // El cuadro de impresión del sistema: la persona elige la impresora y las copias.
-                if (job.printDialog()) job.print()
+    override suspend fun printPdf(file: File, title: String): String? = runCatching {
+        kotlinx.coroutines.withContext(io) { org.apache.pdfbox.Loader.loadPDF(file) }.use { doc ->
+            val job = java.awt.print.PrinterJob.getPrinterJob()
+            job.jobName = title
+            job.setPageable(org.apache.pdfbox.printing.PDFPageable(doc))
+            val attrs = javax.print.attribute.HashPrintRequestAttributeSet()
+            // El cuadro de impresión del sistema (la persona elige la impresora y las copias) se abre en el hilo de la
+            // ventana y pegado a ella: así sale delante aunque la app esté en pantalla completa y no parece congelada.
+            val chosen = kotlinx.coroutines.withContext(Dispatchers.Main) {
+                attrs.add(javax.print.attribute.standard.DialogTypeSelection.NATIVE)
+                dialogOwner()?.let { attrs.add(javax.print.attribute.standard.DialogOwner(it)) }
+                job.printDialog(attrs)
             }
-            null
-        }.getOrElse { "No se pudo imprimir: ${it.message ?: "revisa la impresora"}" }
+            // La impresión en sí va aparte, sin trabar la pantalla.
+            if (chosen) kotlinx.coroutines.withContext(io) { job.print(attrs) }
+        }
+        null
+    }.getOrElse {
+        if (it is kotlinx.coroutines.CancellationException) throw it
+        "No se pudo imprimir: ${it.message ?: "revisa la impresora"}"
     }
+
+    /** La ventana de la app que está a la vista (para que los cuadros del sistema salgan delante de ella). */
+    private fun dialogOwner(): java.awt.Window? =
+        mainWindow?.takeIf { it.isShowing }
+            ?: java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+            ?: java.awt.Window.getWindows().firstOrNull { it.isShowing }
 
     // ---------- Báscula conectada a la caja (1.69): puertos serie / USB-serie ----------
 
@@ -230,17 +251,50 @@ class DesktopPlatform : Platform {
     override val updateDir: File get() = File(dataDir, "actualizaciones")
 
     override fun installUpdate(file: File): String? = when (updateExtension) {
-        "msi" -> {
-            // El instalador reemplaza la versión actual; la app se cierra para liberar sus archivos.
-            ProcessBuilder("msiexec", "/i", file.absolutePath).start()
-            Thread { Thread.sleep(1500); kotlin.system.exitProcess(0) }.start()
-            null
-        }
+        "msi" -> installMsi(file)
         MAC_APPLE, MAC_INTEL -> {
             ProcessBuilder("open", file.absolutePath).start()
             "Arrastra Vitrina POS a la carpeta Aplicaciones (reemplázala) y vuelve a abrirla."
         }
         else -> { openFile(file.parentFile); "Abre el instalador que se descargó." }
+    }
+
+    /**
+     * Abre el instalador de Windows. La instalación es para toda la computadora (como la primera vez): Windows pide
+     * permiso de administrador. Solo se cierra la app cuando msiexec de verdad quedó abierto; si no arranca o termina
+     * enseguida con error, la app sigue abierta y se dice por qué.
+     */
+    private fun installMsi(file: File): String? {
+        // Nunca se abre un archivo vacío o cortado: un .msi empieza con la firma de los archivos de Windows Installer.
+        val head = runCatching { file.inputStream().use { it.readNBytes(MSI_MAGIC.size) } }.getOrDefault(ByteArray(0))
+        if (file.length() < 64 * 1024 || !head.contentEquals(MSI_MAGIC)) {
+            file.delete()
+            return "El instalador descargado está incompleto o dañado. Toca Intentar de nuevo."
+        }
+        val log = File(file.parentFile, "instalacion.log")
+        val process = try {
+            ProcessBuilder("msiexec", "/i", file.absolutePath, "/l*v", log.absolutePath).start()
+        } catch (e: Exception) {
+            return "No se pudo abrir el instalador (${e.message ?: "error de Windows"}). La app sigue abierta."
+        }
+        // Si msiexec termina enseguida con un error, la app no se cierra.
+        if (process.waitFor(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) && process.exitValue() != 0) return msiError(process.exitValue())
+        Thread({
+            // msiexec ya está abierto: se ocultan las ventanas, se guarda y se cierra la base en orden, y la app sale
+            // para liberar sus archivos (el instalador los reemplaza).
+            runCatching { javax.swing.SwingUtilities.invokeAndWait { java.awt.Window.getWindows().forEach { it.isVisible = false } } }
+            runCatching { beforeUpdateExit() }
+            kotlin.system.exitProcess(0)
+        }, "salir-para-actualizar").start()
+        return null
+    }
+
+    private fun msiError(code: Int): String = when (code) {
+        1602 -> "Se canceló la instalación. La app sigue abierta; puedes intentarlo de nuevo."
+        1618 -> "Windows está instalando otra cosa. Espera a que termine y toca Intentar de nuevo."
+        1625, 1643, 1925 -> "Windows no dio permiso para instalar. Hace falta una cuenta de administrador de la computadora."
+        1619, 1620 -> "Windows no pudo abrir el instalador descargado. Toca Intentar de nuevo."
+        else -> "El instalador terminó sin instalar (código $code). La app sigue abierta."
     }
 
     override fun openUrl(url: String): Boolean = runCatching { Desktop.getDesktop().browse(java.net.URI(url)) }.isSuccess
@@ -379,3 +433,6 @@ private class PdfBoxCanvas(private val doc: PDDocument, private val size: PDRect
 /** Final del nombre del instalador de Mac según el tipo de Mac (lo usa la búsqueda de actualizaciones). */
 const val MAC_APPLE = "-Mac-Apple.dmg"
 const val MAC_INTEL = "-Mac-Intel.dmg"
+
+/** Firma con la que empieza todo archivo .msi (formato de Windows Installer). */
+private val MSI_MAGIC = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte())

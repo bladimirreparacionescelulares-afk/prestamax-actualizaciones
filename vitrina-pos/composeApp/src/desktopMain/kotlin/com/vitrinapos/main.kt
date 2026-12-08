@@ -35,7 +35,12 @@ import com.vitrinapos.platform.DesktopPlatform
 fun main() {
     // En Mac, la barra de título sigue la apariencia (se ajusta con el tema de la app).
     System.setProperty("apple.awt.application.appearance", "system")
-    val graph = AppGraph(DesktopPlatform())
+    val platform = DesktopPlatform()
+    // Una sola copia abierta: si ya hay una, esa se pone delante y esta se cierra.
+    if (!SingleInstance.acquire(platform.dataDir) { SingleInstance.bringToFront(platform.mainWindow) }) kotlin.system.exitProcess(0)
+    val graph = AppGraph(platform)
+    // Antes de cerrar para instalar una versión nueva, la base se cierra en orden.
+    platform.beforeUpdateExit = { graph.repo.close() }
     application {
         val state = rememberWindowState(width = 1280.dp, height = 820.dp)
         // Pantalla completa (2.6): F11 entra y sale, y al entrar se avisa cómo salir.
@@ -99,6 +104,7 @@ fun main() {
         ) {
             window.minimumSize = java.awt.Dimension(420, 640)
             awtWindow = window
+            platform.mainWindow = window
             // En pantalla completa la ventana ocupa toda la pantalla donde está (con la barra de tareas y los bordes).
             LaunchedEffect(full) {
                 if (!full || native) return@LaunchedEffect

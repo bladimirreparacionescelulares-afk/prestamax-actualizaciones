@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -117,10 +118,37 @@ class LiveScaleService(private val platform: Platform, private val scope: Corout
         // Espera a que la lectura de ahora cierre el puerto (si no, la prueba no lo puede abrir).
         kotlinx.coroutines.withTimeoutOrNull(3_000) { running?.join() }
         delay(200)
+        // Se puede cancelar (cerrar la ventana corta la búsqueda): entre una prueba y otra se revisa, y abrir el puerto
+        // (en Android puede quedar esperando el permiso USB) tiene tiempo límite, sin bloquear el hilo.
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            LiveScale.detect({ baud, format -> kotlinx.coroutines.runBlocking { platform.openSerial(port, baud, format) } }, unit) { f, i, n ->
-                progress("Probando ${LiveScale.shortName(f.protocol)} · ${f.baud} · ${f.format} ($i de $n)…")
+            val plan = LiveScale.detectPlan()
+            for ((i, f) in plan.withIndex()) {
+                ensureActive()
+                progress("Probando ${LiveScale.shortName(f.protocol)} · ${f.baud} · ${f.format} (${i + 1} de ${plan.size})…")
+                val link = try {
+                    kotlinx.coroutines.withTimeoutOrNull(OPEN_TIMEOUT_MS) { platform.openSerial(port, f.baud, f.format) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } ?: continue
+                val ok = try {
+                    (1..2).any { ensureActive(); LiveScale.poll(link, f.protocol, unit) != null }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                } finally {
+                    runCatching { link.close() }
+                }
+                if (ok) return@withContext f
             }
+            null
         }
+    }
+
+    private companion object {
+        /** Tiempo para abrir el puerto en cada prueba (alcanza para tocar Aceptar en el permiso USB de Android). */
+        const val OPEN_TIMEOUT_MS = 45_000L
     }
 }

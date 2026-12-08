@@ -139,6 +139,10 @@ compose.desktop {
                 dirChooser = true
                 menuGroup = "Vitrina POS"
                 upgradeUuid = "7d8a2b0e-4c1f-4a8e-9a2d-3f1b6c5e9a10"
+                // Se instala para toda la computadora (perUserInstall queda en false a propósito): las cajas ya instaladas
+                // lo están así, y un instalador "solo para este usuario" no reemplazaría esa instalación sino que pondría
+                // una segunda al lado (Windows no actualiza entre los dos tipos). Por eso la actualización pide permiso
+                // de administrador; la app solo se cierra cuando el instalador ya está abierto.
             }
             macOS {
                 iconFile.set(project.file("icons/vitrina-pos.icns"))
