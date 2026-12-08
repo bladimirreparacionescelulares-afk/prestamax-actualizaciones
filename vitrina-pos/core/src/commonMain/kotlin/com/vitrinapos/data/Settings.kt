@@ -60,6 +60,8 @@ data class AppSettings(
     val modCarwash: Boolean = false,
     /** Farmacia: ventas con seguro (ARS), reclamaciones y glosas (1.72). */
     val modInsurance: Boolean = false,
+    /** Farmacia: ficha del medicamento, lotes y vencimientos (1.73). */
+    val modPharma: Boolean = false,
     /** Bahías del lavadero (cuántos vehículos se lavan a la vez). */
     val washBays: Int = 2,
     /** Lavadores y su comisión, como los terapeutas: "Pedro:20;Luis:20". */
@@ -262,6 +264,7 @@ data class AppSettings(
         "spaSetupDone" to spaSetupDone.toString(),
         "modCarwash" to modCarwash.toString(),
         "modInsurance" to modInsurance.toString(),
+        "modPharma" to modPharma.toString(),
         "washBays" to washBays.toString(),
         "washers" to washers,
         "washSetupDone" to washSetupDone.toString(),
@@ -434,6 +437,7 @@ data class AppSettings(
                 spaSetupDone = b("spaSetupDone", d.spaSetupDone),
                 modCarwash = b("modCarwash", d.modCarwash),
                 modInsurance = b("modInsurance", d.modInsurance),
+                modPharma = b("modPharma", d.modPharma),
                 washBays = i("washBays", d.washBays).coerceIn(1, 30),
                 washers = m["washers"] ?: d.washers,
                 washSetupDone = b("washSetupDone", d.washSetupDone),
@@ -539,19 +543,19 @@ data class AppSettings(
 }
 
 /** Tipos de negocio y los módulos que traen encendidos. */
-enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false, val carwash: Boolean = false, val insurance: Boolean = false) {
+enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false, val carwash: Boolean = false, val insurance: Boolean = false, val pharma: Boolean = insurance) {
     PHONES("Celulares y accesorios", "Con taller de reparación", true, true, true, true, true),
     REPAIR("Taller de reparación", "Equipos, órdenes y garantía", true, true, false, true, true),
     COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true),
     SUPER("Supermercado", "Muchos productos y varias cajas", false, false, false, false, true),
     HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true),
     CLOTHES("Ropa y calzado", "Tallas y colores", false, false, true, false, true),
-    PHARMACY("Farmacia", "Medicamentos, ventas con seguro (ARS) y reclamaciones", false, false, false, false, true, insurance = true),
+    PHARMACY("Farmacia", "Medicamentos con lotes y vencimientos, ventas con seguro (ARS)", false, false, false, false, true, insurance = true),
     SPA("Centro de masajes o spa", "Paquetes de sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
     CARWASH("Lavadero de vehículos", "Turnos con ticket, bahías, lavadores y reservas", false, false, false, false, false, carwash = true),
     OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true);
 
-    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash, modInsurance = insurance)
+    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash, modInsurance = insurance, modPharma = pharma)
 
     companion object {
         fun of(name: String) = entries.firstOrNull { it.name == name }

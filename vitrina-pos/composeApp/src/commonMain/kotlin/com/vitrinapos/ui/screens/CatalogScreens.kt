@@ -262,6 +262,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     val packs = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.Pack>() }
     var imagePath by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf("") }
+    // Farmacia: principio activo, concentración, forma, laboratorio y receta (1.73).
+    var drug by remember { mutableStateOf(com.vitrinapos.data.DrugInfo()) }
     var showErrors by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -281,6 +283,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
                 sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
                 packs.clear(); packs.addAll(com.vitrinapos.data.Packs.of(p))
+                drug = com.vitrinapos.data.DrugInfo(p.activeIngredient, p.strength, p.dosageForm, p.lab, p.rxRequired == 1L)
             }
             moves = app.repo.movesByProduct(id)
             unitsWithImei = app.repo.unitsOf(id).count { it.status == com.vitrinapos.data.UnitStatus.AVAILABLE }
@@ -291,6 +294,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 name = p.name; categoryId = p.categoryId; supplierId = p.supplierId; cost = p.cost; price = p.price; unit = p.unit
                 taxable = p.taxable == 1L; trackStock = p.trackStock == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup.ifBlank { "g${p.id}" }
+                drug = com.vitrinapos.data.DrugInfo(p.activeIngredient, p.strength, p.dosageForm, p.lab, p.rxRequired == 1L)
             }
         }
     }
@@ -316,7 +320,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     val priceError = if (showErrors && price == null) "Escribe el precio" else if (price != null && price!! <= 0) "El precio debe ser mayor que cero" else null
     val codeError = if (duplicate) "Ya existe otro producto con este código" else null
 
-    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays)
+    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -344,6 +348,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                         if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) scaleCode.trim() else "",
                         shelfDays.toIntOrNull() ?: 0,
                     ),
+                    drug = if (s.modPharma && !isService) drug else null,
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -481,6 +486,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
 
             if (sellsByPack) PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null)
 
+            if (s.modPharma && !isService) DrugFields(drug) { drug = it }
+
             if (!isService) SectionTitle("Inventario")
             if (!isService && !serialized) AppCard(onClick = { trackStock = !trackStock }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -535,6 +542,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     QtyInput(minStock, { minStock = it }, "Avisar cuando queden", Modifier.weight(1f))
                 }
             }
+            if (s.modPharma && !isService && trackStock && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
             if (!isService) ProductScaleSection(unit, { unit = it }, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it },
                 products.filter { it.id != id }, price)
             if (isService || !com.vitrinapos.data.Scale.isWeight(unit)) DropdownField("Unidad", unit, units, { it }, { unit = it ?: "und" }, noneLabel = null)

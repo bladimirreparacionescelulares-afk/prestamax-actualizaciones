@@ -575,6 +575,16 @@ sealed class Op {
     @Serializable @SerialName("insuranceClaimVoid")
     data class VoidInsuranceClaim(val claimId: Long) : Op()
 
+    // ---------- Farmacia: lotes y vencimientos, 1.73 ----------
+
+    /** Un lote de la existencia que ya hay (sin cambiar la existencia), o corrige uno. Devuelve su id. */
+    @Serializable @SerialName("lot")
+    data class SaveLot(val id: Long?, val productId: Long, val lot: String, val expiresAt: Long, val qty: Double) : Op()
+
+    /** Saca un lote (o parte) del inventario: merma por vencimiento o devolución al proveedor. */
+    @Serializable @SerialName("lotOut")
+    data class RemoveLot(val lotId: Long, val qty: Double, val toSupplier: Boolean, val note: String = "", val user: String = "") : Op()
+
     companion object {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "op" }
     }

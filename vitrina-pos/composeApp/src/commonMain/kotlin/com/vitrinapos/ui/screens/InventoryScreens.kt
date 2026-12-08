@@ -238,9 +238,49 @@ private fun DiffText(value: Long, sym: String) {
 // ================= Compras =================
 
 /** Una línea de la compra. [pack]: en qué se compra (la funda de 300); null = por unidad. Cantidad y costo van en esa presentación. */
-private data class PurchaseDraftLine(val product: Product, val qty: Double?, val cost: Long?, val serials: List<String> = emptyList(), val pack: com.vitrinapos.data.Pack? = null) {
+/** Un lote de lo que entra (farmacia): el primero lleva lo que no tengan los demás. */
+private data class LotDraft(val lot: String = "", val month: String = "", val qty: Double? = null)
+
+private data class PurchaseDraftLine(val product: Product, val qty: Double?, val cost: Long?, val serials: List<String> = emptyList(), val pack: com.vitrinapos.data.Pack? = null,
+    val lots: List<LotDraft> = listOf(LotDraft())) {
     val units: Double get() = (qty ?: 0.0) * (pack?.qty ?: 1.0)
     val unitCost: Long get() = Math.round((cost ?: 0) / (pack?.qty ?: 1.0))
+}
+
+/** Los lotes de una línea de compra: el primero lleva lo que no tengan los demás. */
+private fun lotsOf(l: PurchaseDraftLine, units: Double): List<com.vitrinapos.data.LotIn> {
+    val filled = l.lots.filter { it.lot.isNotBlank() }
+    if (filled.isEmpty()) return emptyList()
+    val others = l.lots.drop(1).filter { it.lot.isNotBlank() }.sumOf { (it.qty ?: 0.0) * (l.pack?.qty ?: 1.0) }
+    return l.lots.mapIndexedNotNull { i, d ->
+        val exp = com.vitrinapos.data.Lots.parseMonth(d.month) ?: return@mapIndexedNotNull null
+        if (d.lot.isBlank()) return@mapIndexedNotNull null
+        val q = if (i == 0) units - others else (d.qty ?: 0.0) * (l.pack?.qty ?: 1.0)
+        if (q <= 0) null else com.vitrinapos.data.LotIn(d.lot.trim().uppercase(), exp, q)
+    }
+}
+
+@Composable
+private fun PurchaseLots(lots: List<LotDraft>, onChange: (List<LotDraft>) -> Unit) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        lots.forEachIndexed { i, d ->
+            val exp = com.vitrinapos.data.Lots.parseMonth(d.month)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextInput(d.lot, { v -> onChange(lots.toMutableList().also { it[i] = d.copy(lot = v.uppercase().take(30)) }) }, if (i == 0) "Lote" else "Otro lote", Modifier.weight(1f))
+                TextInput(d.month, { v -> onChange(lots.toMutableList().also { it[i] = d.copy(month = v.filter { c -> c.isDigit() || c == '/' }.take(7)) }) }, "Vence (mes/año)", Modifier.weight(1f),
+                    keyboard = androidx.compose.ui.text.input.KeyboardType.Number, placeholder = "03/2028",
+                    error = if (d.month.isNotBlank() && exp == null) "Ej. 03/2028" else null)
+                if (i > 0) QtyInput(d.qty, { v -> onChange(lots.toMutableList().also { it[i] = d.copy(qty = v) }) }, "Und", Modifier.width(90.dp))
+            }
+            if (exp != null) {
+                val days = com.vitrinapos.data.Lots.daysLeft(exp)
+                if (days < 0) Text("⚠ Ese lote ya está vencido.", fontSize = 12.5.sp, color = AppTheme.extra.danger)
+                else if (days < com.vitrinapos.data.Lots.SHORT_DAYS) Text("⚠ Vence en menos de 3 meses. ¿Seguro que la recibes?", fontSize = 12.5.sp, color = AppTheme.extra.danger)
+            }
+        }
+        if (lots.firstOrNull()?.lot?.isNotBlank() == true) Text("＋ Otro lote de este producto", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { onChange(lots + LotDraft()) }.padding(vertical = 4.dp))
+    }
 }
 
 private fun parseDate(t: String): Long? {
@@ -365,6 +405,8 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                         } else QtyInput(l.qty, { lines[i] = l.copy(qty = it) }, if (l.pack != null) "Cuántas ${l.pack.name.lowercase().ifBlank { "presentaciones" }}" else "Cantidad", Modifier.weight(1f))
                         MoneyInput(l.cost, { lines[i] = l.copy(cost = it) }, if (l.pack != null) "Costo por ${l.pack.name.lowercase()} sin ${s.taxName}" else "Costo unitario sin ${s.taxName}", Modifier.weight(1f))
                     }
+                    // Farmacia: lote y vencimiento de lo que entra (uno o varios lotes).
+                    if (s.modPharma && l.product.serialized != 1L && l.product.trackStock == 1L) PurchaseLots(l.lots) { lines[i] = l.copy(lots = it) }
                     // Se compra por unidad o en una de sus presentaciones (al comprar fundas entran 300 cada una).
                     val pres = if (l.product.serialized == 1L) emptyList() else com.vitrinapos.data.Packs.presentations(l.product)
                     if (pres.isNotEmpty()) {
@@ -387,6 +429,10 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                         Text("Costo promedio nuevo: ${Money.format(avg, s.currencySymbol)}", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
+            }
+            if (s.modPharma && lines.isNotEmpty()) item {
+                Text("Los productos que no son medicamentos (crema, pañales…) no necesitan lote: déjalo vacío.", fontSize = 12.5.sp, color = Color(0xFF1E63C6),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1E63C6).copy(alpha = 0.10f)).padding(10.dp))
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -420,6 +466,9 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                     onClick = {
                         tried = true
                         if (missingImei != null || docDate == null || (ncf.isNotBlank() && ncfError != null) || saving) return@Button
+                        lines.firstOrNull { l -> l.lots.any { it.lot.isNotBlank() && com.vitrinapos.data.Lots.parseMonth(it.month) == null } }?.let {
+                            app.toast("${it.product.fullName}: escribe el vencimiento como mes/año (03/2028)"); return@Button
+                        }
                         saving = true
                         scope.launch {
                             runCatching {
@@ -427,7 +476,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                                     supplier, supplier?.name ?: "", rnc, ncf, docDate,
                                     lines.mapNotNull { l ->
                                         val q = if (l.product.serialized == 1L) l.serials.size.toDouble() else l.units
-                                        if (q <= 0) null else PurchaseLine(l.product.id, q, if (l.pack != null) l.unitCost else l.cost ?: 0, l.serials)
+                                        if (q <= 0) null else PurchaseLine(l.product.id, q, if (l.pack != null) l.unitCost else l.cost ?: 0, l.serials, lotsOf(l, q))
                                     },
                                     tax ?: 0, payment, note,
                                     dueAt = if (payment == PaymentMethods.CREDIT) Time.addDays(Time.startOfDay(docDate), creditDays) + 86_399_000L else null,

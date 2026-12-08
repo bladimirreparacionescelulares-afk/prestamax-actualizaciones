@@ -416,6 +416,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()
         Screen.MyPlan -> com.vitrinapos.ui.screens.MyPlanScreen()
         Screen.Insurance -> com.vitrinapos.ui.screens.InsuranceScreen()
+        Screen.Expiry -> com.vitrinapos.ui.screens.ExpiryScreen()
         is Screen.InsurerClaims -> com.vitrinapos.ui.screens.InsurerClaimsScreen(screen.insurerId)
         is Screen.InsuranceClaimDetail -> com.vitrinapos.ui.screens.InsuranceClaimDetailScreen(screen.claimId)
         is Screen.SettingsSection -> SettingsScreen(screen.key)

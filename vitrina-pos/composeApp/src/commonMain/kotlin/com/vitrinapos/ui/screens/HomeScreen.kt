@@ -107,6 +107,7 @@ fun HomeScreen() {
         ) {
             OfflineBanner()
             OfflineNoticesCard()
+            ExpiryHomeCard()
             PlanBanner()
             TodayShiftCard()
             BonusReminderCard()

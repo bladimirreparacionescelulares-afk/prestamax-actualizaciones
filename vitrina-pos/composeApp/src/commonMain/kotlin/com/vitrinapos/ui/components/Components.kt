@@ -621,7 +621,7 @@ fun String.plain(): String = java.text.Normalizer.normalize(this, java.text.Norm
 fun Product.matches(q: String): Boolean {
     val words = q.trim().plain().split(' ').filter { it.isNotBlank() }
     if (words.isEmpty()) return true
-    val hay = "$name $variantName $code $altCodes $description".plain()
+    val hay = "$name $variantName $code $altCodes $description $activeIngredient $lab".plain()
     return words.all { hay.contains(it) }
 }
 

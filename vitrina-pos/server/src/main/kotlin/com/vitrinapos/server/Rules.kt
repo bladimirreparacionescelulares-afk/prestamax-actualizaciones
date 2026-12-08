@@ -77,6 +77,8 @@ object Rules {
     fun permissionFor(op: Op): List<Permission>? = when (op) {
         is Op.SaveSettings -> listOf(Permission.SETTINGS)
         is Op.SaveInsurer -> listOf(Permission.SETTINGS)
+        is Op.SaveLot -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
+        is Op.RemoveLot -> listOf(Permission.ADJUST_STOCK)
         is Op.SetInsuranceRx -> listOf(Permission.SELL, Permission.REPORTS)
         is Op.CreateInsuranceClaim, is Op.PayInsuranceClaim, is Op.VoidInsuranceClaim -> listOf(Permission.REPORTS)
         is Op.SaveCategory, is Op.SaveProduct -> listOf(Permission.CATALOG_EDIT)
@@ -171,6 +173,7 @@ object Rules {
             is Op.CreateGiftBatch -> op.copy(user = name)
             is Op.SavePayable -> op.copy(user = name)
             is Op.CreateInsuranceClaim -> op.copy(user = name)
+            is Op.RemoveLot -> op.copy(user = name)
             is Op.PayInsuranceClaim -> op.copy(user = name)
             is Op.MoveStock -> op.copy(user = name)
             is Op.ImportProducts -> op.copy(user = name)

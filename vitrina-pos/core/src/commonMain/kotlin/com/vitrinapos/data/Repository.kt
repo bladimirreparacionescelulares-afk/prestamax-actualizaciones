@@ -107,7 +107,7 @@ val Product.fullName: String get() = if (variantName.isBlank()) name else "$name
 val Product.isSerialized: Boolean get() = serialized == 1L
 
 @Serializable
-data class PurchaseLine(val productId: Long, val qty: Double, val unitCost: Long, val serials: List<String> = emptyList())
+data class PurchaseLine(val productId: Long, val qty: Double, val unitCost: Long, val serials: List<String> = emptyList(), val lots: List<LotIn> = emptyList())
 
 @Serializable
 data class CountLine(val productId: Long, val counted: Double, val expected: Double)
@@ -198,6 +198,8 @@ data class ProductDraft(
     val washPlan: WashPlan? = null,
     /** Báscula: código de báscula y días que dura. null = no se tocan. */
     val scale: ScaleInfo? = null,
+    /** Farmacia: principio activo, concentración, forma, laboratorio y receta. null = no se tocan. */
+    val drug: DrugInfo? = null,
 )
 
 @Serializable
@@ -611,6 +613,104 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         ensureBranchRow(productId, branch)
         db.branchQueries.addQty(delta, "$productId:$branch")
         db.productQueries.addStock(delta, now, productId)
+        if (delta < 0) fitLots(productId, branch, now)
+    }
+
+    // ---------- Farmacia: lotes y vencimientos (1.73) ----------
+
+    /** Los lotes nunca suman más que la existencia: si bajó por otro motivo (ajuste, merma, conteo), salen los que vencen antes. */
+    private fun fitLots(productId: Long, branch: Long, now: Long) {
+        val lots = db.lotQueries.lotsOf(productId, branch).executeAsList()
+        if (lots.isEmpty()) return
+        var extra = lots.sumOf { it.qty } - stockAt(productId, branch).coerceAtLeast(0.0)
+        for (l in lots) {
+            if (extra <= 1e-9) break
+            val take = minOf(extra, l.qty)
+            db.lotQueries.setLotQty(l.qty - take, now, l.id)
+            extra -= take
+        }
+    }
+
+    /**
+     * Al vender: se descuenta primero el lote que vence antes (sin los vencidos); lo que falte sale de lo que no tiene lote
+     * y, si aun así falta, de los vencidos. Queda anotado de qué lote salió cada venta.
+     */
+    private fun consumeLots(productId: Long, units: Double, saleId: Long, branch: Long, now: Long) {
+        val lots = db.lotQueries.lotsOf(productId, branch).executeAsList()
+        if (lots.isEmpty() || units <= 0) return
+        val loose = (stockAt(productId, branch) - lots.sumOf { it.qty }).coerceAtLeast(0.0)
+        var left = units
+        fun take(l: com.vitrinapos.db.ProductLot, max: Double) {
+            val q = minOf(max, l.qty)
+            if (q <= 0) return
+            db.lotQueries.setLotQty(l.qty - q, now, l.id)
+            db.lotQueries.insertSaleLot(saleId, l.id, productId, q)
+            left -= q
+        }
+        lots.filter { !Lots.expired(it.expiresAt, now) }.forEach { if (left > 1e-9) take(it, left) }
+        left = (left - loose).coerceAtLeast(0.0)
+        lots.filter { Lots.expired(it.expiresAt, now) }.forEach { if (left > 1e-9) take(db.lotQueries.lotById(it.id).executeAsOne(), left) }
+    }
+
+    /** Lo de una venta que vuelve (anulación o devolución) regresa a sus lotes, empezando por el que vence más tarde. */
+    private fun restoreLots(saleId: Long, productId: Long?, units: Double?, now: Long) {
+        var left = units ?: Double.MAX_VALUE
+        val rows = db.lotQueries.saleLots(saleId).executeAsList().filter { productId == null || it.productId == productId }
+            .sortedByDescending { r -> db.lotQueries.lotById(r.lotId).executeAsOneOrNull()?.expiresAt ?: 0 }
+        for (r in rows) {
+            if (left <= 1e-9) break
+            val q = minOf(left, r.qty)
+            db.lotQueries.lotById(r.lotId).executeAsOneOrNull()?.let { db.lotQueries.setLotQty(it.qty + q, now, it.id) }
+            if (q >= r.qty - 1e-9) db.lotQueries.deleteSaleLot(r.id) else db.lotQueries.setSaleLotQty(r.qty - q, r.id)
+            left -= q
+        }
+    }
+
+    /** Entra un lote (o se suma al mismo lote con el mismo vencimiento). */
+    private fun addLot(productId: Long, branch: Long, lot: LotIn, supplier: String, now: Long) {
+        val code = lot.lot.trim().uppercase().take(30)
+        if (code.isEmpty() || lot.qty <= 0) return
+        val same = db.lotQueries.lotFind(productId, branch, code, lot.expiresAt).executeAsOneOrNull()
+        if (same != null) db.lotQueries.setLotQty(same.qty + lot.qty, now, same.id)
+        else {
+            db.lotQueries.insertLot(productId, branch, code, lot.expiresAt, lot.qty, supplier.trim().take(80), now, now)
+            tagBranch("productLot", db.lotQueries.lastId().executeAsOne(), branch)
+        }
+    }
+
+    private fun saveLotLocal(op: Op.SaveLot, now: Long): Long {
+        val code = op.lot.trim().uppercase().take(30)
+        if (code.isEmpty()) throw RuleException("Escribe el número de lote")
+        if (op.qty <= 0) throw RuleException("Escribe cuántas unidades tiene el lote")
+        val p = db.productQueries.selectById(op.productId).executeAsOneOrNull() ?: throw RuleException("El producto no existe")
+        val lots = db.lotQueries.lotsOf(p.id, opBranch).executeAsList()
+        val others = lots.filter { it.id != op.id }.sumOf { it.qty }
+        val here = stockAt(p.id)
+        if (others + op.qty > here + 1e-9) throw RuleException("${p.fullName} tiene ${here.fmtQty()} en existencia y ${others.fmtQty()} ya están en otros lotes: este lote puede tener hasta ${(here - others).coerceAtLeast(0.0).fmtQty()}")
+        return if (op.id == null) {
+            val same = db.lotQueries.lotFind(p.id, opBranch, code, op.expiresAt).executeAsOneOrNull()
+            if (same != null) { db.lotQueries.setLotQty(same.qty + op.qty, now, same.id); same.id }
+            else {
+                db.lotQueries.insertLot(p.id, opBranch, code, op.expiresAt, op.qty, "", now, now)
+                db.lotQueries.lastId().executeAsOne().also { tagBranch("productLot", it) }
+            }
+        } else {
+            db.lotQueries.lotById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese lote no existe")
+            db.lotQueries.editLot(code, op.expiresAt, op.qty, now, op.id)
+            op.id
+        }
+    }
+
+    private fun removeLotLocal(op: Op.RemoveLot, now: Long) {
+        val l = db.lotQueries.lotById(op.lotId).executeAsOneOrNull() ?: throw RuleException("Ese lote no existe")
+        if (op.qty <= 0 || op.qty > l.qty + 1e-9) throw RuleException("El lote ${l.lot} tiene ${l.qty.fmtQty()} unidades")
+        val p = db.productQueries.selectById(l.productId).executeAsOneOrNull() ?: throw RuleException("El producto no existe")
+        val why = if (op.toSupplier) "Devuelto al proveedor${l.supplierName.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""}" else "Vencido"
+        val note = listOf("Lote ${l.lot} · vence ${Lots.monthText(l.expiresAt)}", why, op.note.trim()).filter { it.isNotBlank() }.joinToString(" · ")
+        // Primero el lote (así no se descuenta de otro al bajar la existencia).
+        db.lotQueries.setLotQty(l.qty - op.qty, now, l.id)
+        addStockAt(p.id, -op.qty, now, l.branchId)
+        logMove(p.id, MoveType.LOSS, -op.qty, note, now, op.user, p.cost, branch = l.branchId)
     }
 
     private fun setStockAt(productId: Long, qty: Double, now: Long, branch: Long = opBranch) =
@@ -952,6 +1052,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                 val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
                                 if (p.trackStock == 1L) {
                                     addStockAt(pid, item.qty * item.packQty, now, sale.branchId)
+                                    restoreLots(op.saleId, pid, item.qty * item.packQty, now)
                                     logMove(pid, MoveType.VOID, item.qty * item.packQty, "Anulación venta #${sale.number}", now, op.user, branch = sale.branchId)
                                 }
                             }
@@ -1108,6 +1209,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetUserPermissions -> { db.appUserQueries.setPermissions(op.permissions, op.id); JsonNull }
                     is Op.SetUserProfile -> { setUserProfileLocal(op); JsonNull }
                     is Op.SaveInsurer -> JsonPrimitive(saveInsurerLocal(op, now))
+                    is Op.SaveLot -> JsonPrimitive(saveLotLocal(op, now))
+                    is Op.RemoveLot -> { removeLotLocal(op, now); JsonNull }
                     is Op.SetInsuranceRx -> { db.insuranceQueries.setAuthRx(if (op.rx) 1 else 0, op.doctor.trim().take(80), now, op.authId); JsonNull }
                     is Op.CreateInsuranceClaim -> JsonPrimitive(createClaimLocal(op, now))
                     is Op.PayInsuranceClaim -> { payClaimLocal(op, now); JsonNull }
@@ -1449,6 +1552,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** IMEI y variante del producto. Al crear una variante de otro producto, este entra al grupo. */
     private fun saveExtras(d: ProductDraft, id: Long) {
+        d.drug?.let { g -> db.productQueries.setDrug(g.active.trim().take(80), g.strength.trim().take(30), g.form.trim().take(40), g.lab.trim().take(60), if (g.rx) 1 else 0, id) }
         db.productQueries.setExtras(if (d.serialized) 1 else 0, d.variantGroup.trim(), d.variantName.trim(), id)
         db.productQueries.setSessions(d.sessions.coerceIn(0, 1000).toLong(), d.sessionDays.coerceIn(0, 3650).toLong(), id)
         db.productQueries.setMembership(if (d.membership && d.sessions > 0) 1 else 0, if (d.membership && d.rollover) 1 else 0, id)
@@ -1498,6 +1602,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         lines.forEach {
             if (it.qty < 0) throw RuleException("Las cantidades de una compra deben ser positivas")
             if (it.unitCost < 0) throw RuleException("El costo no puede ser negativo")
+            if (it.lots.any { lt -> lt.qty <= 0 || lt.lot.isBlank() }) throw RuleException("Cada lote lleva su número y sus unidades")
+            if (it.lots.sumOf { lt -> lt.qty } > it.qty + 1e-9) throw RuleException("Los lotes suman más de lo que entra")
         }
         if (op.tax < 0) throw RuleException("El ITBIS no puede ser negativo")
         val target = op.branchId ?: opBranch
@@ -1538,6 +1644,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (p.trackStock == 1L) {
                 addStockAt(p.id, l.qty, now, target)
                 logMove(p.id, MoveType.PURCHASE, l.qty, text, now, op.user, l.unitCost, branch = target)
+                l.lots.forEach { addLot(p.id, target, it, op.supplierName, now) }
             }
             sn.forEach { db.inventoryQueries.insertUnit(p.id, it, UnitStatus.AVAILABLE, l.unitCost, id, "", now, now); tagBranch("productUnit", lastRowId(), target) }
         }
@@ -1847,6 +1954,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
             if (r.line.restock && p.trackStock == 1L) {
                 addStockAt(pid, r.line.qty * r.item.packQty, now)
+                restoreLots(sale.id, pid, r.line.qty * r.item.packQty, now)
                 logMove(pid, MoveType.RETURN, r.line.qty * r.item.packQty, "Devolución venta #${sale.number} · ${op.reason.trim()}", now, op.user, Math.round(r.item.cost / r.item.packQty))
             }
             r.serials.forEach { sn ->
@@ -2667,6 +2775,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             // Sin los datos personales en la actividad: solo quién.
             is Op.SetUserProfile -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió la ficha de un usuario" to it.name }
             is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
+            is Op.SaveLot -> db.productQueries.selectById(op.productId).executeAsOneOrNull()?.let { (if (op.id == null) "Agregó un lote" else "Corrigió un lote") to "${it.fullName} · ${op.lot.trim()} · vence ${Lots.monthText(op.expiresAt)} · ${op.qty.fmtQty()} und" }
+            is Op.RemoveLot -> db.lotQueries.lotById(op.lotId).executeAsOneOrNull()?.let { l ->
+                (if (op.toSupplier) "Devolvió un lote al proveedor" else "Sacó un lote vencido") to "${db.productQueries.selectById(l.productId).executeAsOneOrNull()?.fullName ?: ""} · ${l.lot} · ${op.qty.fmtQty()} und"
+            }
             is Op.CreateInsuranceClaim -> db.insuranceQueries.insurerById(op.insurerId).executeAsOneOrNull()?.let { "Armó una reclamación" to "${it.name} · ${Time.date(op.from)} al ${Time.date(op.to)}" }
             is Op.PayInsuranceClaim -> db.insuranceQueries.claimById(op.claimId).executeAsOneOrNull()?.let {
                 "Anotó el pago de una ARS" to join("${it.insurerName} · reclamación #${it.number}", m(op.paid), if (op.glosses.isEmpty()) "" else "glosas ${m(op.glosses.sumOf { g -> g.amount })}")
@@ -3351,6 +3463,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         for (l in lines) {
             db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","), l.packQty)
             if (l.productId != null && l.trackStock) {
+                consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
                 logMove(l.productId, MoveType.SALE, -l.units, "Venta #$number", op.createdAt, op.userName, Math.round(l.cost / l.packQty))
             }
@@ -4088,6 +4201,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
         return once(op.copy(createdAt = 0), keepMs = 0) { recordSaleOp(op) }
     }
+
+    // ---------- Lotes y vencimientos: pantallas ----------
+
+    /** Todos los lotes con existencia (de todas las sucursales), del que vence antes al que vence después. */
+    fun lotsFlow() = db.lotQueries.lotsAll().asFlow().mapToList(io)
+    suspend fun saveLot(id: Long?, productId: Long, lot: String, expiresAt: Long, qty: Double): Long = run(Op.SaveLot(id, productId, lot, expiresAt, qty)).asId()
+    suspend fun removeLot(lotId: Long, qty: Double, toSupplier: Boolean, note: String) { run(Op.RemoveLot(lotId, qty, toSupplier, note, userName)) }
 
     // ---------- Seguros (ARS): pantallas ----------
 

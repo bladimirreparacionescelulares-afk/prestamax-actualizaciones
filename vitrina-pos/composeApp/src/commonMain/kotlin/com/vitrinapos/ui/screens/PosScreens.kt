@@ -142,6 +142,10 @@ fun PosScreen(wide: Boolean) {
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<Long?>(null) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
+    val s = app.settings
+    // Farmacia: al mantener presionado un medicamento salen sus equivalentes (1.73).
+    var equiv by remember { mutableStateOf<com.vitrinapos.db.Product?>(null) }
+    equiv?.let { e -> EquivalentsSheet(e, products, onAdd = { app.tapProduct(it) }, onDismiss = { equiv = null }) }
     val scanner = rememberBarcodeScanner { code ->
         if (GiftCards.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
             app.open(Screen.GiftRedeem(GiftCards.normalize(code)))
@@ -165,7 +169,7 @@ fun PosScreen(wide: Boolean) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 SearchBox(
-                    query, { query = it }, if (scanner != null) "Buscar por nombre o código" else "Buscar o escanear código (lector USB)",
+                    query, { query = it }, if (s.modPharma) "Nombre, código o principio activo" else if (scanner != null) "Buscar por nombre o código" else "Buscar o escanear código (lector USB)",
                     Modifier.weight(1f),
                     onSubmit = {
                         if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
@@ -211,7 +215,7 @@ fun PosScreen(wide: Boolean) {
                             if (group.size > 1) ProductListRow(p, group.sumOf { app.qtyInCart(it.id) }, variants = group.size, onAdd = { app.variantPicker = p.variantGroup }, onEdit = {})
                             else ProductListRow(
                                 p, app.qtyInCart(p.id), onAdd = { app.tapProduct(p) },
-                                onEdit = { if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
+                                onEdit = { if (s.modPharma && p.activeIngredient.isNotBlank()) equiv = p else if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
                                 onRemove = { app.removeOne(p.id) },
                             )
                         }
@@ -227,7 +231,7 @@ fun PosScreen(wide: Boolean) {
                             if (group.size > 1) VariantTile(p, group, group.sumOf { app.qtyInCart(it.id) }) { app.variantPicker = p.variantGroup }
                             else ProductTile(
                                 p, app.qtyInCart(p.id), onAdd = { app.tapProduct(p) },
-                                onEdit = { if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
+                                onEdit = { if (s.modPharma && p.activeIngredient.isNotBlank()) equiv = p else if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(p.id)) },
                                 onRemove = { app.removeOne(p.id) },
                             )
                         }
@@ -344,6 +348,9 @@ fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> 
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             val detail = when {
                 variants > 0 -> "$variants opciones"
+                // Farmacia: el principio activo y el laboratorio, para reconocer el genérico.
+                app.settings.modPharma && p.activeIngredient.isNotBlank() -> listOfNotNull(listOf(p.activeIngredient, p.strength).filter { it.isNotBlank() }.joinToString(" "),
+                    p.lab.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} und" else null).joinToString(" · ")
                 else -> listOfNotNull(p.code.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} ${if (p.stock == 1.0) "unidad" else "und"}" else null).joinToString(" · ")
             }
             // El precio bajo el nombre: así el nombre usa todo el ancho aunque aparezcan − cantidad +.
@@ -486,6 +493,7 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
                 fontSize = 12.sp, color = AppTheme.extra.muted,
             )
             if (line.serials.isNotEmpty()) Text("IMEI " + line.serials.joinToString(", "), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 3)
+            CartPharmaNotes(line.productId)
         }
         if (scale) Text(Money.format(line.amount, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 14.sp)
         else QtyStepper(line.qty, { app.setLineQty(index, it) })
