@@ -1,9 +1,10 @@
 -- Plan Farmacia: medicamentos (lotes, vencimientos, controlados, pedido sugerido) y seguros (ARS) pasan a ser módulos que se venden.
--- Arranca con el precio del plan Centro de masajes (se cambia desde el panel).
+-- Va después de Centro de masajes y antes de Lavadero. Arranca con el precio del plan Centro de masajes (se cambia desde el panel).
 INSERT INTO plan (id, nombre, max_equipos, max_usuarios, max_sucursales, orden, descripcion, precio_mensual, precio_anual)
-  SELECT 'farmacia', 'Farmacia', 3, 6, 1, 4, 'Ventas con seguro (ARS), lotes y vencimientos, libro de controlados y pedido sugerido.',
+  SELECT 'farmacia', 'Farmacia', 3, 6, 1, 5, 'Ventas con seguro (ARS), lotes y vencimientos, libro de controlados y pedido sugerido.',
          COALESCE((SELECT precio_mensual FROM plan WHERE id = 'spa'), 0), COALESCE((SELECT precio_anual FROM plan WHERE id = 'spa'), 0)
 ON CONFLICT (id) DO NOTHING;
+UPDATE plan SET orden = 6 WHERE id = 'lavadero' AND orden = 5;
 INSERT INTO plan_modulo (plan_id, modulo) VALUES
   ('farmacia', 'ventas'), ('farmacia', 'etiquetas'), ('farmacia', 'inventario'), ('farmacia', 'cotizaciones'), ('farmacia', 'facturacion'),
   ('farmacia', 'actividad'), ('farmacia', 'multiequipo'), ('farmacia', 'farmacia'), ('farmacia', 'seguros')
