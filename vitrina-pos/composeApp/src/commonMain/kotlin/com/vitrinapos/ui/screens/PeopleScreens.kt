@@ -188,10 +188,11 @@ fun ClientFormScreen(id: Long?) {
 @Composable
 fun FormScaffold(title: String, onSave: () -> Unit, onDelete: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val app = LocalAppState.current
+    val saving = com.vitrinapos.ui.components.rememberSaving()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title, onBack = { app.back() }) {
             if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, "Eliminar", tint = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onSave) { Text("Guardar", fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onSave, enabled = !saving) { Text("Guardar", fontWeight = FontWeight.Bold) }
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
@@ -199,8 +200,8 @@ fun FormScaffold(title: String, onSave: () -> Unit, onDelete: (() -> Unit)? = nu
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { content() }
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-            Button(onClick = onSave, modifier = Modifier.fillMaxWidth().padding(16.dp).height(54.dp), shape = RoundedCornerShape(16.dp)) {
-                Text("Guardar", fontWeight = FontWeight.Bold)
+            Button(onClick = { if (!saving) onSave() }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(54.dp), shape = RoundedCornerShape(16.dp)) {
+                com.vitrinapos.ui.components.SavingLabel("Guardar", saving)
             }
         }
     }

@@ -324,7 +324,9 @@ class CloudClient(
         }
         withContext(repo.platform.io) { repo.applyRemoteChanges(resp.changes.map { Triple(it.t, it.k, it.row) }) }
         lastSeq = resp.last
-        fetchMissingImages(resp.changes)
+        // Las fotos que faltan se bajan aparte: guardar o vender no espera por ellas.
+        val changes = resp.changes
+        scope.launch { runCatching { fetchMissingImages(changes) } }
         false
     }
 

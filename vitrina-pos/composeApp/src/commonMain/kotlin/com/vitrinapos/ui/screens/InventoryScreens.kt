@@ -1238,9 +1238,9 @@ fun SaleReturnScreen(saleId: Long) {
                         else -> send("")
                     }
                 },
-                enabled = anything && reason.isNotBlank() && !busy,
+                enabled = anything && reason.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().padding(16.dp).height(54.dp), shape = RoundedCornerShape(16.dp),
-            ) { Text("Devolver ${Money.format(amount, sym)}", fontWeight = FontWeight.Bold) }
+            ) { com.vitrinapos.ui.components.SavingLabel("Devolver ${Money.format(amount, sym)}", busy) }
         }
     }
 }

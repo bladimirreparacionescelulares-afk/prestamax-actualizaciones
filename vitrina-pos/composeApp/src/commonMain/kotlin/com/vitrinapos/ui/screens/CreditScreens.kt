@@ -295,13 +295,15 @@ fun CreditLimitDialog(client: Client, onDone: () -> Unit) {
             }
         },
         confirmButton = {
+            val saving = com.vitrinapos.ui.components.rememberSaving()
             Button(onClick = {
+                if (saving) return@Button
                 scope.launch {
                     runCatching { app.repo.setCreditLimit(client, limit ?: 0) }
                         .onSuccess { app.toast(if ((limit ?: 0) > 0) "Crédito aprobado" else "Sin crédito"); onDone() }
                         .onFailure { app.toast(it.message ?: "No se pudo guardar") }
                 }
-            }) { Text("Guardar") }
+            }) { com.vitrinapos.ui.components.SavingLabel("Guardar", saving) }
         },
         dismissButton = { TextButton(onClick = onDone) { Text("Cancelar") } },
     )

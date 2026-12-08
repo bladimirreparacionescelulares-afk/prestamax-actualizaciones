@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -684,6 +685,24 @@ fun rememberSafeScope(): kotlinx.coroutines.CoroutineScope {
         object : kotlinx.coroutines.CoroutineScope {
             override val coroutineContext get() = base.coroutineContext + com.vitrinapos.data.UiTap()
         }
+    }
+}
+
+/** Si se está guardando algo que pidió un toque (para que los botones de guardar lo muestren). */
+@Composable
+fun rememberSaving(): Boolean {
+    val n by LocalAppState.current.repo.working.collectAsState()
+    return n > 0
+}
+
+/** Texto de un botón de guardar: con una ruedita y "Guardando…" mientras trabaja, para que no se toque otra vez. */
+@Composable
+fun SavingLabel(text: String, saving: Boolean, color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified) {
+    if (!saving) { Text(text, fontWeight = FontWeight.Bold, color = color); return }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = androidx.compose.material3.LocalContentColor.current)
+        Spacer(Modifier.width(10.dp))
+        Text("Guardando…", fontWeight = FontWeight.Bold, color = color)
     }
 }
 

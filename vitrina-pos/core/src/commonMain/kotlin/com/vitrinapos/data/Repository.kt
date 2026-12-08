@@ -850,9 +850,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         if (repeated) throw RepeatedTap()
         var ok = false
+        // La pantalla muestra "Guardando…" desde el toque (no solo mientras se habla con la nube): así nadie toca otra vez
+        // creyendo que no pasó nada.
+        working.update { it + 1 }
         try {
             return block().also { ok = true }
         } finally {
+            working.update { it - 1 }
             synchronized(running) {
                 if (running[key] == tap) running.remove(key)
                 if (ok && keepMs > 0) done[key] = tap to System.currentTimeMillis()

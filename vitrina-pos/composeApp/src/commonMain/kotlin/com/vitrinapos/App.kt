@@ -345,13 +345,18 @@ private fun MainShell(app: AppState) {
 private fun WorkingBar(app: AppState) {
     val n by app.repo.working.collectAsState()
     var show by remember { mutableStateOf(false) }
-    LaunchedEffect(n > 0) { if (n > 0) { kotlinx.coroutines.delay(400); show = true } else show = false }
+    // Casi enseguida: si tarda, la persona ve que su toque sí se recibió.
+    LaunchedEffect(n > 0) { if (n > 0) { kotlinx.coroutines.delay(150); show = true } else show = false }
     Box(Modifier.fillMaxSize()) {
         androidx.compose.animation.AnimatedVisibility(show, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
             androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
         }
-        // El aviso va abajo, sobre el contenido y sin tapar el título ni los botones de guardar.
-        androidx.compose.animation.AnimatedVisibility(show, Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+        // El aviso va abajo, sobre el contenido y sin tapar el título ni los botones de guardar. En una ventana flotante
+        // que no toma el foco: así se ve también encima de las ventanas pequeñas (límite de crédito, confirmar…).
+        if (show) androidx.compose.ui.window.Popup(
+            alignment = Alignment.BottomCenter, offset = androidx.compose.ui.unit.IntOffset(0, -with(androidx.compose.ui.platform.LocalDensity.current) { 104.dp.roundToPx() }),
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+        ) {
             androidx.compose.material3.Surface(
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp,
@@ -359,7 +364,7 @@ private fun WorkingBar(app: AppState) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
                     androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
-                    Text("Guardando en la nube…", fontSize = 13.sp, color = MaterialTheme.colorScheme.inverseOnSurface)
+                    Text("Guardando…", fontSize = 13.sp, color = MaterialTheme.colorScheme.inverseOnSurface)
                 }
             }
         }
