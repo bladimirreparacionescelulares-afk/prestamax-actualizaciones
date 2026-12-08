@@ -2516,8 +2516,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun paymentResultLocal(op: Op.SetPaymentResult, now: Long) {
         val p = db.paymentQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro no existe")
         // El banco puede avisar dos veces: lo primero que llegó manda.
-        // (Si el banco aprueba tarde, después de que el cobro venció, igual se anota: el dinero ya se cobró.)
-        if (p.status != Payments.PENDING && !(p.status == Payments.EXPIRED && op.status == Payments.APPROVED)) return
+        // (Si el banco aprueba tarde, después de que el cobro venció o se dio por rechazado, igual se anota: el dinero ya se cobró.
+        // La nube solo manda una aprobación comprobada: firma del banco o consulta. La práctica no cobra: un rechazo suyo no revive.)
+        val late = op.status == Payments.APPROVED && (p.status == Payments.EXPIRED || (p.status == Payments.DECLINED && p.provider != Payments.PRACTICE))
+        if (p.status != Payments.PENDING && !late) return
         if (op.status !in setOf(Payments.APPROVED, Payments.DECLINED, Payments.EXPIRED)) throw RuleException("Estado no válido")
         db.paymentQueries.setResult(op.status, op.authCode.take(20), op.card.take(30), op.ref.take(60), op.message.take(160), now, p.id)
         if (op.status == Payments.APPROVED) p.linkId?.let { linkPaid(it, p, op, now) }

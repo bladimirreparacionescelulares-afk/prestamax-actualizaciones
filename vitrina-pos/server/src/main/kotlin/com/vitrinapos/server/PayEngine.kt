@@ -37,8 +37,11 @@ import javax.crypto.spec.SecretKeySpec
 /** Claves de un proveedor, guardadas cifradas en la nube del negocio (nunca vuelven a la app). */
 @Serializable data class PayCreds(val provider: String, val env: String, val fields: Map<String, String>)
 
-/** Lo que el banco dijo de un cobro. */
-data class PayOutcome(val status: String, val authCode: String = "", val card: String = "", val ref: String = "", val message: String = "")
+/**
+ * Lo que el banco dijo de un cobro. [verified] = false cuando la respuesta no se pudo comprobar (firma mala, otro pedido):
+ * no se anota, para que nadie pueda dar por rechazado un cobro ajeno. PENDING = el banco dice que todavía no se completó.
+ */
+data class PayOutcome(val status: String, val authCode: String = "", val card: String = "", val ref: String = "", val message: String = "", val verified: Boolean = true)
 
 class PayEngine(private val tenants: Tenants) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -98,9 +101,9 @@ class PayEngine(private val tenants: Tenants) {
             val text = listOf("OrderNumber", "Amount", "AuthorizationCode", "DateTime", "ResponseCode", "IsoCode", "ResponseMessage", "ErrorDescription", "RRN")
                 .joinToString("") { p[it].orEmpty() } + key
             val good = Secure.same(hmac512(key, text.toByteArray(Charsets.UTF_16LE)), p["AuthHash"].orEmpty().lowercase())
-            if (!good) return PayOutcome(Payments.DECLINED, message = "La respuesta del banco no tiene una firma válida")
+            if (!good) return PayOutcome(Payments.DECLINED, message = "La respuesta del banco no tiene una firma válida", verified = false)
             if (p["OrderNumber"] != order || p["Amount"]?.trimStart('0')?.ifBlank { "0" } != amount.toString())
-                return PayOutcome(Payments.DECLINED, message = "La respuesta del banco no corresponde a este cobro")
+                return PayOutcome(Payments.DECLINED, message = "La respuesta del banco no corresponde a este cobro", verified = false)
             val ok = p["ResponseCode"].equals("ISO8583", true) && p["IsoCode"] == "00"
             return PayOutcome(
                 if (ok) Payments.APPROVED else Payments.DECLINED, p["AuthorizationCode"].orEmpty(), maskCard(p["CardNumber"].orEmpty()),
@@ -191,14 +194,42 @@ class PayEngine(private val tenants: Tenants) {
         return id to link
     }
 
-    /** Cobra el pedido aprobado; solo vale si quedó COMPLETED por el monto exacto en dólares. */
-    fun paypalCapture(k: PaypalKeys, orderId: String, usd: Long): PayOutcome {
+    /**
+     * Cobra el pedido aprobado; solo vale si quedó COMPLETED por el monto exacto en dólares.
+     * Si PayPal no responde (o responde con error), se le pregunta cómo quedó el pedido: pudo haberse cobrado igual.
+     * null = no se pudo saber (el pago queda abierto y la revisión de fondo lo vuelve a consultar).
+     */
+    fun paypalCapture(k: PaypalKeys, orderId: String, usd: Long): PayOutcome? {
         val (code, text) = runCatching { paypalHttp("POST", paypalBase(k) + "/v2/checkout/orders/$orderId/capture", "{}",
             mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Content-Type" to "application/json", "PayPal-Request-Id" to "cap-$orderId")) }
-            .getOrElse { return PayOutcome(Payments.DECLINED, message = "No se pudo confirmar con PayPal") }
-        val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return PayOutcome(Payments.DECLINED, message = "PayPal no respondió bien ($code)")
+            .getOrElse { return paypalOrder(k, orderId, usd) }
+        val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+        if (j == null || code !in 200..299) return paypalOrder(k, orderId, usd)?.let { if (it.status == Payments.PENDING) PayOutcome(Payments.DECLINED, message = "PayPal no completó el pago") else it }
+        return paypalOutcome(j, orderId, usd)
+    }
+
+    /**
+     * Consulta un pedido de PayPal sin cobrarlo: APPROVED si ya se cobró por el monto exacto, DECLINED si se anuló,
+     * PENDING si el cliente no lo terminó, EXPIRED si PayPal ya no lo tiene; null si no se pudo saber.
+     */
+    fun paypalOrder(k: PaypalKeys, orderId: String, usd: Long): PayOutcome? {
+        val (code, text) = runCatching { paypalHttp("GET", paypalBase(k) + "/v2/checkout/orders/$orderId", null,
+            mapOf("Authorization" to "Bearer ${paypalToken(k)}", "Accept" to "application/json")) }.getOrNull() ?: return null
+        if (code == 404) return PayOutcome(Payments.EXPIRED, message = "PayPal ya no tiene ese pedido")
+        if (code !in 200..299) return null
+        val j = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
+        return when (j["status"]?.jsonPrimitive?.contentOrNull) {
+            "COMPLETED" -> paypalOutcome(j, orderId, usd)
+            "VOIDED" -> PayOutcome(Payments.DECLINED, message = "PayPal anuló el pedido")
+            null -> null
+            else -> PayOutcome(Payments.PENDING, message = "El pago no se completó en PayPal")
+        }
+    }
+
+    /** Lee un pedido de PayPal (respuesta del cobro o de la consulta): vale si quedó COMPLETED por el monto exacto en dólares. */
+    private fun paypalOutcome(j: JsonObject, orderId: String, usd: Long): PayOutcome {
         val cap = runCatching { j["purchase_units"]!!.jsonArray[0].jsonObject["payments"]!!.jsonObject["captures"]!!.jsonArray[0].jsonObject }.getOrNull()
-        val ok = code in 200..299 && j["status"]?.jsonPrimitive?.contentOrNull == "COMPLETED" && cap?.get("status")?.jsonPrimitive?.contentOrNull == "COMPLETED"
+        val ok = j["status"]?.jsonPrimitive?.contentOrNull == "COMPLETED" && cap?.get("status")?.jsonPrimitive?.contentOrNull == "COMPLETED"
         val value = cap?.get("amount")?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull
         val cur = cap?.get("amount")?.jsonObject?.get("currency_code")?.jsonPrimitive?.contentOrNull
         if (!ok) return PayOutcome(Payments.DECLINED, message = "PayPal no completó el pago")
@@ -291,13 +322,52 @@ class PayEngine(private val tenants: Tenants) {
         return id
     }
 
-    /** Cierra los cobros que nadie terminó. Devuelve si quedan pendientes. */
+    /**
+     * Cierra los cobros que nadie terminó. Devuelve si quedan pendientes.
+     * Antes de darlos por vencidos se le pregunta al banco (CardNET o PayPal): si el cliente pagó y cerró la página, el pago se anota.
+     * Si el banco no responde, se espera hasta una hora más antes de soltar la hora (Azul no tiene consulta: una aprobación
+     * firmada que llegue tarde igual se anota).
+     */
     fun sweep(repo: Repository, now: Long = System.currentTimeMillis()): Boolean {
-        val before = now - Payments.HOLD_MINUTES * 60_000
+        var before = now - Payments.HOLD_MINUTES * 60_000
+        for (p in repo.db.paymentQueries.stale(before).executeAsList()) {
+            if (p.provider != Payments.CARDNET && p.provider != Payments.PAYPAL) continue
+            val o = checked(repo, p, now)
+            if (o?.status == Payments.APPROVED) { record(repo, p, o); repo.metaPut("paysk.${p.id}", "") }
+            else if (o == null && p.createdAt > now - (Payments.HOLD_MINUTES + 60) * 60_000) before = minOf(before, p.createdAt)
+        }
         if (repo.db.paymentQueries.stale(before).executeAsList().isNotEmpty())
             repo.applyLocal(Op.ExpirePayments(before), "Nube", "Nube", MAIN_BRANCH)
         return repo.db.paymentQueries.stale(now + 1).executeAsList().isNotEmpty()
     }
+
+    /** Última consulta al banco de cada cobro (orden → hora y respuesta): las páginas llaman [sweep] seguido y no hay que preguntar cada vez. */
+    private val lastCheck = ConcurrentHashMap<String, Pair<Long, PayOutcome?>>()
+    private fun checked(repo: Repository, p: Payment, now: Long): PayOutcome? {
+        lastCheck[p.orderNumber]?.let { (at, o) -> if (now - at in 0 until 2 * 60_000) return o }
+        if (lastCheck.size > 5_000) lastCheck.clear()
+        return gatewayStatus(repo, p).also { lastCheck[p.orderNumber] = now to it }
+    }
+
+    /**
+     * Pregunta al banco cómo terminó un cobro de un negocio (sin cobrar nada). Solo CardNET y PayPal tienen consulta.
+     * null = no se pudo saber (o el proveedor no tiene consulta).
+     */
+    fun gatewayStatus(repo: Repository, p: Payment): PayOutcome? = runCatching {
+        val saved = repo.metaGet("paysk.${p.id}").orEmpty()
+        when (p.provider) {
+            Payments.CARDNET -> {
+                val c = creds(repo, Payments.CARDNET) ?: return null
+                val (session, sk) = saved.split('|').let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+                if (session.isBlank()) PayOutcome(Payments.EXPIRED, message = "No llegó a la página del banco") else cardnetResult(c, session, sk)
+            }
+            Payments.PAYPAL -> {
+                val k = paypalKeysOf(repo) ?: return null
+                if (saved.isBlank()) PayOutcome(Payments.EXPIRED, message = "No llegó a PayPal") else paypalOrder(k, saved, p.usd)
+            }
+            else -> null
+        }
+    }.getOrNull()
 
     fun record(repo: Repository, p: Payment, o: PayOutcome) {
         repo.applyLocal(Op.SetPaymentResult(p.id, o.status, o.authCode, o.card, o.message, o.ref), "Nube", "Nube", MAIN_BRANCH)

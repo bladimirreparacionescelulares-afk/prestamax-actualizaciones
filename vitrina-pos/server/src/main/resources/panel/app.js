@@ -665,6 +665,7 @@ window.addEventListener("resize", () => {
 // ---------- Cobros (2.8) ----------
 const METHOD = { transferencia: "Transferencia", azul: "Tarjeta (Azul)", paypal: "PayPal", manual: "Registrado en el panel",
   "tarjeta-azul": "Tarjeta (Azul)", "tarjeta-cardnet": "Tarjeta (CardNET)", practica: "Práctica (no se cobró)" };
+const ONLINE_STATE = { en_linea: '<span class="pill GRACE">Sin terminar</span>', cancelado: '<span class="pill READ_ONLY">Cancelado</span>', practica: '<span class="pill TRIAL">Práctica</span>' };
 const usd = (c) => "US$ " + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const monthsTxt = (m) => m === 12 ? "1 año" : m === 1 ? "1 mes" : m + " meses";
 const planName = (id) => plans.find((p) => p.id === id)?.name || id;
@@ -674,6 +675,7 @@ async function renderBilling() {
   let b;
   try { b = await api("/cobros"); } catch (err) { $("view").innerHTML = `<h2>Cobros</h2><p class="error">${esc(err.message)}</p>`; return; }
   const st = b.settings;
+  const online = b.online || [];
   $("view").innerHTML = `
     <div class="health">
       <div class="hcard"><div class="k">Cobrado este mes</div><div class="v">${money(b.paidMonth).replace(".00", "")}</div><div class="s">${b.paidMonthCount} ${b.paidMonthCount === 1 ? "pago" : "pagos"}</div></div>
@@ -711,6 +713,14 @@ async function renderBilling() {
         <div class="row-btns end"><button class="btn solid" id="bs-save">Guardar</button></div>
       </div>
     </div>
+    <div class="card" style="margin-top:14px"><h2>Pagos en línea sin confirmar</h2>
+      <p class="small muted">De los últimos 7 días. Cada 15 minutos se le pregunta a CardNET y a PayPal por los que no terminaron: si se cobraron, el plan se extiende solo. Azul no permite consultar: revísalo en su portal y apruébalo aquí.</p>
+      ${online.length ? online.map((p) => `<div class="pend">
+        <div class="grow"><div class="t">${esc(p.businessName)} · ${money(p.amount)}${p.usd ? " · " + usd(p.usd) : ""} ${ONLINE_STATE[p.state] || ""}</div>
+          <div class="small muted">${esc(METHOD[p.method] || p.method)} · ${esc(planName(p.plan))} · ${monthsTxt(p.months)} · ${ago(p.at)}${p.order ? " · orden " + esc(p.order) : ""}${p.note ? " · " + esc(p.note) : ""}</div></div>
+        ${p.state !== "practica" && (p.method === "tarjeta-cardnet" || p.method === "paypal") ? `<button class="btn small" data-verify="${p.id}">Verificar con el banco</button>` : ""}
+        ${p.state !== "practica" ? `<button class="btn solid small" data-online-approve="${p.id}">Aprobar</button>` : ""}</div>`).join("")
+        : `<p class="muted">No hay pagos en línea sin confirmar.</p>`}</div>
     <div class="card" style="margin-top:14px"><h2>Últimos pagos</h2>
       ${b.recent.length ? `<div class="tablewrap"><table><tr><th>Fecha</th><th>Negocio</th><th>Plan</th><th>Cómo</th><th>Monto</th><th>Estado</th><th>Hasta</th></tr>
       ${b.recent.map((p) => `<tr><td>${date(p.at)}</td><td><b>${esc(p.businessName)}</b></td><td>${esc(planName(p.plan))} · ${monthsTxt(p.months)}</td><td>${esc(METHOD[p.method] || p.method)}${p.card && p.card !== "PayPal" ? " · " + esc(p.card) : ""}${p.usd ? " · " + usd(p.usd) : ""}</td>
@@ -720,6 +730,19 @@ async function renderBilling() {
     const p = b.pending.find((x) => x.id === +btn.dataset.approve);
     if (!confirm(`¿Aprobar ${money(p.amount)} de ${p.businessName}? Su plan se extiende ${monthsTxt(p.months)}.`)) return;
     try { await api(`/cobros/${p.id}/aprobar`, { method: "POST", body: {} }); toast("Pago aprobado: se le envió el recibo"); await load(); renderBilling(); } catch (err) { toast(err.message); }
+  }));
+  document.querySelectorAll("[data-verify]").forEach((btn) => btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      const p = await api(`/cobros/${btn.dataset.verify}/verificar`, { method: "POST", body: {} });
+      toast(p.state === "aprobado" ? "El banco confirmó el pago: el plan quedó extendido" : p.state === "cancelado" ? "El banco dice que no se cobró" : "El banco todavía no confirma el pago");
+      renderBilling();
+    } catch (err) { toast(err.message); btn.disabled = false; }
+  }));
+  document.querySelectorAll("[data-online-approve]").forEach((btn) => btn.addEventListener("click", async () => {
+    const p = online.find((x) => x.id === +btn.dataset.onlineApprove);
+    if (!confirm(`¿Ya viste en el portal del banco que se cobraron ${money(p.amount)} de ${p.businessName}${p.order ? " (orden " + p.order + ")" : ""}? Su plan se extiende ${monthsTxt(p.months)}.`)) return;
+    try { await api(`/cobros/${p.id}/aprobar`, { method: "POST", body: {} }); toast("Pago aprobado: se le envió el recibo"); renderBilling(); } catch (err) { toast(err.message); }
   }));
   document.querySelectorAll("[data-reject]").forEach((btn) => btn.addEventListener("click", async () => {
     const note = prompt("¿Por qué lo rechazas? (le llega al cliente por correo)", "No encontramos la transferencia");

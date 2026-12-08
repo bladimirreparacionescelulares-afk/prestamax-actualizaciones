@@ -62,6 +62,11 @@ fun main() {
         // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.
         runCatching { server.compactAll() }.onFailure { log.error("Falló la compactación del registro de cambios", it) }
     }, java.time.Duration.between(now, next).toMinutes(), 24 * 60, TimeUnit.MINUTES)
+    // Pagos del plan en línea que el cliente no terminó de ver (cerró la pestaña, falló la consulta): se le pregunta al banco
+    // al arrancar y cada 15 minutos; si se cobraron, el plan se extiende (una sola vez por pago).
+    scheduler.scheduleWithFixedDelay({
+        runCatching { server.billing.reconcile() }.onFailure { log.error("Falló la revisión de pagos en línea", it) }
+    }, 1, 15, TimeUnit.MINUTES)
     // Si el servidor estuvo apagado a esa hora y la última copia tiene más de un día, se hace una al arrancar.
     if (System.currentTimeMillis() - backups.state().lastRun > 26 * 3_600_000L) scheduler.schedule({
         runCatching { backups.runAll(control.allBusinesses().map { it.id }) }.onFailure { log.error("Fallaron las copias al arrancar", it) }

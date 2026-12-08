@@ -321,8 +321,8 @@ class Reservas(private val s: VitrinaServer) {
             ?: return PayHtml.back(bookingLink(call, b, bk), "El negocio ya no cobra depósitos en línea${if (paypal) " con PayPal" else " con tarjeta"}. Escríbele por WhatsApp.")
         val tries = b.repo.db.paymentQueries.byBooking(bk.id).executeAsList()
         if (tries.size >= 6) return PayHtml.back(bookingLink(call, b, bk), "Hiciste muchos intentos. Escríbele al negocio por WhatsApp.")
-        // Un intento abierto anterior se cierra: cuenta el nuevo (si el banco aprueba el viejo igual se anota).
-        tries.filter { it.status == Payments.PENDING }.forEach { pay.record(b.repo, it, PayOutcome(Payments.DECLINED, message = "Volvió a intentar")) }
+        // Un intento anterior sigue abierto (no se da por rechazado sin que el banco lo diga): si el banco lo aprueba, se anota;
+        // si los dos se aprueban, el segundo queda por devolver. Al vencer, el barrido le pregunta al banco antes de cerrarlo.
         val p = startDeposit(b, bk, provider, if (paypal) usdOf(b, bk.deposit) else 0)
         return bankPage(call, b, p, "${origin(call)}/v1/pago/${b.settings.bookingSlug}/${p.orderNumber}")
     }
@@ -368,10 +368,15 @@ class Reservas(private val s: VitrinaServer) {
         return bookingLink(call, b, bk) + "&pago=" + (if (outcome?.status == Payments.APPROVED) "ok" else "no")
     }
 
-    /** Revisa lo que dijo el banco (firma de Azul, consulta a CardNET o la práctica) y lo anota. */
+    /**
+     * Revisa lo que dijo el banco (firma de Azul, consulta a CardNET o a PayPal, o la práctica) y lo anota.
+     * Solo se anota lo comprobado: volver por "cancelar" o una respuesta sin firma no rechaza el cobro (sigue abierto hasta que venza).
+     */
     private fun settle(b: Biz, p: Payment, result: String, params: Map<String, String>): PayOutcome? {
         val outcome: PayOutcome? = when {
-            result == "cancelado" -> PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
+            result == "cancelado" && p.provider == Payments.PRACTICE -> PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
+            // Volvió por "cancelar": se le pregunta al banco por si igual se cobró; si no, el cobro sigue abierto.
+            result == "cancelado" -> pay.gatewayStatus(b.repo, p)?.takeIf { it.status == Payments.APPROVED }
             p.provider == Payments.PRACTICE -> {
                 if (!b.settings.payPractice) PayOutcome(Payments.DECLINED, message = "La práctica está apagada")
                 else if (params["r"] == "ok") PayOutcome(Payments.APPROVED, "PR" + Secure.digits(4), if (p.usd > 0) "PayPal (práctica)" else "Visa ••1111", "PRACTICA")
@@ -382,7 +387,7 @@ class Reservas(private val s: VitrinaServer) {
                 val orderId = b.repo.metaGet("paysk.${p.id}").orEmpty()
                 val k = pay.paypalKeysOf(b.repo)
                 if (k == null || orderId.isBlank()) null
-                else if (params["token"]?.let { it != orderId } == true) PayOutcome(Payments.DECLINED, message = "La respuesta de PayPal no corresponde a este pago")
+                else if (params["token"]?.let { it != orderId } == true) null
                 else pay.paypalCapture(k, orderId, p.usd)
             }
             else -> {
@@ -391,11 +396,13 @@ class Reservas(private val s: VitrinaServer) {
                 if (c == null || session.isBlank()) null else pay.cardnetResult(c, session, sk)
             }
         }
-        if (outcome != null) {
-            pay.record(b.repo, p, outcome)
+        // Vencido o sin terminar: lo cierra el barrido (que respeta otro intento abierto de la misma reserva).
+        val known = outcome?.takeIf { it.verified && (it.status == Payments.APPROVED || it.status == Payments.DECLINED) }
+        if (known != null) {
+            pay.record(b.repo, p, known)
             if (p.provider == Payments.CARDNET || p.provider == Payments.PAYPAL) b.repo.metaPut("paysk.${p.id}", "")
         }
-        return outcome
+        return known
     }
 
     // ---------- Enlaces de pago ----------
@@ -461,7 +468,7 @@ class Reservas(private val s: VitrinaServer) {
             ?: return PayHtml.back(back, "El negocio ya no cobra ese enlace${if (paypal) " con PayPal" else " con tarjeta"}. Escríbele por WhatsApp.")
         val tries = b.repo.db.paymentQueries.byLink(l.id).executeAsList()
         if (tries.size >= 10) return PayHtml.back(back, "Hiciste muchos intentos. Escríbele al negocio por WhatsApp.")
-        tries.filter { it.status == Payments.PENDING }.forEach { pay.record(b.repo, it, PayOutcome(Payments.DECLINED, message = "Volvió a intentar")) }
+        // Los intentos anteriores siguen abiertos: si el banco aprueba uno, se anota (y un pago repetido queda por devolver).
         val env = if (provider == Payments.PRACTICE) Payments.PRACTICE else pay.creds(b.repo, provider)?.env
             ?: return PayHtml.back(back, "El negocio no tiene el cobro en línea listo. Escríbele por WhatsApp.")
         val pid = pay.start(b.id, b.repo, Op.StartPayment(Payments.LINK, provider, env, pay.newOrder(), null, null, l.clientName, l.phone,

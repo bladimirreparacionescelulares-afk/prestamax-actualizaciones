@@ -150,14 +150,38 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         u("UPDATE pago SET estado = 'pendiente', tarjeta = ?, referencia = ? WHERE id = ? AND estado IN ('en_linea', 'cancelado')", card.take(30), reference.take(80), id) == 1
     fun onlineFailed(id: Long, note: String): Boolean =
         u("UPDATE pago SET estado = 'cancelado', nota = ?, resuelto = now() WHERE id = ? AND estado = 'en_linea'", note.take(300), id) == 1
+    /** Pago de práctica aprobado: queda anotado como 'practica' (no se cobró nada y el plan no se extiende). */
+    fun onlinePractice(id: Long, card: String, reference: String): Boolean =
+        u("UPDATE pago SET estado = 'practica', tarjeta = ?, referencia = ?, nota = 'Práctica: no se cobró y el plan no cambió', resuelto = now() WHERE id = ? AND estado = 'en_linea'",
+            card.take(30), reference.take(80), id) == 1
+    /**
+     * Pagos en línea por revisar con el banco: los que siguen 'en_linea' (desde [openSince]), los cancelados hace poco con
+     * CardNET o PayPal (desde [cancelledSince]: pudo cobrarse igual) y los que el banco ya aprobó pero no se aplicaron.
+     */
+    fun onlineToCheck(openSince: Long, cancelledSince: Long): List<PaymentInfo> = q("""$paySelect WHERE (p.estado = 'en_linea' AND p.creado >= ?)
+        OR (p.estado = 'cancelado' AND p.creado >= ? AND p.metodo IN ('tarjeta-cardnet', 'paypal'))
+        OR (p.estado = 'pendiente' AND p.metodo IN ('tarjeta-azul', 'tarjeta-cardnet', 'paypal')) ORDER BY p.id""", Timestamp(openSince), Timestamp(cancelledSince)) { payRow(it) }
+    /** Pagos en línea sin terminar, cancelados o de práctica (para que el panel los vea y los resuelva). */
+    fun onlineRecent(since: Long, limit: Int = 50): List<PaymentInfo> =
+        q("$paySelect WHERE p.estado IN ('en_linea', 'cancelado', 'practica') AND p.creado >= ? ORDER BY p.creado DESC LIMIT ?", Timestamp(since), limit) { payRow(it) }
 
     fun payment(id: Long): PaymentInfo? = q("$paySelect WHERE p.id = ?", id) { payRow(it) }.firstOrNull()
     fun paymentReceipt(id: Long): String? = q("SELECT comprobante FROM pago WHERE id = ?", id) { it.getString(1) }.firstOrNull()?.takeIf { it.isNotBlank() }
-    fun paymentsOf(business: Long, limit: Int = 24): List<PaymentInfo> = q("$paySelect WHERE p.negocio_id = ? AND p.estado NOT IN ('en_linea', 'cancelado') ORDER BY p.creado DESC LIMIT ?", business, limit) { payRow(it) }
+    fun paymentsOf(business: Long, limit: Int = 24): List<PaymentInfo> = q("$paySelect WHERE p.negocio_id = ? AND p.estado NOT IN ('en_linea', 'cancelado', 'practica') ORDER BY p.creado DESC LIMIT ?", business, limit) { payRow(it) }
     fun payments(state: String?, limit: Int = 50): List<PaymentInfo> =
-        if (state == null) q("$paySelect WHERE p.estado NOT IN ('en_linea', 'cancelado') ORDER BY p.creado DESC LIMIT ?", limit) { payRow(it) }
+        if (state == null) q("$paySelect WHERE p.estado NOT IN ('en_linea', 'cancelado', 'practica') ORDER BY p.creado DESC LIMIT ?", limit) { payRow(it) }
         else q("$paySelect WHERE p.estado = ? ORDER BY p.creado DESC LIMIT ?", state, limit) { payRow(it) }
     fun paidSince(since: Long): Pair<Long, Int> = q("SELECT COALESCE(SUM(monto), 0), COUNT(*) FROM pago WHERE estado = 'aprobado' AND resuelto >= ?", Timestamp(since)) { it.getLong(1) to it.getInt(2) }.first()
+
+    /**
+     * Aprueba un pago pendiente y extiende el plan en una sola transacción: o quedan las dos cosas o ninguna.
+     * Devuelve false si ya estaba resuelto (dos clics o dos avisos del banco): nunca se acredita dos veces.
+     */
+    fun approvePayment(id: Long, business: Long, note: String, until: Long): Boolean = tx { c ->
+        if (c.u("UPDATE pago SET estado = 'aprobado', nota = ?, hasta = ?, resuelto = now() WHERE id = ? AND estado = 'pendiente'", note.take(300), Timestamp(until), id) != 1) return@tx false
+        c.u("UPDATE suscripcion SET pagado_hasta = ? WHERE negocio_id = ?", Timestamp(until), business)
+        true
+    }
 
     /** Resuelve un pago pendiente. Devuelve false si ya estaba resuelto (dos clics o dos avisos del banco). */
     fun resolvePayment(id: Long, approved: Boolean, note: String, until: Long?): Boolean =

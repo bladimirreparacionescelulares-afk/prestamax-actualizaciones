@@ -30,6 +30,8 @@ import java.time.ZonedDateTime
 data class AdminBilling(
     val paidMonth: Long, val paidMonthCount: Int, val dueMonth: Long, val dueMonthCount: Int, val inGrace: Int,
     val pending: List<PaymentInfo>, val recent: List<PaymentInfo>, val settings: BillingSettings,
+    /** Pagos en línea sin terminar, cancelados o de práctica de los últimos días (para verificarlos con el banco o aprobarlos a mano). */
+    val online: List<PaymentInfo> = emptyList(),
 )
 
 /**
@@ -189,35 +191,109 @@ class Billing(private val s: VitrinaServer) {
     /** El cliente vuelve del banco o de PayPal: se revisa la respuesta y, si pagó, el plan se extiende al momento. */
     fun back(tok: String, res: String, params: Map<String, String>): String {
         val p = paymentOf(tok)
-        if (p.state != "en_linea") return resultPage(p)
+        // Un pago cancelado todavía puede recibir una aprobación comprobada (el banco cobró aunque la vuelta falló).
+        if (p.state != "en_linea" && p.state != "cancelado") return resultPage(p)
         val o: PayOutcome? = when {
-            res == "cancelado" -> PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
-            p.method == "practica" -> if (!practiceOn()) PayOutcome(Payments.DECLINED, message = "La práctica está apagada")
+            p.method == "practica" -> if (res == "cancelado") PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
+                else if (!practiceOn()) PayOutcome(Payments.DECLINED, message = "La práctica está apagada")
                 else if (params["r"] == "ok") PayOutcome(Payments.APPROVED, "PR" + Secure.digits(4), if (p.usd > 0) "PayPal (práctica)" else "Visa ••1111", "PRACTICA")
                 else PayOutcome(Payments.DECLINED, message = "Fondos insuficientes (práctica)")
+            // Volvió por "cancelar": se le pregunta al banco por si igual se cobró (Azul no tiene consulta).
+            res == "cancelado" -> gatewayStatus(p)?.takeIf { it.status == Payments.APPROVED } ?: PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
             p.method == "tarjeta-azul" -> platformCreds(Payments.AZUL)?.let { PayEngine.azulCheck(it, params, p.order, p.amount) }
-            p.method == "tarjeta-cardnet" -> platformCreds(Payments.CARDNET)?.let { c ->
-                val (session, sk) = control.paymentSession(p.id).split('|').let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
-                if (session.isBlank()) null else s.pay.cardnetResult(c, session, sk)
-            }
+            p.method == "tarjeta-cardnet" -> gatewayStatus(p)
             p.method == "paypal" -> {
                 val orderId = control.paymentSession(p.id)
-                if (orderId.isBlank() || params["token"]?.let { it != orderId } == true) PayOutcome(Payments.DECLINED, message = "La respuesta de PayPal no corresponde a este pago")
+                if (orderId.isBlank() || params["token"]?.let { it != orderId } == true) PayOutcome(Payments.DECLINED, message = "La respuesta de PayPal no corresponde a este pago", verified = false)
                 else paypalCapture(orderId, p.usd)
             }
             else -> null
-        }
+        }?.takeIf { it.verified }
         if (o == null) return PayHtml.result(false, "No pudimos confirmar el pago", "Si te cobraron, escríbenos con la hora del pago y lo revisamos.")
+        // Ya cancelado, solo cuenta una aprobación; "todavía no se completó" deja el pago abierto para la revisión de fondo.
+        if ((p.state == "cancelado" && o.status != Payments.APPROVED) || o.status == Payments.PENDING) return resultPage(p)
+        settle(p, o)
+        return resultPage(control.payment(p.id)!!)
+    }
+
+    /**
+     * Anota lo que dijo el banco de un pago del plan. La práctica nunca extiende el plan (queda como 'practica').
+     * La aprobación es una sola vez por pago: [ControlStore.onlineApproved] y [approve] solo cambian un pago que no se había resuelto.
+     */
+    private fun settle(p: PaymentInfo, o: PayOutcome) {
         if (o.status == Payments.APPROVED) {
+            if (p.method == "practica") { control.onlinePractice(p.id, o.card, o.ref); return }
             if (control.onlineApproved(p.id, o.card, o.ref.ifBlank { o.authCode })) approve(p.id, "Pagado en línea" + (if (o.authCode.isNotBlank()) " · autorización ${o.authCode}" else ""))
         } else control.onlineFailed(p.id, o.message)
-        return resultPage(control.payment(p.id)!!)
+    }
+
+    /** Pregunta al banco cómo terminó un pago del plan (CardNET o PayPal; sin cobrar nada). null = no se pudo saber o no hay consulta (Azul). */
+    private fun gatewayStatus(p: PaymentInfo): PayOutcome? = runCatching {
+        when (p.method) {
+            "tarjeta-cardnet" -> {
+                val c = platformCreds(Payments.CARDNET) ?: return null
+                val (session, sk) = control.paymentSession(p.id).split('|').let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+                if (session.isBlank()) PayOutcome(Payments.EXPIRED, message = "No llegó a la página del banco") else s.pay.cardnetResult(c, session, sk)
+            }
+            "paypal" -> {
+                val orderId = control.paymentSession(p.id)
+                if (orderId.isBlank()) PayOutcome(Payments.EXPIRED, message = "No llegó a PayPal") else s.pay.paypalOrder(paypalKeys(), orderId, p.usd)
+            }
+            else -> null
+        }
+    }.getOrNull()
+
+    /**
+     * Revisión de fondo (cada 15 minutos y al arrancar): los pagos en línea que el cliente no terminó de ver (cerró la pestaña,
+     * falló la consulta, PayPal tardó) se le preguntan al banco y, si se cobraron, el plan se extiende una sola vez.
+     * Los que el banco ya aprobó pero no se aplicaron (se cortó entre los dos pasos) se aplican. Azul no tiene consulta:
+     * quedan en el panel para revisarlos a mano. Devuelve cuántos pagos se aprobaron.
+     */
+    fun reconcile(now: Long = System.currentTimeMillis()): Int {
+        var approved = 0
+        for (p in control.onlineToCheck(now - 7 * 86_400_000L, now - 48 * 3_600_000L)) {
+            runCatching { if (reconcileOne(p, now)) approved++ }.onFailure { log.warn("No se pudo revisar el pago {}: {}", p.id, it.message) }
+        }
+        if (approved > 0) log.info("Revisión de pagos en línea: {} aprobados", approved)
+        return approved
+    }
+
+    /** Revisa un pago con el banco. Devuelve si quedó aprobado en esta revisión. */
+    private fun reconcileOne(p: PaymentInfo, now: Long): Boolean {
+        if (p.state == "pendiente") {
+            if (p.method !in ONLINE) return false
+            return approve(p.id, "Pagado en línea (confirmado por el banco)").state == "aprobado"
+        }
+        if (p.method == "practica") {
+            // La práctica que nadie terminó se cierra a la hora.
+            if (p.state == "en_linea" && now - p.at > 3_600_000L) control.onlineFailed(p.id, "No se completó (práctica)")
+            return false
+        }
+        val o = gatewayStatus(p) ?: return false
+        if (o.status == Payments.APPROVED) {
+            if (!control.onlineApproved(p.id, o.card, o.ref.ifBlank { o.authCode })) return false
+            return approve(p.id, "Pagado en línea · confirmado por la revisión" + (if (o.authCode.isNotBlank()) " · autorización ${o.authCode}" else "")).state == "aprobado"
+        }
+        // El banco dice que no se cobró: se cierra (después de una hora, por si el cliente todavía está en la página del banco).
+        if (p.state == "en_linea" && now - p.at > 3_600_000L) control.onlineFailed(p.id, o.message.ifBlank { "No se completó" })
+        return false
+    }
+
+    /** El panel pide revisar ahora con el banco un pago en línea. */
+    fun verify(id: Long): PaymentInfo {
+        val p = control.payment(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese pago no existe")
+        if (p.method !in ONLINE || p.state !in setOf("en_linea", "cancelado", "pendiente")) throw ApiError(HttpStatusCode.Conflict, "Ese pago no se revisa con el banco")
+        if (p.method == "tarjeta-azul" && p.state != "pendiente")
+            throw ApiError(HttpStatusCode.Conflict, "Azul no permite consultar el pago: revísalo en su portal y, si se cobró, apruébalo aquí")
+        reconcileOne(p, System.currentTimeMillis())
+        return control.payment(id)!!
     }
 
     private fun resultPage(p: PaymentInfo): String = when (p.state) {
         "aprobado" -> PayHtml.result(true, "¡Pago recibido!", "Tu plan quedó pagado hasta el ${p.until?.let { date(it) }.orEmpty()}. " +
             "Te llegó el recibo por correo. Ya puedes cerrar esta página y volver a Vitrina POS.")
         "en_linea" -> PayHtml.result(false, "Este pago no terminó", "Vuelve a Vitrina POS y toca Pagar otra vez.")
+        "practica" -> PayHtml.result(true, "Pago de práctica aprobado", "Era una prueba: no se cobró nada y tu plan no cambió.")
         else -> PayHtml.result(false, "Tu pago no pasó", (p.note.ifBlank { "El banco no aprobó el pago" }) + ". Vuelve a Vitrina POS e inténtalo otra vez o con otra forma de pago.")
     }
 
@@ -244,14 +320,17 @@ class Billing(private val s: VitrinaServer) {
 
     fun receiptFile(id: Long): File? = control.paymentReceipt(id)?.let { File(receipts, File(it).name) }?.takeIf { it.exists() }
 
-    /** Aprueba un pago: extiende el plan y le manda el recibo al dueño. Si ya estaba resuelto, no hace nada. */
+    /**
+     * Aprueba un pago: extiende el plan y le manda el recibo al dueño. Si ya estaba resuelto, no hace nada.
+     * El pago y el plan se cambian juntos (una transacción): un corte no deja el pago aprobado sin el plan extendido.
+     * Un pago de práctica nunca extiende el plan.
+     */
     @Synchronized
     fun approve(id: Long, note: String = ""): PaymentInfo {
         val p = control.payment(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese pago no existe")
-        if (p.state != "pendiente") return p
+        if (p.state != "pendiente" || p.method == "practica") return p
         val until = newUntil(p.businessId, p.months)
-        if (!control.resolvePayment(id, true, note, until)) return control.payment(id)!!
-        control.setPaidUntil(p.businessId, until)
+        if (!control.approvePayment(id, p.businessId, note, until)) return control.payment(id)!!
         val done = control.payment(id)!!
         ownerEmail(p.businessId)?.let { to ->
             s.mailer.send(to, "Vitrina POS · Recibo de pago", """
@@ -267,6 +346,18 @@ class Billing(private val s: VitrinaServer) {
         }
         log.info("Pago {} aprobado: negocio {} hasta {}", id, p.businessId, date(until))
         return done
+    }
+
+    /**
+     * El panel aprueba un pago: un comprobante de transferencia, o un pago en línea que no terminó y que ya se vio cobrado
+     * en el portal del banco (como con Azul, que no tiene consulta). La práctica nunca extiende el plan.
+     */
+    fun approveFromPanel(id: Long): PaymentInfo {
+        val p = control.payment(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese pago no existe")
+        if (p.method == "practica") throw ApiError(HttpStatusCode.Conflict, "Un pago de práctica no extiende el plan")
+        if (p.state != "en_linea" && p.state != "cancelado") return approve(id)
+        control.onlineApproved(p.id, p.card, p.reference)
+        return approve(id, "Aprobado en el panel (revisado en el portal del banco)")
     }
 
     fun reject(id: Long, note: String): PaymentInfo {
@@ -290,7 +381,8 @@ class Billing(private val s: VitrinaServer) {
             if (until in now..monthEnd) { due += runCatching { amount(b.id, 1) }.getOrDefault(0); dueCount++ }
             if (Rules.state(sub, b.suspended, now, graceDays()) == PlanState.GRACE) grace++
         }
-        return AdminBilling(paid, count, due, dueCount, grace, control.payments("pendiente"), control.payments(null, 30).filter { it.state != "pendiente" }, settings())
+        return AdminBilling(paid, count, due, dueCount, grace, control.payments("pendiente"), control.payments(null, 30).filter { it.state != "pendiente" }, settings(),
+            control.onlineRecent(now - 7 * 86_400_000L))
     }
 
     /**
@@ -335,6 +427,8 @@ class Billing(private val s: VitrinaServer) {
             "membresias" to "Membresías", "pantalla" to "Pantalla de turnos", "comisiones" to "Comisiones")
         val METHOD = mapOf("transferencia" to "Transferencia o depósito", "azul" to "Tarjeta (Azul)", "paypal" to "PayPal", "manual" to "Registrado en el panel",
             "tarjeta-azul" to "Tarjeta (Azul)", "tarjeta-cardnet" to "Tarjeta (CardNET)", "practica" to "Práctica (no se cobró)")
+        /** Formas de pago en línea (el banco o PayPal confirman el cobro). */
+        val ONLINE = setOf("tarjeta-azul", "tarjeta-cardnet", "paypal")
         fun money(c: Long) = "RD$ " + String.format(java.util.Locale.US, "%,.2f", c / 100.0)
         fun usdText(c: Long) = "US$ " + String.format(java.util.Locale.US, "%,.2f", c / 100.0)
         fun months(m: Int) = if (m == 12) "1 año" else if (m == 1) "1 mes" else "$m meses"

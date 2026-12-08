@@ -57,6 +57,7 @@ import kotlin.test.assertTrue
 class CobrosTest {
     private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
     private lateinit var dbName: String
+    private lateinit var dbUrl: String
     private lateinit var server: VitrinaServer
     private val adminToken = "admin-" + Secure.token(16)
 
@@ -65,6 +66,7 @@ class CobrosTest {
         dbName = "vt_" + Secure.digits(10)
         DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
         val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
+        dbUrl = url
         val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), adminToken)
         server = VitrinaServer(cfg, ControlStore(url), Tenants(cfg.dataDir, cfg.masterKey), LogMailer())
     }
@@ -344,20 +346,23 @@ class CobrosTest {
         val one = v.options.first { it.months == 1 }
         assertEquals(Math.round(one.amount * 100.0 / 5935), one.usd)
 
-        // Tarjeta (práctica): va a la página, aprueba y el plan queda pagado al momento.
+        // Tarjeta (práctica): va a la página y aprueba, pero la práctica no cobra: el plan NO se extiende (queda anotada como práctica).
+        val before = server.control.subscription(s.biz)!!
         val start: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "tarjeta"), s.token, s.user).body()
         val path = start.url.substringAfter("://").substringAfter('/').let { "/$it" }
         assertTrue("Simular pago aprobado" in c.get(path).bodyAsText())
         val done = c.submitForm("$path/practica", parameters { append("r", "ok") }).bodyAsText()
-        assertTrue("¡Pago recibido!" in done, done)
+        assertTrue("Pago de práctica aprobado" in done && "no se cobró nada" in done, done)
         val after = view()
-        assertEquals("ACTIVE", after.state)
-        val paid = after.payments.first()
-        assertEquals("aprobado", paid.state)
-        assertEquals("Visa ••1111", paid.card)
-        // Volver a la misma página no cobra dos veces.
-        assertTrue("¡Pago recibido!" in c.submitForm("$path/practica", parameters { append("r", "ok") }).bodyAsText())
-        assertEquals(1, view().payments.count { it.state == "aprobado" })
+        assertEquals(v.state, after.state)
+        assertEquals(before.paidUntil, server.control.subscription(s.biz)!!.paidUntil)
+        assertEquals("practica", server.control.payment(start.paymentId)!!.state)
+        assertTrue(after.payments.none { it.state == "aprobado" })
+        // Volver a la misma página tampoco extiende nada; ni el panel puede aprobar una práctica.
+        c.submitForm("$path/practica", parameters { append("r", "ok") })
+        assertEquals(HttpStatusCode.Conflict, c.postJson("/admin/v1/cobros/${start.paymentId}/aprobar", "", adminToken).status)
+        assertEquals(before.paidUntil, server.control.subscription(s.biz)!!.paidUntil)
+        assertEquals("practica", server.billing.admin().online.single { it.id == start.paymentId }.state)
         // Una dirección inventada no existe.
         assertEquals(HttpStatusCode.NotFound, c.get("/v1/pago-plan/${start.paymentId}.malo").status)
 
@@ -393,7 +398,7 @@ class CobrosTest {
         val badPath = bad.url.substringAfter("://").substringAfter('/').let { "/$it" }
         c.get(badPath)
         assertTrue("no pasó" in c.get("$badPath/vuelta?token=ORD1").bodyAsText())
-        assertEquals(2, view().payments.count { it.state == "aprobado" })
+        assertEquals(1, view().payments.count { it.state == "aprobado" })
     }
 
     @Test
@@ -462,5 +467,177 @@ class CobrosTest {
         // Quitar PayPal apaga "También PayPal".
         c.postJson("/v1/cobros/cuenta/quitar", PayProviderReq(Payments.PAYPAL), s.token, s.user)
         assertEquals(false, repo.currentSettings().payDepositPaypal)
+    }
+
+    /** CardNET simulado: cada sesión nueva es S1, S2…; la consulta de cada una responde lo que diga [cardnet] (nada = todavía sin resultado). */
+    private val cardnet = HashMap<String, Pair<Int, String>>()
+    private fun fakeCardnet() {
+        var n = 0
+        server.pay.http = { method, url, _ ->
+            if (method == "POST") { n++; 200 to """{"SESSION":"S$n","session-key":"K$n"}""" }
+            else cardnet[url.substringAfter("/sessions/").substringBefore('?')] ?: (200 to "{}")
+        }
+    }
+    private val cardnetOk = 200 to """{"ResponseCode":"00","AuthorizationCode":"CN9988","RetrievalReferenceNumber":"777","CreditCardNumber":"5424********8810"}"""
+
+    @Test
+    fun intentoViejoAprobadoTarde() = testApplication {
+        val c = api()
+        val s = c.business()
+        val repo = server.tenants.repo(s.biz)
+        repo.seedWashServices()
+        val completo = repo.bookableServices(BookingKind.WASH).first { it.name == "Lavado completo" }.id
+        fakeCardnet()
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/cobros/cuenta", PayAccountReq(Payments.CARDNET, "TEST",
+            mapOf("merchantNumber" to "349000001", "merchantTerminal" to "77777777", "merchantType" to "7542", "merchantName" to "Lavadero Bladi")), s.token, s.user).status)
+        c.op(s, Op.SaveSettings(settings + mapOf("payDeposit" to "true", "payDepositProvider" to Payments.CARDNET)))
+        val tok = Reservas(server).token("lavadero-bladi", System.currentTimeMillis() - 10_000)
+        suspend fun book(h: Int, phone: String, ip: String): PubBooking = c.postJson("/v1/reservas/lavadero-bladi",
+            PubBookingReq(BookingKind.WASH, tomorrowAt(h), listOf(completo), "Ana Rosario", phone, "", VehicleType.YIPETA.name, "", "", "", tok), ip = ip).body()
+        val b = book(10, "8095550101", "10.0.1.1")
+        val bid = repo.bookingByCode(b.code)!!.id
+        fun tries() = repo.db.paymentQueries.byBooking(bid).executeAsList()
+
+        // Primer intento (S1); el cliente vuelve a intentar (S2): los anteriores NO se dan por rechazados, siguen abiertos.
+        c.get("/v1/reservas/lavadero-bladi/r/${b.code}/pagar?k=${b.secret}")
+        c.get("/v1/reservas/lavadero-bladi/r/${b.code}/pagar?k=${b.secret}")
+        val (a1, a2) = tries().takeLast(2)
+        assertTrue(tries().all { it.status == Payments.PENDING })
+        // Volver por "cancelar" sin que el banco diga nada no rechaza el cobro.
+        assertTrue(c.post("/v1/pago/lavadero-bladi/${a2.orderNumber}/cancelado").headers["Location"]!!.endsWith("&pago=no"))
+        assertEquals(Payments.PENDING, repo.db.paymentQueries.byId(a2.id).executeAsOne().status)
+        assertEquals(BookingStatus.HOLD, repo.bookingById(bid)!!.status)
+
+        // El banco aprueba el primer intento más tarde: se anota y la reserva queda pagada.
+        cardnet["S1"] = cardnetOk
+        assertTrue(c.post("/v1/pago/lavadero-bladi/${a1.orderNumber}/vuelta").headers["Location"]!!.endsWith("&pago=ok"))
+        assertEquals(Payments.APPROVED, repo.db.paymentQueries.byId(a1.id).executeAsOne().status)
+        assertEquals(b.deposit, repo.bookingById(bid)!!.paid)
+        assertTrue(repo.bookingById(bid)!!.status in setOf(BookingStatus.CONFIRMED, BookingStatus.NEW))
+
+        // El segundo también se cobró (dos pestañas) y el cliente cerró la página: el barrido le pregunta al banco antes de
+        // vencerlo; los dos pagos quedan anotados y el repetido, por devolver (no se pierde dinero ni se cuenta dos veces).
+        cardnet["S2"] = cardnetOk
+        server.pay.sweep(repo, System.currentTimeMillis() + 21 * 60_000)
+        val second = repo.db.paymentQueries.byId(a2.id).executeAsOne()
+        assertEquals(Payments.TO_REFUND, second.status)
+        assertEquals("Mastercard ••8810", second.card)
+        assertEquals(b.deposit, repo.bookingById(bid)!!.paid)
+
+        // Un rechazo comprobado no impide anotar una aprobación comprobada que llegue después.
+        val b2 = book(12, "8095550102", "10.0.1.2")
+        val bid2 = repo.bookingByCode(b2.code)!!.id
+        c.get("/v1/reservas/lavadero-bladi/r/${b2.code}/pagar?k=${b2.secret}")
+        val p3 = repo.db.paymentQueries.byBooking(bid2).executeAsList().last()
+        cardnet["S3"] = 200 to """{"ResponseCode":"51","ResponseMessage":"FONDOS","CreditCardNumber":"5424********8810"}"""
+        assertTrue(c.post("/v1/pago/lavadero-bladi/${p3.orderNumber}/vuelta").headers["Location"]!!.endsWith("&pago=no"))
+        assertEquals(Payments.DECLINED, repo.db.paymentQueries.byId(p3.id).executeAsOne().status)
+        server.pay.record(repo, p3, PayOutcome(Payments.APPROVED, "CN1", "Mastercard ••8810", "778"))
+        assertEquals(Payments.APPROVED, repo.db.paymentQueries.byId(p3.id).executeAsOne().status)
+        assertEquals(b2.deposit, repo.bookingById(bid2)!!.paid)
+
+        // Nadie pagó: el banco lo confirma y la hora se suelta; si el banco no responde, se espera antes de soltarla.
+        val b3 = book(14, "8095550103", "10.0.1.3")
+        val bid3 = repo.bookingByCode(b3.code)!!.id
+        c.get("/v1/reservas/lavadero-bladi/r/${b3.code}/pagar?k=${b3.secret}")
+        val p4 = repo.db.paymentQueries.byBooking(bid3).executeAsList().last()
+        cardnet["S4"] = 503 to "caído"
+        server.pay.sweep(repo, System.currentTimeMillis() + 22 * 60_000)
+        assertEquals(Payments.PENDING, repo.db.paymentQueries.byId(p4.id).executeAsOne().status)
+        assertEquals(BookingStatus.HOLD, repo.bookingById(bid3)!!.status)
+        cardnet["S4"] = 200 to """{"ResponseCode":"51","ResponseMessage":"FONDOS"}"""
+        server.pay.sweep(repo, System.currentTimeMillis() + 30 * 60_000)
+        assertEquals(Payments.EXPIRED, repo.db.paymentQueries.byId(p4.id).executeAsOne().status)
+        assertEquals(BookingStatus.CANCELLED, repo.bookingById(bid3)!!.status)
+    }
+
+    @Test
+    fun revisionDePagosDelPlan() = testApplication {
+        val c = api()
+        val s = c.business()
+        fakeCardnet()
+        server.billing.env = mapOf("CARDNET_MERCHANT_NUMBER" to "349000001", "CARDNET_TERMINAL" to "77777777",
+            "PAYPAL_CLIENT_ID" to "id", "PAYPAL_SECRET" to "secreto")::get
+        assertEquals(HttpStatusCode.OK, c.postJson("/admin/v1/cobros/ajustes", BillingSettings(card = true, cardProvider = Payments.CARDNET, paypalOn = true, rate = 5935), adminToken).status)
+        suspend fun start(method: String): Pair<Long, String> {
+            val st: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, method), s.token, s.user).body()
+            val path = st.url.substringAfter("://").substringAfter('/').let { "/$it" }
+            c.get(path)
+            return st.paymentId to path
+        }
+        fun paidUntil() = server.control.subscription(s.biz)!!.paidUntil
+
+        // Pagó con tarjeta y cerró la pestaña: nadie volvió. La revisión de fondo le pregunta a CardNET y extiende el plan una sola vez.
+        val (id1, path1) = start("tarjeta")
+        assertEquals(0, server.billing.reconcile())
+        assertEquals("en_linea", server.control.payment(id1)!!.state)
+        assertEquals("en_linea", server.billing.admin().online.single { it.id == id1 }.state)
+        cardnet["S1"] = cardnetOk
+        assertEquals(1, server.billing.reconcile())
+        val p1 = server.control.payment(id1)!!
+        assertEquals("aprobado", p1.state)
+        assertEquals(p1.until, paidUntil())
+        assertEquals(0, server.billing.reconcile())
+        assertTrue("¡Pago recibido!" in c.get("$path1/vuelta").bodyAsText())
+        assertEquals(p1.until, paidUntil())
+        assertEquals(1, server.control.paymentsOf(s.biz).count { it.state == "aprobado" })
+
+        // La consulta a CardNET falla al volver: no se da por cancelado; la revisión lo aprueba cuando CardNET responde.
+        val (id2, path2) = start("tarjeta")
+        cardnet["S2"] = 500 to "error"
+        assertTrue("No pudimos confirmar" in c.get("$path2/vuelta").bodyAsText())
+        assertEquals("en_linea", server.control.payment(id2)!!.state)
+        cardnet["S2"] = cardnetOk
+        val verified = c.postJson("/admin/v1/cobros/$id2/verificar", "", adminToken)
+        assertEquals(HttpStatusCode.OK, verified.status, verified.bodyAsText())
+        assertEquals("aprobado", server.control.payment(id2)!!.state)
+        assertTrue(paidUntil()!! > p1.until!!)
+        val until2 = paidUntil()
+
+        // PayPal: el cobro se cortó (sin respuesta) y la consulta también: queda abierto; después PayPal dice que sí se cobró.
+        var paypalUp = false
+        server.pay.paypalHttp = { method, url, _, _ ->
+            when {
+                url.endsWith("/v1/oauth2/token") -> 200 to """{"access_token":"T"}"""
+                url.endsWith("/v2/checkout/orders") -> 201 to """{"id":"ORD7","links":[{"rel":"payer-action","href":"https://www.sandbox.paypal.com/checkoutnow?token=ORD7"}]}"""
+                !paypalUp -> throw java.net.http.HttpTimeoutException("tiempo")
+                method == "GET" -> {
+                    val usd = server.control.payment(server.control.onlineRecent(0).first { it.method == "paypal" }.id)!!.usd
+                    200 to """{"id":"ORD7","status":"COMPLETED","purchase_units":[{"payments":{"captures":[{"id":"CAP7","status":"COMPLETED","amount":{"currency_code":"USD","value":"${server.pay.usdValue(usd)}"}}]}}]}"""
+                }
+                else -> 500 to "{}"
+            }
+        }
+        val (id3, path3) = start("paypal")
+        assertTrue("No pudimos confirmar" in c.get("$path3/vuelta?token=ORD7").bodyAsText())
+        assertEquals("en_linea", server.control.payment(id3)!!.state)
+        paypalUp = true
+        assertEquals(1, server.billing.reconcile())
+        assertEquals("aprobado", server.control.payment(id3)!!.state)
+        assertTrue(paidUntil()!! > until2!!)
+        assertEquals(0, server.billing.reconcile())
+    }
+
+    @Test
+    fun aprobacionYPlanJuntos() = testApplication {
+        val c = api()
+        val s = c.business()
+        val id = server.control.addPayment(s.biz, "pro", 1, 189_000, "transferencia", "458812", "")
+        val before = server.control.subscription(s.biz)!!.paidUntil
+        // Se corta al extender el plan: el pago tampoco queda aprobado (todo o nada).
+        DriverManager.getConnection(dbUrl).use {
+            it.createStatement().execute("CREATE FUNCTION corte() RETURNS trigger AS \$\$ BEGIN RAISE EXCEPTION 'corte'; END \$\$ LANGUAGE plpgsql")
+            it.createStatement().execute("CREATE TRIGGER corte BEFORE UPDATE ON suscripcion FOR EACH ROW EXECUTE FUNCTION corte()")
+        }
+        assertTrue(runCatching { server.billing.approve(id) }.isFailure)
+        assertEquals("pendiente", server.control.payment(id)!!.state)
+        assertEquals(before, server.control.subscription(s.biz)!!.paidUntil)
+        DriverManager.getConnection(dbUrl).use { it.createStatement().execute("DROP TRIGGER corte ON suscripcion") }
+        // Al reintentar se aprueba y extiende una sola vez.
+        val p = server.billing.approve(id)
+        assertEquals("aprobado", p.state)
+        assertEquals(p.until, server.control.subscription(s.biz)!!.paidUntil)
+        server.billing.approve(id)
+        assertEquals(p.until, server.control.subscription(s.biz)!!.paidUntil)
     }
 }

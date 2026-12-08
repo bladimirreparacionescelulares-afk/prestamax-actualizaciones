@@ -1283,9 +1283,14 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             }
             post("/cobros/{id}/aprobar") {
                 s.requireAdmin(call)
-                val p = s.billing.approve(call.parameters["id"]!!.toLong())
+                val p = s.billing.approveFromPanel(call.parameters["id"]!!.toLong())
                 s.control.adminLog("Aprobó un pago", "${p.businessName} · ${Billing.money(p.amount)}")
                 call.respond(p)
+            }
+            // Pago en línea sin terminar: se le pregunta al banco (CardNET o PayPal) cómo quedó.
+            post("/cobros/{id}/verificar") {
+                s.requireAdmin(call)
+                call.respond(s.billing.verify(call.parameters["id"]!!.toLong()))
             }
             post("/cobros/{id}/rechazar") {
                 s.requireAdmin(call)
