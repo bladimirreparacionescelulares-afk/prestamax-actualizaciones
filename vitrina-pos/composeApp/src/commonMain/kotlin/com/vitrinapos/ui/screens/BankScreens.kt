@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
@@ -96,14 +97,14 @@ import kotlinx.coroutines.launch
 // ================= Caja y bancos (Fase 1) =================
 
 /** Colores suaves de cada tipo de cuenta (como en la maqueta): verde la caja, azul los bancos, ámbar las tarjetas. */
-private fun tileColors(kind: String, index: Int, dark: Boolean): Pair<Color, Color> = when (kind) {
+internal fun tileColors(kind: String, index: Int, dark: Boolean): Pair<Color, Color> = when (kind) {
     Banks.CASH -> Color(0xFF1E9E6A) to Color(if (dark) 0xFF1F3A32 else 0xFFE3F6EC)
     Banks.CARDS -> Color(0xFFC98A06) to Color(if (dark) 0xFF3A3018 else 0xFFFFF3D6)
     else -> if (index % 2 == 0) Color(0xFF2F6FD6) to Color(if (dark) 0xFF1E2A3F else 0xFFE5EEFC)
         else Color(0xFF8A4FC8) to Color(if (dark) 0xFF2E2240 else 0xFFF1E8FB)
 }
 
-private fun kindIcon(kind: String): ImageVector = when (kind) {
+internal fun kindIcon(kind: String): ImageVector = when (kind) {
     Banks.CASH -> Icons.Rounded.Payments
     Banks.CARDS -> Icons.Rounded.CreditCard
     else -> Icons.Rounded.AccountBalance
@@ -117,7 +118,7 @@ fun methodIcon(method: String): ImageVector = when (method) {
 }
 
 @Composable
-private fun KindTile(kind: String, index: Int = 0, icon: ImageVector = kindIcon(kind), size: Int = 42) {
+internal fun KindTile(kind: String, index: Int = 0, icon: ImageVector = kindIcon(kind), size: Int = 42) {
     val (fg, bg) = tileColors(kind, index, AppTheme.extra.isDark)
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)).background(bg), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = fg, modifier = Modifier.size((size * 0.52).dp))
@@ -158,6 +159,8 @@ fun BanksScreen(wide: Boolean) {
     var creating by remember { mutableStateOf(false) }
     var missingOf by remember { mutableStateOf<TransferCheck?>(null) }
     var resolveOf by remember { mutableStateOf<TransferCheck?>(null) }
+    var withdraw by remember { mutableStateOf(false) }
+    var expense by remember { mutableStateOf(false) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     fun confirm(c: TransferCheck) = scope.launch {
         runCatching { app.repo.checkTransfer(c.move.id, Banks.CONFIRMED) }
@@ -198,6 +201,8 @@ fun BanksScreen(wide: Boolean) {
                     if (accounts.size % 4 != 0) repeat(4 - accounts.size % 4) { Spacer(Modifier.weight(1f).widthIn(min = 220.dp)) }
                 }
                 if (canBanks) Text("Dinero del negocio: ${Money.format(ov.total, sym)} (caja + bancos + por depositar)", fontSize = 13.sp, color = ex.muted)
+                if (canBanks && hasBanks) QuickActions(wide = true, cashOpen = cashHere != null, cards = ov.accounts.firstOrNull { it.kind == Banks.CARDS },
+                    onWithdraw = { withdraw = true }, onExpense = { expense = true })
             } else {
                 if (canBanks) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
@@ -227,6 +232,8 @@ fun BanksScreen(wide: Boolean) {
                         Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Mover entre cuentas", textAlign = TextAlign.Center, fontSize = 13.sp)
                     }
                 }
+                if (canBanks && hasBanks) QuickActions(wide = false, cashOpen = cashHere != null, cards = ov.accounts.firstOrNull { it.kind == Banks.CARDS },
+                    onWithdraw = { withdraw = true }, onExpense = { expense = true })
             }
             if (canBanks && !hasBanks) AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
                 Text("Agrega tus cuentas de banco", fontWeight = FontWeight.Bold)
@@ -266,6 +273,8 @@ fun BanksScreen(wide: Boolean) {
         }
     }
     if (deposit) DepositCashDialog(onDismiss = { deposit = false }) { deposit = false; tick++ }
+    if (withdraw) CashFromBankDialog(onDismiss = { withdraw = false }) { withdraw = false; tick++ }
+    if (expense) ExpenseDialog(onDismiss = { expense = false }) { expense = false; tick++ }
     if (moving) MoveMoneyDialog(move, onDismiss = { moving = false }) { moving = false; tick++ }
     if (creating || editing != null) BankAccountDialog(editing, onDismiss = { creating = false; editing = null }) { creating = false; editing = null; tick++ }
     missingOf?.let { c -> TransferMissingDialog(c, onDismiss = { missingOf = null }) { missingOf = null; tick++ } }
@@ -276,12 +285,40 @@ private fun openAccount(app: com.vitrinapos.AppState, a: MoneyAccount) {
     when {
         a.kind == Banks.CASH && a.deviceId == app.repo.deviceId -> app.open(Screen.Cash)
         a.kind == Banks.CASH -> app.toast("Esa caja es de otro equipo: se abre y se cierra desde ese equipo")
+        a.id != null && a.kind == Banks.CARDS && app.can(Permission.BANKS) -> app.open(Screen.CardDeposit(a.id!!))
         a.id != null && app.can(Permission.BANKS) -> app.open(Screen.BankAccount(a.id!!))
     }
 }
 
+/**
+ * Caja y bancos (Fase 2): sacar efectivo del banco para la caja, anotar un gasto, el depósito de las tarjetas, el flujo
+ * de dinero y cuadrar con el estado de cuenta, a un toque.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickActions(wide: Boolean, cashOpen: Boolean, cards: MoneyAccount?, onWithdraw: () -> Unit, onExpense: () -> Unit) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val items = buildList<Triple<ImageVector, String, () -> Unit>> {
+        if (cashOpen) add(Triple(Icons.Rounded.Payments, "Sacar efectivo para la caja", onWithdraw))
+        add(Triple(Icons.Rounded.RequestQuote, "Anotar un gasto", onExpense))
+        if (cards != null && cards.id != null) add(Triple(Icons.Rounded.CreditCard,
+            if (cards.balance > 0) "Llegó el depósito de las tarjetas (${Money.format(cards.balance, sym)})" else "Depósitos de las tarjetas", { app.open(Screen.CardDeposit(cards.id!!)) }))
+        add(Triple(Icons.Rounded.BarChart, "Flujo de dinero", { app.open(Screen.MoneyFlow) }))
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (wide) 4 else 2) {
+        items.forEach { (icon, text, go) ->
+            OutlinedButton(onClick = go, shape = RoundedCornerShape(if (wide) 12.dp else 14.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = if (wide) Modifier else Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text(text, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 2)
+            }
+        }
+    }
+}
+
 /** "Popular ••4521" (sin "Banco"), para filas y tablas angostas. */
-private fun shortName(a: BankAccount) = Banks.short(a.name.removePrefix("Banco ").removePrefix("banco "), a.last4)
+internal fun shortName(a: BankAccount) = Banks.short(a.name.removePrefix("Banco ").removePrefix("banco "), a.last4)
 
 private fun checkTitle(c: TransferCheck): String = when {
     c.saleNumber != null -> "Venta #${com.vitrinapos.data.saleNumberText(c.saleNumber!!)}"
@@ -401,10 +438,15 @@ fun BankAccountScreen(id: Long) {
     var editing by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var missingOf by remember { mutableStateOf<TransferCheck?>(null) }
+    var withdraw by remember { mutableStateOf(false) }
     val account = acc?.account ?: app.repo.bankAccounts.collectAsState().value.firstOrNull { it.id == id }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(account?.let { Banks.short(it) } ?: "Cuenta", onBack = { app.back() }) {
-            if (account?.kind == Banks.CARDS) TextButton(onClick = { moving = true }) { Text("Pasar al banco", fontWeight = FontWeight.Bold) }
+            if (account?.kind == Banks.CARDS) TextButton(onClick = { app.open(Screen.CardDeposit(id)) }) { Text("Registrar depósito", fontWeight = FontWeight.Bold) }
+            if (account?.kind == Banks.BANK) {
+                TextButton(onClick = { withdraw = true }) { Text("Sacar efectivo", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { app.open(Screen.BankRecon(id)) }) { Text("Cuadrar", fontWeight = FontWeight.Bold) }
+            }
             if (account != null) IconButton(onClick = { editing = true }) { Icon(Icons.Rounded.Edit, "Cambiar la cuenta") }
         }
         Column(
@@ -460,6 +502,7 @@ fun BankAccountScreen(id: Long) {
     }
     if (editing && account != null) BankAccountDialog(account, onDismiss = { editing = false }) { editing = false; tick++ }
     if (moving) MoveMoneyDialog(id, onDismiss = { moving = false }) { moving = false; tick++ }
+    if (withdraw) CashFromBankDialog(id, onDismiss = { withdraw = false }) { withdraw = false; tick++ }
     missingOf?.let { c -> TransferMissingDialog(c, onDismiss = { missingOf = null }) { missingOf = null; tick++ } }
 }
 
@@ -472,6 +515,7 @@ private fun MoveRow(c: TransferCheck, sym: String, onConfirm: () -> Unit, onMiss
         Banks.SALE, Banks.CREDIT -> checkTitle(c) + if (m.status == Banks.OK && m.checkedBy.isNotBlank()) " ✓" else ""
         Banks.MOVE -> m.note.substringBefore(" · ").ifBlank { "Movimiento entre cuentas" }
         Banks.DEPOSIT -> "Depósito de caja"
+        Banks.PAY, Banks.EXPENSE, Banks.INCOME, Banks.PAYROLL, Banks.WITHDRAW, Banks.SETTLE, Banks.FEE -> m.note.substringBefore(" · ").ifBlank { Banks.kindLabel(m.kind) }
         else -> Banks.kindLabel(m.kind)
     }
     val detail = when {
@@ -480,6 +524,8 @@ private fun MoveRow(c: TransferCheck, sym: String, onConfirm: () -> Unit, onMiss
             "${Time.relativeDay(m.createdAt)} ${Time.time(m.createdAt)}",
             if (m.kind == Banks.DEPOSIT && m.doc.isNotBlank()) "Boleta ${m.doc}" else c.ref.takeIf { it.isNotBlank() }?.let { "Ref. $it" } ?: "",
             if (m.kind == Banks.MOVE) "Mover entre cuentas" else if (m.kind == Banks.SALE || m.kind == Banks.CREDIT) c.clientName else m.note.substringAfter(" · ", ""),
+            listOf(m.method, if (m.doc.isNotBlank() && m.kind != Banks.DEPOSIT && c.ref.isBlank()) "Ref. ${m.doc}" else "", m.category).filter { it.isNotBlank() }.joinToString(" · "),
+            if (m.reconId != null) "cuadrado" else "",
             if (m.kind == Banks.DEPOSIT) m.userName else "",
             Banks.statusLabel(m.status).takeIf { off } ?: "",
         ).filter { it.isNotBlank() }.joinToString(" · ")
@@ -502,7 +548,7 @@ private fun MoveRow(c: TransferCheck, sym: String, onConfirm: () -> Unit, onMiss
 
 /** Hoja de abajo en el celular y ventana al centro en la computadora. */
 @Composable
-private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss,

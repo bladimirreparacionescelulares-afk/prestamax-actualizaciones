@@ -3,6 +3,13 @@ package com.vitrinapos.data
 import kotlinx.serialization.Serializable
 
 /**
+ * Caja y bancos (Fase 2): de qué banco sale un pago (a un suplidor, un gasto, la nómina…), con su forma
+ * (Transferencia, Cheque o Débito) y la referencia o el número de cheque. Sin esto, el pago sale de la caja como siempre.
+ */
+@Serializable
+data class PayFrom(val accountId: Long, val method: String = Banks.FORM_TRANSFER, val ref: String = "")
+
+/**
  * Una forma de pago dentro de un cobro (pago combinado): cuánto cubre, lo que se recibió en efectivo, a qué cuenta
  * llegó una transferencia y su referencia. También sirve para un reembolso repartido entre varias formas.
  */
@@ -52,16 +59,59 @@ object Banks {
     const val REFUND = "REEMBOLSO"
     const val ONLINE = "PAGO_LINEA"
 
+    // Fase 2: lo que sale de un banco (o entra sin ser venta).
+    /** Pago a un suplidor o a una cuenta por pagar. */
+    const val PAY = "PAGO"
+    const val EXPENSE = "GASTO"
+    const val INCOME = "ENTRADA"
+    /** Nómina, avances, comisiones, regalía, liquidaciones y TSS. */
+    const val PAYROLL = "NOMINA"
+    /** Efectivo que se saca del banco para la caja. */
+    const val WITHDRAW = "RETIRO"
+    /** El procesador depositó lo cobrado con tarjeta (sale de "Tarjetas por depositar" y entra al banco). */
+    const val SETTLE = "LIQUIDACION"
+    /** Comisión, ITBIS de la comisión y retención que se quedó el procesador. */
+    const val FEE = "COMISION"
+
+    // Formas de pagar desde un banco.
+    const val FORM_TRANSFER = "Transferencia"
+    const val FORM_CHECK = "Cheque"
+    const val FORM_DEBIT = "Débito"
+    val forms = listOf(FORM_TRANSFER, FORM_CHECK, FORM_DEBIT)
+
+    /** Categoría de gasto de lo que cobra el procesador de tarjetas. */
+    const val CARD_FEES = "Comisiones de tarjetas"
+    /** ITBIS de la comisión del procesador (18 %). */
+    const val FEE_TAX_PCT = 18.0
+    /** Comisión de Azul por defecto (se cambia y se guarda en la cuenta de tarjetas). */
+    const val DEFAULT_FEE_PCT = 3.5
+
+    /** Movimientos que no son entrada ni salida del negocio: dinero que pasa de una cuenta propia a otra. */
+    val internal = setOf(MOVE, DEPOSIT, WITHDRAW, SETTLE)
+
     /** Formas que se pueden combinar en un cobro. */
     val combinable = listOf(PaymentMethods.CASH, PaymentMethods.CARD, PaymentMethods.TRANSFER, PaymentMethods.CREDIT)
 
     fun kindLabel(k: String) = when (k) {
         SALE -> "Venta"; CREDIT -> "Abono"; DEPOSIT -> "Depósito de caja"; MOVE -> "Movimiento entre cuentas"; REFUND -> "Reembolso"
-        ONLINE -> "Cobro en línea"; else -> k
+        ONLINE -> "Cobro en línea"; PAY -> "Pago a suplidor"; EXPENSE -> "Gasto"; INCOME -> "Entrada"; PAYROLL -> "Nómina"
+        WITHDRAW -> "Efectivo para la caja"; SETTLE -> "Depósito de las tarjetas"; FEE -> "Comisión de tarjetas"; else -> k
     }
 
     fun statusLabel(s: String) = when (s) {
         PENDING -> "Por confirmar"; CONFIRMED -> "Confirmada"; MISSING -> "No llegó"; RESOLVED -> "Resuelta a mano"; VOID -> "Anulado"; else -> ""
+    }
+
+    /**
+     * Depósito de las tarjetas: lo que se quedó el procesador. La comisión es [pct] % de lo cobrado, su ITBIS el 18 % de la
+     * comisión y la retención la que se escriba. Si llegó otro monto al banco ([arrived]), la diferencia va a la comisión.
+     */
+    fun settle(gross: Long, pct: Double, retention: Long, arrived: Long? = null): Settle {
+        val fee = Math.round(gross * pct / 100.0)
+        val tax = Math.round(fee * FEE_TAX_PCT / 100.0)
+        val expected = gross - fee - tax - retention
+        val net = arrived ?: expected
+        return Settle(gross, fee + (expected - net), tax, retention, net, expected - net)
     }
 
     /** "Popular ••4521" */
@@ -131,3 +181,8 @@ data class MoneyOverview(val accounts: List<MoneyAccount>, val pendingCount: Int
 
 /** Una transferencia por confirmar (o que no llegó), con su venta o su abono. */
 data class TransferCheck(val move: com.vitrinapos.db.BankMove, val account: com.vitrinapos.db.BankAccount?, val saleNumber: Long?, val clientName: String, val ref: String)
+
+/** Cómo queda un depósito de las tarjetas: [diff] es lo que llegó de menos (va a la comisión; negativo si llegó de más). */
+data class Settle(val gross: Long, val fee: Long, val feeTax: Long, val retention: Long, val net: Long, val diff: Long) {
+    val costs get() = fee + feeTax + retention
+}

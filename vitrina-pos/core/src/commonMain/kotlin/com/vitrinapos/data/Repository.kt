@@ -902,7 +902,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun JsonElement.asId(): Long = jsonPrimitive.long
 
     /** Nombre de este equipo (para la actividad). */
-    private val localDeviceName: String get() = meta.value["deviceName"] ?: metaGet("deviceName") ?: platform.defaultDeviceName
+    val localDeviceName: String get() = meta.value["deviceName"] ?: metaGet("deviceName") ?: platform.defaultDeviceName
 
     /**
      * Aplica una operación en la base de datos de este equipo (solo o principal).
@@ -1261,6 +1261,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.DepositCash -> JsonPrimitive(depositLocal(op, now))
                     is Op.MoveMoney -> JsonPrimitive(moveMoneyLocal(op, now))
                     is Op.CheckTransfer -> { checkTransferLocal(op, now); JsonNull }
+                    is Op.BankEntry -> JsonPrimitive(bankEntryLocal(op, now))
+                    is Op.CashFromBank -> JsonPrimitive(cashFromBankLocal(op, now))
+                    is Op.SettleCards -> JsonPrimitive(settleCardsLocal(op, now))
+                    is Op.FinishRecon -> JsonPrimitive(finishReconLocal(op, now))
                     is Op.AddUnits -> { addUnitsLocal(op, now); JsonNull }
                     is Op.MergeProducts -> { mergeLocal(op, now); JsonNull }
                     is Op.ImportProducts -> importLocal(op, now)
@@ -1322,6 +1326,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.VoidGovPayment -> {
                         val g = db.payrollQueries.govById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese pago no existe")
                         if (g.voided == 1L) throw RuleException("Ese pago ya está anulado")
+                        db.bankQueries.voidByLink("gov:${g.id}")
                         if (g.source == Gov.CASH) {
                             val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
                                 ?: throw RuleException("Ese pago salió de la caja: abre la caja para devolver el efectivo")
@@ -1354,8 +1359,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         val u = db.appUserQueries.selectById(op.userId).executeAsOneOrNull() ?: throw RuleException("Ese empleado no existe")
                         if (op.amount <= 0 || op.amount > 50_000_000L) throw RuleException("Escribe el monto del avance")
                         if (op.installments !in 1..48) throw RuleException("Las cuotas van de 1 a 48")
-                        if (op.fromCash) cashOut(op.deviceId, op.amount, "Avance a ${u.name}", op.by)
+                        if (op.fromCash && op.bank != null) throw RuleException("Elige de dónde sale: de la caja o del banco")
+                        if (op.fromCash) cashOut(op.deviceId, op.amount, "Avance a ${u.name}", op.by, "advance")
                         db.payrollQueries.advanceInsert(u.id, u.name, op.amount, op.installments.toLong(), op.note.trim().take(120), op.by.ifBlank { userName }, now)
+                        if (op.bank != null) bankOut(op.bank, op.amount, Banks.PAYROLL, "advance:${lastRowId()}", "Avance a ${u.name}", op.deviceId, op.by, now)
                         JsonNull
                     }
                     is Op.SaveVacation -> {
@@ -1375,6 +1382,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         when (op.source) {
                             "cash" -> db.cashSessionQueries.setMoveCategory(c, op.id)
                             "payable" -> db.payableQueries.setCategory(c, op.id)
+                            Accounting.BANK -> db.bankQueries.setMoveCategory(c, op.id)
+                            Accounting.SETTLE -> db.bankQueries.setSettleCategory(c, op.id)
                             else -> throw RuleException("Gasto no válido")
                         }
                         JsonNull
@@ -1405,8 +1414,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         if (!bonus && op.userId != null) db.payrollQueries.payrollOf(op.from, op.to).executeAsOneOrNull()?.let { p ->
                             if (Payroll.decodeLines(p.lines).any { it.userId == op.userId && it.commissions + it.tips > 0 }) throw RuleException("La comisión de ${op.name} ya se pagó en la nómina")
                         }
-                        if (op.fromCash && op.amount > 0) cashOut(op.deviceId, op.amount, (if (bonus) "Regalía pascual" else "Comisión") + " · ${op.name}", op.by)
+                        if (op.fromCash && op.bank != null) throw RuleException("Elige de dónde sale: de la caja o del banco")
+                        if (op.fromCash && op.amount > 0) cashOut(op.deviceId, op.amount, (if (bonus) "Regalía pascual" else "Comisión") + " · ${op.name}", op.by, "commission")
                         db.timeClockQueries.payInsert(op.userId, op.name.trim(), op.from, op.to, op.amount, op.note.take(200), op.by, now)
+                        if (op.bank != null && op.amount > 0) bankOut(op.bank, op.amount, Banks.PAYROLL, "commissionPay:${lastRowId()}", (if (bonus) "Regalía pascual" else "Comisión") + " · ${op.name}", op.deviceId, op.by, now)
                         JsonNull
                     }
                     is Op.SaveBranch -> JsonPrimitive(saveBranchLocal(op, now))
@@ -1845,6 +1856,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // demás queda anotado para reclamarlo al suplidor (no se rechaza: se perdería de vista).
         if (op.offline && op.amount > p.balance) return payPayableExtra(op, p, now)
         if (op.amount > p.balance) throw RuleException("Se deben ${Money.format(p.balance, sym)}: no puedes pagar más")
+        if (op.bank != null && op.method == PaymentMethods.CASH) throw RuleException("Desde un banco no se paga en efectivo")
         // En efectivo, el dinero sale de la caja abierta de este equipo.
         if (op.method == PaymentMethods.CASH) {
             val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
@@ -1859,6 +1871,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.payableQueries.insertPayment(p.id, op.amount, op.method, op.note.trim(), op.user, op.deviceId, now)
         val payId = db.payableQueries.lastId().executeAsOne()
         tagBranch("payablePayment", payId)
+        // Caja y bancos (Fase 2): el dinero sale del banco elegido.
+        op.bank?.let { bankOut(it, op.amount, Banks.PAY, "payablePay:$payId", "Pago a ${p.supplierName.ifBlank { p.concept }}" +
+            if (p.supplierName.isNotBlank()) " · ${p.concept}" else "", op.deviceId, op.user, now) }
         val left = p.balance - op.amount
         db.payableQueries.setBalance(left, if (left == 0L) Payables.PAID else Payables.OPEN, now, p.id)
         // Gasto fijo: al pagarlo completo queda el del mes que viene.
@@ -1884,10 +1899,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             op.user, localDeviceName, now)
         var payId = 0L
         if (owed > 0) payId = payPayableLocal(op.copy(amount = owed), now)
-        // El efectivo de más también salió de la caja.
-        if (op.method == PaymentMethods.CASH) db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let {
+        // El efectivo de más también salió de la caja (o del banco).
+        if (op.method == PaymentMethods.CASH && op.bank == null) db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let {
             db.cashSessionQueries.insertMove(it.id, CashMoveType.EXPENSE, extra, "Pago de más a $who (por revisar)".take(200), op.user, now)
         }
+        if (op.bank != null && extra > 0) bankOut(op.bank, extra, Banks.PAY, "payableExtra:${p.id}", "Pago de más a $who (por revisar)", op.deviceId, op.user, now)
         return payId
     }
 
@@ -1899,6 +1915,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (p.status == Payables.VOID) throw RuleException("La cuenta está anulada")
         db.payableQueries.setPaymentStatus(CreditStatus.VOID, pay.id)
         db.payableQueries.setBalance(p.balance + pay.amount, Payables.OPEN, now, p.id)
+        // Si salió de un banco, ese dinero vuelve a contar en el banco.
+        db.bankQueries.voidByLink("payablePay:${pay.id}")
         if (pay.method == PaymentMethods.CASH) db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let {
             db.cashSessionQueries.insertMove(it.id, CashMoveType.IN, pay.amount, "Anulación de pago a ${p.supplierName.ifBlank { p.concept }}", op.user, now)
         }
@@ -2358,10 +2376,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Saca efectivo de la caja abierta del equipo (nómina, avances). */
-    private fun cashOut(device: String, amount: Long, note: String, by: String) {
+    private fun cashOut(device: String, amount: Long, note: String, by: String, ref: String = "") {
         val session = db.cashSessionQueries.selectOpen(device).executeAsOneOrNull() ?: throw RuleException("La caja de este equipo está cerrada: ábrela o paga sin sacar de la caja")
         if (amount > expectedCashSync(session)) throw RuleException("No hay tanto efectivo en la caja")
         db.cashSessionQueries.insertMove(session.id, CashMoveType.OUT, amount, note, by.ifBlank { userName }, Time.now())
+        // De qué es (nómina, avance, comisión…): así el flujo de dinero lo pone en su lugar.
+        if (ref.isNotBlank()) db.cashSessionQueries.setLastMove("", ref)
     }
 
     private fun payPayrollLocal(op: Op.PayPayroll, now: Long) {
@@ -2382,9 +2402,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val paidApart = db.timeClockQueries.paysFor(op.from, op.to).executeAsList().filter { !it.note.startsWith(Bonus.NOTE) }.mapNotNull { it.userId }.toSet()
         lines.firstOrNull { it.commissions + it.tips > 0 && it.userId in paidApart }?.let { throw RuleException("La comisión de ${it.name} ya se pagó aparte: vuelve a abrir la nómina") }
         val net = lines.sumOf { it.net }
-        if (op.fromCash) cashOut(op.deviceId, net, "Nómina ${Time.date(op.from)} al ${Time.date(op.to - 1)}", op.by)
+        if (op.fromCash && op.bank != null) throw RuleException("Elige de dónde sale: de la caja o del banco")
+        if (op.fromCash) cashOut(op.deviceId, net, "Nómina ${Time.date(op.from)} al ${Time.date(op.to - 1)}", op.by, "payroll")
         for (l in lines) for ((id, part) in l.advanceParts) db.payrollQueries.advancePay(part, id)
         db.payrollQueries.payrollInsert(op.from, op.to, lines.sumOf { it.gross }, net, lines.sumOf { it.employer }, op.lines, if (op.fromCash) 1 else 0, op.by.ifBlank { userName }, now)
+        if (op.bank != null && net > 0) bankOut(op.bank, net, Banks.PAYROLL, "payroll:${lastRowId()}", "Nómina ${Time.date(op.from)} al ${Time.date(op.to - 1)}", op.deviceId, op.by, now)
     }
 
     private fun payGovLocal(op: Op.PayGovernment, now: Long) {
@@ -2397,9 +2419,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Puede diferir un poco de lo calculado (redondeos de la TSS); mucho más de lo que se debe, no.
         if (op.amount > left + left / 10 + 100_000L) throw RuleException("Es más de lo que debes de ${Gov.short(op.kind)} de ${Accounting.monthName(y, m)} (${Money.format(left, currentSettings().currencySymbol)})")
         val total = op.amount + op.surcharge
-        if (op.source == Gov.CASH) cashOut(op.deviceId, total, "Pago ${Gov.short(op.kind)} de ${Accounting.monthName(y, m)}", op.by)
+        if (op.bank != null && op.source != Gov.BANK) throw RuleException("Elige de dónde sale: de la caja o del banco")
+        if (op.source == Gov.CASH) cashOut(op.deviceId, total, "Pago ${Gov.short(op.kind)} de ${Accounting.monthName(y, m)}", op.by, "gov")
         val at = if (op.paidAt in 1..(now + 86_400_000L)) op.paidAt else now
-        db.payrollQueries.govInsert(op.period, op.kind, op.amount, op.surcharge, op.source, op.ref.trim().take(60), op.by.ifBlank { userName }, at, now)
+        db.payrollQueries.govInsert(op.period, op.kind, op.amount, op.surcharge, op.source, op.ref.trim().take(60).ifBlank { op.bank?.ref?.trim()?.take(60).orEmpty() }, op.by.ifBlank { userName }, at, now)
+        if (op.bank != null) bankOut(op.bank, total, Banks.PAYROLL, "gov:${lastRowId()}", "Pago ${Gov.short(op.kind)} de ${Accounting.monthName(y, m)}", op.deviceId, op.by, now)
     }
 
     private fun paySeveranceLocal(op: Op.PaySeverance, now: Long) {
@@ -2417,10 +2441,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val a = db.payrollQueries.advanceById(id).executeAsOneOrNull() ?: throw RuleException("Un avance de ${u.name} ya no existe")
             if (part <= 0 || a.userId != u.id || part > a.amount - a.paidBack) throw RuleException("Revisa los avances de ${u.name}")
         }
-        if (op.source == Gov.CASH) cashOut(op.deviceId, sv.net, "Liquidación de ${u.name}", op.by)
+        if (op.bank != null && op.source != Gov.BANK) throw RuleException("Elige de dónde sale: de la caja o del banco")
+        if (op.source == Gov.CASH) cashOut(op.deviceId, sv.net, "Liquidación de ${u.name}", op.by, "severance")
         for ((id, part) in sv.advanceParts) db.payrollQueries.advancePay(part, id)
         db.payrollQueries.severanceInsert(u.id, u.name, sv.reason, sv.lastDay, sv.gross, sv.net, sv.employer, op.detail,
             if (op.source in listOf(Gov.CASH, Gov.BANK, Gov.OTHER)) op.source else Gov.OTHER, op.by.ifBlank { userName }, now)
+        if (op.bank != null && sv.net > 0) bankOut(op.bank, sv.net, Banks.PAYROLL, "severance:${lastRowId()}", "Liquidación de ${u.name}", op.deviceId, op.by, now)
         db.appUserQueries.update(u.name, u.role, 0, u.id)
     }
 
@@ -3209,6 +3235,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 db.bankQueries.accountById(op.fromId).executeAsOneOrNull()?.let { Banks.short(it) }?.let { "de $it" },
                 db.bankQueries.accountById(op.toId).executeAsOneOrNull()?.let { Banks.short(it) }?.let { "a $it" })
             is Op.CheckTransfer -> if (op.status == Banks.CONFIRMED) db.bankQueries.moveById(op.moveId).executeAsOneOrNull()?.let { "Confirmó una transferencia" to join(m(it.amount), it.note) } else null
+            is Op.BankEntry -> db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.let {
+                (if (op.income) "Anotó una entrada al banco" else "Pagó un gasto desde el banco") to join(m(op.amount), Banks.short(it), op.note, op.category)
+            }
+            is Op.CashFromBank -> db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.let { "Sacó efectivo del banco para la caja" to join(m(op.amount), Banks.short(it)) }
+            is Op.SettleCards -> "Registró el depósito de las tarjetas" to join("cobrado ${m(op.gross)}", "llegó ${m(op.net)}", "comisión ${m(op.fee + op.feeTax + op.retention)}")
+            is Op.FinishRecon -> db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.let {
+                "Cuadró el banco con el estado de cuenta" to join(Banks.short(it), "saldo del banco ${m(op.bankBalance)}", "diferencia ${m(op.bankBalance - op.appBalance)}")
+            }
             is Op.LogEvent -> op.action to op.detail
             else -> null
         }
@@ -3794,8 +3828,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     private fun addBankMove(accountId: Long, amount: Long, kind: String, status: String, saleId: Long?, payId: Long?, creditNumber: Long?,
-                            doc: String, note: String, device: String, user: String, at: Long): Long {
-        db.bankQueries.insertMove(accountId, amount, kind, status, saleId, payId, creditNumber, doc, note.take(200), device, user, at)
+                            doc: String, note: String, device: String, user: String, at: Long,
+                            method: String = "", link: String = "", category: String = ""): Long {
+        db.bankQueries.insertMove(accountId, amount, kind, status, saleId, payId, creditNumber, doc, note.take(200), device, user, at, method, link, category)
         return db.bankQueries.lastId().executeAsOne().also { tagBranch("bankMove", it) }
     }
 
@@ -3935,6 +3970,164 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             else -> throw RuleException("Estado no válido")
         }
     }
+
+    // ---------- Caja y bancos (Fase 2): pagar desde un banco, tarjetas, efectivo para la caja y cuadre ----------
+
+    /**
+     * Un pago que sale de un banco, con su forma y su referencia. Si según Vitrina el banco no alcanza, se paga igual:
+     * el saldo de Vitrina puede estar atrasado (transferencias por confirmar, cargos que todavía no se anotan) y el
+     * pago ya se hizo en el banco. La pantalla avisa antes y el cuadre con el estado de cuenta lo pone al día.
+     */
+    private fun bankOut(from: PayFrom, amount: Long, kind: String, link: String, note: String, device: String, user: String, at: Long, category: String = ""): Long {
+        if (amount <= 0) throw RuleException("El monto debe ser mayor que cero")
+        val acc = db.bankQueries.accountById(from.accountId).executeAsOneOrNull()?.takeIf { it.kind == Banks.BANK && it.active == 1L }
+            ?: throw RuleException("Elige el banco de donde sale el dinero")
+        val method = from.method.takeIf { it in Banks.forms } ?: Banks.FORM_TRANSFER
+        return addBankMove(acc.id, -amount, kind, Banks.OK, null, null, null, from.ref.trim().take(40), note, device, user.ifBlank { userName }, at, method, link, category.trim().take(40))
+    }
+
+    /** La fecha que dice el banco (al cuadrar puede ser de semanas atrás): hasta un año atrás y no en el futuro. */
+    private fun bankDate(at: Long?, now: Long): Long = at?.coerceIn(now - 400L * 86_400_000L, now + 86_400_000L) ?: now
+
+    private fun bankEntryLocal(op: Op.BankEntry, now: Long): Long {
+        if (op.amount <= 0) throw RuleException("Escribe el monto")
+        val note = op.note.trim().take(160).ifBlank { throw RuleException(if (op.income) "Escribe de qué es la entrada" else "Escribe qué se pagó") }
+        val at = bankDate(op.at, now)
+        if (!op.income) return bankOut(PayFrom(op.accountId, op.method, op.ref), op.amount, Banks.EXPENSE, "", note, "", op.user, at, op.category)
+        val acc = db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.takeIf { it.kind == Banks.BANK && it.active == 1L }
+            ?: throw RuleException("Elige el banco")
+        return addBankMove(acc.id, op.amount, Banks.INCOME, Banks.OK, null, null, null, op.ref.trim().take(40), note, "", op.user, at, op.method.takeIf { it in Banks.forms } ?: "", "", op.category.trim().take(40))
+    }
+
+    /** Sacar efectivo del banco: sale del banco y entra a la caja abierta del equipo (cuenta en el cierre como una entrada). */
+    private fun cashFromBankLocal(op: Op.CashFromBank, now: Long): Long {
+        if (op.amount <= 0) throw RuleException("Escribe cuánto sacas")
+        val acc = db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.takeIf { it.kind == Banks.BANK && it.active == 1L }
+            ?: throw RuleException("Elige el banco de donde sale el efectivo")
+        val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
+            ?: throw RuleException("La caja de este equipo está cerrada: ábrela para recibir el efectivo")
+        val at = deviceTime(op.at, now)
+        val note = op.note.trim().take(120)
+        val id = addBankMove(acc.id, -op.amount, Banks.WITHDRAW, Banks.OK, null, null, null, op.ref.trim().take(40),
+            listOf("Efectivo para la caja", note).filter { it.isNotBlank() }.joinToString(" · "), op.deviceId, op.user, at, link = "cash:${session.id}")
+        db.cashSessionQueries.insertMove(session.id, CashMoveType.IN, op.amount, listOf("Del banco ${Banks.short(acc)}", note).filter { it.isNotBlank() }.joinToString(" · "), op.user, at)
+        db.cashSessionQueries.setLastMove("", "bank:$id")
+        return id
+    }
+
+    /**
+     * Llegó el depósito de las tarjetas. De "Tarjetas por depositar" sale lo cobrado (bruto) en dos partes: lo que llegó al
+     * banco (pasa al banco, no es gasto) y lo que se quedó el procesador (comisión, su ITBIS y la retención: gasto
+     * "Comisiones de tarjetas"). Cada cobro queda marcado para que no se vuelva a depositar.
+     */
+    private fun settleCardsLocal(op: Op.SettleCards, now: Long): Long {
+        val sym = currentSettings().currencySymbol
+        val cards = db.bankQueries.accountById(op.cardsId).executeAsOneOrNull()?.takeIf { it.kind == Banks.CARDS } ?: throw RuleException("Esa cuenta de tarjetas no existe")
+        val bank = db.bankQueries.accountById(op.bankId).executeAsOneOrNull()?.takeIf { it.kind == Banks.BANK && it.active == 1L }
+            ?: throw RuleException("Elige el banco donde llegó el depósito")
+        val ids = op.moveIds.distinct()
+        if (ids.isEmpty()) throw RuleException("Marca los cobros que llegaron")
+        val moves = ids.map { db.bankQueries.moveById(it).executeAsOneOrNull() ?: throw RuleException("Uno de esos cobros ya no existe: vuelve a abrir la pantalla") }
+        moves.forEach { m ->
+            if (m.accountId != cards.id) throw RuleException("Uno de esos cobros no es de ${cards.name}")
+            if (m.settleId != null) throw RuleException("Uno de esos cobros ya se depositó (lo registró otro equipo): vuelve a abrir la pantalla")
+            if (m.status != Banks.OK) throw RuleException("Uno de esos cobros se anuló: vuelve a abrir la pantalla")
+        }
+        val gross = moves.sumOf { it.amount }
+        if (gross <= 0) throw RuleException("Los cobros marcados no suman nada")
+        if (gross != op.gross) throw RuleException("Los cobros marcados suman ${Money.format(gross, sym)}: revisa el depósito")
+        if (op.fee < 0 || op.feeTax < 0 || op.retention < 0) throw RuleException("Lo que llegó al banco es más de lo cobrado: revisa el monto")
+        if (op.net <= 0) throw RuleException("Escribe cuánto llegó al banco")
+        if (op.fee + op.feeTax + op.retention + op.net != gross) throw RuleException("La comisión, su ITBIS, la retención y lo que llegó deben sumar ${Money.format(gross, sym)}")
+        if (op.feePct !in 0.0..20.0) throw RuleException("La comisión va de 0 a 20 %")
+        val at = deviceTime(op.at, now)
+        val processor = op.processor.trim().take(30)
+        val doc = op.doc.trim().take(40)
+        db.bankQueries.insertSettle(cards.id, bank.id, processor, gross, op.feePct, op.fee, op.feeTax, op.retention, op.net, moves.size.toLong(),
+            moves.minOf { it.createdAt }, moves.maxOf { it.createdAt }, doc, Banks.CARD_FEES, op.user, at)
+        val id = db.bankQueries.lastId().executeAsOne().also { tagBranch("cardSettle", it) }
+        moves.forEach { db.bankQueries.setSettle(id, it.id) }
+        val who = processor.ifBlank { "las tarjetas" }
+        addBankMove(cards.id, -op.net, Banks.SETTLE, Banks.OK, null, null, null, doc, "Depósito de $who a ${Banks.short(bank)}", "", op.user, at, link = "settle:$id")
+        val costs = op.fee + op.feeTax + op.retention
+        if (costs > 0) addBankMove(cards.id, -costs, Banks.FEE, Banks.OK, null, null, null, doc,
+            listOf("Comisión de $who", "ITBIS ${Money.format(op.feeTax, sym)}".takeIf { op.feeTax > 0 }, "retención ${Money.format(op.retention, sym)}".takeIf { op.retention > 0 })
+                .filterNotNull().joinToString(" · "), "", op.user, at, link = "settle:$id", category = Banks.CARD_FEES)
+        addBankMove(bank.id, op.net, Banks.SETTLE, Banks.OK, null, null, null, doc, "Depósito de $who (${moves.size} cobros)", "", op.user, at, link = "settle:$id")
+        // La comisión y el procesador quedan guardados en la cuenta de tarjetas para la próxima vez.
+        db.bankQueries.setCardFee(op.feePct, processor.ifBlank { cards.processor }, now, cards.id)
+        return id
+    }
+
+    /**
+     * Termina el cuadre: guarda las filas del estado de cuenta (no el archivo), el saldo del banco y la diferencia, y las
+     * transferencias por confirmar que salieron en el banco quedan confirmadas.
+     */
+    private fun finishReconLocal(op: Op.FinishRecon, now: Long): Long {
+        val acc = db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.takeIf { it.kind == Banks.BANK } ?: throw RuleException("Elige el banco que cuadras")
+        if (op.rows.isEmpty()) throw RuleException("El estado de cuenta no tiene movimientos")
+        if (op.toAt < op.fromAt) throw RuleException("Revisa las fechas del estado de cuenta")
+        val rows = op.rows.take(5000)
+        db.bankQueries.insertRecon(acc.id, op.fromAt, op.toAt, op.bankBalance, op.appBalance,
+            rows.count { it.status == BankReconcile.MATCH }.toLong(), rows.count { it.status == BankReconcile.ONLY_BANK }.toLong(),
+            rows.count { it.status == BankReconcile.ONLY_APP }.toLong(), Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ReconRow.serializer()), rows),
+            op.fileName.trim().take(80), op.user, now)
+        val id = db.bankQueries.lastId().executeAsOne().also { tagBranch("bankRecon", it) }
+        var confirmed = 0
+        for (mid in op.matched.distinct()) {
+            val m = db.bankQueries.moveById(mid).executeAsOneOrNull() ?: continue
+            if (m.accountId != acc.id) continue
+            if (m.status == Banks.PENDING) {
+                checkTransferLocal(Op.CheckTransfer(m.id, Banks.CONFIRMED, "Salió en el estado de cuenta", op.deviceId, op.user, now), now)
+                confirmed++
+            }
+            if (m.status == Banks.OK || m.status == Banks.PENDING) db.bankQueries.setRecon(id, m.id)
+        }
+        val sym = currentSettings().currencySymbol
+        db.auditQueries.insert("Cuadre del banco", "${Banks.short(acc)} · saldo del banco ${Money.format(op.bankBalance, sym)} · en Vitrina ${Money.format(op.appBalance, sym)}" +
+            (if (confirmed > 0) " · $confirmed transferencias confirmadas" else ""), op.user, localDeviceName, now)
+        return id
+    }
+
+    // Lo que piden las pantallas.
+
+    /** Gasto pagado desde un banco ([income] = una entrada que no es venta). [at] = la fecha del banco. */
+    suspend fun bankEntry(accountId: Long, amount: Long, note: String, category: String = "", method: String = Banks.FORM_TRANSFER, ref: String = "",
+                          income: Boolean = false, at: Long? = null): Long =
+        run(Op.BankEntry(accountId, amount, note, category, method, ref, income, userName, at ?: Time.now())).asId()
+
+    /** Saca efectivo del banco para la caja abierta de este equipo. */
+    suspend fun cashFromBank(accountId: Long, amount: Long, note: String = "", ref: String = ""): Long =
+        run(Op.CashFromBank(accountId, amount, deviceId, note, ref, userName, Time.now())).asId()
+
+    /** Los cobros con tarjeta que el procesador todavía no ha depositado (los más viejos primero). */
+    suspend fun unsettledCards(cardsId: Long): List<com.vitrinapos.db.BankMove> = withContext(io) { db.bankQueries.unsettled(cardsId).executeAsList() }
+
+    suspend fun recentSettles(cardsId: Long, limit: Long = 10) = withContext(io) { db.bankQueries.recentSettles(cardsId, limit).executeAsList() }
+
+    suspend fun settleCards(cardsId: Long, bankId: Long, moves: List<com.vitrinapos.db.BankMove>, feePct: Double, s: Settle, processor: String, doc: String = ""): Long =
+        run(Op.SettleCards(cardsId, bankId, moves.map { it.id }, s.gross, feePct, s.fee, s.feeTax, s.retention, s.net, processor, doc, userName, Time.now())).asId()
+
+    /** El saldo de una cuenta al final del día [day] (saldo inicial y lo que cuenta hasta ese día). */
+    suspend fun balanceAt(accountId: Long, until: Long): Long = withContext(io) {
+        val a = db.bankQueries.accountById(accountId).executeAsOneOrNull() ?: return@withContext 0L
+        a.opening + db.bankQueries.balanceUntil(accountId, until).executeAsOne()
+    }
+
+    /** Los movimientos de Vitrina que se pueden emparejar con el estado de cuenta (sin los que ya se cuadraron). */
+    suspend fun reconMoves(accountId: Long, from: Long, to: Long): List<com.vitrinapos.db.BankMove> = withContext(io) {
+        db.bankQueries.accountMovesBetween(accountId, from - BankReconcile.DAYS * 86_400_000L, to + (BankReconcile.DAYS + 1) * 86_400_000L).executeAsList()
+            .filter { (it.status == Banks.OK || it.status == Banks.PENDING) && it.reconId == null }
+    }
+
+    /** La referencia de un movimiento: la boleta o referencia, o la de la transferencia de la venta. */
+    fun moveRef(m: com.vitrinapos.db.BankMove): String = m.doc.ifBlank { m.payId?.let { db.bankQueries.payById(it).executeAsOneOrNull()?.ref }.orEmpty() }
+
+    suspend fun finishRecon(accountId: Long, st: Statement, list: List<ReconMatch>, bankBalance: Long, appBalance: Long, fileName: String): Long =
+        run(Op.FinishRecon(accountId, st.from ?: 0, (st.to ?: 0) + 86_399_999L, bankBalance, appBalance,
+            list.filter { it.status == BankReconcile.MATCH }.mapNotNull { it.move?.id }, BankReconcile.rows(list), fileName, userName, deviceId)).asId()
+
+    suspend fun recons(accountId: Long, limit: Long = 12) = withContext(io) { db.bankQueries.reconsOf(accountId, limit).executeAsList() }
 
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 
@@ -4826,7 +5019,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun savePayable(id: Long?, kind: String, supplier: Supplier?, supplierName: String, concept: String, docNumber: String, amount: Long, dueAt: Long?, recurring: String, note: String): Long =
         run(Op.SavePayable(id, kind, supplier?.id, supplier?.name ?: supplierName, concept, docNumber, amount, dueAt, recurring, note, userName)).asId()
 
-    suspend fun payPayable(id: Long, amount: Long, method: String, note: String = ""): Long = run(Op.PayPayable(id, amount, method, note, deviceId, userName)).asId()
+    suspend fun payPayable(id: Long, amount: Long, method: String, note: String = "", bank: PayFrom? = null): Long =
+        run(Op.PayPayable(id, amount, method, note, deviceId, userName, bank = bank)).asId()
 
     suspend fun voidPayablePayment(id: Long, reason: String) { run(Op.VoidPayablePayment(id, reason, deviceId, userName)) }
 
@@ -6071,8 +6265,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     // ---------- TSS, INFOTEP e IR-3 ----------
 
     suspend fun govDues(): List<GovDue> = withContext(io) { govDuesSync() }
-    suspend fun payGovernment(d: GovDue, amount: Long, surcharge: Long, ref: String, source: String, paidAt: Long) {
-        run(Op.PayGovernment(d.period, d.kind, amount, surcharge, ref, source, paidAt, deviceId, userName))
+    suspend fun payGovernment(d: GovDue, amount: Long, surcharge: Long, ref: String, source: String, paidAt: Long, bank: PayFrom? = null) {
+        run(Op.PayGovernment(d.period, d.kind, amount, surcharge, ref, source, paidAt, deviceId, userName, bank))
     }
     suspend fun voidGovPayment(id: Long) { run(Op.VoidGovPayment(id, deviceId, userName)) }
 
@@ -6157,7 +6351,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun signSeverance(id: Long, who: String, strokes: String, signer: String) { run(Op.SignSeverance(id, who, strokes, signer, userName)) }
 
-    suspend fun paySeverance(sv: Severance, source: String) { run(Op.PaySeverance(sv.userId, sv.encode(), source, deviceId, userName)) }
+    suspend fun paySeverance(sv: Severance, source: String, bank: PayFrom? = null) { run(Op.PaySeverance(sv.userId, sv.encode(), source, deviceId, userName, bank)) }
 
     suspend fun payrollDraft(from: Long, to: Long): List<PayLine> {
         val s = currentSettings()
@@ -6215,12 +6409,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
     }
 
-    suspend fun payPayroll(from: Long, to: Long, lines: List<PayLine>, fromCash: Boolean) {
-        run(Op.PayPayroll(from, to, Payroll.encodeLines(lines), fromCash, deviceId, userName))
+    suspend fun payPayroll(from: Long, to: Long, lines: List<PayLine>, fromCash: Boolean, bank: PayFrom? = null) {
+        run(Op.PayPayroll(from, to, Payroll.encodeLines(lines), fromCash, deviceId, userName, bank))
     }
     suspend fun setPayrollAdjust(userId: Long, from: Long, kind: String, amount: Long, note: String) { run(Op.SetPayrollAdjust(userId, from, kind, amount, note)) }
-    suspend fun giveAdvance(userId: Long, amount: Long, installments: Int, note: String, fromCash: Boolean) {
-        run(Op.GiveAdvance(userId, amount, installments, note, fromCash, deviceId, userName))
+    suspend fun giveAdvance(userId: Long, amount: Long, installments: Int, note: String, fromCash: Boolean, bank: PayFrom? = null) {
+        run(Op.GiveAdvance(userId, amount, installments, note, fromCash, deviceId, userName, bank))
     }
     suspend fun saveVacation(userId: Long, from: kotlinx.datetime.LocalDate, to: kotlinx.datetime.LocalDate, days: Int, note: String) {
         run(Op.SaveVacation(userId, from.toString(), to.toString(), days, note))
@@ -6255,12 +6449,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
     }
 
-    suspend fun payBonus(r: Bonus.Row, year: Int, amount: Long, fromCash: Boolean = false) {
+    suspend fun payBonus(r: Bonus.Row, year: Int, amount: Long, fromCash: Boolean = false, bank: PayFrom? = null) {
         val (from, to) = Bonus.yearRange(year)
-        run(Op.MarkCommissionPaid(r.userId, r.name, from, to, amount, Bonus.note(year), userName, fromCash, deviceId))
+        run(Op.MarkCommissionPaid(r.userId, r.name, from, to, amount, Bonus.note(year), userName, fromCash, deviceId, bank))
     }
-    suspend fun markCommissionPaid(r: CommissionRow, from: Long, to: Long, note: String = "", fromCash: Boolean = false) {
-        run(Op.MarkCommissionPaid(r.userId, r.name, from, to, r.total, note, userName, fromCash, deviceId))
+    suspend fun markCommissionPaid(r: CommissionRow, from: Long, to: Long, note: String = "", fromCash: Boolean = false, bank: PayFrom? = null) {
+        run(Op.MarkCommissionPaid(r.userId, r.name, from, to, r.total, note, userName, fromCash, deviceId, bank))
     }
     fun lastClock(userId: Long) = db.timeClockQueries.lastOf(userId).executeAsOneOrNull()
     /** Marcas entre [from] y [to] (se actualiza al ponchar en cualquier equipo). */

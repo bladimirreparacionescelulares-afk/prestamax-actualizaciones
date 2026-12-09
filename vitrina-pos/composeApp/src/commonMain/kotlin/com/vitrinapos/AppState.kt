@@ -183,6 +183,12 @@ sealed interface Screen {
     data object Banks : Screen
     /** Una cuenta de Caja y bancos con sus movimientos. */
     data class BankAccount(val id: Long) : Screen
+    /** Caja y bancos (Fase 2): "Tarjetas por depositar" y registrar el depósito del procesador (Azul). */
+    data class CardDeposit(val id: Long) : Screen
+    /** Cuadrar un banco con su estado de cuenta (Excel o CSV). */
+    data class BankRecon(val id: Long) : Screen
+    /** Flujo de dinero: cuánto entró y salió cada mes. */
+    data object MoneyFlow : Screen
     data object StockMoves : Screen
     data object Network : Screen
     data object Branches : Screen
@@ -1059,7 +1065,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Cash -> listOf(Permission.CASH)
         // Caja y bancos: quien maneja la caja la ve (sin los saldos de los bancos); los bancos, con su permiso.
         Screen.Banks -> listOf(Permission.CASH, Permission.BANKS)
-        is Screen.BankAccount -> listOf(Permission.BANKS)
+        is Screen.BankAccount, is Screen.CardDeposit, is Screen.BankRecon, Screen.MoneyFlow -> listOf(Permission.BANKS)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)
         is Screen.RepairDeliver -> listOf(Permission.WORKSHOP_DELIVER)
         Screen.RepairStatuses -> listOf(Permission.SETTINGS)

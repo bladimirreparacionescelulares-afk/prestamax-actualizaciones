@@ -71,6 +71,22 @@ object OpRules {
         // Caja y bancos: las cuentas, mover dinero y revisar transferencias, con su permiso; depositar el efectivo, también quien maneja la caja.
         is Op.SaveBankAccount, is Op.MoveMoney, is Op.CheckTransfer -> listOf(Permission.BANKS)
         is Op.DepositCash -> listOf(Permission.BANKS, Permission.CASH)
+        // Fase 2: gastos del banco, sacar efectivo para la caja, el depósito de las tarjetas y el cuadre, con "Caja y bancos".
+        is Op.BankEntry, is Op.CashFromBank, is Op.SettleCards, is Op.FinishRecon -> listOf(Permission.BANKS)
+    }
+
+    /**
+     * Caja y bancos (Fase 2): el banco de donde sale un pago. Pagar desde la caja sigue con sus permisos de siempre;
+     * desde un banco, además hace falta "Caja y bancos".
+     */
+    fun bankOf(op: Op): PayFrom? = when (op) {
+        is Op.PayPayable -> op.bank
+        is Op.PayPayroll -> op.bank
+        is Op.GiveAdvance -> op.bank
+        is Op.MarkCommissionPaid -> op.bank
+        is Op.PayGovernment -> op.bank
+        is Op.PaySeverance -> op.bank
+        else -> null
     }
 
     /** Operaciones que solo hace la nube: un equipo no puede decir que un cobro con tarjeta se aprobó. */
@@ -93,6 +109,7 @@ object OpRules {
         if (op is Op.ClockPunch && op.userId != user.id && !can(user, Permission.USERS)) return "Cada quien poncha con su propio PIN"
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
+        if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
         if (op is Op.RecordSale && (op.paymentMethod == PaymentMethods.CREDIT || op.pays.any { it.method == PaymentMethods.CREDIT }) && !can(user, Permission.SELL_CREDIT))
             return "No tienes permiso para vender a crédito"
@@ -137,6 +154,10 @@ object OpRules {
             is Op.DepositCash -> op.copy(user = name, deviceId = deviceId)
             is Op.MoveMoney -> op.copy(user = name)
             is Op.CheckTransfer -> op.copy(user = name, deviceId = deviceId)
+            is Op.BankEntry -> op.copy(user = name)
+            is Op.CashFromBank -> op.copy(user = name, deviceId = deviceId)
+            is Op.SettleCards -> op.copy(user = name)
+            is Op.FinishRecon -> op.copy(user = name, deviceId = deviceId)
             is Op.CancelPayLink -> op.copy(user = name)
             is Op.SetAutoPay -> op.copy(user = name)
             is Op.SetBookingStatus -> op.copy(user = name, by = name)

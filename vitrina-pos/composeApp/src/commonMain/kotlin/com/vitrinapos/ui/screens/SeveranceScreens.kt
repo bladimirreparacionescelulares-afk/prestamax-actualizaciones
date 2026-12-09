@@ -326,27 +326,19 @@ private fun PaySeveranceDialog(sv: Severance, onDone: (Boolean) -> Unit) {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     val cash by app.repo.openCash.collectAsState()
-    var source by remember { mutableStateOf(if (cash != null) Gov.CASH else Gov.BANK) }
+    var choice by rememberPayChoice(preferCash = true)
     var busy by remember { mutableStateOf(false) }
+    // Por fuera: "Transferencia" queda como banco (sin cuenta en Vitrina), como antes; "Otro", otro.
+    val source = when (choice.kind) { PayChoice.CASH -> Gov.CASH; PayChoice.BANK -> Gov.BANK; else -> if (choice.otherMethod == "Otro") Gov.OTHER else Gov.BANK }
     AlertDialog(
         onDismissRequest = { onDone(false) },
         title = { Text("Pagar y dar de baja") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${sv.name} · ${Severances.label(sv.reason)}")
                 Text("Total a pagar: ${Money.format(sv.net, app.settings.currencySymbol)}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("¿De dónde sale el dinero?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(Gov.CASH, Gov.BANK, Gov.OTHER).forEach { k ->
-                        val on = source == k
-                        val enabled = k != Gov.CASH || cash != null
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                            .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                            .clickable(enabled = enabled) { source = k }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                            Text(Gov.sourceLabel(k), fontWeight = FontWeight.Bold, color = if (!enabled) AppTheme.extra.muted else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
+                PayFromPicker(sv.net, choice, { choice = it }, title = "¿De dónde sale el dinero?", otherLabel = "Por fuera de Vitrina",
+                    otherMethods = listOf(com.vitrinapos.data.PaymentMethods.TRANSFER, "Otro"))
                 Text("${sv.name} queda desactivado: ya no entra ni poncha. Esto no se puede deshacer desde aquí.", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         },
@@ -355,11 +347,11 @@ private fun PaySeveranceDialog(sv: Severance, onDone: (Boolean) -> Unit) {
                 if (busy) return@Button
                 busy = true
                 scope.launch {
-                    runCatching { app.repo.paySeverance(sv, source) }
+                    runCatching { app.repo.paySeverance(sv, source, choice.bank) }
                         .onSuccess { app.toast("Liquidación pagada"); onDone(true) }.onFailure { app.toast(it.message ?: "No se pudo") }
                     busy = false
                 }
-            }, enabled = !busy, shape = RoundedCornerShape(12.dp)) { Text(if (busy) "Pagando…" else "Pagar") }
+            }, enabled = !busy && (!choice.fromCash || cash != null), shape = RoundedCornerShape(12.dp)) { Text(if (busy) "Pagando…" else "Pagar") }
         },
         dismissButton = { TextButton(onClick = { onDone(false) }) { Text("Cancelar") } },
     )

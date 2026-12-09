@@ -460,6 +460,16 @@ fun ReportsScreen() {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Caja y bancos (Fase 2): el flujo de dinero, a un toque.
+            if (app.allows(Screen.MoneyFlow)) AppCard(onClick = { app.open(Screen.MoneyFlow) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Flujo de dinero", fontWeight = FontWeight.Bold)
+                        Text("Lo que entró y salió de la caja y los bancos cada mes", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    Text("Ver ›", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
             // Pérdidas: mermas a costo y devoluciones. La ganancia neta les resta las pérdidas.
             val losses = returned + (extra?.second ?: 0)
             val grossProfit = profit + (extra?.second ?: 0) + returns.sumOf { it.total - it.tax - it.cost }

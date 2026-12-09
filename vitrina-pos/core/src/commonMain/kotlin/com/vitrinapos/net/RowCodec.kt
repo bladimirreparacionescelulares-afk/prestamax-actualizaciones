@@ -136,9 +136,16 @@ object RowCodec {
         t("salePay", "id" to L, "saleId" to L, "method" to S, "amount" to L, "received" to L, "accountId" to L, "ref" to S, "status" to S,
             "checkedBy" to S, "checkedAt" to L, "branchId" to L, "createdAt" to L),
         t("bankAccount", "id" to L, "kind" to S, "name" to S, "accountType" to S, "last4" to S, "opening" to L, "active" to L, "isDefault" to L,
-            "note" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+            "note" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L, "feePct" to D, "processor" to S),
         t("bankMove", "id" to L, "accountId" to L, "amount" to L, "kind" to S, "status" to S, "saleId" to L, "payId" to L, "creditNumber" to L,
-            "doc" to S, "note" to S, "deviceId" to S, "userName" to S, "checkedBy" to S, "checkedAt" to L, "branchId" to L, "createdAt" to L),
+            "doc" to S, "note" to S, "deviceId" to S, "userName" to S, "checkedBy" to S, "checkedAt" to L, "branchId" to L, "createdAt" to L,
+            "method" to S, "link" to S, "category" to S, "settleId" to L, "reconId" to L),
+        // Caja y bancos (Fase 2): depósitos de las tarjetas y cuadres con el estado de cuenta.
+        t("cardSettle", "id" to L, "cardsId" to L, "bankId" to L, "processor" to S, "gross" to L, "feePct" to D, "fee" to L, "feeTax" to L,
+            "retention" to L, "net" to L, "count" to L, "fromAt" to L, "toAt" to L, "doc" to S, "category" to S, "status" to S, "userName" to S,
+            "branchId" to L, "createdAt" to L),
+        t("bankRecon", "id" to L, "accountId" to L, "fromAt" to L, "toAt" to L, "bankBalance" to L, "appBalance" to L, "matched" to L,
+            "onlyBank" to L, "onlyApp" to L, "rows" to S, "fileName" to S, "userName" to S, "branchId" to L, "createdAt" to L),
         t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,

@@ -339,6 +339,8 @@ sealed class Op {
         val payableId: Long, val amount: Long, val method: String, val note: String, val deviceId: String = "", val user: String = "",
         /** Pagado sin internet (el dinero ya salió): si al llegar ya se debe menos, se aplica lo que se debe y el resto queda anotado. */
         val offline: Boolean = false,
+        /** Caja y bancos (Fase 2): el banco de donde salió (null = de la caja si es efectivo, o por fuera como antes). */
+        val bank: PayFrom? = null,
     ) : Op()
 
     /** Anula un pago: el saldo vuelve a la cuenta (y el efectivo, a la caja). */
@@ -396,6 +398,44 @@ sealed class Op {
      */
     @Serializable @SerialName("bankCheck")
     data class CheckTransfer(val moveId: Long, val status: String, val note: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null) : Op()
+
+    // ---------- Caja y bancos (Fase 2) ----------
+
+    /**
+     * Un gasto que se pagó desde un banco, o con [income] una entrada que no es venta (intereses, un depósito de otro).
+     * [at] es la fecha del banco (puede ser de días atrás, al cuadrar). Devuelve el id del movimiento.
+     */
+    @Serializable @SerialName("bankEntry")
+    data class BankEntry(
+        val accountId: Long, val amount: Long, val note: String, val category: String = "", val method: String = Banks.FORM_TRANSFER,
+        val ref: String = "", val income: Boolean = false, val user: String = "", val at: Long? = null,
+    ) : Op()
+
+    /** Saca efectivo de un banco para la caja abierta de un equipo (entra a la caja y cuenta en el cierre). Devuelve el id del movimiento del banco. */
+    @Serializable @SerialName("bankToCash")
+    data class CashFromBank(
+        val accountId: Long, val amount: Long, val deviceId: String, val note: String = "", val ref: String = "", val user: String = "", val at: Long? = null,
+    ) : Op()
+
+    /**
+     * Llegó el depósito de las tarjetas: los cobros [moveIds] de "Tarjetas por depositar" (suman [gross]) salen; al banco
+     * entra [net] y la comisión, su ITBIS y la retención quedan como gasto. Devuelve el id del depósito.
+     */
+    @Serializable @SerialName("cardSettle")
+    data class SettleCards(
+        val cardsId: Long, val bankId: Long, val moveIds: List<Long>, val gross: Long, val feePct: Double, val fee: Long, val feeTax: Long,
+        val retention: Long, val net: Long, val processor: String = "", val doc: String = "", val user: String = "", val at: Long? = null,
+    ) : Op()
+
+    /**
+     * Termina el cuadre de un banco con su estado de cuenta: guarda el cuadre (saldo del banco, diferencias y las filas) y
+     * confirma las transferencias que salieron en el estado de cuenta. Devuelve el id del cuadre.
+     */
+    @Serializable @SerialName("bankRecon")
+    data class FinishRecon(
+        val accountId: Long, val fromAt: Long, val toAt: Long, val bankBalance: Long, val appBalance: Long, val matched: List<Long>,
+        val rows: List<ReconRow>, val fileName: String = "", val user: String = "", val deviceId: String = "",
+    ) : Op()
 
     /** Lavadero: un turno nuevo (la nube le da su número del día y su código) o cambiar sus datos. Devuelve su id. */
     @Serializable @SerialName("washTicket")
@@ -621,7 +661,9 @@ sealed class Op {
 
     /** Paga la nómina de un período: guarda las líneas, descuenta las cuotas de los avances y, si se pidió, saca el neto de la caja. */
     @Serializable @SerialName("payPayroll")
-    data class PayPayroll(val from: Long, val to: Long, val lines: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "") : Op()
+    data class PayPayroll(val from: Long, val to: Long, val lines: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "",
+        /** Caja y bancos (Fase 2): el neto sale de este banco. */
+        val bank: PayFrom? = null) : Op()
 
     /** Bono o descuento de un empleado en la nómina de un período ([amount] 0 = quitarlo). */
     @Serializable @SerialName("payrollAdjust")
@@ -629,7 +671,8 @@ sealed class Op {
 
     /** Avance o préstamo a un empleado, en cuotas que se descuentan en la nómina. */
     @Serializable @SerialName("advance")
-    data class GiveAdvance(val userId: Long, val amount: Long, val installments: Int, val note: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "") : Op()
+    data class GiveAdvance(val userId: Long, val amount: Long, val installments: Int, val note: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "",
+        val bank: PayFrom? = null) : Op()
 
     /** Vacaciones de un empleado (días laborables). [voidId] = anular unas. */
     @Serializable @SerialName("vacation")
@@ -641,6 +684,8 @@ sealed class Op {
         val userId: Long?, val name: String, val from: Long, val to: Long, val amount: Long, val note: String = "", val by: String = "",
         /** Sacar el pago de la caja de este equipo en la misma operación (así no sale dos veces si se reintenta). */
         val fromCash: Boolean = false, val deviceId: String = "",
+        /** Caja y bancos (Fase 2): sale de este banco. */
+        val bank: PayFrom? = null,
     ) : Op()
 
     /**
@@ -651,6 +696,8 @@ sealed class Op {
     data class PayGovernment(
         val period: String, val kind: String, val amount: Long, val surcharge: Long = 0, val ref: String = "", val source: String = "BANK",
         val paidAt: Long = 0, val deviceId: String = "", val by: String = "",
+        /** Caja y bancos (Fase 2): el banco de donde salió (con [source] BANK). */
+        val bank: PayFrom? = null,
     ) : Op()
 
     /** Anula un pago a la TSS o la DGII anotado por error (si salió de la caja, el efectivo vuelve a la caja). */
@@ -663,7 +710,8 @@ sealed class Op {
     data class SignSeverance(val id: Long, val who: String, val strokes: String, val signer: String = "", val by: String = "") : Op()
 
     @Serializable @SerialName("severance")
-    data class PaySeverance(val userId: Long, val detail: String, val source: String = "CASH", val deviceId: String = "", val by: String = "") : Op()
+    data class PaySeverance(val userId: Long, val detail: String, val source: String = "CASH", val deviceId: String = "", val by: String = "",
+        val bank: PayFrom? = null) : Op()
 
     /** Ficha del usuario como empleado (foto, contacto y datos básicos). Aparte de [SaveUser] para que los equipos viejos no la borren. */
     @Serializable @SerialName("userProfile")

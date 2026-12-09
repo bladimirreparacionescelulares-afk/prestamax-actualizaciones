@@ -543,7 +543,16 @@ private fun GovPayForm(d: com.vitrinapos.data.GovDue, onDone: (Boolean) -> Unit)
     var surcharge by remember(d) { mutableStateOf<Long?>(null) }
     var ref by remember(d) { mutableStateOf("") }
     var dateText by remember(d) { mutableStateOf(Time.date(Time.now())) }
-    var source by remember(d) { mutableStateOf(com.vitrinapos.data.Gov.BANK) }
+    var choice by rememberPayChoice(preferCash = false)
+    var prior by remember(d) { mutableStateOf(false) }
+    // Por fuera: "Transferencia" queda como banco (sin cuenta en Vitrina), como antes; "Otro", otro.
+    val source = when {
+        prior -> com.vitrinapos.data.Gov.PRIOR
+        choice.kind == PayChoice.CASH -> com.vitrinapos.data.Gov.CASH
+        choice.kind == PayChoice.BANK -> com.vitrinapos.data.Gov.BANK
+        choice.otherMethod == "Otro" -> com.vitrinapos.data.Gov.OTHER
+        else -> com.vitrinapos.data.Gov.BANK
+    }
     var busy by remember { mutableStateOf(false) }
     val day = com.vitrinapos.data.Payroll.parseDay(dateText)
     androidx.compose.material3.Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
@@ -560,31 +569,24 @@ private fun GovPayForm(d: com.vitrinapos.data.GovDue, onDone: (Boolean) -> Unit)
                 TextInput(dateText, { dateText = it }, "Fecha (día/mes/año)", Modifier.weight(1f), error = if (day == null) "Ej.: 2/12/2026" else null)
                 TextInput(ref, { ref = it }, "Número de factura o recibo", Modifier.weight(1f))
             }
-            Text("¿De dónde salió el dinero?", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(com.vitrinapos.data.Gov.CASH, com.vitrinapos.data.Gov.BANK, com.vitrinapos.data.Gov.OTHER, com.vitrinapos.data.Gov.PRIOR).forEach { k ->
-                    val on = source == k
-                    val enabled = k != com.vitrinapos.data.Gov.CASH || cash != null
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                        .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                        .clickable(enabled = enabled) { source = k }.padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(com.vitrinapos.data.Gov.sourceLabel(k), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, color = if (!enabled) AppTheme.extra.muted else if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { prior = !prior }) {
+                androidx.compose.material3.Checkbox(prior, { prior = it })
+                Text("Ya estaba pagado antes de usar Vitrina", fontSize = 14.sp)
             }
-            if (source == com.vitrinapos.data.Gov.PRIOR) Text("Ya estaba pagado antes de usar Vitrina: solo se quita de lo que debes (no mueve la caja ni el libro diario).", fontSize = 12.sp, color = AppTheme.extra.muted)
-            else if (cash == null) Text("La caja de este equipo está cerrada: el pago no puede salir de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            if (prior) Text("Solo se quita de lo que debes (no mueve la caja, los bancos ni el libro diario).", fontSize = 12.sp, color = AppTheme.extra.muted)
+            else PayFromPicker((amount ?: 0) + (surcharge ?: 0), choice, { choice = it }, title = "¿De dónde salió el dinero?", otherLabel = "Por fuera de Vitrina",
+                otherMethods = listOf(com.vitrinapos.data.PaymentMethods.TRANSFER, "Otro"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onDone(false) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) { Text("Cancelar") }
                 Button(onClick = {
                     if (busy || day == null) return@Button
                     busy = true
                     scope.launch {
-                        runCatching { app.repo.payGovernment(d, amount ?: 0, surcharge ?: 0, ref, source, Time.startOfDay(day) + 12 * 3_600_000L) }
+                        runCatching { app.repo.payGovernment(d, amount ?: 0, surcharge ?: 0, ref, source, Time.startOfDay(day) + 12 * 3_600_000L, if (prior) null else choice.bank) }
                             .onSuccess { app.toast("Pago guardado"); onDone(true) }.onFailure { app.toast(it.message ?: "No se pudo") }
                         busy = false
                     }
-                }, enabled = !busy && day != null && (amount ?: 0) + (surcharge ?: 0) > 0, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1.4f)) {
+                }, enabled = !busy && day != null && (amount ?: 0) + (surcharge ?: 0) > 0 && (prior || !choice.fromCash || cash != null), shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1.4f)) {
                     Text(if (busy) "Guardando…" else "✓ Guardar el pago", maxLines = 1)
                 }
             }

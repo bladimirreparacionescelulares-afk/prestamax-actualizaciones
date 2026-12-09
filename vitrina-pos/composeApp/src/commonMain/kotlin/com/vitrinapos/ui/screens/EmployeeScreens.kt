@@ -646,13 +646,13 @@ private fun PayDialog(c: CommissionRow, from: Long, to: Long, period: String, on
     val sym = app.settings.currencySymbol
     val scope = rememberSafeScope()
     val cash by app.repo.openCash.collectAsState()
-    var fromCash by remember { mutableStateOf(cash != null) }
+    var choice by rememberPayChoice(preferCash = true)
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text(c.name) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Quincena $period", color = AppTheme.extra.muted, fontSize = 13.sp)
                 @Composable fun line(a: String, b: Long) { if (b > 0) Row { Text(a, Modifier.weight(1f)); Text(Money.format(b, sym)) } }
                 line("Comisión por ventas (${c.salesPct.toString().removeSuffix(".0")} % de ${Money.format(c.sold, sym)})", c.salesCommission)
@@ -661,9 +661,7 @@ private fun PayDialog(c: CommissionRow, from: Long, to: Long, period: String, on
                 Divider()
                 Row { Text("Total a pagar", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(Money.format(c.total, sym), fontWeight = FontWeight.Bold) }
                 if (c.paidAt != null) Text("Ya se marcó como pagado el ${Time.date(c.paidAt!!)}.", color = AppTheme.extra.ok, fontSize = 13.sp)
-                else if (cash != null && c.total > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(fromCash, { fromCash = it }); Text("Sacar ${Money.format(c.total, sym)} de la caja", fontSize = 14.sp)
-                }
+                else if (c.total > 0) PayFromPicker(c.total, choice, { choice = it }, title = "¿De dónde sale?", otherLabel = "Por fuera (no sale de Vitrina)")
                 TextButton(onClick = { scope.launch { runCatching { app.openPdf(app.commissionReceiptPdf(c, period), "Recibo ${c.name}") }.onFailure { app.toast(it.message ?: "No se pudo") } } }) {
                     Text("🧾 Recibo para firmar")
                 }
@@ -675,7 +673,8 @@ private fun PayDialog(c: CommissionRow, from: Long, to: Long, period: String, on
                 busy = true
                 scope.launch {
                     runCatching {
-                        app.repo.markCommissionPaid(c, from, to, if (fromCash) "De la caja" else "", fromCash = fromCash && cash != null && c.total > 0)
+                        app.repo.markCommissionPaid(c, from, to, when (choice.kind) { PayChoice.CASH -> "De la caja"; PayChoice.BANK -> "Del banco"; else -> "" },
+                            fromCash = choice.fromCash && cash != null && c.total > 0, bank = choice.bank?.takeIf { c.total > 0 })
                     }.onSuccess { app.toast("Comisión de ${c.name} pagada"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo") }
                     busy = false
                 }

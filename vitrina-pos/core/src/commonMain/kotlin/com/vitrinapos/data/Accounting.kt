@@ -16,6 +16,9 @@ object Accounting {
     const val PAYROLL = "payroll"
     const val COMMISSIONS = "Nómina y comisiones"
     const val GOV = "gov"
+    /** Caja y bancos (Fase 2): un gasto pagado desde un banco y lo que se quedó el procesador de tarjetas. */
+    const val BANK = "bank"
+    const val SETTLE = "settle"
     const val SURCHARGES = "Recargos de la TSS y la DGII"
     /** Lo que se le debe a la TSS, al INFOTEP y a la DGII por la nómina (cuenta del libro diario). */
     const val GOV_PAYABLE = "TSS, ISR e INFOTEP por pagar"
@@ -111,6 +114,7 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
         // Pagos a la TSS y la DGII: lo de la nómina ya es gasto; solo los recargos cuentan aquí.
         db.payrollQueries.govPaidBetween(from, to).executeAsList().filter { it.surcharge > 0 && it.source != Gov.PRIOR }
             .forEach { expenses += Accounting.Expense(Accounting.GOV, it.id, it.paidAt, "Recargos ${Gov.short(it.kind)} de ${Gov.periodName(it.period)}", Gov.sourceLabel(it.source), it.surcharge, Accounting.SURCHARGES) }
+        expenses += bankExpenses(from, to, withDetail = true)
         Accounting.Month(
             year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
             dgii?.salesItbis ?: tax, dgii?.purchasesItbis ?: 0, dgii?.itbisToPay ?: tax,
@@ -229,6 +233,10 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
     db.creditQueries.between(from, to).executeAsList().filter { it.status == "OK" }.forEach { c ->
         pair(c.createdAt, "Abono de cliente (recibo #${c.number})", cashAcc, "Cuentas por cobrar", c.amount)
     }
+    // Entradas al banco que no son ventas (intereses, un depósito de otro).
+    db.bankQueries.movesBetween(from, to).executeAsList().filter { it.kind == Banks.INCOME && it.status == Banks.OK }.forEach { m ->
+        pair(m.createdAt, m.note, cashAcc, "Otros ingresos", m.amount)
+    }
     out.sortedBy { it.date }
 }
 
@@ -249,7 +257,30 @@ private fun Repository.accountingMonthNoDgii(from: Long, to: Long): List<Account
         .forEach { list += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName }, "", it.amount, it.category) }
     db.timeClockQueries.paysBetween(from, to).executeAsList()
         .forEach { list += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "", it.amount, Accounting.COMMISSIONS) }
+    list += bankExpenses(from, to, withDetail = false)
     return list
+}
+
+/**
+ * Caja y bancos (Fase 2): los gastos pagados desde un banco y lo que se quedó el procesador de tarjetas en cada depósito
+ * (comisión, su ITBIS y la retención). El ITBIS de la comisión va como gasto: el procesador no da un comprobante (NCF)
+ * por cada depósito, y sin NCF no se puede adelantar en el 606.
+ */
+private fun Repository.bankExpenses(from: Long, to: Long, withDetail: Boolean): List<Accounting.Expense> {
+    val accounts = db.bankQueries.accounts().executeAsList().associateBy { it.id }
+    val sym = currentSettings().currencySymbol
+    val out = mutableListOf<Accounting.Expense>()
+    db.bankQueries.movesBetween(from, to).executeAsList().filter { it.kind == Banks.EXPENSE && it.status == Banks.OK }.forEach { m ->
+        out += Accounting.Expense(Accounting.BANK, m.id, m.createdAt, m.note, if (withDetail) "Banco · " + (accounts[m.accountId]?.let { Banks.short(it) } ?: "") else "", -m.amount, m.category)
+    }
+    db.bankQueries.settlesBetween(from, to).executeAsList().forEach { st ->
+        val detail = if (!withDetail) "" else listOfNotNull(
+            "Comisión ${Money.format(st.fee, sym)}", "ITBIS ${Money.format(st.feeTax, sym)}".takeIf { st.feeTax > 0 }, "retención ${Money.format(st.retention, sym)}".takeIf { st.retention > 0 },
+        ).joinToString(" · ")
+        out += Accounting.Expense(Accounting.SETTLE, st.id, st.createdAt, "Depósito de ${st.processor.ifBlank { "las tarjetas" }} (${st.count} cobros)", detail,
+            st.fee + st.feeTax + st.retention, st.category.ifBlank { Banks.CARD_FEES })
+    }
+    return out
 }
 
 /** Las hojas del Excel para el contador. [which]: resumen, ventas, gastos (606), diario, cuentas, caja, inventario. */

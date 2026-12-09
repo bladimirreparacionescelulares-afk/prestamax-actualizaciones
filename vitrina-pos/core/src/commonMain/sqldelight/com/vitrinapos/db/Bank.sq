@@ -33,11 +33,15 @@ CREATE TABLE bankAccount (
   note TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  -- Fase 2: tarjetas por depositar, la comisión del procesador (por ciento) y su nombre (Azul, CardNet…).
+  feePct REAL NOT NULL DEFAULT 0,
+  processor TEXT NOT NULL DEFAULT ''
 );
 
 -- Libro de cada cuenta: lo que entra (+) y sale (−). El saldo es el saldo inicial más la suma de lo que no está anulado.
 -- kind: VENTA / ABONO / DEPOSITO / MOVIMIENTO / REEMBOLSO / PAGO_LINEA. status: OK / POR_CONFIRMAR / NO_LLEGO / RESUELTA / ANULADO.
+-- Fase 2: PAGO (a un suplidor o cuenta por pagar) / GASTO / ENTRADA / NOMINA / RETIRO (efectivo a la caja) / LIQUIDACION / COMISION.
 CREATE TABLE bankMove (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   accountId INTEGER NOT NULL,
@@ -54,12 +58,62 @@ CREATE TABLE bankMove (
   checkedBy TEXT NOT NULL DEFAULT '',
   checkedAt INTEGER,
   branchId INTEGER NOT NULL DEFAULT 1,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  -- Fase 2: forma (Transferencia / Cheque / Débito), de qué sale (payablePay:ID, payroll:ID…), categoría del gasto,
+  -- la liquidación de tarjetas que lo incluyó y el cuadre que lo encontró en el estado de cuenta.
+  method TEXT NOT NULL DEFAULT '',
+  link TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  settleId INTEGER,
+  reconId INTEGER
 );
 
 CREATE INDEX bankMove_account ON bankMove(accountId, createdAt);
 CREATE INDEX bankMove_sale ON bankMove(saleId);
 CREATE INDEX bankMove_status ON bankMove(status);
+CREATE INDEX bankMove_link ON bankMove(link);
+
+-- Fase 2: el depósito de las tarjetas que hizo el procesador (Azul): lo cobrado (bruto), la comisión, su ITBIS,
+-- la retención y lo que llegó al banco (neto).
+CREATE TABLE cardSettle (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cardsId INTEGER NOT NULL,
+  bankId INTEGER NOT NULL,
+  processor TEXT NOT NULL DEFAULT '',
+  gross INTEGER NOT NULL,
+  feePct REAL NOT NULL DEFAULT 0,
+  fee INTEGER NOT NULL DEFAULT 0,
+  feeTax INTEGER NOT NULL DEFAULT 0,
+  retention INTEGER NOT NULL DEFAULT 0,
+  net INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  fromAt INTEGER,
+  toAt INTEGER,
+  doc TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+-- Fase 2: el cuadre de un banco con su estado de cuenta (solo las filas para el cuadre, no el archivo).
+CREATE TABLE bankRecon (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  accountId INTEGER NOT NULL,
+  fromAt INTEGER NOT NULL,
+  toAt INTEGER NOT NULL,
+  bankBalance INTEGER NOT NULL,
+  appBalance INTEGER NOT NULL,
+  matched INTEGER NOT NULL DEFAULT 0,
+  onlyBank INTEGER NOT NULL DEFAULT 0,
+  onlyApp INTEGER NOT NULL DEFAULT 0,
+  rows TEXT NOT NULL DEFAULT '',
+  fileName TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
 
 -- ---------- Formas de pago de las ventas ----------
 
@@ -109,7 +163,8 @@ UPDATE bankAccount SET isDefault = ?, updatedAt = ? WHERE id = ?;
 -- ---------- Movimientos ----------
 
 insertMove:
-INSERT INTO bankMove(accountId, amount, kind, status, saleId, payId, creditNumber, doc, note, deviceId, userName, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO bankMove(accountId, amount, kind, status, saleId, payId, creditNumber, doc, note, deviceId, userName, createdAt, method, link, category)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 moveById:
 SELECT * FROM bankMove WHERE id = ?;
@@ -147,3 +202,63 @@ UPDATE bankMove SET status = 'ANULADO' WHERE saleId = ? AND status IN ('OK', 'PO
 
 voidByCredit:
 UPDATE bankMove SET status = 'ANULADO' WHERE creditNumber = ? AND status IN ('OK', 'POR_CONFIRMAR');
+
+-- ---------- Fase 2: pagar desde un banco, liquidar tarjetas, cuadrar y flujo de dinero ----------
+
+setCardFee:
+UPDATE bankAccount SET feePct = ?, processor = ?, updatedAt = ? WHERE id = ?;
+
+movesByLink:
+SELECT * FROM bankMove WHERE link = ? ORDER BY id;
+
+voidByLink:
+UPDATE bankMove SET status = 'ANULADO' WHERE link = ? AND status IN ('OK', 'POR_CONFIRMAR');
+
+setMoveCategory:
+UPDATE bankMove SET category = ? WHERE id = ?;
+
+-- Lo cobrado con tarjeta que el procesador todavía no ha depositado.
+unsettled:
+SELECT * FROM bankMove WHERE accountId = ? AND settleId IS NULL AND status = 'OK' AND kind IN ('VENTA', 'ABONO', 'PAGO_LINEA', 'REEMBOLSO')
+ORDER BY createdAt, id;
+
+setSettle:
+UPDATE bankMove SET settleId = ? WHERE id = ?;
+
+insertSettle:
+INSERT INTO cardSettle(cardsId, bankId, processor, gross, feePct, fee, feeTax, retention, net, count, fromAt, toAt, doc, category, userName, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+settlesBetween:
+SELECT * FROM cardSettle WHERE status = 'OK' AND createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;
+
+settleById:
+SELECT * FROM cardSettle WHERE id = ?;
+
+setSettleCategory:
+UPDATE cardSettle SET category = ? WHERE id = ?;
+
+recentSettles:
+SELECT * FROM cardSettle WHERE cardsId = ? ORDER BY createdAt DESC, id DESC LIMIT ?;
+
+-- Movimientos de un periodo (todas las cuentas), para el flujo de dinero y la contabilidad.
+movesBetween:
+SELECT * FROM bankMove WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;
+
+-- Los de una cuenta en un periodo (para el cuadre).
+accountMovesBetween:
+SELECT * FROM bankMove WHERE accountId = ? AND createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;
+
+-- Lo que cuenta en el saldo hasta una fecha (para el saldo en Vitrina al cierre del estado de cuenta).
+balanceUntil:
+SELECT CAST(coalesce(sum(amount), 0) AS INTEGER) FROM bankMove WHERE accountId = ? AND createdAt < ? AND status IN ('OK', 'POR_CONFIRMAR');
+
+setRecon:
+UPDATE bankMove SET reconId = ? WHERE id = ?;
+
+insertRecon:
+INSERT INTO bankRecon(accountId, fromAt, toAt, bankBalance, appBalance, matched, onlyBank, onlyApp, rows, fileName, userName, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+reconsOf:
+SELECT * FROM bankRecon WHERE accountId = ? ORDER BY toAt DESC, id DESC LIMIT ?;

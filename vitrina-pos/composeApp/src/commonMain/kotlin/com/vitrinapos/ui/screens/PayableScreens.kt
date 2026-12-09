@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -180,44 +181,48 @@ private fun PayableRow(p: Payable, now: Long, onClick: () -> Unit) {
     }
 }
 
-/** Pagar toda la cuenta o una parte. */
+/** Pagar toda la cuenta o una parte, desde la caja, un banco (con su forma y referencia) o por fuera. */
 @Composable
 fun PayPayableDialog(p: Payable, onDone: () -> Unit) {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     val sym = app.settings.currencySymbol
     var amount by remember { mutableStateOf<Long?>(p.balance) }
-    var method by remember { mutableStateOf(PaymentMethods.TRANSFER) }
+    var choice by rememberPayChoice(preferCash = false)
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val ok = !busy && (amount ?: 0) in 1..p.balance
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDone() },
-        title = { Text("Registrar un pago") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${p.supplierName.ifBlank { p.concept }} · se deben ${Money.format(p.balance, sym)}", fontWeight = FontWeight.SemiBold)
-                MoneyInput(amount, { amount = it }, "Cuánto pagas", error = if ((amount ?: 0) > p.balance) "Es más de lo que se debe" else null)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PaymentMethods.all.forEach { m -> com.vitrinapos.ui.components.FlatFilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) }, shape = RoundedCornerShape(10.dp)) }
+    val ok = !busy && (amount ?: 0) in 1..p.balance && (choice.kind != PayChoice.CASH || app.repo.openCash.value != null)
+    Sheet({ if (!busy) onDone() }) {
+        Text("Pagar ${if (p.kind == Payables.PURCHASE || p.supplierName.isNotBlank()) "factura" else "cuenta"}", style = MaterialTheme.typography.titleLarge)
+        com.vitrinapos.ui.components.AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(p.supplierName.ifBlank { p.concept }, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(if (p.supplierName.isNotBlank()) p.concept else "", p.docNumber.takeIf { it.isNotBlank() && !p.concept.contains(it) }?.let { "Factura $it" } ?: "",
+                        p.dueAt?.let { "vence ${Time.shortDate(it)}" } ?: "").filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
                 }
-                if (method == PaymentMethods.CASH) Text("El efectivo sale de la caja abierta de este equipo.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                TextInput(note, { note = it }, "Nota (opcional)", placeholder = "Transferencia #4521")
+                Text(Money.format(p.balance, sym), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
             }
-        },
-        confirmButton = {
-            Button(enabled = ok, onClick = {
+        }
+        MoneyInput(amount, { amount = it }, "Cuánto pagas", error = if ((amount ?: 0) > p.balance) "Es más de lo que se debe" else null)
+        PayFromPicker(amount ?: 0, choice, { choice = it }, otherMethods = listOf(PaymentMethods.TRANSFER, PaymentMethods.CARD))
+        TextInput(note, { note = it }, "Nota (opcional)")
+        Button(
+            onClick = {
                 if (busy) return@Button
                 busy = true
                 scope.launch {
-                    runCatching { app.repo.payPayable(p.id, amount ?: 0, method, note) }
+                    val method = when (choice.kind) { PayChoice.CASH -> PaymentMethods.CASH; PayChoice.BANK -> PaymentMethods.TRANSFER; else -> choice.otherMethod }
+                    runCatching { app.repo.payPayable(p.id, amount ?: 0, method, note, bank = choice.bank) }
                         .onSuccess { app.toast(if (amount == p.balance) "Cuenta pagada" else "Pago registrado"); onDone() }
                         .onFailure { busy = false; app.toast(it.message ?: "No se pudo") }
                 }
-            }) { Text(if (busy) "Guardando…" else "Pagar ${Money.format(amount ?: 0, sym)}") }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDone) { Text("Cancelar") } },
-    )
+            },
+            enabled = ok, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+        ) { Text(if (busy) "Guardando…" else "Pagar ${Money.format(amount ?: 0, sym)}", fontWeight = FontWeight.Bold) }
+        Text("Igual en los gastos y en el pago de la nómina.", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        TextButton(enabled = !busy, onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+    }
 }
 
 /** Una cuenta: lo que se debe, sus pagos, pagar, cambiar o anular. */

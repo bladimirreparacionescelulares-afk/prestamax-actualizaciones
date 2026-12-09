@@ -222,7 +222,7 @@ private fun BonusDialog(r: Bonus.Row, year: Int, onDone: () -> Unit) {
     val scope = rememberSafeScope()
     val cash by app.repo.openCash.collectAsState()
     var yearSalary by remember { mutableStateOf<Long?>(r.yearSalary) }
-    var fromCash by remember { mutableStateOf(cash != null) }
+    var choice by rememberPayChoice(preferCash = true)
     var busy by remember { mutableStateOf(false) }
     val (amount, capped) = Bonus.amount(yearSalary ?: 0, r.commissions, s.minWage)
     fun f(c: Long) = Money.format(c, sym)
@@ -230,7 +230,7 @@ private fun BonusDialog(r: Bonus.Row, year: Int, onDone: () -> Unit) {
         onDismissRequest = onDone,
         title = { Text("Regalía de ${r.name.substringBefore(' ')}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
                     Text(if (r.hiredAt > 0) "Entró el ${Time.date(r.hiredAt)} → ${months(r.months)} meses trabajados en $year" else "Sin fecha de entrada: se cuentan los 12 meses", fontSize = 13.sp)
                     Text("${f(r.salary)} × ${months(r.months)} = ${f(r.yearSalary)} de salario en el año", fontSize = 13.sp)
@@ -239,9 +239,7 @@ private fun BonusDialog(r: Bonus.Row, year: Int, onDone: () -> Unit) {
                 }
                 if (r.paidAt == null) {
                     MoneyInput(yearSalary, { yearSalary = it }, "Salario del año (si cambió, corríjalo)")
-                    if (cash != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sacar ${f(amount)} de la caja", Modifier.weight(1f)); Switch(fromCash, { fromCash = it })
-                    }
+                    if (amount > 0) PayFromPicker(amount, choice, { choice = it }, title = "¿De dónde sale?", otherLabel = "Por fuera (no sale de Vitrina)")
                     Text("Sin descuentos: la regalía no paga AFP, SFS ni ISR.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 } else Text("Pagada el ${Time.date(r.paidAt!!)}: ${f(r.paidAmount)}.", color = AppTheme.extra.ok)
                 TextButton(onClick = {
@@ -256,7 +254,7 @@ private fun BonusDialog(r: Bonus.Row, year: Int, onDone: () -> Unit) {
                 busy = true
                 scope.launch {
                     runCatching {
-                        app.repo.payBonus(r, year, amount, fromCash = fromCash && cash != null && amount > 0)
+                        app.repo.payBonus(r, year, amount, fromCash = choice.fromCash && cash != null && amount > 0, bank = choice.bank?.takeIf { amount > 0 })
                     }.onSuccess { app.toast("Regalía de ${r.name} pagada"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo") }
                     busy = false
                 }

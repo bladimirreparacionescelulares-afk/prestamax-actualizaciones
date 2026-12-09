@@ -258,17 +258,17 @@ private fun PayDialog(lines: List<PayLine>, from: Long, to: Long, onDone: (Boole
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     val cash by app.repo.openCash.collectAsState()
-    var fromCash by remember { mutableStateOf(false) }
+    var choice by rememberPayChoice(preferCash = false)
     var busy by remember { mutableStateOf(false) }
     val net = lines.sumOf { it.net }
     AlertDialog(
         onDismissRequest = { onDone(false) },
         title = { Text("Pagar la nómina") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${periodTitle(from, to)} · ${lines.size} empleado${if (lines.size > 1) "s" else ""}")
                 Text("Neto a pagar: ${Money.format(net, app.settings.currencySymbol)}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                if (cash != null) Row(verticalAlignment = Alignment.CenterVertically) { Text("Sacar el neto de la caja", Modifier.weight(1f)); Switch(fromCash, { fromCash = it }) }
+                PayFromPicker(net, choice, { choice = it }, title = "¿De dónde sale el neto?", otherLabel = "Por fuera (no sale de Vitrina)")
                 Text("Después no se puede cambiar esta quincena. Las cuotas de los avances quedan descontadas.", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         },
@@ -277,11 +277,11 @@ private fun PayDialog(lines: List<PayLine>, from: Long, to: Long, onDone: (Boole
                 if (busy) return@Button
                 busy = true
                 scope.launch {
-                    runCatching { app.repo.payPayroll(from, to, lines, fromCash) }
+                    runCatching { app.repo.payPayroll(from, to, lines, choice.fromCash, choice.bank) }
                         .onSuccess { app.toast("Nómina pagada"); onDone(true) }.onFailure { app.toast(it.message ?: "No se pudo") }
                     busy = false
                 }
-            }, enabled = !busy, shape = RoundedCornerShape(12.dp)) { Text(if (busy) "Pagando…" else "Pagar nómina") }
+            }, enabled = !busy && (!choice.fromCash || cash != null), shape = RoundedCornerShape(12.dp)) { Text(if (busy) "Pagando…" else "Pagar nómina") }
         },
         dismissButton = { TextButton(onClick = { onDone(false) }) { Text("Cancelar") } },
     )
@@ -469,7 +469,7 @@ fun AdvancesScreen() {
     var amount by remember { mutableStateOf<Long?>(null) }
     var cuotas by remember { mutableStateOf("1") }
     var note by remember { mutableStateOf("") }
-    var fromCash by remember { mutableStateOf(cash != null) }
+    var choice by rememberPayChoice(preferCash = true)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Avances y préstamos", subtitle = "Se descuentan solos en la nómina", onBack = { app.back() })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -501,14 +501,14 @@ fun AdvancesScreen() {
                         TextInput(cuotas, { cuotas = it.filter(Char::isDigit).take(2) }, "En cuántas quincenas", Modifier.weight(1f), keyboard = KeyboardType.Number)
                     }
                     TextInput(note, { note = it.take(80) }, "Nota (opcional)")
-                    if (cash != null) Row(verticalAlignment = Alignment.CenterVertically) { Text("Sacar de la caja", Modifier.weight(1f)); Switch(fromCash, { fromCash = it }) }
+                    PayFromPicker(amount ?: 0, choice, { choice = it }, title = "¿De dónde sale?", otherLabel = "Por fuera (no sale de Vitrina)")
                     Button(onClick = {
                         val id = who ?: return@Button
                         scope.launch {
-                            runCatching { app.repo.giveAdvance(id, amount ?: 0, cuotas.toIntOrNull() ?: 1, note, fromCash && cash != null) }
+                            runCatching { app.repo.giveAdvance(id, amount ?: 0, cuotas.toIntOrNull() ?: 1, note, choice.fromCash && cash != null, choice.bank) }
                                 .onSuccess { app.toast("Avance guardado"); amount = null; note = "" }.onFailure { app.toast(it.message ?: "No se pudo") }
                         }
-                    }, enabled = who != null && (amount ?: 0) > 0 && (cuotas.toIntOrNull() ?: 0) > 0, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Dar avance") }
+                    }, enabled = who != null && (amount ?: 0) > 0 && (cuotas.toIntOrNull() ?: 0) > 0 && (!choice.fromCash || cash != null), modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Dar avance") }
                     Text("Cada quincena se descuenta la cuota sola en la nómina y sale en el volante.", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
                 }
             }

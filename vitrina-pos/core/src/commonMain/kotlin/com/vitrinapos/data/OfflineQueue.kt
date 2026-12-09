@@ -36,6 +36,9 @@ object OfflineQueue {
         is Op.ClockPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent, is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.SaveLot, is Op.RemoveLot,
         // Caja y bancos: depositar, mover y revisar transferencias esperan en la cola; crear una cuenta pide internet.
         is Op.DepositCash, is Op.MoveMoney, is Op.CheckTransfer,
+        // Fase 2: un gasto del banco, sacar efectivo para la caja y el depósito de las tarjetas también esperan en la cola.
+        // Terminar el cuadre pide internet: confirma muchas transferencias a la vez y debe ver lo último de los otros equipos.
+        is Op.BankEntry, is Op.CashFromBank, is Op.SettleCards,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.
