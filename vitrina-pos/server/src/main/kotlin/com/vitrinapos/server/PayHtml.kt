@@ -90,6 +90,29 @@ antes de conectar su cuenta del banco. Elige qué quieres que pase:</div>
 <button class="pay" type="submit">Guardar la tarjeta</button></form>
 <p class="lock">${esc(if (practice) "Modo práctica: no se pide tarjeta ni se cobra nada." else "🔒 Los números de tu tarjeta los recibe el banco (Azul), no Vitrina POS. Nosotros solo guardamos una clave para volver a cobrar.")}</p></div>""")
 
+    /**
+     * Membresías que se cobran solas (Cobros 2 · Parte B): la página del enlace que el negocio le manda al cliente por WhatsApp.
+     * La casilla "Guardar mi tarjeta para renovar sola cada mes" va marcada; el texto que se ve es el que se guarda como consentimiento.
+     * [payNow] = el botón de pagar la renovación ahora (con la tarjeta); [saveOnly] = guardar sin cobrar (Azul o práctica);
+     * [paypal] = el botón de PayPal con su monto en dólares (vacío = no se ofrece).
+     */
+    fun memberCard(business: String, plan: String, price: String, client: String, next: String, consent: String, payNow: String?, saveOnly: Boolean,
+        paypal: String, practice: Boolean, current: String, action: String) = page("Renovar sola · $business", """
+<div class="bh"><span>🔒 ${esc(business)}</span></div><div class="card"><h1>Membresía ${esc(plan)}</h1>
+<div class="mut">${esc(price)} al mes${if (client.isNotBlank()) " · " + esc(client) else ""}</div>
+${if (next.isNotBlank()) "<div class=\"mut\" style=\"margin-top:4px\">${esc(next)}</div>" else ""}
+${if (current.isNotBlank()) "<div class=\"note\" style=\"margin:14px 0 0\">${esc(current)}</div>" else ""}
+<form method="post" action="${esc(action)}">
+<label class="save"><input type="checkbox" name="guardar" value="1" checked><div><b>${esc(consent.substringBefore(". "))}</b>
+<span>${esc(consent.substringAfter(". "))}</span></div></label>
+${if (payNow != null) "<button class=\"pay\" type=\"submit\" name=\"accion\" value=\"pagar\">${esc(payNow)}</button>" else ""}
+${if (saveOnly) "<button class=\"btn\" style=\"background:#fff;color:#11796a;border:2px solid #9fd3c7\" type=\"submit\" name=\"accion\" value=\"guardar\">Solo guardar mi tarjeta<span style=\"display:block;font-size:13px;font-weight:600;margin-top:2px\">hoy no se cobra nada</span></button>" else ""}
+${if (paypal.isNotBlank()) "<button class=\"btn go\" type=\"submit\" name=\"accion\" value=\"paypal\">${esc(paypal)}</button>" else ""}
+</form>
+<p class="lock">🔒 Los números de tu tarjeta los recibe el banco, no el negocio ni Vitrina POS. Solo se guarda una clave del banco para volver a cobrar.</p>
+${if (practice) "<p class=\"lock\" style=\"color:#8a6100\">Modo práctica: no se pide tarjeta ni se cobra nada.</p>" else ""}
+</div>""")
+
     /** Resultado del pago del plan: aprobado o no, y que vuelva a la app. */
     fun result(ok: Boolean, title: String, message: String) = page(title, """<div class="c ctr">
 <div style="width:76px;height:76px;border-radius:50%;margin:40px auto 16px;display:grid;place-items:center;font-size:38px;font-weight:800;color:#fff;background:${if (ok) "#127a5c" else "#c2412d"}">${if (ok) "✓" else "!"}</div>

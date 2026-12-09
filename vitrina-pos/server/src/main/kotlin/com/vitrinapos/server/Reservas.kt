@@ -352,6 +352,8 @@ class Reservas(private val s: VitrinaServer) {
 
     /** El banco devuelve al cliente: se revisa la respuesta, se anota y se le lleva a su reserva. Devuelve a dónde ir. */
     suspend fun payReturn(call: ApplicationCall, slug: String, order: String, result: String, params: Map<String, String>): String {
+        // Membresía que se cobra sola: la vuelta trae "m.<código del enlace para guardar la tarjeta>".
+        if (slug.startsWith("m.")) return s.memberAuto.payReturn(slug.removePrefix("m."), order, result, params)
         // Enlace de pago: la vuelta trae "e.<código del enlace>" en vez del enlace de reservas.
         if (slug.startsWith("e.")) {
             val code = slug.removePrefix("e.")
@@ -372,35 +374,38 @@ class Reservas(private val s: VitrinaServer) {
      * Revisa lo que dijo el banco (firma de Azul, consulta a CardNET o a PayPal, o la práctica) y lo anota.
      * Solo se anota lo comprobado: volver por "cancelar" o una respuesta sin firma no rechaza el cobro (sigue abierto hasta que venza).
      */
-    private fun settle(b: Biz, p: Payment, result: String, params: Map<String, String>): PayOutcome? {
+    private fun settle(b: Biz, p: Payment, result: String, params: Map<String, String>): PayOutcome? = settle(b.repo, b.settings, p, result, params)
+
+    /** Lo mismo, con la base y la configuración del negocio (lo usa también el pago de las membresías que se cobran solas). */
+    internal fun settle(repo: Repository, settings: AppSettings, p: Payment, result: String, params: Map<String, String>): PayOutcome? {
         val outcome: PayOutcome? = when {
             result == "cancelado" && p.provider == Payments.PRACTICE -> PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
             // Volvió por "cancelar": se le pregunta al banco por si igual se cobró; si no, el cobro sigue abierto.
-            result == "cancelado" -> pay.gatewayStatus(b.repo, p)?.takeIf { it.status == Payments.APPROVED }
+            result == "cancelado" -> pay.gatewayStatus(repo, p)?.takeIf { it.status == Payments.APPROVED }
             p.provider == Payments.PRACTICE -> {
-                if (!b.settings.payPractice) PayOutcome(Payments.DECLINED, message = "La práctica está apagada")
+                if (!settings.payPractice) PayOutcome(Payments.DECLINED, message = "La práctica está apagada")
                 else if (params["r"] == "ok") PayOutcome(Payments.APPROVED, "PR" + Secure.digits(4), if (p.usd > 0) "PayPal (práctica)" else "Visa ••1111", "PRACTICA")
                 else PayOutcome(Payments.DECLINED, card = "Visa ••0002", message = "Fondos insuficientes (práctica)")
             }
-            p.provider == Payments.AZUL -> pay.creds(b.repo, Payments.AZUL)?.let { PayEngine.azulCheck(it, params, p.orderNumber, p.amount) }
+            p.provider == Payments.AZUL -> pay.creds(repo, Payments.AZUL)?.let { PayEngine.azulCheck(it, params, p.orderNumber, p.amount) }
             p.provider == Payments.PAYPAL -> {
-                val orderId = b.repo.metaGet("paysk.${p.id}").orEmpty()
-                val k = pay.paypalKeysOf(b.repo)
+                val orderId = repo.metaGet("paysk.${p.id}").orEmpty()
+                val k = pay.paypalKeysOf(repo)
                 if (k == null || orderId.isBlank()) null
                 else if (params["token"]?.let { it != orderId } == true) null
                 else pay.paypalCapture(k, orderId, p.usd)
             }
             else -> {
-                val c = pay.creds(b.repo, Payments.CARDNET)
-                val (session, sk) = b.repo.metaGet("paysk.${p.id}").orEmpty().split('|').let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+                val c = pay.creds(repo, Payments.CARDNET)
+                val (session, sk) = repo.metaGet("paysk.${p.id}").orEmpty().split('|').let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
                 if (c == null || session.isBlank()) null else pay.cardnetResult(c, session, sk)
             }
         }
         // Vencido o sin terminar: lo cierra el barrido (que respeta otro intento abierto de la misma reserva).
         val known = outcome?.takeIf { it.verified && (it.status == Payments.APPROVED || it.status == Payments.DECLINED) }
         if (known != null) {
-            pay.record(b.repo, p, known)
-            if (p.provider == Payments.CARDNET || p.provider == Payments.PAYPAL) b.repo.metaPut("paysk.${p.id}", "")
+            pay.record(repo, p, known)
+            if (p.provider == Payments.CARDNET || p.provider == Payments.PAYPAL) repo.metaPut("paysk.${p.id}", "")
         }
         return known
     }
@@ -632,6 +637,19 @@ fun Route.reservasRoutes(s: VitrinaServer, r: Reservas) {
     get("/reservas/{slug}/pantalla") { call.securePage(r.page(), ContentType.Text.Html) }
     get("/reservas/{slug}/t/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
     get("/reservas/{slug}/s/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
+    // Membresía que se cobra sola: el enlace para guardar la tarjeta (api.…/reservas/m/<código> y reservas.…/m/<código>).
+    suspend fun ApplicationCall.memberCardPage() {
+        response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        response.headers.append("X-Content-Type-Options", "nosniff")
+        response.headers.append("Referrer-Policy", "no-referrer")
+        response.headers.append("Cache-Control", "no-store")
+        respondText(s.memberAuto.page(parameters["code"].orEmpty(), ip()), ContentType.Text.Html)
+    }
+    get("/reservas/m/{code}") { call.memberCardPage() }
+    get("/m/{code}") {
+        if (!call.onBookingHost()) return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.memberCardPage()
+    }
     // Enlace de pago: api.…/reservas/p/<código> y reservas.…/p/<código>.
     get("/reservas/p/{code}") { call.securePage(r.page(), ContentType.Text.Html) }
     get("/p/{code}") {

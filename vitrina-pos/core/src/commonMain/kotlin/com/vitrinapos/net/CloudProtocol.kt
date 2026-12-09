@@ -68,6 +68,11 @@ import kotlinx.serialization.Serializable
     val concept: String, val detail: String = "", val amount: Long, val days: Int = 3,
 )
 @Serializable data class PayLinkMade(val code: String, val url: String)
+/** Membresía que se cobra sola: el enlace para que el cliente guarde su tarjeta. [kind]: WASH o SPA. */
+@Serializable data class AutoPayLinkReq(val kind: String, val memberId: Long)
+@Serializable data class AutoPayLinkMade(val id: Long, val code: String, val url: String)
+/** Quitar la tarjeta guardada de una membresía (la nube también la borra en el banco). */
+@Serializable data class AutoPayIdReq(val id: Long)
 /** Copia del certificado para firmar sin internet (contraseña y .p12, en base64). */
 @Serializable data class CertCopyData(val data: String)
 /** Excel del set de pruebas de la DGII (base64) y cómo enviarlo. */

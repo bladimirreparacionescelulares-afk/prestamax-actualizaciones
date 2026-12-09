@@ -1272,6 +1272,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetPaymentResult -> { paymentResultLocal(op, now); JsonNull }
                     is Op.ExpirePayments -> { expirePaymentsLocal(op.before, now); JsonNull }
                     is Op.RefundPayment -> { refundPaymentLocal(op, now); JsonNull }
+                    is Op.SetAutoPay -> { setAutoPayLocal(op, now); JsonNull }
+                    is Op.AutoPayLink -> JsonPrimitive(autoPayLinkLocal(op, now))
+                    is Op.AutoPayCard -> { autoPayCardLocal(op, now); JsonNull }
+                    is Op.AutoPayRemove -> { db.autoPayQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro automático no existe"); db.autoPayQueries.clearCard(now, op.id); JsonNull }
+                    is Op.AutoPayCharge -> autoPayChargeLocal(op, now)?.let { JsonPrimitive(it) } ?: JsonNull
+                    is Op.AutoPayResult -> JsonPrimitive(autoPayResultLocal(op, now))
+                    is Op.AutoPayRenew -> JsonPrimitive(autoPayRenewLocal(op, now))
+                    is Op.AutoPayState -> {
+                        val a = db.autoPayQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro automático no existe")
+                        db.autoPayQueries.setState(if (op.active ?: (a.active == 1L)) 1 else 0, op.state, op.reason.take(160), a.attempts, a.dueAt, a.nextTryAt, now, a.id)
+                        JsonNull
+                    }
                     is Op.CreatePayLink -> JsonPrimitive(createPayLinkLocal(op, now))
                     is Op.CancelPayLink -> {
                         val l = db.payLinkQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese enlace no existe")
@@ -2601,6 +2613,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             op.concept.take(120), op.amount, now, now, op.linkId, op.usd.coerceAtLeast(0))
         val id = db.paymentQueries.lastId().executeAsOne()
         tagBranch("payment", id)
+        op.autoPayId?.let { db.paymentQueries.setAutoPay(it, now, id) }
         return id
     }
 
@@ -2671,6 +2684,150 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.paymentQueries.setCredit(number, if (abono < p.amount) "Abono #$number · pagó ${Money.format(p.amount - abono, sym)} de más: devuélvele la diferencia"
             else "Abono #$number anotado", now, p.id)
     }
+
+    // ---------- Membresías que se cobran solas (Cobros 2 · Parte B) ----------
+
+    /** La membresía de un cobro automático: cliente, plan (producto) y hasta cuándo está pagada. null = ya no existe o está cancelada. */
+    data class AutoMember(val clientId: Long, val clientName: String, val phone: String, val productId: Long, val planName: String, val paidUntil: Long, val live: Boolean)
+
+    fun autoMember(kind: String, memberId: Long): AutoMember? = when (kind) {
+        Payments.AUTO_WASH -> db.washMemberQueries.byId(memberId).executeAsOneOrNull()?.let { m ->
+            AutoMember(m.clientId, m.clientName, m.phone, m.productId, m.planName, m.paidUntil, m.status == WashMembers.ACTIVE && m.monthly == 1L)
+        }
+        Payments.AUTO_SPA -> db.membershipQueries.byId(memberId).executeAsOneOrNull()?.let { m ->
+            val c = db.clientQueries.selectById(m.clientId).executeAsOneOrNull()
+            val p = db.productQueries.selectById(m.productId).executeAsOneOrNull()
+            AutoMember(m.clientId, c?.name.orEmpty(), c?.phone.orEmpty(), m.productId, p?.name.orEmpty(), m.paidUntil, m.status == Memberships.ACTIVE)
+        }
+        else -> null
+    }
+
+    private fun setAutoPayLocal(op: Op.SetAutoPay, now: Long) {
+        val a = db.autoPayQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro automático no existe")
+        if (op.on) {
+            if (a.last4.isBlank() && a.brand.isBlank()) throw RuleException("Primero el cliente tiene que guardar su tarjeta: envíale el enlace")
+            val m = autoMember(a.kind, a.memberId)
+            if (m?.live != true) throw RuleException("Esa membresía no está activa")
+            if (Payments.cardExpired(a.expires, maxOf(now, m.paidUntil))) throw RuleException("La tarjeta guardada vence antes del próximo cobro: envíale el enlace para cambiarla")
+            db.autoPayQueries.setActive(1, Payments.AUTO_OK, "", 0, now, a.id)
+        } else db.autoPayQueries.setActive(0, Payments.AUTO_OFF, "Lo apagó ${op.user.ifBlank { "el negocio" }}", a.attempts, now, a.id)
+    }
+
+    private fun autoPayLinkLocal(op: Op.AutoPayLink, now: Long): Long {
+        val m = autoMember(op.kind, op.memberId) ?: throw RuleException("Esa membresía no existe")
+        if (!m.live) throw RuleException("Esa membresía no está activa")
+        if (op.days !in 1..30) throw RuleException("El enlace vence entre 1 y 30 días")
+        val a = db.autoPayQueries.byMember(op.kind, op.memberId).executeAsOneOrNull()
+        val id = a?.id ?: run {
+            db.autoPayQueries.insert(op.kind, op.memberId, m.clientId, m.clientName, now, now)
+            db.autoPayQueries.lastId().executeAsOne().also { tagBranch("autoPay", it) }
+        }
+        db.autoPayQueries.setLink(op.code, now + op.days * 86_400_000L, m.clientId, m.clientName, now, id)
+        return id
+    }
+
+    private fun autoPayCardLocal(op: Op.AutoPayCard, now: Long) {
+        val a = db.autoPayQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro automático no existe")
+        // El enlace ya se usó: se cierra (para otra tarjeta, se manda otro).
+        db.autoPayQueries.setCard(op.provider, op.brand.take(20), op.last4.take(40), op.expires.take(6), if (Payments.cardExpired(op.expires, now)) 0 else 1,
+            op.consentAt, now, now, a.id)
+    }
+
+    /** Aparta el intento y crea su cobro (RENEWAL). null = ese intento ya estaba apartado. */
+    private fun autoPayChargeLocal(op: Op.AutoPayCharge, now: Long): Long? {
+        val a = db.autoPayQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese cobro automático no existe")
+        val m = autoMember(a.kind, a.memberId) ?: throw RuleException("Esa membresía no existe")
+        db.autoPayQueries.claim(a.id, op.dueAt, op.attempt.toLong(), op.orderNumber, op.provider, op.amount, now, now)
+        if (db.autoPayQueries.changes().executeAsOne() == 0L) return null
+        val chargeId = db.autoPayQueries.chargeByTry(a.id, op.dueAt, op.attempt.toLong()).executeAsOne().id
+        val pid = startPaymentLocal(Op.StartPayment(Payments.RENEWAL, op.provider, op.env, op.orderNumber, null, a.memberId, m.clientName, m.phone,
+            "Membresía ${m.planName} · cobro automático", op.amount, usd = op.usd, autoPayId = a.id), now)
+        db.autoPayQueries.setChargePayment(pid, now, chargeId)
+        db.autoPayQueries.setState(a.active, Payments.AUTO_UNSURE, "Cobrando…", a.attempts, op.dueAt, null, now, a.id)
+        return chargeId
+    }
+
+    /**
+     * Anota lo que dijo el banco de un intento. Un intento solo se cierra una vez (aunque dos revisiones lleguen a la vez);
+     * una aprobación que llega tarde (después de darlo por fallido) igual vale: el dinero se cobró. Devuelve cómo quedó.
+     */
+    private fun autoPayResultLocal(op: Op.AutoPayResult, now: Long): String {
+        val c = db.autoPayQueries.chargeById(op.chargeId).executeAsOneOrNull() ?: throw RuleException("Ese intento no existe")
+        val a = db.autoPayQueries.byId(c.autoPayId).executeAsOneOrNull() ?: throw RuleException("Ese cobro automático no existe")
+        val open = c.state == "enviando" || c.state == "sin_respuesta"
+        if (op.unsure) {
+            if (!open) return c.state
+            db.autoPayQueries.setChargeState("sin_respuesta", op.message.ifBlank { "El banco no respondió: se le pregunta antes de volver a cobrar" }.take(160), now, c.id)
+            db.autoPayQueries.setState(a.active, Payments.AUTO_UNSURE, "El banco no respondió: se le está preguntando", a.attempts, c.dueAt, null, now, a.id)
+            return "sin_respuesta"
+        }
+        if (op.status == Payments.APPROVED) {
+            if (!open && c.state != "fallo") return c.state
+            db.autoPayQueries.setChargeState("cobrado", "", now, c.id)
+            c.paymentId?.let { paymentResultLocal(Op.SetPaymentResult(it, Payments.APPROVED, op.authCode, op.card, "", op.ref), now) }
+            db.autoPayQueries.setState(a.active, Payments.AUTO_PENDING_SALE, "Cobrado: registrando la renovación", 0, c.dueAt, null, now, a.id)
+            return "cobrado"
+        }
+        if (!open) return c.state
+        val reason = op.message.ifBlank { "El banco no aprobó el pago" }.take(140)
+        db.autoPayQueries.setChargeState("fallo", reason, now, c.id)
+        c.paymentId?.let { paymentResultLocal(Op.SetPaymentResult(it, Payments.DECLINED, op.authCode, op.card, reason, op.ref), now) }
+        val tries = c.attempt.toInt()
+        val due = Time.startOfDay(c.dueAt)
+        val next = Payments.AUTO_RETRY_DAYS.getOrNull(tries)?.let { Time.addDays(due, it) }
+        if (next == null) db.autoPayQueries.setState(0, Payments.AUTO_OFF, "No se pudo cobrar ${Payments.AUTO_RETRY_DAYS.size} veces: $reason", tries.toLong(), c.dueAt, null, now, a.id)
+        else db.autoPayQueries.setState(a.active, Payments.AUTO_FAILED, reason, tries.toLong(), c.dueAt, next, now, a.id)
+        return "fallo"
+    }
+
+    /**
+     * La renovación de un cobro en línea aprobado: la misma venta que hace la caja con el plan (lavadero: con la membresía;
+     * masajes: el plan con el cliente), pagada con ese cobro, con su comprobante si el negocio factura. No pasa por la caja
+     * (el dinero entró a la cuenta del banco o de PayPal). Si ya se registró, devuelve la misma venta.
+     */
+    private fun autoPayRenewLocal(op: Op.AutoPayRenew, now: Long): Long {
+        val p = db.paymentQueries.byId(op.paymentId).executeAsOneOrNull() ?: throw RuleException("Ese cobro no existe")
+        p.saleId?.let { return it }
+        if (p.status != Payments.APPROVED) throw RuleException("Ese cobro no está aprobado")
+        val a = p.autoPayId?.let { db.autoPayQueries.byId(it).executeAsOneOrNull() } ?: throw RuleException("Ese cobro no es de una membresía")
+        val m = autoMember(a.kind, a.memberId) ?: throw RuleException("Esa membresía ya no existe")
+        val plan = db.productQueries.selectById(m.productId).executeAsOneOrNull() ?: throw RuleException("El plan de la membresía ya no existe")
+        val base = autoLine(a.kind, plan)
+        // Lo cobrado es el total de la venta (con su ITBIS). Si el precio del plan cambió después del cobro, se busca el precio
+        // que da justo lo cobrado; si no hay, la venta se registra en la caja con ese cobro en línea.
+        val s0 = currentSettings()
+        val rate = (plan.taxRate ?: s0.taxRate)
+        val line = listOf(base.price, p.amount, Math.round(p.amount / (1 + rate / 100.0)), Math.round(p.amount / (1 + rate / 100.0)) + 1, Math.round(p.amount / (1 + rate / 100.0)) - 1)
+            .map { base.copy(price = it) }.firstOrNull { totalsFor(listOf(it), 0, s0).total == p.amount }
+            ?: throw RuleException("El precio del plan cambió después del cobro: registra la renovación en la caja con el cobro en línea")
+        val sale = Op.RecordSale(
+            lines = listOf(line), clientId = m.clientId, clientName = m.clientName, discount = 0, paymentMethod = PaymentMethods.CARD, received = 0,
+            quoteId = null, deviceId = Payments.CLOUD_DEVICE, userId = null, userName = "Cobro automático", createdAt = now, allowNoStock = true,
+            washPlan = if (a.kind == Payments.AUTO_WASH) WashPlanSale(plan.id, emptyList(), a.memberId) else null, prepaid = listOf(p.id),
+        )
+        val saleId = withoutCashCheck { insertSale(sale, db.saleQueries.nextNumber().executeAsOne()) }
+        db.autoPayQueries.chargeByPayment(p.id).executeAsOneOrNull()?.let { if (it.state != "cobrado") db.autoPayQueries.setChargeState("cobrado", "", now, it.id) }
+        db.autoPayQueries.setCharged(now, now, a.id)
+        db.saleQueries.selectById(saleId).executeAsOneOrNull()?.let { s ->
+            db.auditQueries.insert("Membresía renovada sola", "${m.clientName} · ${m.planName} · ${Money.format(s.total, currentSettings().currencySymbol)} · ${p.card.ifBlank { Payments.providerName(p.provider) }} · venta #${s.number}".take(400),
+                "Cobro automático", "Nube", now)
+        }
+        return saleId
+    }
+
+    /** La línea del plan como la pone la caja al renovar. */
+    private fun autoLine(kind: String, plan: com.vitrinapos.db.Product) =
+        CartLine.of(plan).let { if (kind == Payments.AUTO_WASH) it.copy(trackStock = false, service = true) else it }
+
+    /** Lo que se cobra al renovar una membresía: el total del plan hoy (con su ITBIS), como en la caja. null = el plan ya no existe. */
+    fun autoAmount(kind: String, productId: Long): Long? {
+        val plan = db.productQueries.selectById(productId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: return null
+        return totalsFor(listOf(autoLine(kind, plan)), 0, currentSettings()).total
+    }
+
+    /** Las ventas que registra la nube sola (renovaciones pagadas en línea) no pasan por la caja: no se pide caja abierta. */
+    private var skipCashCheck = false
+    private fun <T> withoutCashCheck(block: () -> T): T { skipCashCheck = true; try { return block() } finally { skipCashCheck = false } }
 
     private fun releaseHold(bookingId: Long, appointmentId: Long?, now: Long) {
         db.bookingQueries.setStatus(BookingStatus.CANCELLED, "Sin pago", now, bookingId)
@@ -2966,6 +3123,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.RefundPayment -> db.paymentQueries.byId(op.id).executeAsOneOrNull()?.let {
                 "Devolvió un cobro en línea" to "${it.clientName} · ${Money.format(it.amount, currentSettings().currencySymbol)}" + (if (op.note.isNotBlank()) " · ${op.note.trim()}" else "")
             }
+            is Op.SetAutoPay -> db.autoPayQueries.byId(op.id).executeAsOneOrNull()?.let {
+                (if (op.on) "Encendió el cobro automático de una membresía" else "Apagó el cobro automático de una membresía") to join(it.clientName, Payments.cardLabel(it.brand, it.last4))
+            }
+            is Op.AutoPayLink -> autoMember(op.kind, op.memberId)?.let { "Envió el enlace para guardar la tarjeta" to join(it.clientName, it.planName) }
+            is Op.AutoPayCard -> db.autoPayQueries.byId(op.id).executeAsOneOrNull()?.let {
+                "El cliente guardó su tarjeta para renovar solo" to join(it.clientName, Payments.cardLabel(op.brand, op.last4), "vence ${Payments.expiresText(op.expires)}".takeIf { op.expires.length == 6 })
+            }
+            is Op.AutoPayRemove -> db.autoPayQueries.byId(op.id).executeAsOneOrNull()?.let { "Quitó la tarjeta guardada de una membresía" to join(it.clientName, Payments.cardLabel(it.brand, it.last4)) }
+            is Op.AutoPayResult -> if (op.unsure || op.status == Payments.APPROVED) null else db.autoPayQueries.chargeById(op.chargeId).executeAsOneOrNull()?.let { c ->
+                db.autoPayQueries.byId(c.autoPayId).executeAsOneOrNull()?.let { "No se pudo cobrar sola una membresía" to join(it.clientName, m(c.amount), op.message, "intento ${c.attempt} de ${Payments.AUTO_RETRY_DAYS.size}") }
+            }
+            is Op.AutoPayState -> if (op.state != Payments.AUTO_EXPIRED_CARD) null else db.autoPayQueries.byId(op.id).executeAsOneOrNull()?.let {
+                "No se cobró una membresía: tarjeta vencida" to join(it.clientName, Payments.cardLabel(it.brand, it.last4))
+            }
             is Op.LogEvent -> op.action to op.detail
             else -> null
         }
@@ -2980,6 +3151,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
         "fiscalCertOnClients" -> "firmar sin internet en los equipos"; "fiscalCloudCert" -> "certificado digital en la nube"
         "fiscalCertCopies" -> "copias del certificado en los equipos"
+        "payAutoMembers" -> "cobrar membresías solas"
         "ticketDesign" -> "diseño del ticket"; "ticketLogo" -> "logo en el ticket"; "ticketBarcode" -> "código de barras en el ticket"
         else -> k
     }
@@ -3076,7 +3248,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (u.branchId != opBranch) throw RuleException("El IMEI $sn está en otra sucursal")
             }
         }
-        if (currentSettings().requireCash && db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() == null)
+        if (!skipCashCheck && currentSettings().requireCash && db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() == null)
             throw RuleException("La caja de este equipo está cerrada. Ábrela para poder cobrar.")
         if (!op.allowNoStock) {
             op.lines.filter { it.productId != null && it.trackStock }.groupBy { it.productId!! }.forEach { (pid, ls) ->
@@ -4739,6 +4911,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.payLinkQueries.recent(since, limit).asFlow().mapToList(io)
 
     suspend fun cancelPayLink(id: Long) { run(Op.CancelPayLink(id, userName)) }
+
+    /** Membresías que se cobran solas: marca, últimos 4 y cómo va cada una (sin la clave de la tarjeta, que no sale de la nube). */
+    fun autoPaysFlow(): Flow<List<com.vitrinapos.db.AutoPay>> = db.autoPayQueries.all().asFlow().mapToList(io)
+
+    /** Encender o apagar el cobro automático de una membresía (necesita internet). */
+    suspend fun setAutoPay(id: Long, on: Boolean) { run(Op.SetAutoPay(id, on, userName)) }
 
     // ================= Membresías =================
 

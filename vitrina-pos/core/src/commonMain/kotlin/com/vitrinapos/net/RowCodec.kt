@@ -80,6 +80,14 @@ object RowCodec {
             "payment", "id" to L, "kind" to S, "provider" to S, "env" to S, "orderNumber" to S, "bookingId" to L, "memberId" to L,
             "clientName" to S, "phone" to S, "concept" to S, "amount" to L, "status" to S, "authCode" to S, "card" to S, "ref" to S, "message" to S,
             "saleId" to L, "refundedAt" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L, "linkId" to L, "creditNumber" to L, "usd" to L,
+            "autoPayId" to L,
+        ),
+        // Membresías que se cobran solas: solo lo que se puede mostrar (marca, últimos 4, vencimiento y cómo va el cobro).
+        // La clave de la tarjeta queda cifrada en la nube (fuera de las tablas compartidas) y los intentos (autoCharge) tampoco viajan.
+        t(
+            "autoPay", "id" to L, "kind" to S, "memberId" to L, "clientId" to L, "clientName" to S, "provider" to S, "brand" to S, "last4" to S,
+            "expires" to S, "active" to L, "state" to S, "reason" to S, "attempts" to L, "dueAt" to L, "nextTryAt" to L, "lastChargeAt" to L,
+            "consentAt" to L, "linkCode" to S, "linkExpiresAt" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L,
         ),
         t(
             "payLink", "id" to L, "code" to S, "target" to S, "clientId" to L, "quoteId" to L, "clientName" to S, "phone" to S, "concept" to S,

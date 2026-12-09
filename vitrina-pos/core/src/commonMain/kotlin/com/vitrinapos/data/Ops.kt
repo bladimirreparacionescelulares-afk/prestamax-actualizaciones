@@ -422,6 +422,8 @@ sealed class Op {
         val clientName: String = "", val phone: String = "", val concept: String = "", val amount: Long, val linkId: Long? = null,
         /** PayPal: lo que se cobra en dólares (centavos). */
         val usd: Long = 0,
+        /** Renovación de una membresía que se cobra sola (tabla autoPay). */
+        val autoPayId: Long? = null,
     ) : Op()
 
     /** Enlace de pago nuevo (lo crea la nube, que da el código). [detail]: renglones "nombre|monto" separados por saltos de línea. */
@@ -450,6 +452,54 @@ sealed class Op {
     /** El negocio devolvió el dinero (en el portal del banco, o simulado en práctica). */
     @Serializable @SerialName("payRefund")
     data class RefundPayment(val id: Long, val note: String = "", val user: String = "") : Op()
+
+    // ---------- Membresías que se cobran solas (Cobros 2 · Parte B) ----------
+
+    /** Encender o apagar el cobro automático de una membresía que ya tiene la tarjeta guardada (desde la app; necesita internet). */
+    @Serializable @SerialName("autoPayOn")
+    data class SetAutoPay(val id: Long, val on: Boolean, val user: String = "") : Op()
+
+    /** La nube prepara el enlace para que el cliente guarde su tarjeta ([kind]: WASH o SPA). Devuelve el id de su cobro automático. */
+    @Serializable @SerialName("autoPayLink")
+    data class AutoPayLink(val kind: String, val memberId: Long, val code: String, val days: Int = Payments.AUTO_LINK_DAYS, val user: String = "") : Op()
+
+    /** El cliente guardó su tarjeta (lo anota la nube; la clave del banco queda cifrada aparte y nunca viaja). */
+    @Serializable @SerialName("autoPayCard")
+    data class AutoPayCard(val id: Long, val provider: String, val brand: String, val last4: String, val expires: String, val consentAt: Long) : Op()
+
+    /** Se quitó la tarjeta guardada (la nube también la borra en el banco). */
+    @Serializable @SerialName("autoPayRemove")
+    data class AutoPayRemove(val id: Long, val user: String = "") : Op()
+
+    /**
+     * La nube aparta un intento de cobro (membresía + vencimiento + intento) y crea su cobro ANTES de hablar con el banco.
+     * Si ese intento ya estaba apartado, no hace nada y devuelve null; si no, el id del intento.
+     */
+    @Serializable @SerialName("autoPayCharge")
+    data class AutoPayCharge(
+        val id: Long, val dueAt: Long, val attempt: Int, val orderNumber: String, val provider: String, val env: String, val amount: Long, val usd: Long = 0,
+    ) : Op()
+
+    /**
+     * Lo que respondió el banco a un intento. [unsure] = no se sabe si se cobró (se pregunta antes de cualquier otro intento).
+     * Aprobado: el cobro queda aprobado (la venta se registra con [AutoPayRenew]). Rechazado: se reintenta a los 2 y 4 días; al tercero se apaga.
+     */
+    @Serializable @SerialName("autoPayResult")
+    data class AutoPayResult(
+        val chargeId: Long, val status: String, val authCode: String = "", val card: String = "", val message: String = "", val ref: String = "",
+        val unsure: Boolean = false,
+    ) : Op()
+
+    /**
+     * Registra la renovación de un cobro en línea aprobado de una membresía: la misma venta que se hace en la caja con el plan
+     * (con su comprobante si el negocio factura), pagada con ese cobro. Devuelve el id de la venta.
+     */
+    @Serializable @SerialName("autoPayRenew")
+    data class AutoPayRenew(val paymentId: Long) : Op()
+
+    /** La nube anota cómo va el cobro automático de una membresía (tarjeta vencida, falta registrar la venta…). */
+    @Serializable @SerialName("autoPayState")
+    data class AutoPayState(val id: Long, val state: String, val reason: String = "", val active: Boolean? = null) : Op()
 
     /** Confirmar, cancelar o marcar que no vino. [by]: quién la canceló ("Cliente" desde su enlace). */
     @Serializable @SerialName("bookingStatus")

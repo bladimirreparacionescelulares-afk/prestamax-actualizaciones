@@ -23,7 +23,9 @@ CREATE TABLE payment (
   updatedAt INTEGER NOT NULL,
   linkId INTEGER,
   creditNumber INTEGER,
-  usd INTEGER NOT NULL DEFAULT 0
+  usd INTEGER NOT NULL DEFAULT 0,
+  -- Membresía que se cobra sola (tabla autoPay): la renovación pagada en línea.
+  autoPayId INTEGER
 );
 CREATE INDEX payment_order ON payment(orderNumber);
 CREATE INDEX payment_booking ON payment(bookingId);
@@ -64,9 +66,10 @@ UPDATE payment SET status = 'REFUNDED', refundedAt = ?, message = ?, updatedAt =
 setSale:
 UPDATE payment SET saleId = ?, updatedAt = ? WHERE id = ?;
 
--- Pagos que nunca se completaron (el cliente cerró la página del banco).
+-- Pagos que nunca se completaron (el cliente cerró la página del banco). Los cobros automáticos de membresías no:
+-- esos los aclara la nube preguntándole al banco (nunca se dan por vencidos sin saber).
 stale:
-SELECT * FROM payment WHERE status = 'PENDING' AND createdAt < ?;
+SELECT * FROM payment WHERE status = 'PENDING' AND createdAt < ? AND id NOT IN (SELECT paymentId FROM autoCharge WHERE paymentId IS NOT NULL);
 
 -- Se anuló la venta: el depósito vuelve a quedar disponible.
 releaseSale:
@@ -78,3 +81,10 @@ UPDATE payment SET creditNumber = ?, message = ?, updatedAt = ? WHERE id = ?;
 
 byLink:
 SELECT * FROM payment WHERE linkId = ? ORDER BY id;
+
+setAutoPay:
+UPDATE payment SET autoPayId = ?, updatedAt = ? WHERE id = ?;
+
+-- Renovaciones de una membresía que se cobra sola (las últimas primero).
+byAutoPay:
+SELECT * FROM payment WHERE autoPayId = ? ORDER BY id DESC LIMIT ?;

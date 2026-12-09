@@ -64,11 +64,16 @@ object OpRules {
         // Los anota solo la nube (deny los rechaza si vienen de un equipo).
         is Op.StartPayment, is Op.SetPaymentResult, is Op.ExpirePayments, is Op.CreatePayLink, is Op.PayLinkOpened -> listOf(Permission.SETTINGS)
         is Op.CancelPayLink -> listOf(Permission.COLLECT, Permission.SELL)
+        // Membresías que se cobran solas: quien cobra (las demás las anota solo la nube).
+        is Op.SetAutoPay -> listOf(Permission.COLLECT, Permission.SELL)
+        is Op.AutoPayLink, is Op.AutoPayCard, is Op.AutoPayRemove, is Op.AutoPayCharge, is Op.AutoPayResult, is Op.AutoPayRenew, is Op.AutoPayState -> listOf(Permission.SETTINGS)
         is Op.RefundPayment -> listOf(Permission.VOID_SALES)
     }
 
     /** Operaciones que solo hace la nube: un equipo no puede decir que un cobro con tarjeta se aprobó. */
-    fun cloudOnly(op: Op) = op is Op.StartPayment || op is Op.SetPaymentResult || op is Op.ExpirePayments || op is Op.CreatePayLink || op is Op.PayLinkOpened
+    fun cloudOnly(op: Op) = op is Op.StartPayment || op is Op.SetPaymentResult || op is Op.ExpirePayments || op is Op.CreatePayLink || op is Op.PayLinkOpened ||
+        op is Op.AutoPayLink || op is Op.AutoPayCard || op is Op.AutoPayRemove || op is Op.AutoPayCharge || op is Op.AutoPayResult || op is Op.AutoPayRenew ||
+        op is Op.AutoPayState
 
     fun can(user: AppUser, p: Permission) = p in Permissions.effective(user.role, user.permissions)
 
@@ -125,6 +130,7 @@ object OpRules {
             is Op.CreateBooking -> op.copy(user = name, source = BookingSource.COUNTER, withDeposit = false)
             is Op.RefundPayment -> op.copy(user = name)
             is Op.CancelPayLink -> op.copy(user = name)
+            is Op.SetAutoPay -> op.copy(user = name)
             is Op.SetBookingStatus -> op.copy(user = name, by = name)
             is Op.MoveBooking -> op.copy(user = name, byClient = false)
             is Op.ArriveBooking -> op.copy(user = name)

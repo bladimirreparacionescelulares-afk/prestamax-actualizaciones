@@ -42,12 +42,16 @@ object Payments {
         return maxOf(byPct, min).coerceAtMost(total)
     }
 
-    /** Cuentas conectadas, como las ve la app: "AZUL:REAL:0035;CARDNET:TEST:1234" (nunca las claves). */
-    data class Account(val provider: String, val env: String, val hint: String)
+    /**
+     * Cuentas conectadas, como las ve la app: "AZUL:REAL:0035;CARDNET:TEST:1234" (nunca las claves).
+     * [vault] (":V" al final): la cuenta puede cobrar con la tarjeta guardada sin que el cliente esté (Azul con su API:
+     * Auth1, Auth2 y certificado). Las apps de antes leen solo los tres primeros datos.
+     */
+    data class Account(val provider: String, val env: String, val hint: String, val vault: Boolean = false)
     fun parseAccounts(s: String): List<Account> = s.split(';').mapNotNull { e ->
-        val p = e.split(':'); if (p.size < 2 || p[0].isBlank()) null else Account(p[0], p[1], p.getOrElse(2) { "" })
+        val p = e.split(':'); if (p.size < 2 || p[0].isBlank()) null else Account(p[0], p[1], p.getOrElse(2) { "" }, p.getOrElse(3) { "" } == "V")
     }
-    fun formatAccounts(l: List<Account>) = l.joinToString(";") { "${it.provider}:${it.env}:${it.hint}" }
+    fun formatAccounts(l: List<Account>) = l.joinToString(";") { "${it.provider}:${it.env}:${it.hint}" + if (it.vault) ":V" else "" }
 
     /** ¿Se puede cobrar con [provider] en este negocio? */
     fun ready(s: AppSettings, provider: String) = if (provider == PRACTICE) s.payPractice else parseAccounts(s.payAccounts).any { it.provider == provider }
@@ -90,4 +94,67 @@ object Payments {
 
     /** El proveedor con que se cobran los depósitos (null = no se cobran). */
     fun depositProvider(s: AppSettings): String? = s.payDepositProvider.takeIf { s.payDeposit && it in cardProviders && ready(s, it) }
+
+    // ---------- Membresías que se cobran solas (Cobros 2 · Parte B) ----------
+
+    /** "Equipo" de las ventas que registra la nube sola (renovaciones cobradas en línea): no tiene caja. */
+    const val CLOUD_DEVICE = "nube-cobros"
+    /** Qué membresía: lavadero o centro de masajes. */
+    const val AUTO_WASH = "WASH"
+    const val AUTO_SPA = "SPA"
+    // Cómo va el cobro automático de una membresía (columna state de autoPay).
+    const val AUTO_OK = ""
+    const val AUTO_FAILED = "FAILED"
+    const val AUTO_OFF = "OFF"
+    const val AUTO_EXPIRED_CARD = "EXPIRED_CARD"
+    const val AUTO_PENDING_SALE = "PENDING_SALE"
+    const val AUTO_UNSURE = "UNSURE"
+    /** Días después del vencimiento en que se intenta cobrar: el mismo día, a los 2 y a los 4 (igual que el plan de Vitrina POS). */
+    val AUTO_RETRY_DAYS = listOf(0, 2, 4)
+    /** Días que vale el enlace para guardar la tarjeta. */
+    const val AUTO_LINK_DAYS = 7
+
+    /**
+     * Con qué se puede cobrar solo con la tarjeta guardada: Azul con su API (Auth1, Auth2 y certificado), PayPal (con la tasa
+     * del dólar puesta) y la práctica. CardNET no guarda tarjetas.
+     */
+    fun autoProviders(s: AppSettings): List<String> = buildList {
+        val acc = parseAccounts(s.payAccounts)
+        if (acc.any { it.provider == AZUL && it.vault }) add(AZUL)
+        if (acc.any { it.provider == PAYPAL } && s.payPaypalRate > 0) add(PAYPAL)
+        if (s.payPractice) add(PRACTICE)
+    }
+    /** La tarjeta que se ofrece para guardar: Azul si tiene su API; si no, la práctica (null = solo PayPal o nada). */
+    fun autoCardProvider(s: AppSettings): String? = autoProviders(s).firstOrNull { it == AZUL } ?: autoProviders(s).firstOrNull { it == PRACTICE }
+    /** ¿El negocio cobra membresías solas? (el interruptor encendido y una forma de cobrar lista). */
+    fun autoOn(s: AppSettings) = s.payAutoMembers && autoProviders(s).isNotEmpty()
+
+    /** "Visa ••1177", "PayPal an••@gmail.com". */
+    fun cardLabel(brand: String, last4: String) = if (brand == "PayPal") "PayPal" + (if (last4.isNotBlank()) " $last4" else "") else "$brand ••$last4"
+    /** "AAAAMM" → "08/28". */
+    fun expiresText(yyyymm: String) = if (yyyymm.length == 6) yyyymm.drop(4) + "/" + yyyymm.substring(2, 4) else ""
+    /** ¿La tarjeta ya no sirve en [at]? Vale hasta el último día de su mes. */
+    fun cardExpired(yyyymm: String, at: Long): Boolean {
+        if (yyyymm.length != 6) return false
+        val y = yyyymm.take(4).toIntOrNull() ?: return false
+        val m = yyyymm.drop(4).toIntOrNull() ?: return false
+        val d = Time.local(at).date
+        return d.year > y || (d.year == y && d.monthNumber > m)
+    }
+
+    /**
+     * El texto que acepta el cliente al guardar su tarjeta (se guarda tal cual, con la fecha y su IP). La primera oración es el
+     * título de la casilla. [paypal] = la página también ofrece PayPal.
+     */
+    fun autoConsent(business: String, plan: String, paypal: Boolean = false) =
+        "Guardar mi tarjeta para renovar sola cada mes. " +
+            "Autorizo a $business a cobrar el precio de mi membresía $plan el día que vence, cada mes, con la tarjeta" +
+            (if (paypal) " o la cuenta de PayPal" else "") + " que use hoy, hasta que pida quitarla. Si el cobro no pasa, me avisan."
+
+    /** El mensaje de WhatsApp con el enlace para guardar la tarjeta. */
+    fun autoLinkMessage(client: String, business: String, plan: String, url: String): String {
+        val first = client.trim().split(' ').firstOrNull().orEmpty()
+        return (if (first.isNotBlank()) "Hola $first, te" else "Te") + " comparto el enlace para que tu membresía $plan de $business " +
+            "se renueve sola cada mes con tu tarjeta. Es seguro: la tarjeta la recibe el banco, no el negocio.\n$url"
+    }
 }

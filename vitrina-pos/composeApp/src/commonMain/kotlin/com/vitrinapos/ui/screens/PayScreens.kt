@@ -144,6 +144,7 @@ private fun ProviderCard(
             Text(Payments.providerName(provider), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Spacer(Modifier.width(8.dp))
             if (account != null) Pill("Conectado", ex.ok, ex.okSoft) else Pill("Sin conectar", ex.muted, ex.line)
+            if (account?.vault == true) { Spacer(Modifier.width(6.dp)); Pill("Cobra membresías solas", ex.ok, ex.okSoft) }
         }
         Spacer(Modifier.height(8.dp))
         if (account != null) {
@@ -229,7 +230,7 @@ private fun WhatToCharge() {
             (if (Payments.ready(s, Payments.PAYPAL) && s.payPaypalRate <= 0) " A PayPal le falta la tasa del dólar." else ""), fontSize = 12.sp, color = ex.warn)
         if (s.payDeposit && !s.bookingOn) Text("Tu página de reservas está apagada: el depósito se pide cuando la enciendas en Reservas en línea.", fontSize = 12.sp, color = ex.warn)
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
-        SoonRow("Renovación automática de membresías", "El socio guarda su tarjeta desde su carnet")
+        if (s.modCarwash || s.modSpa) AutoMembersRow()
         HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 4.dp))
         ChargeRow("Enlace de pago por WhatsApp", "Para cobrar una cuenta pendiente, el adelanto de una cotización o una venta a distancia",
             s.payLink, ready, s.payLinkProvider, enabled = ready.isNotEmpty() || paypal, hint = null,
@@ -280,6 +281,40 @@ private fun ChargeRow(
         Column(Modifier.weight(1f)) { text() }
         controls()
     }
+    }
+}
+
+/** "Cobrar membresías solas" (Cobros 2 · Parte B): apagado hasta que el dueño lo encienda. */
+@Composable
+private fun AutoMembersRow() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val ex = AppTheme.extra
+    val scope = rememberSafeScope()
+    val providers = Payments.autoProviders(s)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val phone = maxWidth < 520.dp
+        val text: @Composable () -> Unit = {
+            Text("Cobrar membresías solas", fontWeight = FontWeight.SemiBold)
+            Text(if (providers.isNotEmpty()) "El cliente guarda su tarjeta con un enlace por WhatsApp y su membresía se cobra sola el día que vence · con " +
+                providers.joinToString(" o ") { Payments.providerName(it) }
+                else "Necesita Azul con su API (Auth1, Auth2 y certificado: toca Cambiar claves en Azul) o PayPal con la tasa del dólar",
+                fontSize = 12.sp, color = if (providers.isEmpty()) ex.warn else ex.muted)
+            if (s.payAutoMembers && providers.isNotEmpty()) Text("En cada membresía: Enviar enlace para guardar su tarjeta", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+        }
+        val toggle: @Composable () -> Unit = {
+            Switch(s.payAutoMembers && providers.isNotEmpty(), { on ->
+                scope.launch { runCatching { app.repo.updateSettings { it.copy(payAutoMembers = on) } }.onFailure { app.toast(it.message ?: "No se pudo guardar") } }
+            }, enabled = providers.isNotEmpty())
+        }
+        if (phone) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            text()
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) { toggle() }
+        } else Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { text() }
+            Spacer(Modifier.width(10.dp))
+            toggle()
+        }
     }
 }
 
@@ -338,6 +373,10 @@ private fun ConnectDialog(provider: String, current: Payments.Account?, onDismis
     var rate by remember { mutableStateOf(app.settingsNow.payPaypalRate.takeIf { it > 0 }?.let { "%.2f".format(it / 100.0) } ?: "") }
     val rateCents = rate.replace(",", ".").toDoubleOrNull()?.let { Math.round(it * 100) } ?: 0L
     val isPaypal = provider == Payments.PAYPAL
+    // Azul: su API (opcional) para cobrar membresías solas con la tarjeta guardada.
+    val files = com.vitrinapos.platform.rememberFileExchange()
+    var certBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var showApi by remember { mutableStateOf(provider == Payments.AZUL && current?.vault == true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Al cambiar solo el ambiente se pueden dejar las claves vacías (se usan las que ya estaban).
@@ -359,6 +398,21 @@ private fun ConnectDialog(provider: String, current: Payments.Account?, onDismis
                         keyboard = if (f.digits) KeyboardType.Number else if (f.secret) KeyboardType.Password else KeyboardType.Text,
                         visual = if (f.secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
                 }
+                if (provider == Payments.AZUL) {
+                    if (!showApi) TextButton(onClick = { showApi = true }, contentPadding = PaddingValues(0.dp)) { Text("+ Para cobrar membresías solas (API de Azul, opcional)") }
+                    else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("API de Azul (para cobrar membresías solas)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Azul te da Auth1, Auth2 y un certificado (.p12) al afiliarte a su API (Webservices). Con eso, la tarjeta que guarda el cliente se puede cobrar sola." +
+                            (if (current?.vault == true) " Ya está puesta: deja vacío para no cambiarla." else ""), fontSize = 12.sp, color = AppTheme.extra.muted)
+                        TextInput(values["auth1"] ?: "", { values["auth1"] = it.take(120) }, "Auth1")
+                        TextInput(values["auth2"] ?: "", { values["auth2"] = it.take(120) }, "Auth2", keyboard = KeyboardType.Password, visual = PasswordVisualTransformation())
+                        OutlinedButton(onClick = {
+                            files.open(arrayOf("application/x-pkcs12", "application/octet-stream", "*/*"), read = { certBytes = it.readBytes() }, onDone = { ok -> if (!ok) app.toast("No se abrió el archivo") })
+                        }, shape = RoundedCornerShape(12.dp)) { Text(if (certBytes == null) "Elegir el certificado .p12" else "Certificado listo (${(certBytes!!.size + 1023) / 1024} KB)") }
+                        TextInput(values["azulCertPass"] ?: "", { values["azulCertPass"] = it.take(120) }, "Contraseña del certificado", visual = PasswordVisualTransformation())
+                    }
+                }
                 if (isPaypal) {
                     TextInput(rate, { rate = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(8) }, "Tasa del dólar (RD$ por US$1)", keyboard = KeyboardType.Decimal,
                         error = if (rate.isNotBlank() && rateCents !in 1_00..1000_00) "Escribe la tasa, por ejemplo 59.35" else null)
@@ -373,7 +427,8 @@ private fun ConnectDialog(provider: String, current: Payments.Account?, onDismis
                 scope.launch {
                     runCatching {
                         if (isPaypal) app.repo.updateSettings { it.copy(payPaypalRate = rateCents) }
-                        app.graph.cloud!!.savePayAccount(provider, env, values.filterValues { it.isNotBlank() })
+                        app.graph.cloud!!.savePayAccount(provider, env, values.filterValues { it.isNotBlank() } +
+                            (certBytes?.let { mapOf("azulCert" to java.util.Base64.getEncoder().encodeToString(it)) } ?: emptyMap()))
                     }
                         .onSuccess { app.toast(it.message); onDismiss() }.onFailure { error = it.message ?: "No se pudo conectar" }
                     busy = false

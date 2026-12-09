@@ -60,6 +60,8 @@ fun main() {
     // Renovación automática con la tarjeta guardada (Cobros 2): avisos de 3 días antes y cobros del día. Antes de los avisos
     // de vencimiento, que se saltan a quien renueva solo.
     jobs.add("renovaciones") { server.autoRenew.run() }
+    // Membresías de los negocios que se cobran solas (Cobros 2 · Parte B): el día que vencen, con la tarjeta que guardó el cliente.
+    jobs.add("membresias") { server.memberAuto.runAll() }
     // Avisos de vencimiento del plan (2.8).
     jobs.add("avisos") { server.billing.sendReminders() }
     // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.
@@ -71,6 +73,7 @@ fun main() {
         runCatching { server.billing.reconcile() }.onFailure { log.error("Falló la revisión de pagos en línea", it) }
         // Cobros automáticos que quedaron sin respuesta del banco: se pregunta cómo quedaron (nunca se cobran otra vez).
         runCatching { server.autoRenew.resolveUnsure() }.onFailure { log.error("Falló la revisión de cobros automáticos", it) }
+        runCatching { server.memberAuto.resolveAll() }.onFailure { log.error("Falló la revisión de cobros de membresías", it) }
     }, 1, 15, TimeUnit.MINUTES)
 
     val port = env("PORT")?.toIntOrNull() ?: 8080

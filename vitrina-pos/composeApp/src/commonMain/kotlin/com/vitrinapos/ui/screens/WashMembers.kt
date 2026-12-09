@@ -234,6 +234,8 @@ fun WashMembersScreen() {
     val sym = s.currencySymbol
     val now = remember { Time.now() }
     val members by remember { app.repo.washMembers() }.collectAsState(emptyList())
+    val autoPays by remember { app.repo.autoPaysFlow() }.collectAsState(emptyList())
+    val auto = remember(autoPays) { autoPays.filter { it.kind == com.vitrinapos.data.Payments.AUTO_WASH }.associateBy { it.memberId } }
     val products by app.repo.products.collectAsState()
     val scope = rememberSafeScope()
     val plans = remember(products) { app.repo.washPlans(products) }
@@ -298,7 +300,9 @@ fun WashMembersScreen() {
                     }
                 }
                 // Los que renuevan en 3 días o menos y no se les avisó hoy: un toque para avisarles a todos.
-                val toRemind = live.filter { it.monthly == 1L && it.paidUntil in now..(now + 3 * 86_400_000L) && !it.remindedToday(now) && whatsappNumber(it.phone, s.whatsappCountry) != null }
+                // Las que se cobran solas (sin problema) no hace falta avisarlas.
+                val toRemind = live.filter { it.monthly == 1L && it.paidUntil in now..(now + 3 * 86_400_000L) && !it.remindedToday(now) && whatsappNumber(it.phone, s.whatsappCountry) != null &&
+                    autoPayNote(auto[it.id], it.paidUntil)?.ok != true }
                 if (filter == "due" && toRemind.isNotEmpty()) Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -312,9 +316,11 @@ fun WashMembersScreen() {
                 }
                 AppCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                     if (list.isEmpty()) Text("Nada en esta lista.", color = ex.muted, modifier = Modifier.padding(12.dp))
-                    list.forEach { m -> MemberRow(app, m, now, wide, onRemind = if (filter == "due") ({ scope.launch { app.remindMember(m, products) } }) else null) { shown = m } }
+                    list.forEach { m -> MemberRow(app, m, now, wide, autoPayNote(auto[m.id], m.paidUntil)?.takeIf { m.status == WashMembers.ACTIVE && m.monthly == 1L },
+                        onRemind = if (filter == "due") ({ scope.launch { app.remindMember(m, products) } }) else null) { shown = m } }
                 }
-                Text("🔔 En “Por renovar” avisas por WhatsApp con un toque; el aviso lleva el enlace a su carnet. Si no renueva, la membresía queda vencida: sus turnos se cobran normal hasta que pague.",
+                Text("🔔 En “Por renovar” avisas por WhatsApp con un toque; el aviso lleva el enlace a su carnet. Si no renueva, la membresía queda vencida: sus turnos se cobran normal hasta que pague." +
+                    (if (com.vitrinapos.data.Payments.autoOn(s)) " 💳 Las que tienen tarjeta guardada se cobran solas el día que vencen." else ""),
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp))
             }
@@ -323,7 +329,7 @@ fun WashMembersScreen() {
 }
 
 @Composable
-private fun MemberRow(app: AppState, m: WashMember, now: Long, wide: Boolean, onRemind: (() -> Unit)? = null, onOpen: () -> Unit) {
+private fun MemberRow(app: AppState, m: WashMember, now: Long, wide: Boolean, auto: AutoPayNote? = null, onRemind: (() -> Unit)? = null, onOpen: () -> Unit) {
     val ex = AppTheme.extra
     val state = WashMembers.state(m, now)
     val (label, fg, bg) = when (state) {
@@ -342,6 +348,8 @@ private fun MemberRow(app: AppState, m: WashMember, now: Long, wide: Boolean, on
             Text(m.clientName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!wide && reminded) Text("✓ Avisado hoy", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, maxLines = 1)
             else Text(if (wide) m.phone else m.planName, fontSize = 12.sp, color = ex.muted, maxLines = 1)
+            // Se cobra sola (o por qué no se pudo): en "Por renovar" se ve sin abrirla.
+            auto?.let { AutoPayNoteText(it) }
         }
         if (wide) {
             Row(Modifier.weight(1.2f), horizontalArrangement = Arrangement.spacedBy(4.dp)) { WashMembers.platesOf(m).forEach { PlateTag(it) } }
@@ -356,7 +364,7 @@ private fun MemberRow(app: AppState, m: WashMember, now: Long, wide: Boolean, on
             }
             Text((if (m.monthly == 1L) "" else "vence ") + Time.shortDate(m.paidUntil), modifier = Modifier.weight(0.8f), fontSize = 13.sp)
         }
-        if (onRemind != null) {
+        if (onRemind != null && auto?.ok != true) {
             if (reminded) { if (wide) Text("✓ Avisado hoy ${Time.time(m.remindedAt ?: now)}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(end = 8.dp)) }
             else if (whatsappNumber(m.phone, app.settings.whatsappCountry) != null) {
@@ -421,7 +429,7 @@ private fun SellPlanDialog(app: AppState, plans: List<Product>, renew: WashMembe
 }
 
 @Composable
-private fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
+internal fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
     val s = app.settings
     val ex = AppTheme.extra
     val scope = rememberSafeScope()
@@ -441,7 +449,7 @@ private fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
         onDismissRequest = onDone,
         title = { Text(m.clientName) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${m.planName} · ${if (m.monthly == 1L) "mensual" else "paquete"}", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { WashMembers.platesOf(m).forEach { PlateTag(it) } }
                 Text(if (m.washes > 0) "Usó ${m.used} de ${m.washes} lavados${if (m.monthly == 1L) " de este mes" else ""}" else "Lavados ilimitados · usó ${m.used}")
@@ -458,6 +466,11 @@ private fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
                     }
                     WashMembers.platesOf(m).firstOrNull()?.let { pl -> OutlinedButton(onClick = { onDone(); app.open(Screen.WashVehicle(pl)) }, shape = RoundedCornerShape(12.dp)) { Text("Ver vehículo") } }
                     if (m.status == WashMembers.ACTIVE && app.can(com.vitrinapos.data.Permission.VOID_SALES)) TextButton(onClick = { cancel = true }) { Text("Cancelar", color = MaterialTheme.colorScheme.error) }
+                }
+                // Membresía mensual: se puede cobrar sola con la tarjeta que guarde el cliente.
+                if (m.monthly == 1L && m.status == WashMembers.ACTIVE && app.planHas("membresias")) {
+                    Spacer(Modifier.height(6.dp))
+                    AutoPayCard(com.vitrinapos.data.Payments.AUTO_WASH, m.id, m.clientName, m.phone, m.planName, m.paidUntil, live = true, modifier = Modifier.fillMaxWidth())
                 }
             }
         },

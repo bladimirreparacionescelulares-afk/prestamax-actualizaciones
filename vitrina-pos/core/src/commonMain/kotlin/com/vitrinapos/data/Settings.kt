@@ -118,6 +118,8 @@ data class AppSettings(
     val payPaypalRate: Long = 0,
     val payDepositPaypal: Boolean = false,
     val payLinkPaypal: Boolean = false,
+    /** Membresías que se cobran solas con la tarjeta que guardó el cliente (apagado hasta que el dueño lo encienda). */
+    val payAutoMembers: Boolean = false,
     /** Báscula: leer etiquetas de peso variable en la caja; con qué empiezan, qué traen (WEIGHT/PRICE), largo del código, unidad y decimales. */
     /** Contabilidad: categorías de gastos (separadas por ;) y correo del contador. */
     val expenseCats: String = "Alquiler;Luz, agua e internet;Nómina y comisiones;Transporte;Mantenimiento;Publicidad;Otros",
@@ -301,6 +303,7 @@ data class AppSettings(
         "payPaypalRate" to payPaypalRate.toString(),
         "payDepositPaypal" to payDepositPaypal.toString(),
         "payLinkPaypal" to payLinkPaypal.toString(),
+        "payAutoMembers" to payAutoMembers.toString(),
         "expenseCats" to expenseCats,
         "accountantEmail" to accountantEmail,
         "minWage" to minWage.toString(),
@@ -475,6 +478,7 @@ data class AppSettings(
                 payPaypalRate = l("payPaypalRate", d.payPaypalRate).coerceAtLeast(0),
                 payDepositPaypal = b("payDepositPaypal", d.payDepositPaypal),
                 payLinkPaypal = b("payLinkPaypal", d.payLinkPaypal),
+                payAutoMembers = b("payAutoMembers", d.payAutoMembers),
                 expenseCats = s("expenseCats", d.expenseCats).ifBlank { d.expenseCats },
                 accountantEmail = s("accountantEmail", d.accountantEmail),
                 minWage = (m["minWage"]?.toLongOrNull() ?: d.minWage).coerceAtLeast(0),

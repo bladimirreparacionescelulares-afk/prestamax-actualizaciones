@@ -589,6 +589,14 @@ class CloudClient(
     suspend fun createPayLink(r: PayLinkReq): PayLinkMade =
         json.decodeFromString(PayLinkMade.serializer(), send("POST", "/v1/cobros/enlace", json.encodeToString(PayLinkReq.serializer(), r), timeoutMs = 30_000))
 
+    /** Membresía que se cobra sola: la nube prepara el enlace para que el cliente guarde su tarjeta (vale 7 días). */
+    suspend fun autoPayLink(kind: String, memberId: Long): AutoPayLinkMade =
+        json.decodeFromString(AutoPayLinkMade.serializer(), send("POST", "/v1/cobros/membresia/enlace", json.encodeToString(AutoPayLinkReq.serializer(), AutoPayLinkReq(kind, memberId)), timeoutMs = 30_000))
+
+    /** Quita la tarjeta guardada de una membresía: se borra en la nube y en el banco. */
+    suspend fun autoPayRemove(id: Long): Message =
+        json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/membresia/quitar", json.encodeToString(AutoPayIdReq.serializer(), AutoPayIdReq(id)), timeoutMs = 30_000))
+
     /** La nube prueba las claves con el proveedor. */
     suspend fun testPayAccount(provider: String): Message =
         json.decodeFromString(Message.serializer(), send("POST", "/v1/cobros/cuenta/probar", json.encodeToString(PayProviderReq.serializer(), PayProviderReq(provider)), timeoutMs = 40_000))

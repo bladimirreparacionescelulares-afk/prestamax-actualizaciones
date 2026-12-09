@@ -396,7 +396,12 @@ class PayEngine(private val tenants: Tenants) {
     // (devuelve Found) y ProcessDatavault con TrxType "DELETE". POR PROBAR con claves reales: todo el camino de punta a punta.
 
     /** Claves del API de Azul (las da Azul al afiliarse al API, aparte de las de la Página de Pago). */
-    data class AzulApiKeys(val store: String, val auth1: String, val auth2: String, val channel: String, val real: Boolean, val certPath: String, val certPass: String)
+    /**
+     * Claves del API de Azul. El certificado de cliente es un archivo (.p12) en [certPath] (el de Vitrina POS, que pone
+     * vitrina-cobros) o viene en [certBytes] (el de cada negocio, guardado cifrado en su base junto con sus claves).
+     */
+    class AzulApiKeys(val store: String, val auth1: String, val auth2: String, val channel: String, val real: Boolean, val certPath: String, val certPass: String,
+        val certBytes: ByteArray? = null)
 
     /** Llamada al API JSON de Azul (se cambia en las pruebas): dirección, cuerpo y encabezados; devuelve código y cuerpo. */
     var azulHttp: (AzulApiKeys, String, String, Map<String, String>) -> Pair<Int, String> = { keys, url, body, headers ->
@@ -407,9 +412,9 @@ class PayEngine(private val tenants: Tenants) {
     }
     private val azulClients = ConcurrentHashMap<String, HttpClient>()
     /** Conexión con el certificado de cliente que entrega Azul (archivo .p12 con su contraseña). */
-    private fun azulClient(k: AzulApiKeys): HttpClient = azulClients.getOrPut(k.certPath + "|" + k.certPass.hashCode()) {
+    private fun azulClient(k: AzulApiKeys): HttpClient = azulClients.getOrPut(k.certPath + "|" + k.certPass.hashCode() + "|" + (k.certBytes?.contentHashCode() ?: 0)) {
         val ks = java.security.KeyStore.getInstance("PKCS12")
-        java.io.FileInputStream(k.certPath).use { ks.load(it, k.certPass.toCharArray()) }
+        (k.certBytes?.inputStream() ?: java.io.FileInputStream(k.certPath)).use { ks.load(it, k.certPass.toCharArray()) }
         val kmf = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, k.certPass.toCharArray()) }
         val ssl = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
         HttpClient.newBuilder().sslContext(ssl).connectTimeout(Duration.ofSeconds(15)).build()
@@ -481,6 +486,23 @@ class PayEngine(private val tenants: Tenants) {
     /** "ana.rosario@gmail.com" → "an••@gmail.com" (para reconocerlo sin mostrar la cuenta completa). */
     fun maskEmail(e: String?): String? = e?.takeIf { '@' in it }?.let { it.substringBefore('@').take(2) + "••@" + it.substringAfter('@') }
 
+    /**
+     * Claves del API de Azul de un negocio (Auth1, Auth2 y su certificado .p12 con la contraseña, guardados cifrados con las
+     * demás claves). Sin ellas, Azul no puede cobrar con la tarjeta guardada: las membresías no se cobran solas con Azul.
+     */
+    fun azulApiKeysOf(repo: Repository): AzulApiKeys? {
+        val c = creds(repo, Payments.AZUL) ?: return null
+        val f = c.fields
+        val cert = f["azulCert"]?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }?.takeIf { it.isNotEmpty() } ?: return null
+        if (f["auth1"].isNullOrBlank() || f["auth2"].isNullOrBlank() || f["merchantId"].isNullOrBlank()) return null
+        return AzulApiKeys(f["merchantId"]!!, f["auth1"]!!, f["auth2"]!!, f["azulChannel"].orEmpty().ifBlank { "EC" }, c.env == REAL, "", f["azulCertPass"].orEmpty(), cert)
+    }
+
+    /** ¿El certificado del API de Azul abre con su contraseña? (se revisa al guardarlo, para no descubrirlo el día del cobro). */
+    private fun certOpens(bytes: ByteArray, pass: String): Boolean = runCatching {
+        java.security.KeyStore.getInstance("PKCS12").load(bytes.inputStream(), pass.toCharArray()); true
+    }.getOrDefault(false)
+
     /** Claves de PayPal de un negocio (guardadas cifradas en su nube). */
     fun paypalKeysOf(repo: Repository): PaypalKeys? = creds(repo, Payments.PAYPAL)?.let { c ->
         PaypalKeys(c.fields["clientId"].orEmpty(), c.fields["secret"].orEmpty(), c.env == REAL).takeIf { it.clientId.isNotBlank() && it.secret.isNotBlank() }
@@ -499,8 +521,15 @@ class PayEngine(private val tenants: Tenants) {
     fun save(repo: Repository, provider: String, env: String, fields: Map<String, String>, who: String) {
         val need = required[provider] ?: throw ApiError(HttpStatusCode.BadRequest, "Proveedor no válido")
         if (env !in setOf(TEST, REAL)) throw ApiError(HttpStatusCode.BadRequest, "Ambiente no válido")
-        val clean = fields.filterKeys { it in need || it in setOf("merchantType", "acquiringCode", "auth1", "auth2") }
-            .mapValues { it.value.trim().take(200) }.filterValues { it.isNotEmpty() }
+        // Azul: además, opcional, su API para cobrar con la tarjeta guardada (Auth1, Auth2 y el certificado .p12 en base64 con su contraseña).
+        val clean = fields.filterKeys { it in need || it in setOf("merchantType", "acquiringCode", "auth1", "auth2", "azulCertPass") }
+            .mapValues { it.value.trim().take(200) }.filterValues { it.isNotEmpty() } +
+            (fields["azulCert"]?.trim()?.takeIf { provider == Payments.AZUL && it.isNotEmpty() }?.let { cert ->
+                if (cert.length > 90_000) throw ApiError(HttpStatusCode.BadRequest, "El certificado de Azul pesa demasiado")
+                val bytes = runCatching { Base64.getDecoder().decode(cert) }.getOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "El certificado de Azul no es válido")
+                if (!certOpens(bytes, fields["azulCertPass"].orEmpty())) throw ApiError(HttpStatusCode.BadRequest, "El certificado de Azul no abre con esa contraseña")
+                mapOf("azulCert" to cert)
+            } ?: emptyMap())
         val missing = need.filter { clean[it].isNullOrBlank() }
         // Al cambiar solo el ambiente se pueden dejar las claves que ya estaban.
         val old = creds(repo, provider)
@@ -510,7 +539,8 @@ class PayEngine(private val tenants: Tenants) {
         val c = PayCreds(provider, env, merged)
         repo.metaPut(key(provider), Base64.getEncoder().encodeToString(repo.platform.protect(json.encodeToString(PayCreds.serializer(), c).toByteArray())))
         val id = when (provider) { Payments.AZUL -> merged["merchantId"]; Payments.PAYPAL -> merged["clientId"]; else -> merged["merchantNumber"] }.orEmpty()
-        val accounts = Payments.parseAccounts(repo.currentSettings().payAccounts).filter { it.provider != provider } + Payments.Account(provider, env, id.takeLast(4))
+        val accounts = Payments.parseAccounts(repo.currentSettings().payAccounts).filter { it.provider != provider } +
+            Payments.Account(provider, env, id.takeLast(4), vault = provider == Payments.AZUL && azulApiKeysOf(repo) != null)
         repo.applyLocal(Op.SaveSettings(mapOf("payAccounts" to Payments.formatAccounts(accounts))), who, "Nube")
     }
 
@@ -537,7 +567,8 @@ class PayEngine(private val tenants: Tenants) {
                 cardnetSession(c, "PRUEBA" + Secure.digits(4), 100, "https://localhost/ok", "https://localhost/no")
                 "CardNET respondió bien: las claves funcionan (${if (c.env == REAL) "ambiente real" else "ambiente de pruebas"})."
             }
-            else -> "Claves de Azul guardadas (${if (c.env == REAL) "ambiente real" else "ambiente de pruebas"}). Haz una reserva de prueba para ver la página de pago."
+            else -> "Claves de Azul guardadas (${if (c.env == REAL) "ambiente real" else "ambiente de pruebas"}). Haz una reserva de prueba para ver la página de pago." +
+                (if (azulApiKeysOf(repo) != null) " El API de Azul está puesto: las membresías se pueden cobrar solas." else "")
         }
     }
 
@@ -611,7 +642,12 @@ class PayEngine(private val tenants: Tenants) {
 
     fun record(repo: Repository, p: Payment, o: PayOutcome) {
         repo.applyLocal(Op.SetPaymentResult(p.id, o.status, o.authCode, o.card, o.message, o.ref), "Nube", "Nube", MAIN_BRANCH)
+        // Renovación de una membresía pagada en línea: se registra la venta (y se guarda la tarjeta si el cliente lo pidió).
+        if (o.status == Payments.APPROVED && p.autoPayId != null) runCatching { onRenewalPaid(repo, p, o) }
     }
+
+    /** Lo pone el servidor: qué hacer cuando se aprueba la renovación de una membresía (Cobros 2 · Parte B). */
+    var onRenewalPaid: (Repository, Payment, PayOutcome) -> Unit = { _, _, _ -> }
 
     // ---------- CardNET (sesión → su página → consulta del resultado) ----------
 

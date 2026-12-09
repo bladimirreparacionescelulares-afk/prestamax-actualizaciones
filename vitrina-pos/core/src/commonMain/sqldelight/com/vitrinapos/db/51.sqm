@@ -1,0 +1,45 @@
+-- Membresías que se cobran solas (Cobros 2 · Parte B): la tarjeta guardada de cada socio (sin la clave del banco,
+-- que queda cifrada solo en la nube), los intentos de cobro y a qué membresía va cada renovación pagada en línea.
+CREATE TABLE IF NOT EXISTS autoPay (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  memberId INTEGER NOT NULL,
+  clientId INTEGER NOT NULL DEFAULT 0,
+  clientName TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL DEFAULT '',
+  brand TEXT NOT NULL DEFAULT '',
+  last4 TEXT NOT NULL DEFAULT '',
+  expires TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  dueAt INTEGER,
+  nextTryAt INTEGER,
+  lastChargeAt INTEGER,
+  consentAt INTEGER,
+  linkCode TEXT NOT NULL DEFAULT '',
+  linkExpiresAt INTEGER,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS autoPay_member ON autoPay(kind, memberId);
+CREATE INDEX IF NOT EXISTS autoPay_link ON autoPay(linkCode);
+CREATE TABLE IF NOT EXISTS autoCharge (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  autoPayId INTEGER NOT NULL,
+  dueAt INTEGER NOT NULL,
+  attempt INTEGER NOT NULL,
+  orderNumber TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  paymentId INTEGER,
+  state TEXT NOT NULL DEFAULT 'enviando',
+  reason TEXT NOT NULL DEFAULT '',
+  paypalOrder TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS autoCharge_try ON autoCharge(autoPayId, dueAt, attempt);
+ALTER TABLE payment ADD COLUMN autoPayId INTEGER;

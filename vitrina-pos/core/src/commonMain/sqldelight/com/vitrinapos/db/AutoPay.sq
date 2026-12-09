@@ -1,0 +1,133 @@
+-- Membresías que se cobran solas (Cobros 2 · Parte B): la tarjeta que el cliente guardó para renovar su membresía.
+-- Aquí solo va lo que se puede mostrar (marca, últimos 4, vencimiento y cómo va el cobro). La clave de la tarjeta que da
+-- el banco se guarda cifrada aparte, en la nube, y nunca llega a los equipos. [kind]: WASH (lavadero) o SPA (masajes).
+CREATE TABLE autoPay (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  memberId INTEGER NOT NULL,
+  clientId INTEGER NOT NULL DEFAULT 0,
+  clientName TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL DEFAULT '',
+  brand TEXT NOT NULL DEFAULT '',
+  last4 TEXT NOT NULL DEFAULT '',
+  -- Vencimiento de la tarjeta, AAAAMM.
+  expires TEXT NOT NULL DEFAULT '',
+  -- 1 = se cobra sola el día que vence.
+  active INTEGER NOT NULL DEFAULT 0,
+  -- '' (al día), FAILED (falló y se reintenta), OFF (se apagó), EXPIRED_CARD, PENDING_SALE (cobrado, falta la venta), UNSURE (el banco no respondió).
+  state TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  -- Vencimiento al que se refieren los intentos y el próximo reintento.
+  dueAt INTEGER,
+  nextTryAt INTEGER,
+  lastChargeAt INTEGER,
+  consentAt INTEGER,
+  -- Enlace para que el cliente guarde su tarjeta.
+  linkCode TEXT NOT NULL DEFAULT '',
+  linkExpiresAt INTEGER,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX autoPay_member ON autoPay(kind, memberId);
+CREATE INDEX autoPay_link ON autoPay(linkCode);
+
+-- Cada intento de cobro automático, apartado ANTES de hablar con el banco (nunca dos con el mismo vencimiento e intento).
+-- Solo en la nube: no se copia a los equipos.
+CREATE TABLE autoCharge (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  autoPayId INTEGER NOT NULL,
+  dueAt INTEGER NOT NULL,
+  attempt INTEGER NOT NULL,
+  orderNumber TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  paymentId INTEGER,
+  -- enviando, cobrado, fallo, sin_respuesta, practica
+  state TEXT NOT NULL DEFAULT 'enviando',
+  reason TEXT NOT NULL DEFAULT '',
+  paypalOrder TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX autoCharge_try ON autoCharge(autoPayId, dueAt, attempt);
+
+insert:
+INSERT INTO autoPay(kind, memberId, clientId, clientName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM autoPay WHERE id = ?;
+
+byMember:
+SELECT * FROM autoPay WHERE kind = ? AND memberId = ?;
+
+byLink:
+SELECT * FROM autoPay WHERE linkCode = ? LIMIT 1;
+
+all:
+SELECT * FROM autoPay ORDER BY id;
+
+active:
+SELECT * FROM autoPay WHERE active = 1 ORDER BY id;
+
+setLink:
+UPDATE autoPay SET linkCode = ?, linkExpiresAt = ?, clientId = ?, clientName = ?, updatedAt = ? WHERE id = ?;
+
+setCard:
+UPDATE autoPay SET provider = ?, brand = ?, last4 = ?, expires = ?, active = ?, state = '', reason = '', attempts = 0, nextTryAt = NULL,
+  consentAt = ?, linkExpiresAt = ?, updatedAt = ? WHERE id = ?;
+
+clearCard:
+UPDATE autoPay SET provider = '', brand = '', last4 = '', expires = '', active = 0, state = '', reason = '', attempts = 0, nextTryAt = NULL,
+  consentAt = NULL, updatedAt = ? WHERE id = ?;
+
+setActive:
+UPDATE autoPay SET active = ?, state = ?, reason = ?, attempts = ?, nextTryAt = NULL, updatedAt = ? WHERE id = ?;
+
+setState:
+UPDATE autoPay SET active = ?, state = ?, reason = ?, attempts = ?, dueAt = ?, nextTryAt = ?, updatedAt = ? WHERE id = ?;
+
+setCharged:
+UPDATE autoPay SET state = '', reason = '', attempts = 0, dueAt = NULL, nextTryAt = NULL, lastChargeAt = ?, updatedAt = ? WHERE id = ?;
+
+claim:
+INSERT OR IGNORE INTO autoCharge(autoPayId, dueAt, attempt, orderNumber, provider, amount, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+changes:
+SELECT changes();
+
+chargeByTry:
+SELECT * FROM autoCharge WHERE autoPayId = ? AND dueAt = ? AND attempt = ?;
+
+chargeById:
+SELECT * FROM autoCharge WHERE id = ?;
+
+chargeByPayment:
+SELECT * FROM autoCharge WHERE paymentId = ? LIMIT 1;
+
+charges:
+SELECT * FROM autoCharge WHERE autoPayId = ? AND dueAt = ? ORDER BY attempt;
+
+chargesOf:
+SELECT * FROM autoCharge WHERE autoPayId = ? ORDER BY id DESC LIMIT ?;
+
+setChargePayment:
+UPDATE autoCharge SET paymentId = ?, updatedAt = ? WHERE id = ?;
+
+setChargeState:
+UPDATE autoCharge SET state = ?, reason = ?, updatedAt = ? WHERE id = ?;
+
+setChargePaypal:
+UPDATE autoCharge SET paypalOrder = ?, updatedAt = ? WHERE id = ?;
+
+-- Intentos sin respuesta del banco (o cortados a la mitad): se pregunta cómo quedaron antes de cualquier otro cobro.
+unsure:
+SELECT * FROM autoCharge WHERE state = 'sin_respuesta' OR (state = 'enviando' AND createdAt < ?) ORDER BY id;
+
+-- Renovaciones cobradas (en la página o solas) cuya venta todavía no se registró (por ejemplo, porque no se pudo firmar el comprobante).
+paidWithoutSale:
+SELECT id FROM payment WHERE autoPayId IS NOT NULL AND kind = 'RENEWAL' AND status = 'APPROVED' AND saleId IS NULL ORDER BY id;

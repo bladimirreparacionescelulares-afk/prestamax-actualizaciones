@@ -104,6 +104,9 @@ fun MembershipsScreen() {
     var showPlans by remember { mutableStateOf(false) }
     var using by remember { mutableStateOf<MemberRow?>(null) }
     var pausing by remember { mutableStateOf<Pair<MemberRow, String>?>(null) }
+    var autoFor by remember { mutableStateOf<MemberRow?>(null) }
+    val autoPays by remember { app.repo.autoPaysFlow() }.collectAsState(emptyList())
+    val auto = remember(autoPays) { autoPays.filter { it.kind == com.vitrinapos.data.Payments.AUTO_SPA }.associateBy { it.memberId } }
     val live = rows.filter { it.m.status != Memberships.CANCELLED }
     val active = live.filter { it.m.status == Memberships.ACTIVE }
     val tabs = listOf(
@@ -155,7 +158,8 @@ fun MembershipsScreen() {
             else AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 2.dp)) {
                 list.forEachIndexed { i, r ->
                     if (i > 0) Divider()
-                    MemberRowView(r, sym,
+                    MemberRowView(r, sym, autoPayNote(auto[r.m.id], r.m.paidUntil)?.takeIf { r.m.status == Memberships.ACTIVE },
+                        onAuto = if (app.planHas("membresias") && r.m.status == Memberships.ACTIVE) ({ autoFor = r }) else null,
                         onCharge = { r.plan?.let { chargeMembership(app, it, r.client) } ?: app.toast("El plan ya no existe") },
                         onUse = { using = r },
                         onPause = { pausing = r to Memberships.PAUSED },
@@ -164,7 +168,8 @@ fun MembershipsScreen() {
                     )
                 }
             }
-            Text("Cobrar abre el cobro en Vender ya listo (plan + cliente); al pagar, se renueva el mes con sus sesiones. El recordatorio de cobro se envía por WhatsApp desde el menú ⋮ de cada cliente.",
+            Text("Cobrar abre el cobro en Vender ya listo (plan + cliente); al pagar, se renueva el mes con sus sesiones. El recordatorio de cobro se envía por WhatsApp desde el menú ⋮ de cada cliente." +
+                " En ⋮ → Cobro automático le mandas el enlace para guardar su tarjeta: la membresía se cobra sola el día que vence.",
                 fontSize = 12.sp, color = AppTheme.extra.muted)
         }
     }
@@ -189,6 +194,10 @@ fun MembershipsScreen() {
         confirmButton = { if (app.can(Permission.CATALOG_EDIT)) TextButton(onClick = { showPlans = false; app.open(Screen.ProductForm()) }) { Text("+ Nuevo plan") } },
         dismissButton = { TextButton(onClick = { showPlans = false }) { Text("Cerrar") } },
     )
+    autoFor?.let { r ->
+        AutoPayDialog(com.vitrinapos.data.Payments.AUTO_SPA, r.m.id, r.client.name, r.client.phone, r.plan?.name ?: "", Money.format(r.plan?.price ?: 0, sym),
+            r.m.paidUntil, r.m.status == Memberships.ACTIVE) { autoFor = null }
+    }
     using?.let { r ->
         val pk = r.pack
         if (pk == null || pk.used >= pk.sessions || (pk.expiresAt ?: Long.MAX_VALUE) < Time.now()) { using = null; app.toast("No le quedan sesiones este mes: cobra el mes para renovarlas") }
@@ -219,46 +228,46 @@ fun MembershipsScreen() {
 private object MaterialTheme3 { @Composable fun primary() = androidx.compose.material3.MaterialTheme.colorScheme.primary }
 
 @Composable
-private fun MemberRowView(r: MemberRow, sym: String, onCharge: () -> Unit, onUse: () -> Unit, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit) {
+private fun MemberRowView(r: MemberRow, sym: String, auto: AutoPayNote?, onAuto: (() -> Unit)?, onCharge: () -> Unit, onUse: () -> Unit, onPause: () -> Unit, onResume: () -> Unit, onCancel: () -> Unit) {
     val app = LocalAppState.current
     val ex = AppTheme.extra
+    val scope = rememberSafeScope()
     var menu by remember { mutableStateOf(false) }
     val pk = r.pack
     val days = r.daysLeft()
-    BoxWithConstraints {
-        val wide = maxWidth > 640.dp
+    BoxWithConstraints { val wide = maxWidth > 640.dp; Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable { app.open(Screen.ClientDetail(r.client.id)) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(r.client.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Spacer(Modifier.width(6.dp))
-                    Pill(r.plan?.name ?: "Plan", SpaKinds.memberInk, SpaKinds.memberSoft)
+                    // En el celular el plan va en la línea de abajo: al lado no le deja espacio al nombre.
+                    if (wide) { Spacer(Modifier.width(6.dp)); Pill(r.plan?.name ?: "Plan", SpaKinds.memberInk, SpaKinds.memberSoft) }
                 }
                 Text(
                     when (r.m.status) {
                         Memberships.PAUSED -> "Pausada" + (r.m.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
                         Memberships.CANCELLED -> "Cancelada" + (r.m.note.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-                        else -> "Miembro desde ${Time.shortDate(r.m.startedAt)} · se cobra el ${Time.local(r.m.paidUntil).dayOfMonth}"
+                        else -> if (wide) "Miembro desde ${Time.shortDate(r.m.startedAt)} · se cobra el ${Time.local(r.m.paidUntil).dayOfMonth}"
+                            else (r.plan?.name ?: "Plan") + " · " + Money.format(r.plan?.price ?: 0, sym)
                     }, fontSize = 12.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                // Se cobra sola (o por qué no se pudo): se ve en "Por cobrar" sin abrirla.
+                if (wide) auto?.let { n -> AutoPayNoteText(n, Modifier.clickable(enabled = onAuto != null) { onAuto?.invoke() }) }
+                // En el celular, el estado va aquí (a la derecha no le deja espacio al nombre).
+                if (!wide) Box(Modifier.padding(top = 4.dp)) { StatePill(r, days) }
                 if (!wide && pk != null && r.m.status == Memberships.ACTIVE) SessionsBar(pk, r.upToDate, Modifier.padding(top = 4.dp).fillMaxWidth(0.8f))
             }
             if (wide) Box(Modifier.width(170.dp).padding(horizontal = 10.dp)) { if (pk != null && r.m.status == Memberships.ACTIVE) SessionsBar(pk, r.upToDate, Modifier.fillMaxWidth()) }
-            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(horizontal = 8.dp)) {
-                when {
-                    r.m.status == Memberships.PAUSED -> Pill("Pausada", ex.muted, androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant)
-                    r.m.status == Memberships.CANCELLED -> Pill("Cancelada", ex.muted, androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant)
-                    r.overdue -> Pill(if (days == -1) "Venció ayer" else "Vencida hace ${-days} días", ex.danger, ex.dangerSoft)
-                    r.due -> Pill(if (days == 0) "Cobrar hoy" else "Cobrar en $days ${if (days == 1) "día" else "días"}", ex.warn, ex.warnSoft)
-                    else -> Pill("Al día", ex.ok, ex.okSoft)
-                }
+            if (wide) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(horizontal = 8.dp)) {
+                StatePill(r, days)
                 Text(if (r.m.status == Memberships.ACTIVE && (r.due || r.overdue)) Money.format(r.plan?.price ?: 0, sym) else "próximo cobro ${Time.shortDate(r.m.paidUntil)}",
                     fontSize = 11.sp, color = ex.muted, maxLines = 1)
-            }
+            } else Spacer(Modifier.width(8.dp))
             // Botón del tamaño de su texto (no se estira).
             when {
                 r.m.status == Memberships.PAUSED -> OutlinedButton(onClick = onResume, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Reanudar", fontSize = 13.sp) }
                 r.m.status == Memberships.CANCELLED -> OutlinedButton(onClick = onCharge, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Inscribir", fontSize = 13.sp) }
+                (r.due || r.overdue) && auto?.ok == true -> OutlinedButton(onClick = onUse, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Usar sesión", fontSize = 13.sp) }
                 r.due || r.overdue -> Button(onClick = onCharge, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Cobrar", fontSize = 13.sp) }
                 else -> OutlinedButton(onClick = onUse, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Usar sesión", fontSize = 13.sp) }
             }
@@ -268,14 +277,18 @@ private fun MemberRowView(r: MemberRow, sym: String, onCharge: () -> Unit, onUse
                     if (r.m.status == Memberships.ACTIVE) {
                         DropdownMenuItem(text = { Text("Cobrar el mes") }, onClick = { menu = false; onCharge() })
                         DropdownMenuItem(text = { Text("Usar sesión") }, onClick = { menu = false; onUse() })
+                        if (onAuto != null) DropdownMenuItem(text = { Text("Cobro automático (tarjeta)") }, onClick = { menu = false; onAuto() })
                         com.vitrinapos.data.whatsappNumber(r.client.phone, app.settings.whatsappCountry)?.let { num ->
                             DropdownMenuItem(text = { Text("Recordar el cobro por WhatsApp") }, onClick = {
                                 menu = false
-                                val text = "Hola ${r.client.name.substringBefore(' ')}, le recordamos que su membresía ${r.plan?.name ?: ""} en ${app.settingsNow.businessName} " +
-                                    (if (r.overdue) "venció el ${Time.date(r.m.paidUntil)}" else "se renueva el ${Time.date(r.m.paidUntil)}") +
-                                    " (${Money.format(r.plan?.price ?: 0, sym)}). ¡Le esperamos!"
-                                val url = "https://wa.me/$num?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
-                                if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Recordatorio"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
+                                scope.launch {
+                                    // Si su cobro automático falló, el aviso lleva un enlace para pagar (o cambiar la tarjeta).
+                                    val text = "Hola ${r.client.name.substringBefore(' ')}, le recordamos que su membresía ${r.plan?.name ?: ""} en ${app.settingsNow.businessName} " +
+                                        (if (r.overdue) "venció el ${Time.date(r.m.paidUntil)}" else "se renueva el ${Time.date(r.m.paidUntil)}") +
+                                        " (${Money.format(r.plan?.price ?: 0, sym)}). ¡Le esperamos!" + app.autoPayRetryLine(com.vitrinapos.data.Payments.AUTO_SPA, r.m.id)
+                                    val url = "https://wa.me/$num?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+                                    if (!app.platform.openUrl(url)) { app.platform.shareText(text, "Recordatorio"); app.toast("No se pudo abrir WhatsApp: el mensaje se copió") }
+                                }
                             })
                         }
                         DropdownMenuItem(text = { Text("Pausar") }, onClick = { menu = false; onPause() })
@@ -284,6 +297,21 @@ private fun MemberRowView(r: MemberRow, sym: String, onCharge: () -> Unit, onUse
                 }
             }
         }
+        // En el celular, la nota del cobro automático va a lo ancho, debajo.
+        if (!wide) auto?.let { n -> AutoPayNoteText(n, Modifier.padding(bottom = 8.dp).clickable(enabled = onAuto != null) { onAuto?.invoke() }) }
+        }
+    }
+}
+
+@Composable
+private fun StatePill(r: MemberRow, days: Int) {
+    val ex = AppTheme.extra
+    when {
+        r.m.status == Memberships.PAUSED -> Pill("Pausada", ex.muted, androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant)
+        r.m.status == Memberships.CANCELLED -> Pill("Cancelada", ex.muted, androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant)
+        r.overdue -> Pill(if (days == -1) "Venció ayer" else "Vencida hace ${-days} días", ex.danger, ex.dangerSoft)
+        r.due -> Pill(if (days == 0) "Cobrar hoy" else "Cobrar en $days ${if (days == 1) "día" else "días"}", ex.warn, ex.warnSoft)
+        else -> Pill("Al día", ex.ok, ex.okSoft)
     }
 }
 

@@ -9,6 +9,7 @@ import com.vitrinapos.data.CertCopy
 import com.vitrinapos.data.CloudCert
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.Payments
+import com.vitrinapos.data.OpRules
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Roles
@@ -140,8 +141,10 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     /** Set de pruebas de la certificación con la DGII. */
     val certTests by lazy { CertTestRunner(tenants) }
-    /** Cobros en línea con tarjeta (Azul, CardNET y práctica). */
-    val pay by lazy { PayEngine(tenants) }
+    /** Cobros en línea con tarjeta (Azul, CardNET y práctica). Al aprobarse la renovación de una membresía, se registra (Cobros 2 · Parte B). */
+    val pay by lazy { PayEngine(tenants).also { e -> e.onRenewalPaid = { repo, p, o -> memberAuto.onPaid(repo, p, o) } } }
+    /** Membresías que se cobran solas con la tarjeta que guardó el cliente (Cobros 2 · Parte B). */
+    val memberAuto by lazy { MemberAutoPay(this) }
 
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
@@ -463,7 +466,7 @@ private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modu
     "modInsurance" to Modules.INSURANCE, "modTaller" to Modules.WORKSHOP, "modImei" to Modules.IMEI, "modVariants" to Modules.VARIANTS)
 
 /** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
-private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/")
+private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/")
 
 internal fun ApplicationCall.ip(): String {
     val direct = request.origin.remoteHost
@@ -491,6 +494,18 @@ private fun VitrinaServer.user(call: ApplicationCall, ctx: DeviceCtx, repo: Repo
     if (c != null) return repo.db.appUserQueries.selectById(c.user).executeAsOneOrNull()?.takeIf { it.active == 1L }
         ?: throw ApiError(HttpStatusCode.Unauthorized, "Tu usuario ya no está activo")
     return null
+}
+
+/** Quien maneja las membresías que se cobran solas: un usuario que cobra (o el negocio sin usuarios), con el módulo en su plan. */
+private fun VitrinaServer.memberAutoUser(call: ApplicationCall, ctx: DeviceCtx, repo: Repository, biz: Long): AppUser? {
+    val ent = entitlements(biz)
+    if (Modules.MEMBERSHIPS !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de membresías")
+    if (PlanState.valueOf(ent.state) in setOf(PlanState.READ_ONLY, PlanState.SUSPENDED)) throw ApiError(HttpStatusCode.PaymentRequired, "El plan venció: renueva para seguir cobrando")
+    val u = user(call, ctx, repo)
+    val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+    if (users.isNotEmpty() && (u == null || OpRules.permissionFor(Op.SetAutoPay(0, true))!!.none { Rules.can(u, it) }))
+        throw ApiError(HttpStatusCode.Forbidden, "No tienes permiso para cobros de membresías")
+    return u
 }
 
 /** Quien puede administrar el negocio: el dueño con su correo o un usuario con permiso de Usuarios. */
@@ -674,6 +689,23 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             }
             get("/tarjeta-plan/{tok}/{res}") { call.cardBack() }
             post("/tarjeta-plan/{tok}/{res}") { call.cardBack() }
+            // ---------- Membresías que se cobran solas (Cobros 2 · Parte B): la página del enlace que recibe el cliente ----------
+            get("/tarjeta-socio/{code}") { call.cardHtml(s.memberAuto.page(call.parameters["code"]!!, call.ip())) }
+            post("/tarjeta-socio/{code}/ir") {
+                val form = runCatching { call.receiveParameters() }.getOrNull()
+                val pg = s.memberAuto.go(call.parameters["code"]!!, form?.get("accion").orEmpty(), form?.get("guardar") == "1", call.siteOrigin(), call.ip())
+                if (pg.redirect != null) { call.response.headers.append("Cache-Control", "no-store"); return@post call.respondRedirect(pg.redirect, permanent = false) }
+                call.cardHtml(pg.html!!)
+            }
+            get("/tarjeta-socio/{code}/listo") { call.cardHtml(s.memberAuto.done(call.parameters["code"]!!, call.request.queryParameters["pago"] == "ok")) }
+            suspend fun ApplicationCall.memberSaveBack() {
+                val params = HashMap<String, String>()
+                request.queryParameters.entries().forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+                if (request.httpMethod == HttpMethod.Post) runCatching { receiveParameters() }.getOrNull()?.entries()?.forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+                cardHtml(s.memberAuto.saveBack(parameters["code"]!!, parameters["res"]!!, params))
+            }
+            get("/tarjeta-socio/{code}/vuelta/{res}") { call.memberSaveBack() }
+            post("/tarjeta-socio/{code}/vuelta/{res}") { call.memberSaveBack() }
             // ---------- Cuenta ----------
             // Planes para elegir al crear la cuenta (público: no lleva datos de nadie).
             get("/planes") { call.respond(s.publicPlans()) }
@@ -984,6 +1016,24 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 repo.applyLocal(Op.CreatePayLink(code, r.target, r.clientId, r.quoteId, r.clientName, r.phone, r.concept, r.detail, r.amount, r.days, provider,
                     u?.name ?: "Dueño"), u?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)
                 call.respond(PayLinkMade(code, reservas.baseUrl(call.request.host()) + "/p/" + code))
+            }
+            // Membresías que se cobran solas: el enlace para que el cliente guarde su tarjeta, y quitar la tarjeta guardada.
+            post("/cobros/membresia/enlace") {
+                val ctx = s.device(call)
+                val biz = ctx.claims.business
+                val repo = s.tenants.repo(biz)
+                val u = s.memberAutoUser(call, ctx, repo, biz)
+                val r = call.receive<AutoPayLinkReq>()
+                if (r.kind !in setOf(Payments.AUTO_WASH, Payments.AUTO_SPA)) throw ApiError(HttpStatusCode.BadRequest, "Membresía no válida")
+                call.respond(s.memberAuto.createLink(biz, repo, r.kind, r.memberId, u?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, call.request.host()))
+            }
+            post("/cobros/membresia/quitar") {
+                val ctx = s.device(call)
+                val biz = ctx.claims.business
+                val repo = s.tenants.repo(biz)
+                val u = s.memberAutoUser(call, ctx, repo, biz)
+                s.memberAuto.remove(repo, call.receive<AutoPayIdReq>().id, u?.name ?: "Dueño", ctx.device.name, ctx.device.branchId)
+                call.respond(Message(message = "Tarjeta quitada: ya no se cobra sola"))
             }
             post("/cobros/cuenta/probar") {
                 val (biz, _) = s.settingsManager(call)

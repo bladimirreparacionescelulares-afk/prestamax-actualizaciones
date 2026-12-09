@@ -63,7 +63,8 @@ suspend fun AppState.remindMember(m: WashMember, products: List<Product>): Boole
     val number = whatsappNumber(m.phone, settingsNow.whatsappCountry) ?: run { toast("${m.clientName} no tiene un teléfono válido"); return false }
     if (bookingBaseUrl.isBlank()) loadBookingBase()
     val card = runCatching { repo.washMemberCard(m.id) }.getOrNull()
-    val text = renewText(m, products, card?.let { washCardLink(it.first, it.second) })
+    // Si su cobro automático falló, el aviso lleva un enlace para pagar (o cambiar la tarjeta).
+    val text = renewText(m, products, card?.let { washCardLink(it.first, it.second) }) + autoPayRetryLine(com.vitrinapos.data.Payments.AUTO_WASH, m.id)
     val url = "https://wa.me/$number?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
     if (!platform.openUrl(url)) { platform.shareText(text, "Membresía"); toast("No se pudo abrir WhatsApp: el mensaje se copió") }
     runCatching { repo.markWashReminded(m.id) }
