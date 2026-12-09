@@ -129,5 +129,6 @@ unsure:
 SELECT * FROM autoCharge WHERE state = 'sin_respuesta' OR (state = 'enviando' AND createdAt < ?) ORDER BY id;
 
 -- Renovaciones cobradas (en la página o solas) cuya venta todavía no se registró (por ejemplo, porque no se pudo firmar el comprobante).
+-- Las de práctica no: esas nunca registran venta.
 paidWithoutSale:
-SELECT id FROM payment WHERE autoPayId IS NOT NULL AND kind = 'RENEWAL' AND status = 'APPROVED' AND saleId IS NULL ORDER BY id;
+SELECT id FROM payment WHERE autoPayId IS NOT NULL AND kind = 'RENEWAL' AND status = 'APPROVED' AND saleId IS NULL AND provider != 'PRACTICE' ORDER BY id;

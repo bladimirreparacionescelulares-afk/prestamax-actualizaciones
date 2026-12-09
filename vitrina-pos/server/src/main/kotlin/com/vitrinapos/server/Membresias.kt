@@ -34,6 +34,10 @@ import java.util.Base64
  *    extendida y la actividad. Al cliente le llega el recibo por correo, si tiene correo.
  *  - Si no pasa: se reintenta a los 2 y 4 días; la membresía sale en "Por renovar" con el motivo. Al tercer fallo se apaga.
  *  - Tarjeta vencida: no se intenta; sale en "Por renovar" con "Tarjeta vencida".
+ *  - Cada intento que falla (y la tarjeta vencida) le llega al cliente por correo, si tiene correo: el motivo, cuándo se vuelve a
+ *    intentar y el enlace para pagar o cambiar la tarjeta (el mismo del aviso por WhatsApp). Un solo correo por intento.
+ *  - En práctica no se cobra nada: no hay venta, ni comprobante, ni dinero, y la membresía no se extiende (como la práctica del
+ *    plan de Vitrina POS). La membresía dice "Cobro de práctica" para poder probar el camino completo.
  *
  * Nunca se cobra dos veces (el mismo esquema que la renovación del plan): el intento se aparta en la base (membresía +
  * vencimiento + intento) ANTES de hablar con el banco; si el banco no responde, se le pregunta cómo quedó (Azul VerifyPayment,
@@ -62,6 +66,11 @@ class MemberAutoPay(private val s: VitrinaServer) {
         fun tokenKey(id: Long) = "autopay.tok.$id"
         fun consentKey(paymentId: Long) = "autopay.pago.$paymentId"
         fun saveKey(code: String) = "autopay.guardar.$code"
+        /** Ya se le mandó al cliente el correo de este intento fallido (o de la tarjeta vencida de ese vencimiento). */
+        fun failMailKey(chargeId: Long) = "autopay.aviso.$chargeId"
+        fun expiredMailKey(id: Long, due: Long) = "autopay.aviso.vencida.$id.$due"
+        /** Dirección de las páginas del negocio (la de sus enlaces), para armar el enlace del correo sin una petición a mano. */
+        const val BASE_KEY = "autopay.base"
         private const val DAY = 86_400_000L
     }
 
@@ -136,11 +145,29 @@ class MemberAutoPay(private val s: VitrinaServer) {
             throw ApiError(HttpStatusCode.Conflict, "Para cobrar membresías solas conecta Azul (con su API) o PayPal en Más → Cobros en línea")
         val m = repo.autoMember(kind, memberId) ?: throw ApiError(HttpStatusCode.NotFound, "Esa membresía no existe")
         if (!m.live) throw ApiError(HttpStatusCode.Conflict, "Solo una membresía mensual activa se puede cobrar sola")
-        val code = reservas.newLinkCode(business)
+        // Si ya tiene un enlace abierto (por ejemplo, el del correo de un cobro que falló), se usa el mismo: así los dos sirven.
+        val code = openCode(repo.db.autoPayQueries.byMember(kind, memberId).executeAsOneOrNull()) ?: reservas.newLinkCode(business)
         val id = repo.applyLocal(Op.AutoPayLink(kind, memberId, code, Payments.AUTO_LINK_DAYS, user), user, device, branch).let { (it as JsonPrimitive).longOrNull ?: it.toString().trim('"').toLong() }
         register(business)
-        return AutoPayLinkMade(id, code, reservas.baseUrl(host) + "/m/" + code)
+        val base = reservas.baseUrl(host)
+        if (repo.metaGet(BASE_KEY) != base) repo.metaPut(BASE_KEY, base)
+        return AutoPayLinkMade(id, code, base + "/m/" + code)
     }
+
+    /** El código del enlace si todavía está abierto (nadie lo usó y no venció). */
+    private fun openCode(a: AutoPay?): String? = a?.linkCode?.takeIf { it.isNotBlank() && (a.linkExpiresAt ?: 0) > System.currentTimeMillis() }
+
+    /**
+     * El enlace para pagar o cambiar la tarjeta que va en el correo: el mismo que lleva el aviso por WhatsApp (se usa el abierto
+     * o se crea uno, y vale [Payments.AUTO_LINK_DAYS] días). Vacío si no se puede armar (la membresía ya no está activa, o
+     * todavía no se sabe la dirección de las páginas del negocio).
+     */
+    private fun retryLink(biz: Long, repo: Repository, a: AutoPay): String = runCatching {
+        val base = repo.metaGet(BASE_KEY)?.takeIf { it.isNotBlank() } ?: s.config.bookingUrl.ifBlank { return@runCatching "" }
+        val code = openCode(a) ?: reservas.newLinkCode(biz)
+        repo.applyLocal(Op.AutoPayLink(a.kind, a.memberId, code, Payments.AUTO_LINK_DAYS, "Cobro automático"), "Cobro automático", "Nube", a.branchId)
+        "$base/m/$code"
+    }.getOrElse { log.warn("No se pudo armar el enlace de la membresía {}: {}", a.id, it.message); "" }
 
     /** El negocio y la membresía del enlace. [open] = que el enlace siga vigente. */
     private fun linkOf(code: String, open: Boolean = true): Triple<Long, Repository, AutoPay> {
@@ -213,7 +240,7 @@ class MemberAutoPay(private val s: VitrinaServer) {
         provider ?: return Page(PayHtml.result(false, "No disponible", "Ese medio de pago no está disponible ahora."))
         // Si alguien ya está pagando esta renovación (otra pestaña), no se abre otro cobro enseguida.
         val recent = repo.db.paymentQueries.byAutoPay(a.id, 5).executeAsList().filter { it.kind == Payments.RENEWAL && now - it.createdAt < 10 * 60_000L }
-        if (recent.any { it.status == Payments.APPROVED }) return Page(PayHtml.result(true, "Ya está pagada", "Esta renovación ya se pagó hace un momento. ¡Gracias!"))
+        if (recent.any { it.status == Payments.APPROVED && it.provider != Payments.PRACTICE }) return Page(PayHtml.result(true, "Ya está pagada", "Esta renovación ya se pagó hace un momento. ¡Gracias!"))
         val env = if (provider == Payments.PRACTICE) Payments.PRACTICE else pay.creds(repo, provider)?.env ?: return Page(PayHtml.result(false, "No disponible", "El negocio no tiene el cobro listo."))
         val usd = if (paypal) Payments.usd(amount, st.payPaypalRate) else 0
         val pid = pay.start(biz, repo, Op.StartPayment(Payments.RENEWAL, provider, env, pay.newOrder(), null, a.memberId, m.clientName, m.phone,
@@ -257,14 +284,21 @@ class MemberAutoPay(private val s: VitrinaServer) {
             }.also { if (it != null) pay.record(repo, p, it) }
         } else reservas.settle(repo, st, p, result, params)
         val now = repo.db.paymentQueries.byId(p.id).executeAsOne()
-        return "/v1/tarjeta-socio/${a.linkCode}/listo?pago=" + (if (now.status == Payments.APPROVED || o?.status == Payments.APPROVED) "ok" else "no")
+        val ok = now.status == Payments.APPROVED || o?.status == Payments.APPROVED
+        return "/v1/tarjeta-socio/${a.linkCode}/listo?pago=" + (if (!ok) "no" else if (p.provider == Payments.PRACTICE) "practica" else "ok")
     }
 
-    /** La página final después de pagar. */
-    fun done(code: String, ok: Boolean): String {
+    /** La página final después de pagar. [result]: ok, practica o no. */
+    fun done(code: String, result: String): String {
         val (biz, repo, a) = runCatching { linkOf(code, open = false) }.getOrElse { return PayHtml.result(false, "Enlace no disponible", it.message ?: "") }
         val m = repo.autoMember(a.kind, a.memberId)
         val name = bizName(biz, repo)
+        val ok = result == "ok" || result == "practica"
+        if (ok && result == "practica") {
+            val saved = a.active == 1L && (a.brand.isNotBlank() || a.last4.isNotBlank())
+            return PayHtml.result(true, "Pago de práctica aprobado", "Era una prueba: no se cobró nada, no se hizo venta ni factura y tu membresía no cambió." +
+                if (saved) " La ${Payments.cardLabel(a.brand, a.last4)} de prueba quedó guardada para probar el cobro automático." else "")
+        }
         if (!ok) return PayHtml.result(false, "No se completó el pago", "El banco no aprobó el pago o lo cancelaste. Vuelve al enlace para intentarlo otra vez, o escríbele a $name.")
         val saved = a.active == 1L && (a.brand.isNotBlank() || a.last4.isNotBlank())
         return PayHtml.result(true, "¡Listo! Membresía renovada", "Tu membresía ${m?.planName.orEmpty()} quedó pagada hasta el ${m?.let { Time.longDate(it.paidUntil) }.orEmpty()}." +
@@ -322,6 +356,8 @@ class MemberAutoPay(private val s: VitrinaServer) {
         val had = p.saleId
         val r = runCatching { repo.applyLocal(Op.AutoPayRenew(p.id), "Cobro automático", "Nube", a.branchId) }
         val saleId = r.getOrNull()?.let { (it as? JsonPrimitive)?.longOrNull }
+        // Práctica: no hay venta (queda anotado como práctica; la membresía no cambia).
+        if (saleId == 0L) return null
         if (saleId == null) {
             val why = r.exceptionOrNull()?.message.orEmpty()
             log.warn("Se cobró la membresía {} pero no se pudo registrar la venta: {}", a.id, why)
@@ -352,6 +388,42 @@ class MemberAutoPay(private val s: VitrinaServer) {
         })
     }.onFailure { log.warn("No se pudo enviar el recibo de la membresía {}: {}", a.id, it.message) }
 
+    /**
+     * Correo al cliente cuando su cobro automático no pasó ([c], ya anotado) o cuando su tarjeta está vencida ([c] null): el motivo,
+     * cuándo se vuelve a intentar (o que ya no se cobra sola) y el enlace para pagar o cambiar la tarjeta. Una sola vez por [key]
+     * (aunque la tarea corra dos veces). Sin correo del cliente no se manda nada: queda el aviso por WhatsApp de "Por renovar".
+     */
+    private fun failMail(biz: Long, repo: Repository, a: AutoPay, key: String, c: AutoCharge?) = runCatching {
+        if (!repo.metaGet(key).isNullOrBlank()) return@runCatching
+        val m = repo.autoMember(a.kind, a.memberId)
+        val to = repo.db.clientQueries.selectById(m?.clientId ?: a.clientId).executeAsOneOrNull()?.email?.trim()?.takeIf { '@' in it } ?: return@runCatching
+        repo.metaPut(key, System.currentTimeMillis().toString())
+        val now = repo.db.autoPayQueries.byId(a.id).executeAsOneOrNull() ?: a
+        val st = repo.currentSettings()
+        val name = bizName(biz, repo).ifBlank { "el negocio" }
+        val card = Payments.cardLabel(now.brand, now.last4)
+        val plan = m?.planName?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+        val url = retryLink(biz, repo, now)
+        val practice = (c?.provider ?: now.provider) == Payments.PRACTICE
+        s.mailer.send(to, "$name: no pudimos cobrar tu membresía", buildString {
+            append("Hola ${(m?.clientName ?: now.clientName).substringBefore(' ')},\n\n")
+            if (c == null) {
+                append("Tu $card, guardada para renovar tu membresía$plan en $name, está vencida, así que no la cobramos.\n")
+            } else {
+                val why = c.reason.ifBlank { "El banco no aprobó el pago" }.trimEnd('.').replaceFirstChar { it.lowercase() }
+                append("No pudimos cobrar la renovación de tu membresía$plan en $name.\n")
+                append("Intentamos cobrar ${Money.format(c.amount, st.currencySymbol)} a tu $card y el banco respondió: $why.\n")
+                val next = now.nextTryAt
+                if (now.state == Payments.AUTO_FAILED && next != null) append("Lo intentamos otra vez el ${Time.longDate(next)}.\n")
+                else append("Ese fue el último intento: ya no la cobramos sola.\n")
+            }
+            if (url.isNotBlank()) append("\nPara pagar ahora o cambiar tu tarjeta, entra aquí:\n$url\n")
+            else append("\nPara pagar o cambiar tu tarjeta, escríbele a $name.\n")
+            append("\nSi tienes preguntas, escríbele a $name.")
+            if (practice) append("\n\n(Modo práctica: no se cobró nada.)")
+        })
+    }.onFailure { log.warn("No se pudo enviar el aviso del cobro de la membresía {}: {}", a.id, it.message) }
+
     // ---------- Cobro automático (cada día) ----------
 
     /** Todos los negocios anotados. Devuelve cuántas membresías se cobraron. */
@@ -368,7 +440,7 @@ class MemberAutoPay(private val s: VitrinaServer) {
         val ids = s.control.setting(REGISTRY).orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }
         for (id in ids) runCatching {
             if (!s.tenants.exists(id)) return@runCatching
-            s.tenants.use(id) { repo -> synchronized(repo) { resolveUnsure(repo, now); finishPending(repo) } }
+            s.tenants.use(id) { repo -> synchronized(repo) { resolveUnsure(id, repo, now); finishPending(repo) } }
         }.onFailure { log.error("Falló la revisión de cobros de membresías del negocio {}", id, it) }
     }
 
@@ -380,20 +452,20 @@ class MemberAutoPay(private val s: VitrinaServer) {
         if (PlanState.valueOf(ent.state) in setOf(PlanState.READ_ONLY, PlanState.SUSPENDED) || Modules.MEMBERSHIPS !in ent.modules) return 0
         return s.tenants.use(business) { repo ->
             synchronized(repo) {
-                resolveUnsure(repo, now)
+                resolveUnsure(business, repo, now)
                 finishPending(repo)
                 // Con el interruptor del negocio apagado no se cobra nada (quedan los avisos de "Por renovar" de siempre).
                 if (!repo.currentSettings().payAutoMembers) return@use 0
                 var ok = 0
                 for (a in repo.db.autoPayQueries.active().executeAsList()) {
-                    runCatching { if (handle(repo, a, now) == "cobrado") ok++ }.onFailure { log.error("Falló el cobro automático de la membresía {}", a.id, it) }
+                    runCatching { if (handle(business, repo, a, now) == "cobrado") ok++ }.onFailure { log.error("Falló el cobro automático de la membresía {}", a.id, it) }
                 }
                 ok
             }
         }
     }
 
-    private fun handle(repo: Repository, a: AutoPay, now: Long): String? {
+    private fun handle(biz: Long, repo: Repository, a: AutoPay, now: Long): String? {
         val m = repo.autoMember(a.kind, a.memberId)
         if (m == null) { repo.applyLocal(Op.AutoPayState(a.id, Payments.AUTO_OFF, "La membresía ya no existe", active = false), "Cobro automático", "Nube", a.branchId); return null }
         if (!m.live) return null
@@ -403,6 +475,7 @@ class MemberAutoPay(private val s: VitrinaServer) {
         if (late < 0 || late > Payments.AUTO_RETRY_DAYS.last() + 1) return null
         if (Payments.cardExpired(a.expires, due)) {
             repo.applyLocal(Op.AutoPayState(a.id, Payments.AUTO_EXPIRED_CARD, "Tarjeta vencida", active = false), "Cobro automático", "Nube", a.branchId)
+            failMail(biz, repo, a, expiredMailKey(a.id, due), null)
             return null
         }
         val v = vault(repo, a.id)
@@ -425,11 +498,11 @@ class MemberAutoPay(private val s: VitrinaServer) {
         if (amount == null || amount <= 0) {
             repo.applyLocal(Op.AutoPayState(a.id, Payments.AUTO_FAILED, "El plan de la membresía ya no existe"), "Cobro automático", "Nube", a.branchId); return null
         }
-        return charge(repo, a, v, due, n + 1, amount, now)
+        return charge(biz, repo, a, v, due, n + 1, amount, now)
     }
 
     /** Un intento: se aparta (y se crea su cobro) ANTES de llamar al banco. null = otro ya tenía ese intento. */
-    private fun charge(repo: Repository, a: AutoPay, v: Vault, due: Long, attempt: Int, amount: Long, now: Long): String? {
+    private fun charge(biz: Long, repo: Repository, a: AutoPay, v: Vault, due: Long, attempt: Int, amount: Long, now: Long): String? {
         val st = repo.currentSettings()
         val usd = if (v.provider == Payments.PAYPAL) Payments.usd(amount, st.payPaypalRate).takeIf { it > 0 } ?: return null else 0
         val env = if (v.provider == Payments.PRACTICE) Payments.PRACTICE else pay.creds(repo, v.provider)?.env ?: return null
@@ -439,8 +512,8 @@ class MemberAutoPay(private val s: VitrinaServer) {
         val c = repo.db.autoPayQueries.chargeById(chargeId).executeAsOne()
         log.info("Cobro automático de membresía: {} · intento {} · orden {}", a.id, attempt, order)
         val o = runCatching { send(repo, a, v, c, usd) }.onFailure { log.warn("El cobro {} no tuvo respuesta: {}", order, it.message) }.getOrNull()
-        val done = finish(repo, c, o)
-        return if (done == "sin_respuesta") resolveOne(repo, repo.db.autoPayQueries.chargeById(chargeId).executeAsOne(), now) else done
+        val done = finish(biz, repo, c, o)
+        return if (done == "sin_respuesta") resolveOne(biz, repo, repo.db.autoPayQueries.chargeById(chargeId).executeAsOne(), now) else done
     }
 
     /** Habla con el banco. null = no se sabe si se cobró. */
@@ -460,8 +533,11 @@ class MemberAutoPay(private val s: VitrinaServer) {
         if (a.last4 == "9995") PayOutcome(Payments.DECLINED, card = Payments.cardLabel(a.brand, a.last4), message = PayEngine.declineText("51", "") + " (práctica)")
         else PayOutcome(Payments.APPROVED, "PR" + Secure.digits(4), Payments.cardLabel(a.brand, a.last4) + " (práctica)", "PRACTICA")
 
-    /** Anota lo que dijo el banco; si se cobró, registra la renovación. Devuelve cómo quedó. */
-    private fun finish(repo: Repository, c: AutoCharge, o: PayOutcome?): String {
+    /**
+     * Anota lo que dijo el banco; si se cobró, registra la renovación; si no, le avisa al cliente por correo. Devuelve cómo quedó
+     * (cobrado, practica, fallo o sin_respuesta).
+     */
+    private fun finish(biz: Long, repo: Repository, c: AutoCharge, o: PayOutcome?): String {
         val unsure = o == null || !o.verified || (o.status == Payments.PENDING && c.provider != Payments.PAYPAL)
         val status = if (o == null || unsure) Payments.PENDING else if (o.status == Payments.APPROVED) Payments.APPROVED else Payments.DECLINED
         val r = repo.applyLocal(Op.AutoPayResult(c.id, status, o?.authCode.orEmpty(), o?.card.orEmpty(),
@@ -469,6 +545,7 @@ class MemberAutoPay(private val s: VitrinaServer) {
             "Cobro automático", "Nube", MAIN_BRANCH)
         val state = (r as? JsonPrimitive)?.contentOrNull.orEmpty()
         if (state == "cobrado") c.paymentId?.let { renew(repo, it) }
+        if (state == "fallo") repo.db.autoPayQueries.byId(c.autoPayId).executeAsOneOrNull()?.let { failMail(biz, repo, it, failMailKey(c.id), repo.db.autoPayQueries.chargeById(c.id).executeAsOne()) }
         return state
     }
 
@@ -476,16 +553,16 @@ class MemberAutoPay(private val s: VitrinaServer) {
      * Intentos que quedaron sin respuesta (o cortados a la mitad hace más de 10 minutos): se le pregunta al banco cómo quedaron.
      * Si todavía no se sabe, se deja como está: NUNCA se cobra otra vez mientras tanto.
      */
-    fun resolveUnsure(repo: Repository, now: Long = System.currentTimeMillis()): Int {
+    fun resolveUnsure(biz: Long, repo: Repository, now: Long = System.currentTimeMillis()): Int {
         var n = 0
-        for (c in repo.db.autoPayQueries.unsure(now - 10 * 60_000L).executeAsList()) if (resolveOne(repo, c, now) != "sin_respuesta") n++
+        for (c in repo.db.autoPayQueries.unsure(now - 10 * 60_000L).executeAsList()) if (resolveOne(biz, repo, c, now) != "sin_respuesta") n++
         return n
     }
 
-    private fun resolveOne(repo: Repository, c: AutoCharge, now: Long): String {
+    private fun resolveOne(biz: Long, repo: Repository, c: AutoCharge, now: Long): String {
         val o = runCatching { statusOf(repo, c, now) }.getOrNull()
-            ?: return finish(repo, c, null)
-        return finish(repo, c, if (o.status == Payments.EXPIRED) o.copy(status = Payments.DECLINED, message = "El banco no recibió el cobro") else o)
+            ?: return finish(biz, repo, c, null)
+        return finish(biz, repo, c, if (o.status == Payments.EXPIRED) o.copy(status = Payments.DECLINED, message = "El banco no recibió el cobro") else o)
     }
 
     /** Pregunta al banco por un intento, sin cobrar nada nuevo. null = no se pudo saber. */

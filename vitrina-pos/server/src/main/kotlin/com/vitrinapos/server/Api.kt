@@ -701,7 +701,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (pg.redirect != null) { call.response.headers.append("Cache-Control", "no-store"); return@post call.respondRedirect(pg.redirect, permanent = false) }
                 call.cardHtml(pg.html!!)
             }
-            get("/tarjeta-socio/{code}/listo") { call.cardHtml(s.memberAuto.done(call.parameters["code"]!!, call.request.queryParameters["pago"] == "ok")) }
+            get("/tarjeta-socio/{code}/listo") { call.cardHtml(s.memberAuto.done(call.parameters["code"]!!, call.request.queryParameters["pago"].orEmpty())) }
             suspend fun ApplicationCall.memberSaveBack() {
                 val params = HashMap<String, String>()
                 request.queryParameters.entries().forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }

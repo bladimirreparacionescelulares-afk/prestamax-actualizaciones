@@ -2761,6 +2761,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.autoPayQueries.setState(a.active, Payments.AUTO_UNSURE, "El banco no respondió: se le está preguntando", a.attempts, c.dueAt, null, now, a.id)
             return "sin_respuesta"
         }
+        if (op.status == Payments.APPROVED && c.provider == Payments.PRACTICE) {
+            // Práctica: no se cobró nada. Queda anotado como práctica, sin venta ni factura, y la membresía no cambia.
+            if (!open) return c.state
+            db.autoPayQueries.setChargeState("practica", Payments.AUTO_PRACTICE_NOTE, now, c.id)
+            c.paymentId?.let {
+                paymentResultLocal(Op.SetPaymentResult(it, Payments.APPROVED, op.authCode, op.card, Payments.AUTO_PRACTICE_NOTE, op.ref), now)
+                db.paymentQueries.byId(it).executeAsOneOrNull()?.let { p -> autoPayPracticeLocal(p, a, now) }
+            }
+            return "practica"
+        }
         if (op.status == Payments.APPROVED) {
             if (!open && c.state != "fallo") return c.state
             db.autoPayQueries.setChargeState("cobrado", "", now, c.id)
@@ -2784,12 +2794,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * La renovación de un cobro en línea aprobado: la misma venta que hace la caja con el plan (lavadero: con la membresía;
      * masajes: el plan con el cliente), pagada con ese cobro, con su comprobante si el negocio factura. No pasa por la caja
      * (el dinero entró a la cuenta del banco o de PayPal). Si ya se registró, devuelve la misma venta.
+     * Un cobro de práctica no registra nada: queda anotado como práctica y devuelve 0 (sin venta).
      */
     private fun autoPayRenewLocal(op: Op.AutoPayRenew, now: Long): Long {
         val p = db.paymentQueries.byId(op.paymentId).executeAsOneOrNull() ?: throw RuleException("Ese cobro no existe")
         p.saleId?.let { return it }
         if (p.status != Payments.APPROVED) throw RuleException("Ese cobro no está aprobado")
         val a = p.autoPayId?.let { db.autoPayQueries.byId(it).executeAsOneOrNull() } ?: throw RuleException("Ese cobro no es de una membresía")
+        if (p.provider == Payments.PRACTICE) {
+            if (p.message != Payments.AUTO_PRACTICE_NOTE) {
+                db.paymentQueries.setStatus(Payments.APPROVED, Payments.AUTO_PRACTICE_NOTE, now, p.id)
+                autoPayPracticeLocal(p, a, now)
+            }
+            return 0
+        }
         val m = autoMember(a.kind, a.memberId) ?: throw RuleException("Esa membresía ya no existe")
         val plan = db.productQueries.selectById(m.productId).executeAsOneOrNull() ?: throw RuleException("El plan de la membresía ya no existe")
         val base = autoLine(a.kind, plan)
@@ -2813,6 +2831,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 "Cobro automático", "Nube", now)
         }
         return saleId
+    }
+
+    /**
+     * Un cobro de práctica aprobado (solo o en la página del enlace): la membresía dice que fue de práctica y queda en la actividad.
+     * No hay venta, ni comprobante, ni dinero, y la membresía no se extiende (igual que la práctica del plan de Vitrina POS).
+     */
+    private fun autoPayPracticeLocal(p: com.vitrinapos.db.Payment, a: com.vitrinapos.db.AutoPay, now: Long) {
+        val m = autoMember(a.kind, a.memberId)
+        db.autoPayQueries.setState(a.active, Payments.AUTO_PRACTICE, Payments.AUTO_PRACTICE_NOTE + " · la membresía no cambió", 0, m?.paidUntil ?: a.dueAt, null, now, a.id)
+        db.auditQueries.insert("Cobro de práctica de una membresía", listOfNotNull(m?.clientName ?: a.clientName, m?.planName,
+            Money.format(p.amount, currentSettings().currencySymbol), p.card.ifBlank { null }, "no se registró venta ni factura").filter { it.isNotBlank() }.joinToString(" · ").take(400),
+            "Cobro automático", "Nube", now)
     }
 
     /** La línea del plan como la pone la caja al renovar. */
@@ -3450,6 +3480,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val p = db.paymentQueries.byId(id).executeAsOneOrNull() ?: throw RuleException("Ese pago en línea no existe")
             if (p.status != Payments.APPROVED) throw RuleException("El pago en línea de ${p.clientName} está ${Payments.statusName(p.status).lowercase()}")
             if (p.saleId != null) throw RuleException("El depósito de ${p.clientName} ya se usó en otra venta")
+            if (p.provider == Payments.PRACTICE && p.autoPayId != null) throw RuleException("El cobro de ${p.clientName} fue de práctica: no se cobró nada")
             sum += p.amount
         }
         if (sum > left) throw RuleException("Lo pagado en línea es más que el total de la venta")

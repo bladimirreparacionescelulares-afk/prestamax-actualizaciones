@@ -109,6 +109,9 @@ object Payments {
     const val AUTO_EXPIRED_CARD = "EXPIRED_CARD"
     const val AUTO_PENDING_SALE = "PENDING_SALE"
     const val AUTO_UNSURE = "UNSURE"
+    /** Se cobró en modo práctica: no hubo venta, ni factura, ni dinero, y la membresía no cambió (como la práctica del plan). */
+    const val AUTO_PRACTICE = "PRACTICE"
+    const val AUTO_PRACTICE_NOTE = "Cobro de práctica: no se registró venta ni factura"
     /** Días después del vencimiento en que se intenta cobrar: el mismo día, a los 2 y a los 4 (igual que el plan de Vitrina POS). */
     val AUTO_RETRY_DAYS = listOf(0, 2, 4)
     /** Días que vale el enlace para guardar la tarjeta. */

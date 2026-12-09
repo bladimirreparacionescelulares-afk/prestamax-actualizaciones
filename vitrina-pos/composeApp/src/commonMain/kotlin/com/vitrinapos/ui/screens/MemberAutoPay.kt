@@ -56,7 +56,7 @@ val AutoPay.hasCard: Boolean get() = brand.isNotBlank() || last4.isNotBlank()
  * La nota de la lista ("Por renovar", "Por cobrar"): "Se cobra sola el 12/01" o por qué no se pudo. null = no se cobra sola.
  * [danger] = va en rojo (falló o la tarjeta venció).
  */
-data class AutoPayNote(val text: String, val danger: Boolean, val ok: Boolean)
+data class AutoPayNote(val text: String, val danger: Boolean, val ok: Boolean, val icon: String = "")
 
 fun autoPayNote(a: AutoPay?, dueAt: Long): AutoPayNote? {
     if (a == null || !a.hasCard) return null
@@ -67,6 +67,9 @@ fun autoPayNote(a: AutoPay?, dueAt: Long): AutoPayNote? {
         Payments.AUTO_PENDING_SALE -> AutoPayNote(a.reason.ifBlank { "Cobrada: falta registrar la renovación" }, danger = false, ok = false)
         Payments.AUTO_UNSURE -> AutoPayNote("Cobrando… esperando al banco", danger = false, ok = false)
         Payments.AUTO_OFF -> if (a.reason.startsWith("No se pudo cobrar")) AutoPayNote(a.reason, danger = true, ok = false) else null
+        // Práctica: se ve que fue de prueba mientras la membresía siga con ese vencimiento (después de renovarla vuelve a lo normal).
+        Payments.AUTO_PRACTICE -> if (a.dueAt == null || a.dueAt == dueAt) AutoPayNote(a.reason.ifBlank { Payments.AUTO_PRACTICE_NOTE }, danger = false, ok = false, icon = "🧪 ")
+            else if (a.active == 1L) AutoPayNote("Se cobra sola el ${dayMonthShort(dueAt)}", danger = false, ok = true) else null
         else -> if (a.active == 1L) AutoPayNote("Se cobra sola el ${dayMonthShort(dueAt)}", danger = false, ok = true) else null
     }
 }
@@ -75,7 +78,7 @@ fun autoPayNote(a: AutoPay?, dueAt: Long): AutoPayNote? {
 @Composable
 fun AutoPayNoteText(n: AutoPayNote, modifier: Modifier = Modifier) {
     val ex = AppTheme.extra
-    Text((if (n.ok) "💳 " else if (n.danger) "⚠️ " else "⏳ ") + n.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,
+    Text(n.icon.ifBlank { if (n.ok) "💳 " else if (n.danger) "⚠️ " else "⏳ " } + n.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 3,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, lineHeight = 16.sp,
         color = if (n.danger) ex.danger else if (n.ok) ex.ok else ex.warn, modifier = modifier)
 }

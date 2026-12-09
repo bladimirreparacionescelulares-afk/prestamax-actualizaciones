@@ -51,8 +51,9 @@ recent:
 SELECT * FROM payment WHERE createdAt >= ? AND status != 'PENDING' ORDER BY createdAt DESC LIMIT ?;
 
 -- Depósitos aprobados que todavía no se aplicaron a una venta (para descontarlos al cobrar).
+-- La renovación de práctica de una membresía no: no se cobró nada y no va en ninguna venta.
 unapplied:
-SELECT * FROM payment WHERE status = 'APPROVED' AND saleId IS NULL AND creditNumber IS NULL ORDER BY createdAt;
+SELECT * FROM payment WHERE status = 'APPROVED' AND saleId IS NULL AND creditNumber IS NULL AND (provider != 'PRACTICE' OR autoPayId IS NULL) ORDER BY createdAt;
 
 setResult:
 UPDATE payment SET status = ?, authCode = ?, card = ?, ref = ?, message = ?, updatedAt = ? WHERE id = ?;

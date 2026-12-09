@@ -58,8 +58,8 @@ import kotlin.test.assertTrue
 /**
  * Membresías que se cobran solas (Cobros 2 · Parte B): el cliente guarda su tarjeta por el enlace (pagando o sin cobrar),
  * la clave queda cifrada y no viaja a los equipos, el cobro del día que vence renueva una sola vez (tarea dos veces, en paralelo,
- * sin respuesta del banco), reintentos, tarjeta vencida, interruptor apagado, quitar la tarjeta, y la renovación deja los mismos
- * registros que una renovación cobrada en la caja. Azul y PayPal se simulan.
+ * sin respuesta del banco), reintentos con su correo al cliente, tarjeta vencida, interruptor apagado, quitar la tarjeta, la renovación
+ * deja los mismos registros que una renovación cobrada en la caja, y la práctica no registra venta, ni e-CF, ni dinero. Azul y PayPal se simulan.
  */
 class MembresiasAutoTest {
     private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
@@ -151,6 +151,34 @@ class MembresiasAutoTest {
         return submitForm(formAction(html), parameters { append("r", "ok"); append("tarjeta", last4) }).bodyAsText()
     }
 
+    /**
+     * Azul del negocio con su API (simulada: aprueba cada venta) y la tarjeta de la membresía guardada en Azul. La práctica no
+     * registra ventas, así que las pruebas de la renovación de verdad cobran con esto. Devuelve las órdenes que se le cobraron.
+     */
+    private suspend fun HttpClient.azulCard(s: Session, repo: Repository, autoPayId: Long): MutableList<String> {
+        val ks = java.security.KeyStore.getInstance("PKCS12").apply { load(null, null) }
+        val p12 = java.io.ByteArrayOutputStream().also { ks.store(it, "clave".toCharArray()) }.toByteArray()
+        val keys = mapOf("merchantId" to "39038540035", "merchantName" to "LAVADERO EL BRILLO", "authKey" to "secreta", "auth1" to "uno", "auth2" to "dos",
+            "azulCert" to Base64.getEncoder().encodeToString(p12), "azulCertPass" to "clave")
+        assertEquals(HttpStatusCode.OK, postJson("/v1/cobros/cuenta", PayAccountReq(Payments.AZUL, "TEST", keys), s.token, s.user).status)
+        val sales = java.util.Collections.synchronizedList(mutableListOf<String>())
+        server.pay.azulHttp = { _, url, body, _ ->
+            when {
+                url.endsWith("?ProcessDatavault") -> 200 to """{"IsoCode":"00"}"""
+                url.endsWith("?VerifyPayment") -> 200 to """{"Found":false}"""
+                else -> {
+                    sales += Regex("\"OrderNumber\":\"([^\"]+)\"").find(body)!!.groupValues[1]
+                    200 to """{"ResponseCode":"ISO8583","IsoCode":"00","AuthorizationCode":"AU1","AzulOrderId":"777","CardNumber":"411111******1177"}"""
+                }
+            }
+        }
+        val now = System.currentTimeMillis()
+        val v = MemberAutoPay.Vault(Payments.AZUL, "AZUL-TOKEN-1177", "Guardar mi tarjeta para renovar sola cada mes.", "10.0.0.9", now)
+        repo.metaPut(MemberAutoPay.tokenKey(autoPayId), Base64.getEncoder().encodeToString(repo.platform.protect(Json.encodeToString(MemberAutoPay.Vault.serializer(), v).toByteArray())))
+        repo.applyLocal(Op.AutoPayCard(autoPayId, Payments.AZUL, "Visa", "1177", "203012", now))
+        return sales
+    }
+
     @Test
     fun guardarTarjetaPorEnlaceSinCobrarYQueLaClaveNoViaje() = testApplication {
         val c = api()
@@ -202,35 +230,66 @@ class MembresiasAutoTest {
     }
 
     @Test
-    fun pagarYGuardarRenuevaComoEnLaCaja() = testApplication {
+    fun enPracticaNoHayVentaNiFacturaNiDinero() = testApplication {
         val c = api()
         val s = c.business()
         val repo = server.tenants.repo(s.biz)
         val m = washMember(repo)
+        // El negocio factura (certificado y números): un cobro de verdad llevaría su e-CF. La práctica no.
+        runBlocking {
+            repo.saveSettings(repo.currentSettings().copy(fiscalEnabled = true, fiscalRnc = "101010632", fiscalName = "LAVADERO EL BRILLO SRL",
+                fiscalAddress = "Av. Principal #24", taxRate = 18.0, pricesIncludeTax = true))
+            repo.saveFiscalRange(32, 1, 100, System.currentTimeMillis() + 300L * 86_400_000L)
+        }
+        repo.fiscal.installCertificate(p12, certPw.toCharArray())
         val before = paidUntil(repo, m.id)
-        val firstSale = repo.db.washMemberQueries.byId(m.id).executeAsOne().saleId
+        val sales = repo.db.saleQueries.selectBetween(0, Long.MAX_VALUE).executeAsList().size
+        val docs = repo.db.fiscalQueries.recentDocs(50).executeAsList().size
+        fun noMoney() {
+            assertEquals(sales, repo.db.saleQueries.selectBetween(0, Long.MAX_VALUE).executeAsList().size, "sin venta")
+            assertEquals(docs, repo.db.fiscalQueries.recentDocs(50).executeAsList().size, "sin e-CF")
+            assertEquals(before, paidUntil(repo, m.id), "la membresía no cambia")
+            // Tampoco queda para descontarlo en la caja.
+            assertTrue(repo.db.paymentQueries.unapplied().executeAsList().none { it.autoPayId != null })
+            assertFalse(mailer.sent.any { "Tu membresía se renovó" in it.second }, "sin recibo")
+        }
+
+        // 1) Pagar y guardar en la página del enlace (práctica): se guarda la tarjeta de prueba, nada más.
         val made = c.link(s, m)
         val go = c.submitForm("/v1/tarjeta-socio/${made.code}/ir", parameters { append("accion", "pagar"); append("guardar", "1") }) { header("X-Forwarded-For", "10.0.0.9") }.bodyAsText()
         assertTrue("Simular pago aprobado" in go && "tarjeta" in go, go)
         val back = c.submitForm(formAction(go), parameters { append("r", "ok"); append("tarjeta", "4111") })
         assertEquals(HttpStatusCode.Found, back.status)
+        assertTrue("pago=practica" in back.headers["Location"].orEmpty(), back.headers["Location"])
         val done = c.get(back.headers["Location"]!!).bodyAsText()
-        assertTrue("Membresía renovada" in done && "se renueva sola" in done, done)
-
-        val a = autoPay(repo, m.id)
+        assertTrue("Pago de práctica aprobado" in done && "no se cobró nada" in done && "Visa ••4111" in done, done)
+        assertFalse("Membresía renovada" in done)
+        var a = autoPay(repo, m.id)
         assertEquals(1L, a.active); assertEquals("4111", a.last4)
+        assertEquals(Payments.AUTO_PRACTICE, a.state); assertTrue(a.reason.startsWith(Payments.AUTO_PRACTICE_NOTE), a.reason)
         val p = repo.db.paymentQueries.byAutoPay(a.id, 5).executeAsList().single()
-        assertEquals(Payments.APPROVED, p.status); assertEquals(Payments.RENEWAL, p.kind); assertEquals(m.total, p.amount)
-        val sale = repo.db.saleQueries.selectById(assertNotNull(p.saleId)).executeAsOne()
-        // Igual que la renovación en la caja: la venta del plan, a nombre de la socia, pagada con el cobro en línea (no entra a la caja).
-        assertEquals(m.client, sale.clientId); assertEquals(m.total, sale.total); assertEquals(PaymentMethods.CARD, sale.paymentMethod)
-        assertEquals(listOf(m.plan), repo.db.saleQueries.itemsBySale(sale.id).executeAsList().map { it.productId })
-        val wm = repo.db.washMemberQueries.byId(m.id).executeAsOne()
-        assertEquals(sale.id, wm.saleId); assertEquals(firstSale, wm.prevSaleId)
-        assertEquals(com.vitrinapos.data.Payables.nextMonth(before), wm.paidUntil)
-        assertTrue(repo.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().any { it.action == "Membresía renovada sola" })
-        // Recibo por correo a la socia.
-        assertTrue(mailer.sent.any { it.first == "maria@correo.do" && "Tu membresía se renovó" in it.second && "Visa ••4111" in it.third })
+        assertEquals(Payments.PRACTICE, p.provider); assertNull(p.saleId); assertEquals(Payments.AUTO_PRACTICE_NOTE, p.message)
+        // La revisión de cada 15 minutos no la registra después.
+        server.memberAuto.resolveAll()
+        noMoney()
+        assertTrue(repo.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().any { it.action == "Cobro de práctica de una membresía" && "no se registró venta ni factura" in it.detail })
+
+        // 2) El cobro automático del día que vence (práctica): queda como práctica, una sola vez, sin venta ni e-CF.
+        val due = paidUntil(repo, m.id)
+        assertEquals(0, server.memberAuto.run(s.biz, noon(due)))
+        assertEquals(0, server.memberAuto.run(s.biz, noon(due)))
+        val charge = repo.db.autoPayQueries.charges(a.id, due).executeAsList().single()
+        assertEquals("practica", charge.state)
+        val auto = repo.db.paymentQueries.byId(charge.paymentId!!).executeAsOne()
+        assertEquals(Payments.APPROVED, auto.status); assertNull(auto.saleId); assertEquals(Payments.AUTO_PRACTICE_NOTE, auto.message)
+        a = autoPay(repo, m.id)
+        assertEquals(Payments.AUTO_PRACTICE, a.state); assertEquals(due, a.dueAt)
+        server.memberAuto.resolveAll()
+        // Los días siguientes no se vuelve a intentar ese vencimiento.
+        server.memberAuto.run(s.biz, noon(due, 2))
+        assertEquals(1, repo.db.autoPayQueries.charges(a.id, due).executeAsList().size)
+        noMoney()
+        assertFalse(mailer.sent.any { "no pudimos cobrar" in it.second })
     }
 
     @Test
@@ -239,8 +298,9 @@ class MembresiasAutoTest {
         val s = c.business()
         val repo = server.tenants.repo(s.biz)
         val m = washMember(repo)
-        c.saveOnly(c.link(s, m).code)
+        c.link(s, m)
         val a = autoPay(repo, m.id)
+        val charged = c.azulCard(s, repo, a.id)
         val due = paidUntil(repo, m.id)
         // Antes del día no se cobra.
         assertEquals(0, server.memberAuto.run(s.biz, noon(due, -1)))
@@ -251,6 +311,7 @@ class MembresiasAutoTest {
         start.countDown(); ts.forEach { it.join() }
         assertEquals(0, server.memberAuto.run(s.biz, noon(due)))
         assertEquals(1, results.sum())
+        assertEquals(1, charged.size)
         val pays = repo.db.paymentQueries.byAutoPay(a.id, 10).executeAsList()
         assertEquals(1, pays.size); assertEquals(Payments.APPROVED, pays.single().status); assertNotNull(pays.single().saleId)
         assertEquals(com.vitrinapos.data.Payables.nextMonth(due), paidUntil(repo, m.id))
@@ -274,17 +335,39 @@ class MembresiasAutoTest {
         assertEquals(Payments.AUTO_FAILED, a.state); assertTrue("Fondos insuficientes" in a.reason, a.reason); assertEquals(1L, a.attempts)
         assertEquals(Time.addDays(Time.startOfDay(due), 2), a.nextTryAt)
         assertTrue(repo.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().any { it.action == "No se pudo cobrar sola una membresía" })
+        // Al cliente le llega un correo: el motivo, cuándo se vuelve a intentar y el enlace para pagar o cambiar la tarjeta.
+        fun failMails() = mailer.sent.filter { it.first == "maria@correo.do" && it.second == "Lavadero El Brillo: no pudimos cobrar tu membresía" }
+        assertEquals(1, failMails().size)
+        val first = failMails().single().third
+        assertTrue("Hola María" in first && "Lavado ilimitado" in first && "Visa ••9995" in first && "fondos insuficientes" in first, first)
+        assertTrue("Lo intentamos otra vez el ${Time.longDate(a.nextTryAt!!)}" in first, first)
+        val url = assertNotNull(Regex("https?://\\S+/m/\\S+").find(first)).value
+        assertTrue(url.endsWith("/m/" + autoPay(repo, m.id).linkCode), url)
+        // El enlace abre la página para pagar o cambiar la tarjeta, y es el mismo que lleva el aviso por WhatsApp.
+        assertTrue("Lavado ilimitado" in c.get(path(url)).bodyAsText())
+        val wa = c.postJson("/v1/cobros/membresia/enlace", AutoPayLinkReq(Payments.AUTO_WASH, m.id), s.token, s.user).body<AutoPayLinkMade>()
+        assertEquals(url, wa.url)
+        // La tarea otra vez el mismo día: no se repite el correo de ese intento.
+        server.memberAuto.run(s.biz, noon(due))
+        assertEquals(1, failMails().size)
         // Al día siguiente no se reintenta; a los 2 días sí; a los 4, el último.
         server.memberAuto.run(s.biz, noon(due, 1))
         assertEquals(1L, autoPay(repo, m.id).attempts)
         server.memberAuto.run(s.biz, noon(due, 2))
         assertEquals(2L, autoPay(repo, m.id).attempts)
+        assertEquals(2, failMails().size)
+        server.memberAuto.run(s.biz, noon(due, 2))
         server.memberAuto.run(s.biz, noon(due, 3))
+        assertEquals(2, failMails().size)
         server.memberAuto.run(s.biz, noon(due, 4))
         a = autoPay(repo, m.id)
         assertEquals(3L, a.attempts); assertEquals(0L, a.active); assertEquals(Payments.AUTO_OFF, a.state)
         assertTrue("No se pudo cobrar 3 veces" in a.reason, a.reason)
+        assertEquals(3, failMails().size)
+        val last = failMails().last().third
+        assertTrue("último intento" in last && "/m/" in last, last)
         server.memberAuto.run(s.biz, noon(due, 5))
+        assertEquals(3, failMails().size)
         assertEquals(3, repo.db.paymentQueries.byAutoPay(a.id, 10).executeAsList().size)
         assertTrue(repo.db.paymentQueries.byAutoPay(a.id, 10).executeAsList().all { it.status == Payments.DECLINED && it.saleId == null })
         assertEquals(due, paidUntil(repo, m.id))
@@ -312,6 +395,13 @@ class MembresiasAutoTest {
         val b = autoPay(repo, m.id)
         assertEquals(Payments.AUTO_EXPIRED_CARD, b.state); assertEquals("Tarjeta vencida", b.reason); assertEquals(0L, b.active)
         assertTrue(repo.db.paymentQueries.byAutoPay(a.id, 10).executeAsList().isEmpty())
+        // Correo al cliente con el enlace para poner otra tarjeta; una sola vez por ese vencimiento.
+        fun expiredMails() = mailer.sent.filter { it.first == "maria@correo.do" && it.second == "Lavadero El Brillo: no pudimos cobrar tu membresía" }
+        assertEquals(1, expiredMails().size)
+        assertTrue("está vencida" in expiredMails().single().third && "/m/" in expiredMails().single().third, expiredMails().single().third)
+        repo.applyLocal(Op.AutoPayCard(a.id, Payments.PRACTICE, "Visa", "4111", ym, System.currentTimeMillis()))
+        assertEquals(0, server.memberAuto.run(s.biz, noon(due)))
+        assertEquals(1, expiredMails().size)
         // Encenderlo otra vez desde la app con la tarjeta vencida no se puede.
         val r = c.postJson("/v1/operaciones", com.vitrinapos.net.OpRequest(Secure.token(8), Op.SetAutoPay(a.id, true)), s.token, s.user)
         assertEquals(HttpStatusCode.UnprocessableEntity, r.status, r.bodyAsText())
@@ -323,6 +413,23 @@ class MembresiasAutoTest {
         assertEquals(0, server.memberAuto.run(s.biz, noon(due)))
         assertEquals(HttpStatusCode.OK, c.postJson("/v1/operaciones", com.vitrinapos.net.OpRequest(Secure.token(8), Op.SetAutoPay(a.id, true)), s.token, s.user).status)
         assertEquals(1L, autoPay(repo, m.id).active)
+    }
+
+    @Test
+    fun sinCorreoDelClienteQuedaSoloElAvisoDeWhatsApp() = testApplication {
+        val c = api()
+        val s = c.business()
+        val repo = server.tenants.repo(s.biz)
+        val m = washMember(repo, email = "")
+        c.saveOnly(c.link(s, m).code, "9995")
+        val due = paidUntil(repo, m.id)
+        assertEquals(0, server.memberAuto.run(s.biz, noon(due)))
+        val a = autoPay(repo, m.id)
+        assertEquals(Payments.AUTO_FAILED, a.state); assertEquals(1L, a.attempts)
+        assertTrue(mailer.sent.none { "no pudimos cobrar" in it.second })
+        // Sigue su calendario de reintentos como siempre.
+        server.memberAuto.run(s.biz, noon(due, 2))
+        assertEquals(2L, autoPay(repo, m.id).attempts)
     }
 
     /** Certificado de prueba para firmar (como en las pruebas de la DGII). */
@@ -343,8 +450,9 @@ class MembresiasAutoTest {
         val s = c.business()
         val repo = server.tenants.repo(s.biz)
         val m = washMember(repo)
-        c.saveOnly(c.link(s, m).code)
+        c.link(s, m)
         val a = autoPay(repo, m.id)
+        c.azulCard(s, repo, a.id)
         // El negocio factura en la nube (certificado en la nube) pero se le acabaron los números E32.
         runBlocking {
             repo.saveSettings(repo.currentSettings().copy(fiscalEnabled = true, fiscalRnc = "101010632", fiscalName = "LAVADERO EL BRILLO SRL",
@@ -377,6 +485,8 @@ class MembresiasAutoTest {
         val s = c.business()
         val repo = server.tenants.repo(s.biz)
         val m = washMember(repo)
+        val firstSale = repo.db.washMemberQueries.byId(m.id).executeAsOne().saleId
+        val firstDue = paidUntil(repo, m.id)
         val calls = java.util.Collections.synchronizedList(mutableListOf<Pair<String, String?>>())
         var captured = ""
         server.pay.paypalHttp = { method, url, body, h ->
@@ -411,6 +521,16 @@ class MembresiasAutoTest {
         assertTrue("pago=ok" in back.headers["Location"].orEmpty(), back.headers["Location"])
         val a = autoPay(repo, m.id)
         assertEquals(Payments.PAYPAL, a.provider); assertEquals("PayPal", a.brand); assertEquals(1L, a.active)
+        // Igual que la renovación en la caja: la venta del plan, a nombre de la socia, pagada con el cobro en línea (no entra a la caja).
+        val paid = repo.db.paymentQueries.byAutoPay(a.id, 5).executeAsList().single()
+        assertEquals(Payments.APPROVED, paid.status); assertEquals(Payments.RENEWAL, paid.kind); assertEquals(m.total, paid.amount)
+        val sale = repo.db.saleQueries.selectById(assertNotNull(paid.saleId)).executeAsOne()
+        assertEquals(m.client, sale.clientId); assertEquals(m.total, sale.total); assertEquals(PaymentMethods.CARD, sale.paymentMethod)
+        assertEquals(listOf(m.plan), repo.db.saleQueries.itemsBySale(sale.id).executeAsList().map { it.productId })
+        val wm = repo.db.washMemberQueries.byId(m.id).executeAsOne()
+        assertEquals(sale.id, wm.saleId); assertEquals(firstSale, wm.prevSaleId); assertEquals(com.vitrinapos.data.Payables.nextMonth(firstDue), wm.paidUntil)
+        assertTrue(repo.db.auditQueries.between(0, Long.MAX_VALUE).executeAsList().any { it.action == "Membresía renovada sola" })
+        assertTrue(mailer.sent.any { it.first == "maria@correo.do" && "Tu membresía se renovó" in it.second && "Lavado ilimitado" in it.third })
         assertEquals("VAULT-MARIA", server.memberAuto.vault(repo, a.id)!!.token)
         val renewed = paidUntil(repo, m.id)
         // El día que vence se cobra solo con la cuenta guardada (pedido de un paso con vault_id).
@@ -521,7 +641,7 @@ class MembresiasAutoTest {
         val ms = repo.db.membershipQueries.all().executeAsList().single()
         val r = c.postJson("/v1/cobros/membresia/enlace", AutoPayLinkReq(Payments.AUTO_SPA, ms.id), s.token, s.user)
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
-        c.saveOnly(r.body<AutoPayLinkMade>().code)
+        c.azulCard(s, repo, r.body<AutoPayLinkMade>().id)
         val due = ms.paidUntil
         assertEquals(1, server.memberAuto.run(s.biz, noon(due)))
         val after = repo.db.membershipQueries.byId(ms.id).executeAsOne()
