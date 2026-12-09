@@ -5,6 +5,7 @@ import com.vitrinapos.data.Bookings
 import com.vitrinapos.data.CustomerTv
 import com.vitrinapos.data.LineInput
 import com.vitrinapos.data.Op
+import com.vitrinapos.data.Packs
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
@@ -41,7 +42,8 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable data class TvMediaOut(val url: String, val kind: String, val seconds: Int, val title: String)
 /** Una fila de una tarjeta. [short]: el nombre corto (horario: "Lun – Sáb"). */
 @Serializable data class TvRow(val label: String, val value: String, val strong: Boolean = false, val short: String = "")
-@Serializable data class TvOffer(val name: String, val price: String, val photo: String = "")
+/** Un producto en oferta: [price] lo que cuesta ("RD$ 375" o "2 por RD$ 750") y [was] el precio normal tachado (vacío = no hay). */
+@Serializable data class TvOffer(val name: String, val price: String, val photo: String = "", val was: String = "")
 @Serializable data class TvData(
     val name: String, val initials: String, val logo: String, val address: String, val phone: String, val template: Int, val sound: Boolean,
     val media: List<TvMediaOut>, val hours: List<TvRow>, val open: Boolean? = null, val openText: String = "",
@@ -164,20 +166,25 @@ class PantallaTv(private val s: VitrinaServer) {
         val insurers = if (st.tvInsurers) b.repo.db.insuranceQueries.insurers().executeAsList().filter { it.active == 1L }.map { it.name.trim() }.filter { it.isNotEmpty() }.take(12) else emptyList()
         val offers = if (!st.tvOffers) emptyList() else st.tvOfferIds.split(',').mapNotNull { it.trim().toLongOrNull() }.distinct().take(CustomerTv.MAX_OFFERS).mapNotNull { pid ->
             val p = b.repo.db.productQueries.selectById(pid).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: return@mapNotNull null
-            val total = Totals.compute(listOf(LineInput(1.0, p.price, p.taxable == 1L, p.taxRate)), 0, st.taxRate, st.pricesIncludeTax).total
+            fun total(price: Long) = Totals.compute(listOf(LineInput(1.0, price, p.taxable == 1L, p.taxRate)), 0, st.taxRate, st.pricesIncludeTax).total
             val photo = p.imagePath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty()
-            TvOffer(p.fullName.take(60), CustomerTv.priceText(total, st.currencySymbol, freeWord = false), photo)
+            val (price, was) = CustomerTv.offerPrice(total(p.price), Packs.deals(p).map { it.qty to total(it.price) }, st.currencySymbol)
+            TvOffer(p.fullName.take(60), price, photo, was)
         }
         val wa = if (st.tvWhatsapp) whatsappNumber(st.phone, st.whatsappCountry).orEmpty() else ""
         val qr = if (wa.isBlank()) "" else "data:image/svg+xml;base64," + java.util.Base64.getEncoder().encodeToString(Reservas.qrSvg("https://wa.me/$wa").toByteArray())
         val name = st.businessName.ifBlank { s.control.business(b.id)?.name.orEmpty() }
+        val template = st.tvTemplate.coerceIn(1, CustomerTv.FULL)
+        // Con la pantalla completa no sale la compra en vivo ni el turno: la TV no los pide.
+        val liveOn = CustomerTv.showsLive(template)
         val data = TvData(
             name, name.split(' ').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2).joinToString("") { it.first().uppercase() },
             st.logoPath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty(),
-            st.address.trim(), st.phone.trim(), st.tvTemplate.coerceIn(1, 3), st.tvSound, media,
+            st.address.trim(), st.phone.trim(), template, st.tvSound, media,
             hours.map { TvRow(it.label, CustomerTv.rangeText(it), short = it.short) }, open?.first, open?.second.orEmpty(),
             insurers, CustomerTv.parseServices(st.tvServices).map { TvRow(it.name, CustomerTv.priceText(it.price, st.currencySymbol), it.price == 0L) },
-            st.tvPharmacist.trim(), CustomerTv.tickerLines(st.tvTicker), offers, if (wa.isBlank()) "" else st.phone.trim(), qr, st.tvLiveCart, st.tvTurns,
+            st.tvPharmacist.trim(), CustomerTv.tickerLines(st.tvTicker), offers, if (wa.isBlank()) "" else st.phone.trim(), qr,
+            st.tvLiveCart && liveOn, st.tvTurns && liveOn,
             st.currencySymbol.trim().ifBlank { "RD$" },
         )
         return data.copy(now = Time.now(), version = Secure.sha256(json.encodeToString(TvData.serializer(), data)).take(16))
@@ -190,13 +197,14 @@ class PantallaTv(private val s: VitrinaServer) {
         l.seenAt = now
         val c = l.cart
         val age = now - l.cartAt
+        val liveOn = CustomerTv.showsLive(b.st.tvTemplate)
         val show = when {
-            c == null || !b.st.tvLiveCart -> null
+            c == null || !b.st.tvLiveCart || !liveOn -> null
             c.state == CustomerTv.OPEN && age < 15 * 60_000L -> c
             c.state == CustomerTv.PAID && age < PAID_MS -> c
             else -> null
         }
-        return TvLiveOut(Time.now(), show, if (b.st.tvTurns) l.turn else 0)
+        return TvLiveOut(Time.now(), show, if (b.st.tvTurns && liveOn) l.turn else 0)
     }
 
     /** La caja manda la compra (o el turno). Contesta si hay una TV mirando. */

@@ -45,7 +45,7 @@ class PantallaClientesShots {
                 tvMedia = CustomerTv.formatMedia(media), tvHours = "123456=08:00-22:00;7=09:00-18:00",
                 tvServices = "Toma de presión=0\nPrueba de glucosa=15000\nAplicación de inyecciones=10000",
                 tvPharmacist = "Lic. María Gómez", tvTicker = "2x1 en vitaminas infantiles\nToma tu presión gratis los sábados\nDelivery gratis a partir de RD$ 1,500",
-                tvOffers = true, tvOfferIds = "1,2,3", tvTemplate = 3, tvTurns = true, tvCode = "4821", tvKey = "x"))
+                tvOffers = true, tvOfferIds = "1,2,3", tvTemplate = 4, tvTurns = true, tvCode = "4821", tvKey = "x"))
             g.repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
         }
         val a = AppState(g, kotlinx.coroutines.MainScope())
@@ -60,7 +60,7 @@ class PantallaClientesShots {
                 }
             }
         }
-        shot(dir, "app-config-celular", 412, 2500, screen(false))
+        shot(dir, "app-config-celular", 412, 3300, screen(false))
         shot(dir, "app-config-computadora", 1280, 1560, screen(true))
         shot(dir, "app-config-apagada-celular", 412, 900, screen(false, CustomerTv.Link()))
         g.repo.close()

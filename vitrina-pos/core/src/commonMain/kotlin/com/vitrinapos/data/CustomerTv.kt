@@ -25,8 +25,17 @@ object CustomerTv {
     const val VIDEO = "VIDEO"
     const val PHOTO = "PHOTO"
 
-    /** Plantillas: 1 = columna a la derecha (claro), 2 = video al centro (oscuro), 3 = franja abajo (claro). */
-    val templates = listOf(1 to "Columna a la derecha", 2 to "Video al centro (oscuro)", 3 to "Franja abajo")
+    /**
+     * Plantillas: 1 = columna a la derecha (claro), 2 = video con información a la izquierda y abajo (oscuro),
+     * 3 = video con ofertas a la derecha e información abajo (claro), 4 = solo los videos y fotos a pantalla completa.
+     */
+    val templates = listOf(1 to "Columna a la derecha", 2 to "Video con tarjetas (oscuro)", 3 to "Video con ofertas (claro)", 4 to "Pantalla completa: solo videos y fotos")
+
+    /** Plantilla de solo videos y fotos: sin tarjetas, sin letrero y sin la compra en vivo. */
+    const val FULL = 4
+
+    /** Si la TV muestra la compra en vivo y el turno (con la pantalla completa, no: la caja no los manda). */
+    fun showsLive(template: Int): Boolean = template != FULL
 
     /** Segundos que se puede quedar una foto en la pantalla. */
     val photoSeconds = listOf(5, 8, 10, 15, 20, 30, 45, 60)
@@ -151,6 +160,18 @@ object CustomerTv {
         if (cents == 0L && freeWord) return "Gratis"
         val text = Money.format(cents, "").let { if (it.endsWith(".00")) it.dropLast(3) else it }
         return "${symbol.trim()} $text".trim()
+    }
+
+    /**
+     * Precio de un producto en "Ofertas de la semana": si tiene una oferta por cantidad que le conviene al cliente
+     * ("2 por RD$ 750"), sale esa con el precio normal de esas unidades tachado; si no, su precio y nada tachado.
+     * [unit] y los precios de [deals] (cantidad a precio) ya llevan el ITBIS.
+     */
+    fun offerPrice(unit: Long, deals: List<Pair<Double, Long>>, symbol: String): Pair<String, String> {
+        val deal = deals.filter { (q, p) -> q >= 2 && p > 0 && p < (unit * q).roundToLong() }.minByOrNull { it.first }
+            ?: return priceText(unit, symbol, freeWord = false) to ""
+        val q = deal.first.let { if (it == kotlin.math.floor(it)) it.toLong().toString() else it.toString() }
+        return "$q por ${priceText(deal.second, symbol, freeWord = false)}" to priceText((unit * deal.first).roundToLong(), symbol, freeWord = false)
     }
 
     /** Mensajes del letrero de abajo: uno por línea. */

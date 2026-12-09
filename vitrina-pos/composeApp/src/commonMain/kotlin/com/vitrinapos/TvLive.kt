@@ -12,7 +12,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Pantalla para clientes: la caja manda a la nube la compra que se está cobrando (sin datos del cliente) para que la
- * TV la muestre. Solo con la pantalla encendida y "Su compra en vivo" activo; si ninguna TV está mirando, deja de
+ * TV la muestre. Solo con la pantalla encendida, "Su compra en vivo" activo y una plantilla que la muestre (la pantalla
+ * completa no la muestra); si ninguna TV está mirando, deja de
  * mandar un minuto. Nunca traba la caja: se manda aparte y si falla no pasa nada.
  */
 class TvLive(private val app: AppState) {
@@ -27,7 +28,8 @@ class TvLive(private val app: AppState) {
 
     private fun enabled(): Boolean {
         val s = app.settingsNow
-        return app.graph.cloud != null && s.tvCode.isNotBlank() && s.tvLiveCart && app.planHas("pantalla")
+        // Con la pantalla completa (solo videos y fotos) la TV no muestra la compra: no se gasta internet en mandarla.
+        return app.graph.cloud != null && s.tvCode.isNotBlank() && s.tvLiveCart && CustomerTv.showsLive(s.tvTemplate) && app.planHas("pantalla")
     }
 
     /** Sigue el carrito mientras la app está abierta. */

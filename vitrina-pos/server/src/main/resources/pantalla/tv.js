@@ -90,18 +90,20 @@
     return c;
   }
   function fila(a, b, fuerte) { return el("div", "fila", [el("span", "", [a]), el("span", fuerte ? "fuerte" : "", [b])]); }
+  /** Las filas de una tarjeta van en una lista: si no caben todas, se turnan (ver paginar). */
+  function lista(kids) { return el("div", "lista", kids); }
 
-  /** [modo]: "largo" (columna ancha), "corto" (sin los :00) o "linea" (una línea por fila, para la franja). */
+  /** [modo]: "largo" (columna ancha), "corto" (días cortos y sin los :00) o "linea" (una línea por fila). */
   function horario(modo) {
     if (!datos.hours.length) return null;
     function sinCeros(v) { return v.replace(/:00/g, ""); }
     var kids = datos.hours.map(function (h) {
       if (modo === "linea") return el("div", "linea3", [(h.short || h.label) + ": " + sinCeros(h.value)]);
-      return fila(h.label, modo === "corto" ? sinCeros(h.value) : h.value);
+      return modo === "corto" ? fila(h.short || h.label, sinCeros(h.value)) : fila(h.label, h.value);
     });
-    var estado = modo === "linea" ? (datos.open ? "Abierto ahora" : "Cerrado ahora") : datos.openText;
-    if (datos.openText) kids.push(el("div", "estado" + (datos.open ? "" : " cerrado"), ["● " + estado]));
-    return tarjeta("ch", "Horario", kids);
+    var piezas = [lista(kids)];
+    if (datos.openText) piezas.push(el("div", "estado" + (datos.open ? "" : " cerrado"), ["● " + datos.openText]));
+    return tarjeta("ch", "Horario", piezas);
   }
   function seguros(titulo) {
     if (!datos.insurers.length) return null;
@@ -109,31 +111,52 @@
   }
   function servicios() {
     if (!datos.services.length) return null;
-    return tarjeta("cv", "Servicios", datos.services.map(function (s) {
-      return fila(s.label, s.value, s.strong);
-    }));
+    return tarjeta("cv", "Servicios", [lista(datos.services.map(function (s) { return fila(s.label, s.value, s.strong); }))]);
   }
+  /** Plantilla 1: foto pequeña, nombre y precio. */
   function ofertas() {
     if (!datos.offers.length) return null;
-    return tarjeta("co", "Ofertas de la semana", datos.offers.map(function (o) {
+    return tarjeta("co", "Ofertas de la semana", [lista(datos.offers.map(function (o) {
       var img = null;
       if (o.photo) { img = el("img"); img.alt = ""; img.src = o.photo; }
       return el("div", "oferta", [img, el("span", "", [o.name]), el("b", "", [o.price])]);
-    }));
+    }))]);
+  }
+  /** Plantillas 2 y 3: el cuadrito con la foto (o la inicial), el nombre, el precio anterior tachado y el precio. */
+  function ofertasLista(siempreFoto) {
+    if (!datos.offers.length) return null;
+    var conFoto = siempreFoto || datos.offers.some(function (o) { return !!o.photo; });
+    return tarjeta("co", "Ofertas de la semana", [lista(datos.offers.map(function (o) {
+      var foto = null;
+      if (conFoto) {
+        var inicial = (o.name || "").trim().charAt(0).toUpperCase();
+        foto = el("div", "foto", [inicial]);
+        if (o.photo) {
+          var i = el("img"); i.alt = "";
+          i.onload = function () { foto.textContent = ""; foto.appendChild(i); };
+          i.src = o.photo;
+        }
+      }
+      return el("div", "prod", [foto, el("b", "", [o.name]), el("div", "precio", [o.was ? el("s", "", [o.was]) : null, el("em", "", [o.price])])]);
+    }))]);
   }
   function farmaceutico() {
     if (!datos.pharmacist) return null;
     return tarjeta("cf", "Farmacéutico de turno", [el("div", "persona", [datos.pharmacist]), el("div", "muted", ["Consúltele sus dudas"])]);
+  }
+  /** Por si no hay nada más que poner: cómo encontrarnos y las gracias. */
+  function contacto() {
+    var kids = [];
+    if (datos.address) kids.push(el("div", "persona", [datos.address]));
+    if (datos.phone) kids.push(el("div", "muted", ["Teléfono " + datos.phone]));
+    kids.push(el("div", "gracias2", ["¡Gracias por preferirnos!"]));
+    return tarjeta("cf", "Estamos para servirle", kids, "contacto");
   }
   function qrImg(tam) { var q = el("div", "qr"); q.style.width = tam + "px"; q.style.height = tam + "px"; var i = el("img"); i.alt = "QR de WhatsApp"; i.src = datos.qr; q.appendChild(i); return q; }
   function domicilio(tam, titulo) {
     if (!datos.qr) return null;
     var c = tarjeta("cd", null, [el("div", "domicilio", [qrImg(tam), el("div", "", [el("b", "", [titulo]), el("small", "muted", ["Escanea y pide por WhatsApp"]), el("small", "muted", [datos.whatsapp])])])]);
     return c;
-  }
-  function domicilioGrande() {
-    if (!datos.qr) return null;
-    return tarjeta("cd", "A domicilio", [qrImg(118), el("div", "", ["WhatsApp " + datos.whatsapp])], "domicilio2");
   }
   /** La tarjeta de la compra y la del turno se rellenan cada pocos segundos (ver pintarVivo). */
   function cajaCompra(extra) { var c = tarjeta("cf", "Su compra", [], "compra" + (extra ? " " + extra : "")); c.hidden = true; partes.compras.push(c); return c; }
@@ -157,21 +180,75 @@
     for (var i = 1; i < veces * 2; i++) vuelta();
     p.style.animation = "corre " + Math.max(12, (una * veces) / 70) + "s linear infinite";
   }
-  /** En la franja: los seguros que no caben se resumen en "+N". */
+  function sobra(card) { return card.scrollHeight > card.clientHeight + 1; }
+  /** Los seguros que no caben en su tarjeta se resumen en "+N". */
   function recortarChips() {
-    if (!partes.franja) return;
-    partes.franja.el.querySelectorAll(".cs").forEach(function (card) {
+    if (!raiz) return;
+    raiz.querySelectorAll(".cs").forEach(function (card) {
       var chips = card.querySelector(".chips"); if (!chips) return;
       var mas = chips.querySelector(".mas"); if (mas) mas.remove();
       var lista = Array.prototype.slice.call(chips.children);
       lista.forEach(function (c) { c.style.display = ""; });
       var ocultos = 0;
-      while (card.scrollHeight > card.clientHeight + 1 && ocultos < lista.length - 1) {
+      while (sobra(card) && ocultos < lista.length - 1) {
         lista[lista.length - 1 - ocultos].style.display = "none"; ocultos++;
         mas = chips.querySelector(".mas") || chips.appendChild(el("span", "mas"));
         mas.textContent = "+" + ocultos;
       }
     });
+  }
+  /**
+   * Las filas que no caben en su tarjeta (horario, servicios, ofertas) se turnan: se ven las que caben y a los 15
+   * segundos las siguientes. [avanzar]: pasar a las siguientes.
+   */
+  function paginar(card, avanzar) {
+    var l = card.querySelector(".lista"); if (!l) return;
+    var filas = Array.prototype.slice.call(l.children); if (!filas.length) return;
+    var p = card._pag || (card._pag = { desde: 0, hasta: filas.length, sobra: false });
+    if (avanzar && p.sobra) { p.desde = p.hasta >= filas.length ? 0 : p.hasta; l.classList.remove("aparece"); void l.offsetWidth; l.classList.add("aparece"); }
+    if (p.desde >= filas.length) p.desde = 0;
+    filas.forEach(function (f, i) { f.style.display = i < p.desde ? "none" : ""; });
+    var n = filas.length;
+    for (var i = filas.length - 1; i > p.desde && sobra(card); i--) { filas[i].style.display = "none"; n = i; }
+    p.hasta = n;
+    p.sobra = p.desde > 0 || n < filas.length;
+  }
+  function paginarTodo(avanzar) {
+    if (!raiz) return;
+    raiz.querySelectorAll(".card").forEach(function (c) { if (!c.classList.contains("compra") && !c.hidden && c.style.display !== "none") paginar(c, avanzar); });
+  }
+  /** "Su compra" en un lugar de alto fijo: si no caben todos los productos se ven los últimos y "+ N productos más". */
+  function soltarCompra(caja) {
+    caja.querySelectorAll(".lista > *").forEach(function (f) { f.style.display = ""; });
+    caja.querySelectorAll(".nota,.ahorro").forEach(function (n) { n.style.display = ""; });
+    var mas = caja.querySelector(".mas");
+    if (mas) { var antes = +(caja.dataset.antes || 0); mas.hidden = antes <= 0; mas.textContent = "+ " + antes + " productos más"; }
+  }
+  function ajustarCompra(caja) {
+    if (caja.hidden || datos.template === 1) return;
+    soltarCompra(caja);
+    var l = caja.querySelector(".lista"), mas = caja.querySelector(".mas");
+    if (l && mas) {
+      var filas = l.children, antes = +(caja.dataset.antes || 0), ocultas = 0;
+      while (sobra(caja) && ocultas < filas.length - 1) {
+        filas[ocultas].style.display = "none"; ocultas++;
+        mas.hidden = false; mas.textContent = "+ " + (antes + ocultas) + " productos más";
+      }
+    }
+    [".nota", ".ahorro"].forEach(function (k) { var n = caja.querySelector(k); if (n && sobra(caja)) n.style.display = "none"; });
+  }
+  /**
+   * Plantilla 2: la columna de la izquierda. Si "Su compra" (o las ofertas) no tienen lugar, se esconden por un rato
+   * el farmacéutico y luego el horario.
+   */
+  function ceder() {
+    var c = partes.ceder; if (!c) return;
+    c.cards.forEach(function (k) { k.hidden = false; });
+    var vis = c.hueco.filter(function (k) { return !k.hidden; })[0]; if (!vis) return;
+    var esCompra = vis.classList.contains("compra");
+    if (esCompra) soltarCompra(vis);
+    function falta() { return esCompra ? sobra(vis) : vis.clientHeight < 130; }
+    for (var i = c.cards.length - 1; i >= 0 && falta(); i--) c.cards[i].hidden = true;
   }
 
   // ---------- Columnas: lo que no cabe se turna cada 15 segundos ----------
@@ -195,12 +272,20 @@
     });
     col.sobra = sobra;
   }
-  function acomodarTodo() { partes.columnas.forEach(acomodar); acomodarFranja(); recortarChips(); }
+  function acomodarTodo() {
+    partes.columnas.forEach(acomodar);
+    acomodarFranja();
+    ceder();
+    recortarChips();
+    paginarTodo(false);
+    partes.compras.forEach(ajustarCompra);
+  }
   function girar() {
     partes.columnas.forEach(function (c) { if (c.sobra) { c.giro++; acomodar(c); c.lista.forEach(function (p) { if (p.style.display !== "none") p.classList.add("aparece"); }); } });
     if (partes.franja && partes.franja.extra.length > 0) { partes.franja.giro++; acomodarFranja(true); recortarChips(); }
+    paginarTodo(true);
   }
-  // Plantilla 3: la franja muestra el nombre y hasta 4 tarjetas; si hay más, se turnan.
+  // Plantilla 3: abajo van hasta 4 tarjetas; si hay más, se turnan.
   function acomodarFranja(animar) {
     var f = partes.franja; if (!f) return;
     var todas = f.base.concat(f.extra).filter(function (p) { return !p.hidden; });
@@ -226,36 +311,68 @@
     return el("div", "T1" + (l ? "" : " sinletrero"), [arriba, el("div", "izq", [partes.video]), col, l]);
   }
 
-  function plantilla2() {
-    var reloj = el("b"), fecha = el("span");
-    relojes.push(function (d, t) { reloj.textContent = t.n; fecha.textContent = t.ap + " · " + fechaCorta(d); });
-    var marca = tarjeta("cf", null, [logo(), el("b", "", [datos.name])], "marca2 sinpunto fija");
-    var relojC = tarjeta("cf", null, [reloj, fecha], "reloj sinpunto fija");
-    var izq = columna("col", [marca, relojC, datos.turns ? cajaTurno() : null, horario("corto"), farmaceutico()]);
-    var der = columna("col", [datos.cart ? cajaCompra() : null, seguros("Aceptamos su seguro"), servicios(), ofertas(), domicilioGrande()]);
-    var l = letrero();
-    return el("div", "T2" + (l ? "" : " sinletrero"), [izq, el("div", "centro", [partes.video]), der, l]);
+  /** El reloj grande con la fecha (plantillas 2 y 3). */
+  function relojYFecha() {
+    var reloj = el("div", "hora"), fecha = el("div", "fecha muted");
+    relojes.push(function (d, t) { reloj.textContent = t.n; reloj.appendChild(el("small", "", [t.ap])); fecha.textContent = fechaLarga(d, false); });
+    return { reloj: reloj, fecha: fecha };
+  }
+  /** El lugar de las ofertas: mientras se cobra lo toma "Su compra" y al terminar vuelven solas. */
+  function hueco(normal, nota) {
+    var compra = datos.cart ? cajaCompra("hueco") : null;
+    if (compra && nota) compra.dataset.nota = "1";
+    if (normal) normal.classList.add("hueco");
+    partes.huecos.push({ normal: normal, compra: compra });
+    return [normal, compra].filter(Boolean);
   }
 
-  function plantilla3() {
-    var reloj = el("div", "hora"), fecha = el("div", "fecha");
-    relojes.push(function (d, t) { reloj.textContent = t.n + " "; reloj.appendChild(el("small", "", [t.ap])); fecha.textContent = fechaLarga(d, false); });
-    var marca = tarjeta("cf", null, [el("div", "fila3", [logo(), el("b", "", [datos.name])]), reloj, fecha], "marca3 sinpunto");
-    var base = [horario("linea"), seguros("Seguros"), servicios(), domicilio(88, "A domicilio")].filter(Boolean);
-    var extra = [ofertas(), farmaceutico()].filter(Boolean);
-    if (datos.turns) extra.unshift(cajaTurno());
-    var franja = el("div", "franja", [marca]);
-    base.concat(extra).forEach(function (p) { franja.appendChild(p); });
-    partes.franja = { el: franja, base: base, extra: extra, giro: 0 };
-    var arriba = el("div", "arriba3", [partes.video, datos.cart ? cajaCompra("encima") : null]);
+  // 2 · Oscuro: marca, hora, horario, farmacéutico y ofertas a la izquierda; el video 16:9 y debajo seguros, servicios y a domicilio.
+  function plantilla2() {
+    var rf = relojYFecha();
+    var dir = datos.address || datos.phone;
+    var marca = tarjeta("cf", null, [logo(), el("div", "txt", [el("b", "", [datos.name]), dir ? el("small", "muted", [dir]) : null])], "marca2 sinpunto");
+    var reloj = tarjeta("cf", null, [rf.reloj, rf.fecha], "reloj2 sinpunto");
+    var h = horario("corto"), f = farmaceutico();
+    var abajo = [seguros("Aceptamos su seguro"), servicios(), domicilio(80, "A domicilio")].filter(Boolean);
+    var normal = ofertasLista(false);
+    // Sin ofertas: sube la primera tarjeta de abajo (si abajo queda alguna) o la de contacto.
+    if (!normal) normal = abajo.length > 1 ? abajo.shift() : contacto();
+    var izq = [marca, reloj, datos.turns ? cajaTurno() : null, h, f].filter(Boolean);
+    if (!abajo.length) [h, f].forEach(function (k) { if (k) { abajo.push(k); izq.splice(izq.indexOf(k), 1); } });
+    if (!abajo.length) abajo.push(contacto());
+    var lugar = hueco(normal, false);
+    partes.ceder = { cards: [h, f].filter(function (k) { return k && izq.indexOf(k) >= 0; }), hueco: lugar };
     var l = letrero();
-    return el("div", "T3" + (l ? " conletrero" : ""), [arriba, franja, l]);
+    return el("div", "T2" + (l ? "" : " sinletrero"), [el("div", "izq", izq.concat(lugar)), partes.video, el("div", "abajo", abajo), l]);
   }
+
+  // 3 · Claro: el video 16:9 con la marca y las ofertas a la derecha; abajo horario, seguros, servicios y a domicilio.
+  function plantilla3() {
+    var rf = relojYFecha();
+    var marca = tarjeta("cf", null, [logo(), el("div", "txt", [el("b", "", [datos.name]), rf.fecha]), rf.reloj], "marca3 sinpunto");
+    var base = [horario("corto"), seguros("Aceptamos su seguro"), servicios(), domicilio(100, "A domicilio")].filter(Boolean);
+    var extra = [farmaceutico()].filter(Boolean);
+    var normal = ofertasLista(true);
+    if (!normal) normal = extra.length ? extra.shift() : base.length > 1 ? base.shift() : contacto();
+    if (!base.length && !extra.length) base.push(contacto());
+    var der = el("div", "der", [marca, datos.turns ? cajaTurno() : null].concat(hueco(normal, datos.offers.length > 0)).filter(Boolean));
+    var abajo = el("div", "abajo");
+    base.concat(extra).forEach(function (p) { abajo.appendChild(p); });
+    partes.franja = { el: abajo, base: base, extra: extra, giro: 0 };
+    var l = letrero();
+    return el("div", "T3" + (l ? "" : " sinletrero"), [partes.video, der, abajo, l]);
+  }
+
+  // 4 · Pantalla completa: solo los videos y fotos.
+  function plantilla4() { return el("div", "T4", [partes.video]); }
 
   function pintar() {
     relojes = [];
-    partes = { columnas: [], compras: [], turnos: [], letrero: null, franja: null, video: video.caja };
-    var t = datos.template === 2 ? plantilla2() : datos.template === 3 ? plantilla3() : plantilla1();
+    partes = { columnas: [], compras: [], turnos: [], huecos: [], letrero: null, franja: null, ceder: null, video: video.caja };
+    var n = datos.template;
+    // Solo la plantilla 1 llena los lados del video con la imagen borrosa.
+    video.caja.classList.toggle("borroso", n === 1 || !n);
+    var t = n === 2 ? plantilla2() : n === 3 ? plantilla3() : n === 4 ? plantilla4() : plantilla1();
     // El video sigue donde iba (se mueve en el mismo momento para que no se pause).
     stage.textContent = "";
     stage.appendChild(t);
@@ -270,24 +387,43 @@
   // ---------- Su compra y el turno, en vivo ----------
   function pintarVivo() {
     var c = vivo.cart;
+    var hay = !!(c && (c.lines.length || c.state === "PAID"));
+    var t1 = datos.template === 1;
+    function total() { return el("div", "total", [el("span", "", ["Total"]), el("span", "", [datos.currency + " " + dinero(c.total)])]); }
+    function ahorro(caja) { if (!t1 && c.covered > 0) caja.appendChild(el("div", "ahorro", ["🎉 Su seguro le ahorró " + datos.currency + " " + dinero(c.covered)])); }
     partes.compras.forEach(function (caja) {
       var antes = !caja.hidden;
       caja.textContent = "";
       caja.appendChild(el("h4", "", ["Su compra"]));
-      if (!c || (!c.lines.length && c.state !== "PAID")) { caja.hidden = true; return; }
+      caja.dataset.antes = "0";
+      if (!hay) { caja.hidden = true; return; }
       if (c.state === "PAID") {
         caja.appendChild(el("div", "gracias", ["¡Gracias por su compra!"]));
-        caja.appendChild(el("div", "total", [el("span", "", ["Total"]), el("span", "", [datos.currency + " " + dinero(c.total)])]));
+        caja.appendChild(total());
+        ahorro(caja);
       } else {
-        var lineas = c.lines, max = 6;
-        if (lineas.length > max) { caja.appendChild(el("div", "mas muted", ["+ " + (lineas.length - max) + " productos más"])); lineas = lineas.slice(-max); }
-        lineas.forEach(function (l) { caja.appendChild(el("div", "linea", [el("span", "", [l.name + (cant(l.qty) !== 1 ? " x" + cant(l.qty) : "")]), el("span", "", [dinero(l.amount)])])); });
+        // En la plantilla 1 la tarjeta crece: hasta 6 productos. En las demás el lugar es fijo y se ven los que quepan.
+        var lineas = c.lines, max = t1 ? 6 : 40;
+        var mas = el("div", "mas muted");
+        mas.hidden = true;
+        if (lineas.length > max) { caja.dataset.antes = String(lineas.length - max); mas.hidden = false; mas.textContent = "+ " + (lineas.length - max) + " productos más"; lineas = lineas.slice(-max); }
+        caja.appendChild(mas);
+        caja.appendChild(lista(lineas.map(function (l) { return el("div", "linea", [el("span", "", [l.name + (cant(l.qty) !== 1 ? " x" + cant(l.qty) : "")]), el("span", "", [dinero(l.amount)])]); })));
         if (c.discount > 0) caja.appendChild(el("div", "linea cubre", [el("span", "", ["Descuento"]), el("span", "", ["-" + dinero(c.discount)])]));
         if (c.covered > 0) caja.appendChild(el("div", "linea cubre", [el("span", "", ["Cubre " + (c.insurer || "el seguro")]), el("span", "", ["-" + dinero(c.covered)])]));
-        caja.appendChild(el("div", "total", [el("span", "", ["Total"]), el("span", "", [datos.currency + " " + dinero(c.total)])]));
+        caja.appendChild(total());
+        ahorro(caja);
+        if (caja.dataset.nota) caja.appendChild(el("div", "nota muted", ["Al terminar de cobrar vuelven las ofertas."]));
       }
       caja.hidden = false;
       if (!antes) caja.classList.add("aparece");
+    });
+    // Mientras se ve "Su compra", lo que va en ese lugar (las ofertas) se esconde; después vuelve.
+    partes.huecos.forEach(function (h) {
+      if (!h.normal || !h.compra) return;
+      var antes = h.normal.hidden;
+      h.normal.hidden = !h.compra.hidden;
+      if (antes && !h.normal.hidden) h.normal.classList.add("aparece");
     });
     partes.turnos.forEach(function (caja) {
       caja.textContent = "";
@@ -360,7 +496,8 @@
         capa.appendChild(fondo); capa.appendChild(v);
         var ctx = fondo.getContext("2d");
         dibujo = setInterval(function () {
-          try { if (v.readyState >= 2) ctx.drawImage(v, 0, 0, 64, 36); } catch (e) {}
+          // El fondo borroso solo se dibuja donde se ve (plantilla 1).
+          try { if (v.readyState >= 2 && caja.classList.contains("borroso")) ctx.drawImage(v, 0, 0, 64, 36); } catch (e) {}
           if (v.duration) avance.style.width = (100 * v.currentTime / v.duration) + "%";
         }, 200);
         v.onended = function () { if (!v.loop) siguiente(); };
@@ -416,7 +553,8 @@
     }).catch(function (e) { if (e !== "fin") sinRed(true); });
   }
   function pedirVivo() {
-    if (!datos || (!datos.cart && !datos.turns)) return Promise.resolve();
+    // Con la pantalla completa (plantilla 4) no se muestra la compra ni el turno: no se piden.
+    if (!datos || datos.template === 4 || (!datos.cart && !datos.turns)) return Promise.resolve();
     return fetch(api("vivo"), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j) return;
       var antes = JSON.stringify(vivo);

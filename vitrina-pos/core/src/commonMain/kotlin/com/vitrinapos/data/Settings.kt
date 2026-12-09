@@ -478,7 +478,7 @@ data class AppSettings(
                 modInsurance = b("modInsurance", d.modInsurance),
                 modPharma = b("modPharma", d.modPharma),
                 regent = m["regent"] ?: d.regent,
-                tvTemplate = i("tvTemplate", d.tvTemplate).takeIf { it in 1..3 } ?: d.tvTemplate,
+                tvTemplate = i("tvTemplate", d.tvTemplate).takeIf { it in 1..4 } ?: d.tvTemplate,
                 tvMedia = s("tvMedia", d.tvMedia).take(20_000),
                 tvSound = b("tvSound", d.tvSound),
                 tvLiveCart = b("tvLiveCart", d.tvLiveCart),

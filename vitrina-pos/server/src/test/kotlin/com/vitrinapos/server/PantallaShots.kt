@@ -3,6 +3,7 @@ package com.vitrinapos.server
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.CustomerTv
 import com.vitrinapos.data.Op
+import com.vitrinapos.data.Pack
 import com.vitrinapos.data.ProductDraft
 import com.vitrinapos.data.SaleInsurance
 import com.vitrinapos.net.DeviceCredentials
@@ -47,9 +48,11 @@ class PantallaShots {
             server.control.addExtraModule(biz, Modules.TV, 0)
             val repo = server.tenants.repo(biz)
             // Fotos de los productos en oferta.
-            val ids = listOf("Vitamina C 1000 mg" to ("vitc.jpg" to 75000L), "Protector solar FPS 50" to ("solar.jpg" to 89500L), "Suero oral 500 ml" to ("suero.jpg" to 9500L)).map { (n, f) ->
+            val ids = listOf("Vitamina C 1000 mg" to ("vitc.jpg" to 45000L), "Protector solar FPS 50" to ("solar.jpg" to 89500L), "Suero oral 500 ml" to ("suero.jpg" to 9500L)).map { (n, f) ->
                 File(media, f.first).copyTo(File(repo.imagesDir, "tv_" + f.first), overwrite = true)
-                repo.applyLocal(Op.SaveProduct(ProductDraft(null, n, "", null, null, 1000, f.second, 10.0, 1.0, "und", false, true, "tv_" + f.first, ""), "Dueño")).toString().toLong()
+                // La vitamina C lleva una oferta por cantidad: sale "2 por RD$ 750" con el precio normal tachado.
+                val packs = if (f.first == "vitc.jpg") listOf(Pack("", 2.0, 75000, deal = true)) else null
+                repo.applyLocal(Op.SaveProduct(ProductDraft(null, n, "", null, null, 1000, f.second, 10.0, 1.0, "und", false, true, "tv_" + f.first, "", packs = packs), "Dueño")).toString().toLong()
             }
             listOf("SENASA", "ARS Humano", "Universal", "Palic", "Mapfre Salud", "Renacer").forEach { repo.applyLocal(Op.SaveInsurer(null, it, "", 80, 30)) }
             // Los videos y fotos, como si se hubieran subido.
@@ -106,22 +109,32 @@ class PantallaShots {
                 if (out.isNotBlank()) println(out)
             }
             capture("http://127.0.0.1:$port/tv?otro=1", 800 to "0-escribir-codigo.png")
+            // Cobrando: "Su compra" nunca encima del video.
             live(cart)
             settings("tvTemplate" to "1")
-            capture(page, 3500 to "1-columna-derecha.png", 11500 to "1-columna-derecha-foto.png")
+            capture(page, 3500 to "1-columna-derecha-cobrando.png")
             settings("tvTemplate" to "2")
-            capture(page, 3500 to "2-video-al-centro.png")
+            capture(page, 3500 to "2-video-con-tarjetas-cobrando.png")
             settings("tvTemplate" to "3")
-            capture(page, 3500 to "3-franja-abajo-compra.png")
-            live(CustomerTv.cartFrom(emptyList(), 0, null, 0))
-            settings("tvTurns" to "true")
-            live(null, 23)
-            capture(page, 3500 to "3-franja-abajo.png", 11500 to "3-franja-abajo-foto.png")
-            settings("tvTemplate" to "1", "tvTicker" to "")
+            capture(page, 3500 to "3-video-con-ofertas-cobrando.png")
             live(cart.copy(state = CustomerTv.PAID))
-            capture(page, 2500 to "1-columna-derecha-gracias.png")
-            settings("tvTemplate" to "2", "tvMedia" to "", "tvTicker" to "Delivery gratis a partir de RD$ 1,500")
-            capture(page, 2500 to "2-sin-videos.png")
+            capture(page, 2500 to "3-video-con-ofertas-gracias.png")
+            // Sin cobrar: vuelven las ofertas.
+            live(CustomerTv.cartFrom(emptyList(), 0, null, 0))
+            capture(page, 3500 to "3-video-con-ofertas.png", 11500 to "3-video-con-ofertas-foto.png")
+            settings("tvTemplate" to "2")
+            capture(page, 3500 to "2-video-con-tarjetas.png", 11500 to "2-video-con-tarjetas-foto.png")
+            // Pantalla completa: solo los videos y fotos (la foto es vertical: lo que sobra queda en negro).
+            settings("tvTemplate" to "4")
+            live(cart)
+            capture(page, 3500 to "4-pantalla-completa-video.png", 11500 to "4-pantalla-completa-foto-vertical.png")
+            live(CustomerTv.cartFrom(emptyList(), 0, null, 0))
+            // Con turnos y sin letrero.
+            settings("tvTemplate" to "2", "tvTurns" to "true", "tvTicker" to "")
+            live(null, 23)
+            capture(page, 3500 to "2-video-con-tarjetas-turno.png")
+            settings("tvTemplate" to "4", "tvMedia" to "")
+            capture(page, 2500 to "4-pantalla-completa-sin-videos.png")
             script.delete()
         } finally {
             engine.stop(500, 1000)

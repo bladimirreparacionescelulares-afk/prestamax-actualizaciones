@@ -209,6 +209,21 @@ class PantallaTest {
         // El turno.
         c.live(s, CustomerTv.LiveReq(turn = 23))
         assertEquals(23, c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().turn)
+        // Pantalla completa (solo videos y fotos): llega a la TV, que no pide ni muestra la compra en vivo ni el turno.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvTemplate" to "4"))).status)
+        val full: TvData = c.get("/v1/tv/${s.biz}/datos?k=$key").body()
+        assertEquals(4, full.template)
+        assertFalse(full.cart || full.turns)
+        assertEquals(listOf(CustomerTv.PHOTO, CustomerTv.VIDEO), full.media.map { it.kind })
+        assertFalse(CustomerTv.showsLive(server.tenants.repo(s.biz).currentSettings().tvTemplate))
+        c.live(s, CustomerTv.LiveReq(cart))
+        val lv4 = c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>()
+        assertNull(lv4.cart)
+        assertEquals(0, lv4.turn)
+        // Al volver a una plantilla con tarjetas, la compra y el turno vuelven a salir.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvTemplate" to "3"))).status)
+        assertEquals(23, c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().turn)
+        assertEquals(2, c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().cart?.lines?.size)
 
         // Cambiar el código: el viejo y su enlace dejan de funcionar; el nuevo sí.
         val l2: CustomerTv.Link = c.link(s, renew = true).body()
@@ -265,6 +280,10 @@ class PantallaTest {
         assertEquals(true to "Abierto las 24 horas", CustomerTv.openNow(CustomerTv.parseHours("1234567=00:00-24:00"), 3, 3 * 60))
         assertEquals("RD$ 1,221.50", CustomerTv.priceText(122150, "RD$"))
         assertEquals("Gratis", CustomerTv.priceText(0, "RD$"))
+        // Ofertas de la semana: la oferta por cantidad con el precio normal tachado; si no conviene, el precio de siempre.
+        assertEquals("2 por RD$ 750" to "RD$ 900", CustomerTv.offerPrice(45000, listOf(3.0 to 120000L, 2.0 to 75000L), "RD$"))
+        assertEquals("RD$ 450" to "", CustomerTv.offerPrice(45000, listOf(2.0 to 95000L), "RD$"))
+        assertEquals("RD$ 450" to "", CustomerTv.offerPrice(45000, emptyList(), "RD$"))
         assertEquals("mp4", CustomerTv.sniff(mp4))
         assertEquals("png", CustomerTv.sniff(png))
         assertNull(CustomerTv.sniff("<html>".toByteArray()))
