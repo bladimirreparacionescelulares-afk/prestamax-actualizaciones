@@ -746,7 +746,8 @@ fun planStateText(p: Entitlements): String {
     return when (p.state) {
         "TRIAL" -> "Prueba gratis" + (until?.let { " hasta el $it" } ?: "")
         "ACTIVE" -> "Al día" + (until?.let { " · pagado hasta el $it" } ?: "")
-        "GRACE" -> "Pago pendiente" + (until?.let { " · puedes vender hasta el $it" } ?: "")
+        // [until] es el día que venció (sin los días de gracia): se dice así para no dar una fecha equivocada.
+        "GRACE" -> "Pago pendiente" + (until?.let { " · venció el $it, quedan unos días de gracia" } ?: "")
         "READ_ONLY" -> "Vencido: solo consulta"
         "SUSPENDED" -> "Suspendido"
         else -> p.state
