@@ -224,3 +224,11 @@ body{background:#0b0f10;color:#1d2a27;font-family:"Segoe UI",Roboto,"Helvetica N
 .T4 .video .avance{display:none}
 
 .sinred{position:absolute;right:10px;bottom:8px;width:10px;height:10px;border-radius:50%;background:#e0a100;opacity:.8}
+
+/* Plantilla 3: con pocas ofertas, las filas crecen y la tarjeta queda llena (sin hueco abajo). */
+.T3 .der .co{display:flex;flex-direction:column}
+.T3 .der .co .lista{flex:1;display:flex;flex-direction:column}
+.T3 .der .co .prod{flex:1 0 auto;max-height:104px}
+.T3 .der .co .prod .foto{width:54px;height:54px;font-size:21px}
+.T3 .der .co .prod b{font-size:15.5px}
+.T3 .der .co .prod em{font-size:17px}
