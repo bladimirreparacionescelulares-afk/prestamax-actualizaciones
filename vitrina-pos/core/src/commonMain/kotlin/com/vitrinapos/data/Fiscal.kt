@@ -383,9 +383,25 @@ class Fiscal(private val repo: Repository) {
                 d.copy(payments = (rest + EcfPayment(EcfPay.CARD, pre)).filter { it.amount > 0 }.groupBy { it.form }.map { (f, l) -> EcfPayment(f, l.sumOf { it.amount }) })
             }
         }.let { d ->
+            // Pago combinado (Caja y bancos): cada forma con su monto, en el orden en que se cobró, más lo pagado con tarjetas
+            // de regalo (bonos) y en línea (tarjeta). Las formas iguales se suman; el XSD admite hasta 7.
+            if (op.pays.size <= 1) d else {
+                val gift = op.giftPays.sumOf { it.amount }.coerceIn(0, total)
+                val pre = op.prepaid.sumOf { id -> db.paymentQueries.byId(id).executeAsOneOrNull()?.amount ?: 0L }
+                val ins = op.insurance?.covered?.coerceIn(0, total) ?: 0L
+                val all = op.pays.map { EcfPayment(EcfPay.fromMethod(it.method), it.amount) } + EcfPayment(EcfPay.GIFT, gift) + EcfPayment(EcfPay.CARD, pre) + EcfPayment(EcfPay.OTHER, ins)
+                val credit = op.pays.filter { it.method == PaymentMethods.CREDIT }.sumOf { it.amount }
+                val due = if (credit > 0) repo.creditDue(op) else null
+                d.copy(
+                    payments = all.filter { it.amount > 0 }.groupBy { it.form }.map { (f, l) -> EcfPayment(f, l.sumOf { it.amount }) },
+                    creditTerm = credit > 0, paymentDue = due,
+                    paymentTerm = due?.let { "${Math.floorDiv(it - now + 43_200_000L, 86_400_000L).coerceAtLeast(0)} días" } ?: d.paymentTerm,
+                )
+            }
+        }.let { d ->
             // Farmacia: lo que cubre la ARS va como "otras formas de pago"; el cliente paga el resto con la suya (1.72).
             val ins = op.insurance?.covered?.coerceIn(0, total) ?: 0L
-            if (ins == 0L) d else d.copy(payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total - ins), EcfPayment(EcfPay.OTHER, ins)).filter { it.amount > 0 })
+            if (ins == 0L || op.pays.size > 1) d else d.copy(payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total - ins), EcfPayment(EcfPay.OTHER, ins)).filter { it.amount > 0 })
         }.let { d ->
             // Venta a crédito: tipo de pago "Crédito", fecha límite y plazo; el abono inicial va con su forma de pago (2.8).
             if (op.paymentMethod != PaymentMethods.CREDIT) d else {

@@ -172,7 +172,8 @@ suspend fun com.vitrinapos.AppState.salePdf(saleId: Long): java.io.File? {
     val s = settingsNow
     return kotlinx.coroutines.withContext(platform.io) {
         val file = java.io.File(repo.docsDir, com.vitrinapos.pdf.SalePdf.fileName(sale, ecf))
-        platform.writePdf(file) { c -> com.vitrinapos.pdf.SalePdf.draw(c, s, sale, items, client, ecf, repo.imageFile(s.logoPath)) }
+        val pays = repo.salePays(saleId)
+        platform.writePdf(file) { c -> com.vitrinapos.pdf.SalePdf.draw(c, s, sale, items, client, ecf, repo.imageFile(s.logoPath), pays) }
         file
     }
 }
@@ -206,8 +207,12 @@ fun SaleDetailScreen(id: Long) {
     var voidReason by remember { mutableStateOf("") }
     // Farmacia: lo que cubrió el seguro sale en el ticket (1.72).
     val insurance by androidx.compose.runtime.produceState<com.vitrinapos.db.InsuranceAuth?>(null, sale.id, sale.insured) { value = if (sale.insured > 0) app.repo.insuranceForSale(sale.id) else null }
+    // Formas de pago (pago combinado y transferencias por confirmar o que no llegaron).
+    val missing by app.repo.missingTransferSales.collectAsState()
+    val pending by app.repo.pendingTransfers.collectAsState()
+    val pays by produceState(emptyList<com.vitrinapos.db.SalePay>(), id, refresh, sale.balance, missing, pending) { value = app.repo.salePays(id) }
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId))
-        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance)
+        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays)
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
     val returns by produceState(emptyList<com.vitrinapos.db.SaleReturn>(), id, refresh) { value = app.repo.returnsBySale(id) }
@@ -233,7 +238,7 @@ fun SaleDetailScreen(id: Long) {
                         Text(Money.format(sale.total - sale.insured, s.currencySymbol) + " · " + sale.paymentMethod, color = AppTheme.extra.ok)
                         if (sale.insured > 0) Text("+ ${Money.format(sale.insured, s.currencySymbol)} que cubre ${insurance?.insurerName ?: "el seguro"}", color = AppTheme.extra.ok, fontSize = 13.sp)
                     }
-                    if (sale.paymentMethod == PaymentMethods.CASH && sale.changeDue > 0) {
+                    if ((sale.paymentMethod == PaymentMethods.CASH || pays.size > 1) && sale.changeDue > 0) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text("Cambio", fontSize = 12.sp, color = AppTheme.extra.ok)
                             Text(Money.format(sale.changeDue, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 22.sp, color = AppTheme.extra.ok)
@@ -255,6 +260,7 @@ fun SaleDetailScreen(id: Long) {
                         Button(onClick = { reissue = true }, shape = RoundedCornerShape(12.dp)) { Text("Volver a emitir") }
                 }
             }
+            SalePaysCard(sale, pays)
             SaleCreditCard(sale)
             SaleGiftCards(sale.id)
             // El cobro se cortó a mitad (2.7b): la venta quedó aquí y se confirma al volver la red, sin cobrarse dos veces.
@@ -324,7 +330,7 @@ fun SaleDetailScreen(id: Long) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
-                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance)) { app.open(Screen.Settings) }
+                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays)) { app.open(Screen.Settings) }
                     }
                     SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
                     if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))
@@ -403,6 +409,8 @@ fun ReportsScreen() {
     val data by produceState<List<Sale>?>(null, range, recent) { value = app.repo.salesBetween(from, to) }
     val allSales = data.orEmpty().filter { it.status == SaleStatus.OK }
     val sales = allSales.filter { inBranch(it.branchId) }
+    // Por forma de pago: cada parte de un pago combinado en su forma.
+    val byMethod by produceState(emptyMap<String, Pair<Long, Int>>(), sales) { value = app.repo.methodTotals(from, to, sales) }
     // Más vendidos: los suma la base (no se cargan todos los artículos del periodo).
     val top by produceState(emptyList<Triple<String, Double, Long>>(), range, recent, branchSel) { value = app.repo.topProducts(from, to, branchSel) }
     // Mermas (a costo) con su fecha, para las pérdidas de cada día.
@@ -512,14 +520,17 @@ fun ReportsScreen() {
             SectionTitle("Por forma de pago")
             AppCard {
                 (PaymentMethods.all + PaymentMethods.CREDIT).forEach { m ->
-                    val list = sales.filter { it.paymentMethod == m }
-                    if (m != PaymentMethods.CREDIT || list.isNotEmpty()) KeyValue("$m · ${list.size}", Money.format(list.sumOf { it.total - it.giftPaid - it.insured }, sym))
+                    val (amount, n) = byMethod[m] ?: (0L to 0)
+                    if (m != PaymentMethods.CREDIT || n > 0) KeyValue("$m · $n", Money.format(amount, sym))
                 }
+                val combined = sales.count { it.paymentMethod == PaymentMethods.COMBINED }
+                if (combined > 0) Text("$combined ${if (combined == 1) "venta con pago combinado: cada parte cuenta" else "ventas con pago combinado: cada parte cuenta"} en su forma.",
+                    fontSize = 12.sp, color = AppTheme.extra.muted)
                 val insured = sales.filter { it.insured > 0 }
                 if (insured.isNotEmpty()) KeyValue("Cubierto por seguros (ARS) · ${insured.size}", Money.format(insured.sumOf { it.insured }, sym), valueColor = AppTheme.extra.muted)
                 val gift = sales.filter { it.giftPaid > 0 }
                 if (gift.isNotEmpty()) KeyValue("Pagado con tarjetas de regalo · ${gift.size}", Money.format(gift.sumOf { it.giftPaid }, sym), valueColor = AppTheme.extra.muted)
-                val credit = sales.filter { it.paymentMethod == PaymentMethods.CREDIT }
+                val credit = sales.filter { it.paymentMethod == PaymentMethods.CREDIT || (it.paymentMethod == PaymentMethods.COMBINED && it.balance > 0) }
                 if (credit.isNotEmpty()) KeyValue("De lo vendido a crédito, falta cobrar", Money.format(credit.sumOf { it.balance }, sym), valueColor = AppTheme.extra.warn)
                 Divider()
                 KeyValue("${s.taxName} cobrado", Money.format(sales.sumOf { it.tax }, sym))
@@ -742,6 +753,10 @@ fun CashScreen() {
     var closeResult by remember { mutableStateOf(false) }
     var needAuth by remember { mutableStateOf(false) }
     var lastClose by remember { mutableStateOf<com.vitrinapos.print.Ticket?>(null) }
+    // Depositar efectivo en el banco (Caja y bancos), desde la caja o al cerrarla.
+    var depositing by remember { mutableStateOf(false) }
+    val hasBanks = app.repo.bankAccounts.collectAsState().value.any { it.kind == com.vitrinapos.data.Banks.BANK && it.active == 1L }
+    if (depositing) DepositCashDialog(onDismiss = { depositing = false }) { depositing = false; refresh++ }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Caja", subtitle = if (open != null) "Abierta" else "Cerrada", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
@@ -777,6 +792,7 @@ fun CashScreen() {
                         if (sm.ins > 0) KeyValue("Entradas de efectivo", Money.format(sm.ins, sym))
                         if (sm.outs > 0) KeyValue("Gastos y retiros", "−" + Money.format(sm.outs, sym), valueColor = AppTheme.extra.danger)
                         if (sm.refunds > 0) KeyValue("Devoluciones", "−" + Money.format(sm.refunds, sym), valueColor = AppTheme.extra.danger)
+                        if (sm.deposits > 0) KeyValue("Depositado al banco", "−" + Money.format(sm.deposits, sym), valueColor = AppTheme.extra.danger)
                         Divider()
                         KeyValue("Debe haber en efectivo", Money.format(sm.expected, sym), strong = true)
                         if (sm.cardSales > 0 || sm.transferSales > 0 || sm.creditSales > 0) Text(
@@ -789,6 +805,10 @@ fun CashScreen() {
                         OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.IN }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Entrada") }
                         OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.EXPENSE }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Gasto") }
                         OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.OUT }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Retiro") }
+                    }
+                    // Caja y bancos: el efectivo que se lleva al banco sale de la caja con su boleta.
+                    if (hasBanks) OutlinedButton(onClick = { depositing = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Text("Depositar efectivo en el banco")
                     }
                     if (sm.moves.isNotEmpty()) AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                         sm.moves.forEachIndexed { i, m ->
@@ -808,6 +828,9 @@ fun CashScreen() {
                 AppCard {
                     Text("Cerrar caja", style = MaterialTheme.typography.titleMedium)
                     Text("Cuenta los billetes y monedas; el total se calcula solo.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    if (hasBanks) TextButton(onClick = { depositing = true }, contentPadding = PaddingValues(0.dp)) {
+                        Text("¿Llevas efectivo al banco? Deposítalo antes de cerrar")
+                    }
                     Spacer(Modifier.height(8.dp))
                     CashCounter(bills, sym) { amount = bills.entries.sumOf { it.key * it.value }.takeIf { it > 0 } ?: amount }
                     Spacer(Modifier.height(8.dp))
@@ -1067,6 +1090,57 @@ private fun CashCounter(bills: MutableMap<Long, Int>, sym: String, onChange: () 
                     if (n == 0) bills.remove(v) else bills[v] = n
                     onChange()
                 })
+            }
+        }
+    }
+}
+
+
+/**
+ * Cómo se cobró la venta (Caja y bancos): cada forma con su monto, a qué banco llegó cada transferencia y si ya se
+ * confirmó. Una transferencia que no llegó se ve en rojo.
+ */
+@Composable
+private fun SalePaysCard(sale: Sale, pays: List<com.vitrinapos.db.SalePay>) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val ex = AppTheme.extra
+    val show = pays.size > 1 || pays.any { it.status != com.vitrinapos.data.Banks.OK }
+    if (!show) return
+    val accounts by app.repo.bankAccounts.collectAsState()
+    val lost = pays.filter { it.status == com.vitrinapos.data.Banks.MISSING }
+    com.vitrinapos.ui.components.AppCard(color = if (lost.isNotEmpty()) ex.dangerSoft else MaterialTheme.colorScheme.surface) {
+        if (lost.isNotEmpty()) {
+            Text("La transferencia no llegó", fontWeight = FontWeight.Bold, color = ex.danger)
+            Text(
+                if (sale.clientId != null) "${Money.format(lost.sumOf { it.amount }, sym)} pasaron a lo que debe ${sale.clientName}. Se cobra en Por cobrar."
+                else "${Money.format(lost.sumOf { it.amount }, sym)} sin cobrar. Resuélvela a mano en Caja y bancos.",
+                fontSize = 13.sp, color = ex.danger,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(if (pays.size > 1) "Pago combinado" else "Forma de pago", fontWeight = FontWeight.Bold)
+        pays.forEach { p ->
+            val acc = p.accountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.method, fontWeight = FontWeight.SemiBold)
+                    val detail = listOfNotNull(
+                        acc?.let { com.vitrinapos.data.Banks.short(it) },
+                        p.ref.takeIf { it.isNotBlank() }?.let { "Ref. $it" },
+                        if (p.method == PaymentMethods.CASH && p.received > p.amount) "Recibido ${Money.format(p.received, sym)} · vuelto ${Money.format(p.received - p.amount, sym)}" else null,
+                        p.checkedBy.takeIf { it.isNotBlank() && p.status == com.vitrinapos.data.Banks.CONFIRMED }?.let { "Confirmada por $it" },
+                    ).joinToString(" · ")
+                    if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, color = ex.muted)
+                }
+                when (p.status) {
+                    com.vitrinapos.data.Banks.PENDING -> com.vitrinapos.ui.components.Pill("Por confirmar", ex.warn, ex.warnSoft)
+                    com.vitrinapos.data.Banks.MISSING -> com.vitrinapos.ui.components.Pill("No llegó", ex.danger, MaterialTheme.colorScheme.surface)
+                    com.vitrinapos.data.Banks.CONFIRMED -> com.vitrinapos.ui.components.Pill("Confirmada", ex.ok, ex.okSoft)
+                    com.vitrinapos.data.Banks.RESOLVED -> com.vitrinapos.ui.components.Pill("Resuelta", ex.muted, MaterialTheme.colorScheme.surfaceContainer)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(Money.format(p.amount, sym), fontWeight = FontWeight.Bold, color = if (p.status == com.vitrinapos.data.Banks.MISSING) ex.danger else androidx.compose.ui.graphics.Color.Unspecified)
             }
         }
     }

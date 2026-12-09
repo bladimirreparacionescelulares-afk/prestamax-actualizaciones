@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CardMembership
@@ -125,7 +126,7 @@ private val sideItems = listOf(
     NavItem(Screen.GiftCards, "Tarjetas de regalo", Icons.Rounded.CardGiftcard),
     NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart),
     NavItem(Screen.Labels, "Etiquetas", Icons.Rounded.QrCode2),
-    NavItem(Screen.Cash, "Caja", Icons.Rounded.PointOfSale),
+    NavItem(Screen.Banks, "Caja y bancos", Icons.Rounded.AccountBalance),
     NavItem(Screen.Network, "Trabajo en red", Icons.Rounded.Lan),
     NavItem(Screen.Settings, "Configuración", Icons.Rounded.Settings),
     // Inventario, Actividad, Usuarios, Facturación, Respaldo y lo demás.
@@ -512,6 +513,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.ProductUnits -> com.vitrinapos.ui.screens.ProductUnitsScreen(screen.productId)
         is Screen.SaleReturn -> com.vitrinapos.ui.screens.SaleReturnScreen(screen.saleId)
         Screen.Cash -> CashScreen()
+        Screen.Banks -> BanksScreen(wide)
+        is Screen.BankAccount -> BankAccountScreen(screen.id)
         Screen.StockMoves -> StockMovesScreen()
         Screen.Network -> NetworkScreen()
         Screen.Branches -> com.vitrinapos.ui.screens.BranchesScreen()
@@ -626,11 +629,21 @@ private fun SideBar(app: AppState) {
                 ) {
                     com.vitrinapos.ui.theme.AppIcon(item.icon, null, 21.dp, fallback = fg)
                     Spacer(Modifier.width(12.dp))
-                    Text(item.label, color = fg, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                    Text(item.label, color = fg, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f))
                     if (item.screen == Screen.Pos && app.cart.isNotEmpty()) {
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.width(6.dp))
                         Text(app.cart.size.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 7.dp, vertical = 2.dp))
+                    }
+                    // Caja y bancos: las transferencias que esperan que alguien confirme que llegaron.
+                    if (item.screen == Screen.Banks) {
+                        val pending by app.repo.pendingTransfers.collectAsState()
+                        if (pending > 0 && app.can(com.vitrinapos.data.Permission.BANKS)) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(pending.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 7.dp, vertical = 2.dp))
+                        }
                     }
                 }
             }

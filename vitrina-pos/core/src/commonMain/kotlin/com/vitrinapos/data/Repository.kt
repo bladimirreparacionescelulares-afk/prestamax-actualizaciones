@@ -226,6 +226,8 @@ object PaymentMethods {
     const val CREDIT = "Crédito"
     /** Toda la venta se pagó con tarjetas de regalo. */
     const val GIFT = "Tarjeta de regalo"
+    /** Pago combinado: varias formas en un mismo cobro (cada una con su monto en salePay). */
+    const val COMBINED = "Combinado"
     val all = listOf(CASH, CARD, TRANSFER)
 }
 
@@ -439,7 +441,9 @@ object CashMoveType {
     const val OUT = "SALIDA"
     const val EXPENSE = "GASTO"
     const val REFUND = "DEVOLUCION"
-    fun label(t: String) = when (t) { IN -> "Entrada"; OUT -> "Retiro"; EXPENSE -> "Gasto"; REFUND -> "Devolución"; else -> t }
+    /** Depósito al banco (Caja y bancos): sale de la caja y entra a una cuenta. */
+    const val DEPOSIT = "DEPOSITO"
+    fun label(t: String) = when (t) { IN -> "Entrada"; OUT -> "Retiro"; EXPENSE -> "Gasto"; REFUND -> "Devolución"; DEPOSIT -> "Depósito al banco"; else -> t }
     fun sign(t: String) = if (t == IN) 1 else -1
 }
 
@@ -1083,10 +1087,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                 val note = fiscal.issueCreditNote(sale, db.saleQueries.itemsBySale(op.saleId).executeAsList(), original, op.reason, now)
                                 fiscal.store(note, op.saleId, deviceId, now)
                             }
-                            // Si la venta era de otro turno y se pagó en efectivo, el dinero sale de la caja de hoy.
+                            // Si la venta era de otro turno y se pagó en efectivo, el dinero sale de la caja de hoy (solo la parte en efectivo).
                             val session = op.deviceId.takeIf { it.isNotBlank() }?.let { db.cashSessionQueries.selectOpen(it).executeAsOneOrNull() }
-                            if (session != null && sale.paymentMethod == PaymentMethods.CASH && sale.createdAt < session.openedAt && sale.total - sale.giftPaid - sale.insured > 0)
-                                db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, sale.total - sale.giftPaid - sale.insured, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
+                            val pays = db.bankQueries.paysBySale(op.saleId).executeAsList()
+                            val cashBack = cashPart(sale, pays)
+                            if (session != null && sale.createdAt < session.openedAt && cashBack > 0)
+                                db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, cashBack, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
+                            // Lo que entró a los bancos y a las tarjetas con esta venta ya no cuenta.
+                            db.bankQueries.voidBySale(op.saleId)
                             voidSaleGiftCards(op.saleId, now); db.paymentQueries.releaseSale(now, op.saleId)
                             // Paquetes de sesiones: si ya se usaron, no se anula; si no, quedan anulados.
                             val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
@@ -1099,10 +1107,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                 if (left == null) db.membershipQueries.setStatus(Memberships.CANCELLED, null, m.paidUntil, "Se anuló el pago", now, m.id)
                                 else db.membershipQueries.setPaid(left, if (m.status == Memberships.CANCELLED) Memberships.ACTIVE else m.status, now, m.id)
                             }
-                            // Venta a crédito: se anulan sus abonos (el efectivo de otros turnos sale de la caja de hoy) y ya no se debe nada.
-                            if (sale.paymentMethod == PaymentMethods.CREDIT) {
-                                val paidRows = db.creditQueries.bySale(op.saleId).executeAsList().filter { it.status == CreditStatus.OK }
+                            // Venta a crédito (o con una parte a crédito, o con una transferencia que no llegó): se anulan sus abonos
+                            // (el efectivo de otros turnos sale de la caja de hoy) y ya no se debe nada.
+                            val paidRows = db.creditQueries.bySale(op.saleId).executeAsList().filter { it.status == CreditStatus.OK }
+                            if (sale.paymentMethod == PaymentMethods.CREDIT || sale.balance > 0 || paidRows.isNotEmpty()) {
                                 refundCashPayments(paidRows, op.deviceId, "Anulación venta #${sale.number}", op.user, now)
+                                paidRows.map { it.number }.distinct().filter { n -> db.creditQueries.byNumber(n).executeAsList().all { it.saleId == op.saleId } }
+                                    .forEach { db.bankQueries.voidByCredit(it) }
                                 db.creditQueries.setStatusBySale(CreditStatus.VOID, op.saleId)
                                 db.saleQueries.setBalance(0, op.saleId)
                             }
@@ -1246,6 +1257,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.StockLoss -> { stockLossLocal(op, now); JsonNull }
                     is Op.ApplyCount -> JsonPrimitive(applyCountLocal(op, now))
                     is Op.ReturnSale -> JsonPrimitive(returnSaleLocal(op, now))
+                    is Op.SaveBankAccount -> JsonPrimitive(saveBankAccountLocal(op, now))
+                    is Op.DepositCash -> JsonPrimitive(depositLocal(op, now))
+                    is Op.MoveMoney -> JsonPrimitive(moveMoneyLocal(op, now))
+                    is Op.CheckTransfer -> { checkTransferLocal(op, now); JsonNull }
                     is Op.AddUnits -> { addUnitsLocal(op, now); JsonNull }
                     is Op.MergeProducts -> { mergeLocal(op, now); JsonNull }
                     is Op.ImportProducts -> importLocal(op, now)
@@ -2053,14 +2068,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val owedOff = minOf(sale.balance, total).coerceAtLeast(0)
         if (owedOff > 0) db.saleQueries.setBalance(sale.balance - owedOff, sale.id)
         val refund = total - owedOff
+        // Reembolso repartido (venta con pago combinado): cada forma con su monto, y la suma es lo que se devuelve.
+        var parts = if (op.refunds.isEmpty()) listOf(PayPart(op.refundMethod, refund)) else op.refunds.filter { it.amount > 0 }
+        // La pantalla calcula lo devuelto antes de la nota de crédito: unos centavos de redondeo van a la primera forma.
+        val cents = refund - parts.sumOf { it.amount }
+        if (op.refunds.isNotEmpty() && cents != 0L && kotlin.math.abs(cents) <= 100 && parts.isNotEmpty() && parts[0].amount + cents > 0)
+            parts = parts.toMutableList().also { it[0] = it[0].copy(amount = it[0].amount + cents) }
+        if (op.refunds.isNotEmpty()) {
+            if (parts.any { it.method !in PaymentMethods.all }) throw RuleException("Se devuelve en efectivo, tarjeta o transferencia")
+            if (parts.sumOf { it.amount } != refund) throw RuleException("Lo que se devuelve suma ${Money.format(parts.sumOf { it.amount }, rules.currencySymbol)} y deben ser ${Money.format(refund, rules.currencySymbol)}")
+        }
         // Reembolso en efectivo: sale de la caja abierta de este equipo.
-        if (op.refundMethod == PaymentMethods.CASH && refund > 0) {
+        val cashBack = parts.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
+        if (cashBack > 0 && refund > 0) {
             val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
                 ?: throw RuleException("Para devolver en efectivo abre la caja de este equipo")
-            if (refund > expectedCashSync(session)) throw RuleException("No hay suficiente efectivo en la caja para devolver")
-            db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, refund, "Venta #${sale.number} · ${op.reason.trim()}", op.user, now)
+            if (cashBack > expectedCashSync(session)) throw RuleException("No hay suficiente efectivo en la caja para devolver")
+            db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, cashBack, "Venta #${sale.number} · ${op.reason.trim()}", op.user, now)
         }
-        db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, op.refundMethod, op.reason.trim(), op.deviceId, op.user, now, owedOff)
+        // Por transferencia o tarjeta: sale de la cuenta a donde había entrado.
+        if (refund > 0) bankRefunds(sale, parts.filter { it.method != PaymentMethods.CASH }, op.reason.trim(), op.deviceId, op.user, now)
+        db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, if (op.refunds.isEmpty()) op.refundMethod else Banks.methodOf(parts), op.reason.trim(), op.deviceId, op.user, now, owedOff)
         val id = db.inventoryQueries.lastId().executeAsOne()
         tagBranch("saleReturn", id)
         for (r in rows) {
@@ -2626,6 +2654,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (p.status != Payments.PENDING && !late) return
         if (op.status !in setOf(Payments.APPROVED, Payments.DECLINED, Payments.EXPIRED)) throw RuleException("Estado no válido")
         db.paymentQueries.setResult(op.status, op.authCode.take(20), op.card.take(30), op.ref.take(60), op.message.take(160), now, p.id)
+        // Cobro con tarjeta aprobado (no de práctica): el banco lo deposita en 1 o 2 días.
+        if (op.status == Payments.APPROVED && p.provider != Payments.PRACTICE)
+            addBankMove(cardsAccount(now).id, p.amount, Banks.ONLINE, Banks.OK, null, null, null, op.authCode.take(20),
+                listOf("Cobro en línea", p.clientName, p.concept).filter { it.isNotBlank() }.joinToString(" · ").take(160), "", "", now)
         if (op.status == Payments.APPROVED) p.linkId?.let { linkPaid(it, p, op, now) }
         val b = p.bookingId?.let { db.bookingQueries.byId(it).executeAsOneOrNull() } ?: return
         when (op.status) {
@@ -2679,8 +2711,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val sym = currentSettings().currencySymbol
         if (owed <= 0) { db.paymentQueries.setStatus(Payments.TO_REFUND, "Ya no debía nada cuando pagó: devuélvelo", now, p.id); return }
         val abono = minOf(owed, p.amount)
+        // El cobro en línea ya entró a "Tarjetas por depositar" al aprobarse: el abono no lo cuenta otra vez.
         val number = receivePaymentLocal(Op.ReceiveCreditPayment(l.clientId, null, abono, PaymentMethods.CARD,
-            "Enlace de pago" + (if (op.card.isNotBlank()) " · ${op.card}" else ""), "", "Enlace de pago"), now)
+            "Enlace de pago" + (if (op.card.isNotBlank()) " · ${op.card}" else ""), "", "Enlace de pago"), now, bank = false)
         db.paymentQueries.setCredit(number, if (abono < p.amount) "Abono #$number · pagó ${Money.format(p.amount - abono, sym)} de más: devuélvele la diferencia"
             else "Abono #$number anotado", now, p.id)
     }
@@ -2881,6 +2914,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (p.saleId != null) throw RuleException("Ese depósito ya se usó en una venta: anula la venta primero")
         p.creditNumber?.let { n -> if (db.creditQueries.byNumber(n).executeAsList().any { it.status == CreditStatus.OK }) throw RuleException("Ese pago se anotó como el abono #$n: anula el recibo primero") }
         db.paymentQueries.setRefunded(now, op.note.trim().take(160).ifBlank { "Devuelto" }, now, p.id)
+        if (p.provider != Payments.PRACTICE) addBankMove(cardsAccount(now).id, -p.amount, Banks.REFUND, Banks.OK, null, null, null, "",
+            listOf("Devolución de cobro en línea", p.clientName).filter { it.isNotBlank() }.joinToString(" · ").take(160), "", op.user, now)
         p.bookingId?.let { db.bookingQueries.byId(it).executeAsOneOrNull() }?.let { db.bookingQueries.setPaid((it.paid - p.amount).coerceAtLeast(0), now, it.id) }
     }
 
@@ -3167,6 +3202,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.AutoPayState -> if (op.state != Payments.AUTO_EXPIRED_CARD) null else db.autoPayQueries.byId(op.id).executeAsOneOrNull()?.let {
                 "No se cobró una membresía: tarjeta vencida" to join(it.clientName, Payments.cardLabel(it.brand, it.last4))
             }
+            is Op.SaveBankAccount -> (if (op.id == null) "Creó una cuenta en Caja y bancos" else if (!op.active) "Desactivó una cuenta de Caja y bancos" else "Cambió una cuenta de Caja y bancos") to
+                join(Banks.short(op.name.trim(), Banks.cleanLast4(op.last4)), op.accountType)
+            is Op.DepositCash -> db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.let { "Depositó efectivo en el banco" to join(m(op.amount), Banks.short(it), op.doc.trim().takeIf { d -> d.isNotBlank() }?.let { d -> "boleta $d" }) }
+            is Op.MoveMoney -> "Movió dinero entre cuentas" to join(m(op.amount),
+                db.bankQueries.accountById(op.fromId).executeAsOneOrNull()?.let { Banks.short(it) }?.let { "de $it" },
+                db.bankQueries.accountById(op.toId).executeAsOneOrNull()?.let { Banks.short(it) }?.let { "a $it" })
+            is Op.CheckTransfer -> if (op.status == Banks.CONFIRMED) db.bankQueries.moveById(op.moveId).executeAsOneOrNull()?.let { "Confirmó una transferencia" to join(m(it.amount), it.note) } else null
             is Op.LogEvent -> op.action to op.detail
             else -> null
         }
@@ -3339,6 +3381,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val owed = db.saleQueries.balanceOfClient(clientId).executeAsOne()
         val sym = currentSettings().currencySymbol
         if (owed + total - op.received > c.creditLimit)
+            throw RuleException("Pasa el límite de crédito de ${c.name}: debe ${Money.format(owed, sym)} y su límite es ${Money.format(c.creditLimit, sym)}")
+    }
+
+    /** Pago combinado con una parte a crédito: con cliente, con crédito aprobado y sin pasar su límite (solo cuenta esa parte). */
+    private fun checkCreditPart(op: Op.RecordSale, amount: Long, insured: Long) {
+        val clientId = op.clientId ?: throw RuleException("Para dejar una parte a crédito elige el cliente")
+        if (insured > 0) throw RuleException("El copago de una venta con seguro se cobra en efectivo, tarjeta o transferencia")
+        if (op.offline) return
+        val c = db.clientQueries.selectById(clientId).executeAsOneOrNull() ?: throw RuleException("El cliente no existe")
+        if (c.creditLimit <= 0) throw RuleException("${c.name} no tiene crédito aprobado. Ponle un límite de crédito en su ficha.")
+        val owed = db.saleQueries.balanceOfClient(clientId).executeAsOne()
+        val sym = currentSettings().currencySymbol
+        if (owed + amount > c.creditLimit)
             throw RuleException("Pasa el límite de crédito de ${c.name}: debe ${Money.format(owed, sym)} y su límite es ${Money.format(c.creditLimit, sym)}")
     }
 
@@ -3600,7 +3655,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Recibe un abono (dentro de la transacción). Devuelve el número del recibo. */
-    private fun receivePaymentLocal(op: Op.ReceiveCreditPayment, now: Long): Long {
+    private fun receivePaymentLocal(op: Op.ReceiveCreditPayment, now: Long, bank: Boolean = true): Long {
         if (op.amount <= 0) throw RuleException("Escribe el monto del abono")
         if (op.method !in PaymentMethods.all) throw RuleException("Elige cómo paga")
         val sales = if (op.saleId != null) listOfNotNull(db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.takeIf { it.status == SaleStatus.OK && it.balance > 0 })
@@ -3633,6 +3688,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.saleQueries.setBalance(sale.balance - a, sale.id)
             left -= a
         }
+        // Por transferencia: entra al banco por confirmar; con tarjeta, a "Tarjetas por depositar".
+        if (bank) bankForCredit(number, op.method, op.amount, op.accountId,
+            sales.firstOrNull()?.clientName ?: op.clientId?.let { db.clientQueries.selectById(it).executeAsOneOrNull()?.name } ?: "", op.deviceId, op.user, now)
         return number
     }
 
@@ -3646,6 +3704,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (sale.status == SaleStatus.OK) db.saleQueries.setBalance(sale.balance + r.amount, sale.id)
         }
         refundCashPayments(rows, op.deviceId, "Anulación del recibo #${op.number} · ${op.reason.trim()}", op.user, now)
+        db.bankQueries.voidByCredit(op.number)
         db.creditQueries.setStatusByNumber(CreditStatus.VOID, op.number)
     }
 
@@ -3654,6 +3713,227 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val session = device.takeIf { it.isNotBlank() }?.let { db.cashSessionQueries.selectOpen(it).executeAsOneOrNull() } ?: return
         val amount = rows.filter { it.method == PaymentMethods.CASH && it.createdAt < session.openedAt }.sumOf { it.amount }
         if (amount > 0) db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, amount, note, user, now)
+    }
+
+    // ---------- Caja y bancos (Fase 1): pago combinado, cuentas y movimientos ----------
+
+    /** Cómo queda un cobro con varias formas: el texto de la forma, cada parte, lo recibido, el vuelto y lo que queda a crédito. */
+    private class PayPlan(val method: String, val parts: List<PayPart>, val received: Long, val change: Long, val credit: Long)
+
+    private fun payPlan(op: Op.RecordSale, due: Long): PayPlan {
+        var parts = op.pays.filter { it.amount != 0L }
+        // Sin conexión ya se cobró: si el total cambió por centavos al llegar, la diferencia va al efectivo (o a la primera forma).
+        if (op.offline && parts.isNotEmpty()) {
+            val diff = due - parts.sumOf { it.amount }
+            val i = parts.indexOfFirst { it.method == PaymentMethods.CASH }.takeIf { it >= 0 } ?: 0
+            if (diff != 0L && parts[i].amount + diff > 0) parts = parts.toMutableList().also { it[i] = it[i].copy(amount = it[i].amount + diff) }
+        }
+        Banks.problem(parts, due, currentSettings().currencySymbol)?.let { throw RuleException(it) }
+        val cashPart = parts.firstOrNull { it.method == PaymentMethods.CASH }
+        val cashIn = cashPart?.let { if (it.received > 0) it.received else it.amount } ?: 0L
+        return PayPlan(
+            Banks.methodOf(parts), parts.map { if (it.method == PaymentMethods.CASH) it.copy(received = cashIn) else it },
+            received = parts.filter { it.method != PaymentMethods.CREDIT && it.method != PaymentMethods.CASH }.sumOf { it.amount } + cashIn,
+            change = cashPart?.let { cashIn - it.amount } ?: 0L,
+            credit = parts.filter { it.method == PaymentMethods.CREDIT }.sumOf { it.amount },
+        )
+    }
+
+    /** La fila de una venta de una sola forma (como se cobraba antes): la forma con lo que faltaba por cobrar. */
+    private fun singlePart(op: Op.RecordSale, due: Long, received: Long): List<PayPart> {
+        if (due <= 0 || op.paymentMethod == PaymentMethods.GIFT) return emptyList()
+        val one = op.pays.singleOrNull()
+        return listOf(when (op.paymentMethod) {
+            PaymentMethods.CASH -> PayPart(PaymentMethods.CASH, due, received.coerceAtLeast(due))
+            else -> PayPart(op.paymentMethod, due, accountId = one?.accountId, ref = one?.ref ?: "")
+        })
+    }
+
+    /** Guarda cada forma de pago de la venta; la transferencia entra por confirmar a su banco y la tarjeta, a "Tarjetas por depositar". */
+    private fun savePays(op: Op.RecordSale, saleId: Long, parts: List<PayPart>, number: Long) {
+        for (p in parts) {
+            if (p.amount <= 0) continue
+            val ref = p.ref.trim().take(40)
+            val acc = when (p.method) {
+                PaymentMethods.TRANSFER -> transferAccount(p.accountId)
+                PaymentMethods.CARD -> cardsAccount(op.createdAt)
+                else -> null
+            }
+            val status = if (p.method == PaymentMethods.TRANSFER && acc != null) Banks.PENDING else Banks.OK
+            db.bankQueries.insertPay(saleId, p.method, p.amount, if (p.method == PaymentMethods.CASH) p.received.coerceAtLeast(p.amount) else 0, acc?.id, ref, status, op.createdAt)
+            val payId = db.bankQueries.lastId().executeAsOne()
+            tagBranch("salePay", payId)
+            if (acc != null) addBankMove(acc.id, p.amount, Banks.SALE, status, saleId, payId, null, ref, "Venta #$number · ${p.method}", op.deviceId, op.userName, op.createdAt)
+        }
+    }
+
+    /** Un abono por transferencia entra por confirmar a su banco; con tarjeta, a "Tarjetas por depositar". */
+    private fun bankForCredit(number: Long, method: String, amount: Long, accountId: Long?, who: String, device: String, user: String, at: Long) {
+        if (amount <= 0) return
+        val acc = when (method) {
+            PaymentMethods.TRANSFER -> transferAccount(accountId) ?: return
+            PaymentMethods.CARD -> cardsAccount(at)
+            else -> return
+        }
+        val status = if (method == PaymentMethods.TRANSFER) Banks.PENDING else Banks.OK
+        addBankMove(acc.id, amount, Banks.CREDIT, status, null, null, number, "", listOf("Abono #$number", who).filter { it.isNotBlank() }.joinToString(" · "), device, user, at)
+    }
+
+    /** Reembolso por transferencia o tarjeta: sale de la cuenta a donde entró la venta (o de la predeterminada). */
+    private fun bankRefunds(sale: Sale, parts: List<PayPart>, reason: String, device: String, user: String, now: Long) {
+        val pays = db.bankQueries.paysBySale(sale.id).executeAsList()
+        for (p in parts) {
+            if (p.amount <= 0) continue
+            val acc = when (p.method) {
+                PaymentMethods.TRANSFER -> transferAccount(p.accountId ?: pays.firstOrNull { it.method == PaymentMethods.TRANSFER }?.accountId)
+                PaymentMethods.CARD -> cardsAccount(now)
+                else -> null
+            } ?: continue
+            addBankMove(acc.id, -p.amount, Banks.REFUND, Banks.OK, sale.id, null, null, "", "Devolución venta #${sale.number} · $reason".take(160), device, user, now)
+        }
+    }
+
+    private fun addBankMove(accountId: Long, amount: Long, kind: String, status: String, saleId: Long?, payId: Long?, creditNumber: Long?,
+                            doc: String, note: String, device: String, user: String, at: Long): Long {
+        db.bankQueries.insertMove(accountId, amount, kind, status, saleId, payId, creditNumber, doc, note.take(200), device, user, at)
+        return db.bankQueries.lastId().executeAsOne().also { tagBranch("bankMove", it) }
+    }
+
+    /** La cuenta para una transferencia: la elegida (si es un banco activo) o la predeterminada. Null si no hay bancos. */
+    private fun transferAccount(id: Long?): com.vitrinapos.db.BankAccount? {
+        val all = db.bankQueries.accounts().executeAsList().filter { it.kind == Banks.BANK && it.active == 1L }
+        return all.firstOrNull { it.id == id } ?: all.firstOrNull { it.isDefault == 1L } ?: all.firstOrNull()
+    }
+
+    /** "Tarjetas por depositar": la crea la primera vez que hace falta. */
+    private fun cardsAccount(now: Long): com.vitrinapos.db.BankAccount {
+        db.bankQueries.accounts().executeAsList().firstOrNull { it.kind == Banks.CARDS && it.active == 1L }?.let { return it }
+        db.bankQueries.insertAccount(Banks.CARDS, "Tarjetas por depositar", "", "", 0, 1, 0, "", now, now)
+        val id = db.bankQueries.lastId().executeAsOne()
+        tagBranch("bankAccount", id)
+        return db.bankQueries.accountById(id).executeAsOne()
+    }
+
+    private fun accountBalance(a: com.vitrinapos.db.BankAccount): Long =
+        a.opening + (db.bankQueries.balances().executeAsList().firstOrNull { it.accountId == a.id }?.amount ?: 0L)
+
+    private fun saveBankAccountLocal(op: Op.SaveBankAccount, now: Long): Long {
+        if (op.kind != Banks.BANK && op.kind != Banks.CARDS) throw RuleException("Tipo de cuenta no válido")
+        val name = op.name.trim().take(60).ifBlank { if (op.kind == Banks.CARDS) "Tarjetas por depositar" else throw RuleException("Escribe el nombre del banco") }
+        val last4 = Banks.cleanLast4(op.last4)
+        val type = if (op.kind == Banks.BANK) op.accountType.takeIf { it == Banks.CHECKING || it == Banks.SAVINGS } ?: Banks.CHECKING else ""
+        val all = db.bankQueries.accounts().executeAsList()
+        all.firstOrNull { it.id != op.id && it.active == 1L && it.kind == op.kind && it.name.equals(name, true) && it.last4 == last4 }
+            ?.let { throw RuleException("Ya tienes la cuenta ${Banks.short(it)}") }
+        if (op.kind == Banks.CARDS && op.active && all.any { it.id != op.id && it.kind == Banks.CARDS && it.active == 1L })
+            throw RuleException("Ya tienes la cuenta de tarjetas por depositar")
+        val id = if (op.id == null) {
+            db.bankQueries.insertAccount(op.kind, name, type, last4, op.opening, if (op.active) 1 else 0, 0, op.note.trim().take(200), now, now)
+            db.bankQueries.lastId().executeAsOne().also { tagBranch("bankAccount", it) }
+        } else {
+            val old = db.bankQueries.accountById(op.id).executeAsOneOrNull() ?: throw RuleException("Esa cuenta no existe")
+            if (old.kind != op.kind) throw RuleException("No se puede cambiar el tipo de una cuenta")
+            db.bankQueries.updateAccount(name, type, last4, op.opening, if (op.active) 1 else 0, op.note.trim().take(200), now, op.id)
+            op.id
+        }
+        // Un solo banco predeterminado para las transferencias: el que se marcó, o el primero que se crea.
+        if (op.kind == Banks.BANK) {
+            val banks = db.bankQueries.accounts().executeAsList().filter { it.kind == Banks.BANK && it.active == 1L }
+            val want = when {
+                op.active && op.isDefault -> id
+                banks.any { it.isDefault == 1L && it.id != id } -> banks.first { it.isDefault == 1L && it.id != id }.id
+                op.active -> id
+                else -> banks.firstOrNull()?.id
+            }
+            db.bankQueries.accounts().executeAsList().filter { it.kind == Banks.BANK }.forEach { a ->
+                val d = if (a.id == want) 1L else 0L
+                if (a.isDefault != d) db.bankQueries.setDefault(d, now, a.id)
+            }
+            // Con el primer banco aparece también "Tarjetas por depositar".
+            cardsAccount(now)
+        }
+        return id
+    }
+
+    private fun depositLocal(op: Op.DepositCash, now: Long): Long {
+        if (op.amount <= 0) throw RuleException("Escribe el monto a depositar")
+        val acc = db.bankQueries.accountById(op.accountId).executeAsOneOrNull()?.takeIf { it.kind == Banks.BANK && it.active == 1L }
+            ?: throw RuleException("Elige el banco donde se deposita")
+        val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() ?: throw RuleException("La caja de este equipo está cerrada")
+        val inCash = expectedCashSync(session)
+        if (op.amount > inCash) throw RuleException("En la caja solo hay ${Money.format(inCash, currentSettings().currencySymbol)}")
+        val at = deviceTime(op.at, now)
+        val doc = op.doc.trim().take(30)
+        val moveId = addBankMove(acc.id, op.amount, Banks.DEPOSIT, Banks.OK, null, null, null, doc,
+            listOf("Depósito de caja", op.note.trim()).filter { it.isNotBlank() }.joinToString(" · "), op.deviceId, op.user, at)
+        db.cashSessionQueries.insertMove(session.id, CashMoveType.DEPOSIT, op.amount,
+            listOf("A ${Banks.short(acc)}", if (doc.isNotBlank()) "boleta $doc" else "").filter { it.isNotBlank() }.joinToString(" · "), op.user, at)
+        db.cashSessionQueries.setLastMove("", "bank:$moveId")
+        return moveId
+    }
+
+    private fun moveMoneyLocal(op: Op.MoveMoney, now: Long): Long {
+        if (op.amount <= 0) throw RuleException("Escribe el monto")
+        if (op.fromId == op.toId) throw RuleException("Elige dos cuentas distintas")
+        val from = db.bankQueries.accountById(op.fromId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("Elige de qué cuenta sale")
+        val to = db.bankQueries.accountById(op.toId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("Elige a qué cuenta entra")
+        val have = accountBalance(from)
+        if (op.amount > have) throw RuleException("En ${Banks.short(from)} solo hay ${Money.format(have, currentSettings().currencySymbol)}")
+        val at = deviceTime(op.at, now)
+        val note = op.note.trim()
+        addBankMove(from.id, -op.amount, Banks.MOVE, Banks.OK, null, null, null, "", listOf("A ${Banks.short(to)}", note).filter { it.isNotBlank() }.joinToString(" · "), "", op.user, at)
+        return addBankMove(to.id, op.amount, Banks.MOVE, Banks.OK, null, null, null, "", listOf("De ${Banks.short(from)}", note).filter { it.isNotBlank() }.joinToString(" · "), "", op.user, at)
+    }
+
+    /**
+     * Revisión de una transferencia. Llegó: queda confirmada (con quién y cuándo). No llegó: deja de contar en el banco, la
+     * venta queda en rojo y, si tiene cliente, el monto pasa a lo que debe (cuenta por cobrar); a consumidor final queda en
+     * "Transferencias que no llegaron" hasta que alguien la resuelva a mano. Un abono que no llegó se anula (vuelve a deberse).
+     */
+    private fun checkTransferLocal(op: Op.CheckTransfer, now: Long) {
+        val m = db.bankQueries.moveById(op.moveId).executeAsOneOrNull() ?: throw RuleException("Ese movimiento no existe")
+        val at = deviceTime(op.at, now)
+        val pay = m.payId?.let { db.bankQueries.payById(it).executeAsOneOrNull() }
+        val sale = (m.saleId ?: pay?.saleId)?.let { db.saleQueries.selectById(it).executeAsOneOrNull() }
+        val sym = currentSettings().currencySymbol
+        val what = listOfNotNull(sale?.let { "Venta #${it.number}" }, m.creditNumber?.let { "Abono #$it" }, sale?.clientName, Money.format(m.amount, sym)).joinToString(" · ")
+        when (op.status) {
+            Banks.CONFIRMED -> {
+                if (m.status != Banks.PENDING && m.status != Banks.MISSING) throw RuleException("Esa transferencia ya se revisó")
+                if (m.status == Banks.MISSING && m.creditNumber != null) throw RuleException("Ese abono se anuló cuando se dijo que no llegó: cóbralo otra vez en Por cobrar")
+                // Llegó después de marcarla "No llegó": lo que se le pasó al cliente como deuda se quita.
+                if (m.status == Banks.MISSING && sale != null && sale.clientId != null && sale.status == SaleStatus.OK)
+                    db.saleQueries.setBalance((sale.balance - m.amount).coerceAtLeast(0), sale.id)
+                db.bankQueries.setMoveStatus(Banks.OK, op.user, at, m.id)
+                pay?.let { db.bankQueries.setPayStatus(Banks.CONFIRMED, op.user, at, it.id) }
+            }
+            Banks.MISSING -> {
+                if (m.status != Banks.PENDING) throw RuleException("Esa transferencia ya se revisó")
+                db.bankQueries.setMoveStatus(Banks.MISSING, op.user, at, m.id)
+                pay?.let { db.bankQueries.setPayStatus(Banks.MISSING, op.user, at, it.id) }
+                val note = op.note.trim()
+                when {
+                    m.creditNumber != null -> {
+                        if (db.creditQueries.byNumber(m.creditNumber).executeAsList().any { it.status == CreditStatus.OK })
+                            voidPaymentLocal(Op.VoidCreditPayment(m.creditNumber, "La transferencia no llegó", op.deviceId, op.user), now)
+                        db.auditQueries.insert("Transferencia no recibida", "$what · el abono se anuló y vuelve a deberse" + if (note.isNotBlank()) " · $note" else "", op.user, localDeviceName, now)
+                    }
+                    sale != null && sale.clientId != null && sale.status == SaleStatus.OK -> {
+                        db.saleQueries.setCredit(sale.balance + m.amount, sale.dueAt ?: now, sale.id)
+                        db.auditQueries.insert("Transferencia no recibida", "$what · pasa a lo que debe el cliente" + if (note.isNotBlank()) " · $note" else "", op.user, localDeviceName, now)
+                    }
+                    else -> db.auditQueries.insert("Transferencia no recibida", "$what · consumidor final: resuélvela en Caja y bancos" + if (note.isNotBlank()) " · $note" else "", op.user, localDeviceName, now)
+                }
+            }
+            Banks.RESOLVED -> {
+                if (m.status != Banks.MISSING) throw RuleException("Solo se resuelve a mano una transferencia que no llegó")
+                if (op.note.isBlank()) throw RuleException("Escribe cómo se resolvió")
+                db.bankQueries.setMoveStatus(Banks.RESOLVED, op.user, at, m.id)
+                pay?.let { db.bankQueries.setPayStatus(Banks.RESOLVED, op.user, at, it.id) }
+                db.auditQueries.insert("Transferencia resuelta a mano", "$what · ${op.note.trim()}".take(400), op.user, localDeviceName, now)
+            }
+            else -> throw RuleException("Estado no válido")
+        }
     }
 
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
@@ -3799,18 +4079,25 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Sin conexión el equipo ya pidió la receta al cobrar: no se rechaza al llegar (se anota lo que vino).
         if (controlled.isNotEmpty() && !op.offline) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
         val due = totals.total - giftPaid - prepaid - insured
-        val cash = op.paymentMethod == PaymentMethods.CASH
-        val credit = op.paymentMethod == PaymentMethods.CREDIT
+        // Pago combinado: varias formas, cada una con su monto (Caja y bancos).
+        val plan = if (op.pays.size > 1) payPlan(op, due) else null
+        val cash = op.paymentMethod == PaymentMethods.CASH && plan == null
+        val credit = op.paymentMethod == PaymentMethods.CREDIT && plan == null
         if (credit) checkCredit(op, due)
-        val change = if (cash) (op.received - due).coerceAtLeast(0) else 0
-        val paid = if (cash) op.received else if (credit) op.received.coerceIn(0, due) else due
+        plan?.takeIf { it.credit > 0 }?.let { checkCreditPart(op, it.credit, insured) }
+        val change = plan?.change ?: if (cash) (op.received - due).coerceAtLeast(0) else 0
+        val paid = plan?.received ?: if (cash) op.received else if (credit) op.received.coerceIn(0, due) else due
         db.saleQueries.insert(
             number, op.clientId, op.clientName, totals.gross, totals.discount, totals.tax, totals.total, cost,
-            if (totals.taxIncluded) 1 else 0, op.paymentMethod, paid, change, op.quoteId, op.createdAt,
+            if (totals.taxIncluded) 1 else 0, plan?.method ?: op.paymentMethod, paid, change, op.quoteId, op.createdAt,
             op.deviceId, op.userId, op.userName,
         )
         val saleId = db.saleQueries.lastId().executeAsOne()
         tagBranch("sale", saleId)
+        // Lo que queda a crédito en un pago combinado es lo único que debe el cliente.
+        if (plan != null && plan.credit > 0) db.saleQueries.setCredit(plan.credit, creditDue(op), saleId)
+        // Cada forma de pago queda con su monto (y cada transferencia o tarjeta, en su cuenta).
+        savePays(op, saleId, plan?.parts ?: singlePart(op, due, paid), number)
         if (giftPaid > 0) db.saleQueries.setGiftPaid(giftPaid, saleId)
         if (controlled.isNotEmpty()) op.rx?.let { rx ->
             db.controlledQueries.insertRx(saleId, rx.patient.trim().take(80), rx.cedula.trim().take(20), rx.doctor.trim().take(80), rx.exequatur.trim().take(20),
@@ -3829,9 +4116,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (credit) {
             db.saleQueries.setCredit(due - paid, creditDue(op), saleId)
             if (paid > 0) {
-                db.creditQueries.insert(db.creditQueries.nextNumber().executeAsOne(), op.clientId, saleId, paid, op.downMethod.ifBlank { PaymentMethods.CASH },
+                val n = db.creditQueries.nextNumber().executeAsOne()
+                db.creditQueries.insert(n, op.clientId, saleId, paid, op.downMethod.ifBlank { PaymentMethods.CASH },
                     "Abono inicial", op.userName, op.deviceId, op.createdAt)
                 tagBranch("creditPayment", db.creditQueries.lastId().executeAsOne())
+                bankForCredit(n, op.downMethod.ifBlank { PaymentMethods.CASH }, paid, op.pays.singleOrNull()?.accountId, op.clientName, op.deviceId, op.userName, op.createdAt)
             }
         }
         for (l in lines) {
@@ -3925,7 +4214,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val controlled = op.lines.mapNotNull { l -> l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } }.filter { it.controlled.isNotEmpty() }
             if (controlled.isNotEmpty()) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
             val insured = op.insurance?.covered ?: 0L
-            val cash = op.paymentMethod == PaymentMethods.CASH
+            // Pago combinado sin conexión: se revisa aquí igual que en la nube (la suma exacta) y queda cada forma con su monto.
+            val prepaidHere = op.prepaid.sumOf { id -> db.paymentQueries.byId(id).executeAsOneOrNull()?.amount ?: 0L }
+            val plan = if (op.pays.size > 1) payPlan(op.copy(offline = false), (totals.total - insured - prepaidHere).coerceAtLeast(0)) else null
+            plan?.takeIf { it.credit > 0 }?.let { if (op.clientId == null) throw RuleException("Para dejar una parte a crédito elige el cliente") }
+            val cash = op.paymentMethod == PaymentMethods.CASH && plan == null
+            val credit = op.paymentMethod == PaymentMethods.CREDIT && plan == null
             db.transaction {
                 // Sin conexión la caja firma con su propio bloque de números y su copia del certificado.
                 val ecf = if (fiscal.active && op.ecf == null && totals.total > 0) fiscal.issueForSale(op, totals.total, op.createdAt) else op.ecf
@@ -3946,17 +4240,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "clientName" to JsonPrimitive(op.clientName), "gross" to JsonPrimitive(totals.gross), "discount" to JsonPrimitive(totals.discount),
                     "tax" to JsonPrimitive(totals.tax), "total" to JsonPrimitive(totals.total),
                     "costTotal" to JsonPrimitive(op.lines.sumOf { (it.qty * it.cost).roundToLong() }),
-                    "taxIncluded" to JsonPrimitive(if (totals.taxIncluded) 1 else 0), "paymentMethod" to JsonPrimitive(op.paymentMethod),
-                    "received" to JsonPrimitive(if (cash || op.paymentMethod == PaymentMethods.CREDIT) op.received else totals.total - insured),
-                    "balance" to JsonPrimitive(if (op.paymentMethod == PaymentMethods.CREDIT) (totals.total - op.received).coerceAtLeast(0) else 0),
-                    "dueAt" to (if (op.paymentMethod == PaymentMethods.CREDIT) JsonPrimitive(creditDue(op)) else JsonNull),
-                    "changeDue" to JsonPrimitive(if (cash) (op.received - (totals.total - insured)).coerceAtLeast(0) else 0),
+                    "taxIncluded" to JsonPrimitive(if (totals.taxIncluded) 1 else 0), "paymentMethod" to JsonPrimitive(plan?.method ?: op.paymentMethod),
+                    "received" to JsonPrimitive(plan?.received ?: if (cash || credit) op.received else totals.total - insured),
+                    "balance" to JsonPrimitive(plan?.credit ?: if (credit) (totals.total - op.received).coerceAtLeast(0) else 0),
+                    "dueAt" to (if (credit || (plan?.credit ?: 0) > 0) JsonPrimitive(creditDue(op)) else JsonNull),
+                    "changeDue" to JsonPrimitive(plan?.change ?: if (cash) (op.received - (totals.total - insured)).coerceAtLeast(0) else 0),
                     "insured" to JsonPrimitive(insured),
                     "status" to JsonPrimitive(SaleStatus.OK), "quoteId" to (op.quoteId?.let { JsonPrimitive(it) } ?: JsonNull),
                     "createdAt" to JsonPrimitive(op.createdAt), "deviceId" to JsonPrimitive(op.deviceId),
                     "userId" to (op.userId?.let { JsonPrimitive(it) } ?: JsonNull), "userName" to JsonPrimitive(op.userName),
                     "branchId" to JsonPrimitive(branchId),
                 )))
+                // Las formas de pago quedan aquí con la venta pendiente (para la caja y el ticket) hasta que llegue la de la nube.
+                (plan?.parts ?: singlePart(op, (totals.total - insured - prepaidHere).coerceAtLeast(0), op.received)).filter { it.amount > 0 }.forEachIndexed { i, p ->
+                    RowCodec.upsert(driver, "salePay", JsonObject(mapOf(
+                        "id" to JsonPrimitive(pid * 1000 - 700 - i), "saleId" to JsonPrimitive(pid), "method" to JsonPrimitive(p.method),
+                        "amount" to JsonPrimitive(p.amount), "received" to JsonPrimitive(if (p.method == PaymentMethods.CASH) p.received.coerceAtLeast(p.amount) else 0),
+                        "accountId" to (p.accountId?.let { JsonPrimitive(it) } ?: JsonNull), "ref" to JsonPrimitive(p.ref.trim().take(40)),
+                        "status" to JsonPrimitive(Banks.OK), "checkedBy" to JsonPrimitive(""), "checkedAt" to JsonNull,
+                        "branchId" to JsonPrimitive(branchId), "createdAt" to JsonPrimitive(op.createdAt),
+                    )))
+                }
                 op.lines.forEachIndexed { i, l ->
                     RowCodec.upsert(driver, "saleItem", JsonObject(mapOf(
                         "id" to JsonPrimitive(pid * 1000 - i), "saleId" to JsonPrimitive(pid), "productId" to (l.productId?.let { JsonPrimitive(it) } ?: JsonNull),
@@ -4004,7 +4308,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         // El cobro se cortó a mitad: queda "por confirmar" hasta que el principal o la nube respondan.
         if (uncertain) metaPut("dudosa.$pid", "1")
-        driver.notifyListeners("sale", "saleItem", "product", "stockMove", "outbox", "ecfDoc")
+        driver.notifyListeners("sale", "saleItem", "salePay", "product", "stockMove", "outbox", "ecfDoc")
         return pid
     }
 
@@ -4072,6 +4376,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (provisionalSaleId != null) {
                     RowCodec.delete(driver, "sale", provisionalSaleId.toString())
                     driver.execute(null, "DELETE FROM saleItem WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
+                    driver.execute(null, "DELETE FROM salePay WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
                     // Lo de farmacia de la venta pendiente: la nube manda el suyo con la venta.
                     driver.execute(null, "DELETE FROM insuranceAuth WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
                     driver.execute(null, "DELETE FROM controlledRx WHERE saleId = ?", 1) { bindLong(0, provisionalSaleId) }
@@ -4081,7 +4386,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             clearChangeLog()
         }
-        driver.notifyListeners("sale", "saleItem", "stockMove", "outbox", "insuranceAuth", "controlledRx")
+        driver.notifyListeners("sale", "saleItem", "salePay", "stockMove", "outbox", "insuranceAuth", "controlledRx")
     }
 
     // ---------- Cambios guardados sin conexión (1.71) ----------
@@ -4555,9 +4860,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     fun saveCountDraft(d: Map<Long, Pair<Double, Double>>) = metaPut("count.draft", d.entries.joinToString(";") { "${it.key}:${it.value.first}:${it.value.second}" })
 
-    suspend fun returnSale(saleId: Long, lines: List<ReturnLine>, reason: String, refundMethod: String, authorizedBy: String = ""): Long {
+    suspend fun returnSale(saleId: Long, lines: List<ReturnLine>, reason: String, refundMethod: String, authorizedBy: String = "", refunds: List<PayPart> = emptyList()): Long {
         if (saleId < 0) throw OfflineException("Esta venta todavía no llega al equipo principal.")
-        return run(Op.ReturnSale(saleId, lines, reason, refundMethod, deviceId, userName, authorizedBy)).asId()
+        return run(Op.ReturnSale(saleId, lines, reason, if (refunds.size > 1) Banks.methodOf(refunds) else refunds.singleOrNull()?.method ?: refundMethod, deviceId, userName, authorizedBy,
+            refunds = if (refunds.size > 1) refunds else emptyList())).asId()
     }
 
     suspend fun returnsBySale(saleId: Long) = withContext(io) { db.inventoryQueries.returnsBySale(saleId).executeAsList() }
@@ -4674,14 +4980,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         prepaid: List<Long> = emptyList(),
         insurance: SaleInsurance? = null,
         rx: ControlledRx? = null,
+        pays: List<PayPart> = emptyList(),
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
-            lines, client?.id, client?.name ?: "Consumidor final", discount, paymentMethod, received, quoteId,
+            lines, client?.id, client?.name ?: "Consumidor final", discount, if (pays.size > 1) Banks.methodOf(pays) else paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
-            insurance = insurance, rx = rx,
+            insurance = insurance, rx = rx, pays = pays,
         )
+        pays.firstOrNull { it.method == PaymentMethods.TRANSFER }?.accountId?.let(::rememberTransferAccount)
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
         return once(op.copy(createdAt = 0), keepMs = 0) { recordSaleOp(op) }
     }
@@ -5198,8 +5506,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun creditReceipt(number: Long): List<com.vitrinapos.db.CreditPayment> = withContext(io) { db.creditQueries.byNumber(number).executeAsList() }
 
     /** Recibe un abono. Devuelve el número del recibo. */
-    suspend fun receiveCreditPayment(clientId: Long?, saleId: Long?, amount: Long, method: String, note: String = ""): Long =
-        run(Op.ReceiveCreditPayment(clientId, saleId, amount, method, note, deviceId, userName)).asId()
+    suspend fun receiveCreditPayment(clientId: Long?, saleId: Long?, amount: Long, method: String, note: String = "", accountId: Long? = null): Long =
+        run(Op.ReceiveCreditPayment(clientId, saleId, amount, method, note, deviceId, userName,
+            accountId = accountId ?: if (method == PaymentMethods.TRANSFER) transferAccountFor()?.id else null)).asId()
 
     suspend fun voidCreditPayment(number: Long, reason: String) { run(Op.VoidCreditPayment(number, reason, deviceId, userName)) }
 
@@ -5375,12 +5684,44 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun openCashSession(amount: Long) { run(Op.OpenCash(amount, deviceId, userName, at = Time.now())) }
 
     private fun expectedCashSync(session: CashSession): Long {
-        val sales = db.saleQueries.selectBetween(session.openedAt, session.closedAt ?: Long.MAX_VALUE).executeAsList()
+        val to = session.closedAt ?: Long.MAX_VALUE
+        val sales = db.saleQueries.selectBetween(session.openedAt, to).executeAsList()
+            .filter { it.status == SaleStatus.OK && (session.deviceId.isBlank() || it.deviceId == session.deviceId) }
         val moves = db.cashSessionQueries.movesBySession(session.id).executeAsList()
-        return session.openingAmount + sales.filter {
-            it.status == SaleStatus.OK && it.paymentMethod == PaymentMethods.CASH &&
-                (session.deviceId.isBlank() || it.deviceId == session.deviceId)
-        }.sumOf { it.total - it.giftPaid - it.insured } + moves.sumOf { CashMoveType.sign(it.type) * it.amount } + cashCollected(session)
+        // Pago combinado: solo la parte en efectivo entra a la caja.
+        val pays = paysOf(session.openedAt, to)
+        return session.openingAmount + sales.sumOf { cashPart(it, pays[it.id]) } + moves.sumOf { CashMoveType.sign(it.type) * it.amount } + cashCollected(session)
+    }
+
+    /** Las formas de pago de las ventas de un periodo, por venta. */
+    private fun paysOf(from: Long, to: Long): Map<Long, List<com.vitrinapos.db.SalePay>> =
+        db.bankQueries.paysBetween(from, to).executeAsList().groupBy { it.saleId }
+
+    /** Lo que entró en efectivo con una venta: su parte en efectivo; una venta de antes (sin filas), su total si fue en efectivo. */
+    private fun cashPart(sale: Sale, pays: List<com.vitrinapos.db.SalePay>?): Long = when {
+        !pays.isNullOrEmpty() -> pays.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
+        sale.paymentMethod == PaymentMethods.CASH -> sale.total - sale.giftPaid - sale.insured
+        else -> 0
+    }
+
+    /**
+     * Lo cobrado con cada forma de pago: cada parte de un pago combinado en su forma; una venta de antes (sin filas), todo
+     * en su forma. Devuelve (forma → (monto, ventas)).
+     */
+    fun byMethod(sales: List<Sale>, pays: Map<Long, List<com.vitrinapos.db.SalePay>>): Map<String, Pair<Long, Int>> {
+        val out = LinkedHashMap<String, Pair<Long, Int>>()
+        fun add(m: String, a: Long) { val (x, n) = out[m] ?: (0L to 0); out[m] = (x + a) to (n + 1) }
+        for (s in sales) {
+            val rows = pays[s.id]
+            if (rows.isNullOrEmpty()) add(s.paymentMethod, s.total - s.giftPaid - s.insured)
+            else rows.groupBy { it.method }.forEach { (m, l) -> add(m, l.sumOf { it.amount }) }
+        }
+        return out
+    }
+
+    /** Lo cobrado con cada forma de pago en las ventas válidas de un periodo (reportes del día y de ventas). */
+    suspend fun methodTotals(from: Long, to: Long, sales: List<Sale>): Map<String, Pair<Long, Int>> = withContext(io) {
+        byMethod(sales.filter { it.status == SaleStatus.OK }, paysOf(from, to))
     }
 
     /** Abonos a crédito cobrados en efectivo en esta caja. */
@@ -5395,19 +5736,23 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val ins: Long, val outs: Long, val refunds: Long, val expected: Long, val moves: List<com.vitrinapos.db.CashMove>,
         /** Ventas a crédito (lo que se fió) y abonos cobrados en efectivo en esta caja. */
         val creditSales: Long = 0, val collected: Long = 0,
+        /** Efectivo depositado en el banco (Caja y bancos). */
+        val deposits: Long = 0,
     )
 
     suspend fun cashSummary(session: CashSession): CashSummary = withContext(io) {
         val sales = db.saleQueries.selectBetween(session.openedAt, session.closedAt ?: Long.MAX_VALUE).executeAsList()
             .filter { it.status == SaleStatus.OK && (session.deviceId.isBlank() || it.deviceId == session.deviceId) }
         val moves = db.cashSessionQueries.movesBySession(session.id).executeAsList()
-        fun by(m: String) = sales.filter { it.paymentMethod == m }.sumOf { it.total - it.giftPaid - it.insured }
+        val methods = byMethod(sales, paysOf(session.openedAt, session.closedAt ?: Long.MAX_VALUE))
+        fun by(m: String) = methods[m]?.first ?: 0L
         CashSummary(
             session.openingAmount, by(PaymentMethods.CASH), by(PaymentMethods.CARD), by(PaymentMethods.TRANSFER),
             moves.filter { it.type == CashMoveType.IN }.sumOf { it.amount },
             moves.filter { it.type == CashMoveType.OUT || it.type == CashMoveType.EXPENSE }.sumOf { it.amount },
             moves.filter { it.type == CashMoveType.REFUND }.sumOf { it.amount },
             expectedCashSync(session), moves, by(PaymentMethods.CREDIT), cashCollected(session),
+            moves.filter { it.type == CashMoveType.DEPOSIT }.sumOf { it.amount },
         )
     }
 
@@ -5573,6 +5918,96 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     suspend fun cashHistory(): List<CashSession> = withContext(io) { db.cashSessionQueries.selectRecent(deviceId).executeAsList() }
+
+    // ================= Caja y bancos (Fase 1) =================
+
+    /** Las cuentas del negocio (bancos y tarjetas por depositar), activas primero. */
+    val bankAccounts: StateFlow<List<com.vitrinapos.db.BankAccount>> = screenList {
+        db.bankQueries.accounts().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, db.bankQueries.accounts().executeAsList())
+    }
+
+    /** Cuántas transferencias esperan que alguien confirme que llegaron (el número del menú). */
+    val pendingTransfers: StateFlow<Long> = db.bankQueries.pendingCount().asFlow().mapToOne(io)
+        .stateIn(scope, SharingStarted.Eagerly, db.bankQueries.pendingCount().executeAsOne())
+
+    /** Ventas con una transferencia que no llegó (se ven en rojo). */
+    val missingTransferSales: StateFlow<Set<Long>> = screenList {
+        db.bankQueries.salesWithMissing().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.let { f -> f.map { it.toSet() }.stateIn(scope, SharingStarted.Eagerly, emptySet()) }
+
+    /** El banco que sale primero al cobrar una transferencia: el último que se eligió en este equipo, o el predeterminado. */
+    fun transferAccountFor(list: List<com.vitrinapos.db.BankAccount> = bankAccounts.value): com.vitrinapos.db.BankAccount? {
+        val banks = list.filter { it.kind == Banks.BANK && it.active == 1L }
+        val last = metaGet("lastTransferAccount")?.toLongOrNull()
+        return banks.firstOrNull { it.id == last } ?: banks.firstOrNull { it.isDefault == 1L } ?: banks.firstOrNull()
+    }
+
+    /** Recuerda en este equipo el banco que se eligió para la próxima transferencia. */
+    fun rememberTransferAccount(id: Long?) { if (id != null) metaPut("lastTransferAccount", id.toString()) }
+
+    /** Las formas de pago de una venta (vacío en las ventas de antes: se leen con su forma de pago). */
+    suspend fun salePays(saleId: Long): List<com.vitrinapos.db.SalePay> = withContext(io) { db.bankQueries.paysBySale(saleId).executeAsList() }
+
+    /** Lo que muestra "Caja y bancos": la caja de cada equipo, los bancos y las tarjetas por depositar. */
+    suspend fun moneyOverview(): MoneyOverview = withContext(io) {
+        val out = ArrayList<MoneyAccount>()
+        // Las cajas abiertas de esta sucursal; la de este equipo, aunque esté cerrada (con lo que se contó al cerrar).
+        val open = db.cashSessionQueries.allOpen().executeAsList().filter { it.branchId == branchId }
+        val mine = open.firstOrNull { it.deviceId == deviceId } ?: db.cashSessionQueries.selectRecent(deviceId).executeAsList().firstOrNull()
+        (listOfNotNull(mine) + open.filter { it.deviceId != deviceId }).forEach { cs ->
+            val here = cs.deviceId == deviceId
+            val name = if (here) "Caja · $localDeviceName" else "Caja · ${cs.userName.ifBlank { "otro equipo" }}"
+            val detail = if (cs.closedAt == null) "Turno abierto desde ${Time.time(cs.openedAt)}" + (if (Time.startOfDay(cs.openedAt) != Time.startOfDay()) " del ${Time.shortDate(cs.openedAt)}" else "")
+                else "Cerrada ${Time.shortDate(cs.closedAt)} ${Time.time(cs.closedAt)}"
+            out += MoneyAccount(Banks.CASH, null, name, detail, if (cs.closedAt == null) expectedCashSync(cs) else cs.countedAmount ?: 0, deviceId = cs.deviceId, session = cs)
+        }
+        val sums = db.bankQueries.balances().executeAsList().associateBy { it.accountId }
+        db.bankQueries.accounts().executeAsList().filter { it.active == 1L }.forEach { a ->
+            val sm = sums[a.id]
+            out += MoneyAccount(
+                a.kind, a.id, a.name,
+                if (a.kind == Banks.CARDS) "Azul y tarjetas · llegan en 1 a 2 días" else listOf(a.accountType, if (a.last4.isNotBlank()) "••${a.last4}" else "").filter { it.isNotBlank() }.joinToString(" "),
+                a.opening + (sm?.amount ?: 0L), sm?.pending ?: 0L, (sm?.pendingCount ?: 0L).toInt(), a,
+            )
+        }
+        val pending = db.bankQueries.byStatus(Banks.PENDING).executeAsList()
+        MoneyOverview(out, pending.size, pending.sumOf { it.amount }, db.bankQueries.byStatus(Banks.MISSING).executeAsList().size)
+    }
+
+    /** Los movimientos de una cuenta, los más nuevos primero. */
+    suspend fun bankMoves(accountId: Long, limit: Long = 300): List<TransferCheck> = withContext(io) {
+        val acc = db.bankQueries.accountById(accountId).executeAsOneOrNull()
+        db.bankQueries.movesOfAccount(accountId, limit).executeAsList().map { checkOf(it, acc) }
+    }
+
+    /** Transferencias por confirmar (o que no llegaron, con [status] NO_LLEGO), con su venta o su abono. */
+    suspend fun transferChecks(status: String = Banks.PENDING): List<TransferCheck> = withContext(io) {
+        val accs = db.bankQueries.accounts().executeAsList().associateBy { it.id }
+        db.bankQueries.byStatus(status).executeAsList().map { checkOf(it, accs[it.accountId]) }
+    }
+
+    private fun checkOf(m: com.vitrinapos.db.BankMove, acc: com.vitrinapos.db.BankAccount?): TransferCheck {
+        val pay = m.payId?.let { db.bankQueries.payById(it).executeAsOneOrNull() }
+        val sale = (m.saleId ?: pay?.saleId)?.let { db.saleQueries.selectById(it).executeAsOneOrNull() }
+        val client = sale?.clientName ?: m.creditNumber?.let { n -> db.creditQueries.byNumber(n).executeAsList().firstOrNull()?.clientId }
+            ?.let { db.clientQueries.selectById(it).executeAsOneOrNull()?.name } ?: ""
+        return TransferCheck(m, acc, sale?.number, client, pay?.ref?.ifBlank { null } ?: m.doc)
+    }
+
+    suspend fun saveBankAccount(id: Long?, kind: String, name: String, accountType: String, last4: String, opening: Long, active: Boolean, isDefault: Boolean): Long =
+        run(Op.SaveBankAccount(id, kind, name, accountType, last4, opening, active, isDefault, user = userName)).asId()
+
+    /** Deposita efectivo de la caja abierta de este equipo en un banco. */
+    suspend fun depositCash(accountId: Long, amount: Long, doc: String, note: String = ""): Long =
+        run(Op.DepositCash(deviceId, accountId, amount, doc, note, userName, at = Time.now())).asId()
+
+    suspend fun moveMoney(fromId: Long, toId: Long, amount: Long, note: String = ""): Long =
+        run(Op.MoveMoney(fromId, toId, amount, note, userName, at = Time.now())).asId()
+
+    /** Llegó ([Banks.CONFIRMED]), no llegó ([Banks.MISSING]) o se resolvió a mano ([Banks.RESOLVED]). */
+    suspend fun checkTransfer(moveId: Long, status: String, note: String = "") {
+        run(Op.CheckTransfer(moveId, status, note, deviceId, userName, at = Time.now()))
+    }
 
     // ================= Taller =================
 

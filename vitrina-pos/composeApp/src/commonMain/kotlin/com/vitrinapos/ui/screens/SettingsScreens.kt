@@ -155,7 +155,7 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.CardGiftcard, "Tarjetas de regalo", "Lotes para vender o regalar, imprimir y canjear", Screen.GiftCards))
         add(MoreItem(Icons.Rounded.BarChart, "Reportes", "Ventas y ganancias", Screen.Reports))
         add(MoreItem(Icons.Rounded.AccountBalance, "Contabilidad", "Ganancia del mes, gastos y lo del contador", Screen.Accounting))
-        add(MoreItem(Icons.Rounded.PointOfSale, "Caja", if (cash != null) "Abierta" else "Apertura y cierre", Screen.Cash))
+        add(MoreItem(Icons.Rounded.PointOfSale, "Caja y bancos", (if (cash != null) "Caja abierta" else "Caja cerrada") + " · bancos, depósitos y transferencias", Screen.Banks))
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))
         add(MoreItem(Icons.Rounded.Category, "Categorías", "${categories.size} categorías", Screen.Categories))
         add(MoreItem(Icons.Rounded.Inventory2, "Inventario", "Compras, conteo, mermas, IMEI y kardex", Screen.Inventory))

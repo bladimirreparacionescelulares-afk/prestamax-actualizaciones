@@ -309,14 +309,19 @@ fun SaleRow(sale: Sale, onClick: () -> Unit) {
             Pill("Anulada", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
             Spacer(Modifier.width(8.dp))
         }
-        if (!voided && sale.balance > 0) {
+        // Una transferencia que no llegó: la venta se ve en rojo.
+        val missing by app.repo.missingTransferSales.collectAsState()
+        if (!voided && sale.id in missing) {
+            Pill("Transferencia no llegó", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
+            Spacer(Modifier.width(8.dp))
+        } else if (!voided && sale.balance > 0) {
             Pill("Debe ${Money.format(sale.balance, app.settings.currencySymbol)}", AppTheme.extra.warn, AppTheme.extra.warnSoft)
             Spacer(Modifier.width(8.dp))
         }
         Text(
             Money.format(sale.total, app.settings.currencySymbol),
             fontWeight = FontWeight.Bold,
-            color = if (voided) AppTheme.extra.muted else MaterialTheme.colorScheme.onSurface,
+            color = if (voided) AppTheme.extra.muted else if (sale.id in missing) AppTheme.extra.danger else MaterialTheme.colorScheme.onSurface,
         )
     }
     Spacer(Modifier.height(0.dp))

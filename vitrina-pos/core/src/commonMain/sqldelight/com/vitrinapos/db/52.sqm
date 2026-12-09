@@ -1,0 +1,63 @@
+-- Caja y bancos (Fase 1): pago combinado, cuentas del negocio y sus movimientos.
+-- Cada forma de pago de una venta (pago combinado): lo que cubre, lo que se recibió (efectivo), la cuenta a donde
+-- llegó (transferencia) y si ya se confirmó. Las ventas de antes no tienen filas: se leen con su forma de pago y su total.
+-- status: OK / POR_CONFIRMAR / CONFIRMADA / NO_LLEGO / RESUELTA.
+CREATE TABLE IF NOT EXISTS salePay (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  saleId INTEGER NOT NULL,
+  method TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  received INTEGER NOT NULL DEFAULT 0,
+  accountId INTEGER,
+  ref TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  checkedBy TEXT NOT NULL DEFAULT '',
+  checkedAt INTEGER,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS salePay_sale ON salePay(saleId);
+CREATE INDEX IF NOT EXISTS salePay_status ON salePay(status);
+
+-- Cuentas del negocio: bancos y "Tarjetas por depositar". La caja de cada equipo no lleva fila: se lee de sus turnos.
+-- kind: BANCO / TARJETAS. accountType: Corriente / Ahorros.
+CREATE TABLE IF NOT EXISTS bankAccount (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  accountType TEXT NOT NULL DEFAULT '',
+  last4 TEXT NOT NULL DEFAULT '',
+  opening INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  isDefault INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+-- Libro de cada cuenta: lo que entra (+) y sale (−). El saldo es el saldo inicial más la suma de lo que no está anulado.
+-- kind: VENTA / ABONO / DEPOSITO / MOVIMIENTO / REEMBOLSO / PAGO_LINEA. status: OK / POR_CONFIRMAR / NO_LLEGO / RESUELTA / ANULADO.
+CREATE TABLE IF NOT EXISTS bankMove (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  accountId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OK',
+  saleId INTEGER,
+  payId INTEGER,
+  creditNumber INTEGER,
+  doc TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  checkedBy TEXT NOT NULL DEFAULT '',
+  checkedAt INTEGER,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS bankMove_account ON bankMove(accountId, createdAt);
+CREATE INDEX IF NOT EXISTS bankMove_sale ON bankMove(saleId);
+CREATE INDEX IF NOT EXISTS bankMove_status ON bankMove(status);

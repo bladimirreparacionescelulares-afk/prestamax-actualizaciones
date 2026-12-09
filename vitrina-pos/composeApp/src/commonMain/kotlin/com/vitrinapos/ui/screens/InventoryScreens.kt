@@ -1144,16 +1144,21 @@ fun SaleReturnScreen(saleId: Long) {
     val s = app.settings
     val sym = s.currencySymbol
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
-    data class Data(val sale: com.vitrinapos.db.Sale, val items: List<com.vitrinapos.db.SaleItem>, val returned: List<com.vitrinapos.db.SaleReturnItem>, val hasEcf: Boolean)
+    data class Data(val sale: com.vitrinapos.db.Sale, val items: List<com.vitrinapos.db.SaleItem>, val returned: List<com.vitrinapos.db.SaleReturnItem>, val hasEcf: Boolean,
+                    val pays: List<com.vitrinapos.db.SalePay>)
     val data by produceState<Data?>(null, saleId) {
         val sale = app.repo.saleById(saleId) ?: return@produceState
-        value = Data(sale, app.repo.saleItems(saleId), app.repo.returnItemsBySale(saleId), app.repo.ecfForSale(saleId).any { it.type != 34L })
+        value = Data(sale, app.repo.saleItems(saleId), app.repo.returnItemsBySale(saleId), app.repo.ecfForSale(saleId).any { it.type != 34L }, app.repo.salePays(saleId))
     }
     val d = data ?: run { Column { ScreenHeader("Devolución", onBack = { app.back() }) }; return }
     val qty = remember { mutableStateMapOf<Long, Double>() }
     val restock = remember { mutableStateMapOf<Long, Boolean>() }
     val serials = remember { mutableStateMapOf<Long, List<String>>() }
-    var method by remember { mutableStateOf(d.sale.paymentMethod) }
+    // Pago combinado: se propone devolver por las mismas formas (editable).
+    val combined = d.pays.count { it.method != PaymentMethods.CREDIT } > 1
+    var method by remember { mutableStateOf(if (combined) PaymentMethods.COMBINED else d.sale.paymentMethod) }
+    val split = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.PayPart>() }
+    var splitTouched by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val gross = d.items.sumOf { LineInput(it.qty, it.price, it.taxable == 1L).amount }
@@ -1161,6 +1166,12 @@ fun SaleReturnScreen(saleId: Long) {
     fun left(it: com.vitrinapos.db.SaleItem) = it.qty - d.returned.filter { r -> r.saleItemId == it.id }.sumOf { r -> r.qty }
     val amount = d.items.sumOf { (((qty[it.id] ?: 0.0) * it.price * ratio)).roundToLong() }
     val anything = qty.values.any { it > 0 }
+    // Lo que se devuelve en dinero: lo de crédito primero baja lo que se debe.
+    val refundNow = (amount - minOf(d.sale.balance, amount)).coerceAtLeast(0)
+    androidx.compose.runtime.LaunchedEffect(refundNow, method) {
+        if (method == PaymentMethods.COMBINED && !splitTouched) { split.clear(); split.addAll(com.vitrinapos.data.Banks.proposeRefund(d.pays, refundNow)) }
+    }
+    val splitOk = method != PaymentMethods.COMBINED || kotlin.math.abs(split.sumOf { it.amount } - refundNow) <= 100
     val rules = app.settings
     val tooOld = rules.returnMaxDays > 0 && Time.now() - d.sale.createdAt > rules.returnMaxDays * 86_400_000L
     val tooBig = rules.approvalAmount > 0 && amount > rules.approvalAmount
@@ -1172,7 +1183,8 @@ fun SaleReturnScreen(saleId: Long) {
             runCatching {
                 app.repo.returnSale(saleId, d.items.filter { (qty[it.id] ?: 0.0) > 0 }.map {
                     ReturnLine(it.id, qty[it.id] ?: 0.0, restock[it.id] != false, serials[it.id] ?: emptyList())
-                }, reason, method, by)
+                }, reason, if (method == PaymentMethods.COMBINED) PaymentMethods.CASH else method, by,
+                    refunds = if (method == PaymentMethods.COMBINED) split.filter { it.amount > 0 } else emptyList())
             }.onSuccess { app.toast("Devolución registrada"); app.back() }.onFailure { busy = false; app.toast(it.message ?: "No se pudo registrar") }
         }
     }
@@ -1220,8 +1232,28 @@ fun SaleReturnScreen(saleId: Long) {
                 }
             }
             SectionTitle("Reembolso")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (combined) CategoryChip("Como se pagó", method == PaymentMethods.COMBINED) { method = PaymentMethods.COMBINED }
                 PaymentMethods.all.forEach { m -> CategoryChip(m, method == m) { method = m } }
+            }
+            if (method == PaymentMethods.COMBINED) AppCard {
+                Text("Se devuelve por las mismas formas con que pagó. Puedes cambiar los montos.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                split.forEachIndexed { i, p ->
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.method, fontWeight = FontWeight.SemiBold)
+                            Text(when (p.method) {
+                                PaymentMethods.CASH -> "Sale de la caja de este equipo"
+                                PaymentMethods.TRANSFER -> "Sale del banco donde entró"
+                                else -> "Sale de tarjetas por depositar"
+                            }, fontSize = 12.sp, color = AppTheme.extra.muted)
+                        }
+                        MoneyInput(p.amount, { v -> splitTouched = true; split[i] = p.copy(amount = v ?: 0) }, "Monto", Modifier.width(150.dp))
+                    }
+                }
+                val diff = refundNow - split.sumOf { it.amount }
+                if (kotlin.math.abs(diff) > 100) Text(if (diff > 0) "Faltan ${Money.format(diff, sym)} por repartir" else "Sobran ${Money.format(-diff, sym)}",
+                    fontSize = 12.sp, color = AppTheme.extra.danger, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
             }
             if (method == PaymentMethods.CASH) Text("El efectivo sale de la caja abierta de este equipo.", fontSize = 12.sp, color = AppTheme.extra.muted)
             TextInput(reason, { reason = it }, "Motivo de la devolución *")
@@ -1238,7 +1270,7 @@ fun SaleReturnScreen(saleId: Long) {
                         else -> send("")
                     }
                 },
-                enabled = anything && reason.isNotBlank(),
+                enabled = anything && reason.isNotBlank() && splitOk,
                 modifier = Modifier.fillMaxWidth().padding(16.dp).height(54.dp), shape = RoundedCornerShape(16.dp),
             ) { com.vitrinapos.ui.components.SavingLabel("Devolver ${Money.format(amount, sym)}", busy) }
         }

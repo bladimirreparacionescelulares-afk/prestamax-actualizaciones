@@ -627,6 +627,11 @@ fun CheckoutScreen() {
     val insured = app.cartInsurance?.covered?.coerceIn(0, totals.total) ?: 0L
     val due = (totals.total - giftTotal - prepaidTotal - insured).coerceAtLeast(0)
     val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
+    // Caja y bancos: pago combinado (varias formas) y el banco de una transferencia.
+    val combo = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.PayPart>().also { it.addAll(app.cartPays) } }
+    val combined = payMethod == PaymentMethods.COMBINED
+    val comboParts = combo.filter { it.amount > 0 }
+    var transferAcc by remember { mutableStateOf(app.repo.transferAccountFor()?.id) }
     val change = (received ?: due) - due
     val bigConsumo = s.fiscalEnabled && ecfType == com.vitrinapos.fiscal.EcfType.CONSUMO && totals.total >= com.vitrinapos.fiscal.Ecf.RFCE_LIMIT
     val fiscalOk = !s.fiscalEnabled || ((!needsRnc && !bigConsumo) || (buyerCheck.valid && buyerName.isNotBlank()))
@@ -637,7 +642,7 @@ fun CheckoutScreen() {
     var creditDays by remember { mutableStateOf(s.creditDays) }
     var giveCredit by remember { mutableStateOf(false) }
     val creditClient = app.cartClient?.let { c -> clients.firstOrNull { it.id == c.id } ?: c }
-    val owedNow by produceState(0L, creditClient?.id, credit) { value = creditClient?.let { app.repo.clientBalance(it.id) } ?: 0L }
+    val owedNow by produceState(0L, creditClient?.id, credit, combined) { value = creditClient?.let { app.repo.clientBalance(it.id) } ?: 0L }
     val down = (downPayment ?: 0L).coerceAtLeast(0)
     val creditLeft = totals.total - down
     val overLimit = creditClient != null && owedNow + creditLeft > creditClient.creditLimit
@@ -655,7 +660,12 @@ fun CheckoutScreen() {
     val insuranceOk = insured == 0L || (giftTotal == 0L && prepaidTotal == 0L && !credit)
     // Farmacia: un controlado no se cobra sin los datos de su receta (1.74).
     val rxOk = app.cart.none { l -> allProducts.firstOrNull { it.id == l.productId }?.controlled?.isNotEmpty() == true } || com.vitrinapos.data.Controlled.missing(app.cartRx) == null
-    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
+    // Pago combinado: la suma exacta y, si deja una parte a crédito, con cliente y dentro de su límite.
+    val comboCredit = comboParts.filter { it.method == PaymentMethods.CREDIT }.sumOf { it.amount }
+    val comboOk = !combined || (com.vitrinapos.data.Banks.problem(comboParts, due, s.currencySymbol) == null &&
+        (comboCredit == 0L || (creditClient != null && creditClient.creditLimit > 0 && owedNow + comboCredit <= creditClient.creditLimit)))
+    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && comboOk &&
+        (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
     if (noCopy) androidx.compose.material3.AlertDialog(
@@ -676,8 +686,18 @@ fun CheckoutScreen() {
                 val fiscal = if (s.fiscalEnabled) com.vitrinapos.data.FiscalChoice(
                     ecfType.code, if (buyerCheck.valid) buyerCheck.digits else "", if (buyerCheck.valid) buyerName.trim() else "",
                 ) else null
+                // Combinado con una sola forma con monto: se cobra como esa forma.
+                val single = comboParts.singleOrNull()?.takeIf { combined }
+                val method = single?.method ?: payMethod
+                val pays = when {
+                    combined && single == null -> comboParts
+                    single?.method == PaymentMethods.TRANSFER -> listOf(single)
+                    !combined && payMethod == PaymentMethods.TRANSFER && transferAcc != null -> listOf(com.vitrinapos.data.PayPart(PaymentMethods.TRANSFER, due, accountId = transferAcc))
+                    else -> emptyList()
+                }
                 app.repo.recordSale(
-                    app.cart.toList(), app.cartClient, app.cartDiscount, payMethod, if (credit) down else received ?: due, app.cartQuoteId, fiscal,
+                    app.cart.toList(), app.cartClient, app.cartDiscount, method,
+                    when { single != null -> single.received.coerceAtLeast(single.amount); combined -> 0; credit -> down; else -> received ?: due }, app.cartQuoteId, fiscal,
                     allowNoStock = app.canSellNoStock,
                     dueAt = if (credit) com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), creditDays) + 86_399_000L else null,
                     downMethod = if (credit && down > 0) downMethod else "",
@@ -688,6 +708,7 @@ fun CheckoutScreen() {
                     washPlan = app.cartWashPlan?.takeIf { wp -> app.cart.any { it.productId == wp.productId } },
                     insurance = app.cartInsurance,
                     rx = app.cartRx,
+                    pays = pays,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -710,7 +731,8 @@ fun CheckoutScreen() {
             if (print) {
                 val sale = app.repo.saleById(saleId)
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
-                if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId)))
+                if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
+                    pays = app.repo.salePays(saleId)))
             }
             busy = false
             if (app.current != Screen.Checkout) { app.toast("Venta guardada"); return@launch }
@@ -809,17 +831,26 @@ fun CheckoutScreen() {
             else if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else Text(if (insured > 0) "El cliente paga ${Money.format(due, s.currencySymbol)} con" else "Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
             if (payMethod != PaymentMethods.GIFT) {
-            val methods = if (app.can(com.vitrinapos.data.Permission.SELL_CREDIT) && insured == 0L) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all
+            val canCredit = app.can(com.vitrinapos.data.Permission.SELL_CREDIT) && insured == 0L
+            // Combinado: varias formas en un mismo cobro (no con tarjetas de regalo ni pagos en línea que ya cubran todo).
+            val methods = (if (canCredit) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all) + PaymentMethods.COMBINED
             if (insured > 0 && method == PaymentMethods.CREDIT) method = PaymentMethods.CASH
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            // Las formas de pago lado a lado (con poco relleno, para que quepan las cinco en el celular).
+            val line = AppTheme.extra.line
+            Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, line, RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)) {
                 methods.forEachIndexed { i, m ->
-                    SegmentedButton(
-                        selected = method == m,
-                        onClick = { method = m },
-                        shape = SegmentedButtonDefaults.itemShape(i, methods.size),
-                    ) { Text(if (m == PaymentMethods.TRANSFER && methods.size > 3) "Transfer." else m, maxLines = 1, fontSize = if (methods.size > 3) 12.sp else 13.sp) }
+                    if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+                    val on = method == m
+                    Box(Modifier.weight(if (m == PaymentMethods.COMBINED && methods.size > 4) 1.35f else 1f).fillMaxHeight().background(if (on) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { method = m }.padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+                        Text(if (m == PaymentMethods.TRANSFER && methods.size > 3) "Transfer." else m, maxLines = 1, softWrap = false,
+                            fontSize = if (methods.size > 4) 12.sp else 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                            color = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
+            if (method == PaymentMethods.TRANSFER) com.vitrinapos.ui.screens.TransferAccountRow(transferAcc) { transferAcc = it }
+            if (combined) com.vitrinapos.ui.screens.CombinedPayCard(combo, due, creditClient, owedNow, canCredit, onPickClient = { pickClient = true })
             if (credit) CheckoutCreditCard(
                 creditClient, owedNow, totals.total, downPayment, { downPayment = it }, downMethod, { downMethod = it }, creditDays, { creditDays = it },
                 onPickClient = { pickClient = true }, onGiveCredit = { giveCredit = true },

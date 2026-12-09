@@ -132,6 +132,13 @@ object RowCodec {
             "creditPayment", "id" to L, "number" to L, "clientId" to L, "saleId" to L, "amount" to L, "method" to S, "note" to S,
             "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L,
         ),
+        // Caja y bancos (Fase 1): formas de pago de cada venta, cuentas del negocio y sus movimientos.
+        t("salePay", "id" to L, "saleId" to L, "method" to S, "amount" to L, "received" to L, "accountId" to L, "ref" to S, "status" to S,
+            "checkedBy" to S, "checkedAt" to L, "branchId" to L, "createdAt" to L),
+        t("bankAccount", "id" to L, "kind" to S, "name" to S, "accountType" to S, "last4" to S, "opening" to L, "active" to L, "isDefault" to L,
+            "note" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("bankMove", "id" to L, "accountId" to L, "amount" to L, "kind" to S, "status" to S, "saleId" to L, "payId" to L, "creditNumber" to L,
+            "doc" to S, "note" to S, "deviceId" to S, "userName" to S, "checkedBy" to S, "checkedAt" to L, "branchId" to L, "createdAt" to L),
         t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,

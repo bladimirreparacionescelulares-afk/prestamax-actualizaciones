@@ -47,7 +47,7 @@ object History {
             val old = (l("createdAt") ?: Long.MAX_VALUE) < cutoff
             return when (table) {
                 "sale" -> old && (l("balance") ?: 0L) == 0L
-                "saleItem" -> l("saleId")?.let(::isOldSale) == true
+                "saleItem", "salePay" -> l("saleId")?.let(::isOldSale) == true
                 "ecfDoc" -> l("saleId")?.let(::isOldSale) == true && s("status") in FINAL_ECF
                 "stockMove", "auditLog", "saleReturn" -> old
                 "saleReturnItem" -> l("returnId")?.let(::isOldReturn) == true
@@ -70,6 +70,7 @@ object History {
             { c -> app.cash.sqldelight.db.QueryResult.Value(if (c.next().value) c.getLong(0) ?: 0L else 0L) }, 0).value
         listOf(
             "DELETE FROM saleItem WHERE saleId IN ($deletable)",
+            "DELETE FROM salePay WHERE saleId IN ($deletable)",
             "DELETE FROM sale WHERE id IN ($deletable)",
             "DELETE FROM saleReturnItem WHERE returnId IN (SELECT id FROM saleReturn WHERE createdAt < $cutoff AND id > 0)",
             "DELETE FROM saleReturn WHERE createdAt < $cutoff AND id > 0",
@@ -93,6 +94,7 @@ object History {
         for (s in sales) {
             add("sale", s.id)
             db.saleQueries.itemsBySale(s.id).executeAsList().forEach { add("saleItem", it.id) }
+            db.bankQueries.paysBySale(s.id).executeAsList().forEach { add("salePay", it.id) }
             db.fiscalQueries.docBySale(s.id).executeAsList().forEach { add("ecfDoc", it.id) }
             db.inventoryQueries.returnsBySale(s.id).executeAsList().forEach { add("saleReturn", it.id) }
             db.inventoryQueries.returnItemsBySale(s.id).executeAsList().forEach { add("saleReturnItem", it.id) }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material.icons.rounded.Settings
@@ -73,6 +74,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,7 +120,8 @@ class ModuleItem(
  * "Más herramientas" lleva a lo demás (inventario, contabilidad, actividad, sucursales, usuarios…).
  */
 private fun adminItems(withReports: Boolean): List<ModuleItem> = listOfNotNull(
-    ModuleItem("Caja", Icons.Rounded.PointOfSale, Screen.Cash, section = "ADMINISTRACIÓN"),
+    ModuleItem("Caja y bancos", Icons.Rounded.AccountBalance, Screen.Banks, section = "ADMINISTRACIÓN",
+        count = { if (it.can(com.vitrinapos.data.Permission.BANKS)) it.repo.pendingTransfers.value.toInt() else 0 }),
     ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports).takeIf { withReports },
     ModuleItem("Cuentas por pagar", Icons.Rounded.LocalShipping, Screen.Payables),
     ModuleItem("Empleados", Icons.Rounded.Badge, Screen.Employees),
@@ -236,6 +239,8 @@ fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
         Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Las transferencias por confirmar (número de "Caja y bancos"): al cambiar, se vuelve a dibujar el menú.
+            app.repo.pendingTransfers.collectAsState().value
             moduleItems(ws).filter { (it.screen == null || app.allows(it.screen)) && it.visible(app) && (closed || it.section != "ADMINISTRACIÓN" && it.screen !in ADMIN_SCREENS) }.forEach { item ->
                 item.section?.let { Text(it, color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                     modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp)) }
@@ -318,7 +323,7 @@ fun MainMenuOverlay(app: AppState, sideBar: @Composable () -> Unit) {
 }
 
 /** Pantallas de Administración: en un lavadero o centro de masajes que no es su tipo de negocio, van en el menú del programa. */
-private val ADMIN_SCREENS = setOf<Screen>(Screen.Cash, Screen.Payables, Screen.Employees, Screen.Users, Screen.Fiscal, Screen.Settings, Screen.MyPlan, Screen.More)
+private val ADMIN_SCREENS = setOf<Screen>(Screen.Cash, Screen.Banks, Screen.Payables, Screen.Employees, Screen.Users, Screen.Fiscal, Screen.Settings, Screen.MyPlan, Screen.More)
 
 /** Quién usa la app, al pie del menú del módulo: cambiar de usuario o de negocio. */
 @Composable

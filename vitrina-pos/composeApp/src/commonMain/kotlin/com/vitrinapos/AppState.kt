@@ -179,6 +179,10 @@ sealed interface Screen {
         val items: Map<Long, Double> = emptyMap(),
     ) : Screen
     data object Cash : Screen
+    /** Caja y bancos: la caja de cada equipo, los bancos, las tarjetas por depositar y las transferencias por confirmar. */
+    data object Banks : Screen
+    /** Una cuenta de Caja y bancos con sus movimientos. */
+    data class BankAccount(val id: Long) : Screen
     data object StockMoves : Screen
     data object Network : Screen
     data object Branches : Screen
@@ -543,6 +547,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartQuoteId by mutableStateOf<Long?>(null)
     /** Forma de pago con la que abre el cobro (por ejemplo, "Venderle a crédito" desde la ficha del cliente). */
     var cartPayMethod by mutableStateOf<String?>(null)
+    /** Pago combinado con que abre el cobro (cada forma con su monto); vacío = empieza con efectivo y transferencia. */
+    val cartPays = mutableStateListOf<com.vitrinapos.data.PayPart>()
     /** Tarjetas de regalo de monto con que se paga esta venta. */
     val cartGiftPays = mutableStateListOf<com.vitrinapos.data.GiftPay>()
     /** Depósitos pagados en línea (ids de cobros) que se descuentan de esta venta. */
@@ -783,7 +789,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
     }
 
     // ---------- Lavadero ----------
@@ -1051,6 +1057,9 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.EmployeeAdvances, Screen.EmployeeVacations -> listOf(Permission.USERS)
         Screen.PaymentsReceived -> listOf(Permission.SALES_HISTORY, Permission.SETTINGS)
         Screen.Cash -> listOf(Permission.CASH)
+        // Caja y bancos: quien maneja la caja la ve (sin los saldos de los bancos); los bancos, con su permiso.
+        Screen.Banks -> listOf(Permission.CASH, Permission.BANKS)
+        is Screen.BankAccount -> listOf(Permission.BANKS)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)
         is Screen.RepairDeliver -> listOf(Permission.WORKSHOP_DELIVER)
         Screen.RepairStatuses -> listOf(Permission.SETTINGS)

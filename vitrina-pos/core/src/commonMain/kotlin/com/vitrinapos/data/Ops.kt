@@ -115,6 +115,11 @@ sealed class Op {
          */
         val taxRate: Double? = null,
         val pricesIncludeTax: Boolean? = null,
+        /**
+         * Pago combinado (Caja y bancos): cada forma con su monto (la suma es lo que falta después de regalo, depósitos y seguro).
+         * Vacío en equipos viejos y en cobros de una sola forma sin cuenta elegida: se usa [paymentMethod] y [received] como siempre.
+         */
+        val pays: List<PayPart> = emptyList(),
     ) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
@@ -170,6 +175,8 @@ sealed class Op {
          * no lo rechaza; aplica lo que se debe y deja el resto anotado para devolverlo o tenerlo a favor del cliente.
          */
         val offline: Boolean = false,
+        /** Abono por transferencia: la cuenta del negocio a donde llegó (null = la predeterminada). */
+        val accountId: Long? = null,
     ) : Op()
 
     /** Centro de masajes: el cliente usa una sesión de su paquete. Devuelve el id del uso (para el ticket). */
@@ -358,7 +365,37 @@ sealed class Op {
     data class ReturnSale(
         val saleId: Long, val lines: List<ReturnLine>, val reason: String, val refundMethod: String, val deviceId: String, val user: String,
         val authorizedBy: String = "",
+        /** Reembolso repartido (venta con pago combinado): cada forma con su monto. Vacío = todo con [refundMethod]. */
+        val refunds: List<PayPart> = emptyList(),
     ) : Op()
+
+    // ---------- Caja y bancos (Fase 1) ----------
+
+    /** Crea o cambia una cuenta del negocio (banco o tarjetas por depositar). Devuelve su id. */
+    @Serializable @SerialName("bankAccount")
+    data class SaveBankAccount(
+        val id: Long?, val kind: String, val name: String, val accountType: String, val last4: String, val opening: Long,
+        val active: Boolean, val isDefault: Boolean, val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Deposita efectivo de la caja abierta de un equipo en un banco (con su boleta). Devuelve el id del movimiento. */
+    @Serializable @SerialName("bankDeposit")
+    data class DepositCash(
+        val deviceId: String, val accountId: Long, val amount: Long, val doc: String, val note: String = "", val user: String = "",
+        /** Cuándo se hizo en el equipo. */
+        val at: Long? = null,
+    ) : Op()
+
+    /** Pasa dinero de una cuenta a otra (por ejemplo, de "Tarjetas por depositar" al banco). Devuelve el id del movimiento de entrada. */
+    @Serializable @SerialName("bankMoveMoney")
+    data class MoveMoney(val fromId: Long, val toId: Long, val amount: Long, val note: String = "", val user: String = "", val at: Long? = null) : Op()
+
+    /**
+     * Revisión de una transferencia: llegó ([Banks.CONFIRMED]), no llegó ([Banks.MISSING]) o, si no llegó y era a consumidor
+     * final, se resolvió a mano ([Banks.RESOLVED]).
+     */
+    @Serializable @SerialName("bankCheck")
+    data class CheckTransfer(val moveId: Long, val status: String, val note: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null) : Op()
 
     /** Lavadero: un turno nuevo (la nube le da su número del día y su código) o cambiar sus datos. Devuelve su id. */
     @Serializable @SerialName("washTicket")
@@ -710,6 +747,7 @@ enum class Permission(val title: String, val detail: String) {
     VOID_SALES("Anular ventas", "Anular ventas y emitir notas de crédito"),
     RETURNS("Devoluciones", "Recibir devoluciones de una venta (todo o parte) y reembolsar"),
     CASH("Caja", "Abrir y cerrar la caja"),
+    BANKS("Caja y bancos", "Ver los saldos de los bancos, crear cuentas, mover dinero y confirmar transferencias"),
     REPORTS("Reportes y ganancias", "Ver reportes, ganancias y costos"),
     AUDIT("Ver actividad", "Quién cambió precios, permisos, caja, anulaciones y borrados"),
     WORKSHOP("Taller", "Recibir equipos y cambiar su estado"),

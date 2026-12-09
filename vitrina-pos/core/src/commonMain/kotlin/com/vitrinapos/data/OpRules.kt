@@ -68,6 +68,9 @@ object OpRules {
         is Op.SetAutoPay -> listOf(Permission.COLLECT, Permission.SELL)
         is Op.AutoPayLink, is Op.AutoPayCard, is Op.AutoPayRemove, is Op.AutoPayCharge, is Op.AutoPayResult, is Op.AutoPayRenew, is Op.AutoPayState -> listOf(Permission.SETTINGS)
         is Op.RefundPayment -> listOf(Permission.VOID_SALES)
+        // Caja y bancos: las cuentas, mover dinero y revisar transferencias, con su permiso; depositar el efectivo, también quien maneja la caja.
+        is Op.SaveBankAccount, is Op.MoveMoney, is Op.CheckTransfer -> listOf(Permission.BANKS)
+        is Op.DepositCash -> listOf(Permission.BANKS, Permission.CASH)
     }
 
     /** Operaciones que solo hace la nube: un equipo no puede decir que un cobro con tarjeta se aprobó. */
@@ -91,7 +94,8 @@ object OpRules {
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
-        if (op is Op.RecordSale && op.paymentMethod == PaymentMethods.CREDIT && !can(user, Permission.SELL_CREDIT)) return "No tienes permiso para vender a crédito"
+        if (op is Op.RecordSale && (op.paymentMethod == PaymentMethods.CREDIT || op.pays.any { it.method == PaymentMethods.CREDIT }) && !can(user, Permission.SELL_CREDIT))
+            return "No tienes permiso para vender a crédito"
         return null
     }
 
@@ -129,6 +133,10 @@ object OpRules {
             // Desde un equipo del negocio: es del mostrador (las de la página pública entran por otra puerta).
             is Op.CreateBooking -> op.copy(user = name, source = BookingSource.COUNTER, withDeposit = false)
             is Op.RefundPayment -> op.copy(user = name)
+            is Op.SaveBankAccount -> op.copy(user = name)
+            is Op.DepositCash -> op.copy(user = name, deviceId = deviceId)
+            is Op.MoveMoney -> op.copy(user = name)
+            is Op.CheckTransfer -> op.copy(user = name, deviceId = deviceId)
             is Op.CancelPayLink -> op.copy(user = name)
             is Op.SetAutoPay -> op.copy(user = name)
             is Op.SetBookingStatus -> op.copy(user = name, by = name)

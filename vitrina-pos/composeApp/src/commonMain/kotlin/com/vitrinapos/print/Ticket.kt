@@ -220,6 +220,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             s: AppSettings, sale: Sale, items: List<SaleItem>, reprint: Boolean = false, repair: com.vitrinapos.db.RepairOrder? = null,
             ecf: com.vitrinapos.db.EcfDoc? = null, branch: com.vitrinapos.db.Branch? = null,
             insurance: com.vitrinapos.db.InsuranceAuth? = null,
+            /** Formas de pago de la venta (pago combinado): cada una con su monto. Vacío = como antes, con la forma de la venta. */
+            pays: List<com.vitrinapos.db.SalePay> = emptyList(),
         ): Ticket {
             val t = of(s)
             val modern = t.design == Design.MODERN
@@ -304,7 +306,22 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             }
             // Pago.
             val units = items.sumOf { it.qty }
-            if (sale.paymentMethod == PaymentMethods.CASH) {
+            val parts = pays.filter { it.amount > 0 }
+            if (parts.size > 1) {
+                // Pago combinado: cada forma con su monto; el vuelto sale solo del efectivo.
+                t.pair("Forma de pago", "Combinado")
+                parts.forEach { p ->
+                    t.pair(p.method + (if (p.method == PaymentMethods.TRANSFER && p.ref.isNotBlank()) " ref ${p.ref}" else ""), Money.plain(p.amount))
+                    if (p.method == PaymentMethods.CASH) {
+                        t.pair("  Recibido", Money.plain(p.received.coerceAtLeast(p.amount)))
+                        t.pair(if (modern) "  Su cambio" else "  Vuelto", Money.plain((p.received - p.amount).coerceAtLeast(0)), Style.Bold)
+                    }
+                }
+                if (sale.balance > 0) {
+                    t.pair("Pendiente", Money.plain(sale.balance), Style.Bold)
+                    sale.dueAt?.let { t.pair("Vence", Time.date(it)) }
+                }
+            } else if (sale.paymentMethod == PaymentMethods.CASH) {
                 t.pair(if (modern) "Pago en efectivo" else "Efectivo", Money.plain(sale.received))
                 t.pair(if (modern) "Su cambio" else "Cambio", Money.plain(sale.changeDue), Style.Bold)
             } else if (sale.paymentMethod == PaymentMethods.CREDIT) {
@@ -343,7 +360,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 t.center("______________________________".take(t.width - 4))
                 t.center("Firma del afiliado")
             }
-            if (sale.paymentMethod == PaymentMethods.CREDIT && !reprint) {
+            if ((sale.paymentMethod == PaymentMethods.CREDIT || parts.any { it.method == PaymentMethods.CREDIT }) && !reprint) {
                 t.blank(); t.blank()
                 t.center("______________________________".take(t.width - 4))
                 t.center("Firma del cliente")
@@ -380,6 +397,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (sm.outs > 0) t.pair("Gastos y retiros", "-" + Money.plain(sm.outs))
             if (sm.collected > 0) t.pair("Abonos en efectivo", Money.plain(sm.collected))
             if (sm.refunds > 0) t.pair("Devoluciones", "-" + Money.plain(sm.refunds))
+            if (sm.deposits > 0) t.pair("Depositado al banco", "-" + Money.plain(sm.deposits))
             t.pair("Debe haber", Money.plain(sm.expected), Style.Bold)
             t.separator()
             if (bills.isNotEmpty()) {

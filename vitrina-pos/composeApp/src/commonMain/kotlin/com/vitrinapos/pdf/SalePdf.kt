@@ -25,7 +25,7 @@ import kotlin.math.roundToLong
 object SalePdf {
     fun fileName(sale: Sale, ecf: EcfDoc?) = if (ecf != null) "${ecf.encf}.pdf" else "Factura ${Ticket.saleCode(sale.number.coerceAtLeast(0))}.pdf"
 
-    fun doc(s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?): DocPdf.Doc {
+    fun doc(s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, pays: List<com.vitrinapos.db.SalePay> = emptyList()): DocPdf.Doc {
         val rows = items.map {
             val imei = it.serials.split(',').filter { sn -> sn.isNotBlank() }
             DocPdf.Row(it.code, it.name + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,
@@ -37,7 +37,15 @@ object SalePdf {
         val buyerName = ecf?.buyerName?.ifBlank { null } ?: client?.name ?: sale.clientName
         val buyerId = ecf?.buyerRnc?.ifBlank { null } ?: client?.docId?.ifBlank { null }
         val idLabel = { id: String -> if (TaxId.digits(id).length == 11) "Cédula" else "RNC" }
-        val payment = if (sale.paymentMethod == PaymentMethods.CASH)
+        val parts = pays.filter { it.amount > 0 }
+        val payment = if (parts.size > 1) parts.joinToString("\n") { p ->
+            "${p.method}: ${Money.plain(p.amount)}" + when (p.method) {
+                PaymentMethods.CASH -> "  ·  recibido ${Money.plain(p.received.coerceAtLeast(p.amount))}  ·  vuelto ${Money.plain((p.received - p.amount).coerceAtLeast(0))}"
+                PaymentMethods.TRANSFER -> if (p.ref.isNotBlank()) "  ·  ref. ${p.ref}" else ""
+                PaymentMethods.CREDIT -> sale.dueAt?.let { "  ·  vence el ${Time.date(it)}" } ?: ""
+                else -> ""
+            }
+        } else if (sale.paymentMethod == PaymentMethods.CASH)
             "Efectivo: recibido ${Money.plain(sale.received)}  ·  cambio ${Money.plain(sale.changeDue)}" else "Pagado con ${sale.paymentMethod.lowercase()}."
         val fiscal = ecf?.let { d ->
             val issued = EcfIssued(d.type.toInt(), d.encf, "", d.securityCode, d.signedAt, d.total, d.buyerRnc)
@@ -67,7 +75,7 @@ object SalePdf {
                 Triple("Fecha", Time.dateTime(sale.createdAt), false),
                 Triple("Venta", number, true).takeIf { ecf != null },
                 sale.userName.ifBlank { s.sellerName }.takeIf { it.isNotBlank() }?.let { Triple("Atendió", it, false) },
-                Triple("Forma de pago", if (sale.paymentMethod == PaymentMethods.CASH) "Efectivo" else sale.paymentMethod, false),
+                Triple("Forma de pago", if (parts.size > 1) PaymentMethods.COMBINED else if (sale.paymentMethod == PaymentMethods.CASH) "Efectivo" else sale.paymentMethod, false),
             ),
             rows = rows,
             amounts = DocPdf.amounts(s, sale.gross, sale.discount, sale.tax, sale.total, exempt, byRate),
@@ -87,8 +95,8 @@ object SalePdf {
         businessTagline = s.fiscalName.takeIf { it.isNotBlank() && it != s.businessName } ?: s.businessTagline,
     )
 
-    fun draw(c: PdfCanvas, s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, logo: File?) =
-        DocPdf.draw(c, issuer(s, ecf), logo, doc(s, sale, items, client, ecf))
+    fun draw(c: PdfCanvas, s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, logo: File?, pays: List<com.vitrinapos.db.SalePay> = emptyList()) =
+        DocPdf.draw(c, issuer(s, ecf), logo, doc(s, sale, items, client, ecf, pays))
 
     /** Tasa de una línea (null si es exenta). */
     internal fun rateOf(s: AppSettings, taxable: Long, rate: Double?): Double? =
