@@ -224,8 +224,9 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
                         }
                         Row(verticalAlignment = Alignment.Top) {
                             Icon(Icons.Rounded.Lock, null, tint = ex.muted, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-                            Text(if (method == "paypal") "Entras a tu cuenta de PayPal (o pagas con tarjeta ahí). PayPal cobra en dólares; tu banco puede aplicar su propia tasa."
-                                else "Escribes tu tarjeta en la página segura del banco (${v.cardBy}). Vitrina POS nunca ve tus datos.", fontSize = 12.sp, color = ex.muted)
+                            Text((if (method == "paypal") "Entras a tu cuenta de PayPal (o pagas con tarjeta ahí). PayPal cobra en dólares; tu banco puede aplicar su propia tasa."
+                                else "Escribes tu tarjeta en la página segura del banco (${v.cardBy}). Vitrina POS nunca ve tus datos.") +
+                                (if (v.autoAvailable && v.autoRenew == null) " Ahí puedes dejar marcada «Guardar la tarjeta y renovar sola»." else ""), fontSize = 12.sp, color = ex.muted)
                         }
                     }
                     if (method == "transferencia" && opt != null) Button(onClick = { transferStep = true }, Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
@@ -332,7 +333,7 @@ fun PaymentHistory(list: List<PaymentInfo>, onReceipt: ((PaymentInfo) -> Unit)? 
                     Text("${Time.shortDate(p.at)} · ${monthsText(p.months)}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Text(
                         listOfNotNull(
-                            when (p.method) { "azul", "tarjeta-azul", "tarjeta-cardnet" -> "Tarjeta"; "paypal" -> "PayPal"; "practica" -> "Práctica"; "manual" -> "Registrado"; else -> "Transferencia" },
+                            if (p.auto) "Automático" else when (p.method) { "azul", "tarjeta-azul", "tarjeta-cardnet" -> "Tarjeta"; "paypal" -> "PayPal"; "practica" -> "Práctica"; "manual" -> "Registrado"; else -> "Transferencia" },
                             p.card.takeIf { it.isNotBlank() && it != "PayPal" }, p.usd.takeIf { it > 0 }?.let { usdText(it) },
                             p.until?.let { "hasta el ${Time.shortDate(it)}" }, p.note.takeIf { it.isNotBlank() && p.state == "rechazado" },
                         ).joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted,

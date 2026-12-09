@@ -629,8 +629,11 @@ case "$P" in
   paypal) KEYS="PAYPAL_CLIENT_ID PAYPAL_SECRET PAYPAL_ENV" ;;
   *) echo "Uso: vitrina-cobros azul | cardnet | paypal   (o: vitrina-cobros quitar paypal)"; exit 1 ;;
 esac
+# Renovación automática con Azul (opcional): acceso a su API y certificado de cliente.
+EXTRA="AZUL_AUTH1 AZUL_AUTH2 AZUL_CERT AZUL_CERT_CLAVE"
 if [ "$QUITAR" = 1 ]; then
   for k in $KEYS; do sed -i "/^$k=/d" "$ENVF"; done
+  if [ "$P" = azul ]; then for k in $EXTRA; do sed -i "/^$k=/d" "$ENVF"; done; rm -f /etc/vitrina/azul-cliente.p12; fi
   systemctl restart vitrina; echo "Claves de $P quitadas."; exit 0
 fi
 printf '\n\033[1;32mClaves de %s para cobrar los planes de Vitrina POS\033[0m\n' "$P"
@@ -652,11 +655,45 @@ case "$P" in
     VALS=("$A" "$B" "$C") ;;
 esac
 for v in "${VALS[@]}"; do [ -n "$v" ] || { echo "Falta un dato. No se cambió nada."; exit 1; }; done
+AUTO=0
+if [ "$P" = azul ]; then
+  echo
+  echo "Renovación automática (opcional): para cobrar solo con la tarjeta guardada, Azul te da aparte el acceso a su API"
+  echo "(Auth1 y Auth2) y un certificado de cliente. Si todavía no los tienes, deja esto en blanco (Enter): se sigue"
+  echo "mandando el aviso con el enlace de pago, como hasta ahora."
+  A1=$(secreto "Auth1 del API de Azul")
+  if [ -n "$A1" ]; then
+    A2=$(secreto "Auth2 del API de Azul"); [ -n "$A2" ] || { echo "Falta Auth2. No se cambió nada."; exit 1; }
+    R=$(pedir "Ruta del certificado de Azul (.p12 o .pfx; o .crt/.pem con su llave .key)")
+    [ -f "$R" ] || { echo "No existe ese archivo. No se cambió nada."; exit 1; }
+    DEST=/etc/vitrina/azul-cliente.p12
+    case "$R" in
+      *.p12|*.pfx|*.P12|*.PFX)
+        CL=$(secreto "Contraseña del certificado (Enter si no tiene)")
+        CL="$CL" openssl pkcs12 -in "$R" -passin env:CL -noout 2>/dev/null || CL="$CL" openssl pkcs12 -legacy -in "$R" -passin env:CL -noout 2>/dev/null \
+          || { echo "Esa contraseña no abre el certificado. No se cambió nada."; exit 1; }
+        install -m 640 -o root -g vitrina "$R" "$DEST" ;;
+      *)
+        K=$(pedir "Ruta de la llave privada del certificado (.key)")
+        [ -f "$K" ] || { echo "No existe ese archivo. No se cambió nada."; exit 1; }
+        CL=$(openssl rand -hex 16)
+        CL="$CL" openssl pkcs12 -export -in "$R" -inkey "$K" -out "$DEST.nuevo" -passout env:CL || { rm -f "$DEST.nuevo"; echo "No se pudo preparar el certificado. No se cambió nada."; exit 1; }
+        install -m 640 -o root -g vitrina "$DEST.nuevo" "$DEST"; rm -f "$DEST.nuevo" ;;
+    esac
+    AUTO=1
+  fi
+fi
 i=0; for k in $KEYS; do sed -i "/^$k=/d" "$ENVF"; printf '%s=%s\n' "$k" "${VALS[$i]}" >> "$ENVF"; i=$((i+1)); done
+if [ "$AUTO" = 1 ]; then
+  for k in $EXTRA; do sed -i "/^$k=/d" "$ENVF"; done
+  printf 'AZUL_AUTH1=%s\nAZUL_AUTH2=%s\nAZUL_CERT=%s\nAZUL_CERT_CLAVE=%s\n' "$A1" "$A2" "$DEST" "$CL" >> "$ENVF"
+fi
 systemctl restart vitrina
 printf 'Reiniciando el servidor'
 for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/salud >/dev/null && break; printf '.'; sleep 2; done; echo
 echo "Listo: claves de $P guardadas. En el panel → Cobros verás «Claves puestas» y ahí lo enciendes."
+[ "$AUTO" = 1 ] && echo "Renovación automática con Azul: acceso al API y certificado guardados (no se muestran)."
+exit 0
 COBROS
 
 paso "7/8 Copia de la base central antes de actualizar"

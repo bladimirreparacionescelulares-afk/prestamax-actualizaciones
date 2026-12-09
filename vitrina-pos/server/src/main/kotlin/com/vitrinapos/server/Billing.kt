@@ -32,6 +32,8 @@ data class AdminBilling(
     val pending: List<PaymentInfo>, val recent: List<PaymentInfo>, val settings: BillingSettings,
     /** Pagos en línea sin terminar, cancelados o de práctica de los últimos días (para verificarlos con el banco o aprobarlos a mano). */
     val online: List<PaymentInfo> = emptyList(),
+    /** Renovaciones automáticas (Cobros 2). */
+    val auto: AutoAdmin? = null,
 )
 
 /**
@@ -73,7 +75,7 @@ class Billing(private val s: VitrinaServer) {
     fun cardProvider(): String = control.setting("cobro.tarjetaProv")?.takeIf { it in Payments.providers } ?: Payments.AZUL
 
     /** ¿Se puede cobrar con tarjeta ahora? (el proveedor elegido tiene claves, o es la práctica encendida). */
-    private fun cardReady() = flag("cobro.tarjeta", true) && cardProvider().let { if (it == Payments.PRACTICE) practiceOn() else platformCreds(it) != null }
+    fun cardReady() = flag("cobro.tarjeta", true) && cardProvider().let { if (it == Payments.PRACTICE) practiceOn() else platformCreds(it) != null }
     private fun paypalReady() = flag("cobro.paypal", true) && rate() > 0 && (paypalOn() || practiceOn())
 
     fun settings() = BillingSettings(accounts(), graceDays(), remindersOn(), azulOn(), paypalOn(), cardnetOn(),
@@ -121,10 +123,34 @@ class Billing(private val s: VitrinaServer) {
             val a = amount(business, m)
             PayOption(m, a, newUntil(business, m), saving = ((monthly + extras.sumOf { it.second }) * m - a).coerceAtLeast(0), usd = usd(a))
         }
+        val auto = s.autoRenew
         return BillingView(plan?.id.orEmpty(), plan?.name.orEmpty(), e.state, e.until, monthly + extras.sumOf { it.second }, monthly,
             extras.map { (m, p) -> (MODULE_NAMES[m] ?: m) to p }, options, methods(), accounts(), graceDays(), control.paymentsOf(business),
-            if (paypalReady()) rate() else 0, Payments.providerName(cardProvider()))
+            if (paypalReady()) rate() else 0, Payments.providerName(cardProvider()),
+            autoRenew = runCatching { auto.info(business) }.getOrNull(), autoAvailable = canSaveCard() || canSavePaypal(),
+            cardChange = if (canChangeCardFree()) "sin-cobro" else "proximo-pago")
     }
+
+    // ---------- Guardar la tarjeta para renovar solo (Cobros 2) ----------
+
+    /** ¿Al pagar con tarjeta se puede ofrecer "Guardar la tarjeta y renovar sola"? (Azul con el API para cobrar después, o la práctica). CardNET no guarda tarjetas. */
+    fun canSaveCard(): Boolean = s.autoRenew.on() && cardReady() && when (cardProvider()) {
+        Payments.AZUL -> s.autoRenew.ready(Payments.AZUL)
+        Payments.PRACTICE -> practiceOn()
+        else -> false
+    }
+    fun canSavePaypal(): Boolean = s.autoRenew.on() && paypalReady() && (s.autoRenew.ready(Payments.PAYPAL) || practiceOn())
+    /** "Cambiar tarjeta" sin cobrar nada: Azul (guardar sin venta) o la práctica. */
+    fun canChangeCardFree(): Boolean = canSaveCard()
+
+    private fun offerSave(p: PaymentInfo): Boolean = p.state == "en_linea" && when (p.method) {
+        "tarjeta-azul" -> canSaveCard()
+        "paypal" -> canSavePaypal() && paypalOn()
+        "practica" -> s.autoRenew.on() && practiceOn()
+        else -> false
+    }
+
+    fun paypalKeysOrNull(): PayEngine.PaypalKeys? = paypalCreds()?.let { (id, secret) -> PayEngine.PaypalKeys(id, secret, paypalLive()) }
 
     fun methods(): List<String> = listOfNotNull("tarjeta".takeIf { cardReady() }, "paypal".takeIf { paypalReady() }, "transferencia".takeIf { accounts().isNotBlank() })
 
@@ -164,14 +190,36 @@ class Billing(private val s: VitrinaServer) {
     fun page(tok: String, origin: String, ip: String): Page {
         val p = paymentOf(tok)
         if (p.state != "en_linea") return Page(resultPage(p))
+        // Primero la página "Pagar tu plan" con la casilla "Guardar la tarjeta y renovar sola" (marcada). Al tocar Pagar se sigue en [go].
+        if (offerSave(p)) {
+            val paypal = p.method == "paypal" || (p.method == "practica" && p.usd > 0)
+            val bank = when (p.method) { "tarjeta-azul" -> "Azul"; "paypal" -> "PayPal"; else -> "práctica" }
+            return Page(PayHtml.payPlan("Plan ${control.plan(p.plan)?.name ?: p.plan} · ${months(p.months)} · " + (if (p.usd > 0) usdText(p.usd) + " (" + money(p.amount) + ")" else money(p.amount)),
+                if (paypal) AutoRenew.consentTextPaypal(p.months) else AutoRenew.consentText(p.months), paypal, bank, "/v1/pago-plan/$tok/ir"))
+        }
+        return proceed(p, tok, origin, ip, false)
+    }
+
+    /** El dueño tocó Pagar en la página del plan: se anota si pidió guardar la tarjeta (con su IP y el texto que vio) y se sigue al banco. */
+    fun go(tok: String, origin: String, ip: String, save: Boolean): Page {
+        val p = paymentOf(tok)
+        if (p.state != "en_linea") return Page(resultPage(p))
+        val keep = save && offerSave(p)
+        val paypal = p.method == "paypal" || (p.method == "practica" && p.usd > 0)
+        control.setPaymentSave(p.id, keep, ip, if (!keep) "" else if (paypal) AutoRenew.consentTextPaypal(p.months) else AutoRenew.consentText(p.months))
+        return proceed(p, tok, origin, ip, keep)
+    }
+
+    private fun proceed(p: PaymentInfo, tok: String, origin: String, ip: String, save: Boolean): Page {
         val back = "$origin/v1/pago-plan/$tok"
         val who = control.business(p.businessId)?.name.orEmpty()
         val concept = "Plan ${control.plan(p.plan)?.name ?: p.plan} · ${months(p.months)}"
         return when (p.method) {
-            "practica" -> Page(PayHtml.practiceFor("Vitrina POS", "$concept · $who", if (p.usd > 0) usdText(p.usd) + " (" + money(p.amount) + ")" else money(p.amount), "$back/practica"))
+            "practica" -> Page(PayHtml.practiceFor("Vitrina POS", "$concept · $who", if (p.usd > 0) usdText(p.usd) + " (" + money(p.amount) + ")" else money(p.amount), "$back/practica",
+                cards = if (save && p.usd == 0L) AutoRenew.PRACTICE_CARDS else emptyList()))
             "tarjeta-azul" -> {
                 val c = platformCreds(Payments.AZUL) ?: throw ApiError(HttpStatusCode.Gone, "El pago con tarjeta no está disponible ahora")
-                Page(PayHtml.redirect("Azul", PayEngine.azulPage(c.env), PayEngine.azulForm(c, p.order, p.amount, "$back/aprobado", "$back/rechazado", "$back/cancelado")))
+                Page(PayHtml.redirect("Azul", PayEngine.azulPage(c.env), PayEngine.azulForm(c, p.order, p.amount, "$back/aprobado", "$back/rechazado", "$back/cancelado", save)))
             }
             "tarjeta-cardnet" -> {
                 val c = platformCreds(Payments.CARDNET) ?: throw ApiError(HttpStatusCode.Gone, "El pago con tarjeta no está disponible ahora")
@@ -180,7 +228,7 @@ class Billing(private val s: VitrinaServer) {
                 Page(PayHtml.redirect("CardNET", PayEngine.cardnetBase(c.env) + "/authorize", linkedMapOf("SESSION" to session)))
             }
             "paypal" -> {
-                val (orderId, approve) = paypalCreate(p.order, p.usd, "$concept · $who", "$back/vuelta", "$back/cancelado")
+                val (orderId, approve) = s.pay.paypalCreate(paypalKeys(), p.order, p.usd, "$concept · $who", "$back/vuelta", "$back/cancelado", vault = save)
                 control.setPaymentSession(p.id, orderId)
                 Page(redirect = approve)
             }
@@ -196,7 +244,11 @@ class Billing(private val s: VitrinaServer) {
         val o: PayOutcome? = when {
             p.method == "practica" -> if (res == "cancelado") PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
                 else if (!practiceOn()) PayOutcome(Payments.DECLINED, message = "La práctica está apagada")
-                else if (params["r"] == "ok") PayOutcome(Payments.APPROVED, "PR" + Secure.digits(4), if (p.usd > 0) "PayPal (práctica)" else "Visa ••1111", "PRACTICA")
+                else if (params["r"] == "ok") {
+                    // Práctica con "guardar la tarjeta": se guarda una clave simulada de la tarjeta de prueba elegida.
+                    val v = if (control.paymentSave(p.id) != null) (if (p.usd > 0) VaultCard("PRUEBA-PP-" + Secure.code(10), "PayPal", "(práctica)", "") else AutoRenew.practiceVault(params["tarjeta"].orEmpty())) else null
+                    PayOutcome(Payments.APPROVED, "PR" + Secure.digits(4), if (p.usd > 0) "PayPal (práctica)" else v?.let { "Visa ••${it.last4}" } ?: "Visa ••1111", "PRACTICA", vault = v)
+                }
                 else PayOutcome(Payments.DECLINED, message = "Fondos insuficientes (práctica)")
             // Volvió por "cancelar": se le pregunta al banco por si igual se cobró (Azul no tiene consulta).
             res == "cancelado" -> gatewayStatus(p)?.takeIf { it.status == Payments.APPROVED } ?: PayOutcome(Payments.DECLINED, message = "Cancelaste el pago")
@@ -222,9 +274,17 @@ class Billing(private val s: VitrinaServer) {
      */
     private fun settle(p: PaymentInfo, o: PayOutcome) {
         if (o.status == Payments.APPROVED) {
-            if (p.method == "practica") { control.onlinePractice(p.id, o.card, o.ref); return }
-            if (control.onlineApproved(p.id, o.card, o.ref.ifBlank { o.authCode })) approve(p.id, "Pagado en línea" + (if (o.authCode.isNotBlank()) " · autorización ${o.authCode}" else ""))
+            if (p.method == "practica") { if (control.onlinePractice(p.id, o.card, o.ref)) keepCard(p, o); return }
+            if (control.onlineApproved(p.id, o.card, o.ref.ifBlank { o.authCode })) {
+                keepCard(p, o)
+                approve(p.id, "Pagado en línea" + (if (o.authCode.isNotBlank()) " · autorización ${o.authCode}" else ""))
+            }
         } else control.onlineFailed(p.id, o.message)
+    }
+
+    /** Si el dueño dejó marcada "Guardar la tarjeta", se guarda la clave que devolvió el banco (nunca el número). */
+    private fun keepCard(p: PaymentInfo, o: PayOutcome) {
+        if (o.vault != null) runCatching { s.autoRenew.saveFromPayment(p.id, o) }.onFailure { log.error("No se pudo guardar la tarjeta del pago {}", p.id, it) }
     }
 
     /** Pregunta al banco cómo terminó un pago del plan (CardNET o PayPal; sin cobrar nada). null = no se pudo saber o no hay consulta (Azul). */
@@ -272,6 +332,7 @@ class Billing(private val s: VitrinaServer) {
         val o = gatewayStatus(p) ?: return false
         if (o.status == Payments.APPROVED) {
             if (!control.onlineApproved(p.id, o.card, o.ref.ifBlank { o.authCode })) return false
+            keepCard(p, o)
             return approve(p.id, "Pagado en línea · confirmado por la revisión" + (if (o.authCode.isNotBlank()) " · autorización ${o.authCode}" else "")).state == "aprobado"
         }
         // El banco dice que no se cobró: se cierra (después de una hora, por si el cliente todavía está en la página del banco).
@@ -304,6 +365,73 @@ class Billing(private val s: VitrinaServer) {
         s.pay.paypalCreate(paypalKeys(), order, usd, description, returnUrl, cancelUrl)
     fun paypalCapture(orderId: String, usd: Long) = s.pay.paypalCapture(paypalKeys(), orderId, usd)
 
+    // ---------- Cambiar la tarjeta guardada sin cobrar (Azul "guardar sin venta" o práctica) ----------
+
+    private fun cardTok(business: Long, exp: Long) = "$business.$exp.${sign("tarjeta-plan|$business|$exp")}"
+    private fun cardTokBusiness(tok: String, now: Long = System.currentTimeMillis()): Long {
+        val parts = tok.split('.')
+        val biz = parts.getOrNull(0)?.toLongOrNull(); val exp = parts.getOrNull(1)?.toLongOrNull()
+        if (parts.size != 3 || biz == null || exp == null || !Secure.same(parts[2], sign("tarjeta-plan|$biz|$exp")))
+            throw ApiError(HttpStatusCode.NotFound, "Ese enlace no existe")
+        if (exp < now) throw ApiError(HttpStatusCode.Gone, "Este enlace venció: vuelve a Vitrina POS y toca Cambiar tarjeta otra vez")
+        return biz
+    }
+
+    /** "Cambiar tarjeta": devuelve la página para guardar otra tarjeta (vale 1 hora). */
+    fun startCardChange(business: Long, origin: String): PlanPayStart {
+        if (!canChangeCardFree()) throw ApiError(HttpStatusCode.Conflict, "Para cambiar la tarjeta, paga tu próximo mes con la tarjeta nueva y deja marcada la casilla «Guardar la tarjeta»")
+        return PlanPayStart("$origin/v1/tarjeta-plan/${cardTok(business, System.currentTimeMillis() + 3_600_000L)}", 0)
+    }
+
+    private fun renewMonths(business: Long) = control.savedCard(business)?.months
+        ?: control.paymentsOf(business).firstOrNull { it.state == "aprobado" }?.months?.let { if (it == 12) 12 else 1 } ?: 1
+
+    fun cardPage(tok: String): String {
+        val biz = cardTokBusiness(tok)
+        val m = renewMonths(biz)
+        val old = control.savedCard(biz)?.let { AutoRenew.label(it.brand, it.last4) }
+        return PayHtml.saveCard(old, AutoRenew.consentText(m), cardProvider() == Payments.PRACTICE, "/v1/tarjeta-plan/$tok/ir")
+    }
+
+    /** El dueño aceptó: se anota su consentimiento (IP y hora) y se va a guardar la tarjeta (al banco o a la práctica). */
+    fun cardGo(tok: String, origin: String, ip: String, accepted: Boolean): String {
+        val biz = cardTokBusiness(tok)
+        if (!accepted) return PayHtml.result(false, "No se guardó la tarjeta", "Para guardarla hay que marcar la casilla. Vuelve a Vitrina POS y toca Cambiar tarjeta otra vez.")
+        if (!canChangeCardFree()) throw ApiError(HttpStatusCode.Gone, "Guardar la tarjeta no está disponible ahora")
+        control.setSetting("tarjeta.acepto.$biz", "${tok.split('.')[1]}|${ip.take(60)}|${System.currentTimeMillis()}")
+        val back = "$origin/v1/tarjeta-plan/$tok"
+        return when (cardProvider()) {
+            Payments.AZUL -> {
+                val c = platformCreds(Payments.AZUL) ?: throw ApiError(HttpStatusCode.Gone, "El pago con tarjeta no está disponible ahora")
+                PayHtml.redirect("Azul", PayEngine.azulTokenPage(c.env), PayEngine.azulTokenForm(c, "$back/aprobado", "$back/rechazado", "$back/cancelado"))
+            }
+            else -> PayHtml.practiceFor("Vitrina POS", "Guardar una tarjeta nueva · no se cobra nada", "RD$ 0.00", "$back/practica", cards = AutoRenew.PRACTICE_CARDS)
+        }
+    }
+
+    /** Vuelta del banco (o de la práctica) al guardar la tarjeta. */
+    fun cardBack(tok: String, res: String, params: Map<String, String>): String {
+        val biz = cardTokBusiness(tok, System.currentTimeMillis() - 3_600_000L)
+        val consent = control.setting("tarjeta.acepto.$biz")?.split('|')?.takeIf { it.size == 3 && it[0] == tok.split('.')[1] }
+            ?: return PayHtml.result(false, "No se guardó la tarjeta", "Vuelve a Vitrina POS y toca Cambiar tarjeta otra vez.")
+        val o: PayOutcome = when {
+            res == "cancelado" -> return PayHtml.result(false, "No se cambió la tarjeta", "Cancelaste. Tu tarjeta guardada sigue igual.")
+            res == "practica" && cardProvider() == Payments.PRACTICE && practiceOn() ->
+                if (params["r"] == "ok") PayOutcome(Payments.APPROVED, vault = AutoRenew.practiceVault(params["tarjeta"].orEmpty()))
+                else PayOutcome(Payments.DECLINED, message = "La tarjeta no se pudo guardar (práctica)")
+            res == "aprobado" || res == "rechazado" -> platformCreds(Payments.AZUL)?.let { PayEngine.azulTokenCheck(it, params) }
+                ?: PayOutcome(Payments.DECLINED, message = "Azul no está disponible", verified = false)
+            else -> PayOutcome(Payments.DECLINED, message = "Respuesta desconocida", verified = false)
+        }
+        if (!o.verified) return PayHtml.result(false, "No pudimos confirmar la tarjeta", "Vuelve a Vitrina POS e inténtalo otra vez.")
+        val v = o.vault
+        if (o.status != Payments.APPROVED || v == null) return PayHtml.result(false, "No se guardó la tarjeta", o.message.ifBlank { "El banco no la aceptó" } + ". Tu tarjeta guardada sigue igual.")
+        val provider = if (cardProvider() == Payments.PRACTICE) Payments.PRACTICE else Payments.AZUL
+        s.autoRenew.store(biz, provider, v, renewMonths(biz), consent[1], AutoRenew.consentText(renewMonths(biz)), consent[2].toLongOrNull() ?: System.currentTimeMillis())
+        control.setSetting("tarjeta.acepto.$biz", "")
+        return PayHtml.result(true, "Tarjeta guardada", "Desde ahora tu plan se renueva con tu ${AutoRenew.label(v.brand, v.last4)}. No se cobró nada. Ya puedes volver a Vitrina POS.")
+    }
+
     /** El dueño manda el comprobante de una transferencia: queda por revisar y se te avisa por correo. */
     fun transfer(business: Long, months: Int, reference: String, image: ByteArray): PaymentInfo {
         if (months !in listOf(1, 3, 12)) throw ApiError(HttpStatusCode.BadRequest, "Elige 1, 3 o 12 meses")
@@ -333,6 +461,18 @@ class Billing(private val s: VitrinaServer) {
         if (!control.approvePayment(id, p.businessId, note, until)) return control.payment(id)!!
         val done = control.payment(id)!!
         ownerEmail(p.businessId)?.let { to ->
+            val planName = control.plan(p.plan)?.name ?: p.plan
+            if (done.auto) return@let s.mailer.send(to, "Vitrina POS · Recibo: plan $planName renovado", """
+                |Cobramos ${money(p.amount)} a tu ${done.card.ifBlank { "tarjeta guardada" }}. Pagado hasta el ${dayMonth(until)}.
+                |
+                |Negocio: ${p.businessName}
+                |Plan: $planName · ${months(p.months)} (renovación automática)
+                |Monto: ${money(p.amount)} (ITBIS incluido)
+                |Pagado hasta: ${date(until)}
+                |Recibo n.º ${p.id}
+                |
+                |Puedes cambiar o quitar la tarjeta, o apagar la renovación, en Vitrina POS → Mi plan.
+                |""".trimMargin())
             s.mailer.send(to, "Vitrina POS · Recibo de pago", """
                 |¡Gracias! Recibimos tu pago.
                 |
@@ -382,7 +522,7 @@ class Billing(private val s: VitrinaServer) {
             if (Rules.state(sub, b.suspended, now, graceDays()) == PlanState.GRACE) grace++
         }
         return AdminBilling(paid, count, due, dueCount, grace, control.payments("pendiente"), control.payments(null, 30).filter { it.state != "pendiente" }, settings(),
-            control.onlineRecent(now - 7 * 86_400_000L))
+            control.onlineRecent(now - 7 * 86_400_000L), runCatching { s.autoRenew.admin(now) }.onFailure { log.error("No se pudo leer las renovaciones", it) }.getOrNull())
     }
 
     /**
@@ -397,6 +537,8 @@ class Billing(private val s: VitrinaServer) {
             if (b.suspended) continue
             val sub = control.subscription(b.id) ?: continue
             val until = maxOf(sub.paidUntil ?: 0, sub.trialUntil ?: 0).takeIf { it > 0 } ?: continue
+            // Con la renovación automática encendida, avisan sus propios correos (3 días antes y, si falla, el del cobro).
+            if (runCatching { s.autoRenew.covers(b.id, until, now) }.getOrDefault(false)) continue
             val left = Math.ceil((until - now) / 86_400_000.0).toInt()
             val step = listOf(7, 3, 1, 0).firstOrNull { left in (if (it == 0) -graceDays()..0 else (if (it == 1) 1..1 else if (it == 3) 2..3 else 4..7)) } ?: continue
             if (control.reminderSent(b.id, until, step)) continue
@@ -436,6 +578,9 @@ class Billing(private val s: VitrinaServer) {
         fun money(c: Long) = "RD$ " + String.format(java.util.Locale.US, "%,.2f", c / 100.0)
         fun usdText(c: Long) = "US$ " + String.format(java.util.Locale.US, "%,.2f", c / 100.0)
         fun months(m: Int) = if (m == 12) "1 año" else if (m == 1) "1 mes" else "$m meses"
+        /** "5 de enero" (sin el año, para los correos cortos). */
+        fun dayMonth(ms: Long): String = java.time.format.DateTimeFormatter.ofPattern("d 'de' MMMM", java.util.Locale.forLanguageTag("es-DO"))
+            .format(Instant.ofEpochMilli(ms).atZone(Tenants.ZONE))
         fun date(ms: Long): String = java.time.format.DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", java.util.Locale.forLanguageTag("es-DO"))
             .format(Instant.ofEpochMilli(ms).atZone(Tenants.ZONE))
     }

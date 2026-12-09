@@ -19,6 +19,11 @@ button,.btn{display:block;width:100%;border:0;border-radius:12px;padding:15px;fo
 .ok{background:#127a5c;color:#fff}.no{background:#fff;color:#b3261e;border:2px solid #e3b4b0}.go{background:#1c3d6e;color:#fff}
 .spin{width:42px;height:42px;border:4px solid #cfd9e6;border-top-color:#1c3d6e;border-radius:50%;margin:40px auto 18px;animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}.ctr{text-align:center}
+.card{background:#fff;border-radius:18px;padding:20px 18px;margin:18px 14px;box-shadow:0 2px 10px rgba(20,32,43,.08)}
+.card h1{font-size:21px;margin:0 0 2px}.save{display:flex;gap:12px;align-items:flex-start;background:#e2f3ee;border-radius:14px;padding:14px;margin:16px 0;cursor:pointer}
+.save input{width:22px;height:22px;margin:1px 0 0;accent-color:#11796a;flex:none}.save b{display:block;font-size:15px}.save span{display:block;font-size:13px;color:#4b5b57;margin-top:3px;line-height:1.4}
+.pay{background:#11796a;color:#fff}.lock{font-size:12.5px;color:#5b6b7b;text-align:center;line-height:1.45;margin:4px 6px 0}
+select{width:100%;font-size:15.5px;padding:12px;border-radius:12px;border:1.5px solid #cfd9e6;margin-bottom:12px;background:#fff;font-family:inherit}
 </style></head><body><div class="w">$body</div></body></html>"""
 
     /** Lleva al cliente a la página del banco con el formulario firmado (se envía solo; si no hay JavaScript, con el botón). */
@@ -44,15 +49,46 @@ antes de conectar su cuenta del banco. Elige qué quieres que pase:</div>
 <form method="post" action="${esc(action.removeSuffix("/practica") + "/cancelado")}"><button class="btn" style="background:none;color:#5b6b7b" type="submit">Cancelar y volver</button></form>
 </div>""")
 
-    /** Práctica genérica (pago del plan): simular aprobado o rechazado, sin tarjeta. */
-    fun practiceFor(to: String, concept: String, amount: String, action: String) = page("Pago de práctica", """
+    /**
+     * Práctica genérica (pago del plan): simular aprobado o rechazado, sin tarjeta. Con [cards] (guardar la tarjeta para renovar)
+     * se elige una tarjeta de prueba: cada una simula algo distinto al renovar (aprobada, fondos insuficientes, vencida).
+     */
+    fun practiceFor(to: String, concept: String, amount: String, action: String, cards: List<Pair<String, String>> = emptyList()) = page("Pago de práctica", """
 <div class="bh"><span>🔒 Pago de práctica</span><span>${esc(to)}</span></div><div class="c">
 <div class="mut">${esc(concept)}</div><div class="amt">${esc(amount)}</div>
 <div class="note"><b>Modo práctica:</b> no se cobra nada y no hace falta tarjeta. Elige qué quieres que pase:</div>
-<form method="post" action="${esc(action)}"><input type="hidden" name="r" value="ok"><button class="ok" type="submit">Simular pago aprobado</button></form>
+<form method="post" action="${esc(action)}"><input type="hidden" name="r" value="ok">${if (cards.isEmpty()) "" else
+    "<label class=\"mut\" for=\"tarjeta\">Tarjeta de prueba que se guarda</label><select id=\"tarjeta\" name=\"tarjeta\">" +
+        cards.joinToString("") { (v, t) -> "<option value=\"${esc(v)}\">${esc(t)}</option>" } + "</select>"}<button class="ok" type="submit">Simular pago aprobado</button></form>
 <form method="post" action="${esc(action)}"><input type="hidden" name="r" value="no"><button class="no" type="submit">Simular pago rechazado</button></form>
 <form method="post" action="${esc(action.removeSuffix("/practica") + "/cancelado")}"><button class="btn" style="background:none;color:#5b6b7b" type="submit">Cancelar</button></form>
 </div>""")
+
+    /**
+     * "Pagar tu plan" (Cobros 2): antes de ir al banco, la casilla "Guardar la tarjeta y renovar sola cada mes" (marcada).
+     * Si el dueño la desmarca, se paga igual y no se guarda nada.
+     */
+    fun payPlan(concept: String, consent: String, paypal: Boolean, bank: String, action: String): String {
+        // Lo que se ve es exactamente el texto que se guarda como consentimiento.
+        val title = consent.substringBefore(". ")
+        val lock = if (paypal) "🔒 Entras a tu cuenta de PayPal: Vitrina POS no ve tus datos. PayPal nos da una clave para volver a cobrar."
+            else "🔒 Los números de tu tarjeta los recibe el banco (${bank.replaceFirstChar { it.uppercase() }}), no Vitrina POS. Nosotros solo guardamos una clave para volver a cobrar."
+        return page("Pagar tu plan", """<div class="card"><h1>Pagar tu plan</h1><div class="mut">${esc(concept)}</div>
+<form method="post" action="${esc(action)}">
+<label class="save"><input type="checkbox" name="guardar" value="1" checked><div><b>${esc(title)}</b>
+<span>${esc(consent.substringAfter(". "))}</span></div></label>
+<button class="pay" type="submit">${if (paypal) "Pagar con PayPal" else "Pagar con tarjeta"}</button></form>
+<p class="lock">${esc(lock)}</p></div>""")
+    }
+
+    /** "Cambiar tarjeta": guardar otra tarjeta para renovar, sin cobrar nada. */
+    fun saveCard(old: String?, consent: String, practice: Boolean, action: String) = page("Cambiar tarjeta", """<div class="card"><h1>Cambiar tarjeta</h1>
+<div class="mut">${esc(if (old != null) "Ahora renueva con tu $old. La nueva la reemplaza." else "Guarda una tarjeta para que tu plan se renueve solo.")} No se cobra nada ahora.</div>
+<form method="post" action="${esc(action)}">
+<label class="save"><input type="checkbox" name="acepto" value="1" checked><div><b>${esc(consent.substringBefore(". "))}</b>
+<span>${esc(consent.substringAfter(". "))}</span></div></label>
+<button class="pay" type="submit">Guardar la tarjeta</button></form>
+<p class="lock">${esc(if (practice) "Modo práctica: no se pide tarjeta ni se cobra nada." else "🔒 Los números de tu tarjeta los recibe el banco (Azul), no Vitrina POS. Nosotros solo guardamos una clave para volver a cobrar.")}</p></div>""")
 
     /** Resultado del pago del plan: aprobado o no, y que vuelva a la app. */
     fun result(ok: Boolean, title: String, message: String) = page(title, """<div class="c ctr">

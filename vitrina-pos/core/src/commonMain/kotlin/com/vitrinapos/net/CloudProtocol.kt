@@ -142,6 +142,8 @@ data class PaymentInfo(
     val reference: String, val state: String, val hasReceipt: Boolean, val note: String, val until: Long?, val at: Long, val resolvedAt: Long?,
     /** Pago en línea: la tarjeta ("Visa ••4021"), lo cobrado en dólares (PayPal, centavos) y el número de orden. */
     val card: String = "", val usd: Long = 0, val order: String = "",
+    /** Cobro automático (renovación con la tarjeta guardada). */
+    val auto: Boolean = false,
 )
 
 /** Una opción para pagar: meses, monto (centavos) y hasta cuándo queda pagado. */
@@ -155,7 +157,27 @@ data class BillingView(
     val accounts: String = "", val graceDays: Int = 5, val payments: List<PaymentInfo> = emptyList(),
     /** Tasa para PayPal: centavos de RD$ por US$1 (0 = sin PayPal). [cardBy]: "Azul", "CardNET" o "Práctica". */
     val rate: Long = 0, val cardBy: String = "",
+    /** Renovación automática: la tarjeta guardada (null = no hay). */
+    val autoRenew: AutoRenewInfo? = null,
+    /** Se puede guardar una tarjeta para renovar solo (el cobro automático está encendido en Vitrina POS). */
+    val autoAvailable: Boolean = false,
+    /** Cómo se cambia la tarjeta: "sin-cobro" (se guarda sin cobrar nada) o "proximo-pago" (se guarda en el próximo pago). */
+    val cardChange: String = "",
 )
+
+/**
+ * La tarjeta guardada para renovar el plan solo (Cobros 2). Nunca lleva el número: solo la marca, los últimos 4 y el vencimiento.
+ * [failed]: motivo del último cobro que no pasó (vacío = sin problemas); [retryAt]: cuándo se intenta otra vez;
+ * [graceUntil]: hasta cuándo sigue funcionando el plan; [offNote]: por qué se apagó la renovación.
+ */
+@Serializable
+data class AutoRenewInfo(
+    val on: Boolean, val brand: String, val last4: String, val expires: String = "", val expired: Boolean = false, val provider: String = "",
+    val months: Int = 1, val nextAt: Long? = null, val nextAmount: Long = 0, val failed: String = "", val retryAt: Long? = null,
+    val graceUntil: Long? = null, val offNote: String = "", val practice: Boolean = false,
+)
+/** Encender o apagar la renovación automática de la tarjeta guardada. */
+@Serializable data class AutoRenewSwitch(val on: Boolean)
 /** Pedido de pago del plan en línea: [method] "tarjeta" o "paypal". */
 @Serializable data class PlanPayRequest(val months: Int, val method: String)
 @Serializable data class PlanPayStart(val url: String, val paymentId: Long)

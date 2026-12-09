@@ -59,6 +59,18 @@ data class Business(val id: Long, val accountId: Long, val name: String, val typ
 @Serializable
 data class Subscription(val planId: String, val trialUntil: Long?, val paidUntil: Long?, val period: String)
 
+/** Tarjeta guardada para la renovación automática (el token viene cifrado: lo abre [AutoRenew]). */
+data class SavedCard(
+    val businessId: Long, val provider: String, val sealedToken: String, val brand: String, val last4: String, val expires: String,
+    val months: Int, val active: Boolean, val reason: String, val consentText: String, val consentIp: String, val consentAt: Long,
+)
+
+/** Un intento de cobro automático. */
+data class AutoCharge(
+    val id: Long, val businessId: Long, val until: Long, val attempt: Int, val order: String, val paypalOrder: String, val paymentId: Long?,
+    val provider: String, val card: String, val amount: Long, val months: Int, val state: String, val reason: String, val at: Long, val updated: Long,
+)
+
 
 /** Base de control (PostgreSQL): cuentas, negocios, planes, suscripciones y equipos. */
 class ControlStore(jdbcUrl: String) : AutoCloseable {
@@ -140,10 +152,64 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("INSERT INTO pago(negocio_id, plan_id, meses, monto, metodo, referencia, comprobante, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             business, plan, months, amount, method, reference.take(80), receipt, state) { it.getLong(1) }.first().also { cache.clear() }
 
-    private val paySelect = "SELECT p.id, p.negocio_id, n.nombre, p.plan_id, p.meses, p.monto, p.metodo, p.referencia, p.estado, p.comprobante, p.nota, p.hasta, p.creado, p.resuelto, p.tarjeta, p.monto_usd, p.orden FROM pago p JOIN negocio n ON n.id = p.negocio_id"
+    private val paySelect = "SELECT p.id, p.negocio_id, n.nombre, p.plan_id, p.meses, p.monto, p.metodo, p.referencia, p.estado, p.comprobante, p.nota, p.hasta, p.creado, p.resuelto, p.tarjeta, p.monto_usd, p.orden, p.automatico FROM pago p JOIN negocio n ON n.id = p.negocio_id"
     private fun payRow(it: ResultSet) = PaymentInfo(it.getLong(1), it.getLong(2), it.getString(3), it.getString(4), it.getInt(5), it.getLong(6), it.getString(7),
         it.getString(8), it.getString(9), it.getString(10).isNotBlank(), it.getString(11), it.getTimestamp(12)?.time, it.getTimestamp(13).time, it.getTimestamp(14)?.time,
-        it.getString(15), it.getLong(16), it.getString(17))
+        it.getString(15), it.getLong(16), it.getString(17), it.getBoolean(18))
+
+    // ---------- Renovación automática (Cobros 2) ----------
+
+    /** El dueño marcó "Guardar la tarjeta" en la página del pago: se anota con su IP y el texto que vio. */
+    fun setPaymentSave(id: Long, save: Boolean, ip: String, text: String) =
+        u("UPDATE pago SET guardar = ?, guardar_ip = ?, guardar_texto = ? WHERE id = ? AND estado = 'en_linea'", save, ip.take(60), text.take(400), id)
+    /** Si el dueño pidió guardar la tarjeta en ese pago: (IP, texto aceptado) o null. */
+    fun paymentSave(id: Long): Pair<String, String>? =
+        q("SELECT guardar, guardar_ip, guardar_texto FROM pago WHERE id = ?", id) { if (it.getBoolean(1)) it.getString(2) to it.getString(3) else null }.firstOrNull()
+    fun markPaymentAuto(id: Long) = u("UPDATE pago SET automatico = true WHERE id = ?", id)
+
+    private val cardSelect = "SELECT negocio_id, proveedor, token, marca, ultimos4, vence, meses, activa, motivo, acepto_texto, acepto_ip, acepto_fecha FROM tarjeta_plan"
+    private fun cardRow(it: ResultSet) = SavedCard(it.getLong(1), it.getString(2), it.getString(3), it.getString(4), it.getString(5), it.getString(6),
+        it.getInt(7), it.getBoolean(8), it.getString(9), it.getString(10), it.getString(11), it.getTimestamp(12).time)
+    fun savedCard(business: Long): SavedCard? = q("$cardSelect WHERE negocio_id = ?", business) { cardRow(it) }.firstOrNull()
+    fun savedCards(): List<SavedCard> = q("$cardSelect ORDER BY negocio_id") { cardRow(it) }
+    /** Guarda (o cambia) la tarjeta de un negocio: queda encendida. */
+    fun saveCard(c: SavedCard) = u("""INSERT INTO tarjeta_plan(negocio_id, proveedor, token, marca, ultimos4, vence, meses, activa, motivo, acepto_texto, acepto_ip, acepto_fecha, actualizado)
+        VALUES (?, ?, ?, ?, ?, ?, ?, true, '', ?, ?, ?, now())
+        ON CONFLICT (negocio_id) DO UPDATE SET proveedor = EXCLUDED.proveedor, token = EXCLUDED.token, marca = EXCLUDED.marca, ultimos4 = EXCLUDED.ultimos4,
+          vence = EXCLUDED.vence, meses = EXCLUDED.meses, activa = true, motivo = '', acepto_texto = EXCLUDED.acepto_texto, acepto_ip = EXCLUDED.acepto_ip,
+          acepto_fecha = EXCLUDED.acepto_fecha, actualizado = now()""",
+        c.businessId, c.provider, c.sealedToken, c.brand.take(30), c.last4.take(40), c.expires.take(6), c.months, c.consentText.take(400), c.consentIp.take(60), Timestamp(c.consentAt))
+    fun setCardActive(business: Long, active: Boolean, reason: String) =
+        u("UPDATE tarjeta_plan SET activa = ?, motivo = ?, actualizado = now() WHERE negocio_id = ?", active, reason.take(300), business)
+    fun setCardMonths(business: Long, months: Int) = u("UPDATE tarjeta_plan SET meses = ?, actualizado = now() WHERE negocio_id = ?", months, business)
+    /** Borra la tarjeta (y su clave del banco). */
+    fun deleteCard(business: Long) = u("DELETE FROM tarjeta_plan WHERE negocio_id = ?", business)
+
+    private val autoSelect = "SELECT id, negocio_id, hasta, intento, orden, pedido, pago_id, proveedor, tarjeta, monto, meses, estado, motivo, creado, actualizado FROM cobro_auto"
+    private fun autoRow(it: ResultSet) = AutoCharge(it.getLong(1), it.getLong(2), it.getLong(3), it.getInt(4), it.getString(5), it.getString(6),
+        it.getObject(7)?.let { _ -> it.getLong(7) }, it.getString(8), it.getString(9), it.getLong(10), it.getInt(11), it.getString(12), it.getString(13),
+        it.getTimestamp(14).time, it.getTimestamp(15).time)
+    /**
+     * Aparta un intento de cobro ANTES de hablar con el banco. Devuelve su número, o null si ese intento ya existe
+     * (otra revisión lo tomó): así nunca se cobra dos veces el mismo período.
+     */
+    fun claimAutoCharge(business: Long, until: Long, attempt: Int, order: String, provider: String, card: String, amount: Long, months: Int): Long? =
+        q("""INSERT INTO cobro_auto(negocio_id, hasta, intento, orden, proveedor, tarjeta, monto, meses, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'enviando')
+            ON CONFLICT (negocio_id, hasta, intento) DO NOTHING RETURNING id""", business, until, attempt, order, provider, card.take(60), amount, months) { it.getLong(1) }.firstOrNull()
+    fun autoCharge(id: Long): AutoCharge? = q("$autoSelect WHERE id = ?", id) { autoRow(it) }.firstOrNull()
+    fun autoCharges(business: Long, until: Long): List<AutoCharge> = q("$autoSelect WHERE negocio_id = ? AND hasta = ? ORDER BY intento", business, until) { autoRow(it) }
+    fun lastAutoCharge(business: Long): AutoCharge? = q("$autoSelect WHERE negocio_id = ? ORDER BY creado DESC, id DESC LIMIT 1", business) { autoRow(it) }.firstOrNull()
+    /** Intentos sin respuesta clara del banco (o que se cortaron a la mitad) de antes de [before]: se consultan, nunca se vuelven a cobrar. */
+    fun autoChargesUnsure(before: Long): List<AutoCharge> =
+        q("$autoSelect WHERE (estado = 'sin_respuesta' OR (estado = 'enviando' AND actualizado < ?)) ORDER BY id", Timestamp(before)) { autoRow(it) }
+    fun setAutoPayment(id: Long, paymentId: Long) = u("UPDATE cobro_auto SET pago_id = ?, actualizado = now() WHERE id = ?", paymentId, id)
+    fun setAutoPaypalOrder(id: Long, order: String) = u("UPDATE cobro_auto SET pedido = ?, actualizado = now() WHERE id = ?", order.take(60), id)
+    /** Cambia el estado de un intento. Solo desde [from] (si se da): dos respuestas a la vez no lo pisan. */
+    fun setAutoState(id: Long, state: String, reason: String, from: Set<String>? = null): Boolean =
+        if (from == null) u("UPDATE cobro_auto SET estado = ?, motivo = ?, actualizado = now() WHERE id = ?", state, reason.take(300), id) == 1
+        else u("UPDATE cobro_auto SET estado = ?, motivo = ?, actualizado = now() WHERE id = ? AND estado = ANY(?)", state, reason.take(300), id, from.toTypedArray()) == 1
+    /** Lo cobrado solo (aprobado) desde [since]. */
+    fun autoPaidSince(since: Long): Long = q("SELECT COALESCE(SUM(monto), 0) FROM pago WHERE automatico AND estado = 'aprobado' AND resuelto >= ?", Timestamp(since)) { it.getLong(1) }.first()
 
     /** Pago en línea que empieza: queda 'en_linea' hasta que el banco (o PayPal) responde. */
     fun addOnlinePayment(business: Long, plan: String, months: Int, amount: Long, method: String, order: String, usd: Long): Long =
@@ -163,9 +229,10 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
     /**
      * Pagos en línea por revisar con el banco: los que siguen 'en_linea' (desde [openSince]), los cancelados hace poco con
      * CardNET o PayPal (desde [cancelledSince]: pudo cobrarse igual) y los que el banco ya aprobó pero no se aplicaron.
+     * Los cobros automáticos los revisa [AutoRenew] (con su propio número de orden), no esta revisión.
      */
-    fun onlineToCheck(openSince: Long, cancelledSince: Long): List<PaymentInfo> = q("""$paySelect WHERE (p.estado = 'en_linea' AND p.creado >= ?)
-        OR (p.estado = 'cancelado' AND p.creado >= ? AND p.metodo IN ('tarjeta-cardnet', 'paypal'))
+    fun onlineToCheck(openSince: Long, cancelledSince: Long): List<PaymentInfo> = q("""$paySelect WHERE (p.estado = 'en_linea' AND p.creado >= ? AND NOT p.automatico)
+        OR (p.estado = 'cancelado' AND p.creado >= ? AND p.metodo IN ('tarjeta-cardnet', 'paypal') AND NOT p.automatico)
         OR (p.estado = 'pendiente' AND p.metodo IN ('tarjeta-azul', 'tarjeta-cardnet', 'paypal')) ORDER BY p.id""", Timestamp(openSince), Timestamp(cancelledSince)) { payRow(it) }
     /** Pagos en línea sin terminar, cancelados o de práctica (para que el panel los vea y los resuelva). */
     fun onlineRecent(since: Long, limit: Int = 50): List<PaymentInfo> =
@@ -512,7 +579,7 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }
@@ -525,6 +592,7 @@ private fun bindAll(st: java.sql.PreparedStatement, args: Array<out Any?>) {
         when (a) {
             null -> st.setObject(i + 1, null)
             is Timestamp -> st.setTimestamp(i + 1, a)
+            is Array<*> -> st.setArray(i + 1, st.connection.createArrayOf("text", a))
             else -> st.setObject(i + 1, a)
         }
     }

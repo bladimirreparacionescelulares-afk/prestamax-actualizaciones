@@ -522,6 +522,16 @@ class CloudClient(
     suspend fun payPlanOnline(months: Int, method: String): PlanPayStart =
         json.decodeFromString(PlanPayStart.serializer(), send("POST", "/v1/cobro/en-linea", json.encodeToString(PlanPayRequest.serializer(), PlanPayRequest(months, method)), timeoutMs = 30_000))
 
+    /** Enciende o apaga la renovación automática con la tarjeta guardada (Cobros 2). */
+    suspend fun setAutoRenew(on: Boolean): BillingView =
+        json.decodeFromString(BillingView.serializer(), send("POST", "/v1/cobro/auto", json.encodeToString(AutoRenewSwitch.serializer(), AutoRenewSwitch(on)), timeoutMs = 30_000))
+
+    /** Quita la tarjeta guardada (se borra la clave del banco). */
+    suspend fun removeSavedCard(): BillingView = json.decodeFromString(BillingView.serializer(), send("POST", "/v1/cobro/tarjeta/quitar", "{}", timeoutMs = 30_000))
+
+    /** Abre la página para guardar otra tarjeta (sin cobrar, si el banco lo permite). */
+    suspend fun changeSavedCard(): PlanPayStart = json.decodeFromString(PlanPayStart.serializer(), send("POST", "/v1/cobro/tarjeta", "{}", timeoutMs = 30_000))
+
     /** La foto del comprobante de un pago por transferencia de este negocio. */
     suspend fun paymentReceipt(id: Long): ByteArray {
         val token = ensureDeviceToken()

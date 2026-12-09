@@ -350,7 +350,9 @@ class CobrosTest {
         val before = server.control.subscription(s.biz)!!
         val start: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "tarjeta"), s.token, s.user).body()
         val path = start.url.substringAfter("://").substringAfter('/').let { "/$it" }
-        assertTrue("Simular pago aprobado" in c.get(path).bodyAsText())
+        // Primero "Pagar tu plan" con la casilla de guardar la tarjeta (Cobros 2); sin marcarla, se sigue a la práctica.
+        assertTrue("Guardar la tarjeta y renovar sola" in c.get(path).bodyAsText())
+        assertTrue("Simular pago aprobado" in c.submitForm("$path/ir", parameters { }).bodyAsText())
         val done = c.submitForm("$path/practica", parameters { append("r", "ok") }).bodyAsText()
         assertTrue("Pago de práctica aprobado" in done && "no se cobró nada" in done, done)
         val after = view()
@@ -383,7 +385,8 @@ class CobrosTest {
         captured = String.format(java.util.Locale.US, "%d.%02d", usd / 100, usd % 100)
         val pp: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "paypal"), s.token, s.user).body()
         val ppPath = pp.url.substringAfter("://").substringAfter('/').let { "/$it" }
-        val go = c.get(ppPath)
+        assertTrue("Guardar mi cuenta de PayPal" in c.get(ppPath).bodyAsText())
+        val go = c.submitForm("$ppPath/ir", parameters { })
         assertEquals(HttpStatusCode.Found, go.status)
         assertTrue(go.headers["Location"]!!.startsWith("https://www.sandbox.paypal.com/checkoutnow"))
         c.get("$ppPath/vuelta?token=ORD1&PayerID=X").bodyAsText().let { assertTrue("¡Pago recibido!" in it, it) }
@@ -396,7 +399,7 @@ class CobrosTest {
         captured = "1.00"
         val bad: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, "paypal"), s.token, s.user).body()
         val badPath = bad.url.substringAfter("://").substringAfter('/').let { "/$it" }
-        c.get(badPath)
+        c.submitForm("$badPath/ir", parameters { })
         assertTrue("no pasó" in c.get("$badPath/vuelta?token=ORD1").bodyAsText())
         assertEquals(1, view().payments.count { it.state == "aprobado" })
     }
@@ -562,7 +565,8 @@ class CobrosTest {
         suspend fun start(method: String): Pair<Long, String> {
             val st: PlanPayStart = c.postJson("/v1/cobro/en-linea", PlanPayRequest(1, method), s.token, s.user).body()
             val path = st.url.substringAfter("://").substringAfter('/').let { "/$it" }
-            c.get(path)
+            // PayPal pasa antes por "Pagar tu plan" (casilla de guardar la cuenta); CardNET no guarda tarjetas y va directo.
+            if ("/ir\"" in c.get(path).bodyAsText()) c.submitForm("$path/ir", parameters { })
             return st.paymentId to path
         }
         fun paidUntil() = server.control.subscription(s.biz)!!.paidUntil

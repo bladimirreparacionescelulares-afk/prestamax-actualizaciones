@@ -135,6 +135,8 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     /** Cobro del servicio (2.8). */
     val billing by lazy { Billing(this) }
+    /** Renovación automática del plan con la tarjeta guardada (Cobros 2). */
+    val autoRenew by lazy { AutoRenew(this) }
 
     /** Set de pruebas de la certificación con la DGII. */
     val certTests by lazy { CertTestRunner(tenants) }
@@ -638,8 +640,40 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 response.headers.append("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
                 respondText(s.billing.back(parameters["pago"]!!, parameters["res"]!!, params), ContentType.Text.Html)
             }
+            // El dueño tocó Pagar en "Pagar tu plan": con o sin "Guardar la tarjeta y renovar sola".
+            post("/pago-plan/{pago}/ir") {
+                val form = runCatching { call.receiveParameters() }.getOrNull()
+                val pg = s.billing.go(call.parameters["pago"]!!, call.siteOrigin(), call.ip(), form?.get("guardar") == "1")
+                call.response.headers.append("Cache-Control", "no-store")
+                call.response.headers.append("Referrer-Policy", "no-referrer")
+                if (pg.redirect != null) return@post call.respondRedirect(pg.redirect, permanent = false)
+                call.response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${PayEngine.FORM_HOSTS}")
+                call.respondText(pg.html!!, ContentType.Text.Html)
+            }
             get("/pago-plan/{pago}/{res}") { call.planBack() }
             post("/pago-plan/{pago}/{res}") { call.planBack() }
+            // "Cambiar tarjeta" (Cobros 2): guardar otra tarjeta sin cobrar. La página, el paso al banco y la vuelta.
+            suspend fun ApplicationCall.cardHtml(html: String) {
+                response.headers.append("Cache-Control", "no-store")
+                response.headers.append("Referrer-Policy", "no-referrer")
+                response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${PayEngine.FORM_HOSTS}")
+                respondText(html, ContentType.Text.Html)
+            }
+            get("/tarjeta-plan/{tok}") { call.cardHtml(s.billing.cardPage(call.parameters["tok"]!!)) }
+            post("/tarjeta-plan/{tok}/ir") {
+                val form = runCatching { call.receiveParameters() }.getOrNull()
+                call.cardHtml(s.billing.cardGo(call.parameters["tok"]!!, call.siteOrigin(), call.ip(), form?.get("acepto") == "1"))
+            }
+            suspend fun ApplicationCall.cardBack() {
+                val params = HashMap<String, String>()
+                request.queryParameters.entries().forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+                if (request.httpMethod == HttpMethod.Post) runCatching { receiveParameters() }.getOrNull()?.entries()?.forEach { (k, v) -> v.firstOrNull()?.let { params[k] = it.take(300) } }
+                response.headers.append("Cache-Control", "no-store")
+                response.headers.append("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+                respondText(s.billing.cardBack(parameters["tok"]!!, parameters["res"]!!, params), ContentType.Text.Html)
+            }
+            get("/tarjeta-plan/{tok}/{res}") { call.cardBack() }
+            post("/tarjeta-plan/{tok}/{res}") { call.cardBack() }
             // ---------- Cuenta ----------
             // Planes para elegir al crear la cuenta (público: no lleva datos de nadie).
             get("/planes") { call.respond(s.publicPlans()) }
@@ -1087,6 +1121,21 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val r = call.receive<PlanPayRequest>()
                 call.respond(s.billing.startOnline(biz, r.months, r.method, call.siteOrigin()))
             }
+            // Renovación automática (Cobros 2): solo el dueño o un administrador.
+            post("/cobro/auto") {
+                val biz = s.manager(call)
+                s.autoRenew.switch(biz, call.receive<AutoRenewSwitch>().on)
+                call.respond(s.billing.view(biz))
+            }
+            post("/cobro/tarjeta/quitar") {
+                val biz = s.manager(call)
+                s.autoRenew.remove(biz)
+                call.respond(s.billing.view(biz))
+            }
+            post("/cobro/tarjeta") {
+                val biz = s.manager(call)
+                call.respond(s.billing.startCardChange(biz, call.siteOrigin()))
+            }
 
             // ---------- Equipos ----------
             get("/equipos") { call.respond(s.control.devices(s.manager(call))) }
@@ -1357,6 +1406,29 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val p = s.billing.reject(call.parameters["id"]!!.toLong(), call.receive<Message>().message)
                 s.control.adminLog("Rechazó un pago", "${p.businessName} · ${Billing.money(p.amount)}")
                 call.respond(p)
+            }
+            // Renovaciones automáticas (Cobros 2): interruptor, reintentar y mandar el enlace de pago.
+            post("/cobros/auto") {
+                s.requireAdmin(call)
+                val on = call.receive<AutoRenewSwitch>().on
+                s.autoRenew.setOn(on)
+                s.control.adminLog(if (on) "Encendió el cobro automático" else "Apagó el cobro automático", "")
+                call.respond(s.billing.admin())
+            }
+            post("/cobros/auto/{negocio}/reintentar") {
+                s.requireAdmin(call)
+                val biz = call.parameters["negocio"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Negocio no válido")
+                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { s.autoRenew.retry(biz) }
+                s.control.adminLog("Reintentó un cobro automático", "${s.control.business(biz)?.name.orEmpty()} · $r")
+                call.respond(Message(message = when (r) { "cobrado" -> "Se cobró: el plan quedó extendido"; "practica" -> "Cobro de práctica: no se cobró nada"
+                    "fallo" -> "No pasó: el banco no lo aprobó"; else -> "El banco no respondió: se le pregunta antes de volver a cobrar" }))
+            }
+            post("/cobros/auto/{negocio}/enlace") {
+                s.requireAdmin(call)
+                val biz = call.parameters["negocio"]?.toLongOrNull() ?: throw ApiError(HttpStatusCode.BadRequest, "Negocio no válido")
+                val to = s.autoRenew.sendLink(biz, call.siteOrigin())
+                s.control.adminLog("Envió el enlace de pago", "${s.control.business(biz)?.name.orEmpty()} · $to")
+                call.respond(Message(message = "Enlace enviado a $to"))
             }
             post("/cobros/ajustes") {
                 s.requireAdmin(call)

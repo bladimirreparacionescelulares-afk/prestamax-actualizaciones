@@ -51,15 +51,22 @@ class ServerPlatform(override val dataDir: File, private val masterKey: ByteArra
     }.getOrDefault(false)
 
     // El certificado de facturación de cada negocio se guarda cifrado con la llave maestra del servidor.
-    override fun protect(data: ByteArray): ByteArray {
-        val iv = Secure.bytes(12)
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(masterKey, "AES"), GCMParameterSpec(128, iv)) }
-        return iv + c.doFinal(data)
-    }
+    override fun protect(data: ByteArray): ByteArray = seal(masterKey, data)
 
-    override fun unprotect(data: ByteArray): ByteArray {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(masterKey, "AES"), GCMParameterSpec(128, data, 0, 12)) }
-        return c.doFinal(data, 12, data.size - 12)
+    override fun unprotect(data: ByteArray): ByteArray = open(masterKey, data)
+
+    companion object {
+        /** Cifra con la llave maestra (AES-GCM): también la clave de la tarjeta guardada para renovar el plan. */
+        fun seal(masterKey: ByteArray, data: ByteArray): ByteArray {
+            val iv = Secure.bytes(12)
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(masterKey, "AES"), GCMParameterSpec(128, iv)) }
+            return iv + c.doFinal(data)
+        }
+
+        fun open(masterKey: ByteArray, data: ByteArray): ByteArray {
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(masterKey, "AES"), GCMParameterSpec(128, data, 0, 12)) }
+            return c.doFinal(data, 12, data.size - 12)
+        }
     }
 }
 

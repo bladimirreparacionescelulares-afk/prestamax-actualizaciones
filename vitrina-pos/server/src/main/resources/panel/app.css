@@ -270,3 +270,24 @@ td.changed .cellin { border-color: var(--warn); }
 .vtable tr.sel td { background: var(--brand-soft); }
 @media (max-width: 600px) { .vgrid { grid-template-columns: minmax(0, 1fr); } }
 .vbiz a.btn { text-decoration: none; }
+
+/* Renovaciones automáticas (Cobros 2) */
+.autohead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.autohead h2 { margin: 0; }
+.autotags { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.autosw { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.hcard.red { background: var(--danger-soft); border-color: transparent; } .hcard.red .v { color: var(--danger); }
+.hcard.blue { background: #e6effc; border-color: #cddcf5; } .hcard.blue .v { color: #1e63c6; }
+@media (prefers-color-scheme: dark) { .hcard.blue { background: #16253a; border-color: #22385a; } .hcard.blue .v { color: #8db8ff; } }
+.autotable .num { text-align: right; white-space: nowrap; }
+.autotable .acts { white-space: nowrap; text-align: right; }
+.autotable .acts a { color: var(--brand); font-weight: 700; text-decoration: none; }
+@media (max-width: 760px) {
+  .autotable, .autotable tbody { display: block; }
+  .autotable tr:first-child { display: none; }
+  .autotable tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n m" "p f" "c c" "e a"; gap: 3px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: center; }
+  .autotable td { border: 0; padding: 0; }
+  .autotable .an { grid-area: n; } .autotable .am { grid-area: m; font-weight: 700; } .autotable .ap { grid-area: p; color: var(--muted); }
+  .autotable .af { grid-area: f; color: var(--muted); text-align: right; } .autotable .ac { grid-area: c; color: var(--muted); }
+  .autotable .ae { grid-area: e; } .autotable .acts { grid-area: a; }
+}

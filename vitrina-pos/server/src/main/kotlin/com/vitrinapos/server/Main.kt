@@ -57,6 +57,9 @@ fun main() {
     jobs.add("copias", lastFallback = { backups.state().lastRun }) { backups.runAll(control.allBusinesses().map { it.id }) }
     // Una vez al día, el despachador revisa todos los negocios con facturación (secuencias vencidas por anular, etc.).
     jobs.add("dgii") { server.markFiscalBusinesses() }
+    // Renovación automática con la tarjeta guardada (Cobros 2): avisos de 3 días antes y cobros del día. Antes de los avisos
+    // de vencimiento, que se saltan a quien renueva solo.
+    jobs.add("renovaciones") { server.autoRenew.run() }
     // Avisos de vencimiento del plan (2.8).
     jobs.add("avisos") { server.billing.sendReminders() }
     // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.
@@ -66,6 +69,8 @@ fun main() {
     // al arrancar y cada 15 minutos; si se cobraron, el plan se extiende (una sola vez por pago). Mismo hilo: no se cruza con las copias.
     scheduler.scheduleWithFixedDelay({
         runCatching { server.billing.reconcile() }.onFailure { log.error("Falló la revisión de pagos en línea", it) }
+        // Cobros automáticos que quedaron sin respuesta del banco: se pregunta cómo quedaron (nunca se cobran otra vez).
+        runCatching { server.autoRenew.resolveUnsure() }.onFailure { log.error("Falló la revisión de cobros automáticos", it) }
     }, 1, 15, TimeUnit.MINUTES)
 
     val port = env("PORT")?.toIntOrNull() ?: 8080

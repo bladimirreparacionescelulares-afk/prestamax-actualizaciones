@@ -673,6 +673,35 @@ const usd = (c) => "US$ " + (c / 100).toLocaleString("en-US", { minimumFractionD
 const monthsTxt = (m) => m === 12 ? "1 año" : m === 1 ? "1 mes" : m + " meses";
 const planName = (id) => plans.find((p) => p.id === id)?.name || id;
 
+/** Estado de una renovación automática (panel → Cobros). */
+const AUTO_STATE = { programado: ["Programado", ""], cobrado: ["Cobrado", "ACTIVE"], practica: ["Práctica", "TRIAL"], cobrando: ["Cobrando…", "GRACE"],
+  sin_respuesta: ["Sin respuesta del banco", "GRACE"], fallo: ["Falló", "READ_ONLY"], apagada: ["Apagada", ""], vencida: ["Tarjeta vencida", "READ_ONLY"] };
+
+/** Sección "Renovaciones automáticas" (Cobros 2): interruptor, cifras y una fila por negocio con tarjeta guardada. */
+function autoSection(a) {
+  if (!a) return "";
+  const st = (r) => { const [t, c] = AUTO_STATE[r.state] || [r.state, ""]; return `<span class="pill ${c}">${esc(t)}${r.reason && r.state === "fallo" ? ": " + esc(r.reason.replace(/^La tarjeta está vencida$/, "tarjeta vencida").toLowerCase()) : ""}</span>`; };
+  const canAct = (r) => r.state === "fallo" || r.state === "vencida" || r.state === "apagada";
+  return `<div class="card auto" style="margin-top:14px">
+    <div class="autohead"><h2>Renovaciones automáticas</h2><div class="autotags">
+      ${a.practice ? '<span class="pill GRACE">Modo práctica</span>' : ""}
+      <span class="autosw" title="Apagado: no se cobra nada solo; quedan los avisos de vencimiento"><label class="sw"><input type="checkbox" id="auto-on" ${a.on ? "checked" : ""}><span></span></label>
+        <label for="auto-on" style="margin:0;font-size:13px"><b>${a.on ? "Cobro automático encendido" : "Cobro automático apagado"}</b></label></span></div></div>
+    <p class="small muted">Los negocios que guardaron su tarjeta al pagar se cobran solos el día que vence su plan (con aviso por correo 3 días antes). Si falla, se intenta otra vez a los 2 y a los 4 días.${a.azulApi ? "" : " <b>Sin las claves del API de Azul</b> (vitrina-cobros azul) las tarjetas de Azul no se cobran solas: les llega el aviso con el enlace."}</p>
+    <div class="health">
+      <div class="hcard"><div class="k">Con tarjeta guardada</div><div class="v">${a.withCard}</div><div class="s">de ${a.businesses} ${a.businesses === 1 ? "negocio" : "negocios"}</div></div>
+      <div class="hcard"><div class="k">Se cobran esta semana</div><div class="v">${a.weekCount}</div><div class="s">${money(a.weekAmount).replace(".00", "")}</div></div>
+      <div class="hcard ${a.failed ? "red" : ""}"><div class="k">Fallidos</div><div class="v">${a.failed}</div><div class="s">${a.failed ? "se reintenta solo" : "ninguno"}</div></div>
+      <div class="hcard blue"><div class="k">Cobrado este mes</div><div class="v">${money(a.paidMonth).replace(".00", "")}</div><div class="s">automático</div></div>
+    </div>
+    ${a.rows.length ? `<div class="tablewrap" style="margin-top:12px"><table class="autotable"><tr><th>Negocio</th><th>Plan</th><th>Tarjeta</th><th>Fecha</th><th class="num">Monto</th><th>Estado</th><th></th></tr>
+      ${a.rows.map((r) => `<tr><td class="an"><b>${esc(r.business)}</b></td><td class="ap">${esc(r.plan)}</td><td class="ac">${esc(r.card)}</td><td class="af">${r.at ? esc(new Date(r.at).toLocaleDateString("es-DO", { day: "numeric", month: "short" })) : "—"}</td>
+        <td class="num am">${money(r.amount)}</td><td class="ae">${st(r)}</td>
+        <td class="acts">${canAct(r) ? `${r.state === "fallo" ? `<a href="#" data-auto-retry="${r.businessId}">Reintentar</a> · ` : ""}<a href="#" data-auto-link="${r.businessId}">Enviar enlace</a>` : ""}</td></tr>`).join("")}</table></div>`
+      : `<p class="muted" style="margin-top:12px">Todavía ningún negocio guardó su tarjeta. Al pagar con tarjeta, la casilla «Guardar la tarjeta y renovar sola» viene marcada.</p>`}
+  </div>`;
+}
+
 async function renderBilling() {
   $("view").innerHTML = `<p class="muted">Cargando…</p>`;
   let b;
@@ -686,6 +715,7 @@ async function renderBilling() {
       <div class="hcard"><div class="k">En período de gracia</div><div class="v">${b.inGrace}</div><div class="s">pueden vender ${st.graceDays} días después de vencer</div></div>
       <div class="hcard"><div class="k">Comprobantes por revisar</div><div class="v" ${b.pending.length ? 'style="color:var(--warn)"' : ""}>${b.pending.length}</div><div class="s">transferencias</div></div>
     </div>
+    ${autoSection(b.auto)}
     <div class="cols2" style="margin-top:14px">
       <div class="card">
         <h2>Comprobantes por revisar</h2><p class="small muted">Al aprobar, el plan se extiende solo y al cliente le llega el recibo.</p>
@@ -758,6 +788,24 @@ async function renderBilling() {
       const url = URL.createObjectURL(await res.blob());
       modal(`<h2>Comprobante</h2><img src="${url}" alt="Comprobante" style="width:100%;border-radius:12px;max-height:70vh;object-fit:contain"><div class="row-btns end"><button class="btn" data-close>Cerrar</button></div>`);
     } catch (err) { toast(err.message); }
+  }));
+  $("auto-on")?.addEventListener("change", async (e) => {
+    const on = e.target.checked;
+    if (!on && !confirm("¿Apagar el cobro automático? No se cobrará nada solo: a los negocios les llegarán los avisos de vencimiento para pagar.")) { e.target.checked = true; return; }
+    try { await api("/cobros/auto", { method: "POST", body: { on } }); toast(on ? "Cobro automático encendido" : "Cobro automático apagado"); renderBilling(); }
+    catch (err) { toast(err.message); e.target.checked = !on; }
+  });
+  document.querySelectorAll("[data-auto-retry]").forEach((a) => a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const r = b.auto.rows.find((x) => x.businessId === +a.dataset.autoRetry);
+    if (!confirm(`¿Cobrar ahora ${money(r.amount)} a ${r.card} de ${r.business}?`)) return;
+    try { const m = await api(`/cobros/auto/${r.businessId}/reintentar`, { method: "POST", body: {} }); toast(m.message); renderBilling(); } catch (err) { toast(err.message); }
+  }));
+  document.querySelectorAll("[data-auto-link]").forEach((a) => a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const r = b.auto.rows.find((x) => x.businessId === +a.dataset.autoLink);
+    if (!confirm(`¿Enviarle a ${r.business} un correo con el enlace para pagar su plan?`)) return;
+    try { const m = await api(`/cobros/auto/${r.businessId}/enlace`, { method: "POST", body: {} }); toast(m.message); } catch (err) { toast(err.message); }
   }));
   $("bs-save").addEventListener("click", async () => {
     try {
