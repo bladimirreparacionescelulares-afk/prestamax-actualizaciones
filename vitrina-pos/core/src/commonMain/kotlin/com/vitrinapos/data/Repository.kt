@@ -3091,7 +3091,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             is Op.SaveSettings -> {
                 val keys = op.values.keys - setOf("lastBackupAt", "fiscalSteps", "onboarded")
-                if (keys.isEmpty()) null else "Cambió la configuración" to keys.joinToString(", ") { settingLabel(it) }
+                if (keys.isEmpty()) null else "Cambió la configuración" to keys.map { settingLabel(it) }.distinct().joinToString(", ")
             }
             is Op.DeleteClient -> db.clientQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró un cliente" to it.name }
             is Op.UseSession -> db.spaQueries.packageById(op.packageId).executeAsOneOrNull()?.let { p ->
@@ -3153,7 +3153,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "fiscalCertCopies" -> "copias del certificado en los equipos"
         "payAutoMembers" -> "cobrar membresías solas"
         "ticketDesign" -> "diseño del ticket"; "ticketLogo" -> "logo en el ticket"; "ticketBarcode" -> "código de barras en el ticket"
-        else -> k
+        else -> if (k.startsWith("tv")) "pantalla para clientes" else k
     }
 
     private fun addUnitsLocal(op: Op.AddUnits, now: Long) {

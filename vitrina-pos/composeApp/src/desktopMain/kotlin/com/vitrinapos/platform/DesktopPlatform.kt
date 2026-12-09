@@ -298,6 +298,46 @@ class DesktopPlatform : Platform {
     }
 
     override fun openUrl(url: String): Boolean = runCatching { Desktop.getDesktop().browse(java.net.URI(url)) }.isSuccess
+
+    /**
+     * La pantalla para clientes en el segundo monitor: abre Edge o Chrome en modo aplicación, en ese monitor y a pantalla
+     * completa (con su propio perfil, para que no se mezcle con el navegador de siempre). Sin esos navegadores, el de siempre.
+     */
+    override fun openOnSecondScreen(url: String): String? {
+        val ge = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment() }.getOrNull()
+        val main = runCatching { ge?.defaultScreenDevice }.getOrNull()
+        val other = runCatching { ge?.screenDevices?.firstOrNull { it != main } }.getOrNull()
+        val bounds = (other ?: main)?.defaultConfiguration?.bounds
+        val browser = browserForScreen()
+        if (browser == null) {
+            if (!openUrl(url)) return "No se encontró un navegador para abrir la pantalla."
+            return "Se abrió en el navegador: llévalo al otro monitor y pulsa F11 para verla completa."
+        }
+        val profile = File(dataDir, "pantalla-clientes").apply { mkdirs() }
+        val args = mutableListOf(browser, "--user-data-dir=${profile.absolutePath}", "--no-first-run", "--no-default-browser-check",
+            "--autoplay-policy=no-user-gesture-required")
+        if (bounds != null) { args += "--window-position=${bounds.x},${bounds.y}"; args += "--window-size=${bounds.width},${bounds.height}" }
+        args += "--start-fullscreen"
+        args += "--app=$url"
+        return runCatching { ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() }.fold(
+            { if (other == null) "Solo se ve un monitor: la pantalla se abrió en este. Conecta el segundo monitor y vuelve a tocar el botón." else null },
+            { if (openUrl(url)) "Se abrió en el navegador: llévalo al otro monitor y pulsa F11 para verla completa." else "No se pudo abrir la pantalla." },
+        )
+    }
+
+    private fun browserForScreen(): String? {
+        val os = System.getProperty("os.name").orEmpty().lowercase()
+        val env = System.getenv()
+        val list = when {
+            os.contains("win") -> listOfNotNull(env["ProgramFiles(x86)"], env["ProgramFiles"], env["LOCALAPPDATA"]).flatMap { base ->
+                listOf("$base\\Microsoft\\Edge\\Application\\msedge.exe", "$base\\Google\\Chrome\\Application\\chrome.exe")
+            }
+            os.contains("mac") -> listOf("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium")
+            else -> listOf("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge", "/snap/bin/chromium")
+        }
+        return list.firstOrNull { File(it).canExecute() }
+    }
 }
 
 /** Hojas de un PDF con PDFBox para el visor (2.6). */

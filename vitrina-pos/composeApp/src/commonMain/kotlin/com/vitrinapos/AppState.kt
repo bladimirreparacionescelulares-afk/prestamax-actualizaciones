@@ -99,6 +99,8 @@ sealed interface Screen {
     data object SpaHome : Screen
     /** Inicio de la farmacia (su espacio de trabajo). */
     data object PharmaHome : Screen
+    /** Farmacia: pantalla para los clientes (lo que se ve en la TV de la tienda). */
+    data object PharmaTv : Screen
     /** Lavadero: inicio, tablero de turnos, turno nuevo o a editar, un turno, servicios y precios, bahías y lavadores. */
     data object WashHome : Screen
     data object WashBoard : Screen
@@ -372,7 +374,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> "seguros"
-                Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> "farmacia"
+                Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome, Screen.PharmaTv -> "farmacia"
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.PurchaseEcf, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
@@ -399,7 +401,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
-            Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> s.modPharma
+            Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome, Screen.PharmaTv -> s.modPharma
             else -> true
         }
     }
@@ -822,6 +824,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Reservas por atender (nuevas por internet o esperando confirmación): el número en "Reservas". */
     var bookingsNew by mutableStateOf(0)
     /** Dirección pública de las reservas (https://reservas.… o https://api…/reservas); vacía sin nube. */
+    /** Pantalla para clientes: la compra en vivo y el turno que se mandan a la TV. */
+    val tvLive by lazy { TvLive(this) }
+
     var bookingBaseUrl by mutableStateOf("")
     suspend fun loadBookingBase() { graph.cloud?.let { c -> runCatching { c.bookingBase() }.getOrNull()?.let { bookingBaseUrl = it } } }
 
@@ -1023,6 +1028,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Expiry -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.ControlledBook -> listOf(Permission.REPORTS, Permission.ADJUST_STOCK)
         Screen.Reorder -> listOf(Permission.PURCHASES)
+        Screen.PharmaTv -> listOf(Permission.SETTINGS)
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm, Screen.PurchaseEcf -> listOf(Permission.PURCHASES)
         Screen.Memberships -> listOf(Permission.SELL, Permission.CLIENTS)

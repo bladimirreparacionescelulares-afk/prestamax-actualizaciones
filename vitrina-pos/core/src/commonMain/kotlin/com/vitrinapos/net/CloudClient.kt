@@ -514,6 +514,62 @@ class CloudClient(
     suspend fun bookingBase(): String = get("/v1/reservas-base", kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer()))["url"].orEmpty()
         .ifBlank { baseUrl.trimEnd('/') + "/reservas" }
 
+    // ---------- Pantalla para clientes (farmacia) ----------
+
+    /** El código de la TV: [create] lo da si no hay (y [renew] lo cambia: el anterior deja de servir). */
+    suspend fun tvLink(create: Boolean = false, renew: Boolean = false): com.vitrinapos.data.CustomerTv.Link =
+        if (!create) get("/v1/tv/enlace", com.vitrinapos.data.CustomerTv.Link.serializer())
+        else json.decodeFromString(com.vitrinapos.data.CustomerTv.Link.serializer(), send("POST", "/v1/tv/enlace", "{\"renew\":$renew}"))
+
+    /** Apaga la pantalla: el código y el enlace dejan de servir. */
+    suspend fun tvOff() { send("POST", "/v1/tv/enlace/apagar", "{}") }
+
+    suspend fun tvRemove(file: String) { send("POST", "/v1/tv/medios/" + enc(file) + "/quitar", "{}") }
+
+    /** La compra que se está cobrando (o el turno): corto y sin esperar mucho; si falla, no pasa nada. */
+    suspend fun tvLive(r: com.vitrinapos.data.CustomerTv.LiveReq): com.vitrinapos.data.CustomerTv.LiveReply =
+        json.decodeFromString(com.vitrinapos.data.CustomerTv.LiveReply.serializer(),
+            send("POST", "/v1/tv/vivo", json.encodeToString(com.vitrinapos.data.CustomerTv.LiveReq.serializer(), r), timeoutMs = 5_000, watch = false))
+
+    /** Sube un video o una foto de la pantalla por partes, diciendo cuánto va (0 a 1). */
+    suspend fun tvUpload(file: File, progress: (Float) -> Unit): com.vitrinapos.data.CustomerTv.Uploaded {
+        val token = ensureDeviceToken()
+        val user = userHeader()
+        return withContext(repo.platform.io) {
+            val c = URL(baseUrl.trimEnd('/') + "/v1/tv/medios").openConnection() as HttpURLConnection
+            try {
+                val total = file.length()
+                c.requestMethod = "PUT"
+                c.connectTimeout = 10_000
+                c.readTimeout = 120_000
+                c.doOutput = true
+                c.setFixedLengthStreamingMode(total)
+                c.setRequestProperty("Content-Type", "application/octet-stream")
+                c.setRequestProperty("Accept", "application/json")
+                c.setRequestProperty("User-Agent", "VitrinaPOS/${AppInfo.VERSION}")
+                c.setRequestProperty("Authorization", "Bearer $token")
+                user?.let { c.setRequestProperty("X-Usuario", it) }
+                c.outputStream.use { out ->
+                    file.inputStream().use { inp ->
+                        val buf = ByteArray(1 shl 16)
+                        var sent = 0L
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            sent += n
+                            progress((sent.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+                val code = c.responseCode
+                if (code in 200..299) return@withContext json.decodeFromString(com.vitrinapos.data.CustomerTv.Uploaded.serializer(), c.inputStream.use { String(it.readBytes()) })
+                val err = runCatching { c.errorStream?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
+                throw HttpStatusException(code, runCatching { json.decodeFromString(ErrorBody.serializer(), err).error }.getOrNull() ?: "La nube respondió $code")
+            } finally { c.disconnect() }
+        }
+    }
+
     /** Plan, montos, formas de pago y pagos del negocio (2.8). */
     suspend fun billing(): BillingView = get("/v1/cobro", BillingView.serializer())
 

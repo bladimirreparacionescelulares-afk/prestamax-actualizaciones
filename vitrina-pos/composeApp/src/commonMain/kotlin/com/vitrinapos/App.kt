@@ -266,6 +266,8 @@ private fun MainShell(app: AppState) {
     }
     if (app.washScanOpen) com.vitrinapos.ui.screens.WashScanDialog(app)
     if (app.workspace == com.vitrinapos.ui.Workspace.PHARMACY) LaunchedEffect(Unit) { app.watchExpiringLots() }
+    // Pantalla para clientes: la compra que se está cobrando sale en la TV (solo si está encendida).
+    LaunchedEffect(Unit) { app.tvLive.run() }
     // Masajes: el código de una reserva ("R-7K3P") pasado por el lector abre la reserva.
     if (app.workspace == com.vitrinapos.ui.Workspace.SPA) {
         val spaScope = rememberCoroutineScope()
@@ -471,6 +473,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.SettingsSection -> SettingsScreen(screen.key)
         Screen.SpaHome -> com.vitrinapos.ui.screens.SpaHomeScreen()
         Screen.PharmaHome -> com.vitrinapos.ui.screens.PharmaHomeScreen()
+        Screen.PharmaTv -> com.vitrinapos.ui.screens.PharmaTvScreen()
         Screen.WashHome -> com.vitrinapos.ui.screens.WashHomeScreen()
         Screen.WashBoard -> com.vitrinapos.ui.screens.WashBoardScreen()
         is Screen.WashTicketForm -> com.vitrinapos.ui.screens.WashTicketFormScreen(screen.id, screen.plate)

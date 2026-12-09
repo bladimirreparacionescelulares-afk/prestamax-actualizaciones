@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b3b33">
+<link rel="icon" href="data:,">
+<title>Pantalla para clientes</title>
+<link rel="stylesheet" href="/tv-app/tv.css">
+<script src="/tv-app/tv.js" defer></script>
+</head>
+<body>
+<main id="entrar" class="entrar" hidden>
+  <form id="forma" class="caja" autocomplete="off">
+    <div class="marca">TV</div>
+    <h1>Pantalla para clientes</h1>
+    <p>Escribe el código de 4 números que sale en el programa:<br><b>Farmacia → Pantalla para clientes</b></p>
+    <input id="codigo" inputmode="numeric" pattern="[0-9]*" maxlength="4" aria-label="Código de 4 números" placeholder="0000" autofocus>
+    <button id="abrir" type="submit">Abrir la pantalla</button>
+    <div id="error" class="error" role="alert"></div>
+  </form>
+</main>
+<div id="pantalla" class="pantalla" hidden><div id="stage" class="stage"></div></div>
+<div id="aviso" class="aviso" hidden><div class="caja"><div class="marca">TV</div><h2 id="avisoTitulo"></h2><p id="avisoTexto"></p></div></div>
+</body>
+</html>

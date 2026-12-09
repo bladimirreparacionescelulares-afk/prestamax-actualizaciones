@@ -1,0 +1,272 @@
+package com.vitrinapos.server
+
+import com.vitrinapos.data.CartLine
+import com.vitrinapos.data.CustomerTv
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.SaleInsurance
+import com.vitrinapos.net.DeviceCredentials
+import com.vitrinapos.net.OpRequest
+import com.vitrinapos.net.SignupRequest
+import com.vitrinapos.net.TokenRequest
+import com.vitrinapos.net.TokenResponse
+import com.vitrinapos.net.UserLoginRequest
+import com.vitrinapos.net.UserTokenResponse
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import java.nio.file.Files
+import java.sql.DriverManager
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Pantalla para los clientes de la farmacia: código de 4 dígitos, datos de la TV, videos y la compra en vivo. */
+class PantallaTest {
+    private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
+    private lateinit var dbName: String
+    private lateinit var server: VitrinaServer
+
+    @BeforeTest
+    fun setUp() {
+        dbName = "vt_" + Secure.digits(10)
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
+        val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
+        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), "admin-" + Secure.token(16))
+        server = VitrinaServer(cfg, ControlStore(url), Tenants(cfg.dataDir, cfg.masterKey), LogMailer())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        server.tenants.close(); server.control.close()
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("DROP DATABASE IF EXISTS $dbName") }
+    }
+
+    private val json = Json(Op.json) { explicitNulls = false }
+
+    private fun ApplicationTestBuilder.api(): HttpClient {
+        application { vitrinaApi(server) }
+        return createClient { install(ContentNegotiation) { json(json) } }
+    }
+
+    private suspend inline fun <reified T> HttpClient.postJson(path: String, body: T, token: String? = null, user: String? = null, ip: String = "10.0.0.1"): HttpResponse =
+        post(path) {
+            contentType(ContentType.Application.Json); setBody(body)
+            header("X-Forwarded-For", ip)
+            token?.let { header("Authorization", "Bearer $it") }
+            user?.let { header("X-Usuario", it) }
+        }
+
+    private class Session(val biz: Long, val token: String, val user: String)
+
+    private suspend fun HttpClient.business(email: String, name: String): Session {
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, "PHARMACY", "1234", "Caja 1", "Windows")).body()
+        val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
+        val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
+        val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
+        return Session(c.businessId, t.token, u.token)
+    }
+
+    private suspend fun HttpClient.op(s: Session, op: Op): HttpResponse = postJson("/v1/operaciones", OpRequest(Secure.token(8), op), s.token, s.user)
+    private suspend fun HttpClient.link(s: Session, renew: Boolean = false): HttpResponse = postJson("/v1/tv/enlace", TvLinkReq(renew), s.token, s.user)
+    private suspend fun HttpClient.open(code: String, ip: String = "10.0.0.7"): HttpResponse = postJson("/v1/tv/abrir", TvOpenReq(code), ip = ip)
+    private suspend fun HttpClient.upload(s: Session, bytes: ByteArray): HttpResponse = put("/v1/tv/medios") {
+        header("Authorization", "Bearer ${s.token}"); header("X-Usuario", s.user); header("X-Forwarded-For", "10.0.0.1")
+        contentType(ContentType.Application.OctetStream); setBody(bytes)
+    }
+    private suspend fun HttpClient.live(s: Session, r: CustomerTv.LiveReq): CustomerTv.LiveReply = postJson("/v1/tv/vivo", r, s.token).body()
+
+    /** Un MP4 de mentira (solo la cabecera importa) y un PNG chiquito. */
+    private val mp4 = byteArrayOf(0, 0, 0, 0x20) + "ftypisom".toByteArray() + ByteArray(2000) { (it % 7).toByte() }
+    private val png = byteArrayOf(0x89.toByte()) + "PNG\r\n".toByteArray() + ByteArray(300) { 1 }
+
+    @Test
+    fun pantallaDeLaFarmacia() = testApplication {
+        val c = api()
+        val s = c.business("farmacia@bladi.com", "Farmacia Los Ángeles")
+        val repo = server.tenants.repo(s.biz)
+
+        // El plan Farmacia no trae la pantalla: la app recibe el aviso del plan.
+        assertTrue(Modules.TV !in server.entitlements(s.biz).modules)
+        val sinPlan = c.link(s)
+        assertEquals(HttpStatusCode.Forbidden, sinPlan.status)
+        assertTrue("plan" in sinPlan.bodyAsText())
+
+        // Con la pantalla como extra: da un código de 4 dígitos y queda en la configuración del negocio.
+        server.control.addExtraModule(s.biz, Modules.TV, 0)
+        val l1: CustomerTv.Link = c.link(s).body()
+        assertTrue(Regex("\\d{4}").matches(l1.code), l1.code)
+        assertEquals("localhost/tv", l1.address)
+        val st1 = repo.currentSettings()
+        assertEquals(l1.code, st1.tvCode)
+        assertTrue(l1.url.endsWith("/tv/ver#${s.biz}.${st1.tvKey}"), l1.url)
+        // Pedirlo otra vez no lo cambia.
+        assertEquals(l1.code, c.link(s).body<CustomerTv.Link>().code)
+
+        // La TV escribe el código y queda con la página de este negocio.
+        val wrongCode = (if (l1.code == "1234") "4321" else "1234")
+        assertEquals(HttpStatusCode.NotFound, c.open(wrongCode).status)
+        val opened = c.open(l1.code)
+        assertEquals(HttpStatusCode.OK, opened.status, opened.bodyAsText())
+        val token = opened.body<TvOpenReply>().token
+        assertEquals("${s.biz}.${st1.tvKey}", token)
+        val key = st1.tvKey
+        // Sin clave o con otra clave, nada.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/tv/${s.biz}/datos?k=mala").status)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/tv/${s.biz}/datos").status)
+
+        // Videos y fotos: se suben desde la app; lo que no es video ni foto no entra.
+        assertEquals(HttpStatusCode.UnsupportedMediaType, c.upload(s, "hola, esto no es un video".toByteArray()).status)
+        val v: CustomerTv.Uploaded = c.upload(s, mp4).body()
+        val p: CustomerTv.Uploaded = c.upload(s, png).body()
+        assertEquals(CustomerTv.VIDEO, v.kind)
+        assertEquals(CustomerTv.PHOTO, p.kind)
+        assertTrue(v.file.endsWith(".mp4") && p.file.endsWith(".png"))
+
+        // Lo que se elige en la app (horario, seguros, servicios, letrero, lista en orden).
+        val list = listOf(CustomerTv.Media(p.file, "Consejo de salud", CustomerTv.PHOTO, 10), CustomerTv.Media(v.file, "Vitamina C oferta", CustomerTv.VIDEO))
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveInsurer(null, "SENASA", "", 80, 30)).status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveInsurer(null, "ARS Humano", "", 70, 45)).status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveInsurer(null, "Vieja", "", 70, 45, active = false)).status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf(
+            "phone" to "809-555-0123", "address" to "Av. Duarte 45, Santiago", "currencySymbol" to "RD$",
+            "tvTemplate" to "3", "tvMedia" to CustomerTv.formatMedia(list),
+            "tvHours" to "123456=08:00-22:00;7=09:00-18:00",
+            "tvServices" to "Toma de presión=0\nPrueba de glucosa=15000",
+            "tvTicker" to "2x1 en vitaminas infantiles\n\nDelivery gratis a partir de RD$ 1,500",
+            "tvPharmacist" to "Lic. María Gómez", "tvTurns" to "true",
+        ))).status)
+        val d: TvData = c.get("/v1/tv/${s.biz}/datos?k=$key").body()
+        assertEquals("Farmacia Los Ángeles", d.name)
+        assertEquals("FL", d.initials)
+        assertEquals(3, d.template)
+        assertEquals(listOf("Lunes a sábado" to "8:00 a. m. – 10:00 p. m.", "Domingo" to "9:00 a. m. – 6:00 p. m."), d.hours.map { it.label to it.value })
+        assertTrue(d.openText.isNotBlank())
+        assertEquals(listOf("ARS Humano", "SENASA"), d.insurers.sorted())
+        assertEquals(listOf("Toma de presión" to "Gratis", "Prueba de glucosa" to "RD$ 150"), d.services.map { it.label to it.value })
+        assertEquals(listOf("2x1 en vitaminas infantiles", "Delivery gratis a partir de RD$ 1,500"), d.ticker)
+        assertEquals("Lic. María Gómez", d.pharmacist)
+        assertEquals(listOf(CustomerTv.PHOTO, CustomerTv.VIDEO), d.media.map { it.kind })
+        assertEquals(listOf("Consejo de salud", "Vitamina C oferta"), d.media.map { it.title })
+        assertTrue(d.qr.startsWith("data:image/svg+xml;base64,"))
+        assertEquals("809-555-0123", d.whatsapp)
+        // El video se baja tal cual (y la TV lo guarda); uno que no está en la lista, no.
+        val got = c.get(d.media[1].url)
+        assertEquals(HttpStatusCode.OK, got.status)
+        assertContentEquals(mp4, got.readRawBytes())
+        assertTrue(got.headers["Cache-Control"].orEmpty().contains("immutable"))
+        val stray: CustomerTv.Uploaded = c.upload(s, mp4).body()
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/tv/${s.biz}/medio/${stray.file}?k=$key").status)
+        // Si cambia algo, cambia la versión (la TV se vuelve a dibujar); si no, no.
+        assertEquals(d.version, c.get("/v1/tv/${s.biz}/datos?k=$key").body<TvData>().version)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvTemplate" to "2"))).status)
+        assertNotEquals(d.version, c.get("/v1/tv/${s.biz}/datos?k=$key").body<TvData>().version)
+
+        // La compra en vivo: aparece mientras se cobra y se quita al vaciar; sin datos del cliente.
+        assertNull(c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().cart)
+        val lines = listOf(
+            CartLine(1, "Losartán 50 mg", "", 2.0, 65000, 30000, false, null, true),
+            CartLine(2, "Amoxicilina 500 mg", "", 1.0, 29000, 10000, false, null, true),
+        )
+        val ins = SaleInsurance(1, "ARS Humano", affiliate = "AF-99887766", authCode = "AU-5544", covered = 74900, patient = "Juan Pérez", doctor = "Dra. Ruiz")
+        val cart = CustomerTv.cartFrom(lines, 0, ins, 159000)
+        val sent = json.encodeToString(CustomerTv.LiveReq.serializer(), CustomerTv.LiveReq(cart))
+        assertFalse("AF-99887766" in sent || "Juan" in sent || "AU-5544" in sent || "Ruiz" in sent, sent)
+        assertTrue(c.live(s, CustomerTv.LiveReq(cart)).active, "la TV ya preguntó: está activa")
+        val lv = c.get("/v1/tv/${s.biz}/vivo?k=$key")
+        val lvText = lv.bodyAsText()
+        val shown = json.decodeFromString(TvLiveOut.serializer(), lvText).cart!!
+        assertEquals(listOf("Losartán 50 mg", "Amoxicilina 500 mg"), shown.lines.map { it.name })
+        assertEquals(74900, shown.covered)
+        assertEquals(159000 - 74900, shown.total)
+        assertEquals("ARS Humano", shown.insurer)
+        assertFalse("AF-99887766" in lvText || "Juan" in lvText || "cedula" in lvText.lowercase(), lvText)
+        // Al cobrar se ve "Gracias" unos segundos; al vaciar se quita.
+        c.live(s, CustomerTv.LiveReq(cart.copy(state = CustomerTv.PAID)))
+        assertEquals(CustomerTv.PAID, c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().cart?.state)
+        c.live(s, CustomerTv.LiveReq(CustomerTv.cartFrom(emptyList(), 0, null, 0)))
+        assertNull(c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().cart)
+        // El turno.
+        c.live(s, CustomerTv.LiveReq(turn = 23))
+        assertEquals(23, c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().turn)
+
+        // Cambiar el código: el viejo y su enlace dejan de funcionar; el nuevo sí.
+        val l2: CustomerTv.Link = c.link(s, renew = true).body()
+        assertNotEquals(l1.code, l2.code)
+        assertEquals(HttpStatusCode.NotFound, c.open(l1.code).status)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/tv/${s.biz}/datos?k=$key").status)
+        val token2 = c.open(l2.code).body<TvOpenReply>().token
+        val key2 = token2.substringAfter('.')
+        assertEquals(HttpStatusCode.OK, c.get("/v1/tv/${s.biz}/datos?k=$key2").status)
+        // Otro negocio no puede usar la clave de este.
+        val otro = c.business("otra@farmacia.com", "Farmacia Otra")
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/tv/${otro.biz}/datos?k=$key2").status)
+
+        // Sin la pantalla en el plan, la TV muestra el aviso.
+        server.control.removeExtraModule(s.biz, Modules.TV)
+        server.control.forgetCache()
+        assertEquals(HttpStatusCode.Gone, c.get("/v1/tv/${s.biz}/datos?k=$key2").status)
+        assertEquals(HttpStatusCode.Gone, c.open(l2.code, ip = "10.0.0.8").status)
+
+        // La página de la TV.
+        val page = c.get("/tv")
+        assertEquals(HttpStatusCode.OK, page.status)
+        assertTrue("Pantalla para clientes" in page.bodyAsText())
+        assertTrue(page.headers["Content-Security-Policy"].orEmpty().contains("media-src 'self' blob:"))
+        assertEquals(HttpStatusCode.OK, c.get("/tv/ver").status)
+        assertEquals(HttpStatusCode.OK, c.get("/tv-app/tv.js").status)
+    }
+
+    @Test
+    fun limiteDeIntentosDelCodigo() = testApplication {
+        val c = api()
+        val s = c.business("limite@farmacia.com", "Farmacia Limite")
+        server.control.addExtraModule(s.biz, Modules.TV, 0)
+        val code = c.link(s).body<CustomerTv.Link>().code
+        val wrong = (1000..9999).map { it.toString() }.first { it != code }
+        repeat(PantallaTv.CODE_TRIES) { assertEquals(HttpStatusCode.NotFound, c.open(wrong, ip = "10.9.9.9").status) }
+        // Ya probó demasiado: ni con el código bueno, hasta que espere.
+        assertEquals(HttpStatusCode.TooManyRequests, c.open(code, ip = "10.9.9.9").status)
+        // Desde otra dirección sí.
+        assertEquals(HttpStatusCode.OK, c.open(code, ip = "10.9.9.10").status)
+        // Apagarla: el código deja de servir.
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/tv/enlace/apagar", TvLinkReq(), s.token, s.user).status)
+        assertEquals(HttpStatusCode.NotFound, c.open(code, ip = "10.9.9.11").status)
+        assertEquals("", server.tenants.repo(s.biz).currentSettings().tvKey)
+    }
+
+    @Test
+    fun horarioYPrecios() {
+        val h = CustomerTv.parseHours("123456=08:00-22:00;7=09:00-18:00;=1-2")
+        assertEquals(2, h.size)
+        assertEquals(true to "Abierto · hasta 10:00 p. m.", CustomerTv.openNow(h, 1, 16 * 60 + 32))
+        assertEquals(false to "Cerrado · abre a las 9:00 a. m.", CustomerTv.openNow(h, 7, 7 * 60))
+        assertEquals(false to "Cerrado ahora", CustomerTv.openNow(h, 7, 19 * 60))
+        assertEquals(true to "Abierto las 24 horas", CustomerTv.openNow(CustomerTv.parseHours("1234567=00:00-24:00"), 3, 3 * 60))
+        assertEquals("RD$ 1,221.50", CustomerTv.priceText(122150, "RD$"))
+        assertEquals("Gratis", CustomerTv.priceText(0, "RD$"))
+        assertEquals("mp4", CustomerTv.sniff(mp4))
+        assertEquals("png", CustomerTv.sniff(png))
+        assertNull(CustomerTv.sniff("<html>".toByteArray()))
+    }
+}

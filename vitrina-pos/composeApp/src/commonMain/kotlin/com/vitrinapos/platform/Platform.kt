@@ -66,6 +66,12 @@ interface Platform : CorePlatform {
     /** Abre un enlace (por ejemplo, WhatsApp). Devuelve false si no hay con qué abrirlo. */
     fun openUrl(url: String): Boolean
 
+    /**
+     * Abre la página a pantalla completa en el otro monitor (la pantalla para clientes en la computadora de la caja).
+     * Devuelve un aviso para la persona (null si abrió sin novedad). En el celular solo abre el navegador.
+     */
+    fun openOnSecondScreen(url: String): String? = if (openUrl(url)) "Se abrió en el navegador." else "No se pudo abrir el navegador."
+
     /** Instalador de este sistema para actualizarse: "apk", "msi" o "dmg" (vacío si no se puede). */
     val updateExtension: String
 
@@ -97,6 +103,8 @@ expect fun rememberPrinterPermission(): (onGranted: () -> Unit) -> Unit
 interface FileExchange {
     fun saveAs(suggestedName: String, mime: String, write: (OutputStream) -> Unit, onDone: (Boolean) -> Unit)
     fun open(mimes: Array<String>, read: (InputStream) -> Unit, onDone: (Boolean) -> Unit)
+    /** Como [open], y también da el nombre del archivo elegido (vacío si el sistema no lo dice). */
+    fun openNamed(mimes: Array<String>, read: (String, InputStream) -> Unit, onDone: (Boolean) -> Unit) = open(mimes, { read("", it) }, onDone)
 }
 
 /** Guardar o abrir archivos fuera de la app (respaldos). */

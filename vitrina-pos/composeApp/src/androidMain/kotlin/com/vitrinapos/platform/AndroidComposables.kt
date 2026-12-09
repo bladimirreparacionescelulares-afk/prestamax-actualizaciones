@@ -128,11 +128,12 @@ actual fun rememberFileExchange(): FileExchange {
     val scope = rememberCoroutineScope()
     val pendingWrite = remember { arrayOfNulls<(OutputStream) -> Unit>(1) }
     val pendingRead = remember { arrayOfNulls<(InputStream) -> Unit>(1) }
+    val pendingNamed = remember { arrayOfNulls<(String, InputStream) -> Unit>(1) }
     val pendingDone = remember { arrayOfNulls<(Boolean) -> Unit>(1) }
 
     fun finish(ok: Boolean) {
         val done = pendingDone[0]
-        pendingDone[0] = null; pendingWrite[0] = null; pendingRead[0] = null
+        pendingDone[0] = null; pendingWrite[0] = null; pendingRead[0] = null; pendingNamed[0] = null
         done?.invoke(ok)
     }
 
@@ -148,10 +149,21 @@ actual fun rememberFileExchange(): FileExchange {
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val read = pendingRead[0]
-        if (uri == null || read == null) { finish(false); return@rememberLauncherForActivityResult }
+        val named = pendingNamed[0]
+        if (uri == null || (read == null && named == null)) { finish(false); return@rememberLauncherForActivityResult }
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openInputStream(uri)!!.use(read) }.isSuccess
+                runCatching {
+                    if (named != null) {
+                        // El nombre del archivo elegido (para mostrarlo en la lista).
+                        val name = runCatching {
+                            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                if (c.moveToFirst()) c.getString(0) else null
+                            }
+                        }.getOrNull().orEmpty()
+                        context.contentResolver.openInputStream(uri)!!.use { named(name, it) }
+                    } else context.contentResolver.openInputStream(uri)!!.use(read!!)
+                }.isSuccess
             }
             finish(ok)
         }
@@ -165,6 +177,11 @@ actual fun rememberFileExchange(): FileExchange {
 
             override fun open(mimes: Array<String>, read: (InputStream) -> Unit, onDone: (Boolean) -> Unit) {
                 pendingRead[0] = read; pendingDone[0] = onDone
+                open.launch(mimes)
+            }
+
+            override fun openNamed(mimes: Array<String>, read: (String, InputStream) -> Unit, onDone: (Boolean) -> Unit) {
+                pendingNamed[0] = read; pendingRead[0] = null; pendingDone[0] = onDone
                 open.launch(mimes)
             }
         }

@@ -175,6 +175,7 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
         ModuleItem("Seguros por cobrar", Icons.Rounded.HealthAndSafety, Screen.Insurance, section = "SEGUROS"),
         ModuleItem("Clientes", Icons.Rounded.People, Screen.Clients, section = "CLIENTES"),
         ModuleItem("Cuentas por cobrar", Icons.Rounded.AccountBalanceWallet, Screen.Receivables),
+        ModuleItem("Pantalla para clientes", Icons.Rounded.Tv, Screen.PharmaTv, section = "EN LA TIENDA"),
     ) + adminItems(withReports = true)
 }
 

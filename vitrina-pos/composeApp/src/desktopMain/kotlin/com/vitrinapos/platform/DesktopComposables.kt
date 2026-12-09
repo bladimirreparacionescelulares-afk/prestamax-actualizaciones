@@ -73,6 +73,12 @@ actual fun rememberFileExchange(): FileExchange = remember {
             val f = chooseFile(title, FileDialog.LOAD) { name -> exts.isEmpty() || name.substringAfterLast('.', "").lowercase() in exts } ?: return onDone(false)
             inBackground({ f.inputStream().use(read) }, onDone)
         }
+
+        override fun openNamed(mimes: Array<String>, read: (String, InputStream) -> Unit, onDone: (Boolean) -> Unit) {
+            val exts = mimes.flatMap { extensionsOf(it) }.toSet()
+            val f = chooseFile(if ("mp4" in exts) "Elegir video o foto" else "Abrir archivo", FileDialog.LOAD) { name -> exts.isEmpty() || name.substringAfterLast('.', "").lowercase() in exts } ?: return onDone(false)
+            inBackground({ f.inputStream().use { read(f.name, it) } }, onDone)
+        }
     }
 }
 
@@ -134,6 +140,8 @@ private fun extensionsOf(mime: String): List<String> = when (mime.lowercase()) {
     "image/png" -> listOf("png")
     "image/jpeg" -> listOf("jpg", "jpeg")
     "image/*" -> listOf("png", "jpg", "jpeg", "webp")
+    "image/webp" -> listOf("webp")
+    "video/mp4" -> listOf("mp4", "m4v")
     else -> emptyList()
 }
 

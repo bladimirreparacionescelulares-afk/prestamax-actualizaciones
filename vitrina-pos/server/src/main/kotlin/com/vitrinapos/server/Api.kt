@@ -474,12 +474,12 @@ internal fun ApplicationCall.ip(): String {
     return if (local) request.header("X-Forwarded-For")?.substringBefore(',')?.trim()?.takeIf { it.isNotBlank() } ?: direct else direct
 }
 
-private fun ApplicationCall.bearer(): String? = request.header("Authorization")?.removePrefix("Bearer ")?.trim()?.takeIf { it.isNotBlank() }
+internal fun ApplicationCall.bearer(): String? = request.header("Authorization")?.removePrefix("Bearer ")?.trim()?.takeIf { it.isNotBlank() }
 
 /** Equipo autorizado que hace el pedido. */
-private data class DeviceCtx(val claims: Claims, val device: Device)
+internal data class DeviceCtx(val claims: Claims, val device: Device)
 
-private fun VitrinaServer.device(call: ApplicationCall): DeviceCtx {
+internal fun VitrinaServer.device(call: ApplicationCall): DeviceCtx {
     val c = call.bearer()?.let { Secure.verify(config.tokenSecret, it) }?.takeIf { it.kind == "eq" }
         ?: throw ApiError(HttpStatusCode.Unauthorized, "La sesión del equipo venció: vuelve a conectarte")
     val d = control.device(c.device)?.takeIf { !it.revoked && it.businessId == c.business }
@@ -488,7 +488,7 @@ private fun VitrinaServer.device(call: ApplicationCall): DeviceCtx {
 }
 
 /** Usuario que entró con su PIN en ese equipo (null si el negocio no tiene usuarios). */
-private fun VitrinaServer.user(call: ApplicationCall, ctx: DeviceCtx, repo: Repository): AppUser? {
+internal fun VitrinaServer.user(call: ApplicationCall, ctx: DeviceCtx, repo: Repository): AppUser? {
     val token = call.request.header("X-Usuario")
     val c = token?.let { Secure.verify(config.tokenSecret, it) }?.takeIf { it.kind == "us" && it.device == ctx.device.id && it.business == ctx.claims.business }
     if (c != null) return repo.db.appUserQueries.selectById(c.user).executeAsOneOrNull()?.takeIf { it.active == 1L }
@@ -610,9 +610,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
     val receptor = ReceptorService(s)
     val reservas = Reservas(s)
+    val tv = PantallaTv(s)
     routing {
         // Reservas en línea: la página pública de cada negocio.
         reservasRoutes(s, reservas)
+        // Pantalla para los clientes (farmacia): la página de la TV (dirección/tv + código).
+        pantallaRoutes(tv)
         // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).
         sitioRoutes(s, loginLimit)
         // Servicios de receptor electrónico que pide la DGII (2.4b), uno por RNC.
@@ -638,6 +641,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
         route("/v1") {
             reservasApi(s, reservas)
+            pantallaApi(s, tv)
             // Página del pago del plan (abre el navegador del dueño) y la vuelta del banco o de PayPal.
             get("/pago-plan/{pago}") {
                 val pg = s.billing.page(call.parameters["pago"]!!, call.siteOrigin(), call.ip())

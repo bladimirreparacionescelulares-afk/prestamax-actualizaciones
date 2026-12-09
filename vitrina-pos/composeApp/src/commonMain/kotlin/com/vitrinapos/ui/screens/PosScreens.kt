@@ -700,6 +700,8 @@ fun CheckoutScreen() {
             }
             val wasGift = hasPackage && gift
             val washId = app.cartWashId
+            // La TV de los clientes dice "Gracias" con el total.
+            app.tvLive.paid()
             app.clearCart()
             // Lavadero: si el vehículo ya estaba listo, al cobrarlo se entrega.
             if (washId != null) runCatching {
