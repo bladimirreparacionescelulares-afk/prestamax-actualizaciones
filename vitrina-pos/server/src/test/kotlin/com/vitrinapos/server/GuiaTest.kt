@@ -38,6 +38,13 @@ class GuiaTest {
                 assertTrue(all.any { it.second.num == m.groupValues[1] }, "${s.file}: enlace a ${m.groupValues[1]}, que no existe")
             }
         }
+        // La parte 5 (báscula) ya está completa: sin pendientes escondidos y con todas sus capturas.
+        val bascula = idx.parts.single { it.n == 5 }.sections
+        assertEquals((1..6).map { "5.$it" }, bascula.map { it.num })
+        bascula.forEach { s ->
+            assertFalse(Guia::class.java.getResource("/guia/${s.file}")!!.readText().contains("PENDIENTE"), "${s.file}: tiene un pendiente")
+            assertTrue(s.missing.isEmpty(), "${s.file}: faltan las capturas ${s.missing}")
+        }
         val missing = all.flatMap { it.second.missing }
         if (missing.isNotEmpty()) println("Capturas que faltan en la guía (se ven como recuadro): $missing")
     }
@@ -95,7 +102,7 @@ class GuiaTest {
                     assertEquals(HttpStatusCode.OK, r.status, host)
                     val html = r.bodyAsText()
                     assertTrue(html.contains("Guía de uso") && html.contains("Versión ${AppInfo.VERSION}"))
-                    for (n in listOf("1.1", "1.7", "2.1", "2.3", "3.1", "3.5", "3.10", "5.1", "5.4")) {
+                    for (n in listOf("1.1", "1.7", "2.1", "2.3", "3.1", "3.5", "3.10", "5.1", "5.4", "5.6")) {
                         assertTrue(html.contains("id=\"$n\"") && html.contains("href=\"#$n\""), "sección $n con su ancla")
                     }
                     assertTrue(html.contains("Próximamente") && html.contains("Productos e inventario") && html.contains("Facturación electrónica (DGII)"))

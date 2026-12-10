@@ -127,15 +127,33 @@ private fun StripChip(text: String, onClick: () -> Unit) {
     )
 }
 
-/** El peso grande con su unidad ("1.250 lb"). */
+/** El peso grande con su unidad ("1.250 lb"). Sin peso todavía ("—"), un guion suave y sin la unidad. */
 @Composable
 private fun BigWeight(weight: String, unit: String, size: Int, color: Color, unitAlpha: Float = 0.8f) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(weight, fontWeight = FontWeight.Black, fontSize = size.sp, color = color, maxLines = 1, lineHeight = (size * 1.05).sp)
-        Text(" $unit", fontWeight = FontWeight.Bold, fontSize = (size * 0.47).sp, color = color.copy(alpha = unitAlpha),
+        val none = weight == "—"
+        Text(weight, fontWeight = if (none) FontWeight.Light else FontWeight.Black, fontSize = size.sp, color = if (none) color.copy(alpha = 0.45f) else color,
+            maxLines = 1, lineHeight = (size * 1.05).sp)
+        if (!none) Text(" $unit", fontWeight = FontWeight.Bold, fontSize = (size * 0.47).sp, color = color.copy(alpha = unitAlpha),
             modifier = Modifier.padding(bottom = (size * 0.12).dp))
     }
 }
+
+/**
+ * En lugar del peso, cuando la báscula no responde: "Sin respuesta" en letra normal y lo que
+ * hay que revisar debajo, sin el guion grande.
+ */
+@Composable
+private fun NoWeight(title: String, hint: String, color: Color, size: Int = 20, center: Boolean = false) {
+    Column(Modifier.padding(top = 4.dp), horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
+        Text(title, fontWeight = FontWeight.Bold, fontSize = size.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (hint.isNotBlank()) Text(hint, fontSize = 12.5.sp, color = color.copy(alpha = 0.75f), lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = if (center) TextAlign.Center else TextAlign.Start)
+    }
+}
+
+/** ¿La báscula no responde o no se pudo abrir? */
+private fun failing(ui: LiveScaleService.Ui) = ui.status == LiveScaleService.Status.NO_ANSWER || ui.status == LiveScaleService.Status.ERROR
 
 /**
  * La franja oscura del peso arriba en Vender: el peso en vivo, si está quieto y los botones Tara y Cero
@@ -149,6 +167,7 @@ fun ScaleStrip(wide: Boolean, modifier: Modifier = Modifier) {
     val typed = app.typedWeight
     val r = ui.shown
     val (state, dot) = if (typed != null) "escrito a mano · toca el producto" to DotOk else stateText(ui)
+    val bad = typed == null && failing(ui)
     val brand = if (wide && ui.status == LiveScaleService.Status.OK && !ui.keyboard) "Báscula ${LiveScale.brandShort(if (LiveScale.isHidPort(s.liveScalePort)) LiveScale.HID else s.liveScaleProto)}" else "Báscula"
     val label = "$brand · $state" + if (ui.tare > 0 && typed == null) " · tara ${Scale.fmt3(ui.tare)}" else ""
     val weight = when {
@@ -166,9 +185,11 @@ fun ScaleStrip(wide: Boolean, modifier: Modifier = Modifier) {
                 Dot(dot); Spacer(Modifier.width(6.dp))
                 Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            BigWeight(weight, unit, 34, Color.White)
+            if (bad) NoWeight("Sin respuesta", ui.message.ifBlank { "Revisa el cable y que esté encendida." }, Color.White)
+            else BigWeight(weight, unit, 34, Color.White)
         }
         if (typed != null) StripChip("✕ Quitar") { app.typedWeight = null }
+        else if (bad) StripChip("⟳ Reintentar") { app.liveScale.restart(app.settingsNow) }
         else {
             StripChip((if (wide) "F9 " else "") + if (ui.tare > 0) "Quitar tara" else "Tara") { app.toast(app.liveScale.tareNow()) }
             StripChip((if (wide) "F10 " else "") + "Cero") { app.toast(app.liveScale.zeroNow()) }
@@ -191,7 +212,12 @@ private fun PesableTile(p: Product, inCart: Boolean, modifier: Modifier = Modifi
         Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             ProductImage(p.imagePath, p.name, Modifier.fillMaxWidth().height(46.dp), RoundedCornerShape(10.dp), textSize = 16)
             Spacer(Modifier.height(6.dp))
-            Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            // Hasta dos líneas (todas del mismo alto), para que "Pechuga de pollo" se lea completo. Una sola palabra larga
+            // ("Habichuelas") no se parte: se achica un poco la letra.
+            Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+                if (' ' !in p.name.trim()) com.vitrinapos.ui.components.FitText(p.name.trim(), 12.sp, fontWeight = FontWeight.Bold, minSize = 9.5.sp)
+                else Text(p.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, lineHeight = 14.sp, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -217,8 +243,10 @@ fun PesablesSection(wide: Boolean, products: List<Product>) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Pesables", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp)
-            Spacer(Modifier.weight(1f))
-            if (wide) Text(hint, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false).padding(start = 12.dp))
+            // En la computadora, la ayuda ocupa todo el espacio libre (a la derecha); en el celular va debajo.
+            if (wide) Text(hint, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).padding(start = 12.dp))
+            else Spacer(Modifier.weight(1f))
             if (list.size > per) Text("Ver todos", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { all = true }.padding(start = 10.dp, top = 2.dp, bottom = 2.dp, end = 2.dp))
         }
@@ -357,15 +385,16 @@ fun WeighDialog() {
                             calc.state == LiveScale.State.MOTION && calc.gross == 0.0 -> "—"
                             else -> Scale.fmt3(calc.net.coerceAtLeast(0.0))
                         }
-                        Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                            BigWeight(shown, unit, if (phone) 60 else 64, if (canAdd) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted, unitAlpha = 1f)
+                        Box(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
+                            if (failed) NoWeight("Sin respuesta", "Revisa el cable y que esté encendida, o escribe el peso.", AppTheme.extra.muted, size = 24, center = true)
+                            else BigWeight(shown, unit, if (phone) 60 else 64, if (canAdd) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted, unitAlpha = 1f)
                         }
                     }
                     // Lo que pasa ahora, con su punto de color.
                     val ok = AppTheme.extra.ok
                     val (msg, color) = when {
                         manual -> (if (belowMin) "Mínimo ${Scale.fmt3(p.weighMin)} $unit para vender" else "Escribe el peso y toca Agregar") to (if (belowMin) AppTheme.extra.warn else AppTheme.extra.muted)
-                        failed -> "La báscula no responde · escribe el peso" to AppTheme.extra.danger
+                        failed -> "La báscula no responde" to AppTheme.extra.danger
                         ui.status == LiveScaleService.Status.CONNECTING -> "Conectando con la báscula…" to AppTheme.extra.warn
                         ui.keyboard && ui.reading == null -> "Pon el producto y pulsa enviar en la báscula" to AppTheme.extra.warn
                         verdict is Weigh.Verdict.Ok -> (if (fresh) "Quieto · se agrega solo" else "Quieto · toca Agregar") to ok
@@ -408,7 +437,7 @@ fun WeighDialog() {
                             Text("Agregar", fontWeight = FontWeight.ExtraBold, maxLines = 1)
                         }
                     }
-                    if (failed) TextButton(onClick = { app.liveScale.restart(app.settingsNow) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Reintentar con la báscula") }
+                    if (failed) TextButton(onClick = { app.liveScale.restart(app.settingsNow) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("⟳ Reintentar con la báscula") }
                 }
             }
         }
@@ -525,10 +554,11 @@ fun <T> InlinePick(selected: T, options: List<T>, label: (T) -> String, onPick: 
 @Composable
 private fun LivePanel(app: AppState, s: AppSettings, ui: LiveScaleService.Ui) {
     val r = ui.shown
-    val bad = ui.status == LiveScaleService.Status.NO_ANSWER || ui.status == LiveScaleService.Status.ERROR
+    val bad = failing(ui)
     val head = when {
         ui.status == LiveScaleService.Status.OK -> "Conectada · " + app.liveScale.describe(s).replace("Báscula que escribe como teclado", "báscula de teclado")
         ui.status == LiveScaleService.Status.CONNECTING -> "Conectando · " + app.liveScale.describe(s)
+        bad -> "No responde · " + app.liveScale.describe(s)
         else -> ui.message.ifBlank { "Sin conexión" }
     }
     val chip = when {
@@ -550,10 +580,12 @@ private fun LivePanel(app: AppState, s: AppSettings, ui: LiveScaleService.Ui) {
                 Dot(if (bad) DotBad else if (ui.status == LiveScaleService.Status.OK) DotOk else DotWait); Spacer(Modifier.width(6.dp))
                 Text(head, color = Color.White.copy(alpha = 0.8f), fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            BigWeight(if (ui.live && r != null) Scale.fmt3(r.weight) else "—", r?.unit ?: s.liveScaleUnit, 34, Color.White)
+            if (bad) NoWeight("Sin respuesta", ui.message.ifBlank { "Revisa el cable y que esté encendida." }, Color.White)
+            else BigWeight(if (ui.live && r != null) Scale.fmt3(r.weight) else "—", r?.unit ?: s.liveScaleUnit, 34, Color.White)
         }
         Spacer(Modifier.width(8.dp))
-        Text(chip, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp,
+        if (bad) StripChip("⟳ Reintentar") { app.liveScale.restart(app.settingsNow) }
+        else Text(chip, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp,
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 7.dp))
     }
 }

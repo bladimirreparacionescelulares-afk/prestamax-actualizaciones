@@ -204,6 +204,31 @@ fun ScreenHeader(
     }
 }
 
+/**
+ * Un texto de una línea que se achica (hasta [minSize]) para caber completo en su ancho: para cifras en columnas
+ * angostas ("RD$10,000.00" en el celular), que no se corten ni salten de línea. Con [group] (los textos de las columnas
+ * vecinas, del mismo ancho), todas salen del mismo tamaño: el que le sirve al más largo.
+ */
+@Composable
+fun FitText(
+    text: String, fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier, fontWeight: FontWeight? = null,
+    color: Color = Color.Unspecified, minSize: androidx.compose.ui.unit.TextUnit = 10.sp, group: List<String> = emptyList(),
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val style = androidx.compose.material3.LocalTextStyle.current.merge(TextStyle(fontWeight = fontWeight))
+        val max = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        val size = remember(text, group, max, fontSize, style) {
+            val all = (group + text).distinct()
+            fun fits(sp: Float) = all.all { measurer.measure(it, style.copy(fontSize = sp.sp), maxLines = 1, softWrap = false).size.width <= max }
+            var sp = fontSize.value
+            while (sp > minSize.value && !fits(sp)) sp -= 0.5f
+            sp.sp
+        }
+        Text(text, fontSize = size, fontWeight = fontWeight, color = color, maxLines = 1, softWrap = false)
+    }
+}
+
 /** Sin botones arriba (lo que ScreenHeader usa para saber si cabe el botón de ayuda en el celular). */
 private val NoHeaderActions: @Composable RowScope.() -> Unit = {}
 

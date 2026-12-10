@@ -194,10 +194,14 @@ private fun SourceRow(selected: Boolean, enabled: Boolean, kind: String, index: 
             Icon(Icons.Rounded.MoreHoriz, null, tint = ex.muted, modifier = Modifier.size(16.dp))
         } else KindTile(kind, index, size = 28)
         Spacer(Modifier.width(10.dp))
-        Text(name, Modifier.weight(1f), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        // El nombre se achica (con "…") antes que el saldo, y siempre queda un espacio entre los dos.
+        Text(name, Modifier.weight(1f), fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else ex.muted)
-        if (amount.isNotEmpty()) Text(amount, fontWeight = FontWeight.Bold, fontSize = if (selected) 15.sp else 13.sp, maxLines = 1,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else ex.muted)
+        if (amount.isNotEmpty()) {
+            Spacer(Modifier.width(10.dp))
+            Text(amount, fontWeight = FontWeight.Bold, fontSize = if (selected) 14.sp else 13.sp, maxLines = 1, softWrap = false,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else ex.muted)
+        }
     }
 }
 

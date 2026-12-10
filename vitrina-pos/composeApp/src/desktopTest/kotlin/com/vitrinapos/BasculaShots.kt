@@ -26,6 +26,32 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
+ * Una báscula de mentira por USB-serie (COM4) para las pruebas y las capturas (también la usa GuiaShots). Contesta como
+ * Torrey (a "P", con lo que diga [frame]: "ST" quieto, "US" moviéndose) y como Toledo (a "W", con ese mismo peso).
+ * Sin [frame] no contesta nada (la báscula "no responde").
+ */
+internal class BasculaDePrueba(base: Platform, private val frame: () -> String?) : Platform by base {
+    override suspend fun serialPorts() = listOf(PrinterDevice("COM4", "COM4 · USB-SERIAL CH340", "USB"))
+    override suspend fun scalePorts(link: String) = serialPorts()
+    override suspend fun openSerial(id: String, baud: Int, format: String): LiveScale.Link = object : LiveScale.Link {
+        private val out = java.io.ByteArrayOutputStream()
+        override fun write(bytes: ByteArray) {
+            val f = frame() ?: return
+            val answer = when {
+                bytes.contentEquals(byteArrayOf('P'.code.toByte())) -> f
+                // Toledo: <STX>peso<CR>; moviéndose, con la línea de estado NCI "S10" (así se ve el peso que se mueve).
+                bytes.contentEquals(byteArrayOf('W'.code.toByte())) ->
+                    "\u0002" + Regex("""\d+\.\d+""").find(f)!!.value + " lb" + (if (f.startsWith("US")) "\nS10" else "") + "\r"
+                else -> return
+            }
+            synchronized(out) { out.write(answer.toByteArray(Charsets.ISO_8859_1)) }
+        }
+        override fun read(maxMs: Int): ByteArray { Thread.sleep(5); return synchronized(out) { val b = out.toByteArray(); out.reset(); b } }
+        override fun close() {}
+    }
+}
+
+/**
  * Báscula conectada a la caja: venta por peso rápida. Una báscula Torrey de mentira por USB-serie (COM4) que contesta a
  * "P" con lo que diga [frame] ("ST" quieto, "US" moviéndose): la franja muestra el peso, tocar un pesable agrega la línea
  * correcta y la ventana de pesar se agrega sola al quedar quieto.
@@ -33,22 +59,9 @@ import kotlin.test.assertTrue
 class BasculaShots {
     @Volatile var frame: String? = "ST,GS,  1.270lb\r\n"
 
-    private inner class FakePlatform(base: DesktopPlatform) : Platform by base {
-        override suspend fun serialPorts() = listOf(PrinterDevice("COM4", "COM4 · USB-SERIAL CH340", "USB"))
-        override suspend fun scalePorts(link: String) = serialPorts()
-        override suspend fun openSerial(id: String, baud: Int, format: String): LiveScale.Link = object : LiveScale.Link {
-            private val out = java.io.ByteArrayOutputStream()
-            override fun write(bytes: ByteArray) {
-                if (bytes.contentEquals(byteArrayOf('P'.code.toByte()))) frame?.let { synchronized(out) { out.write(it.toByteArray(Charsets.ISO_8859_1)) } }
-            }
-            override fun read(maxMs: Int): ByteArray { Thread.sleep(5); return synchronized(out) { val b = out.toByteArray(); out.reset(); b } }
-            override fun close() {}
-        }
-    }
-
     private fun setup(name: String): AppGraph {
         System.setProperty("vitrina.dataDir", Files.createTempDirectory(name).toString())
-        val g = AppGraph(FakePlatform(DesktopPlatform()))
+        val g = AppGraph(BasculaDePrueba(DesktopPlatform()) { frame })
         val r = g.repo
         runBlocking {
             r.saveSettings(r.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", requireCash = false,
@@ -207,8 +220,13 @@ class BasculaShots {
         val g = setup("bascula-shots")
         val ps = g.repo.db.productQueries.selectActive().executeAsList()
         fun prod(n: String) = ps.first { it.name.startsWith(n) }
+        // Directo en el carrito (como lo deja la báscula), sin el aviso de "agregado" que tapa la barra de cobrar.
         fun cart(app: AppState) {
-            app.addWeighed(prod("Salami"), 1.25, fromScale = true); app.addWeighed(prod("Queso"), 0.875, fromScale = true); app.addToCart(prod("Refresco"))
+            app.cart += com.vitrinapos.data.CartLine.of(prod("Salami"), 1.25).copy(scale = "peso:1:0")
+            app.cart += com.vitrinapos.data.CartLine.of(prod("Queso"), 0.875).copy(scale = "peso:2:1")
+            app.cart += com.vitrinapos.data.CartLine.of(prod("Refresco"), 1.0)
+            // Lo pesado cuenta como un artículo: 3, no 3.125.
+            assertEquals(3.0, app.cartCount)
         }
         data class Shot(val name: String, val w: Int, val h: Int, val frame: String?, val act: (AppState) -> Unit)
         val shots = listOf(

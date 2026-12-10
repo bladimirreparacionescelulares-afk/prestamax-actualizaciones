@@ -19,6 +19,7 @@ import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.CashMoveType
 import com.vitrinapos.data.GiftCards
+import com.vitrinapos.data.LiveScale
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.PayPart
 import com.vitrinapos.data.Payables
@@ -31,6 +32,7 @@ import com.vitrinapos.data.Roles
 import com.vitrinapos.data.ScaleInfo
 import com.vitrinapos.data.Sheets
 import com.vitrinapos.data.Time
+import com.vitrinapos.data.WeighInfo
 import com.vitrinapos.net.PublicPlan
 import com.vitrinapos.net.PublicPlans
 import com.vitrinapos.platform.DesktopPlatform
@@ -73,11 +75,11 @@ class GuiaShots {
      * 1.25x. [crop] = la parte de arriba a abajo (en dp) que se guarda, si no es toda.
      */
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun scene(name: String, w: Int, h: Int, crop: IntRange? = null, content: @Composable () -> Unit) {
+    private fun scene(name: String, w: Int, h: Int, crop: IntRange? = null, frames: Int = 45, content: @Composable () -> Unit) {
         val d = if (name.endsWith("-celular")) 1.5f else 1.25f
         ImageComposeScene((w * d).toInt(), (h * d).toInt(), Density(d)) { content() }.use { sc ->
             var t = 0L
-            repeat(45) { sc.render(t); t += 50_000_000L; Thread.sleep(35) }
+            repeat(frames) { sc.render(t); t += 50_000_000L; Thread.sleep(35) }
             var img = sc.render(t)
             if (crop != null) {
                 val top = (crop.first * d).toInt(); val height = ((crop.last - crop.first) * d).toInt()
@@ -98,7 +100,7 @@ class GuiaShots {
     }
 
     /** La app completa (con su menú), ya con un usuario adentro. */
-    private fun shoot(g: AppGraph, name: String, w: Int, h: Int, crop: IntRange? = null, setup: (AppState) -> Unit) = scene(name, w, h, crop) {
+    private fun shoot(g: AppGraph, name: String, w: Int, h: Int, crop: IntRange? = null, frames: Int = 45, setup: (AppState) -> Unit) = scene(name, w, h, crop, frames) {
         App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }; setup(app) }
     }
 
@@ -118,6 +120,7 @@ class GuiaShots {
         dir = System.getProperty("guia")?.let(::File)?.also { it.mkdirs() } ?: return
         crearLaCuenta()
         negocio()
+        bascula()
     }
 
     /** 1.1: crear la cuenta (contra una nube de prueba que da los planes). */
@@ -166,7 +169,6 @@ class GuiaShots {
         var carmen = 0L
         var saleId = 0L
         var quoteId = 0L
-        var salami = 0L
         var statement: LoadedStatement? = null
         runBlocking {
             repo.saveSettings(repo.settings.value.copy(
@@ -198,8 +200,7 @@ class GuiaShots {
             val cerveza = p("Cerveza Presidente grande", "7460170340017", 17_500, 18.0)
             p("Pan sobao", "PAN-01", 1_000, 0.0)
             p("Huevos (unidad)", "HUE-01", 900, 0.0)
-            val s1 = p("Salami Induveca", "", 32_000, 18.0, "lb", "01236")
-            salami = s1.id
+            p("Salami Induveca", "", 32_000, 18.0, "lb", "01236")
             p("Queso de freír", "", 21_000, 18.0, "lb", "01235")
             val dev = repo.deviceId
 
@@ -319,9 +320,72 @@ class GuiaShots {
         bare(g, "sacar-efectivo-celular", 412, 860) { Box(Modifier.fillMaxSize()) { BanksScreen(false); CashFromBankDialog(popular, {}, initial = 300_000) {} } }
         bare(g, "cuadre-pc", 1300, 860) { BankReconScreen(popular, true, statement) }
         shoot(g, "flujo-pc", 1300, 560) { it.clearCart(); it.selectTab(Screen.Reports); it.open(Screen.MoneyFlow) }
-        // ---- 5 · Báscula ----
-        shoot(g, "producto-peso-pc", 1280, 1500, 1140..1420) { it.clearCart(); it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(salami)) }
+        // ---- 5 · Báscula (las etiquetas; lo de la báscula conectada va en bascula()) ----
         shoot(g, "bascula-pc", 1300, 860) { it.clearCart(); it.selectTab(Screen.More); it.open(Screen.ScaleLabels) }
+        repo.close()
+    }
+
+    /** Lo que dice la báscula de prueba (null = no contesta). */
+    @Volatile private var frame: String? = "ST,GS,  1.250lb\r\n"
+
+    /**
+     * 5 · La báscula conectada a la caja: el mismo colmado, con una báscula Toledo de prueba por USB-serie (COM4),
+     * sus pesables (con tara, mínimo y "Mostrar en Pesables") y algo de lo demás.
+     */
+    private fun bascula() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-bascula").toString())
+        val g = AppGraph(BasculaDePrueba(DesktopPlatform()) { frame })
+        val repo = g.repo
+        runBlocking {
+            repo.saveSettings(repo.settings.value.copy(
+                businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$",
+                taxName = "ITBIS", taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modVariants = false,
+                liveScaleOn = true, liveScaleLink = LiveScale.LINK_USB, liveScalePort = "COM4", liveScalePortName = "COM4 · USB-SERIAL CH340",
+                liveScaleProto = LiveScale.TOLEDO, liveScaleFormat = "7E1", liveScaleBaud = 9600, liveScaleTare = 0.0,
+            ))
+            repo.metaPut("deviceName", "Caja Principal")
+            repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
+            suspend fun p(name: String, code: String, price: Long, unit: String = "und", rate: Double = 18.0, scale: String? = null, weigh: WeighInfo? = null) =
+                repo.saveProduct(ProductDraft(null, name, code, null, null, price * 7 / 10, price, 120.0, 5.0, unit, rate > 0, true, null, "",
+                    scale = scale?.let { ScaleInfo(it, 7) }, taxRate = rate, weigh = weigh ?: WeighInfo()))
+            // Los pesables salen por nombre: en el celular, los 4 primeros y "Ver todos"; en la computadora, 6.
+            p("Chuleta ahumada", "", 22_000, "lb", weigh = WeighInfo(quick = true))
+            p("Jamón de pierna", "", 28_000, "lb", scale = "01237", weigh = WeighInfo(quick = true))
+            p("Pechuga de pollo", "", 18_500, "lb", rate = 0.0, weigh = WeighInfo(quick = true))
+            p("Queso de freír", "", 26_000, "lb", scale = "01235", weigh = WeighInfo(quick = true))
+            p("Salami Induveca", "", 32_000, "lb", scale = "01236", weigh = WeighInfo(tare = 0.02, min = 0.1, quick = true))
+            p("Yuca", "", 4_000, "lb", rate = 0.0, weigh = WeighInfo(quick = true))
+            p("Zanahoria", "", 4_500, "lb", rate = 0.0, weigh = WeighInfo(quick = true))
+            p("Arroz suelto", "", 3_500, "lb", rate = 0.0)
+            p("Carne de res", "", 70_000, "kg", rate = 0.0)
+            p("Refresco Coca-Cola 2 L", "7501055300075", 12_500)
+            p("Pan sobao", "PAN-01", 1_000, rate = 0.0)
+            p("Aceite Crisol 1 L", "7460170320019", 21_000, rate = 16.0)
+            p("Cerveza Presidente grande", "7460170340017", 17_500)
+        }
+        val ps = repo.products.value
+        fun prod(n: String) = ps.first { it.name.startsWith(n) }
+        // Lo que lleva la venta: dos cosas pesadas y un refresco (son 3 artículos, aunque las libras sumen 2.125).
+        // Se ponen directo (como las deja la báscula) para que no salga el aviso de "agregado" encima.
+        fun cart(app: AppState) {
+            app.clearCart()
+            app.cart += CartLine.of(prod("Jamón"), 1.25).copy(scale = "peso:1:0")
+            app.cart += CartLine.of(prod("Queso"), 0.875).copy(scale = "peso:2:1")
+            app.cart += CartLine.of(prod("Refresco"), 1.0)
+        }
+        frame = "ST,GS,  1.250lb\r\n"
+        shoot(g, "bascula-caja-pc", 1280, 800, frames = 70) { it.clearCart(); it.selectTab(Screen.More); it.open(Screen.ScaleDevice) }
+        shoot(g, "vender-peso-pc", 1280, 800, frames = 70) { cart(it); it.selectTab(Screen.Pos) }
+        shoot(g, "vender-peso-celular", 412, 860, frames = 70) { cart(it); it.selectTab(Screen.Pos) }
+        frame = "ST,GS,  1.270lb\r\n"
+        shoot(g, "pesar-celular", 412, 860, 470..860, frames = 70) { it.clearCart(); it.weighAutoMs = 600_000; it.selectTab(Screen.Pos); it.weighing = prod("Salami").id }
+        frame = "US,GS,  0.640lb\r\n"
+        shoot(g, "pesar-moviendose-celular", 412, 860, 470..860, frames = 70) { it.clearCart(); it.selectTab(Screen.Pos); it.weighing = prod("Queso").id }
+        frame = null
+        shoot(g, "bascula-sin-respuesta-celular", 412, 860, 0..130, frames = 220) { it.clearCart(); it.selectTab(Screen.Pos) }
+        frame = "ST,GS,  1.250lb\r\n"
+        shoot(g, "producto-peso-celular", 412, 2000, 1240..1760, frames = 50) { it.clearCart(); it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(prod("Salami").id)) }
         repo.close()
     }
 }

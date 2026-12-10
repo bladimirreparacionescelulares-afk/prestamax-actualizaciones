@@ -47,6 +47,7 @@ object HelpLinks {
         is Screen.BankRecon -> "3.9"
         Screen.MoneyFlow -> "3.10"
         Screen.ScaleLabels -> "5.2"
+        Screen.ScaleDevice -> "5.3"
         else -> null
     }
 

@@ -198,8 +198,14 @@ fun PosScreen(wide: Boolean) {
                 if (wide) Text("Todos los productos", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.padding(top = 12.dp))
             }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // En el celular, el texto corto: así caben el escáner, la vista y la ayuda (?) sin apretar el buscador.
                 SearchBox(
-                    query, { query = it }, if (app.pharmaOn(s)) "Nombre, código o principio activo" else if (scanner != null) "Buscar por nombre o código" else "Buscar o escanear código (lector USB)",
+                    query, { query = it },
+                    when {
+                        app.pharmaOn(s) -> if (wide) "Nombre, código o principio activo" else "Nombre, código o activo"
+                        scanner != null -> if (wide) "Buscar por nombre o código" else "Nombre o código"
+                        else -> if (wide) "Buscar o escanear código (lector USB)" else "Buscar o escanear"
+                    },
                     Modifier.weight(1f),
                     onSubmit = {
                         if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
@@ -220,6 +226,9 @@ fun PosScreen(wide: Boolean) {
                 }
                 Spacer(Modifier.width(8.dp))
                 PosViewToggle(listView) { list -> scope.launch { app.repo.updateSettings { it.copy(posView = if (list) "LIST" else "GRID") } } }
+                // Vender no tiene título arriba: la ayuda (?) va al final del buscador.
+                Spacer(Modifier.width(2.dp))
+                com.vitrinapos.ui.HelpButton("2.1")
             }
             if (categories.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1012,10 +1021,12 @@ private fun CheckoutCreditCard(
     val over = after > client.creditLimit
     AppCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Ya debe" to owed, "Límite" to client.creditLimit, "Disponible" to (client.creditLimit - owed).coerceAtLeast(0)).forEach { (l, v) ->
+            val figures = listOf("Ya debe" to owed, "Límite" to client.creditLimit, "Disponible" to (client.creditLimit - owed).coerceAtLeast(0))
+            figures.forEach { (l, v) ->
                 Column(Modifier.weight(1f)) {
                     Text(l, fontSize = 12.sp, color = AppTheme.extra.muted)
-                    Text(Money.format(v, sym), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1,
+                    // En el celular las tres cifras caben completas: la letra se achica un poco si hace falta.
+                    com.vitrinapos.ui.components.FitText(Money.format(v, sym), 15.sp, fontWeight = FontWeight.Bold, minSize = 11.sp, group = figures.map { Money.format(it.second, sym) },
                         color = if (l == "Disponible") AppTheme.extra.ok else if (l == "Ya debe" && v > 0) AppTheme.extra.warn else androidx.compose.ui.graphics.Color.Unspecified)
                 }
             }
