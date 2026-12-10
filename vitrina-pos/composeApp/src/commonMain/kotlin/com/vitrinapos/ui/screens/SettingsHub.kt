@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Store
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
@@ -99,6 +100,10 @@ internal fun settingsEntries(): List<SettingsEntry> = listOf(
     SettingsEntry("caja-pedidos", Icons.Rounded.ShoppingCart, Color(0xFF0E7C66), "Cobrar en caja", "Vendedor y cajero separados: pedidos que cobra la caja", SETTINGS_GROUPS[0],
         "pedido vendedor cajero caja despacho apartar vence papelito", target = Screen.OrderSettings) { app ->
         app.settingsNow.let { s -> if (s.ordersOn) "Encendido · vence en ${com.vitrinapos.data.Orders.expiryLabel(s.orderExpiry).lowercase()}" else "Apagado: cada equipo vende y cobra" }
+    },
+    SettingsEntry("areas", Icons.Rounded.Storefront, Color(0xFFE0612F), "Áreas del negocio", "Un solo RNC dividido en partes: colmado, ferretería…", SETTINGS_GROUPS[0],
+        "area areas colmado ferreteria seccion parte division departamento local", target = Screen.AreaSettings) { app ->
+        app.settingsNow.let { s -> if (s.areasOn) app.activeAreas().joinToString(" · ") { it.name }.ifBlank { "Encendido" } else "Apagado: todo junto" }
     },
     SettingsEntry("modulos", Icons.Rounded.Extension, Color(0xFF6A1B9A), "Módulos", "Lo que se muestra según tu tipo de negocio", SETTINGS_GROUPS[0],
         "taller imei variantes lavadero masajes spa etiquetas tipo de negocio garantia diagnostico") { app ->

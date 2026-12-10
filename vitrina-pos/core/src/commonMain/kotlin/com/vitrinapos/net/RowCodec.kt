@@ -27,14 +27,14 @@ object RowCodec {
 
     val tables: Map<String, Table> = listOf(
         t("setting", "key" to S, "content" to S, key = "key"),
-        t("category", "id" to L, "name" to S, "color" to L),
+        t("category", "id" to L, "name" to S, "color" to L, "areaId" to L),
         t(
             "product", "id" to L, "name" to S, "code" to S, "categoryId" to L, "supplierId" to L, "cost" to L, "price" to L,
             "stock" to D, "minStock" to D, "unit" to S, "taxable" to L, "trackStock" to L, "imagePath" to S, "description" to S,
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
             "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S, "washPrices" to S, "washPlan" to S, "scaleCode" to S, "shelfDays" to L,
             "activeIngredient" to S, "strength" to S, "dosageForm" to S, "lab" to S, "rxRequired" to L, "controlled" to S, "taxRate" to D,
-            "weighTare" to D, "weighMin" to D, "weighQuick" to L,
+            "weighTare" to D, "weighMin" to D, "weighQuick" to L, "areaId" to L,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -43,7 +43,7 @@ object RowCodec {
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
             "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L, "giftPaid" to L, "insured" to L,
-            "sellerId" to L, "sellerName" to S, "orderId" to L,
+            "sellerId" to L, "sellerName" to S, "orderId" to L, "areaId" to L,
         ),
         // Vender y cobrar en caja: los pedidos que arma el vendedor y cobra la caja (se ven en vivo en las cajas).
         t(
@@ -51,7 +51,7 @@ object RowCodec {
             "note" to S, "ecfType" to L, "items" to S, "total" to L, "discount" to L, "status" to S, "reserve" to L, "expiresAt" to L, "sellerId" to L,
             "sellerName" to S, "deviceId" to S, "quoteId" to L, "saleId" to L, "saleNumber" to L, "cashierName" to S, "paidAt" to L,
             "deliveredAt" to L, "deliveredBy" to S, "voidReason" to S, "calledAt" to L, "calledBy" to S, "source" to S, "branchId" to L,
-            "createdAt" to L, "updatedAt" to L, "callName" to S, "voidedAt" to L, "voidedBy" to S,
+            "createdAt" to L, "updatedAt" to L, "callName" to S, "voidedAt" to L, "voidedBy" to S, "areaId" to L,
         ),
         // Tarjetas de regalo: lotes, cada tarjeta y lo que se pagó con ellas.
         t(
@@ -115,7 +115,7 @@ object RowCodec {
         t(
             "payable", "id" to L, "kind" to S, "supplierId" to L, "supplierName" to S, "concept" to S, "docNumber" to S, "purchaseId" to L,
             "receivedId" to L, "amount" to L, "balance" to L, "dueAt" to L, "status" to S, "recurring" to S, "note" to S, "userName" to S,
-            "branchId" to L, "createdAt" to L, "updatedAt" to L, "category" to S,
+            "branchId" to L, "createdAt" to L, "updatedAt" to L, "category" to S, "areaId" to L,
         ),
         t(
             "payablePayment", "id" to L, "payableId" to L, "amount" to L, "method" to S, "note" to S, "status" to S, "userName" to S,
@@ -156,7 +156,8 @@ object RowCodec {
             "branchId" to L, "createdAt" to L),
         t("bankRecon", "id" to L, "accountId" to L, "fromAt" to L, "toAt" to L, "bankBalance" to L, "appBalance" to L, "matched" to L,
             "onlyBank" to L, "onlyApp" to L, "rows" to S, "fileName" to S, "userName" to S, "branchId" to L, "createdAt" to L),
-        t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D),
+        t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D,
+            "areaId" to L),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,
@@ -185,12 +186,12 @@ object RowCodec {
         t("stockCountItem", "id" to L, "countId" to L, "productId" to L, "name" to S, "expected" to D, "counted" to D, "cost" to L),
         t(
             "cashSession", "id" to L, "openedAt" to L, "openingAmount" to L, "closedAt" to L, "expectedAmount" to L, "countedAmount" to L,
-            "notes" to S, "deviceId" to S, "userName" to S, "branchId" to L,
+            "notes" to S, "deviceId" to S, "userName" to S, "branchId" to L, "areaId" to L,
         ),
         t("cashMove", "id" to L, "sessionId" to L, "type" to S, "amount" to L, "note" to S, "userName" to S, "createdAt" to L, "category" to S, "ref" to S),
         t("appUser", "id" to L, "name" to S, "pinHash" to S, "role" to S, "active" to L, "createdAt" to L, "permissions" to S, "branches" to S,
             "photo" to S, "phone" to S, "cedula" to S, "jobTitle" to S, "hiredAt" to L, "address" to S, "emergencyName" to S, "emergencyPhone" to S, "notes" to S,
-            "schedule" to S, "clockRequired" to L, "salesPct" to D, "salary" to L, "payFreq" to S),
+            "schedule" to S, "clockRequired" to L, "salesPct" to D, "salary" to L, "payFreq" to S, "areas" to S),
         t("timeClock", "id" to L, "userId" to L, "userName" to S, "kind" to S, "at" to L, "day" to S, "note" to S, "byUser" to S, "device" to S, "voided" to L, "createdAt" to L),
         t("payroll", "id" to L, "fromAt" to L, "toAt" to L, "gross" to L, "net" to L, "employer" to L, "lines" to S, "fromCash" to L, "byUser" to S, "paidAt" to L),
         t("payrollAdjust", "id" to L, "userId" to L, "fromAt" to L, "kind" to S, "amount" to L, "note" to S),
@@ -227,6 +228,8 @@ object RowCodec {
             "answerState" to S, "answerNote" to S, "answerAttempts" to L, "dgiiCheck" to S, "dgiiCheckNote" to S, "dgiiCheckAt" to L,
             "dgiiCheckAttempts" to L,
         ),
+        // Áreas del negocio (58): colmado y ferretería en el mismo local, con un solo RNC.
+        t("area", "id" to L, "name" to S, "color" to L, "icon" to S, "sort" to L, "active" to L, "createdAt" to L),
         // Sucursales (2.2) y existencia de cada producto en cada sucursal.
         t("branch", "id" to L, "name" to S, "address" to S, "phone" to S, "active" to L, "createdAt" to L, "warehouse" to L),
         t("branchStock", "key" to S, "productId" to L, "branchId" to L, "qty" to D, key = "key"),

@@ -112,7 +112,12 @@ fun ImportProductsScreen() {
     LaunchedEffect(rows, map, header, policy, products, step) {
         val r = rows ?: return@LaunchedEffect
         if (step < 3) return@LaunchedEffect
-        view = withContext(app.platform.io) { ProductImport.preview(r, map, header, products, policy, sym, app.settingsNow.taxRate) }
+        // Áreas del negocio: la columna "Área" pone cada producto en su área (si el área existe).
+        val on = app.areasOn()
+        val areaNames = if (on) app.repo.areas.value.map { it.name }.toSet() else null
+        view = withContext(app.platform.io) {
+            ProductImport.preview(r, map, header, products, policy, sym, app.settingsNow.taxRate, areaNames) { p -> if (on) app.areaOf(p)?.name.orEmpty() else "" }
+        }
     }
     val dataCount = rows?.let { (it.size - if (header) 1 else 0).coerceAtLeast(0) } ?: 0
     val recognized = map.count { it != null && it != ImportField.IGNORE }
@@ -416,7 +421,11 @@ fun ExportProductsScreen() {
     val list = when (which) { "cat" -> active.filter { it.categoryId == category?.id }; "low" -> low; "nocode" -> noCode; else -> active }
     val catName = categories.associate { it.id to it.name }
     fun export() {
-        val rows = listOf(ProductImport.exportHeader) + list.map { ProductImport.exportRow(it, catName[it.categoryId].orEmpty(), prices, stock, packs, app.settingsNow.taxRate) }
+        // Con las áreas encendidas, la última columna es "Área" (se puede volver a importar).
+        val on = app.areasOn()
+        val rows = listOf(ProductImport.exportHeader(on)) + list.map {
+            ProductImport.exportRow(it, catName[it.categoryId].orEmpty(), prices, stock, packs, app.settingsNow.taxRate, area = if (on) app.areaOf(it)?.name.orEmpty() else null)
+        }
         val day = Time.date(Time.now()).replace("/", "-")
         when (format) {
             "xlsx" -> {

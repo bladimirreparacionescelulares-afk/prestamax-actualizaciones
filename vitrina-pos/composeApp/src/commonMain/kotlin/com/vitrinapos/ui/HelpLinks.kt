@@ -25,6 +25,7 @@ object HelpLinks {
     fun sectionFor(s: Screen): String? = when (s) {
         Screen.Users, is Screen.UserDetail -> "1.3"
         Screen.Branches, is Screen.BranchDetail -> "1.5"
+        Screen.AreaSettings -> "1.8"
         Screen.Network -> "1.2"
         Screen.Settings -> "1.6"
         is Screen.SettingsSection -> when (s.key) {

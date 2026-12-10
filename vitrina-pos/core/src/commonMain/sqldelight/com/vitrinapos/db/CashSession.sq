@@ -8,7 +8,9 @@ CREATE TABLE cashSession (
   notes TEXT NOT NULL DEFAULT '',
   deviceId TEXT NOT NULL DEFAULT '',
   userName TEXT NOT NULL DEFAULT '',
-  branchId INTEGER NOT NULL DEFAULT 1
+  branchId INTEGER NOT NULL DEFAULT 1,
+  -- Áreas del negocio (58): el área de la caja (la del equipo, si usa una sola).
+  areaId INTEGER
 );
 
 -- Entradas y salidas de efectivo de una caja (gastos, retiros, cambio, devoluciones).

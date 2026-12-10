@@ -367,6 +367,8 @@ sealed class Op {
     data class SavePayable(
         val id: Long?, val kind: String, val supplierId: Long?, val supplierName: String, val concept: String, val docNumber: String,
         val amount: Long, val dueAt: Long?, val recurring: String, val note: String, val user: String = "",
+        /** Áreas del negocio: el área del gasto (null = no se cambia; 0 = de todo el negocio). */
+        val areaId: Long? = null,
     ) : Op()
 
     /**
@@ -676,6 +678,36 @@ sealed class Op {
     /** Mueve mercancía de un almacén o sucursal a otro, al momento (sin "en camino"). Devuelve el id del traslado. */
     @Serializable @SerialName("stockMove")
     data class MoveStock(val fromBranch: Long, val toBranch: Long, val lines: List<TransferLine>, val note: String, val user: String = "") : Op()
+
+    // ---------- Áreas del negocio ----------
+
+    /** Crea o cambia un área (nombre, color e ícono). Devuelve su id. */
+    @Serializable @SerialName("area")
+    data class SaveArea(val id: Long?, val name: String, val color: Long, val icon: String, val active: Boolean = true) : Op()
+
+    /** Pone los productos en un área ([areaId] 0 o null = sin área). Devuelve cuántos cambiaron. */
+    @Serializable @SerialName("productsArea")
+    data class SetProductsArea(val ids: List<Long>, val areaId: Long?, val user: String = "") : Op()
+
+    /** El área de una categoría entera: la categoría y todos sus productos pasan al área ([areaId] 0 o null = sin área). */
+    @Serializable @SerialName("categoryArea")
+    data class SetCategoryArea(val categoryId: Long, val areaId: Long?, val user: String = "") : Op()
+
+    /** Las áreas que usa un equipo ("¿Qué área usa cada equipo?"): lo agrega a la lista o lo cambia. */
+    @Serializable @SerialName("areaDevice")
+    data class SetDeviceAreas(val device: AreaDevice) : Op()
+
+    /**
+     * El equipo se anota en "¿Qué área usa cada equipo?" la primera vez que se abre con las áreas encendidas (con todas las
+     * áreas). Es una operación del equipo: la puede hacer cualquier usuario activo. Solo lo agrega si no está; nunca cambia
+     * las áreas de uno que ya está. Devuelve true si lo agregó.
+     */
+    @Serializable @SerialName("areaDeviceJoin")
+    data class RegisterAreaDevice(val device: AreaDevice) : Op()
+
+    /** Las áreas que ve un empleado: ids separados por coma ("" = todas). */
+    @Serializable @SerialName("userAreas")
+    data class SetUserAreas(val id: Long, val areas: String) : Op()
 
     /** Sucursales donde trabaja un usuario: ids separados por coma ("" = todas). */
     @Serializable @SerialName("userBranches")

@@ -49,7 +49,9 @@ CREATE TABLE product (
   -- Venta por peso con la báscula conectada: tara del envase, peso mínimo y si sale en "Pesables" (54).
   weighTare REAL NOT NULL DEFAULT 0,
   weighMin REAL NOT NULL DEFAULT 0,
-  weighQuick INTEGER NOT NULL DEFAULT 0
+  weighQuick INTEGER NOT NULL DEFAULT 0,
+  -- Áreas del negocio (58): el área del producto (NULL = sin área: va al área de "Productos sin área van a").
+  areaId INTEGER
 );
 
 CREATE INDEX product_code ON product(code);

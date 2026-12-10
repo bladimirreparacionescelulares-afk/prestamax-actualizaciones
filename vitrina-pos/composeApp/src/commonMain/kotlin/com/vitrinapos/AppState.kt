@@ -216,6 +216,8 @@ sealed interface Screen {
     data object OrdersToDeliver : Screen
     /** Configuración → Cobrar en caja. */
     data object OrderSettings : Screen
+    /** Configuración → Áreas del negocio (colmado y ferretería en el mismo local). */
+    data object AreaSettings : Screen
 }
 
 val LocalAppState = staticCompositionLocalOf<AppState> { error("AppState no disponible") }
@@ -670,6 +672,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Agrega lo que se pesó: una línea propia con ese peso (no se junta con otras ni se cambia a mano sin permiso). */
     fun addWeighed(p: Product, weight: Double, fromScale: Boolean): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
+        if (areaBlocked(p.id)) return false
         val w = com.vitrinapos.data.Scale.round3(weight)
         if (w <= 0) { toast("Pon el producto en la báscula"); return false }
         val limit = stockLimit(p.id)
@@ -682,6 +685,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Toque en un producto de Vender: si tiene presentaciones se elige cuál; si no, se agrega una unidad. */
     fun tapProduct(p: Product) {
+        if (areaBlocked(p.id)) return
         if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; return }
         if (p.packs.isNotEmpty() && com.vitrinapos.data.Packs.presentations(p).isNotEmpty() && p.serialized != 1L) packPicker = p.id else addToCart(p)
     }
@@ -732,6 +736,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Agrega la línea de una etiqueta. Con [again], aunque esa misma etiqueta ya esté en la venta. */
     fun addScaleLine(line: CartLine, again: Boolean = false): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
+        if (areaBlocked(line.productId)) return false
         if (!again && cart.any { it.scale == line.scale }) { scaleDup = line; return false }
         val limit = stockLimit(line.productId)
         val pid = line.productId
@@ -747,6 +752,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Agrega [count] de una presentación (funda, caja…) sin pasar del stock. */
     fun addPack(p: Product, k: com.vitrinapos.data.Pack, count: Double = 1.0): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
+        if (areaBlocked(p.id)) return false
         if (k.deal) return addToCart(p, k.qty * count)
         val limit = stockLimit(p.id)
         if (limit != null && qtyInCart(p.id) + k.qty * count > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
@@ -785,6 +791,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Agrega una unidad con su IMEI. Devuelve false si no se pudo. */
     fun addUnit(p: Product, serial: String): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
+        if (areaBlocked(p.id)) return false
         val sn = serial.trim().uppercase()
         if (cart.any { sn in it.serials }) { toast("El IMEI $sn ya está en la venta"); return false }
         val u = repo.availableUnits.value.firstOrNull { it.serial == sn }
@@ -798,6 +805,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Agrega al carrito sin pasar del stock. Devuelve false si no se pudo. */
     fun addToCart(p: Product, qty: Double = 1.0): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
+        if (areaBlocked(p.id)) return false
         // Con IMEI se elige la unidad exacta.
         if (p.serialized == 1L) { unitPicker = p.id; return false }
         val limit = stockLimit(p.id)
@@ -915,6 +923,64 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     fun onlySendsOrders(s: AppSettings = settingsNow) = preparesOrders(s) && !(orderStation(s).charges && can(Permission.SELL))
 
     /** Lo apartado en los pedidos por cobrar de esta sucursal (menos el pedido que se está cobrando). */
+    // ---------- Áreas del negocio ----------
+
+    /** Las áreas encendidas y con al menos un área activa. */
+    fun areasOn(s: AppSettings = settingsNow): Boolean = s.areasOn && repo.areas.value.any { it.active == 1L }
+
+    /** Las áreas activas, en su orden. */
+    fun activeAreas(): List<com.vitrinapos.db.Area> = repo.areas.value.filter { it.active == 1L }
+
+    /** Las áreas que se ven en este equipo con el usuario de ahora (null = todas). */
+    fun visibleAreas(s: AppSettings = settingsNow): List<Long>? = if (!areasOn(s)) null else repo.visibleAreas(s, repo.currentUser.value)
+
+    /** Las áreas que se pueden elegir en Inicio, Reportes, Inventario… (las que ve este usuario en este equipo). */
+    fun areaChoices(s: AppSettings = settingsNow): List<com.vitrinapos.db.Area> {
+        if (!areasOn(s)) return emptyList()
+        // En los reportes, el empleado ve sus áreas (el equipo no lo limita: es la caja la que vende solo la suya).
+        val mine = if (s.areaUserOnly && repo.currentUser.value?.role != com.vitrinapos.data.Roles.ADMIN) com.vitrinapos.data.Areas.userAreas(repo.currentUser.value) else emptyList()
+        return activeAreas().filter { mine.isEmpty() || it.id in mine }
+    }
+
+    /** "Todo el negocio" se puede elegir si el usuario ve todas las áreas. */
+    fun seesAllAreas(s: AppSettings = settingsNow): Boolean = areaChoices(s).size == activeAreas().size
+
+    /** El área elegida en Inicio, Reportes, Inventario, Gastos, Cierre de caja (null = todo el negocio). La comparten. */
+    var areaFilter by mutableStateOf<Long?>(null)
+
+    /** El área que se ve ahora: la elegida, o la del empleado si no puede ver todo el negocio. */
+    fun reportArea(s: AppSettings = settingsNow): Long? {
+        if (!areasOn(s)) return null
+        val choices = areaChoices(s)
+        val f = areaFilter
+        return when {
+            f != null && choices.any { it.id == f } -> f
+            seesAllAreas(s) -> null
+            else -> choices.firstOrNull()?.id
+        }
+    }
+
+    /** El área de un producto (null con las áreas apagadas). */
+    fun areaOf(p: Product?): com.vitrinapos.db.Area? = if (!areasOn()) null else repo.areaOf(p)?.let { id -> repo.areas.value.firstOrNull { it.id == id } }
+
+    /**
+     * "Cada caja vende solo su área": en este equipo no se agregan productos de otra área. Avisa ("Este producto es de
+     * Ferretería: se cobra en la Caja 2") y devuelve true si no se puede.
+     */
+    fun areaBlocked(productId: Long?): Boolean {
+        val s = settingsNow
+        if (productId == null || !areasOn(s) || !s.areaDeviceOnly) return false
+        val mine = com.vitrinapos.data.Areas.deviceAreas(s, repo.deviceId)
+        if (mine.isEmpty()) return false
+        val p = repo.products.value.firstOrNull { it.id == productId } ?: return false
+        val a = repo.areaOf(p, s) ?: return false
+        if (a in mine) return false
+        platform.scanFeedback(false)
+        toast(com.vitrinapos.data.Areas.otherAreaText(s, repo.areas.value, a, repo.deviceId))
+        return true
+    }
+
+    /** Lo apartado en pedidos por cobrar (producto → unidades). Lo que se cobra ahora (el pedido de este carrito) no cuenta. */
     fun reserved(orders: List<com.vitrinapos.db.SaleOrder> = repo.openOrders.value): Map<Long, Double> =
         repo.reservedMap(orders, repo.branchId, cartOrderId)
 
@@ -1184,7 +1250,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.OrderNew, is Screen.OrderSent -> listOf(Permission.ORDER_PREPARE)
         Screen.OrdersToCharge, is Screen.OrderDetail -> listOf(Permission.ORDER_CHARGE)
         Screen.OrdersToDeliver -> listOf(Permission.ORDER_DELIVER, Permission.ORDER_CHARGE)
-        Screen.OrderSettings -> listOf(Permission.SETTINGS)
+        Screen.OrderSettings, Screen.AreaSettings -> listOf(Permission.SETTINGS)
         is Screen.ProductForm, Screen.Categories -> listOf(Permission.CATALOG_EDIT)
         Screen.StockMoves, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, is Screen.ProductUnits -> listOf(Permission.ADJUST_STOCK)
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> listOf(Permission.PURCHASES)

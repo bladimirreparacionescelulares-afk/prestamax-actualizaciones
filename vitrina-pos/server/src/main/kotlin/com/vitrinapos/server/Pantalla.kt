@@ -202,7 +202,14 @@ class PantallaTv(private val s: VitrinaServer) {
         // Con la pantalla completa o los precios no sale la compra en vivo ni el turno: la TV no los pide.
         val liveOn = CustomerTv.showsLive(template)
 
-        fun product(pid: Long) = b.repo.db.productQueries.selectById(pid).executeAsOneOrNull()?.takeIf { it.active == 1L }
+        // Áreas del negocio: la TV de un área muestra solo los productos de esa área (la de la dirección, ".a2", o la que se
+        // eligió en la app). Sin áreas, o con "Todo el negocio", todos.
+        val areaId = (call.request.queryParameters["area"]?.toLongOrNull() ?: st.tvArea).takeIf { st.areasOn && it > 0 }
+        val areaList = if (areaId == null) emptyList() else b.repo.db.areaQueries.selectAll().executeAsList()
+        val area = areaList.firstOrNull { it.id == areaId }
+        val cats = if (area == null) emptyList() else b.repo.db.categoryQueries.selectAll().executeAsList()
+        fun inArea(p: com.vitrinapos.db.Product) = area == null || com.vitrinapos.data.Areas.of(p, cats, st, areaList) == area.id
+        fun product(pid: Long) = b.repo.db.productQueries.selectById(pid).executeAsOneOrNull()?.takeIf { it.active == 1L && inArea(it) }
         fun total(p: com.vitrinapos.db.Product, price: Long) = Totals.compute(listOf(LineInput(1.0, price, p.taxable == 1L, p.taxRate)), 0, st.taxRate, st.pricesIncludeTax).total
         fun photoOf(p: com.vitrinapos.db.Product) = p.imagePath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty()
         fun offerOf(p: com.vitrinapos.db.Product): TvOffer {
@@ -242,7 +249,7 @@ class PantallaTv(private val s: VitrinaServer) {
             offers, if (wa.isBlank()) "" else st.phone.trim(), qr,
             cart, pharmacy && st.tvTurns && liveOn,
             st.currencySymbol.trim().ifBlank { "RD$" },
-            kind = kind, tagline = st.businessTagline.trim().take(60), cards = cards,
+            kind = kind, tagline = (area?.name ?: st.businessTagline.trim()).take(60), cards = cards,
             weight = pharmacy || CustomerTv.Card.SCALE in on, prices = prices, star = star,
             calls = st.ordersOn,
         )

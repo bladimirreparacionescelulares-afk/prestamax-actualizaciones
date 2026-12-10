@@ -212,7 +212,8 @@ fun SaleDetailScreen(id: Long) {
     val pending by app.repo.pendingTransfers.collectAsState()
     val pays by produceState(emptyList<com.vitrinapos.db.SalePay>(), id, refresh, sale.balance, missing, pending) { value = app.repo.salePays(id) }
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId), units = app.weightUnits())
-        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits())
+        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
+            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s))
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
     val returns by produceState(emptyList<com.vitrinapos.db.SaleReturn>(), id, refresh) { value = app.repo.returnsBySale(id) }
@@ -330,7 +331,8 @@ fun SaleDetailScreen(id: Long) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
-                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits())) { app.open(Screen.Settings) }
+                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
+                            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s))) { app.open(Screen.Settings) }
                     }
                     SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
                     if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))
@@ -406,28 +408,45 @@ fun ReportsScreen() {
     val seeAll = app.can(com.vitrinapos.data.Permission.SETTINGS)
     var branchSel by remember { mutableStateOf<Long?>(if (multi && !seeAll) app.repo.branchId else null) }
     fun inBranch(b: Long) = branchSel == null || b == branchSel
-    val data by produceState<List<Sale>?>(null, range, recent) { value = app.repo.salesBetween(from, to) }
+    // Áreas del negocio: el área elegida (Todo el negocio · Colmado · Ferretería). Una venta de dos áreas cuenta en cada una
+    // con lo suyo (lo vendido, el ITBIS y el costo de sus líneas).
+    val areaList by app.repo.areas.collectAsState()
+    val area = app.reportArea(s)
+    val data by produceState<List<Sale>?>(null, range, recent, area) {
+        val all = app.repo.salesBetween(from, to)
+        value = if (area == null) all else app.repo.salesOfArea(all.filter { it.status == SaleStatus.OK }, area, from, to)
+    }
     val allSales = data.orEmpty().filter { it.status == SaleStatus.OK }
     val sales = allSales.filter { inBranch(it.branchId) }
-    // Por forma de pago: cada parte de un pago combinado en su forma.
-    val byMethod by produceState(emptyMap<String, Pair<Long, Int>>(), sales) { value = app.repo.methodTotals(from, to, sales) }
-    // Más vendidos: los suma la base (no se cargan todos los artículos del periodo).
-    val top by produceState(emptyList<Triple<String, Double, Long>>(), range, recent, branchSel) { value = app.repo.topProducts(from, to, branchSel) }
-    // Mermas (a costo) con su fecha, para las pérdidas de cada día.
-    val lossMoves by produceState(emptyList<Pair<Long, Long>>(), range, recent, branchSel) {
-        value = app.repo.lossesBetween(from, to).filter { inBranch(it.branchId) }.map { it.createdAt to (-it.qty * it.unitCost).roundToLong() }
+    // Por forma de pago: cada parte de un pago combinado en su forma (y, con un área, solo su parte de cada venta).
+    val byMethod by produceState(emptyMap<String, Pair<Long, Int>>(), sales, area) {
+        value = app.repo.methodTotals(from, to, sales, if (area == null) emptyMap() else app.repo.areaShares(app.repo.salesBetween(from, to).filter { it.status == SaleStatus.OK }, area, from, to))
     }
-    val extra by produceState<Triple<List<com.vitrinapos.db.SaleReturn>, Long, Long>?>(null, range, recent, branchSel, lossMoves) {
+    // Más vendidos: los suma la base (no se cargan todos los artículos del periodo).
+    val top by produceState(emptyList<Triple<String, Double, Long>>(), range, recent, branchSel, area) { value = app.repo.topProducts(from, to, branchSel, area = area) }
+    // Mermas (a costo) con su fecha, para las pérdidas de cada día.
+    val lossMoves by produceState(emptyList<Pair<Long, Long>>(), range, recent, branchSel, area) {
+        val inArea = area?.let { a -> app.repo.inArea(app.repo.db.productQueries.selectActive().executeAsList(), a, s).map { it.id }.toSet() }
+        value = app.repo.lossesBetween(from, to).filter { inBranch(it.branchId) && (inArea == null || it.productId in inArea) }.map { it.createdAt to (-it.qty * it.unitCost).roundToLong() }
+    }
+    val extra by produceState<Triple<List<com.vitrinapos.db.SaleReturn>, Long, Long>?>(null, range, recent, branchSel, lossMoves, area) {
         value = Triple(
-            app.repo.returnsBetween(from, to).filter { inBranch(it.branchId) },
+            (if (area == null) app.repo.returnsBetween(from, to) else app.repo.returnsOfArea(area, from, to)).filter { inBranch(it.branchId) },
             lossMoves.sumOf { it.second },
-            app.repo.purchasesBetween(from, to).filter { inBranch(it.branchId) }.sumOf { it.total },
+            // Las compras son de todo el negocio (no se reparten por área).
+            if (area != null) 0 else app.repo.purchasesBetween(from, to).filter { inBranch(it.branchId) }.sumOf { it.total },
         )
     }
+    // Los gastos del periodo (caja y cuentas por pagar) del área elegida.
+    val areaExpenses by produceState<Long?>(null, range, recent, area) { value = if (app.areasOn(s)) app.repo.expensesOfArea(from, to, area) else null }
+    val areaRows by produceState<List<com.vitrinapos.data.Areas.Row>?>(null, range, recent, area) {
+        value = if (app.areasOn(s) && area == null) app.repo.areaSummary(from, to, branchSel) else null
+    }
     // El periodo anterior del mismo largo, para comparar.
-    val before by produceState<Long?>(null, range, recent, branchSel) {
+    val before by produceState<Long?>(null, range, recent, branchSel, area) {
         val len = to - from
-        value = app.repo.salesBetween(from - len, from).filter { it.status == SaleStatus.OK && inBranch(it.branchId) }.sumOf { it.total - it.giftPaid }
+        val prev = app.repo.salesBetween(from - len, from).filter { it.status == SaleStatus.OK && inBranch(it.branchId) }
+        value = (if (area == null) prev else app.repo.salesOfArea(prev, area, from - len, from)).sumOf { it.total - it.giftPaid }
     }
     // Existencias de la sucursal elegida (o de todas).
     val stockMap by produceState<Map<Long, Double>?>(null, branchSel, products) {
@@ -449,6 +468,7 @@ fun ReportsScreen() {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
         }
+        if (app.areasOn(s)) AreaSelector(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         if (multi && seeAll) {
             Spacer(Modifier.height(8.dp))
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -488,6 +508,17 @@ fun ReportsScreen() {
                     "ganancia menos pérdidas · ticket promedio ${Money.format(if (sales.isEmpty()) 0 else total / sales.size, sym)}")
             }
 
+            // Áreas del negocio: ventas, vendido, ganancia, gastos, inventario a costo y la caja de cada área.
+            areaRows?.let { rows ->
+                SectionTitle("Por área")
+                BoxWithConstraints { AreaTable(rows, areaList, sym, maxWidth > 600.dp) }
+            }
+            if (area != null) areaExpenses?.let { e ->
+                AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                    KeyValue("Gastos de ${areaList.firstOrNull { it.id == area }?.name.orEmpty()} (caja y cuentas por pagar)", Money.format(e, sym))
+                    KeyValue("Ganancia menos gastos", Money.format(grossProfit - losses - e, sym), strong = true)
+                }
+            }
             // Comparación entre sucursales (solo con "Todas").
             if (multi && branchSel == null) {
                 SectionTitle("Por sucursal")
@@ -572,11 +603,12 @@ fun ReportsScreen() {
                 }
             }
 
-            SectionTitle(if (multi) "Inventario · ${if (branchSel == null) "todas las sucursales" else activeBranches.firstOrNull { it.id == branchSel }?.name.orEmpty()}" else "Inventario")
+            SectionTitle((if (multi) "Inventario · ${if (branchSel == null) "todas las sucursales" else activeBranches.firstOrNull { it.id == branchSel }?.name.orEmpty()}" else "Inventario") +
+                (area?.let { a -> " · " + areaList.firstOrNull { it.id == a }?.name.orEmpty() } ?: ""))
             AppCard {
-                val withStock = stockMap?.let { m -> products.map { it.copy(stock = m[it.id] ?: 0.0) } } ?: products
+                val withStock = app.repo.inArea(stockMap?.let { m -> products.map { it.copy(stock = m[it.id] ?: 0.0) } } ?: products, area, s)
                 val tracked = withStock.filter { it.trackStock == 1L && it.stock > 0 }
-                KeyValue("Productos activos", products.size.toString())
+                KeyValue("Productos activos", withStock.size.toString())
                 KeyValue("Unidades en existencia", tracked.sumOf { it.stock }.fmtQty())
                 KeyValue("Valor a costo", Money.format(tracked.sumOf { (it.stock * it.cost).roundToLong() }, sym))
                 KeyValue("Valor a precio de venta", Money.format(tracked.sumOf { (it.stock * it.price).roundToLong() }, sym))
@@ -756,7 +788,11 @@ fun CashScreen() {
     var refresh by remember { mutableIntStateOf(0) }
     val summary by produceState<com.vitrinapos.data.Repository.CashSummary?>(null, open, recent, refresh) { value = open?.let { app.repo.cashSummary(it) } }
     val expected = summary?.expected
-    val history by produceState(emptyList<CashSession>(), open) { value = app.repo.cashHistory() }
+    // Áreas del negocio: quien ve los reportes ve los cierres de todas las cajas, del área elegida; los demás, los de este equipo.
+    val byArea = app.areasOn(s) && app.can(com.vitrinapos.data.Permission.REPORTS)
+    val areaSel = app.reportArea(s)
+    val areaList by app.repo.areas.collectAsState()
+    val history by produceState(emptyList<CashSession>(), open, byArea, areaSel) { value = if (byArea) app.repo.cashClosings(areaSel) else app.repo.cashHistory() }
     val sym = s.currencySymbol
     // Cierre a ciegas: quien no es administrador cuenta antes de ver lo que debía haber.
     val blind = s.blindClose && app.needsAdminAuth
@@ -865,8 +901,10 @@ fun CashScreen() {
                 }
             }
             val closed = history.filter { it.closedAt != null }
+            if (byArea) { SectionTitle("Cierres anteriores"); AreaSelector() }
+            if (byArea && closed.isEmpty()) Text("Sin cierres de esta área todavía.", fontSize = 13.sp, color = AppTheme.extra.muted)
             if (closed.isNotEmpty()) {
-                SectionTitle("Cierres anteriores")
+                if (!byArea) SectionTitle("Cierres anteriores")
                 AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                     closed.forEachIndexed { i, c ->
                         if (i > 0) Divider()
@@ -875,6 +913,12 @@ fun CashScreen() {
                             Column(Modifier.weight(1f)) {
                                 Text("${Time.shortDate(c.openedAt)} · ${Time.time(c.openedAt)} – ${Time.time(c.closedAt ?: 0)}", fontWeight = FontWeight.SemiBold)
                                 Text("Contado ${Money.format(c.countedAmount ?: 0, sym)} de ${Money.format(c.expectedAmount ?: 0, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                                if (byArea) Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val a = areaList.firstOrNull { it.id == c.areaId }
+                                    if (a != null) { AreaDot(a, 7.dp); Spacer(Modifier.width(5.dp)) }
+                                    Text(listOf(com.vitrinapos.data.Areas.deviceName(s, c.deviceId).ifBlank { "Caja" }, a?.name ?: "todo el negocio", c.userName).filter { it.isNotBlank() }.joinToString(" · "),
+                                        fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
+                                }
                             }
                             Text(if (d == 0L) "OK" else (if (d > 0) "+" else "") + Money.format(d, sym), fontWeight = FontWeight.Bold,
                                 color = if (d == 0L) AppTheme.extra.ok else if (d > 0) AppTheme.extra.warn else AppTheme.extra.danger)

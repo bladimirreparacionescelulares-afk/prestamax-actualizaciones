@@ -89,12 +89,16 @@ fun dueText(due: Long?, now: Long = Time.now()): String {
 fun PayablesScreen() {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
-    val open by app.repo.openPayables.collectAsState()
+    val openAll by app.repo.openPayables.collectAsState()
     var tab by remember { mutableStateOf(0) }
     var paying by remember { mutableStateOf<Payable?>(null) }
     val now = Time.now()
+    // Áreas del negocio: los gastos del área elegida (los de todo el negocio, como el alquiler, salen en "Todo el negocio").
+    val areas by app.repo.areas.collectAsState()
+    val area = app.reportArea(app.settings)
+    val open = remember(openAll, area, areas) { if (area == null) openAll else openAll.filter { it.areaId == area } }
     val sum = app.repo.payablesSummary(open, now)
-    val paid by produceState(emptyList<Payable>(), open, tab) { value = if (tab == 2) app.repo.paidPayables(Time.addDays(Time.startOfDay(), -90)) else emptyList() }
+    val paid by produceState(emptyList<Payable>(), open, tab, area) { value = if (tab == 2) app.repo.paidPayables(Time.addDays(Time.startOfDay(), -90)).filter { area == null || it.areaId == area } else emptyList() }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Cuentas por pagar", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
             if (app.settings.fiscalEnabled && app.allows(Screen.PurchaseEcf)) OutlinedButton(onClick = { app.open(Screen.PurchaseEcf) }, shape = RoundedCornerShape(12.dp)) {
@@ -106,6 +110,7 @@ fun PayablesScreen() {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1000.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            AreaSelector()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(Triple("Vencido", sum.overdue, AppTheme.extra.danger), Triple("Esta semana", sum.week, AppTheme.extra.warn),
                     Triple("Total", sum.total, androidx.compose.material3.MaterialTheme.colorScheme.onSurface)).forEach { (k, v, c) ->
@@ -336,12 +341,13 @@ fun PayableFormScreen(id: Long?) {
     var due by remember { mutableStateOf(Time.date(Time.addDays(Time.startOfDay(), 15))) }
     var monthly by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf("") }
+    var areaId by remember { mutableStateOf<Long?>(app.reportArea()) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(id) {
         val p = id?.let { app.repo.payable(it) } ?: return@LaunchedEffect
         kind = p.kind; auto = p.kind == Payables.PURCHASE || p.kind == Payables.ECF
         concept = p.concept; supplierName = p.supplierName; doc = p.docNumber; amount = p.amount
-        due = p.dueAt?.let { Time.date(it) } ?: ""; monthly = p.recurring == Payables.MONTHLY; note = p.note
+        due = p.dueAt?.let { Time.date(it) } ?: ""; monthly = p.recurring == Payables.MONTHLY; note = p.note; areaId = p.areaId
     }
     val dueAt = parseDay(due)
     val ok = !busy && concept.isNotBlank() && (amount ?: 0) > 0 && (due.isBlank() || dueAt != null)
@@ -351,7 +357,8 @@ fun PayableFormScreen(id: Long?) {
         scope.launch {
             runCatching {
                 app.repo.savePayable(id, kind, suppliers.firstOrNull { it.name.equals(supplierName.trim(), true) }, supplierName, concept, doc, amount ?: 0,
-                    dueAt?.let { it + 86_399_000L }, if (kind == Payables.EXPENSE && monthly) Payables.MONTHLY else "", note)
+                    dueAt?.let { it + 86_399_000L }, if (kind == Payables.EXPENSE && monthly) Payables.MONTHLY else "", note,
+                    areaId = if (app.areasOn()) areaId ?: 0 else null)
             }.onSuccess { app.toast("Cuenta guardada"); app.back() }.onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
         }
     }
@@ -382,6 +389,14 @@ fun PayableFormScreen(id: Long?) {
                 androidx.compose.material3.Switch(checked = monthly, onCheckedChange = { monthly = it })
             }
             TextInput(note, { note = it }, "Nota (opcional)")
+            // Áreas del negocio: de qué área es el gasto (o de todo el negocio, como el alquiler del local).
+            if (app.areasOn()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Área del gasto", fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AreaChip(null, "Todo el negocio", areaId == null) { areaId = null }
+                    app.activeAreas().forEach { a -> AreaChip(a, a.name, areaId == a.id) { areaId = a.id } }
+                }
+            }
             Button(enabled = ok, onClick = ::save, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text(if (busy) "Guardando…" else "Guardar") }
         }
     }

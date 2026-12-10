@@ -123,11 +123,17 @@ import kotlin.math.roundToLong
 fun InventoryScreen() {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
-    val products by app.repo.products.collectAsState()
+    val allProducts by app.repo.products.collectAsState()
+    // Áreas del negocio: las existencias son las mismas (es el mismo local); solo se filtra la vista y el valor por área.
+    val areas by app.repo.areas.collectAsState()
+    val st = app.settings
+    val area = app.reportArea(st)
+    val products = remember(allProducts, area, areas, st) { app.repo.inArea(allProducts, area, st) }
     val purchases by app.repo.purchases.collectAsState()
     var loss by remember { mutableStateOf(false) }
     val monthLosses by produceState(0L, products) {
-        value = app.repo.lossesBetween(Time.startOfMonth(), Long.MAX_VALUE).sumOf { (-it.qty * it.unitCost).roundToLong() }
+        val ids = products.map { it.id }.toSet()
+        value = app.repo.lossesBetween(Time.startOfMonth(), Long.MAX_VALUE).filter { area == null || it.productId in ids }.sumOf { (-it.qty * it.unitCost).roundToLong() }
     }
     val counts by produceState(emptyList<com.vitrinapos.db.StockCount>(), products) { value = app.repo.counts() }
     val tracked = products.filter { it.trackStock == 1L }
@@ -142,6 +148,7 @@ fun InventoryScreen() {
                 .widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            AreaSelector()
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCard("Valor a costo", Money.format(tracked.sumOf { (it.stock.coerceAtLeast(0.0) * it.cost).roundToLong() }, sym), Modifier.weight(1f), accent = true)
                 StatCard("Valor a precio", Money.format(tracked.sumOf { (it.stock.coerceAtLeast(0.0) * it.price).roundToLong() }, sym), Modifier.weight(1f))

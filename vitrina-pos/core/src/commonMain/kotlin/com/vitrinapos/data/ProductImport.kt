@@ -17,6 +17,8 @@ enum class ImportField(val label: String, val keys: List<String>) {
     PACK_PRICE("Precio del paquete", listOf("precio paquete", "precio del paquete", "precio caja", "precio fardo", "precio funda", "precio bulto")),
     PACK_CODE("Código del paquete", listOf("codigo paquete", "código paquete", "codigo del paquete", "código del paquete", "codigo caja", "código caja")),
     TAXABLE("ITBIS", listOf("itbis", "impuesto", "iva", "tax", "gravado")),
+    /** Áreas del negocio: el área del producto (Colmado, Ferretería…). Opcional. */
+    AREA("Área", listOf("area", "área", "seccion", "sección", "division", "división")),
     IGNORE("No importar", emptyList());
 }
 
@@ -46,6 +48,8 @@ data class ImportItem(
     val taxable: Boolean? = null,
     /** ITBIS: 16 = tasa reducida, 18 = normal; null con [taxable] = true es la tasa normal ("sí"). */
     val taxRate: Double? = null,
+    /** Áreas del negocio: el nombre del área ("" = no se cambia). */
+    val area: String = "",
 )
 
 enum class ImportStatus { NEW, UPDATE, SAME, ERROR }
@@ -60,6 +64,8 @@ data class ImportUndo(
     val categoryId: Long? = null, val minStock: Double = 0.0, val stockDelta: Double = 0.0, val packs: String? = null,
     /** ITBIS de antes (null = la importación no lo cambió). */
     val taxable: Long? = null, val taxRate: Double? = null,
+    /** Áreas: el área de antes, si la importación la cambió. */
+    val areaChanged: Boolean = false, val areaId: Long? = null,
 )
 
 object ProductImport {
@@ -138,7 +144,7 @@ object ProductImport {
                 row = n, code = cell(ImportField.CODE).removeSuffix(".0"), name = cell(ImportField.NAME).take(120), cost = cost, price = price, stock = stock,
                 category = cell(ImportField.CATEGORY).take(60), minStock = min, unit = cell(ImportField.UNIT).take(12), packQty = pq?.takeIf { it > 1 },
                 packPrice = packPrice, packCode = cell(ImportField.PACK_CODE).removeSuffix(".0"),
-                taxable = tax?.first, taxRate = tax?.second,
+                taxable = tax?.first, taxRate = tax?.second, area = cell(ImportField.AREA).take(40),
             ) to err
         }
 
@@ -159,7 +165,9 @@ object ProductImport {
 
     /** La revisión: qué pasa con cada fila (nuevo, se actualiza, sin cambios, error) sin guardar nada. */
     fun preview(rows: List<List<String>>, map: List<ImportField?>, header: Boolean, products: List<Product>, policy: String, sym: String,
-                business: Double = Itbis.NORMAL): List<ImportRowView> {
+                business: Double = Itbis.NORMAL,
+                /** Áreas del negocio: las que existen (null = no se revisa) y el área de cada producto, por su nombre. */
+                areaNames: Set<String>? = null, areaOf: (Product) -> String = { "" }): List<ImportRowView> {
         val (byCode, byName) = indexes(products)
         val packCodes = HashMap<String, Product>()
         products.filter { it.active == 1L && it.packs.isNotEmpty() }.forEach { p -> Packs.presentations(p).filter { it.code.isNotBlank() }.forEach { packCodes[it.code.lowercase()] = p } }
@@ -178,6 +186,8 @@ object ProductImport {
             seen[key] = n
             if (it.code.isNotBlank()) packCodes[it.code.lowercase()]?.let { return@mapIndexedNotNull bad("Es el código de una presentación de ${it.fullName}") }
             if (it.packQty != null && it.packQty != Math.floor(it.packQty)) return@mapIndexedNotNull bad("Unidades por paquete deben ser enteras")
+            if (it.area.isNotBlank() && areaNames != null && areaNames.none { a -> a.equals(it.area.trim(), true) })
+                return@mapIndexedNotNull bad("El área ${it.area.trim()} no existe: créala en Configuración → Áreas del negocio")
             val p = match(it, products, byCode, byName)
             if (p == null) {
                 if (it.name.isBlank()) return@mapIndexedNotNull bad("Falta el nombre")
@@ -186,7 +196,8 @@ object ProductImport {
             }
             if (policy == ImportPolicy.SKIP) return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.SAME, "Ya existe: no se toca")
             if (p.serialized == 1L && it.stock != null && policy != ImportPolicy.PRICES) return@mapIndexedNotNull bad("${p.fullName} se controla por IMEI: su existencia no se importa")
-            val changes = changes(p, it, policy, sym, business)
+            val changes = changes(p, it, policy, sym, business) +
+                (if (it.area.isNotBlank() && !it.area.trim().equals(areaOf(p), true)) listOf("Área ${areaOf(p).ifBlank { "sin área" }} → ${it.area.trim()}") else emptyList())
             ImportRowView(n, cells, it, if (changes.isEmpty()) ImportStatus.SAME else ImportStatus.UPDATE, changes.ifEmpty { listOf("Sin cambios") }.joinToString(" · "))
         }
     }
@@ -224,7 +235,10 @@ object ProductImport {
     val exportHeader = listOf("Código", "Nombre", "Categoría", "Costo", "Precio", "Existencia", "Mínimo", "Unidad", "ITBIS",
         "Unid. por paquete", "Precio del paquete", "Código del paquete", "Ofertas")
 
-    fun exportRow(p: Product, category: String, prices: Boolean, stock: Boolean, packs: Boolean, business: Double = Itbis.NORMAL): List<String> {
+    /** Con las áreas encendidas, el archivo lleva también la columna "Área". */
+    fun exportHeader(areas: Boolean) = if (areas) exportHeader + "Área" else exportHeader
+
+    fun exportRow(p: Product, category: String, prices: Boolean, stock: Boolean, packs: Boolean, business: Double = Itbis.NORMAL, area: String? = null): List<String> {
         fun m(v: Long) = Money.plain(v).replace(",", "")
         val big = Packs.presentations(p).maxByOrNull { it.qty }
         val deals = Packs.deals(p).joinToString("; ") { "${it.qty.fmtQty()} por ${m(it.price)}" }
@@ -232,6 +246,6 @@ object ProductImport {
             p.code, p.fullName, category, if (prices) m(p.cost) else "", if (prices) m(p.price) else "",
             if (stock && p.trackStock == 1L) p.stock.fmtQty() else "", if (stock) p.minStock.fmtQty() else "", p.unit, exportTax(p, business),
             if (packs) big?.qty?.fmtQty().orEmpty() else "", if (packs && big != null) m(big.price) else "", if (packs) big?.code.orEmpty() else "", if (packs) deals else "",
-        )
+        ) + listOfNotNull(area)
     }
 }

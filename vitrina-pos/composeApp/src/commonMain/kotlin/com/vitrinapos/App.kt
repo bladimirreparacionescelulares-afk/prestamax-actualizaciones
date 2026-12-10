@@ -280,6 +280,8 @@ private fun MainShell(app: AppState) {
     // vence los pedidos que pasaron su hora (en la nube lo hace la nube).
     val oldPrincipal by app.repo.oldPrincipal.collectAsState()
     LaunchedEffect(mods.ordersOn, app.user?.id, oldPrincipal) { if (mods.ordersOn) app.registerOrderStation() }
+    // Áreas del negocio: este equipo entra a la lista de "¿Qué área usa cada equipo?" (con todas las áreas).
+    LaunchedEffect(mods.areasOn, app.user?.id, oldPrincipal) { if (mods.areasOn) app.registerAreaDevice() }
     LaunchedEffect(mods.ordersOn) {
         while (mods.ordersOn) {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.repo.expireOrdersDue() } }
@@ -472,6 +474,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.OrderDetail -> OrderDetailScreen(screen.id)
         Screen.OrdersToDeliver -> OrdersToDeliverScreen()
         Screen.OrderSettings -> OrderSettingsScreen()
+        Screen.AreaSettings -> com.vitrinapos.ui.screens.AreaSettingsScreen()
         is Screen.SaleDetail -> SaleDetailScreen(screen.id)
         is Screen.PdfViewer -> com.vitrinapos.ui.screens.PdfViewerScreen(screen.path, screen.title)
         Screen.SalesHistory -> SalesHistoryScreen()

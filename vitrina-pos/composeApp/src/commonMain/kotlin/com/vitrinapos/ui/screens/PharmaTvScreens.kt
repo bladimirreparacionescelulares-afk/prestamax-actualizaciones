@@ -191,6 +191,8 @@ fun PharmaTvScreen(preview: CustomerTv.Link? = null, previewDesktop: Boolean? = 
             val wide = maxWidth >= 900.dp
             val kinds: @Composable ColumnScope.() -> Unit = {
                 KindChips(draft.kind) { k -> if (k != draft.kind) draft = draft.withKind(k) }
+                // Áreas del negocio: qué área muestra la TV (o todo), y el enlace de cada área para tener una TV en cada una.
+                if (app.areasOn(s)) TvAreaPicker(link)
             }
             val design: @Composable ColumnScope.() -> Unit = {
                 Title("Diseño")
@@ -869,6 +871,35 @@ private fun ProductsPicker(title: String, sub: String, selected: List<Long>, max
         }
         Button(onClick = { onDone(chosen) }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp), shape = RoundedCornerShape(14.dp)) {
             Text(if (chosen.isEmpty()) "Ninguno" else "Listo (${chosen.size})", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+
+/** Pantalla para clientes con áreas: "Todo el negocio · Colmado · Ferretería" y el enlace de la TV de cada área. */
+@Composable
+private fun TvAreaPicker(link: CustomerTv.Link?) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    val areas = app.activeAreas()
+    Title("Qué área muestra")
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AreaChip(null, "Todo el negocio", s.tvArea == 0L || areas.none { it.id == s.tvArea }) { scope.launch { app.repo.updateSettings { it.copy(tvArea = 0) } } }
+        areas.forEach { a -> AreaChip(a, a.name, s.tvArea == a.id) { scope.launch { app.repo.updateSettings { it.copy(tvArea = a.id) } } } }
+    }
+    Text("La TV muestra las ofertas, los precios y los productos de esa área, con su nombre debajo del nombre del negocio.",
+        fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(horizontal = 4.dp))
+    val url = link?.url?.takeIf { it.isNotBlank() }
+    if (url != null && areas.size > 1) {
+        Text("Una TV en cada área: abre en cada TV el enlace de su área.", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        areas.forEach { a ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                AreaDot(a, 9.dp); Spacer(Modifier.width(8.dp))
+                Text("${a.name}: ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("$url.a${a.id}", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
         }
     }
 }

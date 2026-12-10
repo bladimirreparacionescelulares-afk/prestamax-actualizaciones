@@ -42,6 +42,9 @@ object OfflineQueue {
         // Vender y cobrar en caja: el pedido se arma sin internet con su número provisional ("P-K7-03") y el QR del papelito;
         // anularlo y entregarlo también esperan en la cola.
         is Op.CreateOrder, is Op.VoidOrder, is Op.DeliverOrder, is Op.RegisterStation,
+        // Áreas del negocio: poner productos o una categoría en un área y el área de un equipo esperan en la cola;
+        // crear un área y las áreas de un empleado piden internet (como las sucursales y los usuarios).
+        is Op.SetProductsArea, is Op.SetCategoryArea, is Op.SetDeviceAreas, is Op.RegisterAreaDevice,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.

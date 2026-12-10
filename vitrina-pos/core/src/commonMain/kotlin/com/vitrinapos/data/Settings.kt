@@ -201,6 +201,20 @@ data class AppSettings(
     val orderTvCall: Boolean = false,
     /** Lo que hace cada equipo (vende, cobra, entrega): lista en JSON (ver Orders.stations). */
     val orderStations: String = "",
+    // Áreas del negocio (colmado y ferretería en el mismo local, un solo RNC). Apagado: todo sigue como siempre.
+    val areasOn: Boolean = false,
+    /** Nombre del área en el ticket, debajo del nombre del negocio. */
+    val areaTicket: Boolean = true,
+    /** Cada caja vende solo su área: en un equipo de un área no se agregan productos de otra. */
+    val areaDeviceOnly: Boolean = false,
+    /** Cada empleado ve solo su área (Vender, productos y reportes). El administrador ve todo. */
+    val areaUserOnly: Boolean = false,
+    /** "Productos sin área van a": el área de los productos (y ventas viejas) sin área. 0 = la primera. */
+    val areaDefault: Long = 0,
+    /** El área que usa cada equipo: lista en JSON (ver Areas.devices). */
+    val areaDevices: String = "",
+    /** Pantalla para clientes: el área que muestra (0 = todo el negocio). */
+    val tvArea: Long = 0,
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -408,6 +422,13 @@ data class AppSettings(
         "orderDispatch" to orderDispatch.toString(),
         "orderTvCall" to orderTvCall.toString(),
         "orderStations" to orderStations,
+        "areasOn" to areasOn.toString(),
+        "areaTicket" to areaTicket.toString(),
+        "areaDeviceOnly" to areaDeviceOnly.toString(),
+        "areaUserOnly" to areaUserOnly.toString(),
+        "areaDefault" to areaDefault.toString(),
+        "areaDevices" to areaDevices,
+        "tvArea" to tvArea.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -614,6 +635,13 @@ data class AppSettings(
                 orderDispatch = b("orderDispatch", d.orderDispatch),
                 orderTvCall = b("orderTvCall", d.orderTvCall),
                 orderStations = s("orderStations", d.orderStations),
+                areasOn = b("areasOn", d.areasOn),
+                areaTicket = b("areaTicket", d.areaTicket),
+                areaDeviceOnly = b("areaDeviceOnly", d.areaDeviceOnly),
+                areaUserOnly = b("areaUserOnly", d.areaUserOnly),
+                areaDefault = l("areaDefault", d.areaDefault).coerceAtLeast(0),
+                areaDevices = s("areaDevices", d.areaDevices),
+                tvArea = l("tvArea", d.tvArea).coerceAtLeast(0),
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),

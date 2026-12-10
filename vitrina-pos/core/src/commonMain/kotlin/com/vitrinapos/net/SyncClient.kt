@@ -84,6 +84,9 @@ class SyncClient(
      * El principal contestó que no pudo leer la operación (así responde uno de antes a un pedido, porque no lo conoce).
      * Si contesta al saludo, el acceso está bien: es que tiene una versión vieja.
      */
+    /** Lo que entiende el principal ahora (lo pregunta); si no contesta, lo último que se supo. */
+    private suspend fun principalLevelNow(): Int = runCatching { call(ApiRequest("ping")) }.getOrNull()?.level ?: principalLevel ?: NET_LEVEL
+
     private suspend fun principalIsOld(): Boolean {
         val hello = runCatching { call(ApiRequest("ping")) }.getOrNull() ?: return false
         return hello.level < NET_LEVEL_ORDERS
@@ -222,13 +225,19 @@ class SyncClient(
 
     // ---------- RemoteGateway ----------
 
+    /** Un principal de antes de las áreas no entiende sus operaciones (crear un área, asignar equipos…). */
+    private fun areasTooOld(op: Op) = com.vitrinapos.data.Areas.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_AREAS
+
     override suspend fun execute(op: Op, opId: String): JsonElement {
+        if (areasTooOld(op)) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Areas.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
             // Un principal con una versión vieja no conoce los pedidos: no es que quitó el acceso. El pedido queda aquí (cola).
             if (e.code == 401 && Orders.needsNewPrincipal(op) && principalIsOld())
                 throw com.vitrinapos.data.OfflineException(Orders.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.Areas.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_AREAS)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Areas.oldPrincipalText(principalName))
             if (e.code == 401) {
                 _status.value = NetStatus(LinkState.REVOKED, "El equipo principal quitó el acceso a este equipo")
                 throw com.vitrinapos.data.OfflineException("Este equipo ya no tiene acceso al equipo principal. Pide que lo vuelvan a unir.", revoked = true)
@@ -294,6 +303,7 @@ class SyncClient(
         repo.sendOutbox { opId, op ->
             // Un pedido no va a un principal con una versión vieja: espera en la cola (lo demás sigue) hasta que lo actualicen.
             if (Orders.needsNewPrincipal(op) && repo.oldPrincipal.value != null) throw KeepInQueue(Orders.oldPrincipalText(principalName))
+            if (areasTooOld(op)) throw KeepInQueue(com.vitrinapos.data.Areas.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

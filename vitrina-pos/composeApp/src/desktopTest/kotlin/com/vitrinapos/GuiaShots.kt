@@ -123,7 +123,8 @@ class GuiaShots {
         when (System.getProperty("guia.solo")) {
             "pantalla" -> pantalla()
             "caja" -> caja()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja() }
+            "areas" -> areas()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas() }
         }
     }
 
@@ -191,6 +192,19 @@ class GuiaShots {
         val uid = runBlocking { repo.orderById(sent)!!.uid }
         app("caja-enviado-celular", 412, 880, "Luis", 0..560) { a -> a.selectTab(Screen.Pos); a.open(Screen.OrderSent(uid)) }
         repo.close()
+    }
+
+    /** 1.8: áreas del negocio (el colmado y la ferretería de La Esquina, un solo RNC). */
+    private fun areas() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-areas").toString())
+        val g = AppGraph(DesktopPlatform())
+        val x = AreasSample(g.repo).build()
+        shoot(g, "areas-config-celular", 412, 1500, 0..1270) { it.selectTab(Screen.Home); it.open(Screen.Settings); it.open(Screen.AreaSettings) }
+        x.device("Celular", "Dueño")
+        shoot(g, "areas-vender-pc", 1280, 800) { a -> a.cart.addAll(listOf(CartLine.of(x.arroz, 1.0), CartLine.of(x.tubo, 3.0))); a.selectTab(Screen.Pos) }
+        x.device("Caja 1", "Computadora · lado del colmado", x.colmado)
+        shoot(g, "areas-inicio-pc", 1280, 800, 0..560) { it.selectTab(Screen.Home) }
+        g.repo.close()
     }
 
     /** 2.9: la Pantalla para clientes de un colmado (tipo, diseño y tarjetas). */

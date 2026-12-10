@@ -118,7 +118,10 @@ fun HomeScreen() {
             IncomingTransfersBanner()
             // Resumen del día (solo para quien puede ver ventas o reportes)
             val darkCard = AppTheme.extra.isDark
-            if (app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)) Box(
+            // Áreas del negocio: lo de hoy por área (todo el negocio, colmado, ferretería…) con su tabla.
+            if (app.areasOn(s) && (app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)))
+                AreasTodayPanel(today, Time.addDays(today, 1), reload = recent)
+            else if (app.can(com.vitrinapos.data.Permission.SALES_HISTORY) || app.can(com.vitrinapos.data.Permission.REPORTS)) Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
                     .then(
                         if (darkCard) Modifier.background(Brush.verticalGradient(listOf(Color(0xFF2A2F2D), Color(0xFF202423))))

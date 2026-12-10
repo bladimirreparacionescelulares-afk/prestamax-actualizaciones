@@ -224,11 +224,16 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             pays: List<com.vitrinapos.db.SalePay> = emptyList(),
             /** Unidad de los productos que se venden por peso (id → "lb"): la cantidad sale "1.250 lb x 320.00/lb". */
             units: Map<Long, String> = emptyMap(),
+            /** Áreas del negocio: el área debajo del nombre ("Ferretería" o "Colmado y Ferretería"); vacío = no sale. */
+            area: String = "",
+            /** Áreas del negocio: la caja que cobró ("Caja 2"), al pie con quién atendió; vacío = no sale. */
+            station: String = "",
         ): Ticket {
             val t = of(s)
             val modern = t.design == Design.MODERN
             val narrow = t.width < 48
             header(t, s, fiscal = ecf != null, branch = branch)
+            if (area.isNotBlank()) t.center("— $area —", Style.Bold)
             if (modern) t.blank() else t.separator('=')
             if (ecf != null) fiscalHead(t, ecf)
             else if (modern) { t.band("TICKET DE VENTA"); t.blank() }
@@ -372,6 +377,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 t.center("Reconozco la deuda de esta venta")
             }
             val code = if (s.ticketBarcode && sale.number > 0) saleCode(sale.number) else null
+            if (station.isNotBlank()) {
+                t.center(listOfNotNull(station, sale.userName.ifBlank { s.sellerName }.takeIf { it.isNotBlank() }?.let { "Le atendió $it" }).joinToString(" · "))
+            }
             if (modern) {
                 footer(t, s)
                 if (code != null) { t.blank(); t.barcode(code) }

@@ -123,7 +123,11 @@ import kotlinx.coroutines.launch
 fun CatalogScreen() {
     val app = LocalAppState.current
     val s = app.settings
-    val products by app.repo.products.collectAsState()
+    val allProducts by app.repo.products.collectAsState()
+    // Áreas del negocio: el catálogo del área elegida (un empleado que ve solo su área, la suya).
+    val areas by app.repo.areas.collectAsState()
+    val area = app.reportArea(s)
+    val products = remember(allProducts, area, areas, s) { app.repo.inArea(allProducts, area, s) }
     val categories by app.repo.categories.collectAsState()
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(app.catalogPreset ?: "all") }
@@ -170,6 +174,7 @@ fun CatalogScreen() {
                 }
             }
             SearchBox(query, { query = it }, "Buscar por nombre o código", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            if (app.areasOn(s)) AreaSelector(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { CategoryChip("Todos", filter == "all" && category == null) { filter = "all"; category = null } }
                 item { CategoryChip("Stock bajo · $low", filter == "low") { filter = if (filter == "low") "all" else "low" } }
@@ -390,6 +395,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var name by remember { mutableStateOf("") }
     var code by remember { mutableStateOf(presetCode ?: "") }
     var categoryId by remember { mutableStateOf<Long?>(null) }
+    // Áreas del negocio: el área del producto (null = sin área). Uno nuevo toma la del área elegida en Reportes o la de su categoría.
+    var areaId by remember { mutableStateOf<Long?>(if (id == null && copyOf == null) app.reportArea() ?: app.visibleAreas()?.singleOrNull() else null) }
     var supplierId by remember { mutableStateOf<Long?>(null) }
     var cost by remember { mutableStateOf<Long?>(null) }
     var price by remember { mutableStateOf<Long?>(null) }
@@ -430,7 +437,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
         if (id != null) {
             app.repo.productById(id)?.let { p ->
                 original = p
-                name = p.name; code = p.code; categoryId = p.categoryId; supplierId = p.supplierId
+                name = p.name; code = p.code; categoryId = p.categoryId; supplierId = p.supplierId; areaId = p.areaId
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
                 scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
                 weigh = com.vitrinapos.data.WeighInfo(p.weighTare, p.weighMin, p.weighQuick == 1L)
@@ -447,7 +454,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
         } else if (copyOf != null) {
             // Nueva variante: copia los datos del producto y entra en su grupo.
             app.repo.productById(copyOf)?.let { p ->
-                name = p.name; categoryId = p.categoryId; supplierId = p.supplierId; cost = p.cost; price = p.price; unit = p.unit
+                name = p.name; categoryId = p.categoryId; supplierId = p.supplierId; cost = p.cost; price = p.price; unit = p.unit; areaId = p.areaId
                 taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
                 trackStock = p.trackStock == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup.ifBlank { "g${p.id}" }
@@ -477,7 +484,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     val priceError = if (showErrors && price == null) "Escribe el precio" else if (price != null && price!! <= 0) "El precio debe ser mayor que cero" else null
     val codeError = if (duplicate) "Ya existe otro producto con este código" else null
 
-    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh)
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -508,6 +515,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     ),
                     drug = if (app.pharmaOn(s) && !isService) drug else null,
                     weigh = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) weigh else com.vitrinapos.data.WeighInfo(),
+                    // Con las áreas apagadas no se toca (0 = sin área).
+                    areaId = if (app.areasOn()) areaId ?: 0 else null,
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -636,12 +645,15 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DropdownField(
-                    "Categoría", categories.firstOrNull { it.id == categoryId }, categories, { it.name }, { categoryId = it?.id },
+                    "Categoría", categories.firstOrNull { it.id == categoryId }, categories, { it.name },
+                    { c -> categoryId = c?.id; if (id == null) c?.areaId?.let { areaId = it } },
                     Modifier.weight(1f), noneLabel = "Sin categoría",
                     footer = { close -> TextButton(onClick = { close(); newCategory = true }) { Text("+ Nueva categoría") } },
                 )
                 DropdownField("Proveedor", suppliers.firstOrNull { it.id == supplierId }, suppliers, { it.name }, { supplierId = it?.id }, Modifier.weight(1f))
             }
+
+            if (app.areasOn(s)) ProductAreaChips(areaId) { areaId = it }
 
             if (sellsByPack) PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null)
 

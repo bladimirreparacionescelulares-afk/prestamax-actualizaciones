@@ -16,6 +16,7 @@ fecha = Diciembre 2026
 - 1.5-sucursales.md
 - 1.6-datos-del-negocio-e-itbis.md
 - 1.7-impresora-de-tickets.md
+- 1.8-areas-del-negocio.md
 
 2 | #e0612f | Vender y cobrar | carrito, pago combinado, tickets
 - 2.1-vender.md

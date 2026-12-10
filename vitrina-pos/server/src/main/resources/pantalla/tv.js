@@ -47,13 +47,14 @@
   }
 
   // ================= La pantalla =================
-  var token = "", negocio = "", clave = "";
+  var token = "", negocio = "", clave = "", area = "";
   var datos = null, version = "", desfase = 0, vivo = { cart: null, turn: 0 };
   var stage, raiz, partes = {};
   /** Los negocios que no son farmacia: sus tarjetas vienen armadas en datos.cards. */
   var gen = false;
 
-  function api(ruta) { return "/v1/tv/" + negocio + "/" + ruta + "?k=" + encodeURIComponent(clave); }
+  // Áreas del negocio: la TV de un área lleva ".a2" al final de la dirección y muestra solo lo de esa área.
+  function api(ruta) { return "/v1/tv/" + negocio + "/" + ruta + "?k=" + encodeURIComponent(clave) + (area ? "&area=" + area : ""); }
 
   function ajustar() {
     var k = Math.min(innerWidth / W, innerHeight / H);
@@ -775,9 +776,9 @@
       entrar("");
       return;
     }
-    var m = /^(\d+)\.([a-z0-9]{8,64})$/.exec(t);
+    var m = /^(\d+)\.([a-z0-9]{8,64})(?:\.a(\d+))?$/.exec(t);
     if (!m) { location.replace("/tv"); return; }
-    token = t; negocio = m[1]; clave = m[2];
+    token = t; negocio = m[1]; clave = m[2]; area = m[3] || "";
     guardar(GUARDADO, token);
     if (location.hash.slice(1) !== token) history.replaceState(null, "", "/tv/ver#" + token);
     pantalla();

@@ -18,7 +18,9 @@ CREATE TABLE payable (
   createdAt INTEGER NOT NULL,
   updatedAt INTEGER NOT NULL,
   -- Contabilidad: categoría del gasto
-  category TEXT NOT NULL DEFAULT ''
+  category TEXT NOT NULL DEFAULT '',
+  -- Áreas del negocio (58): el área del gasto (NULL = de todo el negocio).
+  areaId INTEGER
 );
 CREATE INDEX payable_status ON payable(status);
 CREATE INDEX payable_purchase ON payable(purchaseId);

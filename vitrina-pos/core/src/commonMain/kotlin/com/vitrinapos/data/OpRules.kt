@@ -65,6 +65,12 @@ object OpRules {
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
         is Op.ClockPunch -> null
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
+        // Áreas del negocio: crearlas y asignar productos, categorías y equipos es de Configuración; las áreas de un
+        // empleado, también de quien maneja los usuarios. Anotarse en la lista de equipos: cualquier usuario activo.
+        is Op.SaveArea, is Op.SetDeviceAreas -> listOf(Permission.SETTINGS)
+        is Op.SetProductsArea, is Op.SetCategoryArea -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
+        is Op.SetUserAreas -> listOf(Permission.SETTINGS, Permission.USERS)
+        is Op.RegisterAreaDevice -> null
         is Op.SendTransfer, is Op.ReceiveTransfer, is Op.CancelTransfer, is Op.MoveStock -> listOf(Permission.ADJUST_STOCK)
         is Op.LogEvent -> null
         // Los anota solo la nube (deny los rechaza si vienen de un equipo).
@@ -138,6 +144,8 @@ object OpRules {
             is Op.DeliverRepair -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.SaveProduct -> op.copy(user = name)
             is Op.SetProductsTax -> op.copy(user = name)
+            is Op.SetProductsArea -> op.copy(user = name)
+            is Op.SetCategoryArea -> op.copy(user = name)
             is Op.AdjustStock -> op.copy(user = name)
             is Op.RegisterEntry -> op.copy(user = name)
             is Op.CashMove -> op.copy(user = name, deviceId = deviceId)

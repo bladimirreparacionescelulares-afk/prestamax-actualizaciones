@@ -14,9 +14,12 @@ const val PROTOCOL_VERSION = 1
  * Lo que entiende el equipo principal de la red, en cada respuesta (ver [ApiResponse.level]). Los principales de antes no
  * lo mandan (0).
  * - 2: Vender y cobrar en caja (los pedidos y anotar los equipos).
+ * - 3: Áreas del negocio (crear áreas y asignar productos, equipos y empleados).
  */
-const val NET_LEVEL = 2
+const val NET_LEVEL = 3
 const val NET_LEVEL_ORDERS = 2
+/** Desde este nivel el principal entiende las áreas del negocio. */
+const val NET_LEVEL_AREAS = 3
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

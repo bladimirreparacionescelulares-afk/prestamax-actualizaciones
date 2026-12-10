@@ -41,7 +41,9 @@ CREATE TABLE saleOrder (
   updatedAt INTEGER NOT NULL,
   callName TEXT NOT NULL DEFAULT '',
   voidedAt INTEGER,
-  voidedBy TEXT NOT NULL DEFAULT ''
+  voidedBy TEXT NOT NULL DEFAULT '',
+  -- Áreas del negocio (58): el área del pedido (0 = de varias; NULL = sin áreas).
+  areaId INTEGER
 );
 CREATE INDEX saleOrder_uid ON saleOrder(uid);
 CREATE INDEX saleOrder_status ON saleOrder(status);

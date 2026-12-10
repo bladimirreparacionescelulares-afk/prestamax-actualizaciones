@@ -340,7 +340,8 @@ fun OrdersToChargeScreen(wide: Boolean) {
     val branch = app.repo.branchId
     val now = rememberOrderClock()
     // Los más nuevos arriba (el que acaba de mandar el vendedor es el que viene a pagar).
-    val orders = all.filter { it.branchId == branch }.sortedByDescending { it.createdAt }
+    // Áreas del negocio: la caja de un área ve sus pedidos (y los que llevan algo de su área); la de las dos, todos.
+    val orders = com.vitrinapos.data.Areas.ordersFor(all.filter { it.branchId == branch }, app.visibleAreas(s)).sortedByDescending { it.createdAt }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(orders.map { it.id }) { if (wide && (selected == null || orders.none { it.id == selected })) selected = orders.firstOrNull()?.id }

@@ -29,7 +29,9 @@ CREATE TABLE sale (
   -- Vender y cobrar en caja: quien preparó el pedido (gana la comisión) y el pedido. Quien cobró es userId/userName.
   sellerId INTEGER,
   sellerName TEXT NOT NULL DEFAULT '',
-  orderId INTEGER
+  orderId INTEGER,
+  -- Áreas del negocio (58): el área de la venta (0 = de varias áreas; NULL = sin áreas).
+  areaId INTEGER
 );
 
 CREATE INDEX sale_created ON sale(createdAt);
@@ -50,7 +52,9 @@ CREATE TABLE saleItem (
   taxable INTEGER NOT NULL,
   serials TEXT NOT NULL DEFAULT '',
   packQty REAL NOT NULL DEFAULT 1,
-  taxRate REAL
+  taxRate REAL,
+  -- Áreas del negocio (58): el área del producto al venderlo (los reportes no cambian si después lo mueven).
+  areaId INTEGER
 );
 
 CREATE INDEX saleItem_sale ON saleItem(saleId);

@@ -130,6 +130,8 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         if (addUnit(owner, u.serial)) toast("Agregado: ${owner.fullName} · IMEI ${u.serial}")
         return true
     }
+    // Áreas del negocio: "Cada caja vende solo su área" (avisa dónde se cobra).
+    if (areaBlocked(p.id)) return true
     // Producto por peso con la báscula conectada: se pesa.
     if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; return true }
     if (addToCart(p)) toast("Agregado: ${p.fullName}")
@@ -185,9 +187,19 @@ fun PosScreen(wide: Boolean) {
         if (query.endsWith(t)) query = query.removeSuffix(t).trimEnd()
     }
     val listView = app.settings.posView == "LIST"
+    // Áreas del negocio: un equipo de un área ve solo sus productos; el de las dos áreas elige arriba "Todo · Colmado · Ferretería".
+    // Lo que se escanea se busca en todo el catálogo: si es de otra área y "Cada caja vende solo su área", se avisa dónde se cobra.
+    val areas by app.repo.areas.collectAsState()
+    val visible = remember(areas, s, app.user) { app.visibleAreas(s) }
+    var posArea by remember { mutableStateOf<Long?>(null) }
+    val areaChoices = remember(areas, visible) { if (!app.areasOn(s)) emptyList() else app.activeAreas().filter { visible == null || it.id in visible } }
+    val shownProducts = remember(products, visible, posArea, areas) {
+        if (!app.areasOn(s)) products
+        else products.filter { p -> val a = app.repo.areaOf(p, s); (visible == null || a in visible) && (posArea == null || a == posArea) }
+    }
     // Se calcula solo cuando cambian los productos, la búsqueda o la categoría (no en cada toque del carrito).
-    val list = remember(products, query, category) {
-        val matching = products.filter { (category == null || it.categoryId == category) && it.matches(query) }
+    val list = remember(shownProducts, query, category) {
+        val matching = shownProducts.filter { (category == null || it.categoryId == category) && it.matches(query) }
         // Las variantes de un mismo producto salen en una sola tarjeta (al buscar, cada una por separado).
         if (query.isNotBlank()) matching else {
             val seen = HashSet<String>()
@@ -236,14 +248,24 @@ fun PosScreen(wide: Boolean) {
                 Spacer(Modifier.width(2.dp))
                 com.vitrinapos.ui.HelpButton("2.1")
             }
-            if (categories.isNotEmpty()) {
+            if (app.areasOn(s)) PosAreaBar(areaChoices, visible, posArea) { posArea = it }
+            // Con áreas, solo las categorías que tienen productos a la vista (la caja de la ferretería no ve "Víveres").
+            val shownCats = if (!app.areasOn(s)) categories else remember(categories, shownProducts) {
+                val ids = shownProducts.mapNotNull { it.categoryId }.toSet(); categories.filter { it.id in ids }
+            }
+            if (shownCats.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { CategoryChip("Todos", category == null) { category = null } }
-                    items(categories, key = { it.id }) { c -> CategoryChip(c.name, category == c.id) { category = if (category == c.id) null else c.id } }
+                    items(shownCats, key = { it.id }) { c -> CategoryChip(c.name, category == c.id) { category = if (category == c.id) null else c.id } }
                 }
             }
             Box(Modifier.weight(1f)) {
                 when {
+                    visible != null && visible.isEmpty() -> EmptyState(
+                        Icons.Rounded.ShoppingCart, "No tienes productos en este equipo",
+                        "Este equipo vende ${com.vitrinapos.data.Areas.listLabel(areas, com.vitrinapos.data.Areas.deviceAreas(s, app.repo.deviceId))} y tú trabajas en " +
+                            com.vitrinapos.data.Areas.listLabel(areas, com.vitrinapos.data.Areas.userAreas(app.repo.currentUser.value)) + ". Pide que te cambien el área en Configuración → Áreas del negocio.",
+                    )
                     products.isEmpty() -> EmptyState(
                         Icons.Rounded.ShoppingCart, "Aún no hay productos",
                         "Registra tus productos con foto y precio para empezar a vender.",
@@ -293,6 +315,42 @@ fun PosScreen(wide: Boolean) {
             Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.width(360.dp).fillMaxHeight()) {
                 CartPanel(app)
             }
+        }
+    }
+}
+
+/**
+ * Vender con áreas: en un equipo de las dos áreas, "Todo · Colmado · Ferretería"; en uno de un área, solo su nombre. A la
+ * derecha, este equipo y sus áreas ("Celular · las dos áreas").
+ */
+@Composable
+private fun PosAreaBar(choices: List<com.vitrinapos.db.Area>, visible: List<Long>?, selected: Long?, onSelect: (Long?) -> Unit) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val dev = com.vitrinapos.data.Areas.deviceName(s, app.repo.deviceId).ifBlank { app.repo.localDeviceName }
+    val what = when {
+        choices.size > 1 && choices.size == app.activeAreas().size -> if (choices.size == 2) "las dos áreas" else "todas las áreas"
+        else -> choices.joinToString(" y ") { it.name }
+    }
+    val chips: @Composable (Modifier) -> Unit = { m ->
+        Row(m.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (choices.size > 1) {
+                AreaChip(null, "Todo", selected == null) { onSelect(null) }
+                choices.forEach { a -> AreaChip(a, a.name, selected == a.id) { onSelect(if (selected == a.id) null else a.id) } }
+            } else choices.firstOrNull()?.let { a -> AreaChip(a, a.name, true) {} }
+        }
+    }
+    val tag: @Composable (Modifier) -> Unit = { m ->
+        if (what.isNotBlank()) Text("$dev · $what", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = m.widthIn(max = 260.dp)
+                .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 8.dp, vertical = 3.dp))
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        // En el celular, el equipo va arriba a la derecha y los chips debajo, a lo ancho (así no se cortan).
+        if (maxWidth < 600.dp) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            tag(Modifier.align(Alignment.End)); chips(Modifier.fillMaxWidth())
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            chips(Modifier.weight(1f)); tag(Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -559,7 +617,12 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
         ProductImage(line.imagePath, line.name.substringBefore(" · "), Modifier.size(if (compact) 44.dp else 52.dp), textSize = 14)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(line.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+            // Áreas del negocio: cada línea con el punto de color de su área (una venta puede llevar de las dos).
+            val lineArea = if (app.areasOn(s) && app.activeAreas().size > 1) app.areaOf(app.repo.products.value.firstOrNull { it.id == line.productId }) else null
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (lineArea != null) { AreaDot(lineArea, 9.dp); Spacer(Modifier.width(6.dp)) }
+                Text(line.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+            }
             // Con productos de distinta tasa (18 %, 16 %, exento) cada línea dice la suya.
             val rateTag = if (Itbis.mixed(app.cart.map { it.rate(s.taxRate) })) line.rate(s.taxRate) else null
             if (scale) Text(scaleLineText(app, line), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
@@ -820,8 +883,8 @@ fun CheckoutScreen() {
             if (print) {
                 val sale = app.repo.saleById(saleId)
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
-                if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
-                    pays = app.repo.salePays(saleId), units = app.weightUnits()))
+                if (sale != null) app.repo.saleItems(saleId).let { items -> app.print(Ticket.forSale(app.settingsNow, sale, items, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
+                    pays = app.repo.salePays(saleId), units = app.weightUnits(), area = app.repo.ticketArea(sale, items), station = app.repo.ticketStation(sale))) }
             }
             busy = false
             if (app.current != Screen.Checkout) { app.toast("Venta guardada"); return@launch }

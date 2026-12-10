@@ -10,6 +10,7 @@ import app.cash.sqldelight.coroutines.mapToOneOrNull
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import com.vitrinapos.db.AppUser
+import com.vitrinapos.db.Area
 import com.vitrinapos.db.Branch
 import com.vitrinapos.db.BranchStock
 import com.vitrinapos.db.CashSession
@@ -84,6 +85,11 @@ data class CartLine(
     val scale: String = "",
     /** Tasa de ITBIS del producto (16 = reducida); null = la del negocio. Exento es [taxable] = false. */
     val taxRate: Double? = null,
+    /**
+     * Áreas del negocio: el área del producto al venderlo. null = sin área o equipo anterior a las áreas (la venta toma el
+     * área del producto al guardarse).
+     */
+    val areaId: Long? = null,
 ) {
     /** Unidades del inventario que lleva la línea. */
     val units: Double get() = qty * packQty
@@ -217,6 +223,8 @@ data class ProductDraft(
      * Exento es [taxable] = false (con 0 aquí).
      */
     val taxRate: Double? = null,
+    /** Áreas del negocio: el área del producto. null = no se toca (pantallas y equipos anteriores); 0 = sin área. */
+    val areaId: Long? = null,
 )
 
 @Serializable
@@ -621,6 +629,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     private fun branchOf(m: Map<String, String>) = m["branchId"]?.toLongOrNull() ?: MAIN_BRANCH
 
+    /** Áreas del negocio (también las desactivadas), en su orden. */
+    val areas: StateFlow<List<Area>> = db.areaQueries.selectAll().asFlow().mapToList(io)
+        .stateIn(scope, SharingStarted.Eagerly, db.areaQueries.selectAll().executeAsList())
+
     /** La existencia de cada producto en la sucursal (sin filas de sucursal, todo es de la Principal). */
     private fun atBranch(ps: List<Product>, rows: List<BranchStock>, branch: Long): List<Product> {
         val withRows = rows.mapTo(HashSet()) { it.productId }
@@ -982,6 +994,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, d.initialStock)
                             db.productQueries.setService(if (d.isService) 1 else 0, id)
                             saveExtras(d, id)
+                            // Áreas: la que eligieron o, si no, la de su categoría.
+                            (if (d.areaId != null) checkArea(d.areaId) else d.categoryId?.let { c -> db.categoryQueries.selectAll().executeAsList().firstOrNull { it.id == c }?.areaId })
+                                ?.let { db.areaQueries.setProductArea(it, now, id) }
                             if (d.initialStock != 0.0) logMove(id, MoveType.INITIAL, d.initialStock, "", now, op.user)
                             JsonPrimitive(id)
                         } else {
@@ -991,6 +1006,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             )
                             db.productQueries.setService(if (d.isService) 1 else 0, d.id)
                             saveExtras(d, d.id)
+                            if (d.areaId != null) db.areaQueries.setProductArea(checkArea(d.areaId), now, d.id)
                             JsonPrimitive(d.id)
                         }
                     }
@@ -1211,6 +1227,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             db.cashSessionQueries.open(deviceTime(op.at, now), op.amount, op.deviceId, op.user)
                             val id = lastRowId()
                             tagBranch("cashSession", id)
+                            // Áreas: la caja de un equipo de una sola área es de esa área (su cierre también).
+                            cashAreaOf(op.deviceId)?.let { db.areaQueries.setCashArea(it, id) }
                             JsonPrimitive(id)
                         }
                     }
@@ -1458,6 +1476,32 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonNull
                     }
                     is Op.SaveBranch -> JsonPrimitive(saveBranchLocal(op, now))
+                    is Op.SaveArea -> JsonPrimitive(saveAreaLocal(op, now))
+                    is Op.SetProductsArea -> {
+                        val area = checkArea(op.areaId)
+                        var n = 0
+                        for (pid in op.ids.distinct()) {
+                            val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
+                            if (p.areaId != area) { db.areaQueries.setProductArea(area, now, pid); n++ }
+                        }
+                        JsonPrimitive(n)
+                    }
+                    is Op.SetCategoryArea -> {
+                        val area = checkArea(op.areaId)
+                        db.categoryQueries.selectAll().executeAsList().firstOrNull { it.id == op.categoryId } ?: throw RuleException("Esa categoría no existe")
+                        db.areaQueries.setCategoryArea(area, op.categoryId)
+                        db.areaQueries.setAreaOfCategoryProducts(area, now, op.categoryId)
+                        JsonPrimitive(db.productQueries.selectActive().executeAsList().count { it.categoryId == op.categoryId })
+                    }
+                    is Op.SetDeviceAreas -> { setDeviceAreasLocal(op.device, onlyNew = false); JsonNull }
+                    is Op.RegisterAreaDevice -> JsonPrimitive(setDeviceAreasLocal(op.device, onlyNew = true))
+                    is Op.SetUserAreas -> {
+                        db.appUserQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese usuario no existe")
+                        val ids = op.areas.split(',').mapNotNull { it.trim().toLongOrNull() }.distinct()
+                        ids.forEach { checkArea(it) }
+                        db.areaQueries.setUserAreas(Areas.encodeUser(ids), op.id)
+                        JsonNull
+                    }
                     is Op.SendTransfer -> JsonPrimitive(sendTransferLocal(op, now))
                     is Op.ReceiveTransfer -> { receiveTransferLocal(op, now); JsonNull }
                     is Op.CancelTransfer -> { cancelTransferLocal(op, now); JsonNull }
@@ -1699,6 +1743,96 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return op.id
     }
 
+    // ---------- Áreas del negocio ----------
+
+    private fun saveAreaLocal(op: Op.SaveArea, now: Long): Long {
+        val name = op.name.trim().take(40)
+        if (name.isBlank()) throw RuleException("Escribe el nombre del área (por ejemplo, Colmado)")
+        val all = db.areaQueries.selectAll().executeAsList()
+        if (all.any { it.id != op.id && it.name.equals(name, true) }) throw RuleException("Ya hay un área que se llama $name")
+        val icon = op.icon.takeIf { it in Areas.icons } ?: Areas.iconFor(name)
+        if (op.id == null) {
+            db.areaQueries.insert(name, op.color, icon, db.areaQueries.maxSort().executeAsOne() + 1, 1, now)
+            return db.areaQueries.lastId().executeAsOne()
+        }
+        all.firstOrNull { it.id == op.id } ?: throw RuleException("Esa área no existe")
+        if (!op.active && all.count { it.active == 1L && it.id != op.id } == 0) throw RuleException("Tiene que quedar por lo menos un área. Para no usarlas, apaga \"Áreas del negocio\".")
+        db.areaQueries.update(name, op.color, icon, if (op.active) 1 else 0, op.id)
+        return op.id
+    }
+
+    /** El área que se va a poner: 0 o null = sin área; si no existe, se avisa. */
+    private fun checkArea(id: Long?): Long? {
+        val a = id?.takeIf { it > 0 } ?: return null
+        db.areaQueries.selectById(a).executeAsOneOrNull() ?: throw RuleException("Esa área no existe")
+        return a
+    }
+
+    /** Anota o cambia el área de un equipo. Con [onlyNew], solo si no estaba (nunca cambia uno que ya está). */
+    private fun setDeviceAreasLocal(d: AreaDevice, onlyNew: Boolean): Boolean {
+        val id = d.id.trim()
+        if (id.isEmpty()) throw RuleException("El equipo no tiene identificador")
+        val s = currentSettings()
+        val list = Areas.devices(s)
+        val old = list.firstOrNull { it.id == id }
+        if (onlyNew && old != null) return false
+        // Al anotarse usa todas las áreas: cuál usa lo decide quien tiene el permiso de Configuración.
+        val areas = if (onlyNew) emptyList() else d.areas.distinct().filter { a -> db.areaQueries.selectById(a).executeAsOneOrNull() != null }
+        val clean = AreaDevice(id.take(80), d.name.trim().ifBlank { old?.name ?: "Equipo" }.take(40), d.kind.trim().ifBlank { old?.kind.orEmpty() }.take(40), areas)
+        val next = if (old == null) list + clean else list.map { if (it.id == id) clean else it }
+        db.settingQueries.upsert("areaDevices", Areas.encodeDevices(next))
+        return true
+    }
+
+    /** El área de la caja de un equipo: la suya si usa una sola (con las áreas encendidas). */
+    private fun cashAreaOf(deviceId: String): Long? {
+        val s = currentSettings()
+        if (!s.areasOn) return null
+        return Areas.deviceAreas(s, deviceId).singleOrNull()
+    }
+
+    /** El área de un producto ahora mismo (dentro de una transacción). null con las áreas apagadas. */
+    private fun productAreaNow(productId: Long?, s: AppSettings = currentSettings()): Long? {
+        if (!s.areasOn) return null
+        val areas = db.areaQueries.selectAll().executeAsList()
+        if (areas.isEmpty()) return null
+        val p = productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
+        return Areas.of(p, db.categoryQueries.selectAll().executeAsList(), s, areas)
+    }
+
+    /**
+     * El área de cada línea de una venta (o pedido): la que trae la línea (el área del producto cuando se vendió en el
+     * equipo) o, si no la trae (equipo anterior a las áreas), la del producto ahora. Una línea sin producto (mano de obra)
+     * es del área del equipo si usa una sola; si no, de "Productos sin área van a". Con las áreas apagadas, ninguna.
+     */
+    private fun lineAreas(lines: List<CartLine>, deviceId: String, s: AppSettings = currentSettings()): List<Long?> {
+        if (!s.areasOn) return lines.map { null }
+        val areas = db.areaQueries.selectAll().executeAsList()
+        if (areas.isEmpty()) return lines.map { null }
+        val cats = db.categoryQueries.selectAll().executeAsList()
+        val dev = Areas.deviceAreas(s, deviceId).singleOrNull()
+        return lines.map { l ->
+            l.areaId?.takeIf { a -> areas.any { it.id == a } }
+                ?: if (l.productId == null) dev ?: Areas.fallback(s, areas)
+                else Areas.of(db.productQueries.selectById(l.productId).executeAsOneOrNull(), cats, s, areas)
+        }
+    }
+
+    /**
+     * "Cada caja vende solo su área": en un equipo de un área (o de algunas) no se cobran productos de otra. No aplica a
+     * lo que se vendió sin conexión (ya se cobró) ni con las áreas apagadas.
+     */
+    private fun checkDeviceArea(lines: List<CartLine>, areasOfLines: List<Long?>, deviceId: String, s: AppSettings) {
+        if (!s.areasOn || !s.areaDeviceOnly) return
+        val mine = Areas.deviceAreas(s, deviceId)
+        if (mine.isEmpty()) return
+        lines.forEachIndexed { i, l ->
+            val a = areasOfLines.getOrNull(i) ?: return@forEachIndexed
+            if (l.productId != null && a !in mine)
+                throw RuleException(Areas.otherAreaText(s, db.areaQueries.selectAll().executeAsList(), a, deviceId) + " (${l.name.substringBefore(" · ")})")
+        }
+    }
+
     /** IMEI y variante del producto. Al crear una variante de otro producto, este entra al grupo. */
     private fun saveExtras(d: ProductDraft, id: Long) {
         d.taxRate?.let { r -> db.productQueries.setTaxRate(if (d.taxable) Itbis.stored(r, settings.value.taxRate) else null, id) }
@@ -1833,7 +1967,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.id == null) {
             db.payableQueries.insert(op.kind, op.supplierId, op.supplierName.trim(), concept, op.docNumber.trim(), null, null, op.amount, op.amount, op.dueAt,
                 recurring, op.note.trim(), op.user, now, now)
-            return db.payableQueries.lastId().executeAsOne().also { tagBranch("payable", it) }
+            return db.payableQueries.lastId().executeAsOne().also { tagBranch("payable", it); op.areaId?.let { a -> db.areaQueries.setPayableArea(checkArea(a), it) } }
         }
         val p = db.payableQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("La cuenta no existe")
         if (p.status != Payables.OPEN) throw RuleException("Esta cuenta ya está ${if (p.status == Payables.PAID) "pagada" else "anulada"}")
@@ -1843,6 +1977,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.payableQueries.update(op.supplierId ?: p.supplierId, op.supplierName.trim().ifBlank { p.supplierName }, if (auto) p.concept else concept,
             if (auto) p.docNumber else op.docNumber.trim(), if (auto) p.amount else op.amount, if (auto) p.balance else op.amount - paid, op.dueAt,
             if (auto) "" else recurring, op.note.trim(), now, op.id)
+        op.areaId?.let { a -> db.areaQueries.setPayableArea(checkArea(a), op.id) }
         return op.id
     }
 
@@ -2200,6 +2335,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         val undo = mutableListOf<ImportUndo>()
         val business = settings.value.taxRate
+        // Áreas: la columna "Área" pone el producto en esa área (por su nombre; un área que no existe no se toca).
+        val areaByName = db.areaQueries.selectAll().executeAsList().associate { it.name.trim().lowercase() to it.id }
+        fun areaOf(name: String): Long? = name.trim().lowercase().takeIf { it.isNotEmpty() }?.let { areaByName[it] }
         var created = 0; var updated = 0; var skipped = 0
         val note = "Importación ${op.fileName}".trim()
         for (it in op.items) {
@@ -2216,6 +2354,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, stock)
                 if (stock != 0.0) logMove(id, MoveType.INITIAL, stock, note, now, op.user)
                 if (it.packQty != null && it.packQty >= 2) db.productQueries.setPacks(Packs.encode(listOf(packOf(it, it.price))), id)
+                (areaOf(it.area) ?: category(it.category)?.let { c -> db.categoryQueries.selectAll().executeAsList().firstOrNull { x -> x.id == c }?.areaId })
+                    ?.let { a -> db.areaQueries.setProductArea(a, now, id) }
                 undo += ImportUndo(id, created = true)
                 created++
                 continue
@@ -2235,11 +2375,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 val here = stockAt(p.id)
                 delta = when (op.policy) { ImportPolicy.ADD_STOCK -> it.stock; ImportPolicy.SET_STOCK -> it.stock - here; else -> 0.0 }
             }
-            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newRate != p.taxRate || newPacks != null || delta != 0.0
+            val newArea = areaOf(it.area)?.takeIf { a -> a != p.areaId }
+            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newRate != p.taxRate || newPacks != null || delta != 0.0 || newArea != null
             if (!changed) { skipped++; continue }
             val taxChanged = taxable != p.taxable || newRate != p.taxRate
             undo += ImportUndo(p.id, created = false, name = p.name, cost = p.cost, price = p.price, categoryId = p.categoryId, minStock = p.minStock, stockDelta = delta,
-                packs = newPacks?.let { p.packs }, taxable = if (taxChanged) p.taxable else null, taxRate = if (taxChanged) p.taxRate else null)
+                packs = newPacks?.let { p.packs }, taxable = if (taxChanged) p.taxable else null, taxRate = if (taxChanged) p.taxRate else null,
+                areaChanged = newArea != null, areaId = p.areaId)
+            newArea?.let { a -> db.areaQueries.setProductArea(a, now, p.id) }
             db.productQueries.update(name, p.code, cat, p.supplierId, cost, price, min, it.unit.ifBlank { p.unit }, taxable, p.trackStock, p.imagePath, p.description, now, p.id)
             newPacks?.let { v -> db.productQueries.setPacks(v, p.id) }
             if (newRate != p.taxRate) db.productQueries.setTaxRate(newRate, p.id)
@@ -3076,6 +3219,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     db.productQueries.update(u.name, p.code, u.categoryId, p.supplierId, u.cost, u.price, u.minStock, p.unit, p.taxable, p.trackStock, p.imagePath, p.description, now, p.id)
                     u.packs?.let { v -> db.productQueries.setPacks(v, p.id) }
                     u.taxable?.let { t -> db.productQueries.setTax(t, u.taxRate, now, p.id) }
+                    if (u.areaChanged) db.areaQueries.setProductArea(u.areaId, now, p.id)
                     if (u.stockDelta != 0.0) { addStockAt(p.id, -u.stockDelta, now); logMove(p.id, MoveType.ADJUST, -u.stockDelta, note, now, op.user) }
                 }
             }
@@ -3215,6 +3359,25 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 (if (diff) "Recibió una transferencia con diferencia" else "Recibió una transferencia") to join("#${t.number} de ${branchName(t.fromBranch)}", op.note)
             }
             is Op.CancelTransfer -> db.transferQueries.selectById(op.id).executeAsOneOrNull()?.let { "Canceló una transferencia" to join("#${it.number}", op.reason) }
+            is Op.SaveArea -> if (op.id == null) "Creó un área del negocio" to op.name.trim()
+                else db.areaQueries.selectById(op.id).executeAsOneOrNull()?.let { old ->
+                    when {
+                        old.active == 1L && !op.active -> "Desactivó un área del negocio" to old.name
+                        old.active == 0L && op.active -> "Activó un área del negocio" to old.name
+                        else -> "Cambió un área del negocio" to (if (old.name != op.name.trim()) "${old.name} → ${op.name.trim()}" else old.name)
+                    }
+                }
+            is Op.SetProductsArea -> "Cambió el área de productos" to join("${op.ids.size} ${if (op.ids.size == 1) "producto" else "productos"}",
+                op.areaId?.takeIf { it > 0 }?.let { db.areaQueries.selectById(it).executeAsOneOrNull()?.name } ?: "sin área")
+            is Op.SetCategoryArea -> db.categoryQueries.selectAll().executeAsList().firstOrNull { it.id == op.categoryId }?.let { c ->
+                "Cambió el área de una categoría" to join(c.name, op.areaId?.takeIf { it > 0 }?.let { db.areaQueries.selectById(it).executeAsOneOrNull()?.name } ?: "sin área")
+            }
+            is Op.SetDeviceAreas -> "Cambió el área de un equipo" to join(op.device.name,
+                op.device.areas.mapNotNull { db.areaQueries.selectById(it).executeAsOneOrNull()?.name }.ifEmpty { listOf("todas") }.joinToString(", "))
+            is Op.SetUserAreas -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { u ->
+                val names = op.areas.split(',').mapNotNull { it.trim().toLongOrNull() }.mapNotNull { db.areaQueries.selectById(it).executeAsOneOrNull()?.name }
+                "Cambió las áreas de un empleado" to "${u.name}: " + names.ifEmpty { listOf("todas") }.joinToString(", ")
+            }
             is Op.SetUserBranches -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { u ->
                 val names = op.branches.split(',').mapNotNull { it.trim().toLongOrNull() }.mapNotNull { db.branchQueries.selectById(it).executeAsOneOrNull()?.name }
                 "Cambió las sucursales de un usuario" to "${u.name}: " + names.ifEmpty { listOf("todas") }.joinToString(", ")
@@ -3316,6 +3479,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "ordersOn" -> "vender y cobrar en caja"; "orderReserve" -> "apartar la mercancía del pedido"; "orderExpiry" -> "vencimiento de los pedidos"
         "orderPrices" -> "la caja puede cambiar precios"; "orderDispatch" -> "despacho de pedidos"; "orderTvCall" -> "llamar el pedido en la TV"
         "orderStations" -> "lo que hace cada equipo con los pedidos"
+        "areasOn" -> "áreas del negocio"; "areaTicket" -> "nombre del área en el ticket"; "areaDeviceOnly" -> "cada caja vende solo su área"
+        "areaUserOnly" -> "cada empleado ve solo su área"; "areaDefault" -> "productos sin área van a"; "areaDevices" -> "el área de cada equipo"
+        "tvArea" -> "el área de la pantalla para clientes"
         else -> if (k.startsWith("tv")) "pantalla para clientes" else k
     }
 
@@ -4325,6 +4491,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (costs.size == l.serials.size && costs.isNotEmpty()) l.copy(cost = costs.sum() / costs.size) else l
         }
         val (totals, rate) = saleTotals(op, lines, currentSettings())
+        // Áreas del negocio: cada línea con su área (la del producto al venderlo) y la regla "Cada caja vende solo su área".
+        val areasOfLines = lineAreas(lines, op.deviceId)
+        if (!op.offline) checkDeviceArea(lines, areasOfLines, op.deviceId, currentSettings())
         val cost = lines.sumOf { (it.qty * it.cost).roundToLong() }
         // Lo que se paga con tarjetas de regalo no entra a la caja: el resto es lo que se cobra.
         val giftPaid = checkGiftPays(op, totals.total, op.createdAt)
@@ -4352,6 +4521,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         )
         val saleId = db.saleQueries.lastId().executeAsOne()
         tagBranch("sale", saleId)
+        Areas.saleArea(areasOfLines)?.let { db.areaQueries.setSaleArea(it, saleId) }
         // Lo que queda a crédito en un pago combinado es lo único que debe el cliente.
         if (plan != null && plan.credit > 0) db.saleQueries.setCredit(plan.credit, creditDue(op), saleId)
         // Cada forma de pago queda con su monto (y cada transferencia o tarjeta, en su cuenta).
@@ -4381,9 +4551,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 bankForCredit(n, op.downMethod.ifBlank { PaymentMethods.CASH }, paid, op.pays.singleOrNull()?.accountId, op.clientName, op.deviceId, op.userName, op.createdAt)
             }
         }
-        for (l in lines) {
+        for ((li, l) in lines.withIndex()) {
             db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","), l.packQty,
                 Itbis.used(l.taxable, l.taxRate, rate))
+            areasOfLines[li]?.let { db.areaQueries.setItemArea(it, lastRowId()) }
             if (l.productId != null && l.trackStock) {
                 consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
@@ -4480,6 +4651,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             plan?.takeIf { it.credit > 0 }?.let { if (op.clientId == null) throw RuleException("Para dejar una parte a crédito elige el cliente") }
             val cash = op.paymentMethod == PaymentMethods.CASH && plan == null
             val credit = op.paymentMethod == PaymentMethods.CREDIT && plan == null
+            // Áreas: cada línea va a la cola con su área (la que tiene el producto ahora en este equipo), y así queda en la nube.
+            val offAreas = lineAreas(op.lines, op.deviceId, rules)
+            checkDeviceArea(op.lines, offAreas, op.deviceId, rules)
+            op = op.copy(lines = op.lines.mapIndexed { i, l -> if (l.areaId == null && offAreas[i] != null) l.copy(areaId = offAreas[i]) else l })
             db.transaction {
                 // Sin conexión la caja firma con su propio bloque de números y su copia del certificado.
                 val ecf = if (fiscal.active && op.ecf == null && totals.total > 0) fiscal.issueForSale(op, totals.total, op.createdAt) else op.ecf
@@ -4509,7 +4684,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "status" to JsonPrimitive(SaleStatus.OK), "quoteId" to (op.quoteId?.let { JsonPrimitive(it) } ?: JsonNull),
                     "createdAt" to JsonPrimitive(op.createdAt), "deviceId" to JsonPrimitive(op.deviceId),
                     "userId" to (op.userId?.let { JsonPrimitive(it) } ?: JsonNull), "userName" to JsonPrimitive(op.userName),
-                    "branchId" to JsonPrimitive(branchId),
+                    "branchId" to JsonPrimitive(branchId), "areaId" to (Areas.saleArea(offAreas)?.let { JsonPrimitive(it) } ?: JsonNull),
                 )))
                 // Las formas de pago quedan aquí con la venta pendiente (para la caja y el ticket) hasta que llegue la de la nube.
                 (plan?.parts ?: singlePart(op, (totals.total - insured - prepaidHere).coerceAtLeast(0), op.received)).filter { it.amount > 0 }.forEachIndexed { i, p ->
@@ -4528,6 +4703,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "cost" to JsonPrimitive(l.cost), "taxable" to JsonPrimitive(if (l.taxable) 1 else 0),
                         "serials" to JsonPrimitive(l.serials.joinToString(",")), "packQty" to JsonPrimitive(l.packQty),
                         "taxRate" to JsonPrimitive(Itbis.used(l.taxable, l.taxRate, rules.taxRate)),
+                        "areaId" to (offAreas[i]?.let { JsonPrimitive(it) } ?: JsonNull),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
@@ -5106,8 +5282,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun payablePayments(id: Long): List<com.vitrinapos.db.PayablePayment> = withContext(io) { db.payableQueries.paymentsOf(id).executeAsList() }
 
-    suspend fun savePayable(id: Long?, kind: String, supplier: Supplier?, supplierName: String, concept: String, docNumber: String, amount: Long, dueAt: Long?, recurring: String, note: String): Long =
-        run(Op.SavePayable(id, kind, supplier?.id, supplier?.name ?: supplierName, concept, docNumber, amount, dueAt, recurring, note, userName)).asId()
+    suspend fun savePayable(id: Long?, kind: String, supplier: Supplier?, supplierName: String, concept: String, docNumber: String, amount: Long, dueAt: Long?, recurring: String, note: String,
+                            areaId: Long? = null): Long =
+        run(Op.SavePayable(id, kind, supplier?.id, supplier?.name ?: supplierName, concept, docNumber, amount, dueAt, recurring, note, userName, areaId)).asId()
 
     suspend fun payPayable(id: Long, amount: Long, method: String, note: String = "", bank: PayFrom? = null): Long =
         run(Op.PayPayable(id, amount, method, note, deviceId, userName, bank = bank)).asId()
@@ -5840,6 +6017,180 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Sucursales donde trabaja un usuario (vacío = todas). */
     suspend fun setUserBranches(userId: Long, branchIds: List<Long>) { run(Op.SetUserBranches(userId, branchIds.distinct().joinToString(","))) }
 
+    // ---------- Áreas del negocio ----------
+
+    /** Crea o cambia un área. Devuelve su id. */
+    suspend fun saveArea(id: Long?, name: String, color: Long, icon: String = "", active: Boolean = true): Long =
+        run(Op.SaveArea(id, name, color, icon.ifBlank { Areas.iconFor(name) }, active)).asId()
+
+    /** Pone productos en un área (null = sin área). Devuelve cuántos cambiaron. */
+    suspend fun setProductsArea(ids: List<Long>, areaId: Long?): Int =
+        run(Op.SetProductsArea(ids.distinct(), areaId ?: 0, userName)).jsonPrimitive.intOrNull ?: 0
+
+    /** Toda una categoría a un área: la categoría y sus productos. Devuelve cuántos productos tiene. */
+    suspend fun setCategoryArea(categoryId: Long, areaId: Long?): Int =
+        run(Op.SetCategoryArea(categoryId, areaId ?: 0, userName)).jsonPrimitive.intOrNull ?: 0
+
+    /** Las áreas que usa un equipo (vacío = todas). */
+    suspend fun setDeviceAreas(device: AreaDevice) { run(Op.SetDeviceAreas(device)) }
+
+    /** Este equipo se anota en la lista de equipos de las áreas (si no está). */
+    suspend fun registerAreaDevice(name: String, kind: String): Boolean =
+        run(Op.RegisterAreaDevice(AreaDevice(deviceId, name, kind))).jsonPrimitive.booleanOrNull ?: false
+
+    /** Las áreas que ve un empleado (vacío = todas). */
+    suspend fun setUserAreas(userId: Long, areaIds: List<Long>) { run(Op.SetUserAreas(userId, Areas.encodeUser(areaIds))) }
+
+    /** Las áreas que se ven en este equipo con el usuario de ahora (null = todas). */
+    fun visibleAreas(s: AppSettings = settings.value, user: AppUser? = currentUser.value): List<Long>? = Areas.visible(s, deviceId, user)
+
+    /** El área de un producto (la suya, la de su categoría o la de "Productos sin área van a"). null con las áreas apagadas. */
+    fun areaOf(p: Product?, s: AppSettings = settings.value): Long? =
+        if (!s.areasOn) null else Areas.of(p, categories.value, s, areas.value)
+
+    /** Cuántos productos activos hay en cada área (los sin área, en la de "Productos sin área van a"). */
+    suspend fun productsPerArea(): Map<Long, Int> = withContext(io) {
+        val s = currentSettings()
+        val areas = db.areaQueries.selectAll().executeAsList()
+        val cats = db.categoryQueries.selectAll().executeAsList()
+        db.productQueries.selectActive().executeAsList().groupingBy { Areas.of(it, cats, s, areas) ?: -1L }.eachCount()
+    }
+
+    /**
+     * La parte de cada venta del periodo que es de cada área (ver [Areas.split]): saleId → (área → parte). Las líneas sin
+     * área (ventas de antes de las áreas) van al área de "Productos sin área van a".
+     */
+    private fun areaParts(sales: List<Sale>, from: Long, to: Long): Map<Long, Map<Long?, Areas.Part>> {
+        val s = currentSettings()
+        val areas = db.areaQueries.selectAll().executeAsList()
+        val rows = db.areaQueries.itemsByAreaBetween(from, to).executeAsList().groupBy { it.saleId }
+        return sales.associate { sale ->
+            val whole = sale.areaId?.takeIf { it != Areas.MIXED && areas.any { a -> a.id == it } } ?: Areas.fallback(s, areas)
+            val gross = rows[sale.id].orEmpty().groupBy { Areas.ofLine(it.areaId, s, areas) }
+                .mapValues { (_, l) -> l.sumOf { it.gross ?: 0.0 } to l.sumOf { it.cost ?: 0.0 } }
+            sale.id to Areas.split(gross, whole)
+        }
+    }
+
+    /**
+     * Las ventas de un área: cada venta con solo la parte de esa área (lo vendido, el ITBIS y el costo de sus líneas). Una
+     * venta de dos áreas sale en las dos, cada una con lo suyo. [from] y [to] tienen que cubrir las ventas.
+     */
+    suspend fun salesOfArea(sales: List<Sale>, area: Long, from: Long, to: Long): List<Sale> = withContext(io) {
+        val parts = areaParts(sales, from, to)
+        sales.mapNotNull { sale -> parts[sale.id]?.get(area)?.takeIf { it.share > 0 }?.let { Areas.scaled(sale, it) } }
+    }
+
+    /** La parte de cada venta que es del área (para repartir lo cobrado con cada forma de pago). */
+    suspend fun areaShares(sales: List<Sale>, area: Long, from: Long, to: Long): Map<Long, Double> = withContext(io) {
+        areaParts(sales, from, to).mapValues { it.value[area]?.share ?: 0.0 }.filterValues { it > 0 }
+    }
+
+    /** Las devoluciones de un área: cada una con la parte de lo devuelto que es de esa área. */
+    suspend fun returnsOfArea(area: Long, from: Long, to: Long): List<com.vitrinapos.db.SaleReturn> = withContext(io) {
+        val s = currentSettings()
+        val areas = db.areaQueries.selectAll().executeAsList()
+        val rows = db.areaQueries.returnsByAreaBetween(from, to).executeAsList().groupBy { it.returnId }
+        db.inventoryQueries.returnsBetween(from, to).executeAsList().mapNotNull { r ->
+            val l = rows[r.id].orEmpty()
+            val all = l.sumOf { it.amount ?: 0L }
+            val mine = l.filter { Areas.ofLine(it.areaId, s, areas) == area }.sumOf { it.amount ?: 0L }
+            val share = if (all > 0) mine.toDouble() / all else if (Areas.fallback(s, areas) == area) 1.0 else 0.0
+            if (share <= 0) null else if (share >= 1.0) r else r.copy(total = Math.round(r.total * share), tax = Math.round(r.tax * share), cost = Math.round(r.cost * share))
+        }
+    }
+
+    /** Los productos de un área (la suya, la de su categoría o la de "Productos sin área van a"). */
+    fun inArea(products: List<Product>, area: Long?, s: AppSettings = settings.value): List<Product> {
+        if (area == null || !s.areasOn) return products
+        val cats = categories.value; val areas = this.areas.value
+        return products.filter { Areas.of(it, cats, s, areas) == area }
+    }
+
+    /** Las áreas de los gastos de caja: la caja de un área hace los gastos de esa área. */
+    private fun cashSessionAreas(): Map<Long, Long> =
+        db.areaQueries.sessionAreas().executeAsList().associate { it.id to it.areaId!! }
+
+    /** Los gastos de caja y las cuentas por pagar de gastos del periodo, cada uno con su área (null = de todo el negocio). */
+    private fun expensesByArea(from: Long, to: Long): List<Pair<Long?, Long>> {
+        val sessions = cashSessionAreas()
+        val payments = db.payableQueries.paymentsBetween(from - 120_000L, to + 120_000L).executeAsList().map { it.amount to it.createdAt }
+        val cash = db.cashSessionQueries.movesBetween(from, to).executeAsList()
+            .filter { it.type == CashMoveType.EXPENSE && !Accounting.isPayablePayment(it.ref, it.note, it.amount, it.createdAt, payments) }
+            .map { sessions[it.sessionId] to it.amount }
+        val payables = db.payableQueries.createdBetween(from, to).executeAsList()
+            .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept, it.purchaseId) }
+            .map { it.areaId?.takeIf { a -> a > 0 } to it.amount }
+        return cash + payables
+    }
+
+    /** Los gastos del periodo de un área (null = todos). */
+    suspend fun expensesOfArea(from: Long, to: Long, area: Long?): Long = withContext(io) {
+        expensesByArea(from, to).filter { area == null || it.first == area }.sumOf { it.second }
+    }
+
+    /**
+     * El resumen por área de Inicio y Reportes: ventas, lo vendido, la ganancia, los gastos, el inventario a costo y la caja de
+     * cada área activa, y al final la fila de todo el negocio (areaId null). Lo vendido y la ganancia son como en "Ventas de
+     * hoy" (sin las devoluciones). [branch]: solo esa sucursal (null = todas).
+     */
+    suspend fun areaSummary(from: Long, to: Long, branch: Long? = null): List<Areas.Row> = withContext(io) {
+        val s = currentSettings()
+        val areas = db.areaQueries.selectAll().executeAsList().filter { it.active == 1L }
+        val sales = db.saleQueries.selectBetween(from, to).executeAsList().filter { it.status == SaleStatus.OK && (branch == null || it.branchId == branch) }
+        val parts = areaParts(sales, from, to)
+        val expenses = expensesByArea(from, to)
+        val cats = db.categoryQueries.selectAll().executeAsList()
+        val allAreas = db.areaQueries.selectAll().executeAsList()
+        val stock = if (branch == null) null else stockAllBranchesSync()[branch] ?: emptyMap()
+        val value = HashMap<Long?, Long>()
+        db.productQueries.selectActive().executeAsList().filter { it.trackStock == 1L }.forEach { p ->
+            val q = stock?.get(p.id) ?: if (stock == null) p.stock else 0.0
+            if (q > 0) value.merge(Areas.of(p, cats, s, allAreas), Math.round(q * p.cost), Long::plus)
+        }
+        val open = db.cashSessionQueries.allOpen().executeAsList()
+        val recent = db.areaQueries.recentSessions(200).executeAsList()
+        fun cashText(a: Long): String {
+            val o = open.filter { it.areaId == a }
+            val names = (o.ifEmpty { recent.filter { it.areaId == a }.take(1) }).map { Areas.deviceName(s, it.deviceId).ifBlank { "Caja" } }.distinct()
+            if (names.isEmpty()) return ""
+            return names.joinToString(", ") + if (o.isNotEmpty()) " · abierta" else " · cerrada"
+        }
+        val rows = areas.map { a ->
+            val mine = sales.mapNotNull { sale -> parts[sale.id]?.get(a.id)?.takeIf { it.share > 0 }?.let { Areas.scaled(sale, it) } }
+            Areas.Row(a.id, mine.size, mine.sumOf { it.total - it.giftPaid }, mine.sumOf { it.total - it.tax - it.costTotal },
+                expenses.filter { it.first == a.id }.sumOf { it.second }, value[a.id] ?: 0, cashText(a.id))
+        }
+        rows + Areas.Row(null, sales.size, sales.sumOf { it.total - it.giftPaid }, sales.sumOf { it.total - it.tax - it.costTotal },
+            expenses.sumOf { it.second }, value.values.sum())
+    }
+
+    private fun stockAllBranchesSync(): Map<Long, Map<Long, Double>> {
+        val rows = db.branchQueries.stockAll().executeAsList()
+        val withRows = rows.mapTo(HashSet()) { it.productId }
+        val out = rows.groupBy { it.branchId }.mapValues { (_, l) -> l.associate { it.productId to it.qty } }.toMutableMap()
+        val legacy = db.productQueries.selectActive().executeAsList().filter { it.id !in withRows }.associate { it.id to it.stock }
+        if (legacy.isNotEmpty()) out[MAIN_BRANCH] = (out[MAIN_BRANCH] ?: emptyMap()) + legacy
+        return out
+    }
+
+    /** Los cierres de caja de todos los equipos (los más recientes primero); con [area], solo los de esa área. */
+    suspend fun cashClosings(area: Long?, limit: Long = 60): List<CashSession> = withContext(io) {
+        db.areaQueries.recentSessions(if (area == null) limit else limit * 4).executeAsList().filter { area == null || it.areaId == area }.take(limit.toInt())
+    }
+
+    /** El nombre del área para el ticket ("Ferretería" o "Colmado y Ferretería"); vacío si no va. */
+    fun ticketArea(sale: Sale, items: List<SaleItem>, s: AppSettings = currentSettings()): String {
+        if (!s.areasOn || !s.areaTicket) return ""
+        val list = areas.value
+        val ids = items.map { it.areaId }.ifEmpty { listOf(sale.areaId?.takeIf { it != Areas.MIXED }) }
+        return Areas.ticketLabel(list, ids.map { Areas.ofLine(it, s, list) })
+    }
+
+    /** Para el pie del ticket: el equipo que cobró ("Caja 2"), si se anotó en las áreas. */
+    fun ticketStation(sale: Sale, s: AppSettings = currentSettings()): String =
+        if (!s.areasOn || !s.areaTicket) "" else Areas.deviceName(s, sale.deviceId)
+
     /** Transferencias (las más recientes primero). */
     val transfers: StateFlow<List<com.vitrinapos.db.Transfer>> = screenList {
         db.transferQueries.selectAll().asFlow().mapToList(io)
@@ -5935,7 +6286,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun salesSummary(from: Long): Pair<Long, Long> = withContext(io) { db.saleQueries.summarySince(from).executeAsOne().let { it.n to it.amount } }
 
     /** Más vendidos: nombre, cantidad y monto, sumados por la base. */
-    suspend fun topProducts(from: Long, to: Long, branch: Long?, limit: Int = 10): List<Triple<String, Double, Long>> = withContext(io) {
+    suspend fun topProducts(from: Long, to: Long, branch: Long?, limit: Int = 10, area: Long? = null): List<Triple<String, Double, Long>> = withContext(io) {
+        if (area != null) {
+            val fb = Areas.fallback(currentSettings(), db.areaQueries.selectAll().executeAsList()) ?: area
+            return@withContext db.areaQueries.topProducts(from, to, branch, fb, area, limit.toLong()).executeAsList().map { Triple(it.name.orEmpty(), it.qty ?: 0.0, it.amount ?: 0L) }
+        }
         db.saleQueries.topProducts(from, to, branch, limit.toLong()).executeAsList().map { Triple(it.name.orEmpty(), it.qty ?: 0.0, it.amount ?: 0L) }
     }
 
@@ -5994,20 +6349,25 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * Lo cobrado con cada forma de pago: cada parte de un pago combinado en su forma; una venta de antes (sin filas), todo
      * en su forma. Devuelve (forma → (monto, ventas)).
      */
-    fun byMethod(sales: List<Sale>, pays: Map<Long, List<com.vitrinapos.db.SalePay>>): Map<String, Pair<Long, Int>> {
+    fun byMethod(sales: List<Sale>, pays: Map<Long, List<com.vitrinapos.db.SalePay>>, shares: Map<Long, Double> = emptyMap()): Map<String, Pair<Long, Int>> {
         val out = LinkedHashMap<String, Pair<Long, Int>>()
         fun add(m: String, a: Long) { val (x, n) = out[m] ?: (0L to 0); out[m] = (x + a) to (n + 1) }
         for (s in sales) {
             val rows = pays[s.id]
+            // Áreas: de una venta de dos áreas, a cada una le toca su parte de lo cobrado.
+            val k = shares[s.id] ?: 1.0
             if (rows.isNullOrEmpty()) add(s.paymentMethod, s.total - s.giftPaid - s.insured)
-            else rows.groupBy { it.method }.forEach { (m, l) -> add(m, l.sumOf { it.amount }) }
+            else rows.groupBy { it.method }.forEach { (m, l) -> add(m, Math.round(l.sumOf { it.amount } * k)) }
         }
         return out
     }
 
-    /** Lo cobrado con cada forma de pago en las ventas válidas de un periodo (reportes del día y de ventas). */
-    suspend fun methodTotals(from: Long, to: Long, sales: List<Sale>): Map<String, Pair<Long, Int>> = withContext(io) {
-        byMethod(sales.filter { it.status == SaleStatus.OK }, paysOf(from, to))
+    /**
+     * Lo cobrado con cada forma de pago en las ventas válidas de un periodo (reportes del día y de ventas). [shares]: la
+     * parte de cada venta que es del área elegida (vacío = todo).
+     */
+    suspend fun methodTotals(from: Long, to: Long, sales: List<Sale>, shares: Map<Long, Double> = emptyMap()): Map<String, Pair<Long, Int>> = withContext(io) {
+        byMethod(sales.filter { it.status == SaleStatus.OK }, paysOf(from, to), shares)
     }
 
     /** Abonos a crédito cobrados en efectivo en esta caja. */
@@ -6748,12 +7108,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val clientName = op.clientName.trim().ifBlank { Orders.WALK_IN }.take(80)
         // El nombre para llamarlo: el que escribió el vendedor o, si no vino (equipo viejo), el del cliente.
         val callName = op.callName.replace('\n', ' ').trim().take(Orders.CALL_NAME_MAX).ifBlank { Orders.defaultCallName(clientName) }
+        // Áreas: el pedido toma el área de sus productos (cada línea con la suya: la caja de un área ve sus pedidos).
+        val oa = lineAreas(op.lines, op.deviceId, s)
+        val items = op.lines.mapIndexed { i, l -> if (l.areaId == null && oa[i] != null) l.copy(areaId = oa[i]) else l }
         db.saleOrderQueries.insert(
             op.uid.take(40), number, day, seq, op.clientId, clientName, op.clientDoc.trim().take(20),
-            op.note.trim().take(200), op.ecfType.toLong(), Orders.encodeItems(op.lines), total, discount, if (s.orderReserve) 1 else 0,
+            op.note.trim().take(200), op.ecfType.toLong(), Orders.encodeItems(items), total, discount, if (s.orderReserve) 1 else 0,
             Orders.expiresAt(created, s.orderExpiry), op.sellerId, op.sellerName.trim().take(60), op.deviceId, op.quoteId, op.source, opBranch, created, now, callName,
         )
         val id = db.saleOrderQueries.lastId().executeAsOne()
+        Areas.saleArea(oa)?.let { db.areaQueries.setOrderArea(it, id) }
         // Llamar el pedido en la TV apenas se envía (si así se configuró). El principal de la red del local no tiene TV
         // (la pantalla es de la nube): ahí no se llama.
         if (s.orderTvCall && authority && role != NetRole.SERVER) db.saleOrderQueries.setCalled(now, "", now, id)

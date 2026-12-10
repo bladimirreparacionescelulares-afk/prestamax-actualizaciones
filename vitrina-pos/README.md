@@ -105,6 +105,14 @@ Varios celulares, tablets y computadoras trabajan con los mismos datos por Wi-Fi
 - Sin internet: el pedido lleva un número del equipo (P-K7-03) y un QR con todo el pedido; la caja lo crea al escanearlo y se junta solo al volver la conexión (formato en `core/.../data/Orders.kt`).
 - Guía: sección 2.10.
 
+### Áreas del negocio (opcional)
+
+- Configuración → **Áreas del negocio**: un solo local, una sola cuenta y un solo RNC dividido en partes (colmado y ferretería), cada una con su color e ícono, sus productos, cajas, cierres, ganancias y reportes.
+- El producto tiene su área (o la de su categoría; "Productos sin área van a" para lo demás). Cada línea de la venta guarda el área del producto al vender: una venta puede llevar de las dos áreas y cada producto cuenta en la suya.
+- Cada equipo usa un área o todas (la caja de un área ve solo sus productos y hace los cierres de esa área). "Cada caja vende solo su área" y "Cada empleado ve solo su área" son opcionales; el administrador ve todo.
+- El ticket lleva el área debajo del nombre del negocio y, al pie, la caja y quién atendió. Inicio, Reportes, Inventario, Cuentas por pagar, los cierres de Caja y la Pantalla para clientes tienen el selector "Todo el negocio · Colmado · Ferretería".
+- Las existencias y la facturación electrónica no cambian (mismo local, mismo RNC y la misma numeración). Funciona sin internet y con equipos viejos (sus ventas toman el área del producto al llegar). Guía: sección 1.8.
+
 ### Usuarios con PIN
 
 Cada persona entra con su nombre y PIN, y queda registrado quién vendió, quién anuló y quién ajustó stock.
