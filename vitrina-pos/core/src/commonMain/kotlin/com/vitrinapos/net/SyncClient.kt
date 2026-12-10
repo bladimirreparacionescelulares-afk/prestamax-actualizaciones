@@ -1,6 +1,8 @@
 package com.vitrinapos.net
 
+import com.vitrinapos.data.KeepInQueue
 import com.vitrinapos.data.Op
+import com.vitrinapos.data.Orders
 import com.vitrinapos.data.RemoteGateway
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
@@ -54,6 +56,39 @@ class SyncClient(
         get() = repo.metaGet("lastSeq")?.toLongOrNull() ?: 0
         set(v) = repo.metaPut("lastSeq", v.toString())
 
+    // ---------- La versión del principal ----------
+
+    /** Lo que entiende el principal ([NET_LEVEL]), según su última respuesta (null = todavía no se sabe). */
+    @Volatile private var principalLevel: Int? = repo.metaGet("principal.level")?.toIntOrNull()
+
+    /** El nombre del principal (el que dio al unir este equipo). */
+    private val principalName: String get() = repo.metaGet("serverName")?.takeIf { it.isNotBlank() } ?: host
+
+    init { principalLevel?.let { showLevel(it) } }
+
+    /** Cada respuesta dice qué entiende el principal: uno de antes no lo dice (0) y no entiende los pedidos. */
+    private fun noteLevel(level: Int) {
+        if (principalLevel != level) {
+            principalLevel = level
+            repo.metaPut("principal.level", level.toString())
+        }
+        showLevel(level)
+    }
+
+    private fun showLevel(level: Int) {
+        val old = if (level < NET_LEVEL_ORDERS) principalName else null
+        if (repo.oldPrincipal.value != old) repo.oldPrincipal.value = old
+    }
+
+    /**
+     * El principal contestó que no pudo leer la operación (así responde uno de antes a un pedido, porque no lo conoce).
+     * Si contesta al saludo, el acceso está bien: es que tiene una versión vieja.
+     */
+    private suspend fun principalIsOld(): Boolean {
+        val hello = runCatching { call(ApiRequest("ping")) }.getOrNull() ?: return false
+        return hello.level < NET_LEVEL_ORDERS
+    }
+
     fun start() {
         loop = scope.launch {
             var backoff = 1_000L
@@ -92,6 +127,7 @@ class SyncClient(
     fun stop() {
         loop?.cancel()
         scope.cancel()
+        repo.oldPrincipal.value = null
     }
 
     private fun setOnline() {
@@ -112,6 +148,7 @@ class SyncClient(
             throw IOException("El equipo principal no responde")
         }
         val resp = json.decodeFromString(ApiResponse.serializer(), String(Crypto.open(key, raw)))
+        noteLevel(resp.level)
         if (!resp.ok) throw HttpStatusException(resp.code.takeIf { it > 0 } ?: 500, resp.error)
         resp
     }
@@ -189,6 +226,9 @@ class SyncClient(
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
+            // Un principal con una versión vieja no conoce los pedidos: no es que quitó el acceso. El pedido queda aquí (cola).
+            if (e.code == 401 && Orders.needsNewPrincipal(op) && principalIsOld())
+                throw com.vitrinapos.data.OfflineException(Orders.oldPrincipalText(principalName))
             if (e.code == 401) {
                 _status.value = NetStatus(LinkState.REVOKED, "El equipo principal quitó el acceso a este equipo")
                 throw com.vitrinapos.data.OfflineException("Este equipo ya no tiene acceso al equipo principal. Pide que lo vuelvan a unir.", revoked = true)
@@ -252,7 +292,14 @@ class SyncClient(
     /** Envía las ventas hechas sin conexión, en orden. */
     suspend fun flushOutbox() = flushLock.withLock {
         repo.sendOutbox { opId, op ->
-            val resp = call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
+            // Un pedido no va a un principal con una versión vieja: espera en la cola (lo demás sigue) hasta que lo actualicen.
+            if (Orders.needsNewPrincipal(op) && repo.oldPrincipal.value != null) throw KeepInQueue(Orders.oldPrincipalText(principalName))
+            val resp = try {
+                call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
+            } catch (e: HttpStatusException) {
+                if (e.code == 401 && Orders.needsNewPrincipal(op) && principalIsOld()) throw KeepInQueue(Orders.oldPrincipalText(principalName))
+                throw e
+            }
             resp.result to resp.orphanEncf
         }
     }

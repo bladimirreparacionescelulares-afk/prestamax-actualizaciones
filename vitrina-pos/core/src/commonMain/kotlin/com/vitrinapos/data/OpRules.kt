@@ -36,6 +36,8 @@ object OpRules {
         is Op.CreateOrder -> if (op.source == Orders.SOURCE_QR) listOf(Permission.ORDER_CHARGE, Permission.ORDER_PREPARE) else listOf(Permission.ORDER_PREPARE)
         is Op.VoidOrder, is Op.CallOrder, is Op.ExpireOrders -> listOf(Permission.ORDER_CHARGE)
         is Op.DeliverOrder -> listOf(Permission.ORDER_DELIVER)
+        // Anotarse en la lista de equipos: cualquier usuario activo (solo agrega el equipo; cambiar su papel pide Configuración).
+        is Op.RegisterStation -> null
         is Op.ReceiveCreditPayment -> listOf(Permission.COLLECT)
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)

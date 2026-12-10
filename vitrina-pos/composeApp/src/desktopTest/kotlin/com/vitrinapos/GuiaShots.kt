@@ -161,22 +161,26 @@ class GuiaShots {
             order(listOf(CartLine.of(cemento, 20.0), CartLine.of(varillas, 40.0)), lara, luis, "Luis", 38, callName = "Ingeniero Ramírez")
             order(listOf(CartLine.of(cemento, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 3.0)), null, carla, "Carla", 9, callName = "Juan Martínez")
             sent = order(lines, juan, luis, "Luis", 2, "Lleva factura con RNC").let { it.jsonPrimitive.content.toLong() }
-            repo.saveSettings(repo.settings.value.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(listOf(
+            // updateSettings parte de lo guardado en la base (repo.settings.value puede ir atrasado justo después de guardar).
+            repo.updateSettings { it.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(listOf(
                 com.vitrinapos.data.OrderStation("celular-luis", "Celular de Luis", "Mostrador", sells = true, charges = false),
                 com.vitrinapos.data.OrderStation("tableta-2", "Tableta pasillo 2", "Pasillo", sells = true, charges = false),
                 com.vitrinapos.data.OrderStation(me, "Caja 1", "Computadora", sells = true, charges = true),
                 com.vitrinapos.data.OrderStation("almacen", "Almacén", "Tableta", sells = false, charges = false, delivers = true),
-            ))))
+            ))) }
         }
         fun app(name: String, w: Int, h: Int, user: String, crop: IntRange? = null, setup: (AppState) -> Unit) = scene(name, w, h, crop) {
             App(g) { a -> a.repo.currentUser.value = a.repo.db.appUserQueries.selectAll().executeAsList().first { it.name == user }; setup(a) }
         }
+        // Con la cuenta en la nube, como la mayoría de los negocios ("Llamar el pedido en la TV" funciona por la nube).
+        repo.metaPut("role", com.vitrinapos.data.NetRole.CLOUD)
         app("caja-config-celular", 412, 880, "Ana", 0..770) { it.selectTab(Screen.Home); it.open(Screen.OrderSettings) }
+        repo.metaPut("role", com.vitrinapos.data.NetRole.SOLO)
         app("caja-cobrar-pc", 1280, 800, "Ana") { it.selectTab(Screen.OrdersToCharge) }
         // El celular del vendedor: este equipo solo vende.
         runBlocking {
-            repo.saveSettings(repo.settings.value.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(com.vitrinapos.data.Orders.stations(repo.settings.value)
-                .map { if (it.id == me) it.copy(charges = false) else it })))
+            repo.updateSettings { cur -> cur.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(com.vitrinapos.data.Orders.stations(cur)
+                .map { if (it.id == me) it.copy(charges = false) else it })) }
         }
         // Consumidor final: el vendedor escribe "¿A nombre de quién?".
         app("caja-vendedor-celular", 412, 880, "Luis", 0..760) { a ->

@@ -188,4 +188,44 @@ class CobrarEnCajaTest {
         // El QR del pedido también sirve con e-CF (lleva el tipo pedido).
         assertEquals(31, Orders.fromQr(Orders.qr(r.orderById(id)!!)!!)!!.ecfType)
     }
+
+    @Test
+    fun anularLaVentaDelPedidoYCadaEquipoSeAnotaSolo() = testApplication {
+        val c = api()
+        val s = c.business("anular@ferreteria.com", "Ferretería Los Pinos")
+        val repo = server.tenants.repo(s.biz)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("ordersOn" to "true", "orderDispatch" to "true", "requireCash" to "false"))).status)
+        val pid = product(repo, "Taladro DeWalt 20 V", 895_000)
+        val line = CartLine.of(repo.db.productQueries.selectById(pid).executeAsOne(), 1.0)
+        val id = c.op(s, Op.CreateOrder(UUID.randomUUID().toString(), listOf(line), null, "", callName = "Pedro")).body<ApiResponse>().result!!.jsonPrimitive.content.toLong()
+        val r = c.op(s, Op.RecordSale(listOf(line), null, "", 0, PaymentMethods.CASH, 895_000, null, "caja", null, "", System.currentTimeMillis(), orderId = id))
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        val sale = r.body<ApiResponse>().result!!.jsonPrimitive.content.toLong()
+        assertEquals(OrderStatus.PAID, repo.orderById(id)!!.status)
+        // Se anula la venta: el pedido queda "Anulado (se anuló su venta)" con la fecha y quién, y sale de Por entregar.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.VoidSale(sale, "otro", "Se equivocó de taladro")).status)
+        val o = repo.orderById(id)!!
+        assertEquals(OrderStatus.VOID, o.status)
+        assertEquals("Anulado (se anuló su venta)", OrderStatus.label(o))
+        assertEquals("Bladimir", o.voidedBy)
+        assertTrue(o.voidedAt != null)
+        assertTrue(repo.db.saleOrderQueries.toDeliver().executeAsList().isEmpty())
+        // Los equipos lo reciben así con los cambios.
+        val changes: ApiResponse = c.get("/v1/cambios?desde=0") { header("Authorization", "Bearer ${s.token}"); header("X-Usuario", s.user) }.body()
+        assertTrue(changes.changes.any { it.t == "saleOrder" && it.row?.get("status")?.jsonPrimitive?.content == "VOID" && it.row?.get("voidedBy")?.jsonPrimitive?.content == "Bladimir" })
+        assertEquals(1, repo.orderReport(0, Long.MAX_VALUE).saleVoided.size)
+
+        // Un vendedor (sin permiso de Configuración) abre su celular: el equipo se anota solo, pero no puede cambiar la lista.
+        val luis = c.op(s, Op.SaveUser(null, "Luis", com.vitrinapos.net.Crypto.pinHash("2468"), com.vitrinapos.data.Roles.SELLER, true)).body<ApiResponse>().result!!.jsonPrimitive.content.toLong()
+        val lt: UserTokenResponse = c.postJson("/v1/sesion/usuario", UserLoginRequest(luis, "2468"), s.token).body()
+        val seller = Session(s.biz, s.token, lt.token)
+        val phone = com.vitrinapos.data.OrderStation("celular-luis", "Celular de Luis", "Celular", sells = true, charges = false)
+        val reg = c.op(seller, Op.RegisterStation(phone))
+        assertEquals(HttpStatusCode.OK, reg.status, reg.bodyAsText())
+        assertEquals(listOf(phone), Orders.stations(repo.currentSettings()))
+        assertEquals(HttpStatusCode.Forbidden, c.op(seller, Op.SaveSettings(mapOf("orderStations" to "[]"))).status)
+        // Otra vez (o con otro papel) no cambia nada: el papel lo cambia quien tiene Configuración.
+        assertEquals("false", c.op(seller, Op.RegisterStation(phone.copy(charges = true, name = "Otro"))).body<ApiResponse>().result!!.jsonPrimitive.content)
+        assertEquals(listOf(phone), Orders.stations(repo.currentSettings()))
+    }
 }

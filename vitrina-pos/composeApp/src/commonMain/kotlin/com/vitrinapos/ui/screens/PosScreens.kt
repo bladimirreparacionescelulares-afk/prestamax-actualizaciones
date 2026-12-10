@@ -433,8 +433,9 @@ private fun CartBar(app: AppState, modifier: Modifier) {
         "Vaciar el carrito", "Se quitan los ${app.cartCount.fmtQty()} artículos de esta venta.", "Vaciar",
         onConfirm = { app.clearCart() }, onDismiss = { confirmClear = false }, destructive = true,
     )
-    // Vender y cobrar en caja: el equipo que no cobra arma el pedido y lo envía a la caja.
-    val sends = app.onlySendsOrders()
+    // Vender y cobrar en caja: el equipo que no cobra arma el pedido y lo envía a la caja. Con la configuración que se ve
+    // (app.settings): si cambian lo que hace este equipo, la barra cambia al momento.
+    val sends = app.onlySendsOrders(app.settings)
     Surface(
         onClick = { app.open(if (sends) Screen.OrderNew else Screen.Checkout) },
         shape = RoundedCornerShape(20.dp),

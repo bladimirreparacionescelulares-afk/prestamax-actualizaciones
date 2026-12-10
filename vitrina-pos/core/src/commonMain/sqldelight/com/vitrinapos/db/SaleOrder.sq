@@ -4,6 +4,7 @@
 -- items: las líneas del carrito (CartLine en JSON). status: OPEN, PAID, DELIVERED, VOID, EXPIRED.
 -- reserve = 1: la mercancía queda apartada mientras está abierto. expiresAt null = no vence.
 -- callName: el nombre para llamar al cliente en la caja y en la TV ("Juan Méndez"; migración 56, por eso va al final).
+-- voidedAt / voidedBy: cuándo y quién lo anuló (migración 57). Si se anuló su venta, status = 'VOID' y saleId queda puesto.
 CREATE TABLE saleOrder (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid TEXT NOT NULL,
@@ -38,7 +39,9 @@ CREATE TABLE saleOrder (
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
   updatedAt INTEGER NOT NULL,
-  callName TEXT NOT NULL DEFAULT ''
+  callName TEXT NOT NULL DEFAULT '',
+  voidedAt INTEGER,
+  voidedBy TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX saleOrder_uid ON saleOrder(uid);
 CREATE INDEX saleOrder_status ON saleOrder(status);
@@ -91,6 +94,14 @@ UPDATE saleOrder SET status = ?, saleId = ?, saleNumber = ?, cashierName = ?, pa
 
 setStatus:
 UPDATE saleOrder SET status = ?, voidReason = ?, updatedAt = ? WHERE id = ?;
+
+-- Anular un pedido sin cobrar (con la fecha y quién).
+setVoided:
+UPDATE saleOrder SET status = 'VOID', voidReason = ?, voidedAt = ?, voidedBy = ?, updatedAt = ? WHERE id = ?;
+
+-- El pedido de una venta (para anularlo junto con ella).
+bySale:
+SELECT * FROM saleOrder WHERE saleId = ? ORDER BY id DESC LIMIT 1;
 
 setDelivered:
 UPDATE saleOrder SET status = 'DELIVERED', deliveredAt = ?, deliveredBy = ?, updatedAt = ? WHERE id = ?;

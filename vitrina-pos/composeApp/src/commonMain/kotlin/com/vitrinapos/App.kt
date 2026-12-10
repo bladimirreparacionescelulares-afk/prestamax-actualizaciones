@@ -278,7 +278,8 @@ private fun MainShell(app: AppState) {
     LaunchedEffect(Unit) { app.tvLive.run() }
     // Vender y cobrar en caja: este equipo entra a la lista de equipos y, si es el principal de la red (o trabaja solo),
     // vence los pedidos que pasaron su hora (en la nube lo hace la nube).
-    LaunchedEffect(mods.ordersOn, app.user?.id) { if (mods.ordersOn) app.registerOrderStation() }
+    val oldPrincipal by app.repo.oldPrincipal.collectAsState()
+    LaunchedEffect(mods.ordersOn, app.user?.id, oldPrincipal) { if (mods.ordersOn) app.registerOrderStation() }
     LaunchedEffect(mods.ordersOn) {
         while (mods.ordersOn) {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.repo.expireOrdersDue() } }

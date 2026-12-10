@@ -20,6 +20,22 @@ object OrderStatus {
     fun label(s: String) = when (s) {
         OPEN -> "Por cobrar"; PAID -> "Pagado"; DELIVERED -> "Entregado"; VOID -> "Anulado"; EXPIRED -> "Vencido"; else -> s
     }
+
+    /** El estado del pedido como se dice: un pedido cobrado cuya venta se anuló es "Anulado (se anuló su venta)". */
+    fun label(o: SaleOrder) = if (saleVoided(o)) "Anulado (se anuló su venta)" else label(o.status)
+
+    /**
+     * Se anuló la venta con que se cobró: queda VOID con su venta puesta (los equipos viejos lo ven "Anulado", con el
+     * motivo [Orders.SALE_VOIDED]).
+     */
+    fun saleVoided(o: SaleOrder) = o.status == VOID && o.saleId != null
+
+    /** "Anulado (se anuló su venta) · 10 dic 3:40 p. m. · Ana": el estado con la fecha y quién (si se sabe). */
+    fun detail(o: SaleOrder): String = listOfNotNull(
+        label(o),
+        o.voidedAt?.takeIf { o.status == VOID }?.let { Time.dateTime(it) },
+        o.voidedBy.takeIf { o.status == VOID && it.isNotBlank() },
+    ).joinToString(" · ")
 }
 
 /** Lo que hace cada equipo con los pedidos (Configuración → Cobrar en caja). */
@@ -53,6 +69,36 @@ data class OrderStation(
 object Orders {
     /** El pedido lo creó la caja leyendo el QR del papelito. */
     const val SOURCE_QR = "qr"
+
+    /** "Anulado (…)" → "anulado (…)", para decirlo dentro de una frase. */
+    fun lowerFirst(text: String) = text.replaceFirstChar { it.lowercase() }
+
+    /** Motivo del pedido cuando se anula la venta con que se cobró. */
+    const val SALE_VOIDED = "Se anuló su venta"
+
+    // ---------- Red del local: el equipo principal ----------
+
+    /**
+     * Lo que el equipo principal de la red tiene que entender para que funcione Cobrar en caja (los pedidos y anotar
+     * los equipos). Un principal con una versión vieja no los conoce: el equipo los guarda en la cola hasta que lo
+     * actualicen (el pedido queda como sin conexión, con su QR).
+     */
+    fun needsNewPrincipal(op: Op) = op is Op.CreateOrder || op is Op.VoidOrder || op is Op.DeliverOrder || op is Op.CallOrder ||
+        op is Op.ExpireOrders || op is Op.RegisterStation
+
+    /** El aviso cuando el principal tiene una versión vieja. */
+    fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para usar Cobrar en caja"
+
+    // ---------- Llamar el pedido en la TV ----------
+
+    /** Por qué no se puede llamar el pedido en la TV: la pantalla se abre por internet, desde la nube. */
+    const val TV_NEEDS_CLOUD = "La pantalla en la TV necesita la cuenta en la nube"
+
+    /**
+     * Llamar el pedido en la TV solo funciona con la cuenta en la nube: un negocio que trabaja solo en la red del local
+     * (o en un solo equipo) no tiene la TV. [role]: el modo de red de este equipo (NetRole).
+     */
+    fun tvCallAvailable(role: String) = role == NetRole.CLOUD
 
     /** Lo más que lleva el QR (líneas de productos): con más no cabe legible en un papelito de 58 mm. */
     const val QR_MAX_LINES = 40

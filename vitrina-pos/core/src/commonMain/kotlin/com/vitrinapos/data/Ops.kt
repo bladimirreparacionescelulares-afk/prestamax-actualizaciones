@@ -166,6 +166,15 @@ sealed class Op {
     @Serializable @SerialName("orderExpire")
     data class ExpireOrders(val before: Long) : Op()
 
+    /**
+     * El equipo se anota en "¿Qué hace cada equipo?" (Configuración → Cobrar en caja) la primera vez que se abre con el
+     * modo encendido, con su papel de fábrica. Es una operación del equipo, no un cambio de configuración: la puede hacer
+     * cualquier usuario activo. Solo agrega el equipo si no está en la lista; nunca cambia el papel de otro (ni el suyo,
+     * si ya estaba). Devuelve true si lo agregó.
+     */
+    @Serializable @SerialName("orderStation")
+    data class RegisterStation(val station: OrderStation) : Op()
+
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
     @Serializable @SerialName("giftBatch")
     data class CreateGiftBatch(

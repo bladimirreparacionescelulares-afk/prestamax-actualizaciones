@@ -20,7 +20,11 @@ import java.util.Base64
 /**
  * El equipo principal: guarda los datos y atiende a los demás equipos de la red.
  */
-class SyncServer(private val repo: Repository, private val serverName: () -> String, private val platformName: String) {
+class SyncServer(
+    private val repo: Repository, private val serverName: () -> String, private val platformName: String,
+    /** El puerto de la red (otro solo en las pruebas: entonces no responde a la búsqueda de equipos). */
+    private val port: Int = SYNC_PORT,
+) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var http: MiniHttpServer? = null
     private var udp: DatagramSocket? = null
@@ -58,8 +62,8 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
     fun start() {
         if (running) return
         running = true
-        http = MiniHttpServer(SYNC_PORT, ::handle).also { it.start() }
-        startDiscovery()
+        http = MiniHttpServer(port, ::handle).also { it.start() }
+        if (port == SYNC_PORT) startDiscovery()
     }
 
     fun stop() {
@@ -75,7 +79,7 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
         else -> 404 to ByteArray(0)
     }
 
-    private fun info() = DiscoveryInfo(serverName(), SYNC_PORT, repo.deviceId, platformName)
+    private fun info() = DiscoveryInfo(serverName(), SYNC_PORT, repo.deviceId, platformName, NET_LEVEL, com.vitrinapos.AppInfo.VERSION)
 
     // ---------- Emparejar ----------
 
@@ -116,7 +120,7 @@ class SyncServer(private val repo: Repository, private val serverName: () -> Str
         val resp = runCatching { answer(req, deviceId) }.getOrElse {
             ApiResponse(ok = false, error = it.message ?: "Error en el equipo principal",
                 code = when (it) { is Denied -> 403; is com.vitrinapos.data.RuleException -> 422; else -> 500 })
-        }
+        }.copy(level = NET_LEVEL, version = com.vitrinapos.AppInfo.VERSION) // En cada respuesta: así el equipo sabe qué entiende el principal.
         return 200 to Crypto.seal(key, json.encodeToString(ApiResponse.serializer(), resp).toByteArray())
     }
 

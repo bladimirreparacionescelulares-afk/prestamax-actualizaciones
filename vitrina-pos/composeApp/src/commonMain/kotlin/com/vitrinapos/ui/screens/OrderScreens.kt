@@ -167,6 +167,7 @@ fun OrderNewScreen() {
                 enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.White),
             ) { Text(if (busy) "Enviando…" else "🧾 Enviar a caja", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+            OldPrincipalNote()
             if (app.onlySendsOrders(s)) Text("Este equipo no cobra: solo prepara pedidos", fontSize = 12.sp, color = ex.muted,
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             else TextButton(onClick = { app.replace(Screen.Checkout) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Cobrar aquí") }
@@ -224,7 +225,7 @@ fun orderSummary(o: SaleOrder, sym: String): String {
     val n = Orders.count(Orders.items(o))
     return listOfNotNull(
         Money.format(o.total, sym), "${n.fmtQty()} ${if (n == 1.0) "artículo" else "artículos"}",
-        o.expiresAt?.let { "vence a las ${Time.time(it)}" },
+        o.expiresAt?.takeIf { o.status == OrderStatus.OPEN }?.let { "vence a las ${Time.time(it)}" },
     ).joinToString(" · ")
 }
 
@@ -259,12 +260,15 @@ fun OrderSentScreen(uid: String) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(Modifier.height(4.dp))
-            Text(if (order.status == OrderStatus.OPEN) "✅" else "💵", fontSize = 40.sp)
+            Text(when (order.status) { OrderStatus.OPEN -> "✅"; OrderStatus.PAID, OrderStatus.DELIVERED -> "💵"; else -> "⛔" }, fontSize = 40.sp)
             Text(when (order.status) {
                 OrderStatus.OPEN -> "Enviado a caja"
                 OrderStatus.PAID, OrderStatus.DELIVERED -> "Ya lo cobró la caja"
-                else -> OrderStatus.label(order.status)
-            }, fontWeight = FontWeight.Bold)
+                // El detalle (se anuló su venta, cuándo y quién) va en la nota de abajo.
+                OrderStatus.VOID -> "Pedido anulado"
+                else -> OrderStatus.label(order)
+            }, fontWeight = FontWeight.Bold, color = if (order.status == OrderStatus.VOID || order.status == OrderStatus.EXPIRED) ex.danger else MaterialTheme.colorScheme.onSurface)
+            if (order.status == OrderStatus.VOID) OrderStatusNote(order)
             Text(order.number, fontWeight = FontWeight.Black, fontSize = 58.sp, color = Green, letterSpacing = 2.sp, maxLines = 1)
             val name = Orders.callName(order)
             if (name.isNotBlank()) Text(name, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 36.sp, textAlign = TextAlign.Center,
@@ -279,8 +283,11 @@ fun OrderSentScreen(uid: String) {
                     Text(orderSummary(order, s.currencySymbol), fontSize = 12.sp, color = ex.muted, textAlign = TextAlign.Center)
                 }
             }
+            val old by app.repo.oldPrincipal.collectAsState()
             if (Regex("^P-[A-Z]\\d-").containsMatchIn(order.number) && order.id >= com.vitrinapos.data.OfflineQueue.PROVISIONAL)
-                com.vitrinapos.ui.components.InfoNote("Sin conexión: el pedido llega a la caja cuando vuelva. Mientras tanto, la caja escanea el QR del papelito o de esta pantalla.")
+                com.vitrinapos.ui.components.InfoNote(
+                    if (old != null) "${Orders.oldPrincipalText(old!!)}. El pedido quedó guardado en este equipo y se envía solo al actualizarlo. Mientras tanto, la caja escanea el QR del papelito o de esta pantalla."
+                    else "Sin conexión: el pedido llega a la caja cuando vuelva. Mientras tanto, la caja escanea el QR del papelito o de esta pantalla.")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = { app.printOrderSlip(order) }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
@@ -340,7 +347,7 @@ fun OrdersToChargeScreen(wide: Boolean) {
     fun found(o: SaleOrder?) {
         if (o == null) return
         query = ""
-        if (o.status != OrderStatus.OPEN) { app.toast("El pedido ${o.number} está ${OrderStatus.label(o.status).lowercase()}"); return }
+        if (o.status != OrderStatus.OPEN) { app.toast("El pedido ${o.number} está ${Orders.lowerFirst(OrderStatus.detail(o))}"); return }
         if (wide) selected = o.id else app.open(Screen.OrderDetail(o.id))
     }
     val scanner = com.vitrinapos.platform.rememberBarcodeScanner { code -> scope.launch { found(app.openOrderByCode(code)) } }
@@ -433,7 +440,10 @@ private fun OrderPanel(o: SaleOrder, onDone: () -> Unit) {
     var askVoid by remember { mutableStateOf(false) }
     val lines = remember(o.items) { Orders.items(o) }
     val rnc = o.clientDoc.ifBlank { o.clientId?.let { id -> app.repo.clients.value.firstOrNull { it.id == id }?.docId }.orEmpty() }
+    // Un pedido que ya no está por cobrar (por ejemplo, se anuló su venta): se ve su estado, sin Cobrar ni Anular.
+    val open = o.status == OrderStatus.OPEN || o.status == OrderStatus.EXPIRED
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!open) OrderStatusNote(o)
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 val name = Orders.callName(o)
@@ -442,13 +452,14 @@ private fun OrderPanel(o: SaleOrder, onDone: () -> Unit) {
                     .joinToString(" · "), fontSize = 12.sp, color = ex.muted)
             }
             Spacer(Modifier.width(8.dp))
-            if (app.settingsNow.ordersOn) OutlinedButton(onClick = {
+            // Llamar en la TV: solo con la cuenta en la nube (la pantalla de la TV se abre por internet).
+            if (open && s.ordersOn && Orders.tvCallAvailable(app.repo.role)) OutlinedButton(onClick = {
                 scope.launch { runCatching { app.repo.callOrder(o.id, app.orderStation().name) }.onSuccess { app.toast("Llamando ${o.number} en la TV") }.onFailure { app.toast(it.message ?: "No se pudo llamar") } }
             }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
                 Icon(Icons.Rounded.Campaign, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Llamar")
             }
             Spacer(Modifier.width(6.dp))
-            OutlinedButton(onClick = { askVoid = true }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 14.dp)) {
+            if (open) OutlinedButton(onClick = { askVoid = true }, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 14.dp)) {
                 Text("Anular", color = ex.danger, fontWeight = FontWeight.Bold)
             }
         }
@@ -496,7 +507,7 @@ private fun OrderPanel(o: SaleOrder, onDone: () -> Unit) {
                 badge(); Text(rule, fontSize = 11.sp, color = ex.muted)
             }
         }
-        Button(
+        if (open) Button(
             onClick = { app.chargeOrder(o) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ex.cta, contentColor = ex.onCta),
         ) { Text("Cobrar · ${Money.format(o.total, s.currencySymbol)}", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
@@ -539,6 +550,7 @@ fun OrdersToDeliverScreen() {
         when (o.status) {
             OrderStatus.PAID -> confirm = o
             OrderStatus.DELIVERED -> app.toast("El pedido ${o.number} ya se entregó")
+            OrderStatus.VOID -> app.toast("El pedido ${o.number} está ${Orders.lowerFirst(OrderStatus.detail(o))}: no se entrega")
             else -> app.toast("El pedido ${o.number} no se ha pagado: que pase por la caja")
         }
     }
@@ -611,7 +623,8 @@ fun OrderSettingsScreen() {
                         if (st.delivers) Pill("Entrega", ex.warn, ex.warnSoft, Modifier.padding(start = 4.dp))
                     }
                 }
-                Text("Un equipo puede vender y cobrar. Los demás equipos salen aquí cuando abren la app con esto encendido.", fontSize = 11.sp, color = ex.muted)
+                Text("Cada equipo sale aquí solo la primera vez que abre la app con esto encendido: la computadora vende y cobra; el celular vende. " +
+                    "Tócalo para cambiar lo que hace (un equipo puede vender y cobrar).", fontSize = 11.sp, color = ex.muted)
             }
             AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                 OrderSwitch("Apartar la mercancía del pedido", s.orderReserve) { v -> save { it.copy(orderReserve = v) } }
@@ -623,9 +636,14 @@ fun OrderSettingsScreen() {
                 com.vitrinapos.ui.components.Divider()
                 OrderSwitch("Usar despacho (por entregar)", s.orderDispatch) { v -> save { it.copy(orderDispatch = v) } }
                 com.vitrinapos.ui.components.Divider()
-                OrderSwitch("Llamar el pedido en la TV", s.orderTvCall) { v -> save { it.copy(orderTvCall = v) } }
+                // La TV funciona por la nube: trabajando solo en la red del local (o en un equipo) no hay TV.
+                val tv = Orders.tvCallAvailable(app.repo.role)
+                OrderSwitch("Llamar el pedido en la TV", s.orderTvCall && tv, enabled = tv, note = if (tv) null else Orders.TV_NEEDS_CLOUD) { v -> save { it.copy(orderTvCall = v) } }
             }
-            Text("Al vencer, el pedido se anula solo y lo apartado vuelve a estar disponible. Con \"Llamar el pedido en la TV\", la TV de los clientes muestra \"Pase a caja\" al enviarlo; la caja también lo llama con \"Llamar\".",
+            val old by app.repo.oldPrincipal.collectAsState()
+            if (old != null) OldPrincipalNote()
+            Text("Al vencer, el pedido se anula solo y lo apartado vuelve a estar disponible." +
+                if (Orders.tvCallAvailable(app.repo.role)) " Con \"Llamar el pedido en la TV\", la TV de los clientes muestra \"Pase a caja\" al enviarlo; la caja también lo llama con \"Llamar\"." else "",
                 fontSize = 12.sp, color = ex.muted)
         }
     }
@@ -672,11 +690,40 @@ fun OrderSettingsScreen() {
 }
 
 @Composable
-private fun OrderSwitch(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, modifier = Modifier.weight(1f))
-        Switch(on, onChange)
+private fun OrderSwitch(title: String, on: Boolean, enabled: Boolean = true, note: String? = null, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!on) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (enabled) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted)
+            if (note != null) Text(note, fontSize = 12.sp, color = AppTheme.extra.muted)
+        }
+        Switch(on, onChange, enabled = enabled)
     }
+}
+
+/** El estado del pedido que ya no está por cobrar: "Anulado (se anuló su venta)" con la fecha y quién. */
+@Composable
+private fun OrderStatusNote(o: SaleOrder) {
+    val ex = AppTheme.extra
+    val bad = o.status == OrderStatus.VOID || o.status == OrderStatus.EXPIRED
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (bad) ex.dangerSoft else ex.okSoft).padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(OrderStatus.label(o), fontWeight = FontWeight.Bold, color = if (bad) ex.danger else ex.ok)
+        val when_ = listOfNotNull(o.voidedAt?.takeIf { o.status == OrderStatus.VOID }?.let { Time.dateTime(it) }, o.voidedBy.takeIf { o.status == OrderStatus.VOID && it.isNotBlank() }?.let { "por $it" })
+        if (when_.isNotEmpty()) Text(when_.joinToString(" "), fontSize = 12.sp, color = ex.muted)
+        if (OrderStatus.saleVoided(o)) Text("La venta${o.saleNumber?.let { " #${com.vitrinapos.data.saleNumberText(it)}" } ?: ""} se anuló: el pedido no se cobra ni se entrega.",
+            fontSize = 12.sp, color = ex.muted)
+        else if (o.status == OrderStatus.VOID && o.voidReason.isNotBlank()) Text("Motivo: ${o.voidReason}", fontSize = 12.sp, color = ex.muted)
+    }
+}
+
+/** Red del local: el equipo principal tiene una versión vieja y no entiende los pedidos. */
+@Composable
+fun OldPrincipalNote() {
+    val app = LocalAppState.current
+    val old by app.repo.oldPrincipal.collectAsState()
+    val name = old ?: return
+    com.vitrinapos.ui.components.InfoNote(Orders.oldPrincipalText(name) + ". Mientras tanto, los pedidos quedan en este equipo con su QR.")
 }
 
 @Composable
@@ -693,13 +740,18 @@ private fun <T> OrderChoice(title: String, value: String, options: List<Pair<T, 
     }
 }
 
-/** Este equipo entra solo a la lista de "¿Qué hace cada equipo?" la primera vez que abre la app con el modo encendido. */
+/**
+ * Este equipo entra solo a la lista de "¿Qué hace cada equipo?" la primera vez que abre la app con el modo encendido, con
+ * su papel de fábrica (computadora: vende y cobra; celular: vende). No pide el permiso de Configuración: es una operación
+ * del equipo (Op.RegisterStation) que solo lo agrega si no está y nunca cambia el papel de otro. Cambiar el papel sí lo pide.
+ */
 suspend fun AppState.registerOrderStation() {
-    val s = settingsNow
-    // Lo anota quien maneja la Configuración (o un negocio sin usuarios); los demás equipos trabajan con lo de fábrica.
-    if (!s.ordersOn || !can(Permission.SETTINGS) || Orders.stations(s).any { it.id == repo.deviceId }) return
-    val me = orderStation(s)
-    runCatching { repo.updateSettings { cur -> cur.copy(orderStations = Orders.encodeStations(Orders.stations(cur) + me)) } }
+    // De la base (no del flujo, que puede ir unos milisegundos atrasado).
+    val s = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.currentSettings() }
+    if (!s.ordersOn || Orders.stations(s).any { it.id == repo.deviceId }) return
+    // Un principal con una versión vieja no lo entiende: se anota cuando lo actualicen.
+    if (repo.oldPrincipal.value != null) return
+    runCatching { repo.registerStation(Orders.station(s, repo.deviceId, repo.localDeviceName, platform.isDesktop)) }
 }
 
 /** Pedidos de un período en Reportes: cobrados, vencidos, anulados, espera y por vendedor. */
@@ -719,6 +771,22 @@ fun OrdersReportCard(from: Long, to: Long, branch: Long?) {
                 "Espera promedio" to "${rep.avgWaitMin} min").forEach { (k, v) ->
                 Column { Text(v, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp); Text(k, fontSize = 11.sp, color = ex.muted) }
             }
+        }
+        // Los cobrados cuya venta se anuló: no cuentan como cobrados (ni en la comisión); se ven con la fecha y quién.
+        if (rep.saleVoided.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("Anulados (se anuló su venta)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ex.muted)
+            rep.saleVoided.take(8).forEach { o ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${o.number} · ${Orders.callName(o).ifBlank { o.clientName }}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(o.saleNumber?.let { "Venta #${com.vitrinapos.data.saleNumberText(it)}" }, o.voidedAt?.let { Time.dateTime(it) }, o.voidedBy.takeIf { it.isNotBlank() }?.let { "por $it" })
+                            .joinToString(" · "), fontSize = 12.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(Money.format(o.total, s.currencySymbol), color = ex.danger, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (rep.saleVoided.size > 8) Text("y ${rep.saleVoided.size - 8} más", fontSize = 12.sp, color = ex.muted)
         }
         if (rep.bySeller.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))

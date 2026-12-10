@@ -10,6 +10,14 @@ const val SYNC_PORT = 8740
 const val DISCOVERY_PORT = 8741
 const val PROTOCOL_VERSION = 1
 
+/**
+ * Lo que entiende el equipo principal de la red, en cada respuesta (ver [ApiResponse.level]). Los principales de antes no
+ * lo mandan (0).
+ * - 2: Vender y cobrar en caja (los pedidos y anotar los equipos).
+ */
+const val NET_LEVEL = 2
+const val NET_LEVEL_ORDERS = 2
+
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
 
@@ -62,6 +70,10 @@ data class ApiResponse(
     val orphanEncf: String = "",
     /** Versión mínima obligatoria (solo en la nube, con los cambios): null si no se pide ninguna. */
     val required: MinVersionInfo? = null,
+    /** Red del local: lo que entiende el principal ([NET_LEVEL]); 0 = un principal de antes (no lo manda). */
+    val level: Int = 0,
+    /** Red del local: la versión de la app del principal ("1.82.0"; vacía en un principal de antes). */
+    val version: String = "",
 )
 
 /**
@@ -72,6 +84,6 @@ class MaybeDeliveredException(message: String) : java.io.IOException(message)
 
 /** Respuesta del principal cuando un equipo pregunta por la red quién es el principal. */
 @Serializable
-data class DiscoveryInfo(val name: String, val port: Int, val serverId: String, val platform: String)
+data class DiscoveryInfo(val name: String, val port: Int, val serverId: String, val platform: String, val level: Int = 0, val version: String = "")
 
 data class FoundServer(val host: String, val info: DiscoveryInfo)

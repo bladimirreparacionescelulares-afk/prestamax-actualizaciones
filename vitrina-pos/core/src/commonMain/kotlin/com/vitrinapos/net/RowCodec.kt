@@ -51,7 +51,7 @@ object RowCodec {
             "note" to S, "ecfType" to L, "items" to S, "total" to L, "discount" to L, "status" to S, "reserve" to L, "expiresAt" to L, "sellerId" to L,
             "sellerName" to S, "deviceId" to S, "quoteId" to L, "saleId" to L, "saleNumber" to L, "cashierName" to S, "paidAt" to L,
             "deliveredAt" to L, "deliveredBy" to S, "voidReason" to S, "calledAt" to L, "calledBy" to S, "source" to S, "branchId" to L,
-            "createdAt" to L, "updatedAt" to L, "callName" to S,
+            "createdAt" to L, "updatedAt" to L, "callName" to S, "voidedAt" to L, "voidedBy" to S,
         ),
         // Tarjetas de regalo: lotes, cada tarjeta y lo que se pagó con ellas.
         t(

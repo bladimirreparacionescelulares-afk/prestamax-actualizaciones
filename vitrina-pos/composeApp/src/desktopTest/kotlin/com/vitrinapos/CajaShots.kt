@@ -105,13 +105,14 @@ class CajaShots {
                 val o = repo.orderById(id)!!
                 repo.recordSale(Orders.items(o), repo.clientById(o.clientId!!), 0, PaymentMethods.CASH, o.total, null, orderId = id)
             }
-            // Con facturación electrónica (el comprobante que pidió el vendedor sale en el pedido).
-            repo.saveSettings(repo.settings.value.copy(fiscalEnabled = true, orderStations = stations(
+            // Con facturación electrónica (el comprobante que pidió el vendedor sale en el pedido). Con updateSettings: parte
+            // de lo guardado en la base (repo.settings.value puede ir unos milisegundos atrasado justo después de guardar).
+            repo.updateSettings { it.copy(fiscalEnabled = true, orderStations = stations(
                 OrderStation("celular-luis", "Celular de Luis", "Mostrador", sells = true, charges = false),
                 OrderStation("tableta-2", "Tableta pasillo 2", "Pasillo", sells = true, charges = false),
                 OrderStation(me, "Caja 1", "Computadora", sells = true, charges = true),
                 OrderStation("almacen", "Almacén", "Tableta", sells = false, charges = false, delivers = true),
-            )))
+            )) }
         }
         val cart = { app: AppState ->
             app.cart.addAll(listOf(CartLine.of(taladro, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 1.0)))
@@ -119,10 +120,12 @@ class CajaShots {
             app.cartNote = "Lleva factura con RNC"
         }
         // 1 · El vendedor arma el pedido (este equipo solo vende).
+        // Antes se partía de repo.settings.value justo después de guardar: a veces todavía era la configuración de antes
+        // (sin la lista de equipos), se guardaba la lista vacía y este equipo volvía a su papel de fábrica (computadora:
+        // vende y cobra), por eso "1-vendedor-pc" salía con "Enviar a caja" y "Cobrar". updateSettings lee la base.
         fun onlySells(on: Boolean) = runBlocking {
-            repo.saveSettings(repo.settings.value.copy(orderStations = Orders.encodeStations(Orders.stations(repo.settings.value).map {
-                if (it.id == me) it.copy(charges = !on) else it
-            })))
+            repo.updateSettings { cur -> cur.copy(orderStations = Orders.encodeStations(Orders.stations(cur).map { if (it.id == me) it.copy(charges = !on) else it })) }
+            check(Orders.station(repo.currentSettings(), me, "", true).charges == !on)
         }
         onlySells(true)
         shoot(dir, g, "1-vendedor-celular", 412, 880, "Luis") { app -> cart(app); app.selectTab(Screen.Pos); app.open(Screen.OrderNew) }
@@ -159,9 +162,49 @@ class CajaShots {
         // 5 · Despacho.
         shoot(dir, g, "5-despacho-celular", 412, 880, "Ana") { app -> app.selectTab(Screen.OrdersToDeliver) }
         shoot(dir, g, "5-despacho-pc", 1280, 800, "Ana") { app -> app.selectTab(Screen.OrdersToDeliver) }
-        // 6 · Configuración.
+        // 6 · Configuración. El celular de Carla se anotó solo al abrir la app (con su papel de fábrica: vende).
+        repo.applyLocal(Op.RegisterStation(OrderStation("celular-carla", "Celular de Carla", "Celular", sells = true, charges = false)), "Carla", "Celular de Carla")
+        // Con la cuenta en la nube (la TV funciona por la nube).
+        repo.metaPut("role", com.vitrinapos.data.NetRole.CLOUD)
         shoot(dir, g, "6-config-celular", 412, 880, "Ana") { app -> app.selectTab(Screen.Home); app.open(Screen.OrderSettings) }
         shoot(dir, g, "6-config-pc", 1280, 800, "Ana") { app -> app.selectTab(Screen.Home); app.open(Screen.OrderSettings) }
+        repo.metaPut("role", com.vitrinapos.data.NetRole.SOLO)
+        // Solo en la red del local (o en un equipo, sin nube): "Llamar el pedido en la TV" desactivado, con la explicación.
+        shoot(dir, g, "6-config-sin-nube-celular", 412, 880, "Ana") { app -> app.selectTab(Screen.Home); app.open(Screen.OrderSettings) }
+        // 7 · Se anula la venta de un pedido cobrado: el pedido queda "Anulado (se anuló su venta)" con la fecha y quién.
+        val paidOrder = runBlocking { repo.db.saleOrderQueries.toDeliver().executeAsList().first { it.clientId == juan.id } }
+        runBlocking {
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { it.name == "Ana" }
+            repo.voidSale(paidOrder.saleId!!, "Se equivocó de taladro")
+        }
+        shoot(dir, g, "7-anulado-vendedor-celular", 412, 880, "Luis") { app -> app.selectTab(Screen.Pos); app.open(Screen.OrderSent(paidOrder.uid)) }
+        shoot(dir, g, "7-anulado-caja-celular", 412, 880, "Ana") { app -> app.selectTab(Screen.OrdersToCharge); app.open(Screen.OrderDetail(paidOrder.id)) }
+        shoot(dir, g, "7-anulado-despacho-pc", 1280, 800, "Ana") { app -> app.selectTab(Screen.OrdersToDeliver) }
+        scene(dir, "7-reporte-pedidos", 520, 420) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val app = remember { AppState(g, scope) }
+            VitrinaTheme(dark = false) {
+                CompositionLocalProvider(LocalAppState provides app) {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+                        Box(Modifier.padding(16.dp)) { com.vitrinapos.ui.screens.OrdersReportCard(0, Long.MAX_VALUE, null) }
+                    }
+                }
+            }
+        }
+        // 8 · Red del local con el principal en una versión vieja: el aviso y el pedido guardado en el equipo con su QR.
+        repo.oldPrincipal.value = "Caja 1"
+        onlySells(true)
+        shoot(dir, g, "8-principal-viejo-pedido-celular", 412, 880, "Luis") { app -> cart(app); app.selectTab(Screen.Pos); app.open(Screen.OrderNew) }
+        val kept = runBlocking {
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { it.name == "Luis" }
+            val uid = UUID.randomUUID().toString()
+            repo.applyOffline(Op.CreateOrder(uid, listOf(CartLine.of(taladro, 1.0), CartLine.of(brocas, 2.0)), juan.id, juan.name, "", "", 0, null,
+                null, "Luis", me, Time.now(), callName = "Juan Méndez"), UUID.randomUUID().toString())
+            uid
+        }
+        shoot(dir, g, "8-principal-viejo-enviado-celular", 412, 880, "Luis") { app -> app.selectTab(Screen.Pos); app.open(Screen.OrderSent(kept)) }
+        repo.oldPrincipal.value = null
+        onlySells(false)
         // Cotización aceptada → Enviar a caja (el botón en la cotización).
         shoot(dir, g, "cotizacion-enviar-celular", 412, 880, "Luis") { app ->
             runBlocking { repo.saveQuote(null, juan, "Juan Méndez", listOf(CartLine.of(taladro, 1.0), CartLine.of(brocas, 3.0)), 0, 15, "", com.vitrinapos.data.QuoteStatus.SENT) }

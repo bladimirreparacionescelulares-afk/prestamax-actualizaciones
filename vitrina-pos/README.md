@@ -97,7 +97,10 @@ Varios celulares, tablets y computadoras trabajan con los mismos datos por Wi-Fi
 ### Vender y cobrar en caja (opcional)
 
 - Configuración → **Cobrar en caja**: el vendedor arma el pedido en su celular y lo envía a la caja; el cliente paga diciendo su número y su nombre (P-0157, Juan Méndez). "¿A nombre de quién?" sale solo con el nombre del cliente; con consumidor final el vendedor lo escribe. La TV lo muestra corto por privacidad (Juan M.).
-- Lo que hace cada equipo (vende, cobra, entrega), apartar la mercancía, cuándo vence el pedido, si la caja cambia precios (sí, con PIN o no), despacho y llamado en la TV.
+- Lo que hace cada equipo (vende, cobra, entrega), apartar la mercancía, cuándo vence el pedido, si la caja cambia precios (sí, con PIN o no), despacho y llamado en la TV (solo con la cuenta en la nube).
+- Cada equipo se anota solo en la lista la primera vez que se abre con el modo encendido (computadora: vende y cobra; celular: vende), con cualquier usuario; cambiar su papel pide el permiso de Configuración.
+- Si se anula la venta de un pedido, el pedido queda "Anulado (se anuló su venta)" con la fecha y quién, y sale de "Por entregar" (una devolución no lo cambia).
+- Red del local: si el equipo principal tiene una versión que no entiende los pedidos, el equipo avisa que hay que actualizarlo y guarda el pedido con su QR hasta entonces.
 - La caja ve los pedidos en vivo (nube o red del local), los busca escaneando el papelito, por su número o por el nombre y los cobra con el cobro de siempre. La venta queda a nombre del vendedor (comisión) y de quien cobró.
 - Sin internet: el pedido lleva un número del equipo (P-K7-03) y un QR con todo el pedido; la caja lo crea al escanearlo y se junta solo al volver la conexión (formato en `core/.../data/Orders.kt`).
 - Guía: sección 2.10.

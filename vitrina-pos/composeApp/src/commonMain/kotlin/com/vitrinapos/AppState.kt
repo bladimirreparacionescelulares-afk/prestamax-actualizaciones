@@ -920,7 +920,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Lleva el pedido al cobro: sus productos al carrito, su cliente y su comprobante. */
     fun chargeOrder(o: com.vitrinapos.db.SaleOrder) {
-        if (o.status != com.vitrinapos.data.OrderStatus.OPEN && o.status != com.vitrinapos.data.OrderStatus.EXPIRED) { toast("El pedido ${o.number} ya está ${com.vitrinapos.data.OrderStatus.label(o.status).lowercase()}"); return }
+        if (o.status != com.vitrinapos.data.OrderStatus.OPEN && o.status != com.vitrinapos.data.OrderStatus.EXPIRED) { toast("El pedido ${o.number} ya está ${com.vitrinapos.data.Orders.lowerFirst(com.vitrinapos.data.OrderStatus.detail(o))}"); return }
         if (cartOrderId == o.id && cart.isNotEmpty()) { open(Screen.Checkout); return }
         if (cart.isNotEmpty()) { toast("Hay otra venta en el carrito: cóbrala primero o vacía el carrito"); return }
         clearCart()

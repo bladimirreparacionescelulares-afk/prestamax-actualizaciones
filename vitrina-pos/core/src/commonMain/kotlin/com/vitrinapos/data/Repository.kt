@@ -50,6 +50,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -388,6 +389,12 @@ data class OfflineNotice(val at: Long, val what: String, val why: String)
  * y se envía al actualizar. No se deshace.
  */
 private val REJECTED = setOf(400, 403, 404, 409, 410, 422)
+
+/**
+ * Un cambio de la cola que todavía no se puede enviar (por ejemplo, un pedido y el principal de la red tiene una versión
+ * vieja): se queda en la cola y los demás siguen.
+ */
+class KeepInQueue(message: String) : Exception(message)
 
 /** Sin conexión. [maybeApplied]: la petición salió y se cortó la respuesta; pudo haberse aplicado (2.7b). */
 class OfflineException(message: String, val maybeApplied: Boolean = false, val revoked: Boolean = false) : IOException(message)
@@ -840,6 +847,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 r.sendPending()
                 throw RuleException("Hay ventas hechas sin internet que todavía se están enviando a la nube. Espera unos segundos y crea la reclamación otra vez para que entren todas.")
             }
+            // El principal de la red tiene una versión vieja y no entiende los pedidos: el pedido queda en este equipo
+            // como sin conexión (con su QR) y se envía solo cuando lo actualicen.
+            oldPrincipal.value?.let { name ->
+                if (Orders.needsNewPrincipal(op)) {
+                    if (canWait) return@once withContext(io) { applyOffline(op, opId) }
+                    throw RuleException(Orders.oldPrincipalText(name))
+                }
+            }
             // Sin red (o con cambios esperando en la cola, para que lleguen en orden) se guarda aquí sin esperar (1.71).
             if (canWait && (r.knownOffline || withContext(io) { db.syncQueries.outboxCount().executeAsOne() } > 0)) {
                 return@once withContext(io) { applyOffline(op, opId) }.also { r.sendPending() }
@@ -855,6 +870,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
         }
     }
+
+    /**
+     * Red del local: el equipo principal tiene una versión que no entiende Cobrar en caja (los pedidos). Su nombre, o null
+     * si lo entiende (o este equipo no está en una red del local). Lo pone el cliente de la red (SyncClient) con la versión
+     * que dice el principal en cada respuesta, o cuando el principal no puede leer un pedido.
+     */
+    val oldPrincipal = MutableStateFlow<String?>(null)
 
     /** Operaciones que pudieron llegar a la nube cuando se cortó la red: su identificador, para reintentarlas sin duplicar. */
     private val uncertain = HashMap<Any, String>()
@@ -1062,6 +1084,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         db.saleOrderQueries.setCalled(now, op.station.trim().take(40), now, op.id); JsonNull
                     }
                     is Op.ExpireOrders -> JsonPrimitive(expireOrdersLocal(op.before, now, actor ?: "Sistema", device ?: localDeviceName))
+                    is Op.RegisterStation -> JsonPrimitive(registerStationLocal(op.station))
                     is Op.SaveAppointment -> JsonPrimitive(saveAppointmentLocal(op, now))
                     is Op.SetAppointmentStatus -> JsonPrimitive(setAppointmentStatusLocal(op, now))
                     is Op.MarkReminded -> { db.agendaQueries.setReminded(now, now, op.id); JsonNull }
@@ -1130,6 +1153,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                 db.saleQueries.setBalance(0, op.saleId)
                             }
                             db.saleQueries.setStatus(SaleStatus.VOID, op.saleId)
+                            // Vender y cobrar en caja: el pedido de esta venta queda "Anulado (se anuló su venta)" y sale de "Por entregar".
+                            orderSaleVoided(sale, op.user, now)
                             // Lavadero: el turno vuelve a quedar sin cobrar.
                             db.washQueries.clearSale(now, op.saleId)
                             // Membresía del lavadero: la venta nueva se cancela; la renovación vuelve a como estaba.
@@ -3121,7 +3146,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
             is Op.SetProductsTax -> "Cambió el ITBIS" to "${op.ids.size} productos a ${if (op.taxable) Itbis.label(op.rate ?: currentSettings().taxRate) else "Exento"}"
             is Op.AdjustStock -> prod(op.productId)?.let { "Ajustó existencias" to join("${it.fullName}: ${it.stock.fmtQty()} → ${op.newStock.fmtQty()}", op.note) }
-            is Op.VoidSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let { "Anuló la venta #${it.number}" to join(m(it.total), op.reason) }
+            is Op.VoidSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let { sale ->
+                val order = (sale.orderId?.let { db.saleOrderQueries.byId(it).executeAsOneOrNull() } ?: db.saleOrderQueries.bySale(sale.id).executeAsOneOrNull())
+                    ?.takeIf { (it.saleId == null || it.saleId == sale.id) && (it.status == OrderStatus.PAID || it.status == OrderStatus.DELIVERED) }
+                "Anuló la venta #${sale.number}" to join(m(sale.total), op.reason, order?.let { "pedido ${it.number} anulado" })
+            }
             is Op.ReturnSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let {
                 "Devolución de la venta #${it.number}" to join(op.refundMethod, op.reason, op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
@@ -3267,6 +3296,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.LogEvent -> op.action to op.detail
             is Op.VoidOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Anuló el pedido ${it.number}" to join(Orders.callName(it).ifBlank { it.clientName }, m(it.total), op.reason.trim()) }
             is Op.DeliverOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Entregó el pedido ${it.number}" to join(Orders.callName(it).ifBlank { it.clientName }, it.saleNumber?.let { n -> "venta #$n" }) }
+            is Op.RegisterStation -> Orders.stations(currentSettings()).takeIf { l -> l.none { it.id == op.station.id } }
+                ?.let { "Se anotó el equipo ${op.station.name.trim()} en Cobrar en caja" to join(op.station.kind, if (op.station.charges) "vende y cobra" else "vende") }
             else -> null
         }
     }
@@ -4818,6 +4849,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val op = Op.json.decodeFromString(Op.serializer(), row.payload)
             val resp = try {
                 send(row.opId, op)
+            } catch (e: KeepInQueue) {
+                // No se puede enviar todavía (el principal tiene una versión vieja): se queda en la cola y lo demás sigue.
+                skipped += row.opId; continue
             } catch (e: com.vitrinapos.net.HttpStatusException) {
                 if (!sale && e.code in REJECTED) { withContext(io) { outboxRejected(row.opId, e.message ?: "La nube no lo aceptó") }; continue }
                 // Una venta nunca se borra: si la nube no la acepta por una regla, queda aparte para revisarla y la cola sigue.
@@ -4926,18 +4960,26 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     // ================= Configuración =================
 
-    suspend fun saveSettings(s: AppSettings) {
+    suspend fun saveSettings(s: AppSettings) = saveSettings(s, settings.value)
+
+    /** Guarda lo que cambió de [s] respecto de [base] (la configuración de la que se partió). */
+    private suspend fun saveSettings(s: AppSettings, base: AppSettings) {
         val all = s.toMap()
         val local = all.filterKeys { it in AppSettings.LOCAL_KEYS }
         withContext(io) { synchronized(writeLock) { db.transaction { local.forEach { (k, v) -> db.syncQueries.metaPut("s.$k", v) } } } }
         val shared = all.filterKeys { it !in AppSettings.LOCAL_KEYS }
-        val current = settings.value.toMap()
+        val current = base.toMap()
         val changed = shared.filter { (k, v) -> current[k] != v }
         if (changed.isNotEmpty()) run(Op.SaveSettings(changed))
     }
 
     // Se parte de lo guardado (no del flujo de la pantalla, que se pone al día un instante después): dos cambios seguidos no se pisan.
-    suspend fun updateSettings(change: (AppSettings) -> AppSettings) = saveSettings(change(withContext(platform.io) { currentSettings() }))
+    suspend fun updateSettings(change: (AppSettings) -> AppSettings) {
+        // Se compara con la misma configuración leída de la base: el flujo [settings] puede ir unos milisegundos atrasado
+        // y un cambio que vuelve al valor de antes no se guardaría.
+        val base = withContext(platform.io) { currentSettings() }
+        saveSettings(change(base), base)
+    }
 
     // ================= Imágenes =================
 
@@ -6712,8 +6754,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             Orders.expiresAt(created, s.orderExpiry), op.sellerId, op.sellerName.trim().take(60), op.deviceId, op.quoteId, op.source, opBranch, created, now, callName,
         )
         val id = db.saleOrderQueries.lastId().executeAsOne()
-        // Llamar el pedido en la TV apenas se envía (si así se configuró).
-        if (s.orderTvCall && authority) db.saleOrderQueries.setCalled(now, "", now, id)
+        // Llamar el pedido en la TV apenas se envía (si así se configuró). El principal de la red del local no tiene TV
+        // (la pantalla es de la nube): ahí no se llama.
+        if (s.orderTvCall && authority && role != NetRole.SERVER) db.saleOrderQueries.setCalled(now, "", now, id)
         return id
     }
 
@@ -6723,7 +6766,32 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             OrderStatus.VOID -> return
             OrderStatus.PAID, OrderStatus.DELIVERED -> throw RuleException("El pedido ${o.number} ya se cobró: anula la venta en Ventas")
         }
-        db.saleOrderQueries.setStatus(OrderStatus.VOID, op.reason.trim().take(120), now, o.id)
+        db.saleOrderQueries.setVoided(op.reason.trim().take(120), now, op.user.take(60), now, o.id)
+    }
+
+    /**
+     * Se anuló la venta de un pedido cobrado: el pedido queda "Anulado (se anuló su venta)" con la fecha y quién, y sale de
+     * "Por entregar" (lo de despacho ya no se entrega). Una devolución (aunque sea de todo) no lo cambia.
+     */
+    private fun orderSaleVoided(sale: Sale, user: String, now: Long) {
+        val o = (sale.orderId?.let { db.saleOrderQueries.byId(it).executeAsOneOrNull() } ?: db.saleOrderQueries.bySale(sale.id).executeAsOneOrNull()) ?: return
+        // Un pedido que se cobró con otra venta (no debería pasar) no se toca.
+        if (o.saleId != null && o.saleId != sale.id) return
+        if (o.status != OrderStatus.PAID && o.status != OrderStatus.DELIVERED) return
+        db.saleOrderQueries.setVoided(Orders.SALE_VOIDED, now, user.take(60), now, o.id)
+        // La venta pudo llegar sin el pedido puesto (cobrada sin conexión): que quede para el reporte.
+        if (o.saleId == null) db.saleOrderQueries.setPaid(OrderStatus.VOID, sale.id, sale.number, o.cashierName, o.paidAt ?: sale.createdAt, now, o.id)
+    }
+
+    /** Anota este equipo en "¿Qué hace cada equipo?" si no está (nunca cambia el papel de uno que ya está). */
+    private fun registerStationLocal(st: OrderStation): Boolean {
+        val id = st.id.trim()
+        if (id.isEmpty()) throw RuleException("El equipo no tiene identificador")
+        val list = Orders.stations(currentSettings())
+        if (list.any { it.id == id }) return false
+        val clean = st.copy(id = id.take(80), name = st.name.trim().ifBlank { "Equipo" }.take(40), kind = st.kind.trim().take(20))
+        db.settingQueries.upsert("orderStations", Orders.encodeStations(list + clean))
+        return true
     }
 
     private fun deliverOrderLocal(op: Op.DeliverOrder, now: Long) {
@@ -6731,6 +6799,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         when (o.status) {
             OrderStatus.DELIVERED -> return
             OrderStatus.PAID -> db.saleOrderQueries.setDelivered(now, op.user.take(60), now, o.id)
+            OrderStatus.VOID -> throw RuleException("El pedido ${o.number} está ${OrderStatus.label(o).lowercase()}: no se entrega")
             else -> throw RuleException("El pedido ${o.number} no se ha cobrado: el cliente tiene que pasar por la caja")
         }
     }
@@ -6837,6 +6906,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     suspend fun voidOrder(id: Long, reason: String) { run(Op.VoidOrder(id, reason, userName)) }
+
+    /** Anota este equipo en "¿Qué hace cada equipo?" (solo si no está). Devuelve true si lo agregó. */
+    suspend fun registerStation(st: OrderStation): Boolean = run(Op.RegisterStation(st)).jsonPrimitive.booleanOrNull ?: false
     suspend fun deliverOrder(id: Long) { run(Op.DeliverOrder(id, userName)) }
     suspend fun callOrder(id: Long, station: String) { run(Op.CallOrder(id, station, userName)) }
 
@@ -6852,6 +6924,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val made: Int, val paid: Int, val expired: Int, val voided: Int, val open: Int, val avgWaitMin: Int,
         /** Vendedor → (pedidos cobrados, monto). */
         val bySeller: List<Triple<String, Int, Long>>,
+        /** Cobrados cuya venta se anuló después (cuentan en [voided], no en [paid]): para verlos con su fecha y quién. */
+        val saleVoided: List<SaleOrder> = emptyList(),
     )
 
     suspend fun orderReport(from: Long, to: Long, branch: Long? = null): OrderReport = withContext(io) {
@@ -6862,6 +6936,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             all.size, paid.size, all.count { it.status == OrderStatus.EXPIRED }, all.count { it.status == OrderStatus.VOID }, all.count { it.status == OrderStatus.OPEN },
             if (waits.isEmpty()) 0 else (waits.average() / 60_000).roundToLong().toInt(),
             paid.groupBy { it.sellerName.ifBlank { "Sin vendedor" } }.map { (n, l) -> Triple(n, l.size, l.sumOf { it.total }) }.sortedByDescending { it.third },
+            all.filter { OrderStatus.saleVoided(it) }.sortedByDescending { it.voidedAt ?: it.updatedAt },
         )
     }
 

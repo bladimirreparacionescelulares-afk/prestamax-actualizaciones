@@ -41,7 +41,7 @@ object OfflineQueue {
         is Op.BankEntry, is Op.CashFromBank, is Op.SettleCards,
         // Vender y cobrar en caja: el pedido se arma sin internet con su número provisional ("P-K7-03") y el QR del papelito;
         // anularlo y entregarlo también esperan en la cola.
-        is Op.CreateOrder, is Op.VoidOrder, is Op.DeliverOrder,
+        is Op.CreateOrder, is Op.VoidOrder, is Op.DeliverOrder, is Op.RegisterStation,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.
