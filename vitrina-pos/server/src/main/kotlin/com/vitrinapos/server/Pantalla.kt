@@ -539,7 +539,7 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
         if (c.kind == "dueño") { tv.requirePlan(c.business); return Triple(c.business, "Dueño", "Nube" to com.vitrinapos.data.MAIN_BRANCH) }
         val ctx = s.device(this)
         val repo = s.tenants.repo(ctx.claims.business)
-        val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+        val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
         val u = s.user(this, ctx, repo)
         if (users.isNotEmpty() && (u == null || !Rules.can(u, Permission.SETTINGS)))
             throw ApiError(HttpStatusCode.Forbidden, "Solo el administrador cambia la pantalla para clientes")
