@@ -179,12 +179,12 @@ class SyncServer(
      */
     internal fun verified(op: Op, req: ApiRequest, deviceId: String): Pair<Op, String> {
         val users = repo.db.appUserQueries.selectAll().executeAsList()
-        // Negocio sin usuarios: trabaja como el dueño, igual que en la nube.
-        if (users.none { it.active == 1L }) return op to req.user
+        // Negocio sin usuarios (con PIN): trabaja como el dueño, igual que en la nube.
+        if (com.vitrinapos.data.Hr.loginUsers(users).isEmpty()) return op to req.user
         // Venta hecha sin conexión: es de quien la vendió (aunque ahora esté otra persona en el equipo), como en la nube.
         val seller = (op as? Op.RecordSale)?.takeIf { it.offline && it.userId != null }?.let { s -> users.firstOrNull { it.id == s.userId } }
         val user = seller ?: when {
-            req.pin.isNotBlank() -> users.firstOrNull { it.id == req.userId }?.takeIf { repo.checkPin(it, req.pin) } ?: throw Denied("PIN incorrecto")
+            req.pin.isNotBlank() -> users.firstOrNull { it.id == req.userId }?.takeIf { it.usesApp == 1L && repo.checkPin(it, req.pin) } ?: throw Denied("PIN incorrecto")
             // Equipos nuevos mandan el número del usuario; los viejos, solo el nombre.
             req.userId != null -> users.firstOrNull { it.id == req.userId }
             req.user.isNotBlank() -> users.filter { it.name == req.user.trim() }.let { same -> same.firstOrNull { it.active == 1L } ?: same.firstOrNull() }

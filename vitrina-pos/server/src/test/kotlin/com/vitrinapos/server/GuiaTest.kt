@@ -21,8 +21,8 @@ class GuiaTest {
     fun indiceYSecciones() {
         val idx = Guia.indice
         assertEquals((1..10).toList(), idx.parts.map { it.n })
-        // Esta parte de la guía: Primeros pasos, Vender y cobrar, Caja y bancos y Báscula. Las demás, "Próximamente".
-        assertEquals(listOf(1, 2, 3, 5), idx.parts.filter { !it.soon }.map { it.n })
+        // Esta parte de la guía: Primeros pasos, Vender y cobrar, Caja y bancos, Báscula y Recursos Humanos. Las demás, "Próximamente".
+        assertEquals(listOf(1, 2, 3, 5, 8), idx.parts.filter { !it.soon }.map { it.n })
         idx.parts.forEach { p -> assertTrue(Regex("#[0-9a-f]{6}").matches(p.color), "color de la parte ${p.n}") }
         val all = idx.parts.flatMap { p -> p.sections.map { p to it } }
         assertEquals(all.size, all.map { it.second.num }.toSet().size, "números de sección repetidos")

@@ -313,7 +313,7 @@ fun BonusReminderCard() {
     val pending by produceState(0, users) { value = app.repo.bonuses(d.year).count { it.paidAt == null && !it.missingSalary && it.amount > 0 } }
     if (pending == 0) return
     val left = Bonus.daysLeft(Time.now())
-    AppCard(Modifier.clickable { EmployeesPreview.tab = 2; app.open(Screen.Employees) }, color = AppTheme.extra.warn.copy(alpha = 0.12f)) {
+    AppCard(Modifier.clickable { EmployeesPreview.tab = 6; app.open(Screen.Employees) }, color = AppTheme.extra.warn.copy(alpha = 0.12f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("🎄", fontSize = 24.sp)
             Spacer(Modifier.width(10.dp))

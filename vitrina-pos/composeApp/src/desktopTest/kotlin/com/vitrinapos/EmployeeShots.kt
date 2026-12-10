@@ -156,9 +156,9 @@ class EmployeeShots {
         val maria = us.first { it.name == "María Pérez" }
         val pedro = us.first { it.name == "Pedro López" }
         val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
-            Triple("emp-asistencia-pc", 1440 to 900) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 0; it.open(Screen.Employees) },
-            Triple("emp-comisiones-pc", 1440 to 900) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 1; it.open(Screen.Employees) },
-            Triple("emp-asistencia-cel", 412 to 1300) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 0; it.open(Screen.Employees) },
+            Triple("emp-asistencia-pc", 1440 to 900) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 1; it.open(Screen.Employees) },
+            Triple("emp-comisiones-pc", 1440 to 900) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 3; it.open(Screen.Employees) },
+            Triple("emp-asistencia-cel", 412 to 1300) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 1; it.open(Screen.Employees) },
             Triple("emp-dias-cel", 412 to 1100) { it.open(Screen.EmployeeAttendance(pedro.id)) },
             Triple("emp-ficha-cel", 412 to 1500) { it.open(Screen.UserDetail(pedro.id)) },
         )

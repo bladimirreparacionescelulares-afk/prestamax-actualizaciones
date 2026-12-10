@@ -177,7 +177,7 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
             }
             if (punching && showsPunch(users)) Column(Modifier.widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val member = app.graph.memberUserId
-                PunchList(users.filter { it.active == 1L && WorkSchedule.parse(it.schedule).isSet && app.repo.worksAt(it) && (member == null || it.id == member) }) { u, k -> punch = u to k }
+                PunchList(users.filter { com.vitrinapos.data.Hr.canEnter(it) && WorkSchedule.parse(it.schedule).isSet && app.repo.worksAt(it) && (member == null || it.id == member) }) { u, k -> punch = u to k }
             } else Column(Modifier.widthIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Solo los usuarios de la sucursal de este equipo (los administradores, en todas).
                 // En el celular propio de un empleado solo sale él.

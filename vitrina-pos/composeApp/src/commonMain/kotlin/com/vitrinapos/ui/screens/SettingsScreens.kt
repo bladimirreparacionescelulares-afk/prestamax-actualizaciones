@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -171,7 +172,8 @@ fun MoreScreen() {
                 .ifBlank { if (s.payPractice) "Práctica encendida" else "Depósitos con tarjeta" }, if (app.allows(Screen.PayOnline)) Screen.PayOnline else Screen.PaymentsReceived))
         val branchList = app.repo.branches.collectAsState().value.filter { it.active == 1L }
         add(MoreItem(Icons.Rounded.Store, "Sucursales", if (branchList.size > 1) "${branchList.size} sucursales · aquí: ${app.repo.thisBranch?.name ?: "Principal"}" else "Locales del negocio", Screen.Branches))
-        add(MoreItem(Icons.Rounded.Groups, "Empleados", "Asistencia, ponchado y comisiones", Screen.Employees))
+        add(MoreItem(Icons.Rounded.Groups, "Recursos Humanos", "Empleados, asistencia, permisos, nómina y préstamos", Screen.Employees))
+        if (app.repo.currentUser.collectAsState().value != null) add(MoreItem(Icons.Rounded.BeachAccess, "Mis vacaciones y permisos", "Pide días libres y mira los que te quedan", Screen.MyLeave))
     }.filter { app.allows(it.screen) }.let { all ->
         // Farmacia, lavadero y masajes: aquí solo lo que no está ya en el menú de su módulo.
         val ws = app.closedWorkspace(s) ?: return@let all
@@ -459,7 +461,7 @@ fun SettingsScreen(section: String? = null) {
                 }
                 TextInput(d.returnMaxDays.toString(), { d = d.copy(returnMaxDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) },
                     "Días para devolver sin autorización", keyboard = KeyboardType.Number)
-                if (app.repo.users.collectAsState().value.isEmpty()) AppCard(onClick = { pinDialog = true }) {
+                if (com.vitrinapos.data.Hr.loginUsers(app.repo.users.collectAsState().value).isEmpty()) AppCard(onClick = { pinDialog = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(10.dp))

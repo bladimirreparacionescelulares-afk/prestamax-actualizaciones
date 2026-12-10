@@ -45,6 +45,8 @@ data class PayLine(
     val advanceParts: Map<Long, Long> = emptyMap(),
     /** Propinas del período (se pagan con la nómina, sin TSS ni ISR). */
     val tips: Long = 0,
+    /** Recursos Humanos (59): cómo se llama cada cuota en el volante ("Préstamo (cuota 2 de 6)" o "Avance"). */
+    val partLabels: Map<Long, String> = emptyMap(),
 ) {
     val gross get() = salary + commissions + overtime + bonus + tips
     val net get() = gross - afp - sfs - isr - advances - deductions
@@ -89,20 +91,23 @@ object Payroll {
         userId: Long, name: String, job: String, salaryPart: Long, commissions: Long, overtimeMin: Int, monthlySalary: Long,
         bonus: Long, bonusNote: String, deductions: Long, deductionNote: String, advanceParts: Map<Long, Long>, r: PayrollRates,
         absences: Int = 0, salesPct: Double = 0.0, sold: Long = 0, fortnights: Int = 1, tips: Long = 0,
+        /** Nómina semanal (Recursos Humanos, 59): el período es una semana (52 al año). */
+        weekly: Boolean = false, partLabels: Map<Long, String> = emptyMap(),
     ): PayLine {
         val overtime = if (monthlySalary > 0 && overtimeMin > 0) (hourly(monthlySalary) * (1 + r.overtime / 100) * overtimeMin / 60.0).roundToLong() else 0L
         val base = salaryPart + commissions + overtime + bonus
-        fun cap(n: Int) = if (r.minCotizable > 0) r.minCotizable * 100 * n * fortnights / 2 else Long.MAX_VALUE
+        // Topes: los del mes, en la parte del mes que cubre el período (media quincena, un mes o 12/52 de mes en una semana).
+        fun cap(n: Int) = if (r.minCotizable <= 0) Long.MAX_VALUE else if (weekly) (r.minCotizable * 100.0 * n * 12 / 52).roundToLong() else r.minCotizable * 100 * n * fortnights / 2
         fun pct(x: Long, p: Double) = (x * p / 100).roundToLong()
         val afp = pct(minOf(base, cap(r.capAfp)), r.afpEmp)
         val sfs = pct(minOf(base, cap(r.capSfs)), r.sfsEmp)
-        val per = 24 / fortnights
+        val per = if (weekly) 52 else 24 / fortnights
         val isr = (isrAnnual((base - afp - sfs).coerceAtLeast(0) * per, r) / per.toDouble()).roundToLong()
         return PayLine(
             userId, name, job, salaryPart, commissions, overtime, overtimeMin, bonus, bonusNote, afp, sfs, isr,
             advanceParts.values.sum(), deductions, deductionNote,
             pct(minOf(base, cap(r.capAfp)), r.afpPat), pct(minOf(base, cap(r.capSfs)), r.sfsPat), pct(minOf(base, cap(r.capSrl)), r.srl), pct(base, r.infotep),
-            absences, monthlySalary, salesPct, sold, advanceParts, tips,
+            absences, monthlySalary, salesPct, sold, advanceParts, tips, partLabels,
         )
     }
 

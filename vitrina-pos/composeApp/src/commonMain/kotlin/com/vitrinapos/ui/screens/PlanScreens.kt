@@ -70,7 +70,7 @@ fun MyPlanScreen() {
         billing = runCatching { withContext(app.platform.io) { cloud.billing() } }.getOrNull()
         devices = runCatching { withContext(app.platform.io) { cloud.devices() } }.getOrNull()?.count { !it.revoked }
     }
-    val users = app.repo.users.collectAsState().value.count { it.active == 1L }
+    val users = com.vitrinapos.data.Hr.loginUsers(app.repo.users.collectAsState().value).size
     val branches = app.repo.branches.collectAsState().value.count { it.active == 1L }.coerceAtLeast(1)
 
     Column(Modifier.fillMaxSize()) {

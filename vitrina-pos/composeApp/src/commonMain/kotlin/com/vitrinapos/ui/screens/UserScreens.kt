@@ -95,7 +95,8 @@ private fun sinceText(ms: Long): String = Time.shortDate(ms) + " " + Time.local(
 @Composable
 fun UsersScreen() {
     val app = LocalAppState.current
-    val users by app.repo.users.collectAsState()
+    // Solo quien entra al programa: los empleados sin entrada están en Recursos Humanos.
+    val users = app.repo.users.collectAsState().value.filter { it.usesApp == 1L }
     var creating by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Long?>(null) }
     val activeCount = users.count { it.active == 1L }

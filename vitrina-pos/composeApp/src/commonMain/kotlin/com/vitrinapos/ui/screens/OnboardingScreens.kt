@@ -92,7 +92,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
     val app = LocalAppState.current
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val start = app.settingsNow
-    val users = app.repo.users.collectAsState().value.filter { it.active == 1L }
+    val users = com.vitrinapos.data.Hr.loginUsers(app.repo.users.collectAsState().value)
     // Si ya hay un administrador (por ejemplo, de un respaldo), no se pide otro.
     val needAdmin = users.none { it.role == Roles.ADMIN }
     var step by remember { mutableIntStateOf(if (needAdmin) 0 else 1) }

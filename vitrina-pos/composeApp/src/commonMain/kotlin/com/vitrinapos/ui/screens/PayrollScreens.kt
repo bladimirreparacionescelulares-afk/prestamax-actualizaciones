@@ -76,9 +76,14 @@ object PayrollPreview { var openUser: Long? = null }
 
 private val monthsShort = listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
-/** Quincenas para elegir: la actual, la otra mitad del mes y la anterior. */
-private fun periods(): List<Pair<String, Pair<Long, Long>>> {
+/** Quincenas para elegir: la actual, la otra mitad del mes y la anterior. Semanal: esta semana y las dos anteriores. */
+private fun periods(weekly: Boolean = false): List<Pair<String, Pair<Long, Long>>> {
     val now = Time.now()
+    if (weekly) {
+        val (mon, _) = com.vitrinapos.data.Hr.week(now)
+        fun w(k: Int) = mon.plus(DatePeriod(days = -7 * k)).let { a -> Time.startOfDay(a) to Time.startOfDay(a.plus(DatePeriod(days = 7))) }
+        return listOf("Esta semana" to w(0), "La anterior" to w(1), "Hace 2 semanas" to w(2))
+    }
     val cur = Attendance.fortnight(now)
     val prev = Attendance.fortnight(Time.startOfDay(cur.first.plus(DatePeriod(days = -1))))
     val d = Time.local(now).date
@@ -94,6 +99,7 @@ private fun periods(): List<Pair<String, Pair<Long, Long>>> {
 }
 
 private fun periodTitle(from: Long, to: Long): String {
+    if (com.vitrinapos.data.Hr.isWeekly(from, to)) return com.vitrinapos.data.Hr.periodLabel(from, to)
     val a = Time.local(from).date; val b = Time.local(to - 1).date
     return "${a.dayOfMonth} – ${b.dayOfMonth} de " + listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")[b.monthNumber - 1] + " ${b.year}"
 }
@@ -120,7 +126,11 @@ fun PayrollTab(wide: Boolean) {
     val files = rememberFileExchange()
     var period by remember { mutableIntStateOf(if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1) }
     var refresh by remember { mutableIntStateOf(0) }
-    val (from, to) = periods()[period].second
+    // Recursos Humanos: quien cobra semanal tiene su propia nómina (de lunes a domingo).
+    val anyWeekly = app.repo.users.collectAsState().value.any { it.active == 1L && it.payFreq == com.vitrinapos.data.Hr.WEEKLY }
+    var weekly by remember { mutableStateOf(false) }
+    val (from, to) = periods(weekly && anyWeekly)[period].second
+    var sendSlips by remember { mutableStateOf<Long?>(null) }
     val paid by produceState<com.vitrinapos.db.Payroll?>(null, from, refresh) { value = app.repo.paidPayroll(from, to) }
     val lines by produceState<List<PayLine>?>(null, from, refresh, paid, app.settings.payrollRates) {
         value = paid?.let { Payroll.decodeLines(it.lines) } ?: app.repo.payrollDraft(from, to)
@@ -133,9 +143,9 @@ fun PayrollTab(wide: Boolean) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { app.open(Screen.EmployeeAdvances) }, shape = RoundedCornerShape(12.dp)) { Text("Avances y préstamos") }
-                OutlinedButton(onClick = { app.open(Screen.EmployeeVacations) }, shape = RoundedCornerShape(12.dp)) { Text("Vacaciones") }
+            if (anyWeekly) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("Quincenal y mensual", !weekly) { weekly = false; period = if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1 }
+                Chip("Semanal", weekly) { weekly = true; period = 0 }
             }
             val list = lines
             AppCard {
@@ -146,10 +156,10 @@ fun PayrollTab(wide: Boolean) {
                         color = if (p != null) AppTheme.extra.ok else AppTheme.extra.warn,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background((if (p != null) AppTheme.extra.ok else AppTheme.extra.warn).copy(alpha = 0.14f)).padding(horizontal = 9.dp, vertical = 3.dp))
                 }
-                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { periods().forEachIndexed { i, (l, _) -> Chip(l, i == period) { period = i } } }
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { periods(weekly && anyWeekly).forEachIndexed { i, (l, _) -> Chip(l, i == period) { period = i } } }
                 when {
                     list == null -> Text("Calculando…", color = AppTheme.extra.muted)
-                    list.isEmpty() -> Text("No hay a quién pagar en esta quincena. Ponga el salario fijo o la comisión en la ficha de cada empleado.", color = AppTheme.extra.muted, fontSize = 13.sp)
+                    list.isEmpty() -> Text("No hay a quién pagar en este período. Ponga el salario fijo o la comisión en la ficha de cada empleado.", color = AppTheme.extra.muted, fontSize = 13.sp)
                     wide -> {
                         val cols = listOf("Empleado" to 1.8f, "Salario" to 1f, "Comisiones" to 1f, "Horas extra" to 1.1f, "Bruto" to 1.1f, "AFP" to 0.9f, "SFS" to 0.9f, "ISR" to 0.9f, "Otros desc." to 1.1f, "Neto a pagar" to 1.2f)
                         Row(Modifier.padding(vertical = 6.dp)) { cols.forEachIndexed { i, (h, w) -> Text(h, Modifier.weight(w), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, textAlign = if (i == 0) TextAlign.Start else TextAlign.End) } }
@@ -224,7 +234,8 @@ fun PayrollTab(wide: Boolean) {
                         line("ISR retenido (IR-3)", "Se declara y paga cada mes en la DGII", list.sumOf { it.isr }); Divider()
                         line("INFOTEP", "", list.sumOf { it.infotep })
                         Spacer(Modifier.height(10.dp))
-                        if (paid == null && app.can(Permission.USERS)) Button(onClick = { paying = true }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Pagar nómina") }
+                        if (paid == null && (app.can(Permission.HR_PAY) || app.can(Permission.USERS))) Button(onClick = { paying = true }, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) { Text("Pagar nómina") }
+                        if (paid != null) OutlinedButton(onClick = { sendSlips = paid?.paidAt }, Modifier.fillMaxWidth().padding(top = 6.dp).height(46.dp), shape = RoundedCornerShape(12.dp)) { Text("Enviar los volantes") }
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { scope.launch { runCatching { app.openPdf(app.payslipsPdf(list, from, to, paid?.paidAt), "Volantes ${periodTitle(from, to)}") }.onFailure { app.toast(it.message ?: "No se pudo") } } },
@@ -249,8 +260,9 @@ fun PayrollTab(wide: Boolean) {
             PayrollRatesCard()
         }
     }
-    open?.let { l -> PayslipDialog(l, from, to, paid == null) { open = null; refresh++ } }
-    if (paying) PayDialog(lines.orEmpty(), from, to) { done -> paying = false; if (done) refresh++ }
+    open?.let { l -> PayslipDialog(l, from, to, paid) { open = null; refresh++ } }
+    if (paying) PayDialog(lines.orEmpty(), from, to) { done -> paying = false; if (done) { refresh++; sendSlips = Time.now() } }
+    sendSlips?.let { at -> SendPayslipsDialog(lines.orEmpty(), from, to, at) { sendSlips = null } }
 }
 
 @Composable
@@ -288,7 +300,8 @@ private fun PayDialog(lines: List<PayLine>, from: Long, to: Long, onDone: (Boole
 }
 
 @Composable
-private fun PayslipDialog(l: PayLine, from: Long, to: Long, draft: Boolean, onDone: () -> Unit) {
+private fun PayslipDialog(l: PayLine, from: Long, to: Long, paid: com.vitrinapos.db.Payroll?, onDone: () -> Unit) {
+    val draft = paid == null
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val scope = rememberSafeScope()
@@ -301,31 +314,14 @@ private fun PayslipDialog(l: PayLine, from: Long, to: Long, draft: Boolean, onDo
     fun f(c: Long) = Money.format(c, sym)
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("${l.name} · ${periodTitle(from, to)}") },
+        title = null,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                @Composable fun line(a: String, sub: String?, v: Long, neg: Boolean = false) {
-                    if (v == 0L && sub == null) return
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Text(a); if (sub != null) Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted) }
-                        Text((if (neg && v != 0L) "−" else "") + m2(v), fontWeight = FontWeight.Bold, color = if (neg && v != 0L) MaterialTheme.colorScheme.error else Color.Unspecified)
-                    }
-                }
-                Text("Gana", fontWeight = FontWeight.Bold)
-                line("Salario", if (l.monthlySalary > 0) "${f(l.monthlySalary)} al mes" else null, l.salary)
-                if (l.commissions > 0) line("Comisiones", if (l.salesPct > 0 && l.sold > 0) "${l.salesPct.toString().removeSuffix(".0")} % de ${f(l.sold)}" else null, l.commissions)
-                if (l.overtime > 0) line("Horas extra · ${Attendance.hours(l.overtimeMin)}", "de su asistencia · con ${r.overtime.toString().removeSuffix(".0")} % de recargo", l.overtime)
-                if (l.bonus > 0) line("Bono", l.bonusNote.ifBlank { null }, l.bonus)
-                Divider()
-                Text("Se descuenta", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-                line("AFP · ${pc(r.afpEmp)}", null, l.afp, true)
-                line("SFS · ${pc(r.sfsEmp)}", null, l.sfs, true)
-                line("ISR", if (l.isr == 0L) "No llega a la escala" else null, l.isr, true)
-                if (l.advances > 0) line("Avances", "cuota de esta quincena", l.advances, true)
-                if (l.deductions > 0) line("Otro descuento", l.deductionNote.ifBlank { null }, l.deductions, true)
-                Divider()
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { Text("Neto a pagar", Modifier.weight(1f), fontWeight = FontWeight.Bold); Text(f(l.net), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary) }
-                if (draft && app.can(Permission.USERS)) {
+                // El volante como lo recibe el empleado, y enviarlo.
+                val u = app.repo.users.collectAsState().value.firstOrNull { it.id == l.userId }
+                PayslipCard(com.vitrinapos.data.Hr.payslip(l, from, to, r, u, paid != null), sym, Modifier.fillMaxWidth().padding(bottom = 6.dp))
+                SendPayslipButtons(l, from, to, paid?.paidAt, u)
+                if (draft && (app.can(Permission.HR_PAY) || app.can(Permission.USERS))) {
                     if (!edit) TextButton(onClick = { edit = true }) { Text("+ Bono o descuento en esta quincena") }
                     else {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MoneyInput(bonus, { bonus = it }, "Bono", Modifier.weight(1f)); TextInput(bonusNote, { bonusNote = it.take(60) }, "Por qué", Modifier.weight(1f)) }
@@ -333,8 +329,8 @@ private fun PayslipDialog(l: PayLine, from: Long, to: Long, draft: Boolean, onDo
                         Button(onClick = {
                             scope.launch {
                                 runCatching {
-                                    app.repo.setPayrollAdjust(l.userId, from, Payroll.BONUS, bonus ?: 0, bonusNote)
-                                    app.repo.setPayrollAdjust(l.userId, from, Payroll.DEDUCT, ded ?: 0, dedNote)
+                                    app.repo.setPayrollAdjust(l.userId, from, Payroll.BONUS, bonus ?: 0, bonusNote, to)
+                                    app.repo.setPayrollAdjust(l.userId, from, Payroll.DEDUCT, ded ?: 0, dedNote, to)
                                 }.onSuccess { app.toast("Guardado"); onDone() }.onFailure { app.toast(it.message ?: "No se pudo") }
                             }
                         }, shape = RoundedCornerShape(12.dp)) { Text("Guardar") }
@@ -342,56 +338,9 @@ private fun PayslipDialog(l: PayLine, from: Long, to: Long, draft: Boolean, onDo
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { scope.launch { runCatching { app.openPdf(app.payslipsPdf(listOf(l), from, to, null), "Volante ${l.name}") }.onFailure { app.toast(it.message ?: "No se pudo") } } }) { Text("Ver volante (PDF)") }
-        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDone) { Text("Cerrar") } },
     )
-}
-
-/** Volantes de pago (A4, uno por página). */
-suspend fun AppState.payslipsPdf(lines: List<PayLine>, from: Long, to: Long, paidAt: Long?): java.io.File {
-    val s = settingsNow
-    val sym = s.currencySymbol
-    val people = repo.users.value.associateBy { it.id }
-    return withContext(platform.io) {
-        val f = java.io.File(repo.docsDir, if (lines.size == 1) com.vitrinapos.ui.components.safeFileName("Volante ${lines[0].name}") + ".pdf" else "Volantes ${Time.date(from).replace('/', '-')}.pdf")
-        platform.writePdf(f) { p ->
-            lines.forEachIndexed { i, l ->
-                if (i > 0) p.newPage()
-                val w = p.pageWidth
-                var y = 64f
-                p.text(48f, y, s.businessName, 15f, bold = true); y += 15f
-                if (s.taxId.isNotBlank()) { p.text(48f, y, "RNC ${s.taxId}", 9f, color = 0xFF55605C); y += 13f }
-                y += 14f
-                p.text(48f, y, "Volante de pago · ${periodTitle(from, to)}", 13f, bold = true); y += 15f
-                p.text(48f, y, if (paidAt != null) "Pagado el ${Time.longDate(paidAt)}" else "Borrador (todavía no se ha pagado)", 9.5f, color = 0xFF55605C); y += 24f
-                val u = people[l.userId]
-                p.text(48f, y, "Empleado: ${l.name} · ${l.job}", 10.5f, bold = true); y += 14f
-                p.text(48f, y, listOfNotNull(u?.cedula?.takeIf { it.isNotBlank() }?.let { "Cédula: $it" }, u?.hiredAt?.takeIf { it > 0 }?.let { "Entró: ${Time.date(it)}" }).joinToString(" · "), 9.5f); y += 22f
-                fun row(a: String, v: Long, neg: Boolean = false, bold: Boolean = false) {
-                    if (v == 0L && !bold) return
-                    p.text(60f, y, a, 10f, bold = bold); p.text(w - 48f, y, (if (neg) "−" else "") + Money.format(v, sym), 10f, bold = bold, align = PdfCanvas.TextAlign.Right); y += 7f
-                    p.line(48f, y, w - 48f, y, if (bold) 0xFF1B2421 else 0xFFDDE3E0, if (bold) 1.2f else 0.5f); y += 12f
-                }
-                p.text(48f, y, "INGRESOS", 9f, bold = true, color = 0xFF55605C); y += 14f
-                row("Salario", l.salary); row("Comisiones", l.commissions); row("Horas extra (${Attendance.hours(l.overtimeMin)})", l.overtime); row("Bono" + if (l.bonusNote.isNotBlank()) " · ${l.bonusNote}" else "", l.bonus)
-                row("Total devengado", l.gross, bold = true)
-                y += 6f
-                p.text(48f, y, "DESCUENTOS", 9f, bold = true, color = 0xFF55605C); y += 14f
-                row("AFP (pensión)", l.afp, true); row("SFS (seguro de salud)", l.sfs, true); row("ISR", l.isr, true); row("Avances", l.advances, true)
-                row("Otro descuento" + if (l.deductionNote.isNotBlank()) " · ${l.deductionNote}" else "", l.deductions, true)
-                row("Total de descuentos", l.gross - l.net, neg = true, bold = true)
-                y += 6f
-                p.rect(48f, y - 4f, w - 96f, 26f, 0xFFE6F3EE, 6f)
-                p.text(60f, y + 13f, "NETO A PAGAR", 11f, bold = true); p.text(w - 60f, y + 13f, Money.format(l.net, sym), 12f, bold = true, align = PdfCanvas.TextAlign.Right)
-                y += 90f
-                p.line(48f, y, 250f, y, 0xFF1B2421); p.line(w - 250f, y, w - 48f, y, 0xFF1B2421); y += 14f
-                p.text(48f, y, "Recibí conforme: ${l.name}", 9.5f); p.text(w - 250f, y, "Entregado por", 9.5f)
-            }
-        }
-        f
-    }
 }
 
 // ---------- Ajustes de la nómina (tasas) ----------

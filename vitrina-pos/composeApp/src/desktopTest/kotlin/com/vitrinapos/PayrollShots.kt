@@ -119,9 +119,9 @@ class PayrollShots {
         val maria = g.repo.db.appUserQueries.selectAll().executeAsList().first { it.name == "María Pérez" }.id
         runBlocking { g.repo.setPayrollAdjust(maria, period().first, Payroll.BONUS, 100_000, "Ventas de diciembre") }
         val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
-            Triple("nomina-pc", 1440 to 1000) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 3; it.open(Screen.Employees) },
-            Triple("nomina-cel", 412 to 1500) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 3; it.open(Screen.Employees) },
-            Triple("nomina-volante-cel", 412 to 1000) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 3; com.vitrinapos.ui.screens.PayrollPreview.openUser = maria; it.open(Screen.Employees) },
+            Triple("nomina-pc", 1440 to 1000) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 4; it.open(Screen.Employees) },
+            Triple("nomina-cel", 412 to 1500) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 4; it.open(Screen.Employees) },
+            Triple("nomina-volante-cel", 412 to 1000) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 4; com.vitrinapos.ui.screens.PayrollPreview.openUser = maria; it.open(Screen.Employees) },
             Triple("nomina-avances-cel", 412 to 1000) { it.open(Screen.EmployeeAdvances) },
             Triple("nomina-vacaciones-cel", 412 to 1100) { it.open(Screen.EmployeeVacations) },
         )

@@ -24,7 +24,21 @@ CREATE TABLE appUser (
   salary INTEGER NOT NULL DEFAULT 0,
   payFreq TEXT NOT NULL DEFAULT 'QUINCENAL',
   -- Áreas del negocio (58): las áreas que ve (ids separados por coma; vacío = todas).
-  areas TEXT NOT NULL DEFAULT ''
+  areas TEXT NOT NULL DEFAULT '',
+  -- Recursos Humanos (59): si entra al programa (0 = empleado sin PIN: nunca entra ni sale en "¿Quién va a usar la app?"),
+  -- cumpleaños (aaaa-mm-dd), correo, área donde trabaja, contrato, cómo cobra (EFECTIVO / TRANSFERENCIA) y su cuenta,
+  -- y su seguridad social (NSS, AFP y ARS).
+  usesApp INTEGER NOT NULL DEFAULT 1,
+  birthday TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  workArea INTEGER,
+  contract TEXT NOT NULL DEFAULT 'FIJO',
+  payMethod TEXT NOT NULL DEFAULT 'EFECTIVO',
+  bankName TEXT NOT NULL DEFAULT '',
+  bankAccount TEXT NOT NULL DEFAULT '',
+  nss TEXT NOT NULL DEFAULT '',
+  afp TEXT NOT NULL DEFAULT '',
+  ars TEXT NOT NULL DEFAULT ''
 );
 
 selectAll:
@@ -50,3 +64,17 @@ UPDATE appUser SET permissions = ? WHERE id = ?;
 
 setProfile:
 UPDATE appUser SET photo = ?, phone = ?, cedula = ?, jobTitle = ?, hiredAt = ?, address = ?, emergencyName = ?, emergencyPhone = ?, notes = ? WHERE id = ?;
+
+-- Recursos Humanos (59): la ficha completa del empleado.
+setEmployee:
+UPDATE appUser SET name = ?, phone = ?, cedula = ?, birthday = ?, email = ?, jobTitle = ?, workArea = ?, hiredAt = ?, contract = ?,
+  emergencyName = ?, emergencyPhone = ?, photo = ? WHERE id = ?;
+
+setEmployeePay:
+UPDATE appUser SET salary = ?, salesPct = ?, payFreq = ?, payMethod = ?, bankName = ?, bankAccount = ?, nss = ?, afp = ?, ars = ? WHERE id = ?;
+
+setUsesApp:
+UPDATE appUser SET usesApp = ?, role = ?, pinHash = ? WHERE id = ?;
+
+setSalary:
+UPDATE appUser SET salary = ? WHERE id = ?;

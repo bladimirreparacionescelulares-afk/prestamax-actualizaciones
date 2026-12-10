@@ -752,12 +752,14 @@ sealed class Op {
 
     /** Bono o descuento de un empleado en la nómina de un período ([amount] 0 = quitarlo). */
     @Serializable @SerialName("payrollAdjust")
-    data class SetPayrollAdjust(val userId: Long, val from: Long, val kind: String, val amount: Long, val note: String = "") : Op()
+    data class SetPayrollAdjust(val userId: Long, val from: Long, val kind: String, val amount: Long, val note: String = "",
+        /** Fin del período (la nómina semanal); null = la quincena que empieza en [from] (equipos de antes). */
+        val to: Long? = null) : Op()
 
-    /** Avance o préstamo a un empleado, en cuotas que se descuentan en la nómina. */
+    /** Avance o préstamo a un empleado, en cuotas que se descuentan en la nómina. [loan]: préstamo (Recursos Humanos, 59). */
     @Serializable @SerialName("advance")
     data class GiveAdvance(val userId: Long, val amount: Long, val installments: Int, val note: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "",
-        val bank: PayFrom? = null) : Op()
+        val bank: PayFrom? = null, val loan: Boolean = false) : Op()
 
     /** Vacaciones de un empleado (días laborables). [voidId] = anular unas. */
     @Serializable @SerialName("vacation")
@@ -804,6 +806,61 @@ sealed class Op {
         val id: Long, val photo: String = "", val phone: String = "", val cedula: String = "", val jobTitle: String = "", val hiredAt: Long = 0,
         val address: String = "", val emergencyName: String = "", val emergencyPhone: String = "", val notes: String = "",
     ) : Op()
+
+    // ---------- Recursos Humanos (59) ----------
+
+    /** Las operaciones de Recursos Humanos: las aplica [HrBook] y sus permisos están en [Hr]. */
+    @Serializable
+    sealed class HrOp : Op()
+
+    /** Nuevo empleado o cambios en su ficha (también si usa el programa, su rol y su PIN). Devuelve su id. */
+    @Serializable @SerialName("employee")
+    data class SaveEmployee(
+        val e: EmployeeDraft, val pinHash: String? = null, val by: String = "",
+        /** Cambia la entrada al programa (usa el programa, rol o PIN): es de quien maneja Usuarios y permisos. Sin esto se dejan como están. */
+        val access: Boolean = false,
+    ) : HrOp()
+
+    /**
+     * Un permiso, una licencia o vacaciones. [request]: lo pide el empleado desde su sesión (queda "por aprobar");
+     * si no, lo da quien maneja Recursos Humanos (queda aprobado). Devuelve su id.
+     */
+    @Serializable @SerialName("leave")
+    data class SaveLeave(
+        val userId: Long, val kind: String, val fromDay: String, val toDay: String, val days: Int, val halfDay: Boolean = false,
+        val note: String = "", val request: Boolean = false, val by: String = "",
+    ) : HrOp()
+
+    /** Aprobar o negar un pedido de permiso o vacaciones. */
+    @Serializable @SerialName("leaveDecide")
+    data class DecideLeave(val id: Long, val approve: Boolean, val note: String = "", val by: String = "") : HrOp()
+
+    /** Quitar un permiso o vacaciones (anotadas por error o que no tomó). */
+    @Serializable @SerialName("leaveVoid")
+    data class VoidLeave(val id: Long, val by: String = "") : HrOp()
+
+    /** Aumento de salario desde el día [day] (aaaa-mm-dd), con su nota. Queda en el historial. */
+    @Serializable @SerialName("raise")
+    data class GiveRaise(val userId: Long, val salary: Long, val day: String, val note: String = "", val by: String = "") : HrOp()
+
+    /**
+     * El empleado paga (parte o todo) de un préstamo o avance antes de tiempo. El dinero entra a la caja de este equipo
+     * ([toCash]), a un banco ([bank]) o por fuera.
+     */
+    @Serializable @SerialName("advanceRepay")
+    data class RepayAdvance(val id: Long, val amount: Long, val toCash: Boolean = false, val bank: PayFrom? = null, val deviceId: String = "", val by: String = "") : HrOp()
+
+    /** Horas extras anotadas a mano ([minutes]) un día; [voidId] = quitar unas. */
+    @Serializable @SerialName("overtime")
+    data class SaveOvertime(val userId: Long, val day: String, val minutes: Int, val note: String = "", val voidId: Long? = null, val by: String = "") : HrOp()
+
+    /** Un documento del empleado (foto o PDF ya subido con su nombre de archivo); [voidId] = quitarlo. */
+    @Serializable @SerialName("hrDoc")
+    data class SaveHrDoc(val userId: Long, val kind: String, val name: String, val file: String, val voidId: Long? = null, val by: String = "") : HrOp()
+
+    /** Se le envió su volante (por WhatsApp o correo): queda en el historial. */
+    @Serializable @SerialName("payslipSent")
+    data class MarkPayslipSent(val userId: Long, val from: Long, val to: Long, val via: String, val by: String = "") : HrOp()
 
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 
@@ -894,6 +951,9 @@ enum class Permission(val title: String, val detail: String) {
     SETTINGS("Configuración del negocio", "Datos del negocio, impuestos, ticket, respaldo y estados del taller"),
     NETWORK("Trabajo en red", "Unir equipos y quitarles el acceso"),
     USERS("Usuarios y permisos", "Crear usuarios y cambiar lo que pueden hacer"),
+    HR_STAFF("Recursos Humanos", "Ver y registrar empleados, su ficha, documentos, asistencia y horas extras"),
+    HR_LEAVE("Aprobar permisos y vacaciones", "Dar permisos y aprobar o negar lo que piden los empleados"),
+    HR_PAY("Salarios, nómina y préstamos", "Ver salarios, cédula y cuentas; pagar la nómina, dar préstamos y aumentos"),
     ORDER_PREPARE("Preparar pedidos", "Armar el pedido y enviarlo a la caja (Vender y cobrar en caja)"),
     ORDER_CHARGE("Cobrar pedidos", "Ver los pedidos por cobrar, cobrarlos, llamarlos y anularlos"),
     ORDER_DELIVER("Entregar pedidos", "Despacho: marcar como entregados los pedidos pagados"),

@@ -230,6 +230,7 @@ class SyncClient(
 
     override suspend fun execute(op: Op, opId: String): JsonElement {
         if (areasTooOld(op)) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Areas.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.Hr.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_HR) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Hr.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -238,6 +239,8 @@ class SyncClient(
                 throw com.vitrinapos.data.OfflineException(Orders.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Areas.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_AREAS)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Areas.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.Hr.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_HR)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Hr.oldPrincipalText(principalName))
             if (e.code == 401) {
                 _status.value = NetStatus(LinkState.REVOKED, "El equipo principal quitó el acceso a este equipo")
                 throw com.vitrinapos.data.OfflineException("Este equipo ya no tiene acceso al equipo principal. Pide que lo vuelvan a unir.", revoked = true)
@@ -286,6 +289,13 @@ class SyncClient(
         } catch (e: IOException) {
             throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal: no se pudo enviar la foto.")
         }
+    }
+
+    override suspend fun downloadImage(name: String): ByteArray? = try {
+        val resp = call(ApiRequest("imgGet", name = File(name).name), timeoutMs = 30_000)
+        if (resp.ok && resp.data.isNotBlank()) Base64.getDecoder().decode(resp.data) else null
+    } catch (e: IOException) {
+        throw com.vitrinapos.data.OfflineException("Sin conexión con el equipo principal: el documento se ve conectado.")
     }
 
     /** Fotos elegidas sin conexión: se envían al volver la red. */

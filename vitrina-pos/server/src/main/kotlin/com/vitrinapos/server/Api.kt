@@ -494,7 +494,7 @@ internal fun VitrinaServer.device(call: ApplicationCall): DeviceCtx {
 internal fun VitrinaServer.user(call: ApplicationCall, ctx: DeviceCtx, repo: Repository): AppUser? {
     val token = call.request.header("X-Usuario")
     val c = token?.let { Secure.verify(config.tokenSecret, it) }?.takeIf { it.kind == "us" && it.device == ctx.device.id && it.business == ctx.claims.business }
-    if (c != null) return repo.db.appUserQueries.selectById(c.user).executeAsOneOrNull()?.takeIf { it.active == 1L }
+    if (c != null) return repo.db.appUserQueries.selectById(c.user).executeAsOneOrNull()?.takeIf { com.vitrinapos.data.Hr.canEnter(it) }
         ?: throw ApiError(HttpStatusCode.Unauthorized, "Tu usuario ya no está activo")
     return null
 }
@@ -505,7 +505,7 @@ private fun VitrinaServer.memberAutoUser(call: ApplicationCall, ctx: DeviceCtx, 
     if (Modules.MEMBERSHIPS !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de membresías")
     if (PlanState.valueOf(ent.state) in setOf(PlanState.READ_ONLY, PlanState.SUSPENDED)) throw ApiError(HttpStatusCode.PaymentRequired, "El plan venció: renueva para seguir cobrando")
     val u = user(call, ctx, repo)
-    val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+    val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
     if (users.isNotEmpty() && (u == null || OpRules.permissionFor(Op.SetAutoPay(0, true))!!.none { Rules.can(u, it) }))
         throw ApiError(HttpStatusCode.Forbidden, "No tienes permiso para cobros de membresías")
     return u
@@ -517,7 +517,7 @@ private fun VitrinaServer.manager(call: ApplicationCall): Long {
     if (c.kind == "dueño") return c.business
     val ctx = device(call)
     val repo = tenants.repo(ctx.claims.business)
-    val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+    val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
     val u = user(call, ctx, repo)
     if (users.isEmpty() || (u != null && (Rules.can(u, Permission.USERS) || Rules.can(u, Permission.NETWORK)))) return ctx.claims.business
     throw ApiError(HttpStatusCode.Forbidden, "Solo el administrador maneja los equipos")
@@ -529,7 +529,7 @@ private fun VitrinaServer.fiscalManager(call: ApplicationCall): Pair<Long, Strin
     val (biz, who) = if (c.kind == "dueño") c.business to "Dueño" else {
         val ctx = device(call)
         val repo = tenants.repo(ctx.claims.business)
-        val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+        val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
         val u = user(call, ctx, repo)
         if (users.isNotEmpty() && (u == null || !Rules.can(u, Permission.FISCAL)))
             throw ApiError(HttpStatusCode.Forbidden, "Solo quien maneja la facturación electrónica puede hacer esto")
@@ -553,7 +553,7 @@ private fun VitrinaServer.settingsManager(call: ApplicationCall): Pair<Long, Str
     if (c.kind == "dueño") return c.business to "Dueño"
     val ctx = device(call)
     val repo = tenants.repo(ctx.claims.business)
-    val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+    val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
     val u = user(call, ctx, repo)
     if (users.isNotEmpty() && (u == null || !Rules.can(u, Permission.SETTINGS)))
         throw ApiError(HttpStatusCode.Forbidden, "Solo quien maneja la configuración puede conectar cobros")
@@ -771,8 +771,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val inv = s.control.findInvite(email) { id, hash -> Secure.same(hash, Secure.sha256("$id:${r.code.trim()}")) }
                     ?: throw ApiError(HttpStatusCode.BadRequest, "El código no es correcto o ya venció. Pide otra invitación al administrador.")
                 val (inviteId, biz, userId) = inv
-                val user = s.tenants.repo(biz).db.appUserQueries.selectById(userId).executeAsOneOrNull()?.takeIf { it.active == 1L }
-                    ?: throw ApiError(HttpStatusCode.Forbidden, "Tu usuario en ese negocio está desactivado")
+                val user = s.tenants.repo(biz).db.appUserQueries.selectById(userId).executeAsOneOrNull()?.takeIf { com.vitrinapos.data.Hr.canEnter(it) }
+                    ?: throw ApiError(HttpStatusCode.Forbidden, "Tu usuario en ese negocio está desactivado o no tiene entrada al programa")
                 // Con cuenta: su misma contraseña. Sin cuenta: se crea con la contraseña nueva.
                 val acc = if (s.control.accountByEmail(email) != null) s.checkOwner(email, r.password) else {
                     Secure.passwordProblem(r.password)?.let { throw ApiError(HttpStatusCode.BadRequest, it) }
@@ -801,6 +801,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val repo = s.tenants.repo(ctx.claims.business)
                 val u = repo.db.appUserQueries.selectById(r.userId).executeAsOneOrNull()?.takeIf { it.active == 1L }
                     ?: throw ApiError(HttpStatusCode.NotFound, "Ese usuario no existe o está desactivado")
+                // Recursos Humanos: un empleado sin entrada al programa no tiene PIN ni puede entrar.
+                if (u.usesApp == 0L) throw ApiError(HttpStatusCode.Forbidden, "${u.name} no tiene entrada al programa")
                 // El celular propio de un empleado solo lo usa ese empleado.
                 ctx.device.memberUserId?.let { m -> if (m != u.id) throw ApiError(HttpStatusCode.Forbidden, "Este equipo es personal: solo entra su dueño") }
                 when (val res = repo.pinAttempt(u, r.pin, true)) {
@@ -881,7 +883,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     throw ApiError(HttpStatusCode.PaymentRequired,
                         if (state == PlanState.SUSPENDED) "Este negocio está suspendido. Comunícate con Vitrina POS." else "El plan venció: puedes consultar y respaldar, pero no registrar. Renueva para seguir vendiendo.")
                 var user = s.user(call, ctx, repo)
-                val active = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+                // Los que entran con PIN (un empleado sin entrada al programa no cuenta para el plan ni pide PIN).
+                val active = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
                 // Ventas hechas sin conexión: son de quien vendió (aunque ahora esté otro conectado o ya no esté activo).
                 // En el celular personal de un empleado, solo las suyas.
                 (r.op as? Op.RecordSale)?.takeIf { it.offline && it.userId != null }?.let { sale ->
@@ -897,6 +900,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 if (op is Op.SaveUser && op.id == null && op.active && ent.maxUsers > 0 && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios activos")
+                // Recursos Humanos: dar entrada al programa a un empleado cuenta como un usuario más del plan.
+                if (op is Op.SaveEmployee && op.e.usesApp && op.e.active && ent.maxUsers > 0 && active.none { it.id == op.e.id } && active.size >= ent.maxUsers)
+                    throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios que entran al programa. Puedes registrarlo sin entrada al programa.")
                 Rules.deny(op, user)?.let { throw ApiError(HttpStatusCode.Forbidden, it) }
                 // Sucursales que permite el plan.
                 // Los almacenes (solo guardan, no venden) no cuentan para el límite de sucursales del plan.
@@ -924,6 +930,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (newSlug != null) { if (newSlug.isBlank()) s.control.clearBookingSlug(biz) else s.control.setBookingSlug(newSlug, biz) }
                 if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)
                 if (op is Op.CreateOrder) s.orderExpiry.touch(biz, repo)
+                // Recursos Humanos: al pagar la nómina, cada empleado con correo recibe su volante (sin que haya que hacer nada más).
+                if (op is Op.PayPayroll && !repeated) runCatching { s.sendPayslips(biz, repo, op) }
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))
             }
             get("/cambios") {
@@ -962,6 +970,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val ctx = s.device(call)
                 val name = call.parameters["nombre"].orEmpty()
                 if (!IMAGE_NAME.matches(name)) throw ApiError(HttpStatusCode.BadRequest, "Nombre no válido")
+                // Los documentos de los empleados (cédula, contrato, licencias) no se dan al celular personal de un empleado.
+                if (name.startsWith("hd_") && ctx.device.memberUserId != null) throw ApiError(HttpStatusCode.Forbidden, "Ese documento no se ve desde este equipo")
                 val f = File(s.tenants.repo(ctx.claims.business).imagesDir, name)
                 if (!f.exists()) throw ApiError(HttpStatusCode.NotFound, "No existe la foto")
                 call.respondFile(f)
@@ -1018,7 +1028,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val repo = s.tenants.repo(biz)
                 val u = s.user(call, ctx, repo)
                 val r = call.receive<PayLinkReq>()
-                val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+                val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
                 val need = if (r.target == Payments.TO_RECEIVABLE) Permission.COLLECT else Permission.SELL
                 if (users.isNotEmpty() && (u == null || !Rules.can(u, need))) throw ApiError(HttpStatusCode.Forbidden, "No tienes permiso para cobrar con enlace")
                 val st = repo.currentSettings()
@@ -1083,7 +1093,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (!repo.settings.value.fiscalCertOnClients) throw ApiError(HttpStatusCode.Forbidden, "El administrador no permite firmar sin internet en los equipos")
                 // La firma legal del negocio: nunca a un celular personal de empleado, y solo con el PIN de quien maneja la facturación.
                 if (ctx.device.memberUserId != null) throw ApiError(HttpStatusCode.Forbidden, "Un celular personal no guarda la firma del negocio")
-                val users = repo.db.appUserQueries.selectAll().executeAsList().filter { it.active == 1L }
+                val users = com.vitrinapos.data.Hr.loginUsers(repo.db.appUserQueries.selectAll().executeAsList())
                 val who = s.user(call, ctx, repo)
                 if (users.isNotEmpty() && (who == null || !Rules.can(who, Permission.FISCAL)))
                     throw ApiError(HttpStatusCode.Forbidden, "Para copiar el certificado a este equipo entra con el PIN de quien maneja la facturación electrónica")
@@ -1220,6 +1230,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val repo = s.tenants.repo(biz)
                 val user = repo.db.appUserQueries.selectById(r.userId).executeAsOneOrNull()?.takeIf { it.active == 1L }
                     ?: throw ApiError(HttpStatusCode.NotFound, "Ese usuario no existe o está desactivado")
+                if (user.usesApp == 0L) throw ApiError(HttpStatusCode.BadRequest, "${user.name} no tiene entrada al programa: enciéndela en su ficha (Recursos Humanos)")
                 val owner = s.control.business(biz)!!.accountId
                 if (s.control.accountByEmail(email)?.first?.id == owner) throw ApiError(HttpStatusCode.BadRequest, "Ese es el correo del dueño de la cuenta")
                 if (s.control.members(biz).any { it.email == email && it.userId != user.id && it.status == "ACTIVO" })

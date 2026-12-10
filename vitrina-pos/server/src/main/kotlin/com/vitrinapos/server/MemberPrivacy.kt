@@ -12,11 +12,14 @@ import kotlinx.serialization.json.longOrNull
  * cédula, dirección, contacto de emergencia, notas ni PIN, salvo el de los administradores). La nómina completa no le llega.
  */
 object MemberPrivacy {
-    private val own = setOf("timeClock", "advance", "vacation", "payrollAdjust", "commissionPay", "severance")
+    private val own = setOf("timeClock", "advance", "vacation", "payrollAdjust", "commissionPay", "severance", "hrEvent", "hrDoc", "hrOvertime")
     private val hidden = mapOf(
         "salary" to JsonPrimitive(0), "salesPct" to JsonPrimitive(0.0), "payFreq" to JsonPrimitive("QUINCENAL"),
         "cedula" to JsonPrimitive(""), "address" to JsonPrimitive(""), "phone" to JsonPrimitive(""),
         "emergencyName" to JsonPrimitive(""), "emergencyPhone" to JsonPrimitive(""), "notes" to JsonPrimitive(""),
+        // Recursos Humanos (59): cumpleaños, correo, contrato, cómo cobra, su cuenta y su seguridad social.
+        "birthday" to JsonPrimitive(""), "email" to JsonPrimitive(""), "contract" to JsonPrimitive("FIJO"), "payMethod" to JsonPrimitive("EFECTIVO"),
+        "bankName" to JsonPrimitive(""), "bankAccount" to JsonPrimitive(""), "nss" to JsonPrimitive(""), "afp" to JsonPrimitive(""), "ars" to JsonPrimitive(""),
     )
     private val pin = mapOf("pinHash" to JsonPrimitive(""))
 
@@ -24,8 +27,12 @@ object MemberPrivacy {
         "Pagó la nómina", "Bono en la nómina", "Descuento en la nómina", "Dio un avance", "Vacaciones", "Anuló vacaciones",
         "Corrigió la asistencia", "Cambió el horario o la comisión", "Pagó comisión", "Cambió la ficha de un usuario",
         "Pagó TSS", "Pagó INFOTEP", "Pagó IR-3", "Anuló un pago a la TSS", "Liquidó a un empleado", "Firmó el recibo de descargo", "Cambió una firma",
+        // Recursos Humanos (59)
+        "Registró un empleado", "Cambió la ficha de un empleado", "Dio un préstamo", "Dio un aumento", "Recibió un pago de préstamo", "Anotó horas extras",
+        "Quitó horas extras", "Agregó un documento de un empleado", "Quitó un documento de un empleado", "Pidió ", "Dio vacaciones", "Dio licencia",
+        "Dio permiso", "Aprobó ", "No aprobó ", "Quitó vacaciones", "Quitó licencia", "Quitó permiso",
     )
-    private val hrNotes = listOf("Nómina ", "Avance a ", "Liquidación de ", "Comisión · ", "Regalía pascual · ", "Pago TSS", "Pago INFOTEP", "Pago IR-3")
+    private val hrNotes = listOf("Nómina ", "Avance a ", "Préstamo a ", "Pago de préstamo de ", "Pago de avance de ", "Liquidación de ", "Comisión · ", "Regalía pascual · ", "Pago TSS", "Pago INFOTEP", "Pago IR-3")
 
     private fun JsonObject.long(k: String) = this[k]?.jsonPrimitive?.longOrNull
 

@@ -90,9 +90,9 @@ class BonusShots {
         runBlocking { g.repo.bonuses(year).first { it.name == "María Pérez" }.let { g.repo.payBonus(it, year, it.amount) } }
         val pedro = g.repo.db.appUserQueries.selectAll().executeAsList().first { it.name == "Pedro López" }.id
         val shots = listOf<Triple<String, Pair<Int, Int>, (AppState) -> Unit>>(
-            Triple("regalia-pc", 1440 to 900) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 2; it.open(Screen.Employees) },
-            Triple("regalia-cel", 412 to 1300) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 2; it.open(Screen.Employees) },
-            Triple("regalia-dialogo-cel", 412 to 880) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 2; com.vitrinapos.ui.screens.EmployeesPreview.bonusOpen = pedro; it.open(Screen.Employees) },
+            Triple("regalia-pc", 1440 to 900) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 6; it.open(Screen.Employees) },
+            Triple("regalia-cel", 412 to 1300) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 6; it.open(Screen.Employees) },
+            Triple("regalia-dialogo-cel", 412 to 880) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 6; com.vitrinapos.ui.screens.EmployeesPreview.bonusOpen = pedro; it.open(Screen.Employees) },
         )
         for ((name, size, act) in shots) {
             val (w, h) = size

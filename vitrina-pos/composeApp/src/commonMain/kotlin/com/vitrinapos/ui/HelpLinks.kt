@@ -51,6 +51,8 @@ object HelpLinks {
         Screen.MoneyFlow -> "3.10"
         Screen.ScaleLabels -> "5.2"
         Screen.ScaleDevice -> "5.3"
+        Screen.Employees, is Screen.EmployeeForm, is Screen.EmployeeFile, Screen.EmployeeAdvances -> "8.1"
+        Screen.MyLeave, Screen.EmployeeVacations -> "8.2"
         else -> null
     }
 

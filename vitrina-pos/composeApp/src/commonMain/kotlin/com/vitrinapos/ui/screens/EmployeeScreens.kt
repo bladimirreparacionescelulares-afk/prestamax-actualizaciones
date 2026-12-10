@@ -138,7 +138,7 @@ private fun rememberToday(app: AppState): Pair<List<TimeClock>, Long> {
 // ---------- Ponchar en "¿Quién va a usar la app?" ----------
 
 /** Hay empleados con horario: sale la pestaña Ponchar. */
-fun showsPunch(users: List<AppUser>) = users.any { it.active == 1L && WorkSchedule.parse(it.schedule).isSet }
+fun showsPunch(users: List<AppUser>) = users.any { com.vitrinapos.data.Hr.canEnter(it) && WorkSchedule.parse(it.schedule).isSet }
 
 /** La lista para ponchar: cada empleado con su estado de hoy. Al tocarlo se elige qué marcar y luego pone su PIN. */
 @Composable
@@ -421,27 +421,38 @@ object EmployeesPreview { var tab = 0; var punch = false; var bonusOpen: Long? =
 @Composable
 fun EmployeesScreen() {
     val app = LocalAppState.current
+    // Recursos Humanos: Empleados · Asistencia · Permisos y vacaciones · Comisiones · Nómina · Préstamos · Regalía.
+    val pay = app.hrPay()
+    val tabs = listOfNotNull(
+        0 to "Empleados", (1 to "Asistencia").takeIf { app.hrStaff() }, 2 to "Permisos y vacaciones",
+        (3 to "Comisiones").takeIf { pay }, (4 to "Nómina").takeIf { pay }, (5 to "Préstamos").takeIf { pay }, (6 to "Regalía").takeIf { pay },
+    )
     var tab by remember { mutableIntStateOf(EmployeesPreview.tab.also { EmployeesPreview.tab = 0 }) }
     var range by remember { mutableIntStateOf(if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1) }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Empleados", subtitle = "Asistencia, comisiones, regalía y nómina", onBack = { app.back() })
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Asistencia", "Comisiones", "Regalía", "Nómina").forEachIndexed { i, t ->
-                val on = i == tab
-                Box(
-                    Modifier.clip(RoundedCornerShape(99.dp)).background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                        .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(99.dp))
-                        .clickable { tab = i }.padding(horizontal = 14.dp, vertical = 8.dp),
-                ) { Text(t, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+    val pending = pendingLeaves(app)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 900.dp
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = if (wide) 14.dp else 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.IconButton(onClick = { app.back() }) { Text("←", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                Text("Recursos Humanos", fontWeight = FontWeight.ExtraBold, fontSize = if (wide) 24.sp else 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (wide) com.vitrinapos.ui.HelpButton("8.1")
+                if (app.hrStaff()) Button(onClick = { app.open(Screen.EmployeeForm()) }, modifier = Modifier.height(if (wide) 44.dp else 38.dp), shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = if (wide) 18.dp else 12.dp)) {
+                    Text(if (wide) "+ Nuevo empleado" else "+ Nuevo", fontWeight = FontWeight.ExtraBold, fontSize = if (wide) 15.sp else 13.sp, maxLines = 1)
+                }
             }
-        }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = maxWidth >= 900.dp
-            when (tab) {
-                0 -> AttendanceTab(wide, range) { range = it }
-                1 -> CommissionsTab(wide, range) { range = it }
-                2 -> BonusTab(wide)
-                else -> PayrollTab(wide)
+            PillTabs(tabs.map { (i, t) -> i to if (i == 2 && pending > 0) "$t · $pending" else t }, tab, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 10.dp)) { tab = it }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    1 -> AttendanceTab(wide, range) { range = it }
+                    2 -> LeavesTab(wide)
+                    3 -> CommissionsTab(wide, range) { range = it }
+                    4 -> PayrollTab(wide)
+                    5 -> LoansTab(wide)
+                    6 -> BonusTab(wide)
+                    else -> HrEmployeesTab(wide)
+                }
             }
         }
     }

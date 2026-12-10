@@ -29,7 +29,9 @@ CREATE TABLE advance (
   paidBack INTEGER NOT NULL DEFAULT 0,
   note TEXT NOT NULL DEFAULT '',
   byUser TEXT NOT NULL DEFAULT '',
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  -- Recursos Humanos (59): AVANCE o PRESTAMO (los dos se descuentan en cuotas de la nómina).
+  kind TEXT NOT NULL DEFAULT 'AVANCE'
 );
 
 CREATE TABLE vacation (
@@ -40,7 +42,15 @@ CREATE TABLE vacation (
   days INTEGER NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   voided INTEGER NOT NULL DEFAULT 0,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  -- Recursos Humanos (59): permisos y vacaciones en la misma tabla. kind: VACACIONES, LICENCIA (médica) o PERSONAL;
+  -- status: PEDIDO (lo pidió el empleado desde su sesión), APROBADO o NEGADO. Las de antes son vacaciones aprobadas.
+  kind TEXT NOT NULL DEFAULT 'VACACIONES',
+  status TEXT NOT NULL DEFAULT 'APROBADO',
+  halfDay INTEGER NOT NULL DEFAULT 0,
+  byUser TEXT NOT NULL DEFAULT '',
+  decidedBy TEXT NOT NULL DEFAULT '',
+  decidedAt INTEGER
 );
 
 CREATE TABLE govPayment (
@@ -110,8 +120,25 @@ UPDATE advance SET paidBack = paidBack + ? WHERE id = ?;
 advancesBetween:
 SELECT * FROM advance WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt;
 
+-- Las vacaciones tomadas (aprobadas): lo que cuenta para lo que le queda, la liquidación y la asistencia.
 vacations:
+SELECT * FROM vacation WHERE voided = 0 AND kind = 'VACACIONES' AND status = 'APROBADO' ORDER BY fromDay DESC;
+
+-- Recursos Humanos (59): todos los permisos y vacaciones (también los pedidos y los negados).
+leaves:
 SELECT * FROM vacation WHERE voided = 0 ORDER BY fromDay DESC;
+
+leaveById:
+SELECT * FROM vacation WHERE id = ?;
+
+leaveInsert:
+INSERT INTO vacation(userId, fromDay, toDay, days, note, createdAt, kind, status, halfDay, byUser, decidedBy, decidedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+leaveDecide:
+UPDATE vacation SET status = ?, decidedBy = ?, decidedAt = ? WHERE id = ?;
+
+advanceInsertKind:
+INSERT INTO advance(userId, userName, amount, installments, paidBack, note, byUser, createdAt, kind) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?);
 
 vacationInsert:
 INSERT INTO vacation(userId, fromDay, toDay, days, note, createdAt) VALUES (?, ?, ?, ?, ?, ?);

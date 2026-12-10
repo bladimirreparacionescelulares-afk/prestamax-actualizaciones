@@ -58,8 +58,13 @@ object OpRules {
         is Op.ReissueEcf -> listOf(Permission.FISCAL, Permission.VOID_SALES)
         // Un equipo solo libera sus propios números (se le pone su equipo al recibirla).
         is Op.ReleaseFiscalBlocks -> null
-        is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches, is Op.SetUserProfile, is Op.SetUserWork, is Op.ClockFix, is Op.MarkCommissionPaid,
-        is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.SaveVacation, is Op.PaySeverance, is Op.SignSeverance -> listOf(Permission.USERS)
+        is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches -> listOf(Permission.USERS)
+        // Recursos Humanos (59): cada parte con su permiso; "Usuarios y permisos" sigue pudiéndolo todo (como antes).
+        is Op.SetUserProfile, is Op.ClockFix -> listOf(Permission.HR_STAFF, Permission.USERS)
+        is Op.SaveVacation -> listOf(Permission.HR_LEAVE, Permission.USERS)
+        is Op.SetUserWork, is Op.MarkCommissionPaid, is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.PaySeverance, is Op.SignSeverance ->
+            listOf(Permission.HR_PAY, Permission.USERS)
+        is Op.HrOp -> HrBook.permissionFor(op)
         // Lo de la TSS y la DGII: quien lleva la contabilidad o la nómina.
         is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
@@ -98,6 +103,7 @@ object OpRules {
         is Op.MarkCommissionPaid -> op.bank
         is Op.PayGovernment -> op.bank
         is Op.PaySeverance -> op.bank
+        is Op.RepayAdvance -> op.bank
         else -> null
     }
 
@@ -116,9 +122,12 @@ object OpRules {
         if (cloudOnly(op)) return "Los cobros con tarjeta los anota la nube"
         if (user == null) return null
         if (user.active != 1L) return "Tu usuario está desactivado"
+        // Recursos Humanos: un empleado sin entrada al programa no hace nada en el programa (no tiene PIN ni sesión).
+        if (user.usesApp == 0L) return "Ese empleado no entra al programa"
         if (op is Op.SaveUser && op.id == user.id && op.role == user.role && op.active && op.name.trim() == user.name) return null
-        // Ponchar: cada quien por sí mismo (con su PIN); por otro, solo quien maneja los usuarios.
-        if (op is Op.ClockPunch && op.userId != user.id && !can(user, Permission.USERS)) return "Cada quien poncha con su propio PIN"
+        // Ponchar: cada quien por sí mismo (con su PIN); por otro, solo quien maneja los usuarios o Recursos Humanos.
+        if (op is Op.ClockPunch && op.userId != user.id && !can(user, Permission.USERS) && !can(user, Permission.HR_STAFF)) return "Cada quien poncha con su propio PIN"
+        if (op is Op.HrOp) HrBook.deny(op, user)?.let { return it }
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
@@ -220,6 +229,16 @@ object OpRules {
             is Op.VoidGovPayment -> op.copy(by = name, deviceId = deviceId)
             is Op.PaySeverance -> op.copy(by = name, deviceId = deviceId)
             is Op.SignSeverance -> op.copy(by = name)
+            // Recursos Humanos: a nombre de quien lo hizo (y el pedido de permiso, de quien lo pide si no maneja permisos).
+            is Op.SaveEmployee -> op.copy(by = name)
+            is Op.SaveLeave -> op.copy(by = name, userId = if (op.request && user != null && !can(user, Permission.HR_LEAVE) && !can(user, Permission.USERS)) user.id else op.userId)
+            is Op.DecideLeave -> op.copy(by = name)
+            is Op.VoidLeave -> op.copy(by = name)
+            is Op.GiveRaise -> op.copy(by = name)
+            is Op.RepayAdvance -> op.copy(by = name, deviceId = deviceId)
+            is Op.SaveOvertime -> op.copy(by = name)
+            is Op.SaveHrDoc -> op.copy(by = name)
+            is Op.MarkPayslipSent -> op.copy(by = name)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
             is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op

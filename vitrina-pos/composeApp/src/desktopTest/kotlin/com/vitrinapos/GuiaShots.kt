@@ -124,7 +124,8 @@ class GuiaShots {
             "pantalla" -> pantalla()
             "caja" -> caja()
             "areas" -> areas()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas() }
+            "rrhh" -> rrhh()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh() }
         }
     }
 
@@ -192,6 +193,24 @@ class GuiaShots {
         val uid = runBlocking { repo.orderById(sent)!!.uid }
         app("caja-enviado-celular", 412, 880, "Luis", 0..560) { a -> a.selectTab(Screen.Pos); a.open(Screen.OrderSent(uid)) }
         repo.close()
+    }
+
+    /** 8.1 a 8.3: Recursos Humanos (los empleados de Repuestos Sánchez, la ficha, permisos y vacaciones, el préstamo y el volante). */
+    private fun rrhh() {
+        val x = HrShots.sample()
+        val g = x.g
+        shoot(g, "rrhh-empleados-pc", 1280, 760, 0..620) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 0; it.open(Screen.Employees) }
+        shoot(g, "rrhh-nuevo-celular", 412, 1180, 0..1120) {
+            com.vitrinapos.ui.screens.HrPreview.prefill = com.vitrinapos.data.EmployeeDraft(null, "Pedro Gómez Lara", "809-555-0145", "1996-03-14", "", "Delivery",
+                g.repo.areas.value.firstOrNull()?.id, Time.startOfDay(LocalDate(2026, 4, 2)), emergencyName = "Rosa", emergencyPhone = "829-555-0101",
+                pay = com.vitrinapos.data.EmployeePay(1_800_000, 0.0, com.vitrinapos.data.Bonus.FORTNIGHTLY, com.vitrinapos.data.Hr.TRANSFER, "Banreservas", "9600123344410", "001-1234567-8", "01234567", "Popular", "Humano"))
+            it.open(Screen.EmployeeForm())
+        }
+        shoot(g, "rrhh-ficha-celular", 412, 1240, 0..1120) { it.open(Screen.EmployeeFile(x.carla)) }
+        shoot(g, "rrhh-permisos-pc", 1280, 760, 0..640) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 2; it.open(Screen.Employees) }
+        shoot(g, "rrhh-prestamo-celular", 412, 1000) { com.vitrinapos.ui.screens.HrPreview.dialog = "prestamo"; com.vitrinapos.ui.screens.HrPreview.amount = "9000"; it.open(Screen.EmployeeFile(x.carla)) }
+        shoot(g, "rrhh-volante-celular", 412, 1000) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 4; com.vitrinapos.ui.screens.PayrollPreview.openUser = x.carla; it.open(Screen.Employees) }
+        g.repo.close()
     }
 
     /** 1.8: áreas del negocio (el colmado y la ferretería de La Esquina, un solo RNC). */

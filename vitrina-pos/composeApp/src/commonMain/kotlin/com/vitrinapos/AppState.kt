@@ -170,6 +170,12 @@ sealed interface Screen {
     data object EmployeeAdvances : Screen
     data object EmployeeVacations : Screen
     data class EmployeeAttendance(val id: Long) : Screen
+    /** Recursos Humanos: Nuevo empleado ([id] null) o editar su ficha. */
+    data class EmployeeForm(val id: Long? = null) : Screen
+    /** Recursos Humanos: la ficha del empleado (Resumen, Pagos, Permisos, Documentos, Historial). */
+    data class EmployeeFile(val id: Long, val tab: Int = 0) : Screen
+    /** Mis vacaciones y permisos: lo que pide el empleado desde su sesión. */
+    data object MyLeave : Screen
     data class Severance(val id: Long) : Screen
     data object PaymentsReceived : Screen
     data class Dgii606(val year: Int, val month: Int) : Screen
@@ -342,7 +348,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Sin usuarios configurados todo está permitido; con usuarios, según el rol de quien entró. */
     fun can(p: com.vitrinapos.data.Permission): Boolean {
-        if (repo.users.value.none { it.active == 1L }) return true
+        if (com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty()) return true
         val cur = repo.currentUser.value ?: return false
         // Se usa la copia más reciente del usuario: si el administrador le cambia los permisos, aplican al momento.
         val u = repo.users.value.firstOrNull { it.id == cur.id } ?: cur
@@ -765,7 +771,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val canSellNoStock: Boolean get() {
         // Nunca por defecto: el administrador (o la tienda sin usuarios) solo si Configuración lo permite;
         // los demás, con el permiso que les dé el administrador.
-        val noUsers = repo.users.value.none { it.active == 1L }
+        val noUsers = com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty()
         val admin = repo.currentUser.value?.role == com.vitrinapos.data.Roles.ADMIN
         if (noUsers || admin) return repo.settings.value.adminNoStock && can(com.vitrinapos.data.Permission.SELL_NO_STOCK)
         return can(com.vitrinapos.data.Permission.SELL_NO_STOCK)
@@ -850,7 +856,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Hace falta el PIN de un administrador (hay usuarios y quien entró no es administrador). */
     val needsAdminAuth: Boolean get() {
-        if (repo.users.value.none { it.active == 1L }) return false
+        if (com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty()) return false
         return repo.currentUser.value?.role != com.vitrinapos.data.Roles.ADMIN
     }
 
@@ -1289,9 +1295,13 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.ScaleLabels -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
         // La báscula es de cada equipo (como la impresora): la puede conectar quien vende.
         Screen.ScaleDevice -> listOf(Permission.SETTINGS, Permission.SELL)
-        Screen.Employees, is Screen.EmployeeAttendance, is Screen.Severance -> listOf(Permission.USERS)
+        // Recursos Humanos: cada parte con su permiso; "Usuarios y permisos" sigue viéndolo todo.
+        Screen.Employees, is Screen.EmployeeFile -> listOf(Permission.HR_STAFF, Permission.HR_LEAVE, Permission.HR_PAY, Permission.USERS)
+        is Screen.EmployeeForm, is Screen.EmployeeAttendance -> listOf(Permission.HR_STAFF, Permission.USERS)
+        is Screen.Severance -> listOf(Permission.HR_PAY, Permission.USERS)
         Screen.Accounting -> listOf(Permission.REPORTS)
-        Screen.EmployeeAdvances, Screen.EmployeeVacations -> listOf(Permission.USERS)
+        Screen.EmployeeAdvances -> listOf(Permission.HR_PAY, Permission.USERS)
+        Screen.EmployeeVacations -> listOf(Permission.HR_LEAVE, Permission.USERS)
         Screen.PaymentsReceived -> listOf(Permission.SALES_HISTORY, Permission.SETTINGS)
         Screen.Cash -> listOf(Permission.CASH)
         // Caja y bancos: quien maneja la caja la ve (sin los saldos de los bancos); los bancos, con su permiso.

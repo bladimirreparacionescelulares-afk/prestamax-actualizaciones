@@ -473,6 +473,16 @@ class CloudClient(
         }
     }
 
+    override suspend fun downloadImage(name: String): ByteArray? = try {
+        checkLink()
+        val token = ensureDeviceToken()
+        withContext(repo.platform.io) { http(baseUrl, "GET", "/v1/fotos/" + enc(File(name).name), null, null, token, null, 30_000) }
+    } catch (e: HttpStatusException) {
+        if (e.code == 404) null else throw e
+    } catch (e: IOException) {
+        throw OfflineException("Sin internet: el documento se ve cuando vuelva la conexión.")
+    }
+
     /** Fotos elegidas sin conexión: se suben al volver la red. */
     private suspend fun flushPhotos() {
         for (name in repo.pendingPhotos()) {

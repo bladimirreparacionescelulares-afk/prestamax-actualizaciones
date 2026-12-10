@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -131,6 +132,7 @@ private val sideItems = listOf(
     NavItem(Screen.GiftCards, "Tarjetas de regalo", Icons.Rounded.CardGiftcard),
     NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart),
     NavItem(Screen.Labels, "Etiquetas", Icons.Rounded.QrCode2),
+    NavItem(Screen.Employees, "Recursos Humanos", Icons.Rounded.Badge),
     NavItem(Screen.Banks, "Caja y bancos", Icons.Rounded.AccountBalance),
     NavItem(Screen.PharmaTv, "Pantalla para clientes", Icons.Rounded.Tv),
     NavItem(Screen.Network, "Trabajo en red", Icons.Rounded.Lan),
@@ -186,7 +188,8 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
             LaunchedEffect(graph.cloud) {
                 graph.cloud?.needPin?.collect { app.lockNow(); app.toast("Vuelve a escribir tu PIN") }
             }
-            val activeUsers = users.filter { it.active == 1L }
+            // Los que entran con PIN (un empleado sin entrada al programa nunca sale aquí).
+            val activeUsers = com.vitrinapos.data.Hr.loginUsers(users)
             // Si cambian los datos del usuario (rol, activo) se usan los nuevos; si lo desactivan, sale.
             LaunchedEffect(users) {
                 val u = app.repo.currentUser.value ?: return@LaunchedEffect
@@ -456,6 +459,9 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.EmployeeAdvances -> AdvancesScreen()
         Screen.EmployeeVacations -> VacationsScreen()
         is Screen.EmployeeAttendance -> EmployeeAttendanceScreen(screen.id)
+        is Screen.EmployeeForm -> com.vitrinapos.ui.screens.EmployeeFormScreen(screen.id)
+        is Screen.EmployeeFile -> com.vitrinapos.ui.screens.EmployeeFileScreen(screen.id, screen.tab)
+        Screen.MyLeave -> com.vitrinapos.ui.screens.MyLeaveScreen()
         is Screen.Severance -> SeveranceScreen(screen.id)
         Screen.PaymentsReceived -> PaymentsReceivedScreen()
         is Screen.Dgii606 -> Dgii606Screen(screen.year, screen.month)
@@ -686,6 +692,15 @@ private fun SideBar(app: AppState) {
                     if (item.screen == Screen.OrdersToCharge) {
                         val open by app.repo.openOrders.collectAsState()
                         val n = open.count { it.branchId == app.repo.branchId }
+                        if (n > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(n.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 7.dp, vertical = 2.dp))
+                        }
+                    }
+                    // Recursos Humanos: los pedidos de permisos y vacaciones por aprobar.
+                    if (item.screen == Screen.Employees) {
+                        val n = com.vitrinapos.ui.screens.pendingLeaves(app)
                         if (n > 0) {
                             Spacer(Modifier.width(6.dp))
                             Text(n.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,

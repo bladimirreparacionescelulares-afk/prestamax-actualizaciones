@@ -15,11 +15,14 @@ const val PROTOCOL_VERSION = 1
  * lo mandan (0).
  * - 2: Vender y cobrar en caja (los pedidos y anotar los equipos).
  * - 3: Áreas del negocio (crear áreas y asignar productos, equipos y empleados).
+ * - 4: Recursos Humanos (empleados sin entrada, permisos y vacaciones, préstamos, aumentos y documentos).
  */
-const val NET_LEVEL = 3
+const val NET_LEVEL = 4
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
+/** Desde este nivel el principal entiende Recursos Humanos. */
+const val NET_LEVEL_HR = 4
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

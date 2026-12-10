@@ -124,7 +124,7 @@ private fun adminItems(withReports: Boolean): List<ModuleItem> = listOfNotNull(
         count = { if (it.can(com.vitrinapos.data.Permission.BANKS)) it.repo.pendingTransfers.value.toInt() else 0 }),
     ModuleItem("Reportes", Icons.Rounded.BarChart, Screen.Reports).takeIf { withReports },
     ModuleItem("Cuentas por pagar", Icons.Rounded.LocalShipping, Screen.Payables),
-    ModuleItem("Empleados", Icons.Rounded.Badge, Screen.Employees),
+    ModuleItem("Recursos Humanos", Icons.Rounded.Badge, Screen.Employees, count = { com.vitrinapos.ui.screens.pendingLeavesNow(it) }),
     ModuleItem("Usuarios y permisos", Icons.Rounded.SwitchAccount, Screen.Users),
     ModuleItem("Facturación electrónica", Icons.Rounded.Receipt, Screen.Fiscal, visible = { it.planHas("facturacion") }),
     ModuleItem("Configuración", Icons.Rounded.Settings, Screen.Settings),

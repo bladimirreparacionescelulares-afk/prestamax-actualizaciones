@@ -65,7 +65,7 @@ internal object CartKeeper {
         val firstTime = restoreTried.compareAndSet(false, true)
         if (firstTime && fresh(saved)) {
             // Sin usuarios configurados se recupera al momento; con usuarios, cuando entra alguien y solo si es quien la hacía.
-            val noUsers = repo.users.value.none { it.active == 1L }
+            val noUsers = com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty()
             val who = if (noUsers) null else repo.currentUser.filterNotNull().first().id
             if (who == saved!!.userId && app.cart.isEmpty()) restore(app, saved)
         }
