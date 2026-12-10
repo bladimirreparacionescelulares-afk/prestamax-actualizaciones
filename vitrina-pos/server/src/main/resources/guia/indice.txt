@@ -67,7 +67,17 @@ fecha = Diciembre 2026
 - 8.2-permisos-y-vacaciones.md
 - 8.3-prestamos-y-volantes.md
 
-9 | #5f6b68 | Farmacia · Lavadero · Masajes | cada negocio, su capítulo
+9 | #5f6b68 | Farmacia · Taller · Lavadero · Masajes | cada negocio, su capítulo
+- 9.1-farmacia-vender-con-seguro.md
+- 9.2-farmacia-reclamaciones-y-glosas.md
+- 9.3-farmacia-lotes-y-vencimientos.md
+- 9.4-farmacia-controlados-y-pedido.md
+- 9.5-taller-de-reparacion.md
+- 9.6-lavadero-turnos-y-lavadores.md
+- 9.7-lavadero-membresias-y-sellos.md
+- 9.8-masajes-agenda-y-terapeutas.md
+- 9.9-masajes-paquetes-y-membresias.md
+- 9.10-reservas-en-linea.md
 
 10 | #16201d | Sin internet, copias y seguridad | qué hacer si…
 - 10.1-trabajar-sin-internet.md

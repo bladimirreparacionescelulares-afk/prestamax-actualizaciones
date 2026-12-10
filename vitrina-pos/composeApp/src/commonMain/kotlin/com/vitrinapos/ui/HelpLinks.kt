@@ -35,6 +35,7 @@ object HelpLinks {
             "modulos" -> "1.1"
             "datos" -> "10.3"
             "actualizaciones" -> "10.4"
+            "seguros" -> "9.1"
             else -> "1.6"
         }
         Screen.Checkout -> "2.2"
@@ -60,6 +61,16 @@ object HelpLinks {
         Screen.FiscalDocs -> "6.4"
         Screen.FiscalReceived, is Screen.FiscalReceivedDetail, Screen.FiscalServices -> "6.5"
         Screen.DgiiReports, is Screen.Dgii606 -> "6.6"
+        // 9 · Farmacia, taller, lavadero y masajes.
+        Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> "9.2"
+        Screen.Expiry -> "9.3"
+        Screen.ControlledBook, Screen.Reorder -> "9.4"
+        Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses -> "9.5"
+        Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashWashers, Screen.WashSetup, Screen.WashServices -> "9.6"
+        Screen.WashMembers, Screen.WashPlans -> "9.7"
+        Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders -> "9.8"
+        Screen.Spa, Screen.Memberships, is Screen.SessionTicket -> "9.9"
+        Screen.Bookings, is Screen.BookingForm -> "9.10"
         else -> null
     }
 

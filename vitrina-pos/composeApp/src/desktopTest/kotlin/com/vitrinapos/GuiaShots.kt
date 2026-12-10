@@ -127,7 +127,8 @@ class GuiaShots {
             "rrhh" -> rrhh()
             "parte6" -> parte6()
             "parte10" -> parte10()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte6(); parte10() }
+            "parte9" -> parte9()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte6(); parte9(); parte10() }
         }
     }
 
@@ -410,6 +411,238 @@ class GuiaShots {
         shoot(g2, "sin-internet-pc", 1280, 800, 0..320, frames = 80) { it.selectTab(Screen.Home) }
         g2.becomeSolo()
         r2.close()
+    }
+
+    /**
+     * 9 · Cada negocio, su capítulo: una farmacia (seguros, lotes, controlados, pedido), una tienda de celulares con taller,
+     * un lavadero (turnos, socios y reservas) y un centro de masajes (agenda y paquetes).
+     */
+    private fun parte9() {
+        val day = 86_400_000L
+        // ---- Farmacia ----
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-farmacia").toString())
+        val fg = AppGraph(DesktopPlatform())
+        var humano = 0L
+        var claimId = 0L
+        lateinit var insCart: List<CartLine>
+        runBlocking {
+            val r = fg.repo
+            r.saveSettings(BusinessType.PHARMACY.apply(r.settings.value).copy(businessName = "Farmacia Los Ángeles", onboarded = true, currencySymbol = "RD$",
+                taxId = "131-22345-6", requireCash = false, regent = "Lic. María Gómez (exequátur 4455-10)"))
+            r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
+            humano = r.saveInsurer(null, "ARS Humano", "101-00000-0", 70, 45, "FAR-20931", "https://portal.ejemplo.com", false, true)
+            val universal = r.saveInsurer(null, "ARS Universal", "", 70, 30, "", "", true, true)
+            r.saveInsurer(null, "SENASA", "", 80, 60, "", "", true, true)
+            val caribe = r.saveSupplier(null, "Distribuidora Caribe", "", "8095550000", "", "", "", "")
+            fun d(n: String, c: String, cost: Long, price: Long, drug: com.vitrinapos.data.DrugInfo, tax: Boolean = false) =
+                ProductDraft(null, n, c, null, caribe, cost, price, 0.0, 10.0, "und", tax, true, null, "", drug = drug)
+            val coz = r.saveProduct(d("Cozaar 50 mg", "COZ-50", 70_000, 135_000, com.vitrinapos.data.DrugInfo("Losartán potásico", "50 mg", "Tabletas", "MSD")))
+            val los = r.saveProduct(d("Losartán 50 mg · caja 30", "LOS-50", 31_000, 65_000, com.vitrinapos.data.DrugInfo("Losartán potásico", "50 mg", "Tabletas", "Lab. Rowe")))
+            val met = r.saveProduct(d("Metformina 850 mg · caja 30", "MET-85", 21_000, 42_000, com.vitrinapos.data.DrugInfo("Metformina", "850 mg", "Tabletas", "Lab. Rowe")))
+            val amx = r.saveProduct(d("Amoxicilina 500 mg", "AMX-500", 14_500, 29_000, com.vitrinapos.data.DrugInfo("Amoxicilina", "500 mg", "Cápsulas", "Lab. Rowe")))
+            val ibu = r.saveProduct(d("Ibuprofeno 400 mg", "IBU-400", 4_500, 12_000, com.vitrinapos.data.DrugInfo("Ibuprofeno", "400 mg", "Tabletas", "Lab. Rowe")))
+            val clo = r.saveProduct(d("Clonazepam 2 mg", "CLO-2", 24_000, 48_000, com.vitrinapos.data.DrugInfo("Clonazepam", "2 mg", "Tabletas", "Roche", rx = true,
+                controlled = com.vitrinapos.data.Controlled.PSICO)))
+            val dic = r.saveProduct(d("Diclofenaco gel", "DIC-G", 19_500, 39_000, com.vitrinapos.data.DrugInfo("Diclofenaco", "1 %", "Gel", "Novartis")))
+            val crema = r.saveProduct(d("Crema hidratante 200 ml", "CRE-1", 19_000, 38_000, com.vitrinapos.data.DrugInfo("", "", "", ""), tax = true))
+            fun t(days: Int) = Time.startOfDay(Time.now() + days * day)
+            r.savePurchase(null, "Distribuidora Caribe", "", "", Time.now(), listOf(
+                com.vitrinapos.data.PurchaseLine(coz, 34.0, 70_000, lots = listOf(com.vitrinapos.data.LotIn("C7700", t(18), 6.0), com.vitrinapos.data.LotIn("C7781", t(520), 28.0))),
+                com.vitrinapos.data.PurchaseLine(los, 60.0, 31_000, lots = listOf(com.vitrinapos.data.LotIn("L2311", t(25), 6.0), com.vitrinapos.data.LotIn("L2405", t(480), 54.0))),
+                com.vitrinapos.data.PurchaseLine(met, 50.0, 21_000, lots = listOf(com.vitrinapos.data.LotIn("M3290", t(12), 10.0), com.vitrinapos.data.LotIn("M3302", t(400), 40.0))),
+                com.vitrinapos.data.PurchaseLine(dic, 5.0, 19_500, lots = listOf(com.vitrinapos.data.LotIn("D5521", t(-8), 5.0))),
+                com.vitrinapos.data.PurchaseLine(crema, 12.0, 19_000),
+            ), 0, "Contado", "")
+            r.savePurchase(null, "Farmacéutica del Este", "", "", Time.now(), listOf(
+                com.vitrinapos.data.PurchaseLine(amx, 30.0, 14_500, lots = listOf(com.vitrinapos.data.LotIn("A9810", t(4), 8.0), com.vitrinapos.data.LotIn("A9921", t(300), 22.0))),
+                com.vitrinapos.data.PurchaseLine(ibu, 24.0, 4_500, lots = listOf(com.vitrinapos.data.LotIn("I0071", t(28), 24.0))),
+                com.vitrinapos.data.PurchaseLine(clo, 12.0, 24_000, lots = listOf(com.vitrinapos.data.LotIn("K1102", t(55), 12.0))),
+            ), 0, "Contado", "")
+            fun p(id: Long) = runBlocking { r.productById(id)!! }
+            // Ventas del mes: llenan el pedido sugerido y el libro de controlados.
+            r.recordSale(listOf(CartLine.of(p(los), 40.0), CartLine.of(p(ibu), 20.0), CartLine.of(p(amx), 6.0)), null, 0, PaymentMethods.CASH, 4_000_000, null)
+            r.recordSale(listOf(CartLine.of(p(clo), 2.0)), null, 0, PaymentMethods.CASH, 100_000, null,
+                rx = com.vitrinapos.data.ControlledRx("José Peña", "402-2233445-1", "Dra. Ana Luna", "33210-01", "77812", Time.now()))
+            // Ventas con seguro.
+            val names = listOf("Juan Martínez", "Rosa Santos", "Miguel Peña", "Luis Díaz", "Ana Rosario", "Carmen Gil")
+            names.forEachIndexed { i, n ->
+                val client = r.clientById(r.saveClient(null, n, "809555010$i", "", "", "", ""))!!
+                val lines = listOf(CartLine.of(p(los), (1 + i % 2).toDouble()), CartLine.of(p(met)))
+                val total = lines.sumOf { it.amount }
+                r.recordSale(lines, client, 0, PaymentMethods.CASH, total - total * 70 / 100 + 50_000, null,
+                    insurance = com.vitrinapos.data.SaleInsurance(if (i % 3 == 2) universal else humano, if (i % 3 == 2) "ARS Universal" else "ARS Humano",
+                        "00${130 + i}-55120-01", "A-78015${50 + i}", total * 70 / 100, rx = i != 3, doctor = listOf("Dr. Gómez", "Dra. Luna", "Dr. Pérez")[i % 3], patient = n))
+            }
+            claimId = r.createInsuranceClaim(universal, Time.now() - day, Time.now() + 1)
+            val a = r.authsOfClaim(claimId).first()
+            r.payInsuranceClaim(claimId, 30_000, "Transferencia", listOf(com.vitrinapos.data.InsuranceGloss(a.id, 8_200, "Receta vencida")))
+            insCart = listOf(CartLine.of(p(los)), CartLine.of(p(met)), CartLine.of(p(crema)))
+        }
+        shoot(fg, "farmacia-seguro-celular", 412, 1500, 585..1172) {
+            it.cart.addAll(insCart)
+            it.cartInsurance = com.vitrinapos.data.SaleInsurance(humano, "ARS Humano", "00145-88213-01", "A-7845123", 74_900, rx = true, doctor = "Dr. Pérez")
+            it.selectTab(Screen.Pos); it.open(Screen.Checkout)
+        }
+        shoot(fg, "farmacia-ars-pc", 1280, 820) { it.open(Screen.InsurerClaims(humano)) }
+        shoot(fg, "farmacia-reclamacion-celular", 430, 1000, 0..960) { it.open(Screen.InsuranceClaimDetail(claimId)) }
+        shoot(fg, "farmacia-vencimientos-pc", 1280, 760) { it.open(Screen.Expiry) }
+        // La hoja de la receta sola (sin lo oscuro de arriba).
+        scene("farmacia-receta-celular", 412, 720, 54..720) {
+            val scope = rememberCoroutineScope()
+            val app = remember { AppState(fg, scope).also { it.repo.currentUser.value = it.repo.db.appUserQueries.selectAll().executeAsList().first() } }
+            VitrinaTheme(dark = false) {
+                CompositionLocalProvider(LocalAppState provides app) {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        Box(Modifier.fillMaxSize()) { com.vitrinapos.ui.screens.ControlledSheet("Clonazepam 2 mg · 1 und") {} }
+                    }
+                }
+            }
+        }
+        shoot(fg, "farmacia-pedido-pc", 1280, 760) { it.open(Screen.Reorder) }
+        fg.repo.close()
+
+        // ---- Taller (tienda de celulares) ----
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-taller").toString())
+        val tg = AppGraph(DesktopPlatform())
+        var working = 0L
+        runBlocking {
+            val r = tg.repo
+            r.saveSettings(BusinessType.PHONES.apply(r.settings.value).copy(businessName = "Celulares El Mellizo", onboarded = true, currencySymbol = "RD$", requireCash = false))
+            r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
+            val base = com.vitrinapos.data.RepairDraft(diagnosisFee = 30_000, warrantyDays = 30)
+            working = r.saveRepair(base.copy(clientName = "María Pérez", clientPhone = "809-555-0101", brand = "Samsung", model = "Galaxy A54", serial = "356789012345678",
+                color = "Negro", unlockType = com.vitrinapos.data.UnlockTypes.PATTERN, unlockCode = "1-2-3-6-9", problem = "Pantalla rota, no da imagen",
+                conditionText = com.vitrinapos.data.Condition.format(mapOf("Pantalla" to "mal", "Carga" to "ok", "Cámaras" to "ok", "Botones" to "ok")),
+                accessories = "Cargador,Funda", estimate = 350_000, deposit = 100_000, estimatedAt = Time.now() + 2 * day, technician = "Luis"))
+            r.setRepairStatus(working, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "Display dañado, el táctil funciona")
+            r.setRepairStatus(working, com.vitrinapos.data.RepairStatus.REPAIRING)
+            val late = r.saveRepair(base.copy(clientName = "Pedro Almonte", clientPhone = "829-555-0190", brand = "Apple", model = "iPhone 12",
+                problem = "No carga", estimate = 180_000, estimatedAt = Time.now() - 3 * day))
+            r.setRepairStatus(late, com.vitrinapos.data.RepairStatus.PARTS, "Se pidió el puerto de carga")
+            val ready = r.saveRepair(base.copy(clientName = "José Rodríguez", clientPhone = "829-555-0177", deviceType = com.vitrinapos.data.DeviceTypes.LAPTOP,
+                brand = "HP", model = "Pavilion 15", problem = "Muy lenta: limpieza y cambio a SSD", estimate = 450_000, deposit = 200_000, estimatedAt = Time.now()))
+            r.setRepairStatus(ready, com.vitrinapos.data.RepairStatus.READY)
+            r.saveRepair(base.copy(clientName = "Ana Castillo", clientPhone = "849-555-0123", deviceType = com.vitrinapos.data.DeviceTypes.TABLET, brand = "Lenovo",
+                model = "Tab M10", problem = "La batería se descarga rápido", estimatedAt = Time.now() + day))
+        }
+        shoot(tg, "taller-lista-pc", 1280, 720) { it.selectTab(Screen.Taller) }
+        shoot(tg, "taller-orden-celular", 412, 1100, 0..925) { it.selectTab(Screen.Taller); it.open(Screen.RepairDetail(working)) }
+        tg.repo.close()
+
+        // ---- Lavadero (con socios y reservas en línea) ----
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-lavadero").toString())
+        com.vitrinapos.ui.screens.BookingPreview.base = "https://reservas.vitrinapos.com"
+        val wg = AppGraph(DesktopPlatform())
+        runBlocking {
+            val r = wg.repo
+            r.saveSettings(BusinessType.CARWASH.apply(r.settings.value.copy(businessName = "Lavadero El Pino", onboarded = true, currencySymbol = "RD$",
+                requireCash = false, washBays = 3, washStampsEvery = 10, washers = "Pedro:20;Luis:20;Ana:25", washSetupDone = true, whatsappCountry = "1",
+                bookingOn = true, bookingSlug = "lavadero-el-pino", bookingDays = "1,2,3,4,5,6,7", bookingOpen = "08:00", bookingClose = "18:00", bookingMinHours = 0)))
+            r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
+            r.seedWashServices()
+            val sv = r.washServices(r.db.productQueries.selectActive().executeAsList())
+            fun svc(name: String) = sv.first { it.name == name }
+            fun item(name: String, type: com.vitrinapos.data.VehicleType) = svc(name).let { p ->
+                val w = com.vitrinapos.data.WashPrices.parse(p.washPrices)!!
+                com.vitrinapos.data.WashItem(p.id, p.name, w.priceFor(type, p.price), w.minutes)
+            }
+            val S = com.vitrinapos.data.WashStatus
+            data class W(val plate: String, val type: com.vitrinapos.data.VehicleType, val color: String, val model: String, val client: String, val phone: String,
+                         val services: List<String>, val status: String, val bay: Int, val washer: String)
+            listOf(
+                W("A555123", com.vitrinapos.data.VehicleType.CARRO, "Blanco", "Nissan Sentra", "Carlos Gómez", "8095550111", listOf("Lavado completo"), S.READY, 1, "Pedro"),
+                W("G223344", com.vitrinapos.data.VehicleType.YIPETA, "Plateado", "Hyundai Tucson", "Ana Reyes", "", listOf("Lavado completo", "Encerado"), S.DETAIL, 3, "Ana"),
+                W("L998877", com.vitrinapos.data.VehicleType.CAMIONETA, "Blanco", "Toyota Hilux", "", "", listOf("Lavado completo", "Lavado de motor"), S.WASHING, 1, "Pedro"),
+                W("A777001", com.vitrinapos.data.VehicleType.CARRO, "Negro", "Kia Picanto", "", "", listOf("Lavado básico", "Aspirado profundo"), S.WASHING, 2, "Luis"),
+                W("G456789", com.vitrinapos.data.VehicleType.CARRO, "Rojo", "Honda Civic", "Juan Taveras", "8095550101", listOf("Lavado básico"), S.QUEUE, 0, ""),
+                W("K001234", com.vitrinapos.data.VehicleType.MOTO, "Azul", "Yamaha", "", "", listOf("Lavado básico"), S.QUEUE, 0, ""),
+            ).forEach { v ->
+                val id = r.saveWashTicket(null, v.plate, v.type, v.color, v.model, null, v.client, v.phone, v.services.map { item(it, v.type) })
+                if (v.status != S.QUEUE) r.setWashStatus(id, S.WASHING, v.bay, v.washer)
+                if (v.status == S.DETAIL || v.status == S.READY) r.setWashStatus(id, S.DETAIL)
+                if (v.status == S.READY) r.setWashStatus(id, S.READY)
+            }
+            // Planes y socios.
+            val oro = r.saveProduct(ProductDraft(null, "Club Oro", "", null, null, 0, 180_000, 0.0, 0.0, "plan", true, false, null, "", isService = true,
+                washPlan = com.vitrinapos.data.WashPlan(true, 4, listOf(svc("Lavado completo").id, svc("Aspirado profundo").id), listOf("CARRO", "YIPETA"), 1, 1)))
+            r.saveProduct(ProductDraft(null, "Paquete 10 lavados", "", null, null, 0, 450_000, 0.0, 0.0, "plan", true, false, null, "", isService = true,
+                washPlan = com.vitrinapos.data.WashPlan(false, 10, listOf(svc("Lavado completo").id), emptyList(), 1, 1, days = 180)))
+            for ((name, phone, plate) in listOf(Triple("María Pérez", "8095550199", "A123456"), Triple("Carlos Gómez", "8095550111", "L554433"), Triple("Rafael Almonte", "8295550122", "G778899"))) {
+                val c = r.clientById(r.saveClient(null, name, phone, "", "", "", ""))!!
+                r.recordSale(listOf(CartLine.of(r.productById(oro)!!)), c, 0, PaymentMethods.CASH, 180_000, null, washPlan = com.vitrinapos.data.WashPlanSale(oro, listOf(plate)))
+            }
+            r.db.washMemberQueries.all().executeAsList().forEach { m ->
+                if (m.clientName.startsWith("Carlos")) r.db.washMemberQueries.renew(m.washes, 3, Time.now() + 2 * day + 3_600_000L, m.saleId, m.paidUntil, m.used, m.washes, Time.now(), m.id)
+            }
+            // Reservas que llegaron por la página.
+            val bday = Time.startOfDay()
+            // Mañana y pasado (dentro del horario de la página, a cualquier hora que corra la prueba).
+            val soon = Time.addDays(bday, 1) + 9 * 3_600_000L
+            listOf(
+                Triple("María Pérez", com.vitrinapos.data.VehicleType.YIPETA, listOf(svc("Lavado completo").id, svc("Encerado").id)) to (soon to "A123456"),
+                Triple("Luis Taveras", com.vitrinapos.data.VehicleType.CAMIONETA, listOf(svc("Lavado completo").id)) to (soon + 5_400_000 to "L554433"),
+                Triple("Ana Reyes", com.vitrinapos.data.VehicleType.CARRO, listOf(svc("Lavado básico").id, svc("Aspirado profundo").id)) to (Time.addDays(bday, 2) + 10 * 3_600_000L to "A887766"),
+            ).forEachIndexed { i, (who, whenPlate) ->
+                val (name, type, ids) = who
+                r.applyLocal(Op.CreateBooking(com.vitrinapos.data.BookingKind.WASH, whenPlate.first, ids, name, "80955501${10 + i}", type.name, whenPlate.second,
+                    source = if (i == 2) com.vitrinapos.data.BookingSource.COUNTER else com.vitrinapos.data.BookingSource.WEB))
+            }
+        }
+        shoot(wg, "lavadero-turnos-pc", 1440, 700, 0..500) { it.selectTab(Screen.WashBoard) }
+        shoot(wg, "lavadero-nuevo-celular", 412, 1200, 0..1080) { it.selectTab(Screen.WashBoard); it.open(Screen.WashTicketForm(plate = "G456789")) }
+        shoot(wg, "lavadero-socios-pc", 1280, 760) { it.selectTab(Screen.WashHome); it.open(Screen.WashMembers) }
+        shoot(wg, "reservas-pc", 1280, 860, 0..768) { it.selectTab(Screen.WashHome); it.open(Screen.Bookings) }
+        com.vitrinapos.ui.screens.BookingPreview.base = null
+        wg.repo.close()
+
+        // ---- Centro de masajes ----
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-masajes").toString())
+        val sg = AppGraph(DesktopPlatform())
+        var arrived = 0L
+        var lauraId = 0L
+        runBlocking {
+            val r = sg.repo
+            r.saveSettings(BusinessType.SPA.apply(r.settings.value).copy(businessName = "Spa Armonía", onboarded = true, currencySymbol = "RD$", requireCash = false,
+                spaTherapists = "Ana:30;Carlos:25;Rosa:25", spaRooms = "Cabina 1,Cabina 2,Cabina 3"))
+            r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
+            suspend fun product(name: String, sessions: Int, price: Long) = r.productById(r.saveProduct(ProductDraft(null, name, "", null, null, 0, price, 0.0, 0.0, "servicio",
+                true, false, null, "", isService = true, sessions = sessions, sessionDays = if (sessions > 0) 180 else 0)))!!
+            val relax = product("Relajante 60 min · 10 sesiones", 10, 1_500_000)
+            val descon = product("Descontracturante 60 min · 5 sesiones", 5, 900_000)
+            val piedras = product("Piedras calientes 90 min", 0, 260_000)
+            val reflexo = product("Reflexología 45 min", 0, 150_000)
+            suspend fun client(name: String, phone: String, health: String = "") = r.clientById(r.saveClient(null, name, phone, "", "", "", "", healthNotes = health))!!
+            val laura = client("Laura Méndez", "829-555-0172", "Alergia al aceite de almendra · evitar presión fuerte en la espalda baja.")
+            lauraId = laura.id
+            val juan = client("Juan Pérez", "809-555-0101")
+            val maria = client("María Gómez", "849-555-0190")
+            val pedro = client("Pedro Rosario", "809-555-0133")
+            val jose = client("José Martínez", "829-555-0144")
+            for ((pr, c) in listOf(relax to laura, descon to juan, relax to maria)) r.recordSale(listOf(CartLine.of(pr)), c, 0, PaymentMethods.CASH, 10_000_000, null)
+            fun pk(c: com.vitrinapos.db.Client) = runBlocking { r.packagesOfClient(c.id).first() }
+            val d0 = Time.startOfDay()
+            suspend fun cita(c: com.vitrinapos.db.Client, pr: com.vitrinapos.db.Product, pack: Long?, h: Double, min: Int, who: String, room: String, status: String): Long {
+                val id = r.saveAppointment(Op.SaveAppointment(null, c.id, c.name, c.phone, pr.id, pr.name, pack, who, room, d0 + (h * 3_600_000).toLong(), min))
+                if (status != com.vitrinapos.data.AppointmentStatus.PENDING) r.setAppointmentStatus(id, status)
+                return id
+            }
+            val A = com.vitrinapos.data.AppointmentStatus
+            cita(juan, descon, pk(juan).id, 9.0, 60, "Carlos", "Cabina 1", A.DONE)
+            arrived = cita(laura, relax, pk(laura).id, 10.0, 60, "Ana", "Cabina 2", A.ARRIVED)
+            cita(pedro, piedras, null, 10.5, 90, "Rosa", "Cabina 3", A.CONFIRMED)
+            cita(maria, relax, pk(maria).id, 12.0, 60, "Ana", "Cabina 1", A.CONFIRMED)
+            cita(maria, relax, pk(maria).id, 14.0, 60, "Rosa", "Cabina 2", A.PENDING)
+            cita(jose, reflexo, null, 16.5, 45, "Carlos", "Cabina 1", A.NO_SHOW)
+            r.useSession(pk(laura).id, "Ana", "Cabina 2"); r.useSession(pk(maria).id, "Rosa", "Cabina 2")
+        }
+        shoot(sg, "masajes-agenda-pc", 1280, 760) { it.selectTab(Screen.Agenda) }
+        shoot(sg, "masajes-cita-celular", 412, 1000, 0..665) { it.selectTab(Screen.Agenda); it.open(Screen.AppointmentDetail(arrived)) }
+        shoot(sg, "masajes-paquetes-celular", 412, 1300, 300..1130) { it.selectTab(Screen.Spa); it.open(Screen.ClientDetail(lauraId)) }
+        sg.repo.close()
     }
 
     /** 1.8: áreas del negocio (el colmado y la ferretería de La Esquina, un solo RNC). */
