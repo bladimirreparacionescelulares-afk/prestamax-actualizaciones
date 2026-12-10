@@ -225,7 +225,8 @@ fun ImportProductsScreen() {
                         PreviewTable(shown, map, header, rows!!, wide, Modifier.weight(1f))
                         val notes: @Composable (Modifier) -> Unit = { m ->
                             Column(m) {
-                                if ((counts[ImportStatus.ERROR] ?: 0) > 0) Text("Las ${counts[ImportStatus.ERROR]} filas con error no se importan: corrígelas en el archivo y vuelve a cargarlo.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                                if ((counts[ImportStatus.ERROR] ?: 0) > 0) Text(if (counts[ImportStatus.ERROR] == 1) "La fila con error no se importa: corrígela en el archivo y vuelve a cargarlo."
+                                    else "Las ${counts[ImportStatus.ERROR]} filas con error no se importan: corrígelas en el archivo y vuelve a cargarlo.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                                 Text("Al terminar puedes deshacer la importación por 24 horas.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                                 progress?.let { (d, t) -> LinearProgressIndicator(progress = { d.toFloat() / t }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) }
                             }

@@ -42,7 +42,15 @@ fecha = Diciembre 2026
 - 3.9-cuadrar-con-el-banco.md
 - 3.10-flujo-de-dinero.md
 
-4 | #7a4fd1 | Productos e inventario | fundas, ofertas, lotes
+4 | #7a4fd1 | Productos e inventario | fundas, ofertas, compras, conteo
+- 4.1-crear-un-producto.md
+- 4.2-fundas-cajas-y-paquetes.md
+- 4.3-ofertas-por-cantidad.md
+- 4.4-importar-y-exportar-productos.md
+- 4.5-comprar-mercancia.md
+- 4.6-ajustes-mermas-y-conteo.md
+- 4.7-almacenes-y-transferencias.md
+- 4.8-proveedores-y-cuentas-por-pagar.md
 
 5 | #b86e00 | Báscula y venta por peso | conectar, pesar, etiquetas
 - 5.1-productos-por-peso.md
@@ -61,6 +69,10 @@ fecha = Diciembre 2026
 - 6.6-reportes-606-y-607.md
 
 7 | #c0336b | Clientes y crédito | límite, abonos, cobros
+- 7.1-clientes.md
+- 7.2-limite-de-credito.md
+- 7.3-abonos-y-recibos.md
+- 7.4-cuentas-por-cobrar.md
 
 8 | #4f8a2b | Recursos Humanos | empleados, permisos, préstamos, nómina
 - 8.1-recursos-humanos.md

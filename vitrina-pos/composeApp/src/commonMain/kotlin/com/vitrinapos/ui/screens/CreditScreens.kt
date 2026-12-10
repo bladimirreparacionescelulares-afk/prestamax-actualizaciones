@@ -337,7 +337,8 @@ fun ClientCreditSection(client: Client) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Debe", fontSize = 12.sp, color = AppTheme.extra.muted)
-                Text(Money.format(owed, sym), fontWeight = FontWeight.Bold, fontSize = 24.sp, color = if (owed > 0) AppTheme.extra.danger else AppTheme.extra.ok)
+                // En el celular, junto al límite, la cifra se achica en vez de partirse en dos líneas.
+                com.vitrinapos.ui.components.FitText(Money.format(owed, sym), 24.sp, fontWeight = FontWeight.Bold, color = if (owed > 0) AppTheme.extra.danger else AppTheme.extra.ok, minSize = 16.sp)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(if (client.creditLimit > 0) "Límite ${Money.format(client.creditLimit, sym)}" else "Sin crédito", fontSize = 13.sp, color = AppTheme.extra.muted)

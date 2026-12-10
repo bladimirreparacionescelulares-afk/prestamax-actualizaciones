@@ -116,7 +116,9 @@ fun PayablesScreen() {
                     Triple("Total", sum.total, androidx.compose.material3.MaterialTheme.colorScheme.onSurface)).forEach { (k, v, c) ->
                     AppCard(Modifier.weight(1f), padding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)) {
                         Text(k, fontSize = 12.sp, color = AppTheme.extra.muted)
-                        Text(Money.format(v, sym), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = if (v > 0) c else AppTheme.extra.muted, maxLines = 1, softWrap = false)
+                        // En el celular, las tres cifras se achican juntas para que ninguna se corte.
+                        com.vitrinapos.ui.components.FitText(Money.format(v, sym), 14.sp, fontWeight = FontWeight.ExtraBold, color = if (v > 0) c else AppTheme.extra.muted,
+                            group = listOf(sum.overdue, sum.week, sum.total).map { Money.format(it, sym) })
                     }
                 }
             }

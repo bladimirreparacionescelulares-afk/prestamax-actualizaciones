@@ -27,6 +27,8 @@ import com.vitrinapos.data.PaymentMethods
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Permissions
 import com.vitrinapos.data.ProductDraft
+import com.vitrinapos.data.PurchaseLine
+import com.vitrinapos.data.TransferLine
 import com.vitrinapos.data.QuoteStatus
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.ScaleInfo
@@ -125,10 +127,12 @@ class GuiaShots {
             "caja" -> caja()
             "areas" -> areas()
             "rrhh" -> rrhh()
+            "parte4" -> parte4()
             "parte6" -> parte6()
-            "parte10" -> parte10()
+            "parte7" -> parte7()
             "parte9" -> parte9()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte6(); parte9(); parte10() }
+            "parte10" -> parte10()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte4(); parte6(); parte7(); parte9(); parte10() }
         }
     }
 
@@ -942,6 +946,155 @@ class GuiaShots {
         shoot(g, "bascula-sin-respuesta-celular", 412, 860, 0..130, frames = 220) { it.clearCart(); it.selectTab(Screen.Pos) }
         frame = "ST,GS,  1.250lb\r\n"
         shoot(g, "producto-peso-celular", 412, 2000, 1240..1760, frames = 50) { it.clearCart(); it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(prod("Salami").id)) }
+        repo.close()
+    }
+
+    /** 4 · Productos e inventario: el Colmado La Esquina con fundas, ofertas, compras, almacén y conteo. */
+    private fun parte4() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-parte4").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        var menta = 0L
+        var cafe = 0L
+        var caribe = 0L
+        var compraItems = emptyMap<Long, Double>()
+        runBlocking {
+            repo.saveSettings(repo.settings.value.copy(
+                businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$",
+                taxName = "ITBIS", taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false, modImei = false, modVariants = false,
+            ))
+            repo.metaPut("deviceName", "Caja Principal")
+            repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
+            caribe = repo.saveSupplier(null, "Distribuidora Caribe", "Ramón Peña", "809-555-0170", "", "130456782", "Av. Circunvalación, Santiago", "Visita los martes")
+            val rodriguez = repo.saveSupplier(null, "Comercial Rodríguez", "Yolanda Rodríguez", "809-555-0181", "", "", "", "")
+            val viveres = repo.saveCategory(null, "Víveres", 0xFF2E7D32)
+            val bebidas = repo.saveCategory(null, "Bebidas", 0xFF1565C0)
+            val dulces = repo.saveCategory(null, "Dulces", 0xFFC2185B)
+            suspend fun p(name: String, code: String, cost: Long, price: Long, stock: Double, min: Double, cat: Long, sup: Long?, rate: Double = 18.0,
+                          packs: List<com.vitrinapos.data.Pack>? = null) =
+                repo.saveProduct(ProductDraft(null, name, code, cat, sup, cost, price, stock, min, "und", rate > 0, true, null, "", taxRate = rate, packs = packs))
+            menta = p("Menta Halls", "7622210100658", 60, 300, 1245.0, 100.0, dulces, rodriguez, packs = listOf(
+                com.vitrinapos.data.Pack("Funda", 300.0, 25_000, "7622210100665"),
+                com.vitrinapos.data.Pack(qty = 2.0, price = 500, deal = true),
+                com.vitrinapos.data.Pack(qty = 4.0, price = 1_000, deal = true),
+            ))
+            val huevos = p("Huevos (unidad)", "HUE-01", 650, 900, 210.0, 60.0, viveres, caribe, 0.0, listOf(com.vitrinapos.data.Pack("Cartón", 30.0, 24_000, "HUE-30")))
+            val cerveza = p("Cerveza Presidente grande", "7460170340017", 13_000, 17_500, 96.0, 24.0, bebidas, caribe,
+                packs = listOf(com.vitrinapos.data.Pack("Caja", 12.0, 195_000, "7460170340024")))
+            cafe = p("Café Santo Domingo 1 lb", "7460170330018", 23_500, 32_000, 40.0, 10.0, viveres, caribe, 16.0)
+            val arroz = p("Arroz Selecto 5 lb", "7460170303012", 18_500, 24_500, 120.0, 20.0, viveres, caribe, 0.0)
+            val aceite = p("Aceite Crisol 1 L", "7460170320019", 16_000, 21_000, 4.0, 6.0, viveres, caribe, 16.0)
+            val refresco = p("Refresco Coca-Cola 2 L", "7501055300075", 9_000, 12_500, 30.0, 6.0, bebidas, caribe)
+            p("Habichuelas rojas La Famosa", "7460170311208", 4_800, 6_500, 0.0, 12.0, viveres, caribe, 0.0)
+            p("Galletas Club Social", "7622300441937", 1_100, 1_500, 48.0, 12.0, dulces, rodriguez)
+            // Una compra de la semana, una merma y el almacén del patio con mercancía.
+            repo.savePurchase(repo.db.supplierQueries.selectAll().executeAsList().firstOrNull { it.id == caribe }, "Distribuidora Caribe", "130456782", "B0100004512",
+                Time.addDays(Time.startOfDay(), -3), listOf(PurchaseLine(arroz, 40.0, 18_500), PurchaseLine(cerveza, 48.0, 13_000)), 112_320, PaymentMethods.CREDIT, "",
+                dueAt = Time.addDays(Time.startOfDay(), 27))
+            repo.savePayable(null, Payables.OTHER, null, "Comercial Rodríguez", "Factura de mercancía", "B0100000877", 640_000, Time.addDays(Time.startOfDay(), -2), "", "")
+            repo.savePayable(null, Payables.EXPENSE, null, "Edenorte", "Luz del local", "", 680_000, Time.addDays(Time.startOfDay(), 5), Payables.MONTHLY, "")
+            repo.savePayable(null, Payables.EXPENSE, null, "Don Rafael (dueño del local)", "Alquiler del local", "", 2_500_000, Time.addDays(Time.startOfDay(), 12), Payables.MONTHLY, "")
+            repo.stockLoss(huevos, 6.0, "Dañado", "Se cayó un cartón")
+            repo.saveBranch(repo.branchId, "Tienda", "Calle Duarte 12, Santiago", "809-555-0123")
+            val patio = repo.saveBranch(null, "Almacén del patio", "Detrás del colmado", "", warehouse = true)
+            repo.moveStock(repo.branchId, patio, listOf(TransferLine(arroz, 80.0), TransferLine(cerveza, 72.0), TransferLine(refresco, 30.0)), "Lo que no cabe en la tienda")
+            // Un conteo a medias: el arroz cuadra, del aceite falta uno y del café sobra uno.
+            repo.saveCountDraft(mapOf(arroz to (80.0 to 80.0), aceite to (3.0 to 4.0), cafe to (41.0 to 40.0)))
+            compraItems = linkedMapOf(menta to 1200.0, huevos to 120.0, cafe to 12.0)
+        }
+        val ps = repo.products.value
+        fun prod(id: Long) = ps.first { it.id == id }
+        // 4.1 La ficha de un producto (arriba: foto, nombre, código, costo y precio, categoría y proveedor).
+        shoot(g, "producto-ficha-celular", 412, 1000, 0..775) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(cafe)) }
+        // 4.2 Cómo se vende: la funda y las ofertas de la menta.
+        shoot(g, "presentaciones-celular", 412, 1900, 755..1620) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        // 4.2 Al tocarla en Vender: unidad, ofertas o la funda.
+        shoot(g, "vender-funda-celular", 412, 860, 220..640) { it.clearCart(); it.selectTab(Screen.Pos); it.packPicker = menta }
+        // 4.3 Siete mentas: el carrito reparte en 4 por 10 + 2 por 5 + 1.
+        shoot(g, "ofertas-carrito-pc", 1280, 760) { it.clearCart(); it.addToCart(prod(menta), 7.0); it.selectTab(Screen.Pos) }
+        // 4.4 Importar: un Excel con productos nuevos, cambios y un error.
+        val rows = listOf(
+            com.vitrinapos.data.ProductImport.exportHeader.take(9),
+            listOf("7460170330018", "Café Santo Domingo 1 lb", "Víveres", "235.00", "335.00", "", "10", "und", "16"),
+            listOf("7460170303012", "Arroz Selecto 5 lb", "Víveres", "185.00", "245.00", "", "20", "und", "EXENTO"),
+            listOf("7460170311208", "Habichuelas rojas La Famosa", "Víveres", "50.00", "70.00", "", "12", "und", "EXENTO"),
+            listOf("7460170309019", "Salsa de tomate Linda 8 oz", "Víveres", "28.00", "40.00", "36", "6", "und", "18"),
+            listOf("7460170309026", "Pasta Princesa 1 lb", "Víveres", "38.00", "55.00", "48", "12", "und", "18"),
+            listOf("7501055301003", "Agua Planeta Azul 20 oz", "Bebidas", "12.00", "20.00", "120", "24", "und", "18"),
+            listOf("7622300441944", "Galletas Oreo", "Dulces", "22.00", "", "24", "6", "und", "18"),
+        )
+        val xlsx = Sheets.writeXlsx(listOf("Productos" to rows))
+        shoot(g, "importar-pc", 1280, 800) { it.selectTab(Screen.Catalog); it.pendingImport = xlsx; it.open(Screen.ImportProducts) }
+        // 4.5 Una compra nueva con la funda de menta, huevos por cartón y café.
+        shoot(g, "compra-celular", 412, 1300, 0..1160) { it.selectTab(Screen.More); it.open(Screen.Inventory); it.open(Screen.StockEntry(supplierId = caribe, items = compraItems)) }
+        // 4.6 Inventario y conteo.
+        shoot(g, "inventario-pc", 1280, 940) { it.selectTab(Screen.More); it.open(Screen.Inventory) }
+        shoot(g, "conteo-celular", 412, 860) { it.selectTab(Screen.More); it.open(Screen.Inventory); it.open(Screen.StockCount) }
+        // 4.7 El almacén del patio.
+        shoot(g, "almacenes-pc", 1280, 800) { it.selectTab(Screen.More); it.open(Screen.Inventory); it.open(Screen.Warehouses()) }
+        // 4.8 Proveedores.
+        shoot(g, "proveedores-celular", 412, 860, 0..420) { it.selectTab(Screen.More); it.open(Screen.Suppliers) }
+        shoot(g, "por-pagar-celular", 412, 860) { it.selectTab(Screen.More); it.open(Screen.Payables) }
+        repo.close()
+    }
+
+    /** 7 · Clientes y crédito: los clientes del colmado, su crédito, un abono, el recibo y quién debe. */
+    private fun parte7() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-parte7").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        var carmen = 0L
+        var recibo = 0L
+        runBlocking {
+            repo.saveSettings(repo.settings.value.copy(
+                businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$",
+                taxName = "ITBIS", taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false, modImei = false, modVariants = false,
+                address = "Calle Duarte 12, Santiago", phone = "809-555-0123", taxId = "131-45678-9",
+            ))
+            repo.metaPut("deviceName", "Caja Principal")
+            repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
+            suspend fun p(name: String, code: String, price: Long, rate: Double) =
+                repo.productById(repo.saveProduct(ProductDraft(null, name, code, null, null, price * 7 / 10, price, 500.0, 5.0, "und", rate > 0, true, null, "", taxRate = rate)))!!
+            val arroz = p("Arroz Selecto 5 lb", "7460170303012", 24_500, 0.0)
+            val habichuelas = p("Habichuelas rojas La Famosa", "7460170311208", 6_500, 0.0)
+            val aceite = p("Aceite Crisol 1 L", "7460170320019", 21_000, 16.0)
+            val salami = p("Salami Induveca 1 lb", "SAL-01", 32_000, 18.0)
+            val leche = p("Leche Rica 1 L", "7460170350016", 8_500, 0.0)
+            // Una cédula que pasa la revisión (el último número es el dígito verificador).
+            fun cedula(start: String) = (0..9).map { start + it }.first { com.vitrinapos.fiscal.TaxId.check(it).valid }
+            fun client(name: String, phone: String, doc: String, address: String, limit: Long) =
+                repo.applyLocal(Op.SaveClient(null, name, phone, "", doc, address, "", creditLimit = limit)).jsonPrimitive.content.toLong()
+            carmen = client("Carmen Rosario", "809-555-0199", cedula("0310012345"), "Calle 5 #8, Los Pinos", 1_000_000)
+            val jose = client("José Martínez", "829-555-0112", cedula("0310045678"), "Calle Restauración 30", 500_000)
+            val pedro = client("Pedro Almonte", "849-555-0134", "", "Callejón 2, Los Pinos", 300_000)
+            client("Colegio San José", "809-555-0144", "", "", 0)
+            val dev = repo.deviceId
+            fun credit(c: Long, name: String, lines: List<CartLine>, daysAgo: Int, term: Int) {
+                val at = Time.addDays(Time.startOfDay(), -daysAgo) + 10 * 3_600_000L
+                repo.applyLocal(Op.RecordSale(lines, c, name, 0, PaymentMethods.CREDIT, 0, null, dev, null, "Bladimir Sánchez", at,
+                    dueAt = Time.addDays(Time.startOfDay(at), term) + 86_399_000L))
+            }
+            credit(carmen, "Carmen Rosario", listOf(CartLine.of(arroz, 4.0), CartLine.of(habichuelas, 6.0), CartLine.of(aceite, 1.0)), 20, 15)
+            credit(carmen, "Carmen Rosario", listOf(CartLine.of(salami, 2.0), CartLine.of(leche, 6.0)), 3, 30)
+            credit(jose, "José Martínez", listOf(CartLine.of(arroz, 2.0), CartLine.of(aceite, 2.0)), 11, 15)
+            credit(pedro, "Pedro Almonte", listOf(CartLine.of(arroz, 3.0), CartLine.of(leche, 4.0), CartLine.of(habichuelas, 4.0)), 27, 15)
+            recibo = repo.receiveCreditPayment(carmen, null, 50_000, PaymentMethods.CASH, "")
+        }
+        val c = runBlocking { repo.clientById(carmen)!! }
+        val owed = runBlocking { repo.clientBalance(carmen) }
+        // 7.1 Los datos del cliente (la cédula revisada).
+        shoot(g, "cliente-datos-celular", 412, 860, 0..600) { it.selectTab(Screen.More); it.open(Screen.Clients); it.open(Screen.ClientForm(carmen)) }
+        // 7.2 La ficha con su crédito.
+        shoot(g, "cliente-credito-celular", 412, 1300, 0..985) { it.selectTab(Screen.More); it.open(Screen.Clients); it.open(Screen.ClientDetail(carmen)) }
+        // 7.3 Registrar un abono y su recibo.
+        bare(g, "abono-celular", 412, 860) {
+            Box(Modifier.fillMaxSize()) { com.vitrinapos.ui.screens.ClientDetailScreen(carmen); com.vitrinapos.ui.screens.CreditPaymentDialog(carmen, c.name, null, owed) {} }
+        }
+        shoot(g, "recibo-abono-celular", 412, 1000, 0..450) { it.selectTab(Screen.More); it.open(Screen.ClientDetail(carmen)); it.open(Screen.CreditReceipt(recibo)) }
+        // 7.4 Cuentas por cobrar.
+        shoot(g, "por-cobrar-pc", 1280, 620) { it.selectTab(Screen.More); it.open(Screen.Receivables) }
         repo.close()
     }
 }

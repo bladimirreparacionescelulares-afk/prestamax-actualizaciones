@@ -21,9 +21,8 @@ class GuiaTest {
     fun indiceYSecciones() {
         val idx = Guia.indice
         assertEquals((1..10).toList(), idx.parts.map { it.n })
-        // Partes con secciones: Primeros pasos, Vender y cobrar, Caja y bancos, Báscula, Facturación electrónica, Recursos Humanos,
-        // cada negocio y Sin internet, copias y seguridad. Las demás, "Próximamente".
-        assertEquals(listOf(1, 2, 3, 5, 6, 8, 9, 10), idx.parts.filter { !it.soon }.map { it.n })
+        // Ya todas las partes de la guía tienen sus secciones.
+        assertEquals((1..10).toList(), idx.parts.filter { !it.soon }.map { it.n })
         idx.parts.forEach { p -> assertTrue(Regex("#[0-9a-f]{6}").matches(p.color), "color de la parte ${p.n}") }
         val all = idx.parts.flatMap { p -> p.sections.map { p to it } }
         assertEquals(all.size, all.map { it.second.num }.toSet().size, "números de sección repetidos")
@@ -106,7 +105,7 @@ class GuiaTest {
                     for (n in listOf("1.1", "1.7", "2.1", "2.3", "3.1", "3.5", "3.10", "5.1", "5.4", "5.6")) {
                         assertTrue(html.contains("id=\"$n\"") && html.contains("href=\"#$n\""), "sección $n con su ancla")
                     }
-                    assertTrue(html.contains("Próximamente") && html.contains("Productos e inventario") && html.contains("Facturación electrónica (DGII)"))
+                    assertTrue(!html.contains("Próximamente") && html.contains("Productos e inventario") && html.contains("Facturación electrónica (DGII)"))
                     assertTrue(html.contains("id=\"buscar\"") && html.contains("/guia/imprimir#pdf"), "buscador y botón de PDF")
                     assertTrue(r.headers["Content-Security-Policy"].orEmpty().contains("script-src 'self'"))
                 }
