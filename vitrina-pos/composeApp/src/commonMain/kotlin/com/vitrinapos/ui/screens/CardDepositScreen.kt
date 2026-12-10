@@ -190,9 +190,13 @@ fun CardDepositScreen(id: Long, wide: Boolean) {
                 history.forEachIndexed { i, h ->
                     if (i > 0) Divider()
                     Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val moved = h.status == Banks.MOVED
+                        val to = accounts.firstOrNull { it.id == h.bankId }?.let { Banks.short(it) }
                         Column(Modifier.weight(1f)) {
-                            Text("${Time.relativeDay(h.createdAt)} · ${h.processor.ifBlank { "Tarjetas" }} · ${h.count} cobros", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Cobrado ${Money.format(h.gross, sym)} · comisión ${Money.format(h.fee + h.feeTax + h.retention, sym)}", fontSize = 12.sp, color = ex.muted)
+                            Text("${Time.relativeDay(h.createdAt)} · ${if (moved) "Movido" else h.processor.ifBlank { "Tarjetas" }} · ${h.count} ${if (h.count == 1L) "cobro" else "cobros"}",
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (moved) listOfNotNull(to?.let { "A $it" } ?: "Mover entre cuentas", "cobros por ${Money.format(h.gross, sym)}".takeIf { h.gross != h.net }).joinToString(" · ")
+                                else "Cobrado ${Money.format(h.gross, sym)} · comisión ${Money.format(h.fee + h.feeTax + h.retention, sym)}", fontSize = 12.sp, color = ex.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         Text(Money.format(h.net, sym), fontWeight = FontWeight.Bold, color = ex.ok)
                     }

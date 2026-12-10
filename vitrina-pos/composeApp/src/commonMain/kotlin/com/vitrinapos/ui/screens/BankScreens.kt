@@ -631,6 +631,10 @@ fun MoveMoneyDialog(fromId: Long?, onDismiss: () -> Unit, onDone: () -> Unit) {
         DropdownField("Entra a", to, list.filter { it.id != from?.id }, { Banks.short(it) }, { to = it ?: to }, noneLabel = null)
         MoneyInput(amount, { amount = it }, "Monto", error = if (have != null && (amount ?: 0) > have) "En esa cuenta no hay tanto" else null)
         TextInput(note, { note = it }, "Nota (opcional)")
+        if (from?.kind == Banks.CARDS) Text(
+            "Los cobros con tarjeta más viejos que cubre este monto quedan como depositados. Si el banco descontó comisión, mejor usa \"Registrar depósito\" en la cuenta de tarjetas.",
+            fontSize = 12.sp, color = AppTheme.extra.muted,
+        )
         Button(
             onClick = {
                 val f = from ?: return@Button; val t = to ?: return@Button

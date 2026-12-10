@@ -50,10 +50,17 @@ object ScanWedge {
 }
 
 /**
- * Teclas de función de la computadora (F8, F9, F10, F12): las recibe la pantalla que está a la vista (Vender).
- * La ventana las manda aquí antes que a nada.
+ * Teclas de función de la computadora y de las tabletas con teclado (F8, F9, F10, F12): las recibe la pantalla que está a
+ * la vista (Vender). La ventana (o la actividad en Android) las manda aquí antes que a nada. No escriben letras, así que el
+ * lector de códigos ([ScanWedge]) no las ve.
  */
 object FunctionKeys {
+    /** Las que se usan: F8 escribir peso, F9 tara, F10 cero y F12 cobrar. */
+    val used = setOf(8, 9, 10, 12)
+
+    /** La tecla de Android (KeyEvent.KEYCODE_F1 = 131 … KEYCODE_F12 = 142) como número de F; 0 si no es una de las que se usan. */
+    fun fromAndroid(keyCode: Int): Int = (keyCode - 130).takeIf { keyCode in 131..142 && it in used } ?: 0
+
     private val handlers = mutableListOf<(Int) -> Boolean>()
 
     fun listen(onKey: (Int) -> Boolean): () -> Unit {

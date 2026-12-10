@@ -493,19 +493,21 @@ fun ReportsScreen() {
             // Pérdidas: mermas a costo y devoluciones. La ganancia neta les resta las pérdidas.
             val losses = returned + (extra?.second ?: 0)
             val grossProfit = profit + (extra?.second ?: 0) + returns.sumOf { it.total - it.tax - it.cost }
+            // Las cuatro cifras se achican juntas si una no cabe (montos grandes en el celular), así no se cortan.
+            val figures = listOf(total + returned, grossProfit, losses, grossProfit - losses).map { Money.format(it, sym) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val cmp = before?.takeIf { it > 0 }?.let { b -> ((total + returned - b) * 100.0 / b).roundToInt() }
                 ReportCard("Vendido", Money.format(total + returned, sym), Modifier.weight(1f), MaterialTheme.colorScheme.primary,
                     cmp?.let { (if (it >= 0) "▲ " else "▼ ") + "${kotlin.math.abs(it)} % vs periodo anterior" } ?: "${sales.size} ${if (sales.size == 1) "venta" else "ventas"}",
-                    if ((cmp ?: 0) < 0) AppTheme.extra.danger else MaterialTheme.colorScheme.primary, accent = true)
+                    if ((cmp ?: 0) < 0) AppTheme.extra.danger else MaterialTheme.colorScheme.primary, accent = true, group = figures)
                 ReportCard("Ganancia", Money.format(grossProfit, sym), Modifier.weight(1f), null,
-                    if (total + returned > 0) "${(grossProfit * 100.0 / (total + returned)).roundToInt()} % de lo vendido · ${sales.size} ${if (sales.size == 1) "venta" else "ventas"}" else "${sales.size} ventas")
+                    if (total + returned > 0) "${(grossProfit * 100.0 / (total + returned)).roundToInt()} % de lo vendido · ${sales.size} ${if (sales.size == 1) "venta" else "ventas"}" else "${sales.size} ventas", group = figures)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ReportCard("Pérdidas", Money.format(losses, sym), Modifier.weight(1f), if (losses > 0) AppTheme.extra.danger else null,
-                    if (losses > 0) "mermas ${Money.format(extra?.second ?: 0, sym)} · devoluciones ${Money.format(returned, sym)}" else "Sin mermas ni devoluciones")
+                    if (losses > 0) "mermas ${Money.format(extra?.second ?: 0, sym)} · devoluciones ${Money.format(returned, sym)}" else "Sin mermas ni devoluciones", group = figures)
                 ReportCard("Ganancia neta", Money.format(grossProfit - losses, sym), Modifier.weight(1f), null,
-                    "ganancia menos pérdidas · ticket promedio ${Money.format(if (sales.isEmpty()) 0 else total / sales.size, sym)}")
+                    "ganancia menos pérdidas · ticket promedio ${Money.format(if (sales.isEmpty()) 0 else total / sales.size, sym)}", group = figures)
             }
 
             // Áreas del negocio: ventas, vendido, ganancia, gastos, inventario a costo y la caja de cada área.
@@ -627,11 +629,11 @@ data class DayTotals(val day: Long, val count: Int, val sold: Long, val profit: 
 
 @Composable
 private fun ReportCard(label: String, value: String, modifier: Modifier, valueColor: androidx.compose.ui.graphics.Color?, note: String,
-    noteColor: androidx.compose.ui.graphics.Color = AppTheme.extra.muted, accent: Boolean = false) {
+    noteColor: androidx.compose.ui.graphics.Color = AppTheme.extra.muted, accent: Boolean = false, group: List<String> = emptyList()) {
     AppCard(modifier, padding = PaddingValues(14.dp), color = if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
         Text(label, fontSize = 12.sp, color = AppTheme.extra.muted)
-        Text(value, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = valueColor ?: MaterialTheme.colorScheme.onSurface)
-        Text(note, fontSize = 11.sp, color = noteColor, maxLines = 2, lineHeight = 14.sp)
+        com.vitrinapos.ui.components.FitText(value, 19.sp, Modifier.fillMaxWidth(), FontWeight.Bold, valueColor ?: MaterialTheme.colorScheme.onSurface, minSize = 12.sp, group = group)
+        Text(note, fontSize = 11.sp, color = noteColor, maxLines = 2, lineHeight = 14.sp, overflow = TextOverflow.Ellipsis)
     }
 }
 

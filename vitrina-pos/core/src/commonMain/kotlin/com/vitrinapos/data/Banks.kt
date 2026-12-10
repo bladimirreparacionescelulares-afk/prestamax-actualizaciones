@@ -50,6 +50,8 @@ object Banks {
     const val MISSING = "NO_LLEGO"
     const val RESOLVED = "RESUELTA"
     const val VOID = "ANULADO"
+    /** Depósito de las tarjetas que se pasó con "Mover entre cuentas" (sin comisión): no cuenta como gasto. */
+    const val MOVED = "MOVIDO"
 
     // De dónde sale cada movimiento.
     const val SALE = "VENTA"

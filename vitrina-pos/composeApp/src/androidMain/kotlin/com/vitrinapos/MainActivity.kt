@@ -69,8 +69,23 @@ class VitrinaApp : Application() {
 }
 
 class MainActivity : ComponentActivity() {
-    /** Lector de códigos USB o Bluetooth (escribe como un teclado): se reconoce sin tocar "Escanear". */
+    /** La tecla de función que se usó al bajarla (su "soltar" tampoco sigue). */
+    private var fnUsed = 0
+
+    /**
+     * Lector de códigos USB o Bluetooth (escribe como un teclado): se reconoce sin tocar "Escanear". Tabletas con teclado:
+     * F8 (escribir peso), F9 (tara), F10 (cero) y F12 (cobrar) en Vender, como en la computadora. Esas teclas no escriben
+     * letras, así que no se mezclan con lo que lee el lector.
+     */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val fn = com.vitrinapos.ui.FunctionKeys.fromAndroid(event.keyCode)
+        if (fn != 0) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                // Dejarla apretada no repite (no cobra dos veces).
+                if (event.repeatCount > 0) { if (fnUsed == fn) return true }
+                else if (com.vitrinapos.ui.FunctionKeys.press(fn)) { fnUsed = fn; return true }
+            } else if (event.action == android.view.KeyEvent.ACTION_UP && fnUsed == fn) { fnUsed = 0; return true }
+        }
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             val enter = event.keyCode == android.view.KeyEvent.KEYCODE_ENTER || event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
             if (enter) { if (com.vitrinapos.ui.ScanWedge.enter(event.eventTime)) return true }

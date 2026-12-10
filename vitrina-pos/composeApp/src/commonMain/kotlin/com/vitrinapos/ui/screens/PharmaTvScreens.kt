@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
@@ -363,12 +365,25 @@ private fun CardsEditor(d: TvDraft, onChange: (TvDraft) -> Unit, onPick: (Pick) 
     val main = d.cards.filter { it.first in suggested || it.second }
     val rest = d.cards.filter { it !in main }
     fun set(c: CustomerTv.Card, v: Boolean) = onChange(d.copy(cards = d.cards.map { if (it.first == c) c to v else it }))
-    @Composable fun row(c: CustomerTv.Card, on: Boolean) {
+    /** Sube ([by] = -1) o baja (1) la tarjeta en la lista: la TV las muestra en ese orden. */
+    fun move(c: CustomerTv.Card, by: Int) = onChange(d.copy(cards = CustomerTv.moveCard(d.cards, main.map { it.first }, c, by)))
+    @Composable fun arrow(icon: androidx.compose.ui.graphics.vector.ImageVector, what: String, enabled: Boolean, onClick: () -> Unit) =
+        Box(Modifier.size(28.dp, 22.dp).clip(RoundedCornerShape(6.dp)).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+            Icon(icon, what, tint = if (enabled) MaterialTheme.colorScheme.onSurface else ex.line, modifier = Modifier.size(17.dp))
+        }
+    @Composable fun row(c: CustomerTv.Card, on: Boolean, index: Int? = null) {
         val title = if (c == CustomerTv.Card.OFFERS) CustomerTv.offersTitle(d.extra, d.kind) else c.title
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line), modifier = Modifier.fillMaxWidth()) {
             Column {
-                Row(Modifier.fillMaxWidth().clickable { open = if (open == c) null else c }.padding(start = 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+                Row(Modifier.fillMaxWidth().clickable { open = if (open == c) null else c }.padding(start = if (index != null) 4.dp else 12.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    if (index != null) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            arrow(Icons.Rounded.ArrowUpward, "Subir", index > 0) { move(c, -1) }
+                            arrow(Icons.Rounded.ArrowDownward, "Bajar", index < main.size - 1) { move(c, 1) }
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Box(Modifier.size(9.dp, 34.dp).clip(RoundedCornerShape(5.dp)).background(Color(c.color)))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -386,7 +401,8 @@ private fun CardsEditor(d: TvDraft, onChange: (TvDraft) -> Unit, onPick: (Pick) 
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        main.forEach { (c, on) -> row(c, on) }
+        Text("Con las flechas cambias el orden: la TV las muestra en ese orden.", fontSize = 12.5.sp, color = ex.muted)
+        main.forEachIndexed { i, (c, on) -> key(c) { row(c, on, i) } }
         if (rest.isNotEmpty()) {
             TextButton(onClick = { more = !more }) {
                 Text(if (more) "Menos tarjetas" else "Más tarjetas (${rest.size})"); Icon(if (more) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null)

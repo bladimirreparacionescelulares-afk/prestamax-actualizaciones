@@ -26,6 +26,21 @@ class TvLive(private val app: AppState) {
     /** Después de cobrar, la TV muestra "Gracias" unos segundos: el carrito vacío no se manda enseguida. */
     private var paidAt = 0L
 
+    /** El área de la última compra que se mandó (para que al vaciarla se quite de la TV de esa misma área). */
+    private var lastArea: Long? = null
+
+    /**
+     * Áreas del negocio: el área de la compra, para que la vea la TV de esa área. La de la caja si usa una sola; si no,
+     * la de los productos cuando son todos de la misma. null = sin áreas o de varias (la ven todas las TV).
+     */
+    private fun areaOf(lines: List<com.vitrinapos.data.CartLine>): Long? {
+        val s = app.settingsNow
+        if (!s.areasOn) return null
+        com.vitrinapos.data.Areas.deviceAreas(s, app.repo.deviceId).singleOrNull()?.let { return it }
+        if (lines.isEmpty()) return lastArea
+        return com.vitrinapos.data.Areas.saleArea(lines.map { it.areaId })?.takeIf { it != com.vitrinapos.data.Areas.MIXED }
+    }
+
     /** Turno que se está atendiendo (0 = ninguno). Se guarda en este equipo. */
     var turn by mutableStateOf(app.repo.metaGet("tv.turn")?.toIntOrNull() ?: 0)
         private set
@@ -60,7 +75,7 @@ class TvLive(private val app: AppState) {
             if (!enabled()) return@collectLatest
             if (lines.isEmpty() && weight.isEmpty() && Time.now() - paidAt < 7_000) return@collectLatest
             val total = app.repo.totalsFor(lines, discount).total
-            send(CustomerTv.cartFrom(lines, discount, ins, total, weight))
+            send(CustomerTv.cartFrom(lines, discount, ins, total, weight), areaOf(lines))
         }
     }
 
@@ -70,16 +85,21 @@ class TvLive(private val app: AppState) {
         val total = app.repo.totalsFor(app.cart.toList(), app.cartDiscount).total
         val c = CustomerTv.cartFrom(app.cart.toList(), app.cartDiscount, app.cartInsurance, total).copy(state = CustomerTv.PAID)
         paidAt = Time.now()
-        app.scope.launch { send(c, force = true) }
+        val area = areaOf(app.cart.toList())
+        app.scope.launch { send(c, area, force = true) }
     }
 
-    private suspend fun send(c: CustomerTv.LiveCart, force: Boolean = false) {
-        val key = c.toString()
+    private suspend fun send(c: CustomerTv.LiveCart, area: Long?, force: Boolean = false) {
+        val key = "$area:$c"
         if (key == lastSent) return
         if (!force && Time.now() < pausedUntil) return
         val cloud = app.graph.cloud ?: return
-        runCatching { cloud.tvLive(CustomerTv.LiveReq(c)) }.onSuccess { r ->
+        // La compra cambió de área (otra caja de varias áreas): la TV de la anterior deja de mostrarla.
+        val before = lastArea
+        if (before != null && before != area && c.lines.isNotEmpty()) runCatching { cloud.tvLive(CustomerTv.LiveReq(CustomerTv.cartFrom(emptyList(), 0, null, 0), area = before)) }
+        runCatching { cloud.tvLive(CustomerTv.LiveReq(c, area = area)) }.onSuccess { r ->
             lastSent = key
+            if (c.lines.isNotEmpty() || area != null) lastArea = area
             // Ninguna TV mirando: no se gasta internet en un rato.
             pausedUntil = if (r.active) 0 else Time.now() + 60_000
         }

@@ -194,9 +194,11 @@ fun ScreenHeader(
             if (subtitle != null && onBack == null) {
                 Text(subtitle, style = MaterialTheme.typography.labelMedium, color = AppTheme.extra.muted)
             }
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // En el celular, con botones arriba, el título se achica un poco antes de cortarse ("Editar producto").
+            val ts = MaterialTheme.typography.titleLarge
+            FitText(title, ts.fontSize, Modifier.fillMaxWidth(), minSize = 17.sp, baseStyle = ts)
             if (subtitle != null && onBack != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (help && (roomy || actions === NoHeaderActions)) com.vitrinapos.ui.HelpButton()
@@ -213,10 +215,12 @@ fun ScreenHeader(
 fun FitText(
     text: String, fontSize: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier, fontWeight: FontWeight? = null,
     color: Color = Color.Unspecified, minSize: androidx.compose.ui.unit.TextUnit = 10.sp, group: List<String> = emptyList(),
+    /** El estilo de base (por ejemplo, el del título); sin decir nada, el del texto que lo rodea. */
+    baseStyle: TextStyle? = null,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-        val style = androidx.compose.material3.LocalTextStyle.current.merge(TextStyle(fontWeight = fontWeight))
+        val style = (baseStyle ?: androidx.compose.material3.LocalTextStyle.current).merge(TextStyle(fontWeight = fontWeight))
         val max = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
         val size = remember(text, group, max, fontSize, style) {
             val all = (group + text).distinct()
@@ -225,7 +229,7 @@ fun FitText(
             while (sp > minSize.value && !fits(sp)) sp -= 0.5f
             sp.sp
         }
-        Text(text, fontSize = size, fontWeight = fontWeight, color = color, maxLines = 1, softWrap = false)
+        Text(text, style = style, fontSize = size, color = color, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -528,9 +532,11 @@ fun <T> DropdownField(
     footer: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
+    val shown = selected?.let(optionLabel) ?: (noneLabel ?: "")
     Box(modifier) {
+        // El campo no corta con "…" (se corre de lado): el texto se dibuja encima, en una línea y con "…" si no cabe.
         OutlinedTextField(
-            value = selected?.let(optionLabel) ?: (noneLabel ?: ""),
+            value = shown,
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
@@ -539,7 +545,11 @@ fun <T> DropdownField(
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = fieldColors(),
+            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(color = Color.Transparent),
         )
+        Box(Modifier.matchParentSize().padding(top = 8.dp, start = 16.dp, end = 48.dp), contentAlignment = Alignment.CenterStart) {
+            Text(shown, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+        }
         Box(Modifier.matchParentSize().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).clickable { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (noneLabel != null) DropdownMenuItem(text = { Text(noneLabel) }, onClick = { open = false; onSelect(null) })

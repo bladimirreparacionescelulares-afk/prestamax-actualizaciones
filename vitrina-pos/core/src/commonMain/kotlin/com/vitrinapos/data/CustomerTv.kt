@@ -264,6 +264,18 @@ object CustomerTv {
         return base + Card.entries.filter { c -> base.none { it.first == c } }.map { it to false }
     }
 
+    /**
+     * Sube ([by] = -1) o baja (1) la tarjeta [c] entre las que se ven en la lista ([shown], en orden): cambia de lugar con
+     * la de al lado y las demás quedan donde estaban. La TV las muestra en ese orden.
+     */
+    fun moveCard(list: List<Pair<Card, Boolean>>, shown: List<Card>, c: Card, by: Int): List<Pair<Card, Boolean>> {
+        val i = shown.indexOf(c); val j = i + by
+        if (i < 0 || j !in shown.indices) return list
+        val a = list.indexOfFirst { it.first == c }; val b = list.indexOfFirst { it.first == shown[j] }
+        if (a < 0 || b < 0) return list
+        return list.toMutableList().also { val t = it[a]; it[a] = it[b]; it[b] = t }
+    }
+
     fun formatCards(list: List<Pair<Card, Boolean>>): String = list.joinToString(",") { (c, on) -> (if (on) "" else "-") + c.name }
 
     /** Las tarjetas encendidas, en orden. */
@@ -415,9 +427,12 @@ object CustomerTv {
 
     private val WEIGHT = Regex("""^\d{1,5}\.\d{3} (lb|kg|oz|g)$""")
 
-    /** Lo que manda la caja: la compra y, si se usa, el turno que se está atendiendo. */
+    /**
+     * Lo que manda la caja: la compra y, si se usa, el turno que se está atendiendo. [area]: con áreas del negocio, el área
+     * de la caja (o la de los productos de la compra): la TV de esa área muestra solo esa compra. null = sin área.
+     */
     @Serializable
-    data class LiveReq(val cart: LiveCart? = null, val turn: Int? = null)
+    data class LiveReq(val cart: LiveCart? = null, val turn: Int? = null, val area: Long? = null)
 
     /** [active]: hay una TV mirando ahora (si no, la caja deja de mandar un rato). */
     @Serializable

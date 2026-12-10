@@ -205,6 +205,49 @@ class CajaYBancos2Test {
     }
 
     @Test
+    fun moverDesdeLasTarjetasMarcaLosCobrosDepositados(): Unit = runBlocking {
+        val folder = dir("moverTarjetas")
+        val r = Repository(ServerLikePlatform(folder)).also { it.saveSettings(it.currentSettings().copy(taxRate = 0.0)) }
+        r.openCashSession(0)
+        val bank = r.popular()
+        val p = r.product(100_000)
+        repeat(4) { r.recordSale(listOf(CartLine.of(p)), null, 0, PaymentMethods.CARD, 0, null) }
+        val cards = r.db.bankQueries.accounts().executeAsList().single { it.kind == Banks.CARDS }
+        val all = r.unsettledCards(cards.id)
+        assertEquals(4, all.size)
+        // Se movió lo que llegó de dos cobros, ya sin la comisión (196,500 de 200,000): los dos más viejos quedan depositados.
+        r.moveMoney(cards.id, bank, 196_500)
+        assertEquals(all.drop(2).map { it.id }, r.unsettledCards(cards.id).map { it.id })
+        val st = r.recentSettles(cards.id).single()
+        assertEquals(Banks.MOVED, st.status); assertEquals(200_000, st.gross); assertEquals(196_500, st.net); assertEquals(2, st.count)
+        assertEquals(bank, st.bankId)
+        // Sin comisión ni gasto: no sale en la contabilidad y los montos quedan como se movieron.
+        val now = Time.local(Time.now()).date
+        assertTrue(r.accountingMonth(now.year, now.monthNumber).expenses.none { it.source == Accounting.SETTLE })
+        assertEquals(196_500, r.balance(bank))
+        assertEquals(400_000 - 196_500, r.balance(cards.id))
+        // Un monto que no cubre ni la mitad de un cobro no lo marca.
+        r.moveMoney(cards.id, bank, 30_000)
+        assertEquals(2, r.unsettledCards(cards.id).size)
+
+        // Como en la Fase 1: el movimiento se hizo sin marcar los cobros. Al abrir, se marcan (sin tocar montos) y no se repite.
+        r.driver.execute(null, "UPDATE bankMove SET settleId = NULL, link = ''", 0)
+        r.driver.execute(null, "DELETE FROM cardSettle", 0)
+        val before = r.db.bankQueries.allMoves(100).executeAsList().map { it.id to it.amount }
+        assertEquals(4, r.unsettledCards(cards.id).size)
+        r.close()
+        val again = Repository(ServerLikePlatform(folder))
+        assertEquals(2, again.unsettledCards(cards.id).size)
+        assertEquals(before, again.db.bankQueries.allMoves(100).executeAsList().map { it.id to it.amount })
+        assertEquals(0, again.markOldCardMoves())
+        assertEquals(1, again.recentSettles(cards.id).size)
+        // La cuenta de tarjetas sigue mostrando "Registrar depósito" solo para lo que falta.
+        again.settleCards(cards.id, bank, again.unsettledCards(cards.id), 3.5, Banks.settle(200_000, 3.5, 0), "Azul")
+        assertTrue(again.unsettledCards(cards.id).isEmpty())
+        again.close()
+    }
+
+    @Test
     fun sacarEfectivoDelBancoParaLaCaja(): Unit = runBlocking {
         val r = repo()
         val bank = r.popular(1_000_000)

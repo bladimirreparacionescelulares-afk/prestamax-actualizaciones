@@ -90,9 +90,18 @@ import java.util.concurrent.ConcurrentHashMap
 @Serializable data class TvOpenReply(val token: String)
 @Serializable data class TvLinkReq(val renew: Boolean = false)
 class PantallaTv(private val s: VitrinaServer) {
-    /** Lo que llega de la caja: vive en memoria (si el servidor se reinicia, la próxima compra lo repone). */
-    private class Live(@Volatile var cart: CustomerTv.LiveCart? = null, @Volatile var cartAt: Long = 0, @Volatile var turn: Int = 0, @Volatile var seenAt: Long = 0)
+    /**
+     * Lo que llega de la caja: vive en memoria (si el servidor se reinicia, la próxima compra lo repone). Con áreas del
+     * negocio, cada área tiene su compra ([carts], 0 = sin área) y cada TV anota cuándo miró ([seen], 0 = todo el negocio).
+     */
+    private class Cart(val cart: CustomerTv.LiveCart, val at: Long, val seq: Long)
+    private val cartSeq = java.util.concurrent.atomic.AtomicLong()
+    private class Live(val carts: ConcurrentHashMap<Long, Cart> = ConcurrentHashMap(), @Volatile var turn: Int = 0, val seen: ConcurrentHashMap<Long, Long> = ConcurrentHashMap())
     private val live = ConcurrentHashMap<Long, Live>()
+
+    /** El área que muestra una TV: la de la dirección (".a2") o la que se eligió en la app; null = todo el negocio. */
+    private fun tvArea(call: ApplicationCall, st: AppSettings): Long? =
+        (call.request.queryParameters["area"]?.toLongOrNull() ?: st.tvArea).takeIf { st.areasOn && it > 0 }
     private fun live(biz: Long) = live.getOrPut(biz) { Live() }
 
     /** Intentos con el código de 4 dígitos: pocos por dirección (para que no se adivine probando). */
@@ -204,7 +213,7 @@ class PantallaTv(private val s: VitrinaServer) {
 
         // Áreas del negocio: la TV de un área muestra solo los productos de esa área (la de la dirección, ".a2", o la que se
         // eligió en la app). Sin áreas, o con "Todo el negocio", todos.
-        val areaId = (call.request.queryParameters["area"]?.toLongOrNull() ?: st.tvArea).takeIf { st.areasOn && it > 0 }
+        val areaId = tvArea(call, st)
         val areaList = if (areaId == null) emptyList() else b.repo.db.areaQueries.selectAll().executeAsList()
         val area = areaList.firstOrNull { it.id == areaId }
         val cats = if (area == null) emptyList() else b.repo.db.categoryQueries.selectAll().executeAsList()
@@ -313,18 +322,18 @@ class PantallaTv(private val s: VitrinaServer) {
         val b = biz(call, id, key)
         val l = live(b.id)
         val now = System.currentTimeMillis()
-        l.seenAt = now
-        val c = l.cart
-        val age = now - l.cartAt
+        // La TV de un área ve la compra de las cajas de su área (y la de las cajas sin área); la de todo el negocio, la última.
+        val area = tvArea(call, b.st) ?: 0L
+        l.seen[area] = now
+        fun fresh(k: Cart) = (k.cart.state == CustomerTv.OPEN && now - k.at < 15 * 60_000L) || (k.cart.state == CustomerTv.PAID && now - k.at < PAID_MS)
+        val c = l.carts.entries.filter { area == 0L || it.key == area || it.key == 0L }.map { it.value }.filter(::fresh).maxByOrNull { it.seq }?.cart
         val liveOn = CustomerTv.showsLive(b.st.tvTemplate)
         val pharmacy = CustomerTv.kindOf(b.st) == CustomerTv.PHARMACY
         val on = CustomerTv.cardsOn(b.st)
         val enabled = if (pharmacy) b.st.tvLiveCart else CustomerTv.Card.LIVE in on || CustomerTv.Card.SCALE in on
         val show = when {
             c == null || !enabled || !liveOn -> null
-            c.state == CustomerTv.OPEN && age < 15 * 60_000L -> c
-            c.state == CustomerTv.PAID && age < PAID_MS -> c
-            else -> null
+            else -> c
         }?.let { k ->
             if (pharmacy) return@let k
             // Sin "Su compra en vivo" solo sale el peso; sin "Peso de la báscula", no sale el peso.
@@ -348,9 +357,13 @@ class PantallaTv(private val s: VitrinaServer) {
     /** La caja manda la compra (o el turno). Contesta si hay una TV mirando. */
     fun liveIn(biz: Long, r: CustomerTv.LiveReq): CustomerTv.LiveReply {
         val l = live(biz)
-        r.cart?.let { l.cart = CustomerTv.clean(it); l.cartAt = System.currentTimeMillis() }
+        val now = System.currentTimeMillis()
+        val area = r.area?.takeIf { it > 0 } ?: 0L
+        r.cart?.let { l.carts[area] = Cart(CustomerTv.clean(it), now, cartSeq.incrementAndGet()) }
         r.turn?.let { l.turn = it.coerceIn(0, 9999) }
-        return CustomerTv.LiveReply(System.currentTimeMillis() - l.seenAt < ACTIVE_MS)
+        // La mira la TV de su área o la de todo el negocio; la compra sin área, cualquier TV.
+        val seen = l.seen.entries.filter { area == 0L || it.key == area || it.key == 0L }.maxOfOrNull { it.value } ?: 0L
+        return CustomerTv.LiveReply(now - seen < ACTIVE_MS)
     }
 
     /** Un video o una foto de la lista (solo los que están en la lista). */

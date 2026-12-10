@@ -546,6 +546,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
     }
 
+    init {
+        // Caja y bancos: lo que se movió desde las tarjetas en la Fase 1 deja de salir como cobros por depositar.
+        runCatching { markOldCardMoves() }
+    }
+
     /** Se asigna cuando este equipo está conectado a un principal. */
     @Volatile var remote: RemoteGateway? = null
 
@@ -4145,8 +4150,56 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.amount > have) throw RuleException("En ${Banks.short(from)} solo hay ${Money.format(have, currentSettings().currencySymbol)}")
         val at = deviceTime(op.at, now)
         val note = op.note.trim()
-        addBankMove(from.id, -op.amount, Banks.MOVE, Banks.OK, null, null, null, "", listOf("A ${Banks.short(to)}", note).filter { it.isNotBlank() }.joinToString(" · "), "", op.user, at)
-        return addBankMove(to.id, op.amount, Banks.MOVE, Banks.OK, null, null, null, "", listOf("De ${Banks.short(from)}", note).filter { it.isNotBlank() }.joinToString(" · "), "", op.user, at)
+        val out = addBankMove(from.id, -op.amount, Banks.MOVE, Banks.OK, null, null, null, "", listOf("A ${Banks.short(to)}", note).filter { it.isNotBlank() }.joinToString(" · "), "", op.user, at)
+        val inId = addBankMove(to.id, op.amount, Banks.MOVE, Banks.OK, null, null, null, "", listOf("De ${Banks.short(from)}", note).filter { it.isNotBlank() }.joinToString(" · "), "", op.user, at)
+        if (from.kind == Banks.CARDS) markMovedCards(db.bankQueries.moveById(out).executeAsOne(), to.id)
+        return inId
+    }
+
+    /**
+     * Dinero que se pasó desde "Tarjetas por depositar" con "Mover entre cuentas": los cobros más viejos (de antes del
+     * movimiento) que cubre ese monto quedan como depositados, para que no vuelvan a salir en "Registrar depósito". El
+     * último entra si el monto cubre al menos la mitad (así se marca también cuando se movió lo que llegó, ya sin la
+     * comisión). Queda un depósito "movido" sin comisión ni gasto, y el movimiento queda enlazado para no repetirlo.
+     * No cambia ningún monto. Devuelve cuántos cobros se marcaron.
+     */
+    private fun markMovedCards(out: com.vitrinapos.db.BankMove, bankId: Long): Int {
+        val amount = -out.amount
+        val picked = mutableListOf<com.vitrinapos.db.BankMove>()
+        var covered = 0L
+        for (m in db.bankQueries.unsettled(out.accountId).executeAsList()) {
+            if (m.createdAt > out.createdAt || covered >= amount) break
+            val left = amount - covered
+            if (m.amount <= left) { picked += m; covered += m.amount; continue }
+            if (left * 2 >= m.amount) { picked += m; covered += m.amount }
+            break
+        }
+        if (picked.isEmpty()) { db.bankQueries.setMoveLink("settle:0", out.id); return 0 }
+        db.bankQueries.insertSettle(out.accountId, bankId, "", covered, 0.0, 0, 0, 0, amount, picked.size.toLong(),
+            picked.minOf { it.createdAt }, picked.maxOf { it.createdAt }, "", "", out.userName, out.createdAt)
+        val id = db.bankQueries.lastId().executeAsOne().also { tagBranch("cardSettle", it, out.branchId) }
+        db.bankQueries.setSettleStatus(Banks.MOVED, id)
+        picked.forEach { db.bankQueries.setSettle(id, it.id) }
+        db.bankQueries.setMoveLink("settle:$id", out.id)
+        return picked.size
+    }
+
+    /**
+     * Arreglo al abrir: lo que se movió desde las tarjetas antes de que existiera [markMovedCards] (Fase 1) marca ahora sus
+     * cobros, del movimiento más viejo al más nuevo. Solo la base que guarda los datos (sola, principal o la nube; los
+     * equipos conectados lo reciben con los cambios); no cambia montos y no se repite.
+     */
+    fun markOldCardMoves(): Int {
+        if (closed || role == NetRole.CLIENT || role == NetRole.CLOUD) return 0
+        return locked {
+            db.transactionWithResult {
+                db.bankQueries.cardMovesToMark().executeAsList().sumOf { out ->
+                    // Su pareja (la entrada al banco) se guardó justo después.
+                    val pair = db.bankQueries.moveById(out.id + 1).executeAsOneOrNull()?.takeIf { it.kind == Banks.MOVE && it.amount == -out.amount }
+                    markMovedCards(out, pair?.accountId ?: 0L)
+                }
+            }
+        }
     }
 
     /**

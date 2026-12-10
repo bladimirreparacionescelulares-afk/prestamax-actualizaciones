@@ -29,6 +29,7 @@ import com.vitrinapos.ui.screens.BankReconScreen
 import com.vitrinapos.ui.screens.BanksScreen
 import com.vitrinapos.ui.screens.CashFromBankDialog
 import com.vitrinapos.ui.screens.LoadedStatement
+import com.vitrinapos.ui.screens.MoveMoneyDialog
 import com.vitrinapos.ui.screens.PayPayableDialog
 import com.vitrinapos.ui.screens.PayablesScreen
 import com.vitrinapos.ui.theme.VitrinaTheme
@@ -124,6 +125,8 @@ class Bancos2Shots {
             cards = repo.db.bankQueries.accounts().executeAsList().single { it.kind == Banks.CARDS }.id
             repo.settleCards(cards, popular, repo.unsettledCards(cards), 3.5, Banks.settle(12_000_000, 3.5, 0, arrived = 11_588_000), "Azul", "LQ-1207")
             repeat(8) { repo.recordSale(listOf(CartLine.of(bujia, 1.0)), null, 0, PaymentMethods.CARD, 0, null) }
+            // Lo de 3 cobros pasado al banco con "Mover entre cuentas": esos cobros ya no salen por depositar.
+            repo.moveMoney(cards, popular, 232_500, "Azul del lunes")
             repo.depositCash(popular, 2_500_000, "00451")
             val taller = repo.saveClient(null, "Taller Méndez", "809-555-0199", "", "", "", "")
             repo.applyLocal(Op.SaveClient(taller, "Taller Méndez", "809-555-0199", "", "", "", "", creditLimit = 10_000_000))
@@ -184,6 +187,8 @@ class Bancos2Shots {
         shoot(dir, g, "06-caja-y-bancos-pc", 1280, 1000) { it.selectTab(Screen.Banks) }
         shoot(dir, g, "07-reportes-celular", 412, 700) { it.selectTab(Screen.More); it.open(Screen.Reports) }
         shoot(dir, g, "08-cuenta-popular-pc", 1280, 900) { it.selectTab(Screen.Banks); it.open(Screen.BankAccount(popular)) }
+        // Mover desde "Tarjetas por depositar": explica que los cobros más viejos quedan como depositados.
+        bare(dir, g, "09-mover-desde-tarjetas-celular", 412, 900) { Box(Modifier.fillMaxSize()) { BanksScreen(false); MoveMoneyDialog(cards, {}) {} } }
         repo.close()
     }
 }

@@ -38,6 +38,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -148,5 +150,29 @@ class AreasNubeTest {
         // Elegida en la app ("Qué área muestra"): sin nada en la dirección.
         c.op(s, Op.SaveSettings(mapOf("tvArea" to colmado.toString())))
         assertEquals(listOf("Arroz Campo 5 lb"), c.get("/v1/tv/${s.biz}/datos?k=$key").body<TvData>().offers.map { it.name })
+
+        // "Su compra" en vivo por área: cada TV muestra la compra de la caja de su área; la de todo el negocio, la última.
+        c.op(s, Op.SaveSettings(mapOf("tvArea" to "0")))
+        suspend fun vivo(area: Long?) = c.get("/v1/tv/${s.biz}/vivo?k=$key" + (area?.let { "&area=$it" } ?: "")).body<TvLiveOut>().cart
+        suspend fun manda(cart: CustomerTv.LiveCart, area: Long?) = c.postJson("/v1/tv/vivo", CustomerTv.LiveReq(cart, area = area), s.token).body<CustomerTv.LiveReply>()
+        assertNull(vivo(ferreteria))
+        val delColmado = CustomerTv.cartFrom(listOf(CartLine.of(p1, 2.0)), 0, null, 39_000)
+        assertFalse(manda(delColmado, colmado).active, "ninguna TV del colmado mirando todavía")
+        assertEquals(listOf("Arroz Campo 5 lb"), vivo(colmado)?.lines?.map { it.name })
+        assertTrue(manda(delColmado, colmado).active, "ya la mira la TV del colmado")
+        assertNull(vivo(ferreteria), "la TV de la ferretería no muestra la compra del colmado")
+        val deFerreteria = CustomerTv.cartFrom(listOf(CartLine.of(p2, 1.0)), 0, null, 12_000)
+        assertTrue(manda(deFerreteria, ferreteria).active)
+        assertEquals(listOf("Tubo PVC 1/2\""), vivo(ferreteria)?.lines?.map { it.name })
+        assertEquals(listOf("Arroz Campo 5 lb"), vivo(colmado)?.lines?.map { it.name }, "cada una la suya, a la vez")
+        assertEquals(listOf("Tubo PVC 1/2\""), vivo(null)?.lines?.map { it.name }, "la de todo el negocio, la última")
+        // La del colmado se cobra y se vacía: la de la ferretería sigue.
+        manda(CustomerTv.cartFrom(emptyList(), 0, null, 0), colmado)
+        assertTrue(vivo(colmado)?.lines.isNullOrEmpty())
+        assertEquals(1, vivo(ferreteria)?.lines?.size)
+        // Una caja sin área (o una compra de las dos áreas): la ven todas las TV.
+        manda(CustomerTv.cartFrom(listOf(CartLine.of(p1, 1.0), CartLine.of(p2, 1.0)), 0, null, 31_500), null)
+        assertEquals(2, vivo(colmado)?.lines?.size)
+        assertEquals(2, vivo(ferreteria)?.lines?.size)
     }
 }

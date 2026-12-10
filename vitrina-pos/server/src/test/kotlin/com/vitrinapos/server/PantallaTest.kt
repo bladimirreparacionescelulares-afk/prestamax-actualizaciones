@@ -370,6 +370,18 @@ class PantallaTest {
         assertEquals(listOf("Cerveza bien fría"), d.ticker)
         assertTrue(d.insurers.isEmpty() && d.pharmacist.isEmpty() && d.qr.isEmpty())
 
+        // El orden se cambia en la app con subir y bajar, y la TV lo respeta.
+        val st = repo.currentSettings()
+        var orden = CustomerTv.cards(st)
+        val vistas = { orden.filter { it.second }.map { it.first } }
+        orden = CustomerTv.moveCard(orden, vistas(), CustomerTv.Card.LIVE, -1)
+        orden = CustomerTv.moveCard(orden, vistas(), CustomerTv.Card.PAY, -1)
+        assertEquals(orden, CustomerTv.moveCard(orden, vistas(), CustomerTv.Card.PAY, -1), "la primera no sube más")
+        assertEquals(orden, CustomerTv.moveCard(orden, vistas(), CustomerTv.Card.TICKER, 1), "la última no baja más")
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvCards" to CustomerTv.formatCards(orden)))).status)
+        assertEquals(listOf("PAY", "OFFERS", "RECHARGE", "SERVICES", "LIVE", "DELIVERY"), c.get("/v1/tv/${s.biz}/datos?k=$key").body<TvData>().cards.map { it.type })
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvCards" to ""))).status)
+
         // El peso de la báscula: solo si su tarjeta está encendida; sin "Su compra en vivo" sale solo el peso.
         val cart = CustomerTv.cartFrom(listOf(CartLine(1, "Salami", "", 1.25, 40000, 0, false, null, true)), 0, null, 40000, "1.250 lb")
         c.live(s, CustomerTv.LiveReq(cart))

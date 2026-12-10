@@ -457,9 +457,8 @@
     var todas = tarjetasGen("t2");
     var prod = todas.filter(function (x) { return PRODUCTOS[x.c.type]; });
     var largas = todas.filter(function (x) { return LARGAS[x.c.type]; }).map(function (x) { return x.e; });
-    var cortas = todas.filter(function (x) { return !PRODUCTOS[x.c.type] && !LARGAS[x.c.type]; }).map(function (x) { return x.e; });
-    // Los productos que no van en el lugar grande (destacados, si hay ofertas) se turnan abajo.
-    prod.slice(1).forEach(function (x) { cortas.push(x.e); });
+    // Los productos que no van en el lugar grande (destacados, si hay ofertas) se turnan abajo, en el orden de la lista.
+    var cortas = todas.filter(function (x) { return !LARGAS[x.c.type] && x !== prod[0]; }).map(function (x) { return x.e; });
     var normal = prod.length ? prod[0].e : largas.length > 1 ? largas.pop() : cortas.length > 1 ? cortas.shift() : contacto();
     if (!cortas.length && largas.length) cortas.push(largas.pop());
     if (!cortas.length) cortas.push(contacto());
@@ -479,8 +478,8 @@
     var marca = tarjeta("cf", null, [logo(), el("div", "txt", [el("b", "", [datos.name]), sub]), rf.reloj], "marca3 sinpunto");
     var todas = tarjetasGen("t3");
     var prod = todas.filter(function (x) { return PRODUCTOS[x.c.type]; });
-    var resto = todas.filter(function (x) { return !PRODUCTOS[x.c.type]; }).map(function (x) { return x.e; });
-    prod.slice(1).forEach(function (x) { resto.push(x.e); });
+    // Abajo, las demás en el orden de la lista (los productos que no van en el lugar grande, también).
+    var resto = todas.filter(function (x) { return x !== prod[0]; }).map(function (x) { return x.e; });
     var normal = prod.length ? prod[0].e : null;
     if (!normal) {
       var larga = todas.filter(function (x) { return LARGAS[x.c.type]; })[0];

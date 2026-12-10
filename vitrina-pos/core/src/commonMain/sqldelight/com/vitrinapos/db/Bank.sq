@@ -225,6 +225,19 @@ ORDER BY createdAt, id;
 setSettle:
 UPDATE bankMove SET settleId = ? WHERE id = ?;
 
+setMoveLink:
+UPDATE bankMove SET link = ? WHERE id = ?;
+
+-- Lo que se pasó con "Mover entre cuentas" desde las tarjetas: queda como un depósito "MOVIDO" (sin comisión ni gasto).
+setSettleStatus:
+UPDATE cardSettle SET status = ? WHERE id = ?;
+
+-- Lo que se movió desde "Tarjetas por depositar" con "Mover entre cuentas" y todavía no marcó sus cobros (Fase 1).
+cardMovesToMark:
+SELECT bankMove.* FROM bankMove JOIN bankAccount ON bankAccount.id = bankMove.accountId
+WHERE bankAccount.kind = 'TARJETAS' AND bankMove.kind = 'MOVIMIENTO' AND bankMove.amount < 0 AND bankMove.status = 'OK' AND bankMove.link = ''
+ORDER BY bankMove.createdAt, bankMove.id;
+
 insertSettle:
 INSERT INTO cardSettle(cardsId, bankId, processor, gross, feePct, fee, feeTax, retention, net, count, fromAt, toAt, doc, category, userName, createdAt)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
