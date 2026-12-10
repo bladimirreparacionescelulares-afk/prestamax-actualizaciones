@@ -45,6 +45,9 @@ data class OrderStation(
  * Lo que identifica al pedido para conciliarlo es su [SaleOrder.uid] (va en el QR): si llega dos veces (la cola del
  * vendedor y la caja que lo escaneó) es el mismo pedido.
  *
+ * **Nombre para llamarlo** (ver [callName]): el cliente dice en la caja su número y su nombre ("P-0157, Juan Méndez"),
+ * porque a veces hay dos personas con el mismo nombre o el número se confunde. En la TV sale abreviado (ver [tvName]).
+ *
  * **QR sin internet** (ver [qr] y [fromQr]): el papelito y la pantalla del pedido llevan el pedido entero, comprimido.
  */
 object Orders {
@@ -77,6 +80,57 @@ object Orders {
     fun count(l: List<CartLine>): Double = l.sumOf { if (it.scale.isNotBlank() || it.qty % 1.0 != 0.0) 1.0 else it.qty }
 
     fun day(ms: Long) = Time.local(ms).date.toString()
+
+    // ---------- Nombre para llamarlo ----------
+
+    /** Lo más largo que se guarda del nombre para llamarlo (es para decirlo en voz alta: corto). */
+    const val CALL_NAME_MAX = 40
+
+    const val WALK_IN = "Consumidor final"
+
+    /** Lo que se le dice al vendedor si envía el pedido de un consumidor final sin nombre. */
+    const val CALL_NAME_MISSING = "Escribe a nombre de quién es el pedido: el cliente lo dice en la caja con su número"
+
+    /** El nombre con que se llama por defecto: el del cliente (vacío si es consumidor final). */
+    fun defaultCallName(clientName: String?): String =
+        clientName.orEmpty().trim().takeIf { it.isNotEmpty() && !it.equals(WALK_IN, ignoreCase = true) }.orEmpty().take(CALL_NAME_MAX)
+
+    /** El nombre para llamar al cliente del pedido (los pedidos de antes no lo tienen: el de su cliente). */
+    fun callName(o: SaleOrder): String = callName(o.callName, o.clientName)
+    fun callName(callName: String, clientName: String): String = callName.trim().ifBlank { defaultCallName(clientName) }
+
+    private val particles = setOf("de", "del", "la", "las", "los", "y", "da", "do", "dos", "van", "von")
+
+    /**
+     * El nombre como sale en la TV (una pantalla que ve todo el mundo): el primer nombre y la inicial del apellido,
+     * "Juan Méndez" → "Juan M.". Así el cliente se reconoce sin que el local entero lea su nombre completo; si dos que
+     * esperan se llaman igual, los distingue el número, que sale grande encima.
+     * El apellido es la última palabra si son 2 o 3 ("Juan Carlos Méndez" → "Juan M."), la tercera si son 4 o más
+     * ("María José Pérez Gómez" → "María P."); "de", "del", "la"… no cuentan ("Ana de la Cruz" → "Ana C."). Un solo
+     * nombre sale igual ("Pedro").
+     */
+    fun tvName(name: String): String {
+        val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return ""
+        val first = words.first().take(16).replaceFirstChar { it.uppercaseChar() }
+        val rest = words.drop(1).filter { it.lowercase() !in particles && it.first().isLetter() }
+        if (rest.isEmpty()) return first
+        val last = if (words.size >= 4 && rest.size >= 2) rest[1] else rest.last()
+        return "$first ${last.first().uppercaseChar()}."
+    }
+
+    /** La búsqueda de la caja: por número, nombre para llamarlo, cliente o vendedor. */
+    fun matches(o: SaleOrder, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        val code = normalize(q)
+        if (code != null && barcode(o.number) == code) return true
+        val f = fold(q)
+        return listOf(o.number, callName(o), o.clientName, o.sellerName).any { fold(it).contains(f) }
+    }
+
+    /** Sin acentos y en minúscula: "Méndez" se encuentra escribiendo "mendez". */
+    private fun fold(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 
     fun online(seq: Long) = "P-" + seq.toString().padStart(4, '0')
 
@@ -145,6 +199,8 @@ object Orders {
     data class QrOrder(
         val uid: String, val number: String, val createdAt: Long, val sellerId: Long?, val sellerName: String,
         val clientId: Long?, val clientName: String, val ecfType: Int, val note: String, val lines: List<QrLine>,
+        /** El nombre para llamarlo (vacío en un QR de antes). */
+        val callName: String = "",
     )
     data class QrLine(val productId: Long?, val code: String, val qty: Double, val price: Long, val packQty: Double)
 
@@ -155,16 +211,20 @@ object Orders {
     /**
      * El pedido en el QR. Antes de comprimir es una línea de texto con "|" entre los campos:
      *
-     *   VP1|uid|número|creado (minutos, base 36)|id del vendedor|nombre del vendedor|id del cliente|nombre del cliente|tipo de e-CF|nota|líneas
+     *   VP1|uid|número|creado (minutos, base 36)|id del vendedor|nombre del vendedor|id del cliente|nombre del cliente|tipo de e-CF|nota|líneas|nombre para llamarlo
      *
      * y las líneas separadas por ",": `id*cantidad*precio` (id y precio en centavos, en base 36), con `*unidades` al final
      * si es una presentación (una funda de 300). Un producto creado sin internet (su id todavía es provisional) va por su
      * código: `c:CÓDIGO*cantidad*precio`. Se comprime (deflate) y va en Base64 con "VPP1:" adelante.
+     *
+     * El "nombre para llamarlo" se agregó después, al final: una caja vieja lee los primeros 11 campos y no lo ve (el
+     * pedido le sirve igual), y un QR viejo sin ese campo se lee con el nombre vacío (se usa el del cliente). Un campo
+     * nuevo siempre va al final, sin cambiar "VP1".
      * Null si tiene más de [QR_MAX_LINES] líneas (no cabría): ese pedido se busca por su número.
      */
     fun qr(o: SaleOrder): String? = qr(QrOrder(
         o.uid, o.number, o.createdAt, o.sellerId, o.sellerName, o.clientId, o.clientName, o.ecfType.toInt(), o.note,
-        items(o).map { QrLine(it.productId, it.code, it.qty, it.price, it.packQty) },
+        items(o).map { QrLine(it.productId, it.code, it.qty, it.price, it.packQty) }, callName(o),
     ))
 
     fun qr(q: QrOrder): String? {
@@ -175,7 +235,7 @@ object Orders {
         }
         val text = listOf(
             "VP1", clean(q.uid, 40), clean(q.number, 12), n36(q.createdAt / 60_000), n36(q.sellerId), clean(q.sellerName, 30),
-            n36(q.clientId), clean(q.clientName, 40), q.ecfType.toString(), clean(q.note, 80), items,
+            n36(q.clientId), clean(q.clientName, 40), q.ecfType.toString(), clean(q.note, 80), items, clean(q.callName, CALL_NAME_MAX),
         ).joinToString("|")
         val d = Deflater(Deflater.BEST_COMPRESSION)
         d.setInput(text.toByteArray(Charsets.UTF_8)); d.finish()
@@ -202,6 +262,6 @@ object Orders {
             val byCode = p[0].startsWith("c:")
             QrLine(if (byCode) null else p[0].toLong(36), if (byCode) p[0].removePrefix("c:") else "", p[1].toDouble(), p[2].toLong(36), p.getOrNull(3)?.toDouble() ?: 1.0)
         }
-        QrOrder(f[1], f[2], (l36(f[3]) ?: 0) * 60_000, l36(f[4]), f[5], l36(f[6]), f[7], f[8].toIntOrNull() ?: 0, f[9], lines)
+        QrOrder(f[1], f[2], (l36(f[3]) ?: 0) * 60_000, l36(f[4]), f[5], l36(f[6]), f[7], f[8].toIntOrNull() ?: 0, f[9], lines, f.getOrNull(11).orEmpty())
     }.getOrNull()
 }

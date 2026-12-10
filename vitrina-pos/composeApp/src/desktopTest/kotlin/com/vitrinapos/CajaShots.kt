@@ -89,13 +89,14 @@ class CajaShots {
             p("Llave inglesa 10\"", "LLA-10", 52_000); p("Disco de corte 4 1/2", "DIS-45", 12_500)
             juan = repo.clientById(repo.saveClient(null, "Juan Méndez", "8095550147", "", "131000002", "", ""))!!
             val lara = repo.clientById(repo.saveClient(null, "Constructora Lara", "8095550199", "", "101000123", "", ""))!!
-            fun order(lines: List<CartLine>, client: com.vitrinapos.db.Client?, seller: Long, sellerName: String, minsAgo: Int, note: String = "", ecf: Int = 0): Long =
+            fun order(lines: List<CartLine>, client: com.vitrinapos.db.Client?, seller: Long, sellerName: String, minsAgo: Int, note: String = "", ecf: Int = 0, callName: String = ""): Long =
                 repo.applyLocal(Op.CreateOrder(UUID.randomUUID().toString(), lines, client?.id, client?.name ?: "Consumidor final", client?.docId.orEmpty(), note, ecf, null,
-                    seller, sellerName, "celular", Time.now() - minsAgo * 60_000L)).jsonPrimitive.content.toLong()
+                    seller, sellerName, "celular", Time.now() - minsAgo * 60_000L, callName = callName)).jsonPrimitive.content.toLong()
             // Los pedidos de antes (para que el número del ejemplo sea el P-0157 de la maqueta no hace falta: los números siguen solos).
-            order(listOf(CartLine.of(tarugos, 1.0).copy(price = 46_500)), null, carla, "Carla", 116)
-            order(listOf(CartLine.of(cemento, 20.0), CartLine.of(varillas, 40.0).copy(price = 35_000 - 15_000 * 0)), lara, luis, "Luis", 38).let { }
-            order(listOf(CartLine.of(cemento, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 3.0)), null, carla, "Carla", 9)
+            order(listOf(CartLine.of(tarugos, 1.0).copy(price = 46_500)), null, carla, "Carla", 116, callName = "María Pérez")
+            order(listOf(CartLine.of(cemento, 20.0), CartLine.of(varillas, 40.0).copy(price = 35_000 - 15_000 * 0)), lara, luis, "Luis", 38, callName = "Ingeniero Ramírez").let { }
+            // Otro Juan esperando: por eso el cliente dice su número y su nombre.
+            order(listOf(CartLine.of(cemento, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 3.0)), null, carla, "Carla", 9, callName = "Juan Martínez")
             order(listOf(CartLine.of(taladro, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 1.0)), juan, luis, "Luis", 2, "Lleva factura con RNC", 31)
             // Pagados por entregar (despacho).
             val a = order(listOf(CartLine.of(taladro, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 1.0)), juan, luis, "Luis", 30)
@@ -125,6 +126,10 @@ class CajaShots {
         }
         onlySells(true)
         shoot(dir, g, "1-vendedor-celular", 412, 880, "Luis") { app -> cart(app); app.selectTab(Screen.Pos); app.open(Screen.OrderNew) }
+        // Consumidor final: el vendedor escribe "¿A nombre de quién?".
+        shoot(dir, g, "1-vendedor-nombre-celular", 412, 880, "Luis") { app ->
+            cart(app); app.cartClient = null; app.cartNote = ""; app.setCartCallName("Pedro Gómez"); app.selectTab(Screen.Pos); app.open(Screen.OrderNew)
+        }
         shoot(dir, g, "1-vendedor-pc", 1280, 800, "Luis") { app -> cart(app); app.selectTab(Screen.Pos) }
         // 2 · Enviado a caja.
         runBlocking {

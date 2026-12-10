@@ -3265,8 +3265,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 "Cuadró el banco con el estado de cuenta" to join(Banks.short(it), "saldo del banco ${m(op.bankBalance)}", "diferencia ${m(op.bankBalance - op.appBalance)}")
             }
             is Op.LogEvent -> op.action to op.detail
-            is Op.VoidOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Anuló el pedido ${it.number}" to join(it.clientName, m(it.total), op.reason.trim()) }
-            is Op.DeliverOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Entregó el pedido ${it.number}" to join(it.clientName, it.saleNumber?.let { n -> "venta #$n" }) }
+            is Op.VoidOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Anuló el pedido ${it.number}" to join(Orders.callName(it).ifBlank { it.clientName }, m(it.total), op.reason.trim()) }
+            is Op.DeliverOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Entregó el pedido ${it.number}" to join(Orders.callName(it).ifBlank { it.clientName }, it.saleNumber?.let { n -> "venta #$n" }) }
             else -> null
         }
     }
@@ -6703,10 +6703,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         val discount = op.discount.coerceAtLeast(0)
         val total = totalsFor(op.lines, discount, s).total
+        val clientName = op.clientName.trim().ifBlank { Orders.WALK_IN }.take(80)
+        // El nombre para llamarlo: el que escribió el vendedor o, si no vino (equipo viejo), el del cliente.
+        val callName = op.callName.replace('\n', ' ').trim().take(Orders.CALL_NAME_MAX).ifBlank { Orders.defaultCallName(clientName) }
         db.saleOrderQueries.insert(
-            op.uid.take(40), number, day, seq, op.clientId, op.clientName.trim().ifBlank { "Consumidor final" }.take(80), op.clientDoc.trim().take(20),
+            op.uid.take(40), number, day, seq, op.clientId, clientName, op.clientDoc.trim().take(20),
             op.note.trim().take(200), op.ecfType.toLong(), Orders.encodeItems(op.lines), total, discount, if (s.orderReserve) 1 else 0,
-            Orders.expiresAt(created, s.orderExpiry), op.sellerId, op.sellerName.trim().take(60), op.deviceId, op.quoteId, op.source, opBranch, created, now,
+            Orders.expiresAt(created, s.orderExpiry), op.sellerId, op.sellerName.trim().take(60), op.deviceId, op.quoteId, op.source, opBranch, created, now, callName,
         )
         val id = db.saleOrderQueries.lastId().executeAsOne()
         // Llamar el pedido en la TV apenas se envía (si así se configuró).
@@ -6738,7 +6741,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val sym = currentSettings().currencySymbol
         for (o in due) {
             db.saleOrderQueries.setStatus(OrderStatus.EXPIRED, "Venció sin cobrarse", now, o.id)
-            db.auditQueries.insert("Venció el pedido ${o.number}", listOf(o.clientName, Money.format(o.total, sym), "vendedor ${o.sellerName}".takeIf { o.sellerName.isNotBlank() })
+            db.auditQueries.insert("Venció el pedido ${o.number}", listOf(Orders.callName(o.callName, o.clientName).ifBlank { o.clientName }, Money.format(o.total, sym), "vendedor ${o.sellerName}".takeIf { o.sellerName.isNotBlank() })
                 .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ").take(400), actor, device, now)
         }
         return due.size
@@ -6798,13 +6801,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         Orders.normalize(text)?.let { db.saleOrderQueries.byNumber(it).executeAsOneOrNull() }
     }
 
-    /** Envía el carrito a la caja. Devuelve el id del pedido (provisional si se hizo sin conexión). */
+    /**
+     * Envía el carrito a la caja. Devuelve el id del pedido (provisional si se hizo sin conexión). [callName]: "¿A nombre
+     * de quién?" (vacío = el nombre del cliente); es obligatorio: sin cliente, el vendedor tiene que escribirlo.
+     */
     suspend fun createOrder(
         uid: String, lines: List<CartLine>, client: Client?, note: String, ecfType: Int = 0, quoteId: Long? = null, allowNoStock: Boolean = false, discount: Long = 0,
+        callName: String = "",
     ): Long {
+        val name = callName.trim().ifBlank { Orders.defaultCallName(client?.name) }
+        if (name.isBlank()) throw RuleException(Orders.CALL_NAME_MISSING)
         val u = currentUser.value
-        return run(Op.CreateOrder(uid, lines, client?.id, client?.name ?: "Consumidor final", client?.docId.orEmpty(), note, ecfType, quoteId,
-            u?.id, u?.name ?: "", deviceId, Time.now(), allowNoStock = allowNoStock, discount = discount)).asId()
+        return run(Op.CreateOrder(uid, lines, client?.id, client?.name ?: Orders.WALK_IN, client?.docId.orEmpty(), note, ecfType, quoteId,
+            u?.id, u?.name ?: "", deviceId, Time.now(), allowNoStock = allowNoStock, discount = discount, callName = name.take(Orders.CALL_NAME_MAX))).asId()
     }
 
     /**
@@ -6824,7 +6833,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         val client = q.clientId?.let { clientById(it) }
         return run(Op.CreateOrder(q.uid, lines, client?.id ?: q.clientId, client?.name ?: q.clientName, client?.docId.orEmpty(), q.note, q.ecfType, null,
-            q.sellerId, q.sellerName, deviceId, q.createdAt, number = q.number, source = Orders.SOURCE_QR)).asId()
+            q.sellerId, q.sellerName, deviceId, q.createdAt, number = q.number, source = Orders.SOURCE_QR, callName = q.callName)).asId()
     }
 
     suspend fun voidOrder(id: Long, reason: String) { run(Op.VoidOrder(id, reason, userName)) }

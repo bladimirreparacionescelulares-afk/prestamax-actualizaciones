@@ -44,6 +44,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -108,15 +109,16 @@ class CobrarEnCajaTest {
         val pid = product(repo, "Taladro DeWalt 20 V", 895_000)
         val line = CartLine.of(repo.db.productQueries.selectById(pid).executeAsOne(), 1.0)
         // El vendedor envía el pedido: la nube le da su número y queda a su nombre.
-        val r = c.op(s, Op.CreateOrder(UUID.randomUUID().toString(), listOf(line), null, "Juan Méndez", note = "Lleva factura con RNC"))
+        val r = c.op(s, Op.CreateOrder(UUID.randomUUID().toString(), listOf(line), null, "Consumidor final", note = "Lleva factura con RNC", callName = "Juan Méndez"))
         assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
         val id = r.body<ApiResponse>().result!!.jsonPrimitive.content.toLong()
         val o = repo.db.saleOrderQueries.byId(id).executeAsOne()
         assertEquals("P-0001", o.number)
         assertEquals("Bladimir", o.sellerName)
+        assertEquals("Juan Méndez", o.callName, "el nombre para llamarlo se guarda en la nube")
         // La caja lo recibe con los cambios.
         val changes: ApiResponse = c.get("/v1/cambios?desde=0") { header("Authorization", "Bearer ${s.token}"); header("X-Usuario", s.user) }.body()
-        assertTrue(changes.changes.any { it.t == "saleOrder" && it.row?.get("number")?.jsonPrimitive?.content == "P-0001" })
+        assertTrue(changes.changes.any { it.t == "saleOrder" && it.row?.get("number")?.jsonPrimitive?.content == "P-0001" && it.row?.get("callName")?.jsonPrimitive?.content == "Juan Méndez" })
 
         // La TV: pide "vivo" aunque sea la pantalla completa; al llamar el pedido sale "Pase a caja".
         val key = c.postJson("/v1/tv/enlace", com.vitrinapos.server.TvLinkReq(false), s.token, s.user).body<CustomerTv.Link>().url.substringAfter("#").substringAfter('.')
@@ -125,12 +127,18 @@ class CobrarEnCajaTest {
         assertEquals(HttpStatusCode.OK, c.op(s, Op.CallOrder(id, "Caja 1")).status)
         val call = c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().call!!
         assertEquals("P-0001", call.number); assertEquals("Caja 1", call.station)
+        // En la TV (la ve todo el local): primer nombre e inicial del apellido.
+        assertEquals("Juan M.", call.name)
         // Pasados unos segundos ya no sale.
         assertNull(PantallaTv(server).callOf(repo, System.currentTimeMillis() + PantallaTv.CALL_MS + 1_000))
         // Con "Llamar el pedido en la TV" sale al enviarlo.
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("orderTvCall" to "true"))).status)
-        c.op(s, Op.CreateOrder(UUID.randomUUID().toString(), listOf(line), null, ""))
-        assertEquals("P-0002", c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().call!!.number)
+        // Otro Juan M. esperando: la TV lo distingue por el número grande.
+        c.op(s, Op.CreateOrder(UUID.randomUUID().toString(), listOf(line), null, "", callName = "Juan Martínez"))
+        val second = c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().call!!
+        assertEquals("P-0002", second.number)
+        assertEquals("Juan M.", second.name)
+        assertNotEquals(call.number, second.number)
 
         // Vencen solos: con la tarea de la nube (y al pedir cambios) se anulan y queda en la actividad.
         val later = System.currentTimeMillis() + 31 * 60_000L

@@ -1,0 +1,4 @@
+-- Vender y cobrar en caja: el nombre para llamar al cliente ("Juan Méndez"). El cliente dice en la caja su número y su
+-- nombre, y la TV muestra los dos (a veces hay dos personas con el mismo nombre). Vacío en los pedidos de antes: se usa
+-- el nombre del cliente si tiene uno. Con valor por defecto: los equipos viejos siguen igual.
+ALTER TABLE saleOrder ADD COLUMN callName TEXT NOT NULL DEFAULT '';

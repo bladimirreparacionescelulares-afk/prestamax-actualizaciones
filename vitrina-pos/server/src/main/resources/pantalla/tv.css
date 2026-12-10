@@ -361,4 +361,5 @@ body{background:#0b0f10;color:#1d2a27;font-family:"Segoe UI",Roboto,"Helvetica N
 .llamado.ver{transform:none;opacity:1}
 .llamado .ll-pase{font-size:15px;font-weight:800;letter-spacing:.12em;color:#5f6b68}
 .llamado .ll-num{font-size:58px;font-weight:900;color:#0e7c66;line-height:1.05;letter-spacing:.02em}
-.llamado .ll-caja{font-size:17px;color:#5f6b68;margin-top:2px}
+.llamado .ll-nom{font-size:40px;font-weight:800;color:#0f2a26;line-height:1.1;max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.llamado .ll-caja{font-size:17px;color:#5f6b68;margin-top:4px}

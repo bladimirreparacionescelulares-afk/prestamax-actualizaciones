@@ -878,7 +878,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     fun clearCart() {
         cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
-        cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""
+        cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""; callNameTyped = null
     }
 
     // ---------- Vender y cobrar en caja ----------
@@ -889,6 +889,15 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartEcfType by mutableStateOf<Int?>(null)
     /** "Nota para caja" del pedido que se está armando. */
     var cartNote by mutableStateOf("")
+
+    /** Lo que escribió el vendedor en "¿A nombre de quién?" y para qué cliente (si cambia el cliente, vuelve a su nombre). */
+    private var callNameTyped by mutableStateOf<Pair<Long?, String>?>(null)
+
+    /** "¿A nombre de quién?": el nombre para llamar al cliente en la caja y en la TV. Si no lo cambiaron, el del cliente. */
+    val cartCallName: String
+        get() = callNameTyped?.takeIf { it.first == cartClient?.id }?.second ?: com.vitrinapos.data.Orders.defaultCallName(cartClient?.name)
+
+    fun setCartCallName(text: String) { callNameTyped = cartClient?.id to text.replace('\n', ' ').take(com.vitrinapos.data.Orders.CALL_NAME_MAX) }
     /** El administrador que autorizó con su PIN cambiar precios del pedido (regla "Con PIN"). */
     var cartPriceAuth by mutableStateOf("")
 
@@ -930,8 +939,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     suspend fun sendToCaja(ecfType: Int = 0): Boolean {
         val uid = java.util.UUID.randomUUID().toString()
         runCatching {
-            repo.createOrder(uid, cart.toList(), cartClient, cartNote.trim(), ecfType, cartQuoteId, allowNoStock = canSellNoStock, discount = cartDiscount)
-        }.onFailure { toast("No se pudo enviar: ${it.message}"); return false }
+            repo.createOrder(uid, cart.toList(), cartClient, cartNote.trim(), ecfType, cartQuoteId, allowNoStock = canSellNoStock, discount = cartDiscount, callName = cartCallName)
+        }.onFailure { toast(if (it.message == com.vitrinapos.data.Orders.CALL_NAME_MISSING) it.message!! else "No se pudo enviar: ${it.message}"); return false }
         clearCart()
         open(Screen.OrderSent(uid))
         return true

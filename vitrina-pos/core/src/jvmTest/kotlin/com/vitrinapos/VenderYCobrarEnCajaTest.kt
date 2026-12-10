@@ -223,7 +223,7 @@ class VenderYCobrarEnCajaTest {
         val (phone, _) = device(cloud, "celular")
         val (caja, _) = device(cloud, "caja")
         phone.currentUser.value = phone.db.appUserQueries.selectAll().executeAsList().first { it.id == luis }
-        val id = phone.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(phone.productById(p.id)!!, 1.0)), null, "Pago en efectivo")
+        val id = phone.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(phone.productById(p.id)!!, 1.0)), null, "Pago en efectivo", callName = "Pedro")
         assertEquals("P-0001", cloud.o(id).number)
         assertEquals("Luis", cloud.o(id).sellerName)
         // La caja lo recibe con los cambios (en vivo con la espera larga) y lo cobra.
@@ -253,15 +253,17 @@ class VenderYCobrarEnCajaTest {
         // Se va el internet en los dos equipos: el vendedor arma el pedido igual, con su número del equipo.
         phoneNet.down = true; cajaNet.down = true
         val uid = UUID.randomUUID().toString()
-        val local = phone.createOrder(uid, listOf(CartLine.of(phone.productById(p.id)!!, 1.0), CartLine.of(phone.productById(b.id)!!, 2.0)), null, "")
+        val local = phone.createOrder(uid, listOf(CartLine.of(phone.productById(p.id)!!, 1.0), CartLine.of(phone.productById(b.id)!!, 2.0)), null, "", callName = "María Pérez")
         val made = phone.o(local)
         assertTrue(Regex("^P-[A-Z]\\d-01$").matches(made.number), made.number)
         val qr = Orders.qr(made)!!
         // La caja escanea el QR del papelito: lo crea aquí con el mismo número y lo cobra.
         val read = Orders.fromQr(qr)!!
         assertEquals(made.number, read.number); assertEquals(uid, read.uid); assertEquals(luis, read.sellerId); assertEquals(2, read.lines.size)
+        assertEquals("María Pérez", read.callName)
         val atCaja = caja.orderFromQr(read)
         assertEquals(made.number, caja.o(atCaja).number)
+        assertEquals("María Pérez", caja.o(atCaja).callName, "el nombre para llamarlo llega con el QR")
         assertEquals(985_000, caja.o(atCaja).total)
         // Escanearlo otra vez abre el mismo pedido.
         assertEquals(atCaja, caja.orderFromQr(read))
@@ -296,13 +298,13 @@ class VenderYCobrarEnCajaTest {
         val (b, netB) = device(cloud, "equipo-b")
         assertNotEquals(Orders.deviceCode(a.deviceId), "", "código del equipo")
         // En línea: los números los da la nube, uno detrás del otro aunque vengan de dos equipos.
-        val n1 = cloud.o(a.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "")).number
-        val n2 = cloud.o(b.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "")).number
+        val n1 = cloud.o(a.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "Pedro")).number
+        val n2 = cloud.o(b.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "Pedro")).number
         assertEquals(listOf("P-0001", "P-0002"), listOf(n1, n2))
         // Sin internet: cada equipo con su código; nunca chocan con los de la nube ni entre ellos.
         netA.down = true; netB.down = true
-        val offA = (1..3).map { a.o(a.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "")).number }
-        val offB = (1..3).map { b.o(b.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "")).number }
+        val offA = (1..3).map { a.o(a.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "Pedro")).number }
+        val offB = (1..3).map { b.o(b.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "Pedro")).number }
         assertEquals(6, (offA + offB).toSet().size, "$offA $offB")
         assertTrue(offA.all { it.startsWith("P-" + Orders.deviceCode(a.deviceId) + "-") })
         netA.down = false; netB.down = false
@@ -310,7 +312,7 @@ class VenderYCobrarEnCajaTest {
         // En la nube quedan con el número impreso; el siguiente en línea sigue en P-0003.
         val numbers = cloud.db.saleOrderQueries.between(0, Long.MAX_VALUE).executeAsList().map { it.number }.toSet()
         assertTrue(numbers.containsAll(offA + offB))
-        assertEquals("P-0003", cloud.o(a.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "")).number)
+        assertEquals("P-0003", cloud.o(a.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "Pedro")).number)
         // Mismo código de dos equipos (muy raro): el segundo lleva una letra más.
         val dup = cloud.applyLocal(Op.CreateOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", number = offA.first())).jsonPrimitive.content.toLong()
         assertEquals(offA.first() + "B", cloud.o(dup).number)
@@ -353,6 +355,112 @@ class VenderYCobrarEnCajaTest {
         assertTrue(Permission.ORDER_PREPARE !in Permissions.effective(Roles.SELLER, Permissions.encode(setOf(Permission.SELL))))
         assertTrue(Permissions.effective(Roles.SELLER, Permissions.encode(emptySet())).isEmpty())
         assertEquals(listOf(Permission.ORDER_PREPARE), OpRules.permissionFor(create))
+    }
+
+    @Test
+    fun elNombreParaLlamarloSeGuardaYEsObligatorioSinCliente(): Unit = runBlocking {
+        val r = shop()
+        val p = r.product("Taladro DeWalt 20 V", 895_000, 10.0)
+        val juan = r.clientById(r.saveClient(null, "Juan Méndez", "8095550147", "", "", "", ""))!!
+        // Con cliente: se llena solo con su nombre.
+        val a = r.o(r.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), juan, ""))
+        assertEquals("Juan Méndez", a.callName)
+        // Con cliente, pero el vendedor lo cambió (lo llaman distinto).
+        val b = r.o(r.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), juan, "", callName = "  Juancito  "))
+        assertEquals("Juancito", b.callName)
+        assertEquals("Juan Méndez", b.clientName)
+        // Consumidor final: hay que escribirlo.
+        val e = assertFailsWith<RuleException> { r.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "   ") }
+        assertEquals(Orders.CALL_NAME_MISSING, e.message)
+        // Cualquier texto corto sirve.
+        val c = r.o(r.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "La señora de azul"))
+        assertEquals("La señora de azul", c.callName)
+        assertEquals(Orders.WALK_IN, c.clientName)
+        // Lo muy largo se corta.
+        val d = r.o(r.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "", callName = "x".repeat(90)))
+        assertEquals(Orders.CALL_NAME_MAX, d.callName.length)
+        // Un equipo viejo no manda el nombre: se guarda el del cliente, o vacío si es consumidor final (no se rechaza).
+        val old = r.o(r.applyLocal(Op.CreateOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), null, "Consumidor final")).jsonPrimitive.content.toLong())
+        assertEquals("", old.callName)
+        val oldJuan = r.o(r.applyLocal(Op.CreateOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), juan.id, "Juan Méndez")).jsonPrimitive.content.toLong())
+        assertEquals("Juan Méndez", oldJuan.callName)
+        // Un pedido guardado antes de la migración (columna vacía) toma el nombre del cliente al mostrarlo.
+        r.db.saleOrderQueries.byId(oldJuan.id).executeAsOne().let { assertEquals("Juan Méndez", Orders.callName(it.copy(callName = ""))) }
+        assertEquals("", Orders.callName(old))
+    }
+
+    @Test
+    fun laCajaBuscaPorNombre(): Unit = runBlocking {
+        val r = shop()
+        val p = r.product("Arroz", 5_000, 100.0)
+        val lara = r.clientById(r.saveClient(null, "Constructora Lara", "8095550199", "", "", "", ""))!!
+        fun mk(name: String, client: com.vitrinapos.db.Client? = null) =
+            runBlocking { r.o(r.createOrder(UUID.randomUUID().toString(), listOf(CartLine.of(p, 1.0)), client, "", callName = name)) }
+        val juan = mk("Juan Méndez")
+        val jose = mk("José Martínez")
+        val ing = mk("Ingeniero Ramírez", lara)
+        val open = r.db.saleOrderQueries.open().executeAsList()
+        fun find(q: String) = open.filter { Orders.matches(it, q) }.map { it.id }.toSet()
+        assertEquals(setOf(juan.id), find("juan"))
+        assertEquals(setOf(juan.id), find("mendez"), "sin acento también")
+        assertEquals(setOf(jose.id), find("JOSÉ"))
+        assertEquals(setOf(ing.id), find("lara"), "por el cliente")
+        assertEquals(setOf(ing.id), find("ramírez"), "por el nombre para llamarlo")
+        assertEquals(setOf(jose.id), find(jose.number), "por el número")
+        assertEquals(setOf(jose.id), find(jose.number.replace("-", "").lowercase()))
+        assertEquals(open.map { it.id }.toSet(), find(""))
+        assertTrue(find("Pedro").isEmpty())
+    }
+
+    @Test
+    fun enLaTvSaleElPrimerNombreYLaInicial() {
+        assertEquals("Juan M.", Orders.tvName("Juan Méndez"))
+        assertEquals("Juan M.", Orders.tvName("  juan   méndez "))
+        assertEquals("Juan M.", Orders.tvName("Juan Carlos Méndez"))
+        assertEquals("María P.", Orders.tvName("María José Pérez Gómez"))
+        assertEquals("Ana C.", Orders.tvName("Ana de la Cruz"))
+        assertEquals("Pedro", Orders.tvName("Pedro"))
+        assertEquals("", Orders.tvName("  "))
+        // Dos que se llaman igual en la TV: los distingue el número (sale grande encima).
+        assertEquals(Orders.tvName("Juan Méndez"), Orders.tvName("Juan Martínez"))
+    }
+
+    @Test
+    fun elQrLlevaElNombreYUnQrViejoSigueSirviendo() {
+        val lines = listOf(Orders.QrLine(15, "TAL-20", 1.0, 895_000, 1.0))
+        val q = Orders.QrOrder("u-1", "P-0007", 1_765_400_000_000, 7, "Luis", null, "Consumidor final", 0, "", lines, callName = "Juan | Méndez")
+        val back = Orders.fromQr(Orders.qr(q)!!)!!
+        assertEquals("Juan / Méndez", back.callName)
+        assertEquals(lines.first().copy(code = ""), back.lines.single())
+        // Un QR de antes (11 campos, sin el nombre): se lee igual, con el nombre vacío.
+        val oldText = listOf("VP1", "u-2", "P-0008", (1_765_400_000_000 / 60_000).toString(36), "7", "Luis", "", "Juan Méndez", "0", "", "f*1*" + 895_000L.toString(36))
+            .joinToString("|")
+        val old = Orders.fromQr(Orders.QR_PREFIX + deflate(oldText))!!
+        assertEquals("P-0008", old.number)
+        assertEquals("", old.callName)
+        assertEquals(1, old.lines.size)
+        // Y una caja vieja (lee 11 campos) lee el QR nuevo igual: el nombre va al final.
+        val f = inflate(Orders.qr(q)!!.removePrefix(Orders.QR_PREFIX)).split('|')
+        assertEquals(12, f.size)
+        assertEquals("P-0007", f[2]); assertEquals("Juan / Méndez", f[11])
+        assertEquals(1, f[10].split(',').size)
+    }
+
+    private fun deflate(text: String): String {
+        val d = java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION)
+        d.setInput(text.toByteArray(Charsets.UTF_8)); d.finish()
+        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(1024)
+        while (!d.finished()) out.write(buf, 0, d.deflate(buf))
+        d.end()
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray())
+    }
+
+    private fun inflate(b64: String): String {
+        val inf = java.util.zip.Inflater(); inf.setInput(java.util.Base64.getUrlDecoder().decode(b64))
+        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(1024)
+        while (!inf.finished()) { val n = inf.inflate(buf); if (n == 0) break; out.write(buf, 0, n) }
+        inf.end()
+        return out.toString(Charsets.UTF_8)
     }
 
     @Test

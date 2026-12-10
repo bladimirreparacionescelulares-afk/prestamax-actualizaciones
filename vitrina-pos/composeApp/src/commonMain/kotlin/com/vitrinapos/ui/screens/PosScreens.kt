@@ -491,14 +491,17 @@ private fun CartPanel(app: AppState) {
         // Vender y cobrar en caja: la nota para la caja y "Enviar a caja" (en lugar de Cobrar si este equipo no cobra).
         val prepares = app.preparesOrders(s)
         val sends = app.onlySendsOrders(s)
+        var nameError by remember { mutableStateOf(false) }
         if (prepares && app.cartOrderId == null) {
+            // En el panel no va la explicación: deja espacio a los productos del carrito.
+            CallNameField(app.cartCallName, { app.setCartCallName(it); nameError = false }, nameError, hint = false)
             com.vitrinapos.ui.components.TextInput(app.cartNote, { app.cartNote = it.take(200) }, "Nota para caja")
             if (s.orderReserve) Text("La mercancía queda apartada mientras el cliente paga", fontSize = 11.sp, color = AppTheme.extra.muted)
         }
         val scope = com.vitrinapos.ui.components.rememberSafeScope()
         var sending by remember { mutableStateOf(false) }
         if (prepares && app.cartOrderId == null) {
-            val send: () -> Unit = { if (!sending) { sending = true; scope.launch { app.sendToCaja(if (s.fiscalEnabled && app.cartClient?.docId?.filter { it.isDigit() }?.length in listOf(9, 11)) 31 else 0); sending = false } } }
+            val send: () -> Unit = { if (app.cartCallName.isBlank()) nameError = true else if (!sending) { sending = true; scope.launch { app.sendToCaja(if (s.fiscalEnabled && app.cartClient?.docId?.filter { it.isDigit() }?.length in listOf(9, 11)) 31 else 0); sending = false } } }
             if (sends) Button(
                 onClick = send, enabled = app.cart.isNotEmpty() && !sending, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF0E7C66), contentColor = androidx.compose.ui.graphics.Color.White),
@@ -829,8 +832,10 @@ fun CheckoutScreen() {
     Column(Modifier.fillMaxSize()) {
         // Mientras se guarda la venta no se sale de aquí (ni con el botón atrás del teléfono).
         com.vitrinapos.platform.PlatformBackHandler(enabled = busy) { app.toast("Guardando la venta…") }
-        val orderNo = app.cartOrderId?.let { id -> app.repo.openOrders.collectAsState().value.firstOrNull { it.id == id }?.number }
-        ScreenHeader(if (orderNo != null) "Cobrar pedido $orderNo" else "Cobrar venta", onBack = { if (busy) app.toast("Guardando la venta…") else app.back() }) {
+        val order = app.cartOrderId?.let { id -> app.repo.openOrders.collectAsState().value.firstOrNull { it.id == id } }
+        val orderNo = order?.number
+        ScreenHeader(if (orderNo != null) "Cobrar pedido $orderNo" else "Cobrar venta",
+            subtitle = order?.let { com.vitrinapos.data.Orders.callName(it) }?.takeIf { it.isNotBlank() }, onBack = { if (busy) app.toast("Guardando la venta…") else app.back() }) {
             // Vender y cobrar en caja: en vez de cobrar aquí, mandar el carrito a la caja.
             if (app.cartOrderId == null && app.preparesOrders() && app.cart.isNotEmpty()) TextButton(onClick = { app.replace(Screen.OrderNew) }) { Text("Enviar a caja") }
             TextButton(onClick = { pickClient = true }) {

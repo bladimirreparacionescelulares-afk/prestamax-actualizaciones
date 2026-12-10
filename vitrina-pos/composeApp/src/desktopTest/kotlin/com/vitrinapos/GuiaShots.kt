@@ -52,6 +52,7 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
@@ -134,6 +135,7 @@ class GuiaShots {
         val me = repo.deviceId
         lateinit var lines: List<CartLine>
         lateinit var juan: com.vitrinapos.db.Client
+        var sent = 0L
         runBlocking {
             repo.saveSettings(BusinessType.HARDWARE.apply(repo.settings.value.copy(businessName = "Ferretería Los Pinos", onboarded = true, currencySymbol = "RD$",
                 taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false, ordersOn = true, orderExpiry = 120, orderDispatch = true)))
@@ -152,13 +154,13 @@ class GuiaShots {
             juan = repo.clientById(repo.saveClient(null, "Juan Méndez", "8095550147", "", "131000002", "", ""))!!
             val lara = repo.clientById(repo.saveClient(null, "Constructora Lara", "8095550199", "", "101000123", "", ""))!!
             lines = listOf(CartLine.of(taladro, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 1.0))
-            fun order(l: List<CartLine>, client: com.vitrinapos.db.Client?, seller: Long, name: String, mins: Int, note: String = "") =
+            fun order(l: List<CartLine>, client: com.vitrinapos.db.Client?, seller: Long, name: String, mins: Int, note: String = "", callName: String = "") =
                 repo.applyLocal(Op.CreateOrder(java.util.UUID.randomUUID().toString(), l, client?.id, client?.name ?: "Consumidor final", client?.docId.orEmpty(), note, 0, null,
-                    seller, name, "celular", Time.now() - mins * 60_000L))
-            order(listOf(CartLine.of(tarugos, 1.0)), null, carla, "Carla", 116)
-            order(listOf(CartLine.of(cemento, 20.0), CartLine.of(varillas, 40.0)), lara, luis, "Luis", 38)
-            order(listOf(CartLine.of(cemento, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 3.0)), null, carla, "Carla", 9)
-            order(lines, juan, luis, "Luis", 2, "Lleva factura con RNC")
+                    seller, name, "celular", Time.now() - mins * 60_000L, callName = callName))
+            order(listOf(CartLine.of(tarugos, 1.0)), null, carla, "Carla", 116, callName = "María Pérez")
+            order(listOf(CartLine.of(cemento, 20.0), CartLine.of(varillas, 40.0)), lara, luis, "Luis", 38, callName = "Ingeniero Ramírez")
+            order(listOf(CartLine.of(cemento, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 3.0)), null, carla, "Carla", 9, callName = "Juan Martínez")
+            sent = order(lines, juan, luis, "Luis", 2, "Lleva factura con RNC").let { it.jsonPrimitive.content.toLong() }
             repo.saveSettings(repo.settings.value.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(listOf(
                 com.vitrinapos.data.OrderStation("celular-luis", "Celular de Luis", "Mostrador", sells = true, charges = false),
                 com.vitrinapos.data.OrderStation("tableta-2", "Tableta pasillo 2", "Pasillo", sells = true, charges = false),
@@ -176,10 +178,14 @@ class GuiaShots {
             repo.saveSettings(repo.settings.value.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(com.vitrinapos.data.Orders.stations(repo.settings.value)
                 .map { if (it.id == me) it.copy(charges = false) else it })))
         }
-        app("caja-vendedor-celular", 412, 880, "Luis", 0..700) { a ->
-            a.cart.addAll(lines); a.cartClient = juan; a.cartNote = "Lleva factura con RNC"
+        // Consumidor final: el vendedor escribe "¿A nombre de quién?".
+        app("caja-vendedor-celular", 412, 880, "Luis", 0..760) { a ->
+            a.cart.addAll(lines); a.setCartCallName("Pedro Gómez"); a.cartNote = "Lleva factura con RNC"
             a.selectTab(Screen.Pos); a.open(Screen.OrderNew)
         }
+        // "Pedido enviado": el número y el nombre grandes.
+        val uid = runBlocking { repo.orderById(sent)!!.uid }
+        app("caja-enviado-celular", 412, 880, "Luis", 0..560) { a -> a.selectTab(Screen.Pos); a.open(Screen.OrderSent(uid)) }
         repo.close()
     }
 

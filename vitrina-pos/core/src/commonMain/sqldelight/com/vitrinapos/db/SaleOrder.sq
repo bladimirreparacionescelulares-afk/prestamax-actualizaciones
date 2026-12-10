@@ -3,6 +3,7 @@
 -- uid: identificador único del pedido (el mismo en el QR del papelito): con él se concilia lo que se creó sin conexión.
 -- items: las líneas del carrito (CartLine en JSON). status: OPEN, PAID, DELIVERED, VOID, EXPIRED.
 -- reserve = 1: la mercancía queda apartada mientras está abierto. expiresAt null = no vence.
+-- callName: el nombre para llamar al cliente en la caja y en la TV ("Juan Méndez"; migración 56, por eso va al final).
 CREATE TABLE saleOrder (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid TEXT NOT NULL,
@@ -36,7 +37,8 @@ CREATE TABLE saleOrder (
   source TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  updatedAt INTEGER NOT NULL
+  updatedAt INTEGER NOT NULL,
+  callName TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX saleOrder_uid ON saleOrder(uid);
 CREATE INDEX saleOrder_status ON saleOrder(status);
@@ -44,8 +46,8 @@ CREATE INDEX saleOrder_day ON saleOrder(day);
 
 insert:
 INSERT INTO saleOrder(uid, number, day, seq, clientId, clientName, clientDoc, note, ecfType, items, total, discount, status, reserve, expiresAt,
-  sellerId, sellerName, deviceId, quoteId, source, branchId, createdAt, updatedAt)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+  sellerId, sellerName, deviceId, quoteId, source, branchId, createdAt, updatedAt, callName)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 lastId:
 SELECT last_insert_rowid();

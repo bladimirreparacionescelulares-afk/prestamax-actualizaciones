@@ -636,8 +636,11 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (branch != null && branch.id != com.vitrinapos.data.MAIN_BRANCH) t.center(branch.name)
             t.center("PEDIDO · PAGUE EN CAJA")
             t.center(o.number, Style.Big)
+            // El nombre para llamarlo, grande debajo del número: el cliente dice en la caja los dos.
+            val name = com.vitrinapos.data.Orders.callName(o)
+            if (name.isNotBlank()) t.center(name, Style.Big)
             t.separator()
-            if (o.clientName.isNotBlank() && o.clientName != "Consumidor final") t.kv("Cliente", o.clientName)
+            if (o.clientName.isNotBlank() && o.clientName != com.vitrinapos.data.Orders.WALK_IN && o.clientName != name) t.kv("Cliente", o.clientName)
             com.vitrinapos.data.Orders.items(o).forEach { l ->
                 t.left(l.name)
                 t.pair("${l.qty.fmtQty()} x ${Money.plain(l.price)}", Money.plain(Math.round(l.qty * l.price)))

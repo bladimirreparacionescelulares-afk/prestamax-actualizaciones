@@ -143,6 +143,11 @@ sealed class Op {
         val allowNoStock: Boolean = false,
         /** Descuento del pedido (el de la cotización o el que dio el vendedor con su permiso); la caja lo cobra igual. */
         val discount: Long = 0,
+        /**
+         * El nombre para llamar al cliente ("Juan Méndez"): lo dice en la caja junto con su número y sale en la TV.
+         * Vacío (equipos viejos): se usa el nombre del cliente si no es consumidor final.
+         */
+        val callName: String = "",
     ) : Op()
 
     /** Anula un pedido que no se ha cobrado (libera lo apartado). */

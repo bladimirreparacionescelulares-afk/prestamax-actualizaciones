@@ -731,16 +731,20 @@
     }).catch(function () {});
   }
 
-  // ---------- Vender y cobrar en caja: "PASE A CAJA · P-0157" unos segundos sobre los anuncios ----------
+  // ---------- Vender y cobrar en caja: "PASE A CAJA · P-0157 · Juan M." unos segundos sobre los anuncios ----------
+  // El nombre llega ya abreviado (primer nombre e inicial del apellido): la TV la ve todo el local.
   var llamado = "";
   function pintarLlamado(c) {
-    var k = c ? c.number + "|" + c.at : "";
+    var k = c ? c.number + "|" + c.at + "|" + (c.name || "") : "";
     if (k === llamado) return;
     llamado = k;
     var viejo = stage.querySelector(".llamado");
     if (viejo) viejo.remove();
     if (!c) return;
-    var d = el("div", "llamado", [el("div", "ll-pase", ["PASE A CAJA"]), el("div", "ll-num", [c.number]), el("div", "ll-caja", [c.station || "Caja"])]);
+    var partes = [el("div", "ll-pase", ["PASE A CAJA"]), el("div", "ll-num", [c.number])];
+    if (c.name) partes.push(el("div", "ll-nom", [c.name]));
+    partes.push(el("div", "ll-caja", [c.station || "Caja"]));
+    var d = el("div", "llamado", partes);
     stage.appendChild(d);
     requestAnimationFrame(function () { d.classList.add("ver"); });
   }

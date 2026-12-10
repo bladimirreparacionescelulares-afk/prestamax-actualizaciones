@@ -96,6 +96,7 @@ fun OrderNewScreen() {
     var pickClient by remember { mutableStateOf(false) }
     var noteDialog by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var nameError by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Int?>(null) }
     val rnc = app.cartClient?.docId?.filter { it.isDigit() }.orEmpty()
     var ecf by remember(app.cartClient) { mutableStateOf(if (s.fiscalEnabled && rnc.length in listOf(9, 11)) 31 else 0) }
@@ -133,6 +134,8 @@ fun OrderNewScreen() {
             AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                 OrderField("Cliente", app.cartClient?.let { c -> c.name + (c.docId.takeIf { it.isNotBlank() }?.let { " · RNC $it" } ?: "") } ?: "Consumidor final", bold = true) { pickClient = true }
                 com.vitrinapos.ui.components.Divider()
+                CallNameField(app.cartCallName, { app.setCartCallName(it); nameError = false }, nameError, Modifier.padding(vertical = 10.dp))
+                com.vitrinapos.ui.components.Divider()
                 OrderField("Nota para caja", app.cartNote.ifBlank { "Agregar" }, muted = app.cartNote.isBlank()) { noteDialog = true }
                 if (s.fiscalEnabled) {
                     com.vitrinapos.ui.components.Divider()
@@ -157,7 +160,10 @@ fun OrderNewScreen() {
                 if (s.orderReserve) Text("La mercancía queda apartada mientras el cliente paga", fontSize = 12.sp, color = ex.muted)
             }
             Button(
-                onClick = { if (!busy) { busy = true; scope.launch { app.sendToCaja(ecf); busy = false } } },
+                onClick = {
+                    if (app.cartCallName.isBlank()) nameError = true
+                    else if (!busy) { busy = true; scope.launch { app.sendToCaja(ecf); busy = false } }
+                },
                 enabled = !busy, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.White),
             ) { Text(if (busy) "Enviando…" else "🧾 Enviar a caja", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
@@ -187,6 +193,22 @@ fun OrderNewScreen() {
     }
 }
 
+/**
+ * "¿A nombre de quién?": el nombre para llamar al cliente (lo dice en la caja con su número y sale en la TV). Con
+ * cliente se llena solo con su nombre; con consumidor final el vendedor lo escribe (obligatorio, cualquier texto corto).
+ */
+@Composable
+fun CallNameField(value: String, onChange: (String) -> Unit, error: Boolean, modifier: Modifier = Modifier, hint: Boolean = true) {
+    Column(modifier.fillMaxWidth()) {
+        TextInput(value, { onChange(it.take(Orders.CALL_NAME_MAX)) }, "¿A nombre de quién?", placeholder = "Por ejemplo: Juan Méndez",
+            error = if (error) "Escribe el nombre: el cliente lo dice en la caja con su número" else null,
+            trailing = { Icon(Icons.Rounded.Person, null, tint = AppTheme.extra.muted) })
+        val tv = Orders.tvName(value)
+        if (!error && hint) Text("El cliente dice en la caja su número y este nombre." + if (tv.isNotBlank()) " En la TV sale «$tv»." else "", fontSize = 11.sp,
+            color = AppTheme.extra.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    }
+}
+
 @Composable
 private fun OrderField(label: String, value: String, bold: Boolean = false, muted: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -204,6 +226,13 @@ fun orderSummary(o: SaleOrder, sym: String): String {
         Money.format(o.total, sym), "${n.fmtQty()} ${if (n == 1.0) "artículo" else "artículos"}",
         o.expiresAt?.let { "vence a las ${Time.time(it)}" },
     ).joinToString(" · ")
+}
+
+/** El mensaje de WhatsApp del pedido: el número y el nombre con que lo llaman en la caja. */
+fun orderWhatsApp(business: String, o: SaleOrder, sym: String): String {
+    val name = Orders.callName(o)
+    return "$business: su pedido es el ${o.number}" + (if (name.isNotBlank()) " a nombre de $name" else "") + " (${orderSummary(o, sym)}). " +
+        if (name.isNotBlank()) "Pase a pagar en caja y diga su número y su nombre." else "Pase a pagar en caja con este número."
 }
 
 /** Imprime el papelito del pedido (o avisa que no hay impresora). */
@@ -237,7 +266,11 @@ fun OrderSentScreen(uid: String) {
                 else -> OrderStatus.label(order.status)
             }, fontWeight = FontWeight.Bold)
             Text(order.number, fontWeight = FontWeight.Black, fontSize = 58.sp, color = Green, letterSpacing = 2.sp, maxLines = 1)
-            Text("Dile al cliente que pase a caja con este número", color = ex.muted, textAlign = TextAlign.Center)
+            val name = Orders.callName(order)
+            if (name.isNotBlank()) Text(name, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 36.sp, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 0.dp))
+            Text(if (name.isNotBlank()) "Dile al cliente que pase a caja con su número y su nombre" else "Dile al cliente que pase a caja con este número",
+                color = ex.muted, textAlign = TextAlign.Center)
             AppCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (qr != null) QrCodeImage(qr, Modifier.size(180.dp))
@@ -255,7 +288,7 @@ fun OrderSentScreen(uid: String) {
                 }
                 OutlinedButton(onClick = {
                     val phone = order.clientId?.let { id -> app.repo.clients.value.firstOrNull { it.id == id }?.phone }.orEmpty()
-                    sendLinkWhatsApp(app, phone, "${s.businessName}: su pedido es el ${order.number} (${orderSummary(order, s.currencySymbol)}). Páselo a pagar en caja con este número.")
+                    sendLinkWhatsApp(app, phone, orderWhatsApp(s.businessName, order, s.currencySymbol))
                 }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
                     Text("💬 Enviar por WhatsApp", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2, textAlign = TextAlign.Center)
                 }
@@ -311,14 +344,19 @@ fun OrdersToChargeScreen(wide: Boolean) {
         if (wide) selected = o.id else app.open(Screen.OrderDetail(o.id))
     }
     val scanner = com.vitrinapos.platform.rememberBarcodeScanner { code -> scope.launch { found(app.openOrderByCode(code)) } }
-    val shown = if (query.isBlank() || Orders.looksLikeCode(query)) orders
-        else orders.filter { o -> listOf(o.number, o.clientName, o.sellerName).any { it.contains(query.trim(), ignoreCase = true) } }
+    // Busca por número, por el nombre para llamarlo, el cliente o el vendedor (el QR escaneado se abre al darle Enter).
+    val shown = if (query.isBlank() || query.trim().startsWith(Orders.QR_PREFIX)) orders else orders.filter { Orders.matches(it, query) }
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.then(if (wide) Modifier.width(430.dp) else Modifier.weight(1f)).fillMaxHeight()) {
             ScreenHeader("Por cobrar", subtitle = if (orders.isEmpty()) null else "${orders.size} ${if (orders.size == 1) "pedido" else "pedidos"} esperando")
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                SearchBox(query, { query = it }, "Escanea el papelito o escribe el número…", Modifier.weight(1f),
-                    onSubmit = { scope.launch { found(app.openOrderByCode(query)) } })
+                SearchBox(query, { query = it }, "Número, nombre o escanea", Modifier.weight(1f),
+                    onSubmit = {
+                        // Un nombre ("Juan"): si hay uno solo, se abre; si hay varios, quedan en la lista para elegir por el número.
+                        if (Orders.fromQr(query) == null && Orders.normalize(query) == null) {
+                            if (shown.size == 1) found(shown.first()) else if (shown.isEmpty()) app.toast("No hay pedidos a nombre de ${query.trim()}")
+                        } else scope.launch { found(app.openOrderByCode(query)) }
+                    })
                 if (scanner != null) {
                     Spacer(Modifier.width(8.dp))
                     com.vitrinapos.ui.components.SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear el papelito", primary = true) { scanner() }
@@ -356,8 +394,12 @@ private fun OrderRow(o: SaleOrder, sym: String, now: Long, selected: Boolean, on
         Text(o.number, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Green, modifier = Modifier.widthIn(min = 76.dp), maxLines = 1)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(o.clientName.ifBlank { "Consumidor final" }, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${o.sellerName.ifBlank { "Vendedor" }} · ${n.fmtQty()} ${if (n == 1.0) "artículo" else "artículos"}", fontSize = 12.sp, color = ex.muted, maxLines = 1)
+            val name = Orders.callName(o)
+            Text(name.ifBlank { o.clientName.ifBlank { Orders.WALK_IN } }, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (name.isBlank()) ex.muted else MaterialTheme.colorScheme.onSurface)
+            Text(listOfNotNull(o.clientName.takeIf { it.isNotBlank() && it != Orders.WALK_IN && it != name },
+                o.sellerName.ifBlank { "Vendedor" }, "${n.fmtQty()} ${if (n == 1.0) "artículo" else "artículos"}").joinToString(" · "),
+                fontSize = 12.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(Money.plain(o.total), fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -394,8 +436,9 @@ private fun OrderPanel(o: SaleOrder, onDone: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("${o.number} · ${o.clientName.ifBlank { "Consumidor final" }}", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull("Vendedor: ${o.sellerName.ifBlank { "-" }}", rnc.takeIf { it.isNotBlank() }?.let { "RNC $it" }, o.note.takeIf { it.isNotBlank() }?.let { "\"$it\"" })
+                val name = Orders.callName(o)
+                Text("${o.number} · ${name.ifBlank { o.clientName.ifBlank { Orders.WALK_IN } }}", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(o.clientName.takeIf { it.isNotBlank() && it != name }?.let { "Cliente: $it" }, "Vendedor: ${o.sellerName.ifBlank { "-" }}", rnc.takeIf { it.isNotBlank() }?.let { "RNC $it" }, o.note.takeIf { it.isNotBlank() }?.let { "\"$it\"" })
                     .joinToString(" · "), fontSize = 12.sp, color = ex.muted)
             }
             Spacer(Modifier.width(8.dp))
@@ -513,7 +556,7 @@ fun OrdersToDeliverScreen() {
                 AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${o.number} · ${o.clientName}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${o.number} · ${Orders.callName(o).ifBlank { o.clientName }}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(listOfNotNull(o.paidAt?.let { "Pagado ${Time.time(it)}" }, encf.takeIf { it.isNotBlank() }?.let { "Factura $it" } ?: o.saleNumber?.let { "Venta #${com.vitrinapos.data.saleNumberText(it)}" })
                                 .joinToString(" · "), fontSize = 12.sp, color = ex.muted)
                             Text(Orders.items(o).joinToString(" · ") { l -> l.name.substringBefore(" · ").split(' ').take(2).joinToString(" ") + if (l.qty != 1.0) " ×${l.qty.fmtQty()}" else "" },

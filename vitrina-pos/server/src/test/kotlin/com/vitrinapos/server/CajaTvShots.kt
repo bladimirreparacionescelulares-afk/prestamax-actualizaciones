@@ -16,7 +16,7 @@ import java.util.UUID
 import kotlin.test.Test
 
 /**
- * Vender y cobrar en caja: la TV de una ferretería cuando la caja llama un pedido ("PASE A CAJA · P-0001 · Caja 1"),
+ * Vender y cobrar en caja: la TV de una ferretería cuando la caja llama un pedido ("PASE A CAJA · P-0001 · Juan M. · Caja 1"),
  * en Chrome a 1920 x 1080 con el servidor de verdad. Solo corre con CAJASHOTS_DIR (carpeta de las capturas).
  */
 class CajaTvShots {
@@ -60,7 +60,7 @@ class CajaTvShots {
             PantallaTv(server).newCode(repo, biz, "Dueño", "Nube", com.vitrinapos.data.MAIN_BRANCH)
             val page = "http://127.0.0.1:$port/tv/ver#$biz.${repo.currentSettings().tvKey}"
             val line = CartLine.of(repo.db.productQueries.selectById(taladro).executeAsOne(), 1.0)
-            val id = repo.applyLocal(Op.CreateOrder(UUID.randomUUID().toString(), listOf(line), null, "Juan Méndez", sellerName = "Luis")).jsonPrimitive.content.toLong()
+            val id = repo.applyLocal(Op.CreateOrder(UUID.randomUUID().toString(), listOf(line), null, "Consumidor final", sellerName = "Luis", callName = "Juan Méndez")).jsonPrimitive.content.toLong()
             repo.applyLocal(Op.CallOrder(id, "Caja 1"))
             val pb = ProcessBuilder("node", script.path, page, "6000", File(dir, "7-tv-llamado.png").path).redirectErrorStream(true)
             pb.environment()["NODE_PATH"] = System.getenv("NODE_PATH") ?: "/opt/node22/lib/node_modules"

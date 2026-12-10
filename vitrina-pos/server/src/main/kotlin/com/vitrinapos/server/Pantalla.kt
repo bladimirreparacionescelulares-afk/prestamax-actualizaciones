@@ -78,8 +78,12 @@ import java.util.concurrent.ConcurrentHashMap
     /** Vender y cobrar en caja: la TV pide "vivo" para mostrar "Pase a caja" cuando la caja llama un pedido. */
     val calls: Boolean = false,
 )
-/** "PASE A CAJA · P-0157 · Caja 1": el pedido que la caja acaba de llamar (sale unos segundos sobre los anuncios). */
-@Serializable data class TvCall(val number: String, val station: String = "", val at: Long = 0)
+/**
+ * "PASE A CAJA · P-0157 · Juan M. · Caja 1": el pedido que la caja acaba de llamar (sale unos segundos sobre los anuncios).
+ * [name]: el nombre para llamarlo, abreviado por privacidad (la TV la ve todo el local): primer nombre e inicial del
+ * apellido (Orders.tvName). Si dos se llaman igual, los distingue el número, que sale grande encima. Vacío si no tiene.
+ */
+@Serializable data class TvCall(val number: String, val station: String = "", val at: Long = 0, val name: String = "")
 /** Lo que cambia a cada rato: la compra que se está cobrando y el turno. */
 @Serializable data class TvLiveOut(val now: Long, val cart: CustomerTv.LiveCart? = null, val turn: Int = 0, val call: TvCall? = null)
 @Serializable data class TvOpenReq(val code: String = "")
@@ -332,7 +336,7 @@ class PantallaTv(private val s: VitrinaServer) {
     fun callOf(repo: Repository, now: Long = System.currentTimeMillis()): TvCall? =
         repo.db.saleOrderQueries.lastCalled(now - CALL_MS).executeAsOneOrNull()
             ?.takeIf { it.status == com.vitrinapos.data.OrderStatus.OPEN }
-            ?.let { TvCall(it.number, it.calledBy.ifBlank { "Caja" }, it.calledAt ?: 0) }
+            ?.let { TvCall(it.number, it.calledBy.ifBlank { "Caja" }, it.calledAt ?: 0, com.vitrinapos.data.Orders.tvName(com.vitrinapos.data.Orders.callName(it.callName, it.clientName))) }
 
     /** La caja manda la compra (o el turno). Contesta si hay una TV mirando. */
     fun liveIn(biz: Long, r: CustomerTv.LiveReq): CustomerTv.LiveReply {
