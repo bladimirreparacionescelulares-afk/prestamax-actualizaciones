@@ -1,0 +1,85 @@
+package com.vitrinapos.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.vitrinapos.AppState
+import com.vitrinapos.LocalAppState
+import com.vitrinapos.Screen
+import com.vitrinapos.ui.theme.AppTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Botón "Ayuda" (?): abre en el navegador la parte de la Guía de uso (/guia#2.1) que explica la pantalla.
+ * El mapa pantalla → sección está solo aquí; ScreenHeader pone el botón en las pantallas que salen en el mapa.
+ */
+object HelpLinks {
+    /** La sección de la guía de cada pantalla (null = sin botón de ayuda). */
+    fun sectionFor(s: Screen): String? = when (s) {
+        Screen.Users, is Screen.UserDetail -> "1.3"
+        Screen.Branches, is Screen.BranchDetail -> "1.5"
+        Screen.Network -> "1.2"
+        Screen.Settings -> "1.6"
+        is Screen.SettingsSection -> when (s.key) {
+            "impresora" -> "1.7"
+            "usuarios" -> "1.3"
+            "seguridad" -> "1.4"
+            "modulos" -> "1.1"
+            else -> "1.6"
+        }
+        Screen.Checkout -> "2.2"
+        Screen.GiftCards, is Screen.GiftRedeem -> "2.4"
+        Screen.Quotes, is Screen.QuoteEditor -> "2.6"
+        Screen.SalesHistory, is Screen.SaleReturn -> "2.7"
+        is Screen.SaleDetail -> "2.8"
+        Screen.Cash -> "3.1"
+        Screen.Banks -> "3.4"
+        is Screen.BankAccount -> "3.5"
+        Screen.Payables -> "3.6"
+        is Screen.CardDeposit -> "3.7"
+        is Screen.BankRecon -> "3.9"
+        Screen.MoneyFlow -> "3.10"
+        Screen.ScaleLabels -> "5.2"
+        else -> null
+    }
+
+    /** La dirección de la guía: la misma del servidor que la app usa para la página (/sitio). */
+    fun url(app: AppState, section: String): String = app.graph.cloudUrl.trimEnd('/') + "/guia#" + section
+
+    /** ¿Hay internet para abrir la guía? (una prueba rápida al servidor; sin red avisa en pocos segundos). */
+    private fun reachable(base: String): Boolean = runCatching {
+        val c = java.net.URI(base.trimEnd('/') + "/salud").toURL().openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 3000; c.readTimeout = 3000; c.requestMethod = "GET"
+        try { c.responseCode in 200..499 } finally { c.disconnect() }
+    }.getOrDefault(false)
+
+    /** Abre la sección en el navegador o avisa que hace falta internet. */
+    fun open(app: AppState, section: String) {
+        val url = url(app, section)
+        app.scope.launch {
+            val online = withContext(Dispatchers.IO) { reachable(app.graph.cloudUrl) }
+            when {
+                !online -> app.toast("Necesitas internet para ver la guía")
+                !app.platform.openUrl(url) -> app.toast("Abre $url en el navegador")
+            }
+        }
+    }
+}
+
+/** El botón (?) de ayuda de la pantalla actual; no sale si la pantalla no tiene sección en la guía. */
+@Composable
+fun HelpButton(section: String? = HelpLinks.sectionFor(LocalAppState.current.current)) {
+    val app = LocalAppState.current
+    if (section == null) return
+    // Pequeño, para no quitarle espacio al título en el celular.
+    IconButton(onClick = { HelpLinks.open(app, section) }, modifier = Modifier.size(36.dp)) {
+        Icon(Icons.AutoMirrored.Rounded.HelpOutline, "Ayuda: ver la guía", Modifier.size(21.dp), tint = AppTheme.extra.muted)
+    }
+}

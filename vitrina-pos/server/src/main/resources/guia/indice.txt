@@ -1,0 +1,58 @@
+# Índice de la Guía de uso de Vitrina POS (se ve en /guia). Cómo agregar una sección: README.md de esta carpeta.
+# Las líneas que empiezan con # son notas y no salen en la guía.
+
+# La fecha que sale en la portada (la versión sale sola de la app).
+fecha = Diciembre 2026
+
+# Cada parte: número | color | título | de qué trata (sale a la derecha en el índice)
+# Debajo, con un guion, los archivos de sus secciones en el orden en que salen.
+# Una parte sin secciones sale en el índice como "Próximamente".
+
+1 | #0e7c66 | Primeros pasos | cuenta, equipos, usuarios
+- 1.1-crear-la-cuenta.md
+- 1.2-entrar-en-un-equipo.md
+- 1.3-usuarios-y-pin.md
+- 1.4-permisos.md
+- 1.5-sucursales.md
+- 1.6-datos-del-negocio-e-itbis.md
+- 1.7-impresora-de-tickets.md
+
+2 | #e0612f | Vender y cobrar | carrito, pago combinado, tickets
+- 2.1-vender.md
+- 2.2-formas-de-pago.md
+- 2.3-pago-combinado.md
+- 2.4-tarjetas-de-regalo.md
+- 2.5-venta-a-credito.md
+- 2.6-cotizaciones.md
+- 2.7-devoluciones-y-anulaciones.md
+- 2.8-el-ticket.md
+
+3 | #2563c9 | Caja y bancos | turnos, depósitos, cuadre
+- 3.1-abrir-y-cerrar-la-caja.md
+- 3.2-entradas-gastos-y-retiros.md
+- 3.3-depositar-el-efectivo.md
+- 3.4-cuentas-de-banco.md
+- 3.5-transferencias-por-confirmar.md
+- 3.6-pagar-desde-un-banco.md
+- 3.7-deposito-de-las-tarjetas.md
+- 3.8-efectivo-para-la-caja.md
+- 3.9-cuadrar-con-el-banco.md
+- 3.10-flujo-de-dinero.md
+
+4 | #7a4fd1 | Productos e inventario | fundas, ofertas, lotes
+
+5 | #b86e00 | Báscula y venta por peso | conectar, pesar, etiquetas
+- 5.1-productos-por-peso.md
+- 5.2-etiquetas-de-bascula.md
+- 5.3-bascula-conectada.md
+- 5.4-pesar-al-vender.md
+
+6 | #0b7f95 | Facturación electrónica (DGII) | e-CF, notas, 606/607
+
+7 | #c0336b | Clientes y crédito | límite, abonos, cobros
+
+8 | #4f8a2b | Empleados y nómina | ponchado, TSS, regalía
+
+9 | #5f6b68 | Farmacia · Lavadero · Masajes | cada negocio, su capítulo
+
+10 | #16201d | Sin internet, copias y seguridad | qué hacer si…

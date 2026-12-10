@@ -1,0 +1,179 @@
+/* Guía de uso de Vitrina POS: en la pantalla (celular y computadora) y para imprimir o guardar en PDF (A4). */
+:root{--g:#0B5E4E;--ink:#16201d;--mut:#5f6b68;--line:#e1e7e5;--soft:#f4f6f5;--bg:#eef1f0}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"DejaVu Sans",sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+img{max-width:100%;height:auto;display:block}
+kbd{font:700 .86em ui-monospace,Menlo,Consolas,monospace;background:#fff;border:1px solid #c9d2cf;border-bottom-width:2px;border-radius:6px;padding:0 5px;white-space:nowrap}
+[hidden]{display:none!important}
+
+/* Barra de arriba: logo, buscador y PDF */
+.barra{position:sticky;top:0;z-index:20;background:linear-gradient(160deg,#0B5E4E,#083f35);color:#fff;box-shadow:0 2px 12px #0002}
+.barra .in{max-width:1240px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:14px}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:#fff;font-weight:900;font-size:17px;white-space:nowrap}
+.logo img{width:32px;height:32px;border-radius:9px;box-shadow:0 0 0 1.5px #ffffff47}
+.logo small{display:block;font-weight:600;font-size:12px;opacity:.8;margin-top:-3px}
+.buscar{flex:1;display:flex;align-items:center;gap:8px;background:#ffffff1f;border:1px solid #ffffff33;border-radius:12px;padding:0 12px;max-width:520px;margin-left:auto}
+.buscar span{font-size:14px;opacity:.85}
+.buscar input{flex:1;min-width:0;border:0;background:transparent;color:#fff;font:inherit;font-size:15px;padding:10px 0;outline:none}
+.buscar input::placeholder{color:#d6ebe4}
+.buscar:focus-within{background:#fff;border-color:#fff}.buscar:focus-within input{color:var(--ink)}.buscar:focus-within input::placeholder{color:#8a9592}
+.pdf{background:#F06A35;color:#fff;text-decoration:none;font-weight:800;font-size:14px;border-radius:12px;padding:10px 14px;white-space:nowrap}
+.pdf:hover{background:#e45a24}
+
+/* Marco: índice a la izquierda (computadora) y el contenido */
+.marco{max-width:1240px;margin:0 auto;padding:22px 16px 40px;display:grid;grid-template-columns:260px minmax(0,1fr);gap:26px;align-items:start}
+main{min-width:0;max-width:820px}
+.lateral{position:sticky;top:78px;max-height:calc(100vh - 96px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 10px;font-size:13.5px}
+.lateral .arriba{display:block;font-weight:900;font-size:15px;text-decoration:none;padding:4px 8px 8px}
+.lp{margin:2px 0}
+.lp>a{display:flex;align-items:center;gap:8px;text-decoration:none;font-weight:800;padding:6px 8px;border-radius:10px}
+.lp>a:hover{background:var(--soft)}
+.lp i{font-style:normal;width:22px;height:22px;border-radius:7px;background:var(--c);color:#fff;display:grid;place-items:center;font-size:11.5px;font-weight:900;flex:none}
+.lp small{display:block;color:var(--mut);font-size:11.5px;margin:-4px 0 2px 38px}
+.lp.pronto>a{color:var(--mut);font-weight:700}
+.ls{display:block;text-decoration:none;color:#3a4542;padding:3px 8px 3px 38px;border-radius:8px;line-height:1.35}
+.ls:hover,.ls.on{background:var(--soft);color:var(--ink)}.ls.on{font-weight:700;box-shadow:inset 3px 0 0 var(--c)}
+
+/* Portada */
+.portada .cov{background:linear-gradient(160deg,#0b5e4e,#14806a 55%,#1fae8f);color:#fff;border-radius:22px;padding:40px 36px;display:flex;flex-direction:column;min-height:360px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.cov .lg{width:64px;height:64px;border-radius:18px;background:#ffffff26;display:grid;place-items:center;font-size:32px}
+.cov h1{font-size:44px;line-height:1.05;margin:28px 0 10px;letter-spacing:-.5px}
+.cov p{font-size:17px;opacity:.92;margin:0;max-width:560px}
+.cov .ver{font-size:13.5px;opacity:.82;margin-top:12px}
+.cov .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
+.cov .chips span{background:#ffffff26;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700}
+
+/* Índice por colores */
+.indice{background:#fff;border:1px solid var(--line);border-radius:20px;padding:26px 24px;margin-top:20px}
+.indice h2{font-size:26px;margin:0 0 2px}.indice .sub{color:var(--mut);font-size:13.5px;margin:0 0 18px}
+.ip{background:var(--s);border-radius:14px;margin-bottom:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.ip .fila{display:flex;align-items:center;gap:12px;padding:10px 12px;text-decoration:none;color:inherit}
+.ip .n{width:30px;height:30px;border-radius:9px;background:var(--c);color:#fff;display:grid;place-items:center;font-weight:900;font-size:13px;flex:none}
+.ip b{flex:1;font-size:15px}.ip span{color:var(--mut);font-size:12.5px;text-align:right}
+.ip em{font-style:normal;font-size:11px;font-weight:800;color:var(--c);background:#fff;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.ip.pronto{opacity:.82}
+.ip .secs{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 12px 54px}
+.ip .secs a{font-size:12.5px;text-decoration:none;background:#ffffffc0;border-radius:8px;padding:3px 9px;color:#2b3532}
+.ip .secs a:hover{background:#fff;color:var(--c)}
+.ip .secs i{font-style:normal;font-weight:800;color:var(--c);margin-right:5px}
+
+/* Una parte */
+.parte{margin-top:30px}
+.abre{background:var(--c);color:#fff;border-radius:20px;padding:22px 24px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.abre small{font-size:12px;letter-spacing:1.5px;font-weight:800;opacity:.85;text-transform:uppercase}
+.abre h2{margin:2px 0 8px;font-size:28px;line-height:1.15}
+.abre ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.abre li a{display:block;text-decoration:none;background:#ffffff24;border-radius:9px;padding:4px 10px;font-size:13px;font-weight:600}
+.abre li a:hover{background:#ffffff40}
+
+/* Una sección (franja de color arriba, como en la maqueta) */
+.sec{background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-top:16px}
+.band{background:var(--c);color:#fff;padding:18px 26px 14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.band small{font-size:11px;letter-spacing:1.5px;font-weight:800;opacity:.85;text-transform:uppercase}
+.band h2{margin:3px 0 0;font-size:24px;line-height:1.2}
+.band h2 span{opacity:.75;font-weight:800;margin-right:4px}
+.cuerpo{padding:18px 26px 22px;font-size:15px}
+.cuerpo p{margin:0 0 12px;color:#26312e}
+.cuerpo h3{font-size:16.5px;margin:20px 0 8px}
+.cuerpo ul{margin:0 0 12px;padding-left:20px}.cuerpo li{margin-bottom:4px}
+.cuerpo a{color:var(--c);font-weight:700}
+
+.caja{display:flex;gap:9px;border-radius:12px;padding:11px 13px;font-size:14px;margin:0 0 14px;border-left:5px solid;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}
+.caja .ic{flex:none;line-height:1.45}
+.caja.antes{background:#e8f4f0;border-color:#0e7c66}
+.caja.consejo{background:#fff4dc;border-color:#b86e00}
+.caja.cuidado{background:#fde8e6;border-color:#c0392b}
+.caja.nota{background:#eef1f0;border-color:#8a9592}
+
+.pasos{list-style:none;margin:0 0 6px;padding:0}
+.paso{display:flex;gap:12px;margin-bottom:14px;break-inside:avoid}
+.paso .n{width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;font-weight:900;font-size:13px;flex:none;margin-top:1px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.paso>div>b{display:block;font-size:15.5px}
+.paso>div>span{display:block;font-size:14.3px;color:#3a4542;line-height:1.5}
+
+.shot{margin:6px 0 16px;break-inside:avoid}
+.shot img{border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 18px #0000000f;background:#fff}
+.shot.celular img{max-width:300px;margin:0 auto;border-radius:22px}
+.shot figcaption{color:#8a9592;font-size:12.5px;text-align:center;margin-top:6px}
+.shot.falta div{border:1.5px dashed #cdd6d3;border-radius:12px;background:var(--soft);color:#8a9592;font-size:12.5px;text-align:center;padding:26px 14px}
+.shot.celular.falta div{max-width:300px;margin:0 auto}
+.shots{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;justify-content:center}
+.shots .shot{flex:1 1 220px;min-width:0}.shots .shot.pc{flex-basis:100%}
+
+.sin{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-top:18px}
+.pie{max-width:1240px;margin:0 auto;padding:0 16px 30px;display:flex;gap:18px;flex-wrap:wrap;color:#8a9592;font-size:12.5px}
+.pie a{margin-left:auto}
+
+/* Buscando: solo las secciones que coinciden */
+.buscando .portada,.buscando .indice,.buscando .abre{display:none}
+.buscando .parte{margin-top:0}
+mark{background:#ffe08a;color:inherit;border-radius:3px;padding:0 1px}
+
+/* Celular */
+@media (max-width:980px){
+  .marco{grid-template-columns:1fr;padding:14px 12px 30px}
+  .lateral{display:none}
+  main{max-width:none}
+}
+@media (max-width:640px){
+  html{scroll-padding-top:120px}
+  .barra .in{flex-wrap:wrap;gap:8px 10px;padding:8px 12px}
+  .buscar{order:3;flex-basis:100%;max-width:none;margin:0}
+  .pdf{margin-left:auto;padding:8px 11px;font-size:13px}
+  .portada .cov{padding:28px 22px;border-radius:18px;min-height:0}
+  .cov h1{font-size:34px;margin-top:20px}.cov p{font-size:15.5px}
+  .indice{padding:20px 14px;border-radius:18px}
+  .ip span{display:none}
+  .ip .secs{padding-left:12px}
+  .abre{padding:18px 18px;border-radius:18px}.abre h2{font-size:23px}
+  .band{padding:16px 18px 12px}.band h2{font-size:20.5px}
+  .cuerpo{padding:16px 16px 18px;font-size:14.8px}
+  .shot.celular img{max-width:min(300px,82vw)}
+}
+
+/* Versión para imprimir en la pantalla: angosta, como una hoja */
+.imprimir .marco{grid-template-columns:1fr;max-width:860px}
+.aviso-imprimir{background:#0B5E4E;color:#fff;padding:12px 18px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:center;font-size:14px}
+.aviso-imprimir .acciones{display:flex;gap:12px;align-items:center}
+.aviso-imprimir button{background:#F06A35;color:#fff;border:0;border-radius:12px;padding:10px 16px;font:inherit;font-weight:800;cursor:pointer}
+.aviso-imprimir a{color:#d6ebe4;font-weight:700}
+
+/* Imprimir o guardar en PDF (A4): portada sola, índice, cada parte en hoja nueva y pie con el número de página */
+@page{size:A4;margin:15mm 14mm 16mm;
+  @bottom-left{content:"Vitrina POS · Guía de uso";font:9pt "DejaVu Sans",sans-serif;color:#8a9592}
+  @bottom-right{content:"Página " counter(page);font:9pt "DejaVu Sans",sans-serif;color:#8a9592}
+  @top-left{font:800 7.5pt "DejaVu Sans",sans-serif;letter-spacing:1.2pt;vertical-align:bottom;padding-bottom:1.5mm}
+  @top-center{vertical-align:bottom}@top-right{vertical-align:bottom}}
+@page portada{margin:0;@bottom-left{content:none}@bottom-right{content:none}}
+@media print{
+  html{scroll-behavior:auto}
+  body{background:#fff;font-size:10.5pt}
+  .barra,.lateral,.aviso-imprimir,.pie,#sin-resultados{display:none!important}
+  .marco{display:block;padding:0;max-width:none;margin:0}
+  main{max-width:none}
+  .portada{page:portada;break-after:page}
+  .portada .cov{border-radius:0;height:297mm;min-height:0;padding:30mm 22mm 24mm}
+  .cov h1{font-size:40pt}.cov p{font-size:14pt}.cov .ver{font-size:10.5pt}
+  .indice{border:0;border-radius:0;padding:4mm 0 0;margin:0;break-after:page}
+  .indice h2{font-size:22pt}
+  .ip{break-inside:avoid;margin-bottom:2.2mm}.ip.pronto{opacity:1}
+  .ip .fila{padding:2.6mm 3mm}
+  .ip .secs{display:none}
+  .parte{break-before:page;margin:0}
+  .abre{border-radius:14px;padding:14px 18px}
+  /* Cada sección empieza en hoja nueva, con su franja arriba (la primera, debajo de la portada de su parte). */
+  .sec{border:0;border-radius:0;margin:0;overflow:visible;break-before:page}
+  .abre+.sec{break-before:auto;margin-top:6mm}
+  .band{border-radius:12px;padding:12px 16px 10px;break-after:avoid;break-inside:avoid}
+  .band h2{font-size:17pt}
+  .cuerpo{padding:10px 2px 0;font-size:10.5pt}
+  .cuerpo h3{break-after:avoid}
+  .paso>div>b{font-size:11pt}.paso>div>span{font-size:10.2pt}
+  .shot img{box-shadow:none;max-height:150mm;width:auto;margin:0 auto}
+  .shot.pc img{max-width:100%}
+  .shot.celular img{max-width:62mm;max-height:105mm}
+  .shots{flex-wrap:nowrap}.shots .shot.pc{flex-basis:auto}
+  a{text-decoration:none}
+}

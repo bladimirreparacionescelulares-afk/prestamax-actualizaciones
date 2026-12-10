@@ -137,7 +137,7 @@ object Sitio {
 $main
 <footer><div class="in fgrid">
 <div><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="32" height="32">Vitrina POS</a>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · <span class="nw">RNC {{RNC}}</span>{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
-<div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#preguntas">Preguntas</a><a href="/sitio#descargar">Descargar</a></div>
+<div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#preguntas">Preguntas</a><a href="/guia">Guía de uso</a><a href="/sitio#descargar">Descargar</a></div>
 <div><b>Legal</b><a href="/sitio/terminos">Términos de uso</a><a href="/sitio/privacidad">Privacidad</a><a href="/sitio/reembolsos">Reembolsos y cancelación</a></div>
 {{#CONTACTO}}<div><b>Contacto</b>{{#WHATSAPP}}<a href="https://wa.me/{{WA}}">WhatsApp {{WHATSAPP}}</a>{{/WHATSAPP}}{{#CORREO}}<a href="mailto:{{CORREO}}">{{CORREO}}</a>{{/CORREO}}{{#HORARIO}}<span>{{HORARIO}}</span>{{/HORARIO}}</div>{{/CONTACTO}}
 </div><div class="copy">© 2026 {{NOMBRE}}. Todos los derechos reservados.</div></footer>

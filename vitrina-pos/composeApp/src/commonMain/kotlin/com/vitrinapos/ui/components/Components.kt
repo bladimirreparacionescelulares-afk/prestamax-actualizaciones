@@ -58,6 +58,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -173,10 +174,16 @@ fun ScreenHeader(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {},
+    /** El botón (?) que abre la Guía de uso en la sección de esta pantalla (si tiene una: ui/HelpLinks.kt). */
+    help: Boolean = true,
+    actions: @Composable RowScope.() -> Unit = NoHeaderActions,
 ) {
+    // En el celular, el (?) sale solo si la pantalla no tiene otros botones arriba: así no se corta el título.
+    var widthPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val roomy = with(androidx.compose.ui.platform.LocalDensity.current) { widthPx.toDp() } >= 600.dp
     Row(
-        Modifier.fillMaxWidth().padding(start = if (onBack != null) 6.dp else 18.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }
+            .padding(start = if (onBack != null) 6.dp else 18.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -192,9 +199,13 @@ fun ScreenHeader(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppTheme.extra.muted, maxLines = 1)
             }
         }
+        if (help && (roomy || actions === NoHeaderActions)) com.vitrinapos.ui.HelpButton()
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
+
+/** Sin botones arriba (lo que ScreenHeader usa para saber si cabe el botón de ayuda en el celular). */
+private val NoHeaderActions: @Composable RowScope.() -> Unit = {}
 
 @Composable
 fun SquareIconButton(icon: ImageVector, description: String, primary: Boolean = false, onClick: () -> Unit) {

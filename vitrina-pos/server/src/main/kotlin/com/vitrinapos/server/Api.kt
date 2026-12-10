@@ -618,6 +618,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         pantallaRoutes(tv)
         // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).
         sitioRoutes(s, loginLimit)
+        // La Guía de uso (/guia y /guia/imprimir), en cualquier dominio como la página.
+        guiaRoutes()
         // Servicios de receptor electrónico que pide la DGII (2.4b), uno por RNC.
         receptorRoutes(receptor)
         // ================= Panel web administrativo (solo para el dueño de Vitrina POS) =================
