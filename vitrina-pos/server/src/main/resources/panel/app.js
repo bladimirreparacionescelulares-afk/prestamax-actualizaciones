@@ -7,7 +7,7 @@ const MODULES = {
   ventas: "Ventas y caja", inventario: "Inventario", taller: "Taller", imei: "IMEI y serie", variantes: "Variantes",
   cotizaciones: "Cotizaciones", etiquetas: "Etiquetas", facturacion: "Facturación electrónica", actividad: "Actividad", multiequipo: "Varios equipos", spa: "Centro de masajes", carwash: "Lavadero",
   farmacia: "Farmacia", seguros: "Seguros (ARS)", pedido: "Pedido sugerido", reservas: "Reservas en línea", membresias: "Membresías",
-  pantalla: "Pantalla de turnos", comisiones: "Comisiones",
+  pantalla: "Pantalla en la TV", comisiones: "Comisiones",
 };
 const MOD_DESC = {
   inventario: "Compras, conteos, mermas y transferencias", taller: "Órdenes de reparación y garantía", imei: "Control por número de serie",
@@ -15,7 +15,7 @@ const MOD_DESC = {
   facturacion: "e-CF ante la DGII desde la nube", actividad: "Quién hizo qué y cuándo", multiequipo: "Varias cajas y celulares a la vez",
   spa: "Paquetes, agenda y terapeutas", carwash: "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos",
   farmacia: "Lotes y vencimientos, equivalentes y libro de controlados", pedido: "Lo que hace falta pedir al proveedor",
-  reservas: "El cliente reserva desde su celular", membresias: "Planes mensuales para clientes", pantalla: "Turnos en la TV del local", comisiones: "Comisiones de terapeutas", seguros: "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
+  reservas: "El cliente reserva desde su celular", membresias: "Planes mensuales para clientes", pantalla: "TV para clientes: ofertas, precios y turnos", comisiones: "Comisiones de terapeutas", seguros: "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
 };
 const TYPES = { PHONES: "Celulares", REPAIR: "Taller", COLMADO: "Colmado", SUPER: "Supermercado", HARDWARE: "Ferretería", CLOTHES: "Ropa y calzado", PHARMACY: "Farmacia", SPA: "Centro de masajes", CARWASH: "Lavadero", OTHER: "Otro" };
 const STATES = { TRIAL: "Prueba", ACTIVE: "Al día", GRACE: "Pago pendiente", READ_ONLY: "Vencido", SUSPENDED: "Suspendido" };
@@ -23,7 +23,7 @@ const ENVS = { TEST: "Pruebas", CERT: "Certificación", PROD: "Producción" };
 
 const PLAN_KINDS = { GENERAL: "Generales", PHARMACY: "Farmacia", CARWASH: "Lavadero", SPA: "Masajes" };
 /** Módulos de un tipo de negocio (los demás son generales). */
-const MOD_KIND = { farmacia: ["PHARMACY"], seguros: ["PHARMACY"], pedido: ["PHARMACY"], carwash: ["CARWASH"], pantalla: ["CARWASH"], spa: ["SPA"], comisiones: ["SPA"], reservas: ["CARWASH", "SPA"], membresias: ["CARWASH", "SPA"] };
+const MOD_KIND = { farmacia: ["PHARMACY"], seguros: ["PHARMACY"], pedido: ["PHARMACY"], carwash: ["CARWASH"], spa: ["SPA"], comisiones: ["SPA"], reservas: ["CARWASH", "SPA"], membresias: ["CARWASH", "SPA"] };
 const kindModules = () => Object.entries(MODULES).filter(([k]) => !MOD_KIND[k] || MOD_KIND[k].includes(plansKind));
 let plansKind = "GENERAL";
 /** Meses gratis al pagar el año (igual que dice la página web: "2 meses gratis"). */

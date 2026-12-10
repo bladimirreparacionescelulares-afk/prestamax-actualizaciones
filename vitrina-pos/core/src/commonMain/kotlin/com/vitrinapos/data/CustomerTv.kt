@@ -6,9 +6,10 @@ import kotlinx.serialization.json.Json
 import kotlin.math.roundToLong
 
 /**
- * Pantalla para los clientes (farmacia): lo que ven los clientes en una TV de la tienda. Videos y fotos que se repiten
- * en orden y, al lado, el horario, los seguros que se aceptan, los servicios, el WhatsApp para pedir y la compra que
- * se está cobrando en la caja (sin datos del cliente).
+ * Pantalla para los clientes: lo que ven los clientes en una TV de la tienda. Videos y fotos que se repiten en orden y,
+ * al lado, tarjetas con información (en la farmacia: horario, seguros, servicios, WhatsApp; en los demás negocios que
+ * venden productos, las tarjetas de su tipo: ofertas, cómo pagar, recargas, reparaciones…) y la compra que se está
+ * cobrando en la caja (sin datos del cliente).
  *
  * Lo que se elige se guarda en la configuración del negocio (claves "tv…"); los videos y fotos se suben a la nube.
  */
@@ -27,15 +28,19 @@ object CustomerTv {
 
     /**
      * Plantillas: 1 = columna a la derecha (claro), 2 = video con información a la izquierda y abajo (oscuro),
-     * 3 = video con ofertas a la derecha e información abajo (claro), 4 = solo los videos y fotos a pantalla completa.
+     * 3 = video con ofertas a la derecha e información abajo (claro), 4 = solo los videos y fotos a pantalla completa,
+     * 5 = "Precios a la vista": los productos que elige el dueño con su precio en grande (como el menú de una cafetería).
      */
-    val templates = listOf(1 to "Columna a la derecha", 2 to "Video con tarjetas (oscuro)", 3 to "Video con ofertas (claro)", 4 to "Pantalla completa: solo videos y fotos")
+    val templates = listOf(1 to "Columna a la derecha", 2 to "Video con tarjetas (oscuro)", 3 to "Video con ofertas (claro)", 4 to "Pantalla completa: solo videos y fotos",
+        5 to "Precios a la vista")
 
     /** Plantilla de solo videos y fotos: sin tarjetas, sin letrero y sin la compra en vivo. */
     const val FULL = 4
+    /** Plantilla de los precios en grande (sin video ni compra en vivo). */
+    const val PRICES = 5
 
-    /** Si la TV muestra la compra en vivo y el turno (con la pantalla completa, no: la caja no los manda). */
-    fun showsLive(template: Int): Boolean = template != FULL
+    /** Si la TV muestra la compra en vivo y el turno (con la pantalla completa o los precios, no: la caja no los manda). */
+    fun showsLive(template: Int): Boolean = template != FULL && template != PRICES
 
     /** Segundos que se puede quedar una foto en la pantalla. */
     val photoSeconds = listOf(5, 8, 10, 15, 20, 30, 45, 60)
@@ -149,7 +154,7 @@ object CustomerTv {
     /** Un servicio por línea: "Toma de presión=0". */
     fun parseServices(s: String): List<Service> = s.lines().mapNotNull { l ->
         val name = l.substringBeforeLast('=').trim().take(50)
-        val price = l.substringAfterLast('=', "0").trim().toLongOrNull()?.coerceAtLeast(0) ?: 0
+        val price = l.substringAfterLast('=', "0").trim().removeSuffix("+").trim().toLongOrNull()?.coerceAtLeast(0) ?: 0
         if (name.isEmpty()) null else Service(name, price)
     }.take(8)
 
@@ -176,6 +181,217 @@ object CustomerTv {
 
     /** Mensajes del letrero de abajo: uno por línea. */
     fun tickerLines(s: String): List<String> = s.lines().map { it.trim().take(140) }.filter { it.isNotEmpty() }.take(12)
+
+    // ---------- Tipos de negocio y tarjetas (todos los negocios que venden productos) ----------
+
+    const val PHARMACY = "FARMACIA"
+    const val COLMADO = "COLMADO"
+    const val HARDWARE = "FERRETERIA"
+    const val PHONES = "CELULARES"
+    const val STORE = "TIENDA"
+
+    /** Un tipo de negocio para la TV: decide qué tarjetas se sugieren y en qué orden. */
+    data class Kind(val key: String, val title: String, val emoji: String)
+
+    val kinds = listOf(Kind(PHARMACY, "Farmacia", "💊"), Kind(COLMADO, "Colmado", "🛒"), Kind(HARDWARE, "Ferretería", "🔧"),
+        Kind(PHONES, "Celulares", "📱"), Kind(STORE, "Tienda", "👕"))
+
+    fun kindTitle(key: String): String = kinds.firstOrNull { it.key == key }?.title ?: "Tienda"
+
+    /**
+     * El tipo de la TV según el tipo de negocio: colmado y supermercado → colmado; ferretería → ferretería; celulares y
+     * taller → celulares; farmacia (o con el módulo de farmacia) → farmacia; ropa, "otro" y los demás → tienda.
+     */
+    fun kindFor(businessType: String, modPharma: Boolean = false): String = when (businessType) {
+        "PHARMACY" -> PHARMACY
+        "COLMADO", "SUPER" -> COLMADO
+        "HARDWARE" -> HARDWARE
+        "PHONES", "REPAIR" -> PHONES
+        else -> if (modPharma) PHARMACY else STORE
+    }
+
+    /** El tipo que usa la TV: el que eligió el dueño en la pantalla o, si no eligió, el del negocio. */
+    fun kindOf(s: AppSettings): String = s.tvKind.takeIf { k -> kinds.any { it.key == k } } ?: kindFor(s.businessType, s.modPharma)
+
+    /** Lavadero y masajes no venden productos en la caja: tienen su propia pantalla de turnos (o ninguna). */
+    fun sellsProducts(s: AppSettings): Boolean = s.modPharma || s.businessType !in setOf("SPA", "CARWASH")
+
+    /**
+     * Las tarjetas que se pueden poner. [css]: la clase del color en la TV (cada tipo de tarjeta tiene siempre el mismo
+     * color), [color]: el mismo color para la app. [hint]: lo que se ve debajo del nombre en la app si todavía no tiene nada.
+     */
+    enum class Card(val title: String, val css: String, val color: Long, val hint: String) {
+        OFFERS("Ofertas", "co", 0xFFC0336B, "Elige los productos: salen con foto y precio"),
+        HIGHLIGHTS("Productos destacados", "cr", 0xFFC62828, "Elige los productos: salen con foto y precio"),
+        STAR("Producto estrella", "cf", 0xFF0B7F95, "Sale en grande en el video si no hay video"),
+        LIVE("Su compra en vivo", "cf", 0xFF0B7F95, "Lo que se cobra en la caja"),
+        SCALE("Peso de la báscula", "cw", 0xFF5F6B68, "Al pesar salami, queso…"),
+        HOURS("Horario", "ch", 0xFF0E7C66, "Los días y horas en que abres"),
+        DELIVERY("Delivery por WhatsApp (QR)", "cd", 0xFFD9702A, "Pide por WhatsApp"),
+        QUOTE("Cotiza por WhatsApp (QR)", "cd", 0xFFD9702A, "Envía tu lista y te la tenemos lista"),
+        PAY("Paga como quieras", "cg", 0xFF2E7D32, "Sale de tus formas de pago"),
+        RECHARGE("Recargas y pagos", "cy", 0xFFC88A04, "Escribe lo que ofreces"),
+        SERVICES("Servicios con precio", "cv", 0xFF7A4FD1, "Escribe tus servicios y su precio"),
+        BRANDS("Marcas que vendemos", "cs", 0xFF2563C9, "Sale de tus productos o escríbelas"),
+        CREDIT("Crédito a maestros", "cg", 0xFF2E7D32, "Texto corto"),
+        REPAIRS("Reparamos tu equipo", "ci", 0xFF3949AB, "Tus reparaciones con su precio"),
+        REPAIR_STATUS("¿Cómo va tu equipo?", "cf", 0xFF0B7F95, "QR para ver el estado de su reparación"),
+        WARRANTY("Garantía", "cg", 0xFF2E7D32, "Texto corto"),
+        TICKER("Letrero de abajo", "ck", 0xFF1D2A27, "Mensajes que pasan abajo, uno por línea"),
+        ;
+        companion object { fun of(key: String) = entries.firstOrNull { it.name == key } }
+    }
+
+    /** Tarjetas sugeridas por tipo de negocio, en orden ("-" = sugerida pero apagada). */
+    private val suggested = mapOf(
+        COLMADO to "OFFERS,PAY,RECHARGE,SERVICES,DELIVERY,LIVE,-SCALE,HOURS,TICKER",
+        HARDWARE to "SERVICES,OFFERS,BRANDS,CREDIT,QUOTE,-STAR,LIVE,-SCALE,HOURS,TICKER",
+        PHONES to "REPAIRS,REPAIR_STATUS,OFFERS,WARRANTY,LIVE,HOURS,-DELIVERY,TICKER",
+        STORE to "OFFERS,HIGHLIGHTS,PAY,HOURS,DELIVERY,LIVE,TICKER",
+    )
+
+    /** Las tarjetas sugeridas para un tipo (la farmacia usa sus opciones de siempre: ninguna de estas). */
+    fun suggestedCards(kind: String): List<Pair<Card, Boolean>> = parseCardList(suggested[kind] ?: suggested.getValue(STORE))
+
+    private fun parseCardList(text: String): List<Pair<Card, Boolean>> = text.split(',').mapNotNull { t ->
+        val k = t.trim()
+        Card.of(k.removePrefix("-"))?.let { it to !k.startsWith("-") }
+    }.distinctBy { it.first }
+
+    /** Las tarjetas guardadas (o las sugeridas si no hay nada) y, al final, apagadas, las que faltan. */
+    fun cards(s: AppSettings, kind: String = kindOf(s)): List<Pair<Card, Boolean>> {
+        val base = parseCardList(s.tvCards).takeIf { it.isNotEmpty() } ?: suggestedCards(kind)
+        return base + Card.entries.filter { c -> base.none { it.first == c } }.map { it to false }
+    }
+
+    fun formatCards(list: List<Pair<Card, Boolean>>): String = list.joinToString(",") { (c, on) -> (if (on) "" else "-") + c.name }
+
+    /** Las tarjetas encendidas, en orden. */
+    fun cardsOn(s: AppSettings): List<Card> = if (kindOf(s) == PHARMACY) emptyList() else cards(s).filter { it.second }.map { it.first }
+
+    /** Cuántos productos en "Precios a la vista" y en "Productos destacados". */
+    const val MAX_PRICES = 16
+    const val MAX_HIGHLIGHTS = 6
+
+    /** Lo que se escribe en las tarjetas y los productos de "Precios a la vista" (se guarda en tvExtra). */
+    @Serializable
+    data class Extra(
+        /** Título de las ofertas: "Ofertas de hoy", "Ofertas de la semana" u "Ofertas" (vacío = el del tipo). */
+        val offersTitle: String = "",
+        /** Formas de pago que salen en "Paga como quieras" (vacío = todas) y una nota ("Fiamos a clientes de la casa"). */
+        val pay: List<String> = emptyList(),
+        val payNote: String = "",
+        /** Una por línea. */
+        val recharges: String = "",
+        val brands: String = "",
+        val credit: String = "",
+        val warranty: String = "",
+        /** "Delivery gratis" y "desde RD$ 500". */
+        val deliveryTitle: String = "",
+        val deliveryNote: String = "",
+        /** Cotiza por WhatsApp: el texto y otro número (vacío = el del negocio). */
+        val quoteNote: String = "",
+        val quotePhone: String = "",
+        /** Reparaciones con precio (como los servicios; "+" al final = "desde"). */
+        val repairs: String = "",
+        val star: Long = 0,
+        val starNote: String = "",
+        val highlights: List<Long> = emptyList(),
+        val prices: List<Long> = emptyList(),
+        /** Nota corta por producto en "Precios a la vista" ("bien fría"); vacía = la unidad y la oferta por cantidad. */
+        val priceNotes: Map<String, String> = emptyMap(),
+    )
+
+    fun parseExtra(s: String): Extra = if (s.isBlank()) Extra() else runCatching { json.decodeFromString(Extra.serializer(), s) }.getOrDefault(Extra())
+
+    fun formatExtra(e: Extra): String = if (e == Extra()) "" else json.encodeToString(Extra.serializer(), e.copy(
+        recharges = lines(e.recharges, 8).joinToString("\n"), brands = lines(e.brands, 16).joinToString("\n"),
+        credit = e.credit.trim().take(160), warranty = e.warranty.trim().take(120), payNote = e.payNote.trim().take(80),
+        deliveryTitle = e.deliveryTitle.trim().take(40), deliveryNote = e.deliveryNote.trim().take(60), quoteNote = e.quoteNote.trim().take(80),
+        quotePhone = e.quotePhone.trim().take(20), starNote = e.starNote.trim().take(60),
+        highlights = e.highlights.distinct().take(MAX_HIGHLIGHTS), prices = e.prices.distinct().take(MAX_PRICES),
+        priceNotes = e.priceNotes.filter { (k, v) -> v.isNotBlank() && k.toLongOrNull() in e.prices }.mapValues { it.value.trim().take(30) },
+    ))
+
+    /** Líneas de texto sin vacías ni repetidas. */
+    fun lines(s: String, max: Int): List<String> = s.lines().map { it.trim().take(60) }.filter { it.isNotEmpty() }.distinct().take(max)
+
+    /** Título de las ofertas según lo elegido o el tipo de negocio. */
+    fun offersTitle(e: Extra, kind: String): String = e.offersTitle.trim().ifBlank {
+        when (kind) { COLMADO -> "Ofertas de hoy"; PHONES -> "Ofertas"; else -> "Ofertas de la semana" }
+    }
+    val offersTitles = listOf("Ofertas de hoy", "Ofertas de la semana", "Ofertas")
+
+    /** "Efectivo", "Tarjeta", "Transferencia" con su dibujito. */
+    val payIcons = mapOf(PaymentMethods.CASH to "💵", PaymentMethods.CARD to "💳", PaymentMethods.TRANSFER to "🏦")
+
+    /** Ejemplos para escribir, según el tipo de negocio. */
+    fun servicesHint(kind: String) = when (kind) {
+        COLMADO -> "Hielo, gas, agua…"
+        HARDWARE -> "Copias de llaves, mezcla de pintura, cortes"
+        PHONES -> "Liberación, programación, instalación…"
+        else -> "Arreglos, envoltura de regalo…"
+    }
+
+    /** Reparación con "desde": "Cambio de pantalla=250000+". */
+    data class Priced(val name: String, val price: Long, val from: Boolean)
+
+    fun parsePriced(s: String): List<Priced> = s.lines().mapNotNull { l ->
+        val name = l.substringBeforeLast('=').trim().take(50)
+        val raw = l.substringAfterLast('=', "0").trim()
+        val price = raw.removeSuffix("+").trim().toLongOrNull()?.coerceAtLeast(0) ?: 0
+        if (name.isEmpty()) null else Priced(name, price, raw.endsWith("+") && price > 0)
+    }.take(8)
+
+    fun formatPriced(list: List<Priced>): String = list.filter { it.name.isNotBlank() }
+        .joinToString("\n") { "${it.name.replace("=", "-").replace("\n", " ").trim()}=${it.price}${if (it.from && it.price > 0) "+" else ""}" }
+
+    /** "desde 2,500", "RD$ 800" o "Gratis". */
+    fun pricedText(p: Priced, symbol: String): String =
+        if (p.from && p.price > 0) "desde " + priceText(p.price, "", freeWord = false) else priceText(p.price, symbol)
+
+    /** Lo que va debajo del precio en "Precios a la vista": la unidad ("la libra") y la oferta por cantidad ("30 por 250"). */
+    fun unitNote(unit: String, deal: Pair<Double, Long>?): String {
+        val u = when (Scale.norm(unit)) {
+            "lb" -> "la libra"; "kg" -> "el kilo"; "oz" -> "la onza"
+            "und", "", "u", "unidad" -> "la unidad"
+            else -> unit.trim().lowercase().take(14)
+        }
+        val d = deal?.let { (q, p) -> "${if (q == kotlin.math.floor(q)) q.toLong().toString() else q.toString()} por ${priceText(p, "", freeWord = false)}" }
+        return listOfNotNull(u.takeIf { it.isNotBlank() }, d).joinToString(" · ")
+    }
+
+    /** Un dibujito para el producto, si no tiene foto (por la primera palabra que se reconoce del nombre). */
+    fun emojiFor(name: String): String {
+        val words = plain(name).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+        for (w in words) for ((keys, e) in EMOJIS) if (keys.any { w.startsWith(it) }) return e
+        return ""
+    }
+
+    private fun plain(s: String) = s.lowercase().map { when (it) { 'á' -> 'a'; 'é' -> 'e'; 'í' -> 'i'; 'ó' -> 'o'; 'ú', 'ü' -> 'u'; 'ñ' -> 'n'; else -> it } }.joinToString("")
+
+    private val EMOJIS = listOf(
+        listOf("pantal", "jean") to "👖", listOf("camis", "polo", "blusa") to "👕", listOf("zapat", "tenis", "chancl") to "👟",
+        listOf("pan", "pancito", "baguet") to "🍞", listOf("huevo") to "🥚", listOf("queso") to "🧀",
+        listOf("salami", "jamon", "longaniz", "chuleta", "carne", "res", "cerdo", "chicharr") to "🍖", listOf("pollo", "muslo", "pechuga") to "🍗",
+        listOf("cafe") to "☕", listOf("refresco", "soda", "coca", "pepsi", "jugo", "country", "malta") to "🥤", listOf("hielo") to "🧊",
+        listOf("cerveza", "presidente", "bohemia", "corona") to "🍺", listOf("ron", "vino", "whisky", "brugal", "barcelo") to "🍷",
+        listOf("arroz") to "🍚", listOf("leche") to "🥛", listOf("aceite") to "🫒", listOf("fab", "detergen", "jabon", "cloro", "suavizan") to "🧴",
+        listOf("agua") to "💧", listOf("platano", "guineo", "banana") to "🍌", listOf("papa") to "🥔", listOf("cebolla") to "🧅", listOf("tomate") to "🍅",
+        listOf("azucar", "dulce", "caramelo") to "🍬", listOf("habichuel", "frijol") to "🫘", listOf("espaguet", "pasta", "fideo") to "🍝",
+        listOf("galleta") to "🍪", listOf("pizza") to "🍕", listOf("helado") to "🍦", listOf("gas") to "🔥",
+        listOf("pintura", "brocha") to "🎨", listOf("cemento", "block", "arena") to "🧱", listOf("taladro", "martillo", "herramient", "segueta") to "🛠️",
+        listOf("tornillo", "clavo", "tuerca") to "🔩", listOf("tubo", "llave", "codo") to "🔧", listOf("cable", "cargador", "enchufe") to "🔌",
+        listOf("bombillo", "foco", "lampara") to "💡", listOf("audifono", "bocina") to "🎧", listOf("celular", "telefono", "iphone", "samsung", "forro", "protector") to "📱",
+        listOf("reloj") to "⌚", listOf("perfume", "colonia") to "🌸", listOf("cuaderno", "libreta", "lapiz") to "📒",
+    )
+
+    /**
+     * Lo que ve el cliente en "¿Cómo va tu equipo?": el negocio, el código, el estado y cuándo cambió. Nada más: ni su
+     * nombre, ni su teléfono, ni el equipo. [step]: 1 = en proceso, 2 = listo (o no se pudo), 3 = entregado.
+     */
+    @Serializable
+    data class RepairOut(val business: String, val code: String, val status: String, val step: Int, val kind: String, val updated: String)
 
     // ---------- La compra en vivo (de la caja a la TV) ----------
 

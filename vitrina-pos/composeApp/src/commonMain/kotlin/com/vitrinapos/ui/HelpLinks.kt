@@ -39,6 +39,7 @@ object HelpLinks {
         Screen.Quotes, is Screen.QuoteEditor -> "2.6"
         Screen.SalesHistory, is Screen.SaleReturn -> "2.7"
         is Screen.SaleDetail -> "2.8"
+        Screen.PharmaTv -> "2.9"
         Screen.Cash -> "3.1"
         Screen.Banks -> "3.4"
         is Screen.BankAccount -> "3.5"

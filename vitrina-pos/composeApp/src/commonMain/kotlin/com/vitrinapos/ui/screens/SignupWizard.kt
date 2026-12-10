@@ -260,7 +260,7 @@ private fun familyFeatures(p: PublicPlan, plans: List<PublicPlan>): List<String>
 
 private val FAMILY_EXTRAS = mapOf(
     "seguros" to "Ventas con seguro (ARS)", "pedido" to "Pedido sugerido", "reservas" to "Reservas en línea", "membresias" to "Membresías",
-    "pantalla" to "Pantalla de turnos", "comisiones" to "Comisiones", "facturacion" to "Facturación electrónica", "actividad" to "Actividad",
+    "pantalla" to "Pantalla en la TV", "comisiones" to "Comisiones", "facturacion" to "Facturación electrónica", "actividad" to "Actividad",
     "inventario" to "Inventario y compras", "cotizaciones" to "Cotizaciones", "multiequipo" to "Varios equipos",
 )
 private val FAMILY_ORDER = listOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "facturacion", "inventario", "cotizaciones", "multiequipo", "actividad")

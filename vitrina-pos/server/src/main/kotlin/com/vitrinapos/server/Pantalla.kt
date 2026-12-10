@@ -6,6 +6,10 @@ import com.vitrinapos.data.CustomerTv
 import com.vitrinapos.data.LineInput
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.Packs
+import com.vitrinapos.data.PaymentMethods
+import com.vitrinapos.data.RepairStatus
+import com.vitrinapos.data.StatusKind
+import com.vitrinapos.data.parseRepairCode
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Repository
 import com.vitrinapos.data.Time
@@ -34,16 +38,32 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-// ================= Pantalla para los clientes (farmacia) =================
+// ================= Pantalla para los clientes =================
 // La TV abre dirección/tv, escribe el código de 4 dígitos que da la app y queda en /tv/ver#<negocio>.<clave>
 // (la clave va después del #: el navegador no la manda en la dirección de la página). La página pide sus datos a
 // /v1/tv/<negocio>/… con la clave, se actualiza sola y guarda los videos en su caché para no bajarlos cada vuelta.
+// La farmacia usa sus tarjetas de siempre; los demás negocios que venden productos, las tarjetas de su tipo (cards).
 
 @Serializable data class TvMediaOut(val url: String, val kind: String, val seconds: Int, val title: String)
 /** Una fila de una tarjeta. [short]: el nombre corto (horario: "Lun – Sáb"). */
 @Serializable data class TvRow(val label: String, val value: String, val strong: Boolean = false, val short: String = "")
-/** Un producto en oferta: [price] lo que cuesta ("RD$ 375" o "2 por RD$ 750") y [was] el precio normal tachado (vacío = no hay). */
-@Serializable data class TvOffer(val name: String, val price: String, val photo: String = "", val was: String = "")
+/**
+ * Un producto en oferta: [price] lo que cuesta ("RD$ 375" o "2 por RD$ 750") y [was] el precio normal tachado (vacío = no hay).
+ * [emoji]: un dibujito por si no tiene foto.
+ */
+@Serializable data class TvOffer(val name: String, val price: String, val photo: String = "", val was: String = "", val emoji: String = "")
+/**
+ * Una tarjeta de los negocios que no son farmacia. [type]: el tipo (CustomerTv.Card), [css]: su color fijo. Según el tipo
+ * lleva filas (servicios, reparaciones), [lines] (recargas, o el texto debajo del QR), [chips] (formas de pago, marcas),
+ * [text] y [note] (crédito, garantía), [head] y [qr] (delivery, cotiza, estado de la reparación) o [products].
+ */
+@Serializable data class TvCard(
+    val type: String, val title: String, val css: String, val rows: List<TvRow> = emptyList(), val lines: List<String> = emptyList(),
+    val chips: List<String> = emptyList(), val text: String = "", val note: String = "", val head: String = "", val qr: String = "",
+    val products: List<TvOffer> = emptyList(),
+)
+/** Un producto de "Precios a la vista": [price] en grande, [note] debajo ("la libra · 30 por 250") y [offer] = sale "OFERTA". */
+@Serializable data class TvPrice(val name: String, val price: String, val note: String = "", val photo: String = "", val emoji: String = "", val offer: Boolean = false)
 @Serializable data class TvData(
     val name: String, val initials: String, val logo: String, val address: String, val phone: String, val template: Int, val sound: Boolean,
     val media: List<TvMediaOut>, val hours: List<TvRow>, val open: Boolean? = null, val openText: String = "",
@@ -51,13 +71,16 @@ import java.util.concurrent.ConcurrentHashMap
     /** WhatsApp para pedir a domicilio: el número para mostrar y su QR (imagen). Vacíos = apagado. */
     val whatsapp: String, val qr: String, val cart: Boolean, val turns: Boolean, val currency: String = "RD$",
     val now: Long = 0, val version: String = "",
+    /** El tipo de negocio para la TV (FARMACIA = las tarjetas de siempre) y, en los demás, sus tarjetas en orden. */
+    val kind: String = CustomerTv.PHARMACY, val tagline: String = "", val cards: List<TvCard> = emptyList(),
+    /** Si sale el peso de la báscula en "Su compra"; "Precios a la vista"; el producto estrella (grande en el video si no hay videos). */
+    val weight: Boolean = true, val prices: List<TvPrice> = emptyList(), val star: TvCard? = null,
 )
 /** Lo que cambia a cada rato: la compra que se está cobrando y el turno. */
 @Serializable data class TvLiveOut(val now: Long, val cart: CustomerTv.LiveCart? = null, val turn: Int = 0)
 @Serializable data class TvOpenReq(val code: String = "")
 @Serializable data class TvOpenReply(val token: String)
 @Serializable data class TvLinkReq(val renew: Boolean = false)
-
 class PantallaTv(private val s: VitrinaServer) {
     /** Lo que llega de la caja: vive en memoria (si el servidor se reinicia, la próxima compra lo repone). */
     private class Live(@Volatile var cart: CustomerTv.LiveCart? = null, @Volatile var cartAt: Long = 0, @Volatile var turn: Int = 0, @Volatile var seenAt: Long = 0)
@@ -126,7 +149,7 @@ class PantallaTv(private val s: VitrinaServer) {
     fun open(call: ApplicationCall, code: String): String {
         if (!codeLimit.allow("tv:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera unos minutos y vuelve a probar.")
         val clean = code.filter(Char::isDigit)
-        val wrong = ApiError(HttpStatusCode.NotFound, "Ese código no es válido. Mira el código en el programa: Farmacia → Pantalla para clientes.")
+        val wrong = ApiError(HttpStatusCode.NotFound, "Ese código no es válido. Mira el código en el programa: Pantalla para clientes.")
         if (clean.length != 4) throw wrong
         val biz = s.control.setting(codeKey(clean))?.toLongOrNull() ?: throw wrong
         if (!s.tenants.exists(biz)) throw wrong
@@ -163,31 +186,111 @@ class PantallaTv(private val s: VitrinaServer) {
         val hours = CustomerTv.parseHours(st.tvHours)
         val t = Time.local(Time.now())
         val open = CustomerTv.openNow(hours, Bookings.dayNumber(t.dayOfWeek), t.hour * 60 + t.minute)
-        val insurers = if (st.tvInsurers) b.repo.db.insuranceQueries.insurers().executeAsList().filter { it.active == 1L }.map { it.name.trim() }.filter { it.isNotEmpty() }.take(12) else emptyList()
-        val offers = if (!st.tvOffers) emptyList() else st.tvOfferIds.split(',').mapNotNull { it.trim().toLongOrNull() }.distinct().take(CustomerTv.MAX_OFFERS).mapNotNull { pid ->
-            val p = b.repo.db.productQueries.selectById(pid).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: return@mapNotNull null
-            fun total(price: Long) = Totals.compute(listOf(LineInput(1.0, price, p.taxable == 1L, p.taxRate)), 0, st.taxRate, st.pricesIncludeTax).total
-            val photo = p.imagePath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty()
-            val (price, was) = CustomerTv.offerPrice(total(p.price), Packs.deals(p).map { it.qty to total(it.price) }, st.currencySymbol)
-            TvOffer(p.fullName.take(60), price, photo, was)
-        }
-        val wa = if (st.tvWhatsapp) whatsappNumber(st.phone, st.whatsappCountry).orEmpty() else ""
-        val qr = if (wa.isBlank()) "" else "data:image/svg+xml;base64," + java.util.Base64.getEncoder().encodeToString(Reservas.qrSvg("https://wa.me/$wa").toByteArray())
-        val name = st.businessName.ifBlank { s.control.business(b.id)?.name.orEmpty() }
-        val template = st.tvTemplate.coerceIn(1, CustomerTv.FULL)
-        // Con la pantalla completa no sale la compra en vivo ni el turno: la TV no los pide.
+        val kind = CustomerTv.kindOf(st)
+        val pharmacy = kind == CustomerTv.PHARMACY
+        val on = CustomerTv.cardsOn(st)
+        val ex = CustomerTv.parseExtra(st.tvExtra)
+        val template = st.tvTemplate.coerceIn(1, CustomerTv.PRICES)
+        // Con la pantalla completa o los precios no sale la compra en vivo ni el turno: la TV no los pide.
         val liveOn = CustomerTv.showsLive(template)
+
+        fun product(pid: Long) = b.repo.db.productQueries.selectById(pid).executeAsOneOrNull()?.takeIf { it.active == 1L }
+        fun total(p: com.vitrinapos.db.Product, price: Long) = Totals.compute(listOf(LineInput(1.0, price, p.taxable == 1L, p.taxRate)), 0, st.taxRate, st.pricesIncludeTax).total
+        fun photoOf(p: com.vitrinapos.db.Product) = p.imagePath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty()
+        fun offerOf(p: com.vitrinapos.db.Product): TvOffer {
+            val (price, was) = CustomerTv.offerPrice(total(p, p.price), Packs.deals(p).map { it.qty to total(p, it.price) }, st.currencySymbol)
+            return TvOffer(p.fullName.take(60), price, photoOf(p), was, if (pharmacy) "" else CustomerTv.emojiFor(p.fullName))
+        }
+        fun qrOf(text: String) = "data:image/svg+xml;base64," + java.util.Base64.getEncoder().encodeToString(Reservas.qrSvg(text).toByteArray())
+
+        val offerIds = st.tvOfferIds.split(',').mapNotNull { it.trim().toLongOrNull() }.distinct().take(CustomerTv.MAX_OFFERS)
+        val offersOn = if (pharmacy) st.tvOffers else CustomerTv.Card.OFFERS in on
+        val offers = if (!offersOn) emptyList() else offerIds.mapNotNull { pid -> product(pid)?.let(::offerOf) }
+        val insurers = if (pharmacy && st.tvInsurers) b.repo.db.insuranceQueries.insurers().executeAsList().filter { it.active == 1L }.map { it.name.trim() }.filter { it.isNotEmpty() }.take(12) else emptyList()
+        val wa = if (pharmacy && st.tvWhatsapp) whatsappNumber(st.phone, st.whatsappCountry).orEmpty() else ""
+        val qr = if (wa.isBlank()) "" else qrOf("https://wa.me/$wa")
+        val name = st.businessName.ifBlank { s.control.business(b.id)?.name.orEmpty() }
+
+        // ---- Las tarjetas de los negocios que no son farmacia ----
+        val cards = if (pharmacy) emptyList() else on.mapNotNull { c -> card(c, b, st, ex, kind, offers, hours, liveOn, call, ::product, ::offerOf, ::qrOf) }
+        val star = cards.firstOrNull { it.type == CustomerTv.Card.STAR.name }
+        val prices = if (template != CustomerTv.PRICES) emptyList() else ex.prices.take(CustomerTv.MAX_PRICES).mapNotNull { pid ->
+            val p = product(pid) ?: return@mapNotNull null
+            val unit = total(p, p.price)
+            val deal = Packs.deals(p).map { it.qty to total(p, it.price) }.filter { (dq, dp) -> dq >= 2 && dp > 0 && dp < (unit * dq).toLong() }.minByOrNull { it.first }
+            val note = ex.priceNotes[pid.toString()]?.trim()?.takeIf { it.isNotEmpty() } ?: CustomerTv.unitNote(p.unit, deal)
+            TvPrice(p.fullName.take(40), CustomerTv.priceText(unit, st.currencySymbol, freeWord = false), note.take(40), photoOf(p), CustomerTv.emojiFor(p.fullName),
+                offersOn && pid in offerIds)
+        }
+        val cart = if (pharmacy) st.tvLiveCart && liveOn else liveOn && (CustomerTv.Card.LIVE in on || CustomerTv.Card.SCALE in on)
         val data = TvData(
             name, name.split(' ').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2).joinToString("") { it.first().uppercase() },
             st.logoPath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty(),
             st.address.trim(), st.phone.trim(), template, st.tvSound, media,
             hours.map { TvRow(it.label, CustomerTv.rangeText(it), short = it.short) }, open?.first, open?.second.orEmpty(),
-            insurers, CustomerTv.parseServices(st.tvServices).map { TvRow(it.name, CustomerTv.priceText(it.price, st.currencySymbol), it.price == 0L) },
-            st.tvPharmacist.trim(), CustomerTv.tickerLines(st.tvTicker), offers, if (wa.isBlank()) "" else st.phone.trim(), qr,
-            st.tvLiveCart && liveOn, st.tvTurns && liveOn,
+            insurers, if (pharmacy) CustomerTv.parseServices(st.tvServices).map { TvRow(it.name, CustomerTv.priceText(it.price, st.currencySymbol), it.price == 0L) } else emptyList(),
+            if (pharmacy) st.tvPharmacist.trim() else "",
+            if (pharmacy || CustomerTv.Card.TICKER in on || template == CustomerTv.PRICES) CustomerTv.tickerLines(st.tvTicker) else emptyList(),
+            offers, if (wa.isBlank()) "" else st.phone.trim(), qr,
+            cart, pharmacy && st.tvTurns && liveOn,
             st.currencySymbol.trim().ifBlank { "RD$" },
+            kind = kind, tagline = st.businessTagline.trim().take(60), cards = cards,
+            weight = pharmacy || CustomerTv.Card.SCALE in on, prices = prices, star = star,
         )
         return data.copy(now = Time.now(), version = Secure.sha256(json.encodeToString(TvData.serializer(), data)).take(16))
+    }
+
+    /** Arma una tarjeta con lo que tiene; null si no hay nada que mostrar (así no sale vacía). */
+    private fun card(
+        c: CustomerTv.Card, b: Biz, st: AppSettings, ex: CustomerTv.Extra, kind: String, offers: List<TvOffer>, hours: List<CustomerTv.Hours>, liveOn: Boolean,
+        call: ApplicationCall, product: (Long) -> com.vitrinapos.db.Product?, offerOf: (com.vitrinapos.db.Product) -> TvOffer, qrOf: (String) -> String,
+    ): TvCard? {
+        fun card(title: String = c.title) = TvCard(c.name, title, c.css)
+        val phone = st.phone.trim()
+        return when (c) {
+            CustomerTv.Card.OFFERS -> if (offers.isEmpty()) null else card(CustomerTv.offersTitle(ex, kind))
+            CustomerTv.Card.HIGHLIGHTS -> ex.highlights.take(CustomerTv.MAX_HIGHLIGHTS).mapNotNull { product(it)?.let(offerOf)?.copy(was = "") }
+                .takeIf { it.isNotEmpty() }?.let { card().copy(products = it) }
+            CustomerTv.Card.STAR -> product(ex.star)?.let(offerOf)?.let { card().copy(products = listOf(it), note = ex.starNote.trim()) }
+            CustomerTv.Card.LIVE -> if (liveOn) card() else null
+            CustomerTv.Card.SCALE, CustomerTv.Card.TICKER -> null
+            CustomerTv.Card.HOURS -> if (hours.isEmpty()) null else card()
+            CustomerTv.Card.DELIVERY -> {
+                val wa = whatsappNumber(st.phone, st.whatsappCountry) ?: return null
+                val title = ex.deliveryTitle.trim()
+                card().copy(head = title.ifBlank { "Pide por WhatsApp" }, qr = qrOf("https://wa.me/$wa"),
+                    lines = listOfNotNull(ex.deliveryNote.trim().takeIf { it.isNotEmpty() }, if (title.isNotEmpty()) "Pide por WhatsApp" else "Escanea y pide", phone))
+            }
+            CustomerTv.Card.QUOTE -> {
+                val shown = ex.quotePhone.trim().ifBlank { phone }
+                val wa = whatsappNumber(shown, st.whatsappCountry) ?: return null
+                card().copy(head = "Cotiza por WhatsApp", qr = qrOf("https://wa.me/$wa"),
+                    lines = listOf(ex.quoteNote.trim().ifBlank { "Envía tu lista y te la tenemos lista" } + " · " + shown))
+            }
+            CustomerTv.Card.PAY -> {
+                val methods = PaymentMethods.all.filter { ex.pay.isEmpty() || it in ex.pay }
+                card().copy(chips = methods.map { (CustomerTv.payIcons[it]?.let { i -> "$i " } ?: "") + it }, note = ex.payNote.trim())
+            }
+            CustomerTv.Card.RECHARGE -> CustomerTv.lines(ex.recharges, 8).takeIf { it.isNotEmpty() }?.let { card().copy(lines = it) }
+            CustomerTv.Card.SERVICES -> CustomerTv.parsePriced(st.tvServices).takeIf { it.isNotEmpty() }
+                ?.let { l -> card("Servicios").copy(rows = l.map { TvRow(it.name, CustomerTv.pricedText(it, st.currencySymbol), it.price == 0L) }) }
+            CustomerTv.Card.BRANDS -> {
+                val written = CustomerTv.lines(ex.brands, 16)
+                val brands = written.ifEmpty {
+                    b.repo.db.productQueries.selectActive().executeAsList().map { it.lab.trim() }.filter { it.isNotEmpty() }
+                        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(12)
+                }
+                if (brands.isEmpty()) null else card().copy(chips = brands)
+            }
+            CustomerTv.Card.CREDIT -> ex.credit.trim().takeIf { it.isNotEmpty() }?.let { card().copy(text = it, note = "Pregunta en caja") }
+            CustomerTv.Card.REPAIRS -> CustomerTv.parsePriced(ex.repairs).takeIf { it.isNotEmpty() }
+                ?.let { l -> card().copy(rows = l.map { TvRow(it.name, CustomerTv.pricedText(it, st.currencySymbol), it.price == 0L) }) }
+            CustomerTv.Card.REPAIR_STATUS -> card().copy(head = "¿Cómo va tu equipo?", qr = qrOf(repairLink(call, b.id, st.tvKey)),
+                lines = listOf("Escanea el código de tu ticket de reparación y mira su estado"))
+            CustomerTv.Card.WARRANTY -> ex.warranty.trim().ifBlank {
+                if (st.modTaller && st.repairWarrantyDays > 0) "${st.repairWarrantyDays} días de garantía en reparaciones" else ""
+            }.takeIf { it.isNotEmpty() }?.let { card().copy(text = it) }
+        }
     }
 
     fun liveOut(call: ApplicationCall, id: String, key: String): TvLiveOut {
@@ -198,13 +301,26 @@ class PantallaTv(private val s: VitrinaServer) {
         val c = l.cart
         val age = now - l.cartAt
         val liveOn = CustomerTv.showsLive(b.st.tvTemplate)
+        val pharmacy = CustomerTv.kindOf(b.st) == CustomerTv.PHARMACY
+        val on = CustomerTv.cardsOn(b.st)
+        val enabled = if (pharmacy) b.st.tvLiveCart else CustomerTv.Card.LIVE in on || CustomerTv.Card.SCALE in on
         val show = when {
-            c == null || !b.st.tvLiveCart || !liveOn -> null
+            c == null || !enabled || !liveOn -> null
             c.state == CustomerTv.OPEN && age < 15 * 60_000L -> c
             c.state == CustomerTv.PAID && age < PAID_MS -> c
             else -> null
+        }?.let { k ->
+            if (pharmacy) return@let k
+            // Sin "Su compra en vivo" solo sale el peso; sin "Peso de la báscula", no sale el peso.
+            val lines = CustomerTv.Card.LIVE in on
+            val weight = if (CustomerTv.Card.SCALE in on) k.weight else ""
+            when {
+                lines -> k.copy(weight = weight)
+                weight.isNotEmpty() && k.state == CustomerTv.OPEN -> CustomerTv.LiveCart(CustomerTv.OPEN, weight = weight)
+                else -> null
+            }
         }
-        return TvLiveOut(Time.now(), show, if (b.st.tvTurns && liveOn) l.turn else 0)
+        return TvLiveOut(Time.now(), show, if (pharmacy && b.st.tvTurns && liveOn) l.turn else 0)
     }
 
     /** La caja manda la compra (o el turno). Contesta si hay una TV mirando. */
@@ -227,12 +343,56 @@ class PantallaTv(private val s: VitrinaServer) {
         val b = biz(call, id, key)
         val allowed = buildSet {
             b.st.logoPath?.let { add(File(it).name) }
-            if (b.st.tvOffers) b.st.tvOfferIds.split(',').mapNotNull { it.trim().toLongOrNull() }.take(CustomerTv.MAX_OFFERS).forEach { pid ->
+            val ex = CustomerTv.parseExtra(b.st.tvExtra)
+            val ids = b.st.tvOfferIds.split(',').mapNotNull { it.trim().toLongOrNull() }.take(CustomerTv.MAX_OFFERS) +
+                ex.prices.take(CustomerTv.MAX_PRICES) + ex.highlights.take(CustomerTv.MAX_HIGHLIGHTS) + listOf(ex.star)
+            ids.distinct().forEach { pid ->
                 b.repo.db.productQueries.selectById(pid).executeAsOneOrNull()?.imagePath?.let { add(File(it).name) }
             }
         }
         if (name !in allowed) throw ApiError(HttpStatusCode.NotFound, "No existe")
         return b.repo.imageFile(name) ?: throw ApiError(HttpStatusCode.NotFound, "No existe")
+    }
+
+    // ---------- ¿Cómo va tu equipo? (página pública del estado de una reparación) ----------
+    // El QR de la TV abre dirección/equipo/<negocio>.<firma>; el cliente escribe (o escanea) el código de su ticket
+    // (REP-0001) y ve solo el estado y la fecha: nunca su nombre, su teléfono, el equipo ni lo que se le hizo.
+    // La firma sale de la clave de la TV: al cambiar el código de la TV o apagarla, el enlace viejo deja de servir.
+
+    /** Pocos intentos por dirección: los códigos son seguidos y no se deben poder recorrer. */
+    val repairLimit = RateLimiter(REPAIR_TRIES, 10 * 60_000L)
+
+    private fun repairSig(tvKey: String) = Secure.sha256("equipo:$tvKey").take(16)
+
+    fun repairPath(biz: Long, tvKey: String) = "/equipo/$biz.${repairSig(tvKey)}"
+    fun repairLink(call: ApplicationCall, biz: Long, tvKey: String) = call.siteOrigin() + repairPath(biz, tvKey)
+
+    fun repairStatus(call: ApplicationCall, id: String, code: String): CustomerTv.RepairOut {
+        if (!repairLimit.allow("eq:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiadas consultas. Espera unos minutos y vuelve a probar.")
+        val bad = ApiError(HttpStatusCode.NotFound, "Este enlace ya no sirve. Escanea otra vez el código de la TV del negocio.")
+        val biz = id.substringBefore('.').toLongOrNull() ?: throw bad
+        val sig = id.substringAfter('.', "")
+        if (!s.tenants.exists(biz)) throw bad
+        val repo = s.tenants.repo(biz)
+        val st = repo.currentSettings()
+        if (st.tvKey.isBlank() || sig.isBlank() || !Secure.same(repairSig(st.tvKey), sig)) throw bad
+        if (!planOk(biz) || CustomerTv.Card.REPAIR_STATUS !in CustomerTv.cardsOn(st)) throw ApiError(HttpStatusCode.Gone, "Este negocio no tiene activa la consulta de reparaciones.")
+        val name = st.businessName.ifBlank { s.control.business(biz)?.name.orEmpty() }
+        val number = parseRepairCode(code) ?: (code.trim().takeIf { it.length in 1..8 && it.all(Char::isDigit) }?.toLongOrNull())
+        val r = number?.let { repo.db.repairQueries.selectByNumber(it).executeAsList().firstOrNull() }
+            ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese código. Revisa el ticket: empieza con REP, por ejemplo REP-0012.")
+        val def = RepairStatus.decode(st.repairStatuses).firstOrNull { it.key == r.status }
+        val kindOf = def?.kind ?: StatusKind.WORK
+        val step = when (kindOf) { StatusKind.WORK, StatusKind.WAIT -> 1; StatusKind.READY, StatusKind.NOT_REPAIRED -> 2; StatusKind.DELIVERED -> 3 }
+        val label = when (kindOf) {
+            StatusKind.READY -> "¡Listo! Ya puedes pasar a buscarlo"
+            StatusKind.NOT_REPAIRED -> "No se pudo reparar: pasa a buscarlo"
+            StatusKind.DELIVERED -> "Entregado"
+            else -> def?.label ?: "En proceso"
+        }
+        val d = Time.local(r.updatedAt)
+        val when_ = "${d.dayOfMonth} de ${MONTHS[d.monthNumber - 1]}, ${Time.time(r.updatedAt)}"
+        return CustomerTv.RepairOut(name, com.vitrinapos.data.repairCode(r.number), label, step, kindOf.name, when_)
     }
 
     // ---------- Videos y fotos que sube la app ----------
@@ -294,9 +454,11 @@ class PantallaTv(private val s: VitrinaServer) {
     fun file(name: String): Pair<String, ContentType>? = when (name) {
         "tv.js" -> javaClass.getResource("/pantalla/tv.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         "tv.css" -> javaClass.getResource("/pantalla/tv.css")?.readText()?.let { it to ContentType.Text.CSS }
+        "equipo.js" -> javaClass.getResource("/pantalla/equipo.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         else -> null
     }
     fun page(): String = javaClass.getResource("/pantalla/index.html")?.readText() ?: "<h1>Pantalla</h1>"
+    fun repairPage(): String = javaClass.getResource("/pantalla/equipo.html")?.readText() ?: "<h1>¿Cómo va tu equipo?</h1>"
 
     companion object {
         /** Intentos con el código cada 10 minutos por dirección. */
@@ -305,6 +467,9 @@ class PantallaTv(private val s: VitrinaServer) {
         const val ACTIVE_MS = 90_000L
         /** Lo que se ve "¡Gracias por su compra!" al cobrar. */
         const val PAID_MS = 8_000L
+        /** Consultas del estado de una reparación cada 10 minutos por dirección. */
+        const val REPAIR_TRIES = 30
+        private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
     }
 }
 
@@ -321,6 +486,8 @@ fun Route.pantallaRoutes(tv: PantallaTv) {
     get("/tv") { call.tvPage(tv.page(), ContentType.Text.Html) }
     get("/tv/") { call.tvPage(tv.page(), ContentType.Text.Html) }
     get("/tv/ver") { call.tvPage(tv.page(), ContentType.Text.Html) }
+    // ¿Cómo va tu equipo? (el QR de la TV de las tiendas de celulares y talleres).
+    get("/equipo/{id}") { call.tvPage(tv.repairPage(), ContentType.Text.Html) }
     get("/tv-app/{archivo}") {
         val (text, type) = tv.file(call.parameters["archivo"].orEmpty()) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
         call.tvPage(text, type)
@@ -348,6 +515,10 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
         val r = runCatching { call.receive<TvOpenReq>() }.getOrNull() ?: TvOpenReq()
         call.response.headers.append("Cache-Control", "no-store")
         call.respond(TvOpenReply(tv.open(call, r.code)))
+    }
+    get("/equipo/{id}/{codigo}") {
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(tv.repairStatus(call, call.parameters["id"].orEmpty(), call.parameters["codigo"].orEmpty().take(20)))
     }
     get("/tv/{negocio}/datos") {
         call.response.headers.append("Cache-Control", "no-store")

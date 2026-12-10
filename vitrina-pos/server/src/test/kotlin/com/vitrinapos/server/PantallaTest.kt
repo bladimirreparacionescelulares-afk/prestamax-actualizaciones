@@ -79,8 +79,8 @@ class PantallaTest {
 
     private class Session(val biz: Long, val token: String, val user: String)
 
-    private suspend fun HttpClient.business(email: String, name: String): Session {
-        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, "PHARMACY", "1234", "Caja 1", "Windows")).body()
+    private suspend fun HttpClient.business(email: String, name: String, type: String = "PHARMACY"): Session {
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, type, "1234", "Caja 1", "Windows")).body()
         val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
         val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
         val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
@@ -158,6 +158,9 @@ class PantallaTest {
         ))).status)
         val d: TvData = c.get("/v1/tv/${s.biz}/datos?k=$key").body()
         assertEquals("Farmacia Los Ángeles", d.name)
+        // La farmacia sigue con sus tarjetas de siempre: ninguna de las nuevas.
+        assertEquals(CustomerTv.PHARMACY, d.kind)
+        assertTrue(d.cards.isEmpty() && d.prices.isEmpty() && d.star == null && d.weight)
         assertEquals("FL", d.initials)
         assertEquals(3, d.template)
         assertEquals(listOf("Lunes a sábado" to "8:00 a. m. – 10:00 p. m.", "Domingo" to "9:00 a. m. – 6:00 p. m."), d.hours.map { it.label to it.value })
@@ -287,5 +290,218 @@ class PantallaTest {
         assertEquals("mp4", CustomerTv.sniff(mp4))
         assertEquals("png", CustomerTv.sniff(png))
         assertNull(CustomerTv.sniff("<html>".toByteArray()))
+    }
+
+    private fun product(repo: com.vitrinapos.data.Repository, name: String, price: Long, unit: String = "und", packs: List<com.vitrinapos.data.Pack>? = null): Long =
+        repo.applyLocal(Op.SaveProduct(com.vitrinapos.data.ProductDraft(null, name, "", null, null, price / 2, price, 10.0, 1.0, unit, false, true, null, "", packs = packs), "Dueño")).toString().toLong()
+
+    /** Tipos de negocio → tipo de la TV; lavadero y masajes no tienen esta pantalla. */
+    @Test
+    fun tiposDeNegocio() {
+        assertEquals(CustomerTv.COLMADO, CustomerTv.kindFor("COLMADO"))
+        assertEquals(CustomerTv.COLMADO, CustomerTv.kindFor("SUPER"))
+        assertEquals(CustomerTv.HARDWARE, CustomerTv.kindFor("HARDWARE"))
+        assertEquals(CustomerTv.PHONES, CustomerTv.kindFor("PHONES"))
+        assertEquals(CustomerTv.PHONES, CustomerTv.kindFor("REPAIR"))
+        assertEquals(CustomerTv.PHARMACY, CustomerTv.kindFor("PHARMACY"))
+        assertEquals(CustomerTv.STORE, CustomerTv.kindFor("CLOTHES"))
+        assertEquals(CustomerTv.STORE, CustomerTv.kindFor("OTHER"))
+        assertEquals(CustomerTv.STORE, CustomerTv.kindFor(""))
+        assertEquals(CustomerTv.PHARMACY, CustomerTv.kindFor("", modPharma = true))
+        assertFalse(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings(businessType = "SPA")))
+        assertFalse(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings(businessType = "CARWASH")))
+        assertTrue(CustomerTv.sellsProducts(com.vitrinapos.data.AppSettings(businessType = "COLMADO")))
+        // Sugeridas en orden; las demás quedan al final, apagadas.
+        val col = CustomerTv.cards(com.vitrinapos.data.AppSettings(businessType = "COLMADO"))
+        assertEquals(listOf("OFFERS", "PAY", "RECHARGE", "SERVICES", "DELIVERY", "LIVE"), col.take(6).map { it.first.name })
+        assertEquals(false, col.first { it.first == CustomerTv.Card.SCALE }.second)
+        assertEquals(CustomerTv.Card.entries.size, col.size)
+        assertEquals(listOf("SERVICES", "OFFERS", "BRANDS", "CREDIT", "QUOTE"), CustomerTv.suggestedCards(CustomerTv.HARDWARE).take(5).map { it.first.name })
+        assertEquals(listOf("REPAIRS", "REPAIR_STATUS", "OFFERS", "WARRANTY"), CustomerTv.suggestedCards(CustomerTv.PHONES).take(4).map { it.first.name })
+        assertEquals(listOf("OFFERS", "HIGHLIGHTS", "PAY"), CustomerTv.suggestedCards(CustomerTv.STORE).take(3).map { it.first.name })
+        // Lo guardado manda ("-" = apagada).
+        val saved = CustomerTv.cards(com.vitrinapos.data.AppSettings(businessType = "COLMADO", tvCards = "PAY,-OFFERS"))
+        assertEquals(listOf(CustomerTv.Card.PAY to true, CustomerTv.Card.OFFERS to false), saved.take(2))
+        assertEquals(listOf(CustomerTv.Card.PAY), CustomerTv.cardsOn(com.vitrinapos.data.AppSettings(businessType = "COLMADO", tvCards = "PAY,-OFFERS")))
+        // La farmacia no usa estas tarjetas.
+        assertTrue(CustomerTv.cardsOn(com.vitrinapos.data.AppSettings(businessType = "PHARMACY")).isEmpty())
+        // "desde", nota de la unidad y dibujitos.
+        val pr = CustomerTv.parsePriced("Cambio de pantalla=250000+\nDiagnóstico=0")
+        assertEquals("desde 2,500", CustomerTv.pricedText(pr[0], "RD$"))
+        assertEquals("Gratis", CustomerTv.pricedText(pr[1], "RD$"))
+        assertEquals("Cambio de pantalla=250000+\nDiagnóstico=0", CustomerTv.formatPriced(pr))
+        assertEquals(250000, CustomerTv.parseServices("Cambio=250000+").single().price)
+        assertEquals("la libra", CustomerTv.unitNote("libras", null))
+        assertEquals("la unidad · 30 por 250", CustomerTv.unitNote("und", 30.0 to 25000L))
+        assertEquals("🥚", CustomerTv.emojiFor("Huevos"))
+        assertEquals("📱", CustomerTv.emojiFor("Protector de pantalla"))
+        assertEquals("", CustomerTv.emojiFor("Xyz"))
+    }
+
+    @Test
+    fun tarjetasDelColmadoYLaFerreteria() = testApplication {
+        val c = api()
+        val s = c.business("tv@colmado.com", "Colmado La Esquina", "COLMADO")
+        server.control.addExtraModule(s.biz, Modules.TV, 0)
+        val repo = server.tenants.repo(s.biz)
+        val arroz = product(repo, "Arroz Campo 5 lb", 19500)
+        val refresco = product(repo, "Refresco 2 L", 11000, packs = listOf(com.vitrinapos.data.Pack("", 2.0, 20000, deal = true)))
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("phone" to "809-555-0123", "currencySymbol" to "RD$", "tvTemplate" to "3",
+            "tvOfferIds" to "$arroz,$refresco", "tvServices" to "Hielo en funda=6000\nGas propano=14500+", "tvTicker" to "Cerveza bien fría",
+            "tvExtra" to CustomerTv.formatExtra(CustomerTv.Extra(payNote = "Fiamos a clientes de la casa", recharges = "Recargas Claro\nPago de luz", deliveryTitle = "Delivery gratis", deliveryNote = "desde RD$ 500")),
+        ))).status)
+        val key = c.link(s).body<CustomerTv.Link>().url.substringAfter("#").substringAfter('.')
+        val d: TvData = c.get("/v1/tv/${s.biz}/datos?k=$key").body()
+        assertEquals(CustomerTv.COLMADO, d.kind)
+        // Las sugeridas para el colmado, en orden (sin las que no tienen nada: horario vacío).
+        assertEquals(listOf("OFFERS", "PAY", "RECHARGE", "SERVICES", "DELIVERY", "LIVE"), d.cards.map { it.type })
+        assertEquals("Ofertas de hoy", d.cards[0].title)
+        assertEquals(listOf("co", "cg", "cy", "cv", "cd", "cf"), d.cards.map { it.css })
+        assertEquals(listOf("💵 Efectivo", "💳 Tarjeta", "🏦 Transferencia"), d.cards[1].chips)
+        assertEquals("Fiamos a clientes de la casa", d.cards[1].note)
+        assertEquals(listOf("Recargas Claro", "Pago de luz"), d.cards[2].lines)
+        assertEquals(listOf("Hielo en funda" to "RD$ 60", "Gas propano" to "desde 145"), d.cards[3].rows.map { it.label to it.value })
+        assertEquals("Delivery gratis", d.cards[4].head)
+        assertTrue(d.cards[4].qr.startsWith("data:image/svg+xml;base64,"))
+        assertEquals(listOf("desde RD$ 500", "Pide por WhatsApp", "809-555-0123"), d.cards[4].lines)
+        assertEquals(listOf("RD$ 195" to "", "2 por RD$ 200" to "RD$ 220"), d.offers.map { it.price to it.was })
+        assertEquals("🥤", d.offers[1].emoji)
+        assertTrue(d.cart && !d.weight && !d.turns)
+        assertEquals(listOf("Cerveza bien fría"), d.ticker)
+        assertTrue(d.insurers.isEmpty() && d.pharmacist.isEmpty() && d.qr.isEmpty())
+
+        // El peso de la báscula: solo si su tarjeta está encendida; sin "Su compra en vivo" sale solo el peso.
+        val cart = CustomerTv.cartFrom(listOf(CartLine(1, "Salami", "", 1.25, 40000, 0, false, null, true)), 0, null, 40000, "1.250 lb")
+        c.live(s, CustomerTv.LiveReq(cart))
+        val sinPeso = c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().cart!!
+        assertEquals("", sinPeso.weight)
+        assertEquals(1, sinPeso.lines.size)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvCards" to "OFFERS,-LIVE,SCALE"))).status)
+        val soloPeso = c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().cart!!
+        assertEquals("1.250 lb", soloPeso.weight)
+        assertTrue(soloPeso.lines.isEmpty() && soloPeso.total == 0L)
+        assertTrue(c.get("/v1/tv/${s.biz}/datos?k=$key").body<TvData>().weight)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvCards" to "OFFERS,-LIVE,-SCALE"))).status)
+        assertNull(c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().cart)
+        assertFalse(c.get("/v1/tv/${s.biz}/datos?k=$key").body<TvData>().cart)
+
+        // Ferretería: las marcas salen de los productos si no se escriben; el producto estrella.
+        val f = c.business("tv@ferreteria.com", "Ferretería Los Pinos", "HARDWARE")
+        server.control.addExtraModule(f.biz, Modules.TV, 0)
+        val frepo = server.tenants.repo(f.biz)
+        val taladro = product(frepo, "Taladro DeWalt 20 V", 895000)
+        listOf("Truper", "Truper", "Stanley").forEachIndexed { i, b ->
+            val id = product(frepo, "Martillo $i", 50000)
+            frepo.db.productQueries.setDrug("", "", "", b, 0, "", id)
+        }
+        assertEquals(HttpStatusCode.OK, c.op(f, Op.SaveSettings(mapOf("phone" to "809-555-0123", "tvTemplate" to "2",
+            "tvCards" to "BRANDS,CREDIT,QUOTE,STAR",
+            "tvExtra" to CustomerTv.formatExtra(CustomerTv.Extra(credit = "Compra hoy y paga a fin de mes.", quotePhone = "809-555-0177", star = taladro, starNote = "con 2 baterías")),
+        ))).status)
+        val fkey = c.link(f).body<CustomerTv.Link>().url.substringAfter("#").substringAfter('.')
+        val fd: TvData = c.get("/v1/tv/${f.biz}/datos?k=$fkey").body()
+        assertEquals(CustomerTv.HARDWARE, fd.kind)
+        assertEquals(listOf("BRANDS", "CREDIT", "QUOTE", "STAR"), fd.cards.map { it.type })
+        assertEquals(listOf("Truper", "Stanley"), fd.cards[0].chips)
+        assertEquals("Pregunta en caja", fd.cards[1].note)
+        assertTrue(fd.cards[2].lines.single().endsWith("809-555-0177"))
+        assertEquals("Taladro DeWalt 20 V", fd.star?.products?.single()?.name)
+        assertEquals("con 2 baterías", fd.star?.note)
+        assertFalse(fd.cart)
+    }
+
+    @Test
+    fun preciosALaVista() = testApplication {
+        val c = api()
+        val s = c.business("tv@precios.com", "Colmado Precios", "COLMADO")
+        server.control.addExtraModule(s.biz, Modules.TV, 0)
+        val repo = server.tenants.repo(s.biz)
+        val queso = product(repo, "Queso de freír", 26000, "lb")
+        val huevos = product(repo, "Huevos", 900, packs = listOf(com.vitrinapos.data.Pack("", 30.0, 25000, deal = true)))
+        val otros = (1..10).map { product(repo, "Producto $it", 1000L * it) }
+        val ids = listOf(queso, huevos) + otros
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("currencySymbol" to "RD$", "tvTemplate" to "5", "tvOfferIds" to "$huevos",
+            "tvExtra" to CustomerTv.formatExtra(CustomerTv.Extra(prices = ids, priceNotes = mapOf(otros[0].toString() to "bien fría"))),
+        ))).status)
+        val key = c.link(s).body<CustomerTv.Link>().url.substringAfter("#").substringAfter('.')
+        val d: TvData = c.get("/v1/tv/${s.biz}/datos?k=$key").body()
+        assertEquals(5, d.template)
+        // Más de 8: llegan todos (la TV los turna de 8 en 8) y sin compra en vivo.
+        assertEquals(12, d.prices.size)
+        assertFalse(d.cart || d.turns)
+        assertFalse(CustomerTv.showsLive(5))
+        assertEquals(TvPrice("Queso de freír", "RD$ 260", "la libra", emoji = "🧀"), d.prices[0])
+        assertEquals("la unidad · 30 por 250", d.prices[1].note)
+        assertTrue(d.prices[1].offer, "los huevos están en ofertas")
+        assertFalse(d.prices[0].offer)
+        assertEquals("bien fría", d.prices[2].note)
+        // El precio sale del catálogo en vivo: se cambia en la caja y la TV lo ve (con otra versión).
+        repo.db.productQueries.selectById(queso).executeAsOne().let { p ->
+            repo.applyLocal(Op.SaveProduct(com.vitrinapos.data.ProductDraft(queso, p.name, "", null, null, p.cost, 28500, 10.0, 1.0, "lb", false, true, null, ""), "Dueño"))
+        }
+        val d2: TvData = c.get("/v1/tv/${s.biz}/datos?k=$key").body()
+        assertEquals("RD$ 285", d2.prices[0].price)
+        assertNotEquals(d.version, d2.version)
+        // No pasa de 16.
+        assertEquals(CustomerTv.MAX_PRICES, CustomerTv.parseExtra(CustomerTv.formatExtra(CustomerTv.Extra(prices = (1L..30L).toList()))).prices.size)
+        // Con otra plantilla no se mandan.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvTemplate" to "1"))).status)
+        assertTrue(c.get("/v1/tv/${s.biz}/datos?k=$key").body<TvData>().prices.isEmpty())
+    }
+
+    @Test
+    fun estadoDeLaReparacion() = testApplication {
+        val c = api()
+        val s = c.business("tv@celulares.com", "Repuestos Sánchez", "PHONES")
+        server.control.addExtraModule(s.biz, Modules.TV, 0)
+        val repo = server.tenants.repo(s.biz)
+        val rid = repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Juan Pérez", clientPhone = "8095551234", brand = "Samsung", model = "A54",
+            serial = "IMEI-998877", problem = "Pantalla rota", unlockCode = "1379"), "Efectivo", "Caja 1", null, "Dueño")).toString().toLong()
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.REPAIRING, "Cambio de pantalla", "Dueño"))
+        c.link(s)
+        val d: TvData = c.get("/v1/tv/${s.biz}/datos?k=${repo.currentSettings().tvKey}").body()
+        val card = d.cards.first { it.type == "REPAIR_STATUS" }
+        assertTrue(card.qr.startsWith("data:image/svg+xml;base64,"))
+        val path = PantallaTv(server).repairPath(s.biz, repo.currentSettings().tvKey)
+        val qrText = String(java.util.Base64.getDecoder().decode(card.qr.substringAfter(",")))
+        assertTrue(qrText.contains("<svg"), "el QR es una imagen")
+        val id = path.substringAfterLast('/')
+        // La página.
+        val page = c.get(path)
+        assertEquals(HttpStatusCode.OK, page.status)
+        assertTrue("¿Cómo va tu equipo?" in page.bodyAsText())
+        assertEquals(HttpStatusCode.OK, c.get("/tv-app/equipo.js").status)
+        // Con el código del ticket: solo el estado y la fecha, sin datos personales.
+        val r = c.get("/v1/equipo/$id/REP-0001") { header("X-Forwarded-For", "10.1.1.1") }
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        val text = r.bodyAsText()
+        val out = json.decodeFromString(CustomerTv.RepairOut.serializer(), text)
+        assertEquals("REP-0001", out.code)
+        assertEquals("En reparación", out.status)
+        assertEquals(1, out.step)
+        assertEquals("Repuestos Sánchez", out.business)
+        listOf("Juan", "Pérez", "8095551234", "Samsung", "A54", "IMEI", "Pantalla rota", "1379", "Cambio de pantalla").forEach { assertFalse(it in text, "no debe salir: $it") }
+        // También solo con el número.
+        assertEquals(HttpStatusCode.OK, c.get("/v1/equipo/$id/1") { header("X-Forwarded-For", "10.1.1.1") }.status)
+        // Listo.
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.READY, "", "Dueño"))
+        assertEquals(2, c.get("/v1/equipo/$id/rep-0001") { header("X-Forwarded-For", "10.1.1.1") }.body<CustomerTv.RepairOut>().step)
+        // Código que no existe o mal escrito.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo/$id/REP-0099") { header("X-Forwarded-For", "10.1.1.1") }.status)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo/$id/hola") { header("X-Forwarded-For", "10.1.1.1") }.status)
+        // Enlace con otra firma o de otro negocio: nada.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo/${s.biz}.0000000000000000/REP-0001") { header("X-Forwarded-For", "10.1.1.1") }.status)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo/999.${id.substringAfter('.')}/REP-0001") { header("X-Forwarded-For", "10.1.1.1") }.status)
+        // Sin la tarjeta encendida, no se consulta.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvCards" to "REPAIRS,-REPAIR_STATUS"))).status)
+        assertEquals(HttpStatusCode.Gone, c.get("/v1/equipo/$id/REP-0001") { header("X-Forwarded-For", "10.1.1.1") }.status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvCards" to ""))).status)
+        // Al cambiar el código de la TV, el enlace viejo deja de servir.
+        c.link(s, renew = true)
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo/$id/REP-0001") { header("X-Forwarded-For", "10.1.1.1") }.status)
+        // Pocos intentos por dirección (los códigos son seguidos).
+        val id2 = PantallaTv(server).repairPath(s.biz, repo.currentSettings().tvKey).substringAfterLast('/')
+        repeat(PantallaTv.REPAIR_TRIES) { c.get("/v1/equipo/$id2/REP-0001") { header("X-Forwarded-For", "10.2.2.2") } }
+        assertEquals(HttpStatusCode.TooManyRequests, c.get("/v1/equipo/$id2/REP-0001") { header("X-Forwarded-For", "10.2.2.2") }.status)
     }
 }

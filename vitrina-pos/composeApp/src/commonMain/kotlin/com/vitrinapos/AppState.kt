@@ -386,7 +386,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> "seguros"
-                Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome, Screen.PharmaTv -> "farmacia"
+                Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> "farmacia"
+                // La pantalla para clientes: con farmacia, en su módulo; en los demás negocios que venden, en todos (el candado del plan sale adentro).
+                Screen.PharmaTv -> if (settingsNow.modPharma) "farmacia" else null
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.PurchaseEcf, Screen.FiscalSequences,
                 Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
                 else -> null
@@ -413,7 +415,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
-            Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome, Screen.PharmaTv -> s.modPharma
+            Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> s.modPharma
+            Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s)
             else -> true
         }
     }

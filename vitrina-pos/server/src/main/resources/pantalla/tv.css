@@ -235,3 +235,123 @@ body{background:#0b0f10;color:#1d2a27;font-family:"Segoe UI",Roboto,"Helvetica N
 .T3 .der .co .prod .foto{width:54px;height:54px;font-size:21px}
 .T3 .der .co .prod b{font-size:15.5px}
 .T3 .der .co .prod em{font-size:17px}
+
+/* ================= Todos los negocios que venden productos: tarjetas de cada tipo (colores fijos) ================= */
+.cg{--a:#2e7d32;--t:#ecf5ed;--b:#acd3af}
+.cy{--a:#c88a04;--t:#fbf6ea;--b:#ecd8a6}
+.ci{--a:#3949ab;--t:#eef0fb;--b:#c5cae9}
+.cr{--a:#c62828;--t:#fcefef;--b:#efbdbd;--p:#f8dcdc}
+.T2 .cg{--a:#8fd498;--h:#96be98;--d:#2e7d32;--t:#1c2b26;--b:#234a2a}
+.T2 .cy{--a:#f0c060;--h:#e4c582;--d:#c88a04;--t:#2f2d20;--b:#685016}
+.T2 .ci{--a:#a9b4f5;--h:#9ca4d5;--d:#3949ab;--t:#1e2534;--b:#283361}
+.T2 .cr{--a:#f59a9a;--h:#e29393;--d:#c62828;--t:#2f2125;--b:#672426;--p:#4a2a2c}
+.texto{font-size:14.5px;line-height:1.35}
+.nota2{font-size:13px;margin-top:5px}
+.pagos{display:flex;flex-wrap:wrap;gap:6px}
+.pago{border-radius:999px;padding:4px 11px;font-weight:800;font-size:13.5px;white-space:nowrap}
+.pago.p0{background:#e3f2e5;color:#2e7d32}
+.pago.p1{background:#e3f0fc;color:#1565c0}
+.pago.p2{background:#ece6f6;color:#5e35b1}
+.T2 .pago{background:transparent;border:1px solid var(--b);color:#e9eceb}
+.qrc .domicilio b{color:var(--a)}
+.abajo>.qrc{display:flex;flex-direction:column;justify-content:center;flex-grow:1.15}
+.foto.emoji{font-size:22px;background:#fff}
+.T3 .foto.emoji,.T1 .foto.emoji{background:var(--p,#fff)}
+.estrella1{display:flex;gap:12px;align-items:center}
+.estrella1 .foto{width:58px;height:58px;border-radius:12px;display:grid;place-items:center;overflow:hidden;font-size:30px;font-weight:900;flex:none;background:#fff}
+.estrella1 .foto img{width:100%;height:100%;object-fit:cover}
+.estrella1 .txt{min-width:0}
+.estrella1 b{display:block;font-size:15px;line-height:1.2}
+.estrella1 em{display:block;font-style:normal;font-weight:900;color:var(--a);font-size:18px;margin-top:2px}
+.estrella1 small{display:block;font-size:12.5px}
+/* Producto estrella en el cuadro del video (sin videos ni fotos) */
+.bienvenida.estrella{flex-direction:row;align-items:center;justify-content:space-between;gap:30px;padding:0 70px;text-align:left;
+  background:linear-gradient(135deg,#78350f,#d97706 55%,#fbbf24)}
+.estrella .etxt{min-width:0;flex:1}
+.estrella .etxt small{display:block;font-size:17px;font-weight:900;letter-spacing:1.4px;color:#ffd27a;text-transform:uppercase}
+.estrella .etxt b{display:block;font-size:52px;font-weight:900;line-height:1.08;margin:8px 0 10px;max-width:none}
+.estrella .etxt span{display:block;font-size:28px;font-weight:800;opacity:1}
+.estrella .efoto{width:300px;height:300px;border-radius:26px;background:#fff;overflow:hidden;flex:none;display:grid;place-items:center;box-shadow:0 18px 50px #0005}
+.estrella .efoto img{width:100%;height:100%;object-fit:contain}
+.estrella .efoto.emoji{background:#ffffff22;box-shadow:none;font-size:170px}
+
+/* 1 · Columna: las ofertas crecen hasta llenar lo que queda (sin hueco abajo) */
+.T1.gen .col>.card{flex:none}
+.T1.gen .col>.card.llena{flex:1 0 auto;display:flex;flex-direction:column}
+.T1.gen .llena .lista{flex:1;display:flex;flex-direction:column}
+.T1.gen .llena .prod{flex:1 0 auto;max-height:92px;padding:4px 0;border-bottom:1px solid var(--b)}
+.T1.gen .llena .prod:last-child{border-bottom:0}
+.T1.gen .llena .prod .foto{width:42px;height:42px;font-size:21px}
+.T1.gen .llena .prod b{font-size:15px}
+.T1.gen .llena .prod em{font-size:16.5px}
+.T1.gen .prod s{color:#8a9592}
+.T1.gen .col{gap:10px;padding:16px 16px 16px 18px}
+.T1.gen .card{border-radius:14px;padding:10px 14px}
+.T1.gen .card h4{margin-bottom:5px}
+.T1.gen .fila{padding:1.5px 0}
+.T1.gen .qrc{padding:12px 14px}
+
+/* 2 · Oscuro: la columna de la izquierda con las ofertas que llenan su lugar */
+.T2.gen .izq>.co,.T2.gen .izq>.cr{display:flex;flex-direction:column}
+.T2.gen .izq>.co .lista,.T2.gen .izq>.cr .lista{flex:1;display:flex;flex-direction:column}
+.T2.gen .izq .prod{flex:0 1 auto;padding:4px 0}
+.T2.gen .izq .prod em{color:var(--a)}
+.T2.gen .texto{font-size:14px}
+.T2.gen .abajo>.card{padding:11px 14px}
+
+/* 3 · Claro: las ofertas en cuadrícula de dos columnas que llena la tarjeta */
+.conrejilla{display:flex;flex-direction:column}
+.rejilla{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:8px;min-height:0}
+.rejilla .pc{background:#fff;border-radius:12px;border:1px solid #0000000f;display:flex;align-items:center;gap:10px;padding:8px 10px;min-width:0;min-height:0;overflow:hidden}
+.rejilla .foto{width:48px;height:48px;border-radius:10px;display:grid;place-items:center;font-size:25px;font-weight:900;flex:none;overflow:hidden;color:var(--a)}
+.rejilla .foto img{width:100%;height:100%;object-fit:cover;display:block;background:#fff}
+.rejilla.grande .foto{width:64px;height:64px;font-size:34px}
+.foto.t0{background:#fde68a}.foto.t1{background:#fecaca}.foto.t2{background:#dbeafe}.foto.t3{background:#dcfce7}.foto.t4{background:#fce7f3}.foto.t5{background:#ede9fe}
+.rejilla .txt{min-width:0}
+.rejilla b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;line-height:1.2;color:#1d2a27}
+.rejilla.grande b{font-size:15px}
+.rejilla .precio{margin-top:2px;line-height:1.2}
+.rejilla .precio em{white-space:nowrap}
+.rejilla .precio s{white-space:nowrap;display:inline-block}
+.rejilla em{font-style:normal;font-weight:900;color:var(--a);font-size:16px}
+.rejilla.grande em{font-size:19px}
+.rejilla s{font-size:11.5px;color:#8a9592;margin-left:5px}
+.T3.gen .abajo>.card{flex:1 1 0}
+.T3.gen .abajo>.cv,.T3.gen .abajo>.cy{flex-grow:1.1}
+.T3.gen .abajo>.qrc{flex-grow:1.15}
+.T3.gen .der .ci,.T3.gen .der .cv,.T3.gen .der .ch{display:flex;flex-direction:column}
+
+/* ---------- 5 · Precios a la vista: los precios en grande, como el menú de una cafetería ---------- */
+.T5{width:1280px;height:720px;overflow:hidden;background:#0f1a17;color:#fff;padding:18px 18px 0;display:grid;grid-template-rows:76px 1fr 40px;gap:14px}
+.T5.sinletrero{grid-template-rows:76px 1fr;padding-bottom:18px}
+.T5 .arriba{display:flex;align-items:center;gap:14px;min-width:0}
+.T5 .logo{width:52px;height:52px;font-size:20px}
+.T5 .arriba .txt{min-width:0;flex:1}
+.T5 .arriba b{display:block;font-size:22px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.T5 .arriba .txt small{display:block;font-size:13.5px;opacity:.72;margin-top:1px}
+.T5 .hora{font-size:32px;font-weight:900;white-space:nowrap;flex:none}
+.T5 .hora small{font-size:15px;margin-left:2px}
+.precios{display:grid;gap:12px;min-height:0}
+.pv{position:relative;border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;min-width:0;min-height:0}
+.pv.g0{background:linear-gradient(150deg,#7c2d12,#ea580c)}
+.pv.g1{background:linear-gradient(150deg,#713f12,#ca8a04)}
+.pv.g2{background:linear-gradient(150deg,#854d0e,#eab308)}
+.pv.g3{background:linear-gradient(150deg,#7f1d1d,#dc2626)}
+.pv.g4{background:linear-gradient(150deg,#3f2a1d,#92400e)}
+.pv.g5{background:linear-gradient(150deg,#1e3a8a,#2563eb)}
+.pv.g6{background:linear-gradient(150deg,#0c4a6e,#0891b2)}
+.pv.g7{background:linear-gradient(150deg,#14532d,#16a34a)}
+.pv .pemoji{font-size:56px;line-height:1;font-weight:900}
+.pv .pfoto{flex:1;min-height:0;display:flex;align-items:flex-start;margin-bottom:8px}
+.pv .pfoto img{max-height:100%;max-width:62%;border-radius:12px;background:#fff;object-fit:contain;box-shadow:0 6px 18px #0004}
+.pv .pie{min-width:0}
+.pv b{display:block;font-size:17px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv .p{font-size:34px;font-weight:900;line-height:1.1;white-space:nowrap}
+.pv small{display:block;font-size:13px;opacity:.85;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv .tag{position:absolute;top:10px;right:10px;background:#e0612f;color:#fff;font-weight:900;font-size:12.5px;letter-spacing:.5px;border-radius:8px;padding:4px 9px}
+.precios.pocos .pemoji{font-size:90px}
+.precios.pocos b{font-size:24px}
+.precios.pocos .p{font-size:56px}
+.precios.pocos small{font-size:17px}
+.precios .vacio{grid-column:1/-1;display:grid;place-items:center;text-align:center;font-size:22px;opacity:.7;padding:40px}
+.T5 .letrero{margin:0 -18px;background:#e0612f;color:#fff;font-size:15.5px;font-weight:800;padding:0 22px}

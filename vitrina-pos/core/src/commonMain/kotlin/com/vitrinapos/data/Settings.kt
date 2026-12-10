@@ -79,6 +79,14 @@ data class AppSettings(
     val tvHours: String = "",
     val tvServices: String = "",
     val tvPharmacist: String = "",
+    /**
+     * Pantalla para clientes en todos los negocios que venden productos: el tipo de negocio para la TV (vacío = el del
+     * negocio), las tarjetas en orden ("OFFERS,PAY,-SCALE"; "-" = apagada; vacío = las sugeridas para el tipo) y lo que
+     * se escribe en cada tarjeta y los productos de "Precios a la vista" (JSON de CustomerTv.Extra).
+     */
+    val tvKind: String = "",
+    val tvCards: String = "",
+    val tvExtra: String = "",
     /** Código de 4 dígitos para abrirla en la TV y su clave (los pone la nube; vacíos = apagada). */
     val tvCode: String = "",
     val tvKey: String = "",
@@ -314,6 +322,9 @@ data class AppSettings(
         "tvHours" to tvHours,
         "tvServices" to tvServices,
         "tvPharmacist" to tvPharmacist,
+        "tvKind" to tvKind,
+        "tvCards" to tvCards,
+        "tvExtra" to tvExtra,
         "tvCode" to tvCode,
         "tvKey" to tvKey,
         "washBays" to washBays.toString(),
@@ -497,7 +508,7 @@ data class AppSettings(
                 modInsurance = b("modInsurance", d.modInsurance),
                 modPharma = b("modPharma", d.modPharma),
                 regent = m["regent"] ?: d.regent,
-                tvTemplate = i("tvTemplate", d.tvTemplate).takeIf { it in 1..4 } ?: d.tvTemplate,
+                tvTemplate = i("tvTemplate", d.tvTemplate).takeIf { it in 1..CustomerTv.PRICES } ?: d.tvTemplate,
                 tvMedia = s("tvMedia", d.tvMedia).take(20_000),
                 tvSound = b("tvSound", d.tvSound),
                 tvLiveCart = b("tvLiveCart", d.tvLiveCart),
@@ -510,6 +521,9 @@ data class AppSettings(
                 tvHours = s("tvHours", d.tvHours).take(500),
                 tvServices = s("tvServices", d.tvServices).take(1_500),
                 tvPharmacist = s("tvPharmacist", d.tvPharmacist).take(80),
+                tvKind = s("tvKind", d.tvKind).take(20),
+                tvCards = s("tvCards", d.tvCards).take(500),
+                tvExtra = s("tvExtra", d.tvExtra).take(12_000),
                 tvCode = s("tvCode", d.tvCode),
                 tvKey = s("tvKey", d.tvKey),
                 washBays = i("washBays", d.washBays).coerceIn(1, 30),

@@ -118,9 +118,32 @@ class GuiaShots {
     @Test
     fun capturas() {
         dir = System.getProperty("guia")?.let(::File)?.also { it.mkdirs() } ?: return
-        crearLaCuenta()
-        negocio()
-        bascula()
+        // -Dguia.solo=pantalla: solo las de una sección (así no cambian las demás capturas).
+        when (System.getProperty("guia.solo")) {
+            "pantalla" -> pantalla()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla() }
+        }
+    }
+
+    /** 2.9: la Pantalla para clientes de un colmado (tipo, diseño y tarjetas). */
+    private fun pantalla() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-pantalla").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        runBlocking {
+            val ids = listOf("Arroz Campo 5 lb" to 19_500L, "Pollo entero" to 9_500L, "Leche Rica 1 L" to 8_500L, "Aceite Crisol 32 oz" to 24_500L, "Fab 2 kg" to 29_900L, "Refresco 2 L" to 11_000L)
+                .map { (n, p) -> repo.saveProduct(ProductDraft(null, n, "", null, null, p * 7 / 10, p, 50.0, 5.0, "und", false, true, null, "")) }
+            repo.saveSettings(repo.settings.value.copy(
+                businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$", phone = "809-555-0123",
+                modTaller = false, modImei = false, modVariants = false, tvTemplate = 3, tvOfferIds = ids.joinToString(","),
+                tvServices = "Hielo en funda=6000\nGas propano (libra)=14500\nAgua 5 galones=9000",
+                tvExtra = com.vitrinapos.data.CustomerTv.formatExtra(com.vitrinapos.data.CustomerTv.Extra(payNote = "Fiamos a clientes de la casa",
+                    recharges = "Recargas Claro · Altice · Viva\nPago de luz y agua", deliveryTitle = "Gratis", deliveryNote = "desde RD$ 500")),
+            ))
+            repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+        }
+        shoot(g, "pantalla-tarjetas-celular", 412, 1400, 0..1145) { it.selectTab(Screen.More); it.open(Screen.PharmaTv) }
+        repo.close()
     }
 
     /** 1.1: crear la cuenta (contra una nube de prueba que da los planes). */

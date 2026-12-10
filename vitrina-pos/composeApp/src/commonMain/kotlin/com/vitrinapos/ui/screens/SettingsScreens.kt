@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Store
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.Inventory2
@@ -157,6 +158,7 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.AccountBalance, "Contabilidad", "Ganancia del mes, gastos y lo del contador", Screen.Accounting))
         add(MoreItem(Icons.Rounded.PointOfSale, "Caja y bancos", (if (cash != null) "Caja abierta" else "Caja cerrada") + " · bancos, depósitos y transferencias", Screen.Banks))
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))
+        add(MoreItem(Icons.Rounded.Tv, "Pantalla para clientes", "Ofertas, precios y tu compra en la TV", Screen.PharmaTv))
         add(MoreItem(Icons.Rounded.Category, "Categorías", "${categories.size} categorías", Screen.Categories))
         add(MoreItem(Icons.Rounded.Inventory2, "Inventario", "Compras, conteo, mermas, IMEI y kardex", Screen.Inventory))
         add(MoreItem(Icons.Rounded.History, "Actividad", "Quién hizo qué y cuándo", Screen.Activity))

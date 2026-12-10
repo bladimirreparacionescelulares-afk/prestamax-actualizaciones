@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -127,6 +128,7 @@ private val sideItems = listOf(
     NavItem(Screen.Reports, "Reportes", Icons.Rounded.BarChart),
     NavItem(Screen.Labels, "Etiquetas", Icons.Rounded.QrCode2),
     NavItem(Screen.Banks, "Caja y bancos", Icons.Rounded.AccountBalance),
+    NavItem(Screen.PharmaTv, "Pantalla para clientes", Icons.Rounded.Tv),
     NavItem(Screen.Network, "Trabajo en red", Icons.Rounded.Lan),
     NavItem(Screen.Settings, "Configuración", Icons.Rounded.Settings),
     // Inventario, Actividad, Usuarios, Facturación, Respaldo y lo demás.

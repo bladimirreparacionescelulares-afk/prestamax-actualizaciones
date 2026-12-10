@@ -17,7 +17,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 
-/** Farmacia → Pantalla para clientes: la configuración en celular y computadora (con -Dscreenshots=DIR). */
+/** Pantalla para clientes: la configuración en celular y computadora, en la farmacia y en los demás negocios (con -Dscreenshots=DIR). */
 class PantallaClientesShots {
     @OptIn(ExperimentalComposeUiApi::class)
     private fun shot(dir: File, name: String, w: Int, h: Int, content: @Composable () -> Unit) {
@@ -63,6 +63,51 @@ class PantallaClientesShots {
         shot(dir, "app-config-celular", 412, 3300, screen(false))
         shot(dir, "app-config-computadora", 1280, 1560, screen(true))
         shot(dir, "app-config-apagada-celular", 412, 900, screen(false, CustomerTv.Link()))
+        g.repo.close()
+    }
+
+    /** Colmado y ferretería: el tipo de negocio, los 5 diseños y las tarjetas de su tipo. */
+    @Test
+    fun configuracionTodos() {
+        val dir = System.getProperty("screenshots")?.let(::File)?.also { it.mkdirs() } ?: return
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("pantalla-todos").toString())
+        val g = AppGraph(DesktopPlatform())
+        val ids = runBlocking {
+            val ids = listOf("Arroz Campo 5 lb" to 19500L, "Pollo entero" to 9500L, "Leche Rica 1 L" to 8500L, "Aceite Crisol 32 oz" to 24500L, "Fab 2 kg" to 29900L, "Refresco 2 L" to 11000L)
+                .map { (n, p) -> g.repo.saveProduct(com.vitrinapos.data.ProductDraft(null, n, "", null, null, p / 2, p, 20.0, 1.0, "und", false, true, null, "")) }
+            g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Colmado La Esquina", onboarded = true, currencySymbol = "RD$", phone = "809-555-0123",
+                businessType = "COLMADO", modTaller = false, tvTemplate = 3, tvOfferIds = ids.joinToString(","), tvCode = "4821", tvKey = "x",
+                tvServices = "Hielo en funda=6000\nGas propano (libra)=14500\nAgua 5 galones=9000",
+                tvExtra = CustomerTv.formatExtra(CustomerTv.Extra(payNote = "Fiamos a clientes de la casa", recharges = "Recargas Claro · Altice · Viva\nPago de luz y agua",
+                    deliveryTitle = "Gratis", deliveryNote = "desde RD$ 500")),
+                tvMedia = CustomerTv.formatMedia(listOf(CustomerTv.Media("combodesayuno0001.jpg", "Combo desayuno", CustomerTv.PHOTO, 20, 380_000)))))
+            g.repo.saveUser(null, "Dueño", "2468", Roles.ADMIN, true)
+            ids
+        }
+        val a = AppState(g, kotlinx.coroutines.MainScope())
+        a.repo.currentUser.value = a.repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }
+        val link = CustomerTv.Link("4821", "facturaprord.online/tv", "https://api.facturaprord.online/tv/ver#1.x")
+        fun screen(desktop: Boolean, open: CustomerTv.Card? = null): @Composable () -> Unit = {
+            CompositionLocalProvider(LocalAppState provides a) {
+                com.vitrinapos.ui.theme.VitrinaTheme(dark = false) {
+                    androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        com.vitrinapos.ui.screens.PharmaTvScreen(preview = link, previewDesktop = desktop, previewOpen = open)
+                    }
+                }
+            }
+        }
+        shot(dir, "app-colmado-celular", 412, 1900, screen(false))
+        shot(dir, "app-colmado-computadora", 1280, 1100, screen(true))
+        shot(dir, "app-colmado-servicios-celular", 412, 1500, screen(false, CustomerTv.Card.SERVICES))
+        // Ferretería: otro tipo, otras tarjetas.
+        runBlocking { g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Ferretería Los Pinos", businessType = "HARDWARE", tvTemplate = 2,
+            tvOfferIds = ids.take(4).joinToString(","), tvServices = "Copia de llave=7500\nMezcla de pintura=0\nCorte de vidrio=15000+",
+            tvExtra = CustomerTv.formatExtra(CustomerTv.Extra(quotePhone = "809-555-0177", credit = "Compra hoy y paga a fin de mes.")))) }
+        shot(dir, "app-ferreteria-celular", 412, 1300, screen(false))
+        // Precios a la vista.
+        runBlocking { g.repo.saveSettings(g.repo.settings.value.copy(businessType = "COLMADO", businessName = "Colmado La Esquina", tvTemplate = 5,
+            tvExtra = CustomerTv.formatExtra(CustomerTv.Extra(prices = ids, priceNotes = mapOf(ids[1].toString() to "la libra"))))) }
+        shot(dir, "app-precios-celular", 412, 1300, screen(false))
         g.repo.close()
     }
 }

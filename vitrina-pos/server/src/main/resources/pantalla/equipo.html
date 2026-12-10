@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#3949ab">
+<link rel="icon" href="data:,">
+<title>¿Cómo va tu equipo?</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#f4f6f5;color:#1d2a27;font-family:system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:480px;margin:0 auto;padding:28px 16px 40px}
+.marca{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.marca i{width:46px;height:46px;border-radius:14px;background:#3949ab;color:#fff;display:grid;place-items:center;font-style:normal;font-weight:900;font-size:22px;flex:none}
+.marca b{display:block;font-size:18px}
+.marca small{color:#6b7572;font-size:14px}
+h1{font-size:26px;margin:0 0 6px}
+p{margin:0 0 16px;color:#55625f;font-size:16px;line-height:1.45}
+form{background:#fff;border:1px solid #e1e7e5;border-radius:20px;padding:18px}
+label{display:block;font-weight:800;font-size:14px;margin-bottom:8px}
+input{width:100%;font-size:26px;font-weight:900;letter-spacing:2px;text-transform:uppercase;padding:12px 14px;border:2px solid #c5cae9;border-radius:14px;color:#3949ab;outline:none;background:#f6f7fd}
+input:focus{border-color:#3949ab;background:#fff}
+button{width:100%;margin-top:12px;font-size:18px;font-weight:800;padding:14px;border:0;border-radius:14px;background:#3949ab;color:#fff;cursor:pointer}
+button.otro{background:#fff;color:#3949ab;border:2px solid #c5cae9}
+button:disabled{opacity:.6}
+.error{margin-top:12px;color:#c0392b;font-weight:700;font-size:15px}
+.error:empty{display:none}
+.estado{margin-top:18px;background:#fff;border:1px solid #e1e7e5;border-radius:20px;padding:20px}
+.estado .cod{font-size:14px;color:#6b7572;font-weight:700;letter-spacing:.5px}
+.estado .txt{font-size:24px;font-weight:900;margin:6px 0 4px;line-height:1.2}
+.estado.listo .txt{color:#2e7d32}
+.estado .cuando{font-size:14px;color:#6b7572}
+.pasos{display:flex;gap:6px;margin-top:16px}
+.pasos div{flex:1;text-align:center;font-size:12.5px;font-weight:700;color:#8a9592}
+.pasos div:before{content:"";display:block;height:8px;border-radius:4px;background:#e1e7e5;margin-bottom:6px}
+.pasos div.si{color:#3949ab}
+.pasos div.si:before{background:#3949ab}
+.estado.listo .pasos div.si{color:#2e7d32}
+.estado.listo .pasos div.si:before{background:#2e7d32}
+video{width:100%;border-radius:14px;margin-top:12px;background:#000}
+.nota{font-size:13px;color:#8a9592;margin-top:18px;text-align:center}
+</style>
+<script src="/tv-app/equipo.js" defer></script>
+</head>
+<body>
+<main>
+  <div class="marca"><i>🔧</i><div><b id="negocio">Reparaciones</b><small>Estado de tu reparación</small></div></div>
+  <h1>¿Cómo va tu equipo?</h1>
+  <p>Escribe el código de tu ticket de reparación (empieza con <b>REP</b>) o escanéalo con la cámara.</p>
+  <form id="forma" autocomplete="off">
+    <label for="codigo">Código del ticket</label>
+    <input id="codigo" maxlength="12" placeholder="REP-0012" aria-label="Código del ticket" autocapitalize="characters">
+    <button id="ver" type="submit">Ver el estado</button>
+    <button id="escanear" class="otro" type="button" hidden>📷 Escanear el ticket</button>
+    <video id="camara" playsinline muted hidden></video>
+    <div id="error" class="error" role="alert"></div>
+  </form>
+  <div id="estado" class="estado" hidden>
+    <div class="cod" id="cod"></div>
+    <div class="txt" id="txt"></div>
+    <div class="cuando" id="cuando"></div>
+    <div class="pasos"><div id="p1">En proceso</div><div id="p2">Listo</div><div id="p3">Entregado</div></div>
+  </div>
+  <div class="nota">Solo se muestra el estado y la fecha: ningún dato tuyo.</div>
+</main>
+</body>
+</html>

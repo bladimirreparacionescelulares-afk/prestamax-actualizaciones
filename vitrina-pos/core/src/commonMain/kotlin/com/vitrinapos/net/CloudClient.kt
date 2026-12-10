@@ -514,7 +514,7 @@ class CloudClient(
     suspend fun bookingBase(): String = get("/v1/reservas-base", kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer()))["url"].orEmpty()
         .ifBlank { baseUrl.trimEnd('/') + "/reservas" }
 
-    // ---------- Pantalla para clientes (farmacia) ----------
+    // ---------- Pantalla para clientes (todos los negocios que venden productos) ----------
 
     /** El código de la TV: [create] lo da si no hay (y [renew] lo cambia: el anterior deja de servir). */
     suspend fun tvLink(create: Boolean = false, renew: Boolean = false): com.vitrinapos.data.CustomerTv.Link =
