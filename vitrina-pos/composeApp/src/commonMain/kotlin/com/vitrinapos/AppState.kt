@@ -566,7 +566,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Farmacia: la receta de los controlados del carrito (1.74). */
     var cartRx by mutableStateOf<com.vitrinapos.data.ControlledRx?>(null)
 
-    val cartCount: Double get() = cart.sumOf { it.qty }
+    /** Cuántos artículos hay: lo pesado (o con decimales) cuenta como uno, no por sus libras. */
+    val cartCount: Double get() = cart.sumOf { if (it.scale.isNotBlank() || it.qty % 1.0 != 0.0) 1.0 else it.qty }
 
     /** Unidades del producto en el carrito (una funda de 300 cuenta 300). */
     fun qtyInCart(productId: Long): Double = cart.filter { it.productId == productId }.sumOf { it.units }
