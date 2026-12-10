@@ -33,6 +33,8 @@ object HelpLinks {
             "usuarios" -> "1.3"
             "seguridad" -> "1.4"
             "modulos" -> "1.1"
+            "datos" -> "10.3"
+            "actualizaciones" -> "10.4"
             else -> "1.6"
         }
         Screen.Checkout -> "2.2"
@@ -53,6 +55,11 @@ object HelpLinks {
         Screen.ScaleDevice -> "5.3"
         Screen.Employees, is Screen.EmployeeForm, is Screen.EmployeeFile, Screen.EmployeeAdvances -> "8.1"
         Screen.MyLeave, Screen.EmployeeVacations -> "8.2"
+        Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.FiscalSequences -> "6.1"
+        Screen.PurchaseEcf -> "6.2"
+        Screen.FiscalDocs -> "6.4"
+        Screen.FiscalReceived, is Screen.FiscalReceivedDetail, Screen.FiscalServices -> "6.5"
+        Screen.DgiiReports, is Screen.Dgii606 -> "6.6"
         else -> null
     }
 

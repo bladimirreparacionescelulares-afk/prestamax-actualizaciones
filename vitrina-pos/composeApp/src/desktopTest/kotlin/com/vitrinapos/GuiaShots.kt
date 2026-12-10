@@ -125,7 +125,9 @@ class GuiaShots {
             "caja" -> caja()
             "areas" -> areas()
             "rrhh" -> rrhh()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh() }
+            "parte6" -> parte6()
+            "parte10" -> parte10()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte6(); parte10() }
         }
     }
 
@@ -211,6 +213,203 @@ class GuiaShots {
         shoot(g, "rrhh-prestamo-celular", 412, 1000) { com.vitrinapos.ui.screens.HrPreview.dialog = "prestamo"; com.vitrinapos.ui.screens.HrPreview.amount = "9000"; it.open(Screen.EmployeeFile(x.carla)) }
         shoot(g, "rrhh-volante-celular", 412, 1000) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 4; com.vitrinapos.ui.screens.PayrollPreview.openUser = x.carla; it.open(Screen.Employees) }
         g.repo.close()
+    }
+
+    /**
+     * 6 · Facturación electrónica: Repuestos Sánchez SRL, ya autorizado y en producción, con el certificado en la nube.
+     * Los comprobantes se ponen directo en la base (sin certificado de verdad no se puede firmar): aceptados, en proceso,
+     * por enviar, uno rechazado, la nota de crédito, el E41 con retenciones, los E43 y una factura recibida de un suplidor.
+     */
+    private fun parte6() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-ecf").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        val q = repo.db.fiscalQueries
+        val now = Time.now()
+        val hour = 3_600_000L
+        val today = Time.local(now).date
+        // El mes que se declara (en los primeros 20 días, Reportes para la DGII abre el mes pasado).
+        val month = if (today.dayOfMonth <= 20) LocalDate(today.year, today.monthNumber, 1).minus(DatePeriod(months = 1)) else LocalDate(today.year, today.monthNumber, 1)
+        fun inMonth(d: Int, h: Int = 11) = Time.startOfDay(LocalDate(month.year, month.monthNumber, d)) + h * hour
+        fun dmy(d: Int) = "%02d-%02d-%d".format(d, month.monthNumber, month.year)
+        // RNC con su dígito verificador correcto (la caja los revisa).
+        fun rnc(base: String) = (0..9).map { "$base$it" }.first { com.vitrinapos.fiscal.TaxId.check(it).valid }
+        val taller = rnc("13188060")
+        val cibao = rnc("13045218")
+        lateinit var lines: List<CartLine>
+        lateinit var tallerClient: com.vitrinapos.db.Client
+        var saleTaller = 0L
+        var rid = 0L
+        runBlocking {
+            repo.saveSettings(repo.settings.value.copy(
+                businessName = "Repuestos Sánchez", onboarded = true, currencySymbol = "RD$", taxName = "ITBIS", taxRate = 18.0, pricesIncludeTax = true,
+                requireCash = false, modTaller = false, modImei = false, modVariants = false, address = "Av. Estrella Sadhalá #45, Santiago", phone = "809-555-0188",
+                taxId = "101010632", fiscalEnv = "PROD",
+            ))
+            repo.metaPut("deviceName", "Caja 1")
+            repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
+            suspend fun p(name: String, code: String, price: Long) =
+                repo.productById(repo.saveProduct(ProductDraft(null, name, code, null, null, price * 6 / 10, price, 40.0, 4.0, "und", true, true, null, "")))!!
+            val bateria = p("Batería 12 V 55 Ah", "BAT-55", 650_000)
+            val aceite = p("Aceite 20W-50 (cuarto)", "ACE-2050", 45_000)
+            val filtro = p("Filtro de aceite Toyota", "FIL-TOY", 38_000)
+            val pastillas = p("Pastillas de freno Corolla", "PAS-COR", 185_000)
+            val bujias = p("Bujías NGK (4)", "BUJ-NGK", 120_000)
+            tallerClient = repo.clientById(repo.saveClient(null, "Taller Centro SRL", "809-555-0170", "", taller, "Calle del Sol 18, Santiago", ""))!!
+            lines = listOf(CartLine.of(pastillas, 2.0), CartLine.of(aceite, 4.0), CartLine.of(filtro, 1.0))
+            val dev = repo.deviceId
+            // Ventas del mes que se declara (el ITBIS cobrado para el IT-1).
+            listOf(5 to 4_850_000L, 12 to 6_320_000L, 19 to 5_210_000L, 26 to 7_400_000L).forEach { (d, total) ->
+                repo.applyLocal(Op.RecordSale(listOf(CartLine.of(bateria, 1.0).copy(price = total)), null, "Consumidor final", 0, PaymentMethods.CASH, total, null, dev, null, "Bladimir Sánchez", inMonth(d)))
+            }
+            // Hoy: las ventas de los comprobantes.
+            val s1 = repo.recordSale(listOf(CartLine.of(aceite, 2.0), CartLine.of(filtro, 1.0)), null, 0, PaymentMethods.CASH, 130_000, null)
+            saleTaller = repo.recordSale(lines, tallerClient, 0, PaymentMethods.TRANSFER, 0, null)
+            val s3 = repo.recordSale(listOf(CartLine.of(bateria, 1.0)), null, 0, PaymentMethods.CARD, 0, null)
+            val s4 = repo.recordSale(listOf(CartLine.of(bujias, 1.0)), null, 0, PaymentMethods.CASH, 120_000, null)
+            val s5 = repo.recordSale(listOf(CartLine.of(pastillas, 1.0)), tallerClient, 0, PaymentMethods.TRANSFER, 0, null)
+            repo.saveFiscalRange(32, 1, 5000, null); repo.saveFiscalRange(31, 1, 1000, Time.addDays(now, 380)); repo.saveFiscalRange(34, 1, 500, null)
+            repo.saveFiscalRange(33, 1, 200, Time.addDays(now, 380)); repo.saveFiscalRange(41, 1, 200, Time.addDays(now, 380)); repo.saveFiscalRange(43, 1, 500, Time.addDays(now, 380))
+
+            fun doc(sale: Long?, type: Int, encf: String, status: String, total: Long, buyerRnc: String = "", buyer: String = "", at: Long = now, msg: String = "",
+                    xml: String = "<ECF/>", ref: String = ""): Long {
+                q.insertDoc(sale, type.toLong(), encf, status, xml, "", "Ab3xY9", at, total, buyerRnc, buyer, ref, dev, "PROD", at, at)
+                val id = q.docByEncf(encf).executeAsOne().id
+                if (msg.isNotBlank()) q.setDocStatus(status, "", msg, 0, null, at, id)
+                return id
+            }
+            val ok = com.vitrinapos.data.EcfStatus.ACCEPTED
+            suspend fun total(id: Long) = repo.saleById(id)!!.total
+            doc(s1, 32, "E320000001523", ok, total(s1), at = now - 5 * hour)
+            val t = doc(saleTaller, 31, "E310000000412", ok, total(saleTaller), taller, "TALLER CENTRO SRL", now - 4 * hour)
+            q.setDelivery("DELIVERED", "", now - 4 * hour + 120_000, "", 1, t)
+            q.setBuyerApproval("APPROVED", "", now - 2 * hour, "E310000000412")
+            doc(s3, 32, "E320000001524", com.vitrinapos.data.EcfStatus.SENT, total(s3), at = now - 20 * 60_000L)
+            doc(s4, 32, "E320000001525", com.vitrinapos.data.EcfStatus.SIGNED, total(s4), at = now - 3 * hour)
+            doc(s5, 31, "E310000000411", com.vitrinapos.data.EcfStatus.REJECTED, total(s5), rnc("13000000"), "TALLER CENTRO", now - 6 * hour,
+                "El RNC del comprador no es válido o no está activo en la DGII.")
+            doc(null, 34, "E340000000031", ok, 118_000, at = now - 26 * hour, ref = "E320000001498")
+            // El mes que se declara: un E41 con retenciones (servicio de una persona física) y dos gastos menores.
+            val e41 = "<ECF><Encabezado><IdDoc><TipoeCF>41</TipoeCF><eNCF>E410000000007</eNCF></IdDoc><Totales><MontoGravadoTotal>8000.00</MontoGravadoTotal>" +
+                "<TotalITBIS>1440.00</TotalITBIS><MontoTotal>9440.00</MontoTotal><TotalITBISRetenido>1440.00</TotalITBISRetenido><TotalISRRetencion>800.00</TotalISRRetencion></Totales>" +
+                "<TablaFormasPago><FormaDePago><FormaPago>1</FormaPago><MontoPago>7200.00</MontoPago></FormaDePago></TablaFormasPago></Encabezado>" +
+                "<DetallesItems><Item><NombreItem>Reparación del aire acondicionado del local</NombreItem><IndicadorBienoServicio>2</IndicadorBienoServicio>" +
+                "<CantidadItem>1</CantidadItem><MontoItem>8000.00</MontoItem></Item></DetallesItems></ECF>"
+            doc(null, 41, "E410000000007", ok, 944_000, rnc("0011234567"), "José Ramírez Peña", inMonth(14), xml = e41)
+            val e43 = "<ECF><Encabezado><IdDoc><TipoeCF>43</TipoeCF></IdDoc></Encabezado></ECF>"
+            doc(null, 43, "E430000000012", ok, 30_000, at = inMonth(9), xml = e43)
+            doc(null, 43, "E430000000013", ok, 75_000, at = inMonth(21), xml = e43)
+            // Una factura electrónica de un suplidor, confirmada con la DGII y por responder.
+            val items = listOf("Pastillas de freno Corolla" to ("20.00" to "22000.00"), "Filtro de aceite Toyota" to ("30.00" to "6840.00"), "Bujías NGK (4)" to ("10.00" to "7200.00"))
+            val xml = "<ECF><Encabezado><IdDoc><TipoeCF>31</TipoeCF><eNCF>E310000008841</eNCF></IdDoc><Emisor><RNCEmisor>$cibao</RNCEmisor>" +
+                "<RazonSocialEmisor>AUTOPARTES DEL CIBAO SRL</RazonSocialEmisor><FechaEmision>${dmy(24)}</FechaEmision></Emisor><Comprador><RNCComprador>101010632</RNCComprador></Comprador>" +
+                "<Totales><TotalITBIS>6490.80</TotalITBIS><MontoTotal>42530.80</MontoTotal></Totales><TablaFormasPago><FormaDePago><FormaPago>4</FormaPago><MontoPago>42530.80</MontoPago></FormaDePago></TablaFormasPago></Encabezado><DetallesItems>" +
+                items.joinToString("") { (n, qa) -> "<Item><NombreItem>$n</NombreItem><IndicadorBienoServicio>1</IndicadorBienoServicio><CantidadItem>${qa.first}</CantidadItem><MontoItem>${qa.second}</MontoItem></Item>" } +
+                "</DetallesItems></ECF>"
+            repo.db.ecfReceivedQueries.insert(cibao, "AUTOPARTES DEL CIBAO SRL", "E310000008841", 31, dmy(24), 3_604_000, 649_080, 4_253_080, xml, inMonth(24, 15))
+            rid = repo.db.ecfReceivedQueries.recent(5).executeAsList().first { it.encf == "E310000008841" }.id
+            repo.db.ecfReceivedQueries.setCheck("OK", "", inMonth(24, 16), 1, rid)
+
+            val cert = com.vitrinapos.data.CloudCert("BLADIMIR SANCHEZ ROSARIO", "03100456789", "Avansi S.R.L.", now - 40L * 86_400_000L, now + 325L * 86_400_000L, "f1", "Bladimir Sánchez", now - 40L * 86_400_000L)
+            repo.updateSettings { it.copy(
+                fiscalEnabled = true, fiscalEnv = "PROD", fiscalKind = "JURIDICA", fiscalRnc = "101010632", fiscalName = "REPUESTOS SANCHEZ SRL", fiscalTradeName = "Repuestos Sánchez",
+                fiscalAddress = "Av. Estrella Sadhalá #45, Santiago", fiscalPhone = "809-555-0188", fiscalEmail = "facturas@repuestossanchez.do",
+                fiscalSteps = "aprobacion,autorizado,declaracion,firmante,impresa,ofv,pruebas,revision,solicitud,url",
+                fiscalCloudCert = cert.format(), fiscalCertOnClients = true,
+                fiscalCertCopies = com.vitrinapos.data.CertCopy.format(listOf(com.vitrinapos.data.CertCopy(dev, "Caja 1", now), com.vitrinapos.data.CertCopy("eq_cel", "Celular de Bladimir", now))),
+            ) }
+        }
+        // Con la cuenta en la nube, como la mayoría de los negocios: la nube firma y envía, y recibe las facturas de los suplidores.
+        repo.metaPut("role", com.vitrinapos.data.NetRole.CLOUD)
+        shoot(g, "ecf-panel-pc", 1280, 900) { it.selectTab(Screen.More); it.open(Screen.Fiscal) }
+        shoot(g, "ecf-cobrar-celular", 412, 1300, 418..1270) { a ->
+            a.clearCart(); a.cart.addAll(lines); a.cartClient = tallerClient; a.cartEcfType = 31
+            a.selectTab(Screen.Pos); a.open(Screen.Checkout)
+        }
+        shoot(g, "ecf-venta-celular", 412, 1100) { a -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.SalesHistory); a.open(Screen.SaleDetail(saleTaller)) }
+        shoot(g, "ecf-comprobantes-pc", 1280, 860) { a -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.Fiscal); a.open(Screen.FiscalDocs) }
+        shoot(g, "ecf-recibida-celular", 412, 1100, 0..760) { a -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.Fiscal); a.open(Screen.FiscalReceived); a.open(Screen.FiscalReceivedDetail(rid)) }
+        shoot(g, "dgii-reportes-pc", 1300, 860, 0..700) { a -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.Fiscal); a.open(Screen.DgiiReports) }
+        // El asistente de certificación, como lo ve un negocio que empieza (solo con los datos del negocio).
+        runBlocking { repo.updateSettings { it.copy(fiscalSteps = "", fiscalEnabled = false, fiscalCloudCert = "", fiscalCertCopies = "") } }
+        shoot(g, "ecf-certificacion-pc", 1280, 860) { a -> a.clearCart(); a.selectTab(Screen.More); a.open(Screen.Fiscal); a.open(Screen.FiscalDgii) }
+        repo.close()
+    }
+
+    /**
+     * 10 · Sin internet, copias y seguridad: un colmado que trabaja solo (respaldo, seguridad, el aviso de actualizar),
+     * después como equipo principal de la red del local, y otro equipo en la nube sin internet.
+     */
+    private fun parte10() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-p10").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        val day = 86_400_000L
+        runBlocking {
+            repo.saveSettings(repo.settings.value.copy(
+                businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$", taxRate = 18.0,
+                pricesIncludeTax = true, requireCash = false, modTaller = false, modImei = false, modVariants = false,
+                lockMinutes = 5, blindClose = true, cashDiffLimit = 20_000, approvalAmount = 300_000, returnMaxDays = 15,
+                lastBackupAt = Time.now() - 3 * day - 5 * 3_600_000L,
+            ))
+            repo.metaPut("deviceName", "Caja Principal")
+            repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            repo.saveUser(null, "Ana Pérez", "1357", Roles.SELLER, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
+            repo.saveProduct(ProductDraft(null, "Arroz Selecto 5 lb", "7460170303012", null, null, 17_000, 24_500, 80.0, 5.0, "und", false, true, null, ""))
+        }
+        shoot(g, "respaldo-celular", 412, 760, 0..500) { it.selectTab(Screen.More); it.open(Screen.Settings); it.open(Screen.SettingsSection("datos")) }
+        shoot(g, "seguridad-celular", 412, 760, 0..470) { it.selectTab(Screen.More); it.open(Screen.Settings); it.open(Screen.SettingsSection("seguridad")) }
+        // El aviso de actualizar antes de la fecha (todavía se puede cobrar).
+        val newer = com.vitrinapos.AppInfo.VERSION.split('.').let { "${it[0]}.${it[1].toInt() + 1}.0" }
+        shoot(g, "actualizar-aviso-celular", 412, 860) { a ->
+            a.minVersion = com.vitrinapos.net.MinVersionInfo(newer, Time.addDays(Time.startOfDay(), 6) + 12 * 3_600_000L, "Mejoras en la facturación electrónica y en la caja.", newer)
+            a.minVersionNotice = true
+            a.selectTab(Screen.Home)
+        }
+        // La computadora de la caja como equipo principal de la red del local (solo los modos: el código QR necesita una red de verdad).
+        runCatching { g.becomeServer() }.onSuccess {
+            shoot(g, "red-principal-pc", 1280, 900, 0..596) { it.selectTab(Screen.More); it.open(Screen.Network) }
+        }.onFailure { println("Guía: no se pudo abrir el equipo principal (${it.message})") }
+        g.becomeSolo()
+        repo.close()
+
+        // Un equipo en la nube que se quedó sin internet, con ventas esperando para enviarse.
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-p10-nube").toString())
+        val p = DesktopPlatform()
+        com.vitrinapos.data.Repository(p).apply {
+            runBlocking {
+                saveSettings(settings.value.copy(businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true, currencySymbol = "RD$",
+                    taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false, modImei = false, modVariants = false))
+                saveUser(null, "Ana Pérez", "1357", Roles.ADMIN, true)
+                listOf("Arroz Selecto 5 lb" to 24_500L, "Aceite Crisol 1 L" to 21_000L, "Refresco Coca-Cola 2 L" to 12_500L).forEach { (n, pr) ->
+                    saveProduct(ProductDraft(null, n, "", null, null, pr * 7 / 10, pr, 80.0, 5.0, "und", false, true, null, ""))
+                }
+            }
+            metaPut("deviceName", "Caja 1")
+            metaPut("role", com.vitrinapos.data.NetRole.CLOUD)
+            metaPut("cloud.device", "eq_guia")
+            metaPut("cloud.secret", com.vitrinapos.net.Crypto.hex(p.protect("secreto".toByteArray())))
+            metaPut("cloud.url", "http://127.0.0.1:1")
+            metaPut("cloud.email", "colmadolaesquina@gmail.com")
+            metaPut("cloud.businessName", "Colmado La Esquina")
+            close()
+        }
+        val g2 = AppGraph(p)
+        val r2 = g2.repo
+        r2.currentUser.value = r2.db.appUserQueries.selectAll().executeAsList().first()
+        Thread.sleep(1500)
+        runBlocking {
+            val ps = r2.products.value
+            listOf(2.0, 1.0, 3.0).forEachIndexed { i, qty ->
+                runCatching { r2.recordSale(listOf(CartLine.of(ps[i], qty)), null, 0, PaymentMethods.CASH, 100_000, null) }
+                    .onFailure { println("Guía: venta sin internet: ${it.message}") }
+            }
+        }
+        shoot(g2, "sin-internet-pc", 1280, 800, 0..320, frames = 80) { it.selectTab(Screen.Home) }
+        g2.becomeSolo()
+        r2.close()
     }
 
     /** 1.8: áreas del negocio (el colmado y la ferretería de La Esquina, un solo RNC). */

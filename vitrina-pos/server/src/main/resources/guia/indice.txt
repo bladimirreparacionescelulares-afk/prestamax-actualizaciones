@@ -53,6 +53,12 @@ fecha = Diciembre 2026
 - 5.6-el-peso-en-la-tv.md
 
 6 | #0b7f95 | Facturación electrónica (DGII) | e-CF, notas, 606/607
+- 6.1-activar-la-facturacion-electronica.md
+- 6.2-tipos-de-comprobante.md
+- 6.3-notas-de-credito-y-debito.md
+- 6.4-si-la-dgii-no-responde.md
+- 6.5-facturas-recibidas.md
+- 6.6-reportes-606-y-607.md
 
 7 | #c0336b | Clientes y crédito | límite, abonos, cobros
 
@@ -64,3 +70,9 @@ fecha = Diciembre 2026
 9 | #5f6b68 | Farmacia · Lavadero · Masajes | cada negocio, su capítulo
 
 10 | #16201d | Sin internet, copias y seguridad | qué hacer si…
+- 10.1-trabajar-sin-internet.md
+- 10.2-equipos-en-la-red-del-local.md
+- 10.3-copias-de-seguridad.md
+- 10.4-actualizar-el-programa.md
+- 10.5-seguridad.md
+- 10.6-que-hacer-si.md
