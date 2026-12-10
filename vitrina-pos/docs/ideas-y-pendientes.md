@@ -1,0 +1,24 @@
+# Ideas y pendientes de Vitrina POS
+
+Lista viva de lo que el dueño ha pedido para más adelante y de lo que quedó pendiente en fases anteriores.
+Cada vez que se termina una fase se revisa esta lista para decidir qué sigue.
+
+## Ideas del dueño (por hacer)
+
+| # | Idea | Estado | Cuándo |
+|---|------|--------|--------|
+| 1 | **Pantalla para los clientes en todos los negocios que venden productos** (colmados, ferreterías, tiendas, repuestos…), adaptada a cada tipo de negocio: ofertas, productos, servicios, horario, formas de pago, pedidos por WhatsApp. Lavadero y masajes se quedan como están. | Aprobada la idea, falta maqueta | Después de la báscula y la Guía 1 |
+| 2 | Guía de uso: partes 4, 6, 7, 8, 9 y 10 (Guía 2). Cada fase nueva agrega o actualiza su sección. | Pendiente | Después de la Guía 1 |
+| 3 | Fundas y presentaciones: ver la existencia como "2 fundas y 45 unidades", costo por presentación, precio por mayor por cliente, etiqueta de la funda. | Por confirmar con el dueño qué falta | — |
+
+## Pendientes técnicos de fases anteriores
+
+- Precio anterior tachado en las ofertas (hoy sale de la oferta por cantidad; falta un campo "precio anterior" en el producto).
+- Saldo a favor del cliente (cuando paga de más; hoy queda anotado para revisar).
+- Nómina y cédulas en equipos compartidos: pedirlas por sesión según el permiso.
+- SaveProduct / SaveClient enviando solo los campos cambiados (para no pisar cambios de otro equipo).
+- Tarjetas pasadas al banco con "Mover entre cuentas" en la Fase 1 siguen saliendo como pendientes de depositar.
+- En Reportes del celular, los montos muy grandes se cortan en las tarjetas de arriba.
+- Probar con equipos y claves reales: báscula, Azul (cobro con tarjeta guardada), PayPal (cuenta guardada), factura con dos tasas de ITBIS en certificación DGII, actualizador de Windows, segundo monitor.
+- Instalador de Mac con chip Apple de la 1.81.0 (GitHub no tenía máquinas).
+- Panel de Vitrina: activar el módulo "pantalla" en los planes que correspondan.
