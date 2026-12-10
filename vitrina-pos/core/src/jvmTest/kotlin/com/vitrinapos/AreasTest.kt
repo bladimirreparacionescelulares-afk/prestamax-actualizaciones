@@ -95,16 +95,16 @@ class AreasTest {
     @Test
     fun crearAreasYAsignarProductosYCategorias(): Unit = runBlocking {
         val l = local(); val r = l.r
-        assertEquals(listOf("Colmado", "Ferretería"), r.areas.value.map { it.name })
-        assertEquals("cart", r.areas.value[0].icon, "el ícono sale del nombre")
-        assertEquals("tools", r.areas.value[1].icon)
+        assertEquals(listOf("Colmado", "Ferretería"), r.db.areaQueries.selectAll().executeAsList().map { it.name })
+        assertEquals("cart", r.db.areaQueries.selectAll().executeAsList()[0].icon, "el ícono sale del nombre")
+        assertEquals("tools", r.db.areaQueries.selectAll().executeAsList()[1].icon)
         assertFailsWith<RuleException> { r.saveArea(null, "colmado", 0) }
         assertFailsWith<RuleException> { r.saveArea(null, " ", 0) }
         assertEquals(mapOf(l.colmado to 2, l.ferreteria to 2), r.productsPerArea())
         // Una categoría entera a la ferretería: la categoría y sus productos.
         val plomeria = r.saveCategory(null, "Plomería", 0xFF2563C9)
         val codo = r.product("Codo PVC", 1_500, 2_500, 30.0, category = plomeria)
-        assertEquals(l.colmado, r.db.productQueries.selectById(codo).executeAsOne().let { Areas.of(it, r.db.categoryQueries.selectAll().executeAsList(), r.currentSettings(), r.areas.value) },
+        assertEquals(l.colmado, r.db.productQueries.selectById(codo).executeAsOne().let { Areas.of(it, r.db.categoryQueries.selectAll().executeAsList(), r.currentSettings(), r.db.areaQueries.selectAll().executeAsList()) },
             "sin área va a \"Productos sin área van a\"")
         assertEquals(1, r.setCategoryArea(plomeria, l.ferreteria))
         assertEquals(l.ferreteria, r.db.productQueries.selectById(codo).executeAsOne().areaId)
@@ -292,7 +292,7 @@ class AreasTest {
     fun sinInternetLaVentaVaEnLaColaConSuArea(): Unit = runBlocking {
         val l = local(); val cloud = l.r
         val (caja, red) = device(cloud, "caja-2")
-        assertEquals(2, caja.areas.value.size)
+        assertEquals(2, caja.db.areaQueries.selectAll().executeAsList().size)
         red.down = true
         caja.updateSettings { it.copy(requireCash = false) }
         val p = caja.productById(l.tubo)!!
@@ -342,7 +342,7 @@ class AreasTest {
             listOf("XYZ-1", "Otro", "10", "1", "Farmacia"))
         val map = ProductImport.guess(header)
         assertEquals(ImportField.AREA, map[4])
-        val names = r.areas.value.map { it.name }.toSet()
+        val names = r.db.areaQueries.selectAll().executeAsList().map { it.name }.toSet()
         val view = ProductImport.preview(rows, map, true, r.db.productQueries.selectActive().executeAsList(), ImportPolicy.ADD_STOCK, "RD$", areaNames = names)
         assertEquals("El área Farmacia no existe: créala en Configuración → Áreas del negocio", view.last().note)
         val items = view.filter { it.status != com.vitrinapos.data.ImportStatus.ERROR }.mapNotNull { it.item }
@@ -353,7 +353,7 @@ class AreasTest {
         assertEquals(l.colmado, all.first { it.code == "SAL-01" }.areaId)
         // Cambiar el área de uno que ya existe y deshacerlo.
         val again = listOf(header, listOf("CEM-94", "", "", "", "Colmado"))
-        val upd = ProductImport.preview(again, map, true, all, ImportPolicy.PRICES, "RD$", areaNames = names, areaOf = { p -> r.areas.value.firstOrNull { it.id == p.areaId }?.name.orEmpty() })
+        val upd = ProductImport.preview(again, map, true, all, ImportPolicy.PRICES, "RD$", areaNames = names, areaOf = { p -> r.db.areaQueries.selectAll().executeAsList().firstOrNull { it.id == p.areaId }?.name.orEmpty() })
         assertEquals("Área Ferretería → Colmado", upd.single().note)
         val res2 = r.importProducts("cambio.csv", ImportPolicy.PRICES, upd.mapNotNull { it.item })
         assertEquals(1, res2.updated)
