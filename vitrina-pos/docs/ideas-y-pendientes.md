@@ -9,7 +9,8 @@ Cada vez que se termina una fase se revisa esta lista para decidir qué sigue.
 |---|------|--------|--------|
 | 1 | **Pantalla para los clientes en todos los negocios que venden productos** (colmados, ferreterías, tiendas, repuestos…), adaptada a cada tipo de negocio: ofertas, productos, servicios, horario, formas de pago, pedidos por WhatsApp. Lavadero y masajes se quedan como están. | Aprobada la idea, falta maqueta | Después de la báscula y la Guía 1 |
 | 2 | Guía de uso: partes 4, 6, 7, 8, 9 y 10 (Guía 2). Cada fase nueva agrega o actualiza su sección. | Pendiente | Después de la Guía 1 |
-| 3 | Fundas y presentaciones: ver la existencia como "2 fundas y 45 unidades", costo por presentación, precio por mayor por cliente, etiqueta de la funda. | Por confirmar con el dueño qué falta | — |
+| 3 | **Rediseño general de las pantallas** (pedido el 4 de diciembre de 2026): revisar pantalla por pantalla en Android y computadora, con capturas y maquetas para aprobar antes de cambiar. | Recomendar cuando lo importante esté cerrado | — |
+| 4 | Fundas y presentaciones: ver la existencia como "2 fundas y 45 unidades", costo por presentación, precio por mayor por cliente, etiqueta de la funda. | Por confirmar con el dueño qué falta | — |
 
 ## Pendientes técnicos de fases anteriores
 
