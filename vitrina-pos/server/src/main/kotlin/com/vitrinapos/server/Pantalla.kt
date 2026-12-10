@@ -75,9 +75,13 @@ import java.util.concurrent.ConcurrentHashMap
     val kind: String = CustomerTv.PHARMACY, val tagline: String = "", val cards: List<TvCard> = emptyList(),
     /** Si sale el peso de la báscula en "Su compra"; "Precios a la vista"; el producto estrella (grande en el video si no hay videos). */
     val weight: Boolean = true, val prices: List<TvPrice> = emptyList(), val star: TvCard? = null,
+    /** Vender y cobrar en caja: la TV pide "vivo" para mostrar "Pase a caja" cuando la caja llama un pedido. */
+    val calls: Boolean = false,
 )
+/** "PASE A CAJA · P-0157 · Caja 1": el pedido que la caja acaba de llamar (sale unos segundos sobre los anuncios). */
+@Serializable data class TvCall(val number: String, val station: String = "", val at: Long = 0)
 /** Lo que cambia a cada rato: la compra que se está cobrando y el turno. */
-@Serializable data class TvLiveOut(val now: Long, val cart: CustomerTv.LiveCart? = null, val turn: Int = 0)
+@Serializable data class TvLiveOut(val now: Long, val cart: CustomerTv.LiveCart? = null, val turn: Int = 0, val call: TvCall? = null)
 @Serializable data class TvOpenReq(val code: String = "")
 @Serializable data class TvOpenReply(val token: String)
 @Serializable data class TvLinkReq(val renew: Boolean = false)
@@ -236,6 +240,7 @@ class PantallaTv(private val s: VitrinaServer) {
             st.currencySymbol.trim().ifBlank { "RD$" },
             kind = kind, tagline = st.businessTagline.trim().take(60), cards = cards,
             weight = pharmacy || CustomerTv.Card.SCALE in on, prices = prices, star = star,
+            calls = st.ordersOn,
         )
         return data.copy(now = Time.now(), version = Secure.sha256(json.encodeToString(TvData.serializer(), data)).take(16))
     }
@@ -320,8 +325,14 @@ class PantallaTv(private val s: VitrinaServer) {
                 else -> null
             }
         }
-        return TvLiveOut(Time.now(), show, if (pharmacy && b.st.tvTurns && liveOn) l.turn else 0)
+        return TvLiveOut(Time.now(), show, if (pharmacy && b.st.tvTurns && liveOn) l.turn else 0, if (b.st.ordersOn) callOf(b.repo, now) else null)
     }
+
+    /** El pedido que la caja llamó hace menos de [CALL_MS] (o null). Es un dato liviano: una fila de la base. */
+    fun callOf(repo: Repository, now: Long = System.currentTimeMillis()): TvCall? =
+        repo.db.saleOrderQueries.lastCalled(now - CALL_MS).executeAsOneOrNull()
+            ?.takeIf { it.status == com.vitrinapos.data.OrderStatus.OPEN }
+            ?.let { TvCall(it.number, it.calledBy.ifBlank { "Caja" }, it.calledAt ?: 0) }
 
     /** La caja manda la compra (o el turno). Contesta si hay una TV mirando. */
     fun liveIn(biz: Long, r: CustomerTv.LiveReq): CustomerTv.LiveReply {
@@ -467,6 +478,8 @@ class PantallaTv(private val s: VitrinaServer) {
         const val ACTIVE_MS = 90_000L
         /** Lo que se ve "¡Gracias por su compra!" al cobrar. */
         const val PAID_MS = 8_000L
+        /** Lo que se ve "Pase a caja" en la TV después de que la caja llama el pedido. */
+        const val CALL_MS = 20_000L
         /** Consultas del estado de una reparación cada 10 minutos por dirección. */
         const val REPAIR_TRIES = 30
         private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")

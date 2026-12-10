@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -111,6 +112,9 @@ private val bottomItems = listOf(
 private val sideItems = listOf(
     NavItem(Screen.Home, "Inicio", Icons.Rounded.Home),
     NavItem(Screen.Pos, "Vender", Icons.Rounded.ShoppingCart),
+    // Vender y cobrar en caja: los pedidos que esperan en la caja y los pagados por entregar (solo con el modo encendido).
+    NavItem(Screen.OrdersToCharge, "Por cobrar", Icons.Rounded.ReceiptLong),
+    NavItem(Screen.OrdersToDeliver, "Por entregar", Icons.Rounded.Inventory2),
     NavItem(Screen.Catalog, "Catálogo", Icons.Rounded.GridView),
     NavItem(Screen.Taller, "Taller", Icons.Rounded.Build),
     NavItem(Screen.Clients, "Clientes", Icons.Rounded.People),
@@ -137,6 +141,7 @@ private val sideItems = listOf(
 
 /** Pantallas que ocupan todo el alto (sin barra de pestañas). */
 private fun Screen.isTab() = this is Screen.Home || this is Screen.Catalog || this is Screen.Pos || this is Screen.Taller || this is Screen.More ||
+    this is Screen.OrdersToCharge || this is Screen.OrdersToDeliver ||
     this is Screen.WashHome || this is Screen.WashBoard || this is Screen.SpaHome || this is Screen.Agenda ||
     this is Screen.PharmaHome || this is Screen.Insurance || this is Screen.Expiry
 
@@ -271,6 +276,15 @@ private fun MainShell(app: AppState) {
     if (app.workspace == com.vitrinapos.ui.Workspace.PHARMACY) LaunchedEffect(Unit) { app.watchExpiringLots() }
     // Pantalla para clientes: la compra que se está cobrando sale en la TV (solo si está encendida).
     LaunchedEffect(Unit) { app.tvLive.run() }
+    // Vender y cobrar en caja: este equipo entra a la lista de equipos y, si es el principal de la red (o trabaja solo),
+    // vence los pedidos que pasaron su hora (en la nube lo hace la nube).
+    LaunchedEffect(mods.ordersOn, app.user?.id) { if (mods.ordersOn) app.registerOrderStation() }
+    LaunchedEffect(mods.ordersOn) {
+        while (mods.ordersOn) {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.repo.expireOrdersDue() } }
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     // Báscula que escribe como teclado: lo que escribe (rápido y con Enter) es el peso, no va al buscador.
     androidx.compose.runtime.DisposableEffect(Unit) {
         val mine: (String) -> Boolean = { text ->
@@ -451,6 +465,12 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.RepairDetail -> RepairDetailScreen(screen.id)
         is Screen.ProductForm -> ProductFormScreen(screen.id, screen.presetCode, screen.copyOf)
         Screen.Checkout -> CheckoutScreen()
+        Screen.OrderNew -> OrderNewScreen()
+        is Screen.OrderSent -> OrderSentScreen(screen.uid)
+        Screen.OrdersToCharge -> OrdersToChargeScreen(wide)
+        is Screen.OrderDetail -> OrderDetailScreen(screen.id)
+        Screen.OrdersToDeliver -> OrdersToDeliverScreen()
+        Screen.OrderSettings -> OrderSettingsScreen()
         is Screen.SaleDetail -> SaleDetailScreen(screen.id)
         is Screen.PdfViewer -> com.vitrinapos.ui.screens.PdfViewerScreen(screen.path, screen.title)
         Screen.SalesHistory -> SalesHistoryScreen()
@@ -554,7 +574,10 @@ private fun BottomBar(app: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val mods = app.settings // se vuelve a dibujar al cambiar los módulos
-            bottomItems.filter { (mods.modTaller || it.screen != Screen.Taller) && app.allows(it.screen) }.forEach { item ->
+            // Vender y cobrar en caja: en el celular que cobra, "Por cobrar" a la vista (después de Vender).
+            val items = if (!app.chargesOrders(mods)) bottomItems
+                else bottomItems.flatMap { if (it.screen == Screen.Pos) listOf(it, NavItem(Screen.OrdersToCharge, "Por cobrar", Icons.Rounded.ReceiptLong)) else listOf(it) }
+            items.filter { (mods.modTaller || it.screen != Screen.Taller) && app.allows(it.screen) }.forEach { item ->
                 val selected = app.tab == item.screen && app.stack.isEmpty()
                 val isSell = item.screen == Screen.Pos
                 Column(
@@ -634,7 +657,11 @@ private fun SideBar(app: AppState) {
                 Spacer(Modifier.height(6.dp))
             }
             sideItems.filter { (s.modTaller || it.screen != Screen.Taller) && (s.modQuotes || it.screen != Screen.Quotes) && (s.modLabels || it.screen != Screen.Labels) &&
-                !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }.forEach { item ->
+                (it.screen != Screen.OrdersToCharge || app.chargesOrders(s)) && (it.screen != Screen.OrdersToDeliver || app.deliversOrders(s)) &&
+                !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }
+                // Con "Cobrar en caja", "Por cobrar" son los pedidos: las ventas a crédito pasan a llamarse "Ventas a crédito".
+                .map { if (it.screen == Screen.Receivables && app.chargesOrders(s)) it.copy(label = "Ventas a crédito") else it }
+                .forEach { item ->
                 val selected = app.tab == item.screen
                 val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ex.muted
                 Row(
@@ -651,6 +678,15 @@ private fun SideBar(app: AppState) {
                         Spacer(Modifier.width(6.dp))
                         Text(app.cart.size.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 7.dp, vertical = 2.dp))
+                    }
+                    if (item.screen == Screen.OrdersToCharge) {
+                        val open by app.repo.openOrders.collectAsState()
+                        val n = open.count { it.branchId == app.repo.branchId }
+                        if (n > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(n.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 7.dp, vertical = 2.dp))
+                        }
                     }
                     // Caja y bancos: las transferencias que esperan que alguien confirme que llegaron.
                     if (item.screen == Screen.Banks) {

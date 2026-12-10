@@ -152,7 +152,9 @@ class PermissionsTest {
         assertEquals(setOf(com.vitrinapos.data.Permission.WORKSHOP, com.vitrinapos.data.Permission.REPORTS), perms.effective(com.vitrinapos.data.Roles.SELLER, perms.encode(setOf(com.vitrinapos.data.Permission.REPORTS, com.vitrinapos.data.Permission.WORKSHOP))))
         assertTrue(perms.effective(com.vitrinapos.data.Roles.SELLER, "NONE").isEmpty())
         // Cada pantalla pide su permiso.
-        assertEquals(listOf(com.vitrinapos.data.Permission.SELL), requiredPermission(Screen.Pos))
+        // Vender: quien vende y cobra, o quien solo prepara pedidos para la caja (Vender y cobrar en caja).
+        assertEquals(listOf(com.vitrinapos.data.Permission.SELL, com.vitrinapos.data.Permission.ORDER_PREPARE), requiredPermission(Screen.Pos))
+        assertEquals(listOf(com.vitrinapos.data.Permission.ORDER_CHARGE), requiredPermission(Screen.OrdersToCharge))
         assertTrue(requiredPermission(Screen.Home).isEmpty())
         assertTrue(com.vitrinapos.data.Permission.SELL in requiredPermission(Screen.SaleDetail(1)))
     }

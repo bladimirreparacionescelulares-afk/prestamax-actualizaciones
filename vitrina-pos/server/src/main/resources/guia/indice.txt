@@ -27,6 +27,7 @@ fecha = Diciembre 2026
 - 2.7-devoluciones-y-anulaciones.md
 - 2.8-el-ticket.md
 - 2.9-pantalla-para-clientes.md
+- 2.10-vender-y-cobrar-en-caja.md
 
 3 | #2563c9 | Caja y bancos | turnos, depósitos, cuadre
 - 3.1-abrir-y-cerrar-la-caja.md

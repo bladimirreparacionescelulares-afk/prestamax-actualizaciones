@@ -1,0 +1,100 @@
+-- Vender y cobrar en caja: pedidos que arma el vendedor y cobra la caja.
+-- number: "P-0157" (dado por la nube o el principal, por día) o "P-K7-03" (hecho sin conexión: lleva el código del equipo).
+-- uid: identificador único del pedido (el mismo en el QR del papelito): con él se concilia lo que se creó sin conexión.
+-- items: las líneas del carrito (CartLine en JSON). status: OPEN, PAID, DELIVERED, VOID, EXPIRED.
+-- reserve = 1: la mercancía queda apartada mientras está abierto. expiresAt null = no vence.
+CREATE TABLE saleOrder (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL,
+  number TEXT NOT NULL,
+  day TEXT NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  clientDoc TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  ecfType INTEGER NOT NULL DEFAULT 0,
+  items TEXT NOT NULL DEFAULT '[]',
+  total INTEGER NOT NULL DEFAULT 0,
+  discount INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  reserve INTEGER NOT NULL DEFAULT 1,
+  expiresAt INTEGER,
+  sellerId INTEGER,
+  sellerName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  quoteId INTEGER,
+  saleId INTEGER,
+  saleNumber INTEGER,
+  cashierName TEXT NOT NULL DEFAULT '',
+  paidAt INTEGER,
+  deliveredAt INTEGER,
+  deliveredBy TEXT NOT NULL DEFAULT '',
+  voidReason TEXT NOT NULL DEFAULT '',
+  calledAt INTEGER,
+  calledBy TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX saleOrder_uid ON saleOrder(uid);
+CREATE INDEX saleOrder_status ON saleOrder(status);
+CREATE INDEX saleOrder_day ON saleOrder(day);
+
+insert:
+INSERT INTO saleOrder(uid, number, day, seq, clientId, clientName, clientDoc, note, ecfType, items, total, discount, status, reserve, expiresAt,
+  sellerId, sellerName, deviceId, quoteId, source, branchId, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+byId:
+SELECT * FROM saleOrder WHERE id = ?;
+
+byUid:
+SELECT * FROM saleOrder WHERE uid = ? LIMIT 1;
+
+byNumber:
+SELECT * FROM saleOrder WHERE replace(number, '-', '') = ? ORDER BY createdAt DESC LIMIT 1;
+
+numberTaken:
+SELECT count(*) FROM saleOrder WHERE day = ? AND number = ?;
+
+maxSeq:
+SELECT COALESCE(MAX(seq), 0) FROM saleOrder WHERE day = ?;
+
+-- Los abiertos (por cobrar), del más viejo al más nuevo.
+open:
+SELECT * FROM saleOrder WHERE status = 'OPEN' ORDER BY createdAt, id;
+
+-- Pagados que faltan por entregar (despacho).
+toDeliver:
+SELECT * FROM saleOrder WHERE status = 'PAID' ORDER BY paidAt, id;
+
+-- Los que ya pasaron su hora de vencer.
+due:
+SELECT * FROM saleOrder WHERE status = 'OPEN' AND expiresAt IS NOT NULL AND expiresAt <= ? ORDER BY expiresAt, id;
+
+-- El último que la caja llamó en la TV.
+lastCalled:
+SELECT * FROM saleOrder WHERE calledAt IS NOT NULL AND calledAt >= ? ORDER BY calledAt DESC LIMIT 1;
+
+between:
+SELECT * FROM saleOrder WHERE createdAt >= ? AND createdAt < ? ORDER BY createdAt DESC, id DESC;
+
+setPaid:
+UPDATE saleOrder SET status = ?, saleId = ?, saleNumber = ?, cashierName = ?, paidAt = ?, updatedAt = ? WHERE id = ?;
+
+setStatus:
+UPDATE saleOrder SET status = ?, voidReason = ?, updatedAt = ? WHERE id = ?;
+
+setDelivered:
+UPDATE saleOrder SET status = 'DELIVERED', deliveredAt = ?, deliveredBy = ?, updatedAt = ? WHERE id = ?;
+
+setCalled:
+UPDATE saleOrder SET calledAt = ?, calledBy = ?, updatedAt = ? WHERE id = ?;
+
+flow:
+SELECT * FROM saleOrder WHERE status IN ('OPEN', 'PAID') OR updatedAt >= ? ORDER BY createdAt DESC, id DESC;

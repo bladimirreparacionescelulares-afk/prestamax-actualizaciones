@@ -625,6 +625,36 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /**
+         * Vender y cobrar en caja: el papelito del pedido. El cliente lo lleva a la caja; el código de barras es el número
+         * y el QR lleva el pedido entero (la caja lo crea aunque el equipo del vendedor no tenga internet).
+         */
+        fun forOrder(s: AppSettings, o: com.vitrinapos.db.SaleOrder, qr: String?, branch: com.vitrinapos.db.Branch? = null): Ticket {
+            val t = of(s)
+            val sym = s.currencySymbol
+            t.center(s.businessName.ifBlank { "Mi Tienda" }, Style.Bold)
+            if (branch != null && branch.id != com.vitrinapos.data.MAIN_BRANCH) t.center(branch.name)
+            t.center("PEDIDO · PAGUE EN CAJA")
+            t.center(o.number, Style.Big)
+            t.separator()
+            if (o.clientName.isNotBlank() && o.clientName != "Consumidor final") t.kv("Cliente", o.clientName)
+            com.vitrinapos.data.Orders.items(o).forEach { l ->
+                t.left(l.name)
+                t.pair("${l.qty.fmtQty()} x ${Money.plain(l.price)}", Money.plain(Math.round(l.qty * l.price)))
+            }
+            t.separator()
+            t.pair("TOTAL", Money.format(o.total, sym), Style.Bold)
+            t.separator()
+            t.left("Vendedor: ${o.sellerName.ifBlank { "-" }} · ${Time.time(o.createdAt)}")
+            o.expiresAt?.let { t.left("Vence: ${Time.time(it)}" + if (Time.startOfDay(it) != Time.startOfDay(o.createdAt)) " del ${Time.date(it)}" else "") }
+            if (o.note.isNotBlank()) t.left("Nota: ${o.note}")
+            t.barcode(com.vitrinapos.data.Orders.barcode(o.number))
+            if (qr != null) { t.qr(qr); t.center("Sin internet, la caja escanea este código") }
+            t.center("Este papel NO es factura.")
+            t.center("Su factura se la da la caja.")
+            return t
+        }
+
         /** Pago de un lavador: sus lavados del período, la comisión, las propinas y el total (con línea para firmar). */
         fun forWasherPay(s: AppSettings, w: com.vitrinapos.data.WasherPay, period: String): Ticket {
             val t = of(s)

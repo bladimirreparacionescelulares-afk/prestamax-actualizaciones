@@ -328,6 +328,21 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
                         modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
                     ) { Icon(Icons.Rounded.ShoppingCart, null); Spacer(Modifier.width(6.dp)); Text("Convertir en venta", fontWeight = FontWeight.Bold) }
+                    // Vender y cobrar en caja: la cotización aceptada va a la caja como un pedido (el cliente paga allá).
+                    if (app.preparesOrders(s)) OutlinedButton(
+                        onClick = {
+                            action {
+                                val qid = persist(QuoteStatus.ACCEPTED)
+                                app.clearCart()
+                                app.cart.addAll(app.repo.quoteToCart(qid))
+                                app.cartClient = client
+                                app.cartDiscount = discount
+                                app.cartQuoteId = qid
+                                app.replace(Screen.OrderNew)
+                            }
+                        },
+                        enabled = lines.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+                    ) { Text("🧾 Enviar a caja", fontWeight = FontWeight.Bold) }
                 }
             }
         }

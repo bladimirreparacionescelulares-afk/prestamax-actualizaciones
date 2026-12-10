@@ -121,8 +121,66 @@ class GuiaShots {
         // -Dguia.solo=pantalla: solo las de una sección (así no cambian las demás capturas).
         when (System.getProperty("guia.solo")) {
             "pantalla" -> pantalla()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla() }
+            "caja" -> caja()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja() }
         }
+    }
+
+    /** 2.10: vender y cobrar en caja en una ferretería (el vendedor, la caja y la configuración). */
+    private fun caja() {
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-caja").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        val me = repo.deviceId
+        lateinit var lines: List<CartLine>
+        lateinit var juan: com.vitrinapos.db.Client
+        runBlocking {
+            repo.saveSettings(BusinessType.HARDWARE.apply(repo.settings.value.copy(businessName = "Ferretería Los Pinos", onboarded = true, currencySymbol = "RD$",
+                taxRate = 18.0, pricesIncludeTax = true, requireCash = false, modTaller = false, ordersOn = true, orderExpiry = 120, orderDispatch = true)))
+            repo.metaPut("deviceName", "Caja 1")
+            repo.saveUser(null, "Ana", "1111", Roles.ADMIN, true)
+            val luis = repo.saveUser(null, "Luis", "2222", Roles.SELLER, true)
+            val carla = repo.saveUser(null, "Carla", "3333", Roles.SELLER, true)
+            repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { it.name == "Ana" }
+            suspend fun p(name: String, code: String, price: Long, stock: Double = 40.0) =
+                repo.productById(repo.saveProduct(ProductDraft(null, name, code, null, null, price * 6 / 10, price, stock, 2.0, "und", true, true, null, "")))!!
+            val taladro = p("Taladro DeWalt 20 V", "TAL-20", 895_000, 6.0)
+            val brocas = p("Brocas para concreto (5)", "BRO-05", 45_000)
+            val tarugos = p("Tarugos 1/4 (100)", "TAR-14", 18_000)
+            val cemento = p("Cemento gris Titán", "CEM-42", 64_000, 200.0)
+            val varillas = p("Varillas 3/8", "VAR-38", 35_000, 500.0)
+            juan = repo.clientById(repo.saveClient(null, "Juan Méndez", "8095550147", "", "131000002", "", ""))!!
+            val lara = repo.clientById(repo.saveClient(null, "Constructora Lara", "8095550199", "", "101000123", "", ""))!!
+            lines = listOf(CartLine.of(taladro, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 1.0))
+            fun order(l: List<CartLine>, client: com.vitrinapos.db.Client?, seller: Long, name: String, mins: Int, note: String = "") =
+                repo.applyLocal(Op.CreateOrder(java.util.UUID.randomUUID().toString(), l, client?.id, client?.name ?: "Consumidor final", client?.docId.orEmpty(), note, 0, null,
+                    seller, name, "celular", Time.now() - mins * 60_000L))
+            order(listOf(CartLine.of(tarugos, 1.0)), null, carla, "Carla", 116)
+            order(listOf(CartLine.of(cemento, 20.0), CartLine.of(varillas, 40.0)), lara, luis, "Luis", 38)
+            order(listOf(CartLine.of(cemento, 1.0), CartLine.of(brocas, 2.0), CartLine.of(tarugos, 3.0)), null, carla, "Carla", 9)
+            order(lines, juan, luis, "Luis", 2, "Lleva factura con RNC")
+            repo.saveSettings(repo.settings.value.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(listOf(
+                com.vitrinapos.data.OrderStation("celular-luis", "Celular de Luis", "Mostrador", sells = true, charges = false),
+                com.vitrinapos.data.OrderStation("tableta-2", "Tableta pasillo 2", "Pasillo", sells = true, charges = false),
+                com.vitrinapos.data.OrderStation(me, "Caja 1", "Computadora", sells = true, charges = true),
+                com.vitrinapos.data.OrderStation("almacen", "Almacén", "Tableta", sells = false, charges = false, delivers = true),
+            ))))
+        }
+        fun app(name: String, w: Int, h: Int, user: String, crop: IntRange? = null, setup: (AppState) -> Unit) = scene(name, w, h, crop) {
+            App(g) { a -> a.repo.currentUser.value = a.repo.db.appUserQueries.selectAll().executeAsList().first { it.name == user }; setup(a) }
+        }
+        app("caja-config-celular", 412, 880, "Ana", 0..770) { it.selectTab(Screen.Home); it.open(Screen.OrderSettings) }
+        app("caja-cobrar-pc", 1280, 800, "Ana") { it.selectTab(Screen.OrdersToCharge) }
+        // El celular del vendedor: este equipo solo vende.
+        runBlocking {
+            repo.saveSettings(repo.settings.value.copy(orderStations = com.vitrinapos.data.Orders.encodeStations(com.vitrinapos.data.Orders.stations(repo.settings.value)
+                .map { if (it.id == me) it.copy(charges = false) else it })))
+        }
+        app("caja-vendedor-celular", 412, 880, "Luis", 0..700) { a ->
+            a.cart.addAll(lines); a.cartClient = juan; a.cartNote = "Lleva factura con RNC"
+            a.selectTab(Screen.Pos); a.open(Screen.OrderNew)
+        }
+        repo.close()
     }
 
     /** 2.9: la Pantalla para clientes de un colmado (tipo, diseño y tarjetas). */

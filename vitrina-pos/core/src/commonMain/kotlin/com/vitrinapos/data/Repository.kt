@@ -21,6 +21,7 @@ import com.vitrinapos.db.Quote
 import com.vitrinapos.db.QuoteItem
 import com.vitrinapos.db.Sale
 import com.vitrinapos.db.SaleItem
+import com.vitrinapos.db.SaleOrder
 import com.vitrinapos.db.StockMove
 import com.vitrinapos.db.Supplier
 import com.vitrinapos.db.VitrinaDb
@@ -1052,6 +1053,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     )
                     is Op.DeleteSupplier -> { db.supplierQueries.clearFromProducts(op.id); db.supplierQueries.delete(op.id); JsonNull }
                     is Op.RecordSale -> JsonPrimitive(insertSale(op, number = db.saleQueries.nextNumber().executeAsOne()))
+                    is Op.CreateOrder -> JsonPrimitive(createOrderLocal(op, now))
+                    is Op.VoidOrder -> { voidOrderLocal(op, now); JsonNull }
+                    is Op.DeliverOrder -> { deliverOrderLocal(op, now); JsonNull }
+                    is Op.CallOrder -> {
+                        val o = db.saleOrderQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese pedido no existe")
+                        if (o.status != OrderStatus.OPEN) throw RuleException("El pedido ${o.number} ya está ${OrderStatus.label(o.status).lowercase()}")
+                        db.saleOrderQueries.setCalled(now, op.station.trim().take(40), now, op.id); JsonNull
+                    }
+                    is Op.ExpireOrders -> JsonPrimitive(expireOrdersLocal(op.before, now, actor ?: "Sistema", device ?: localDeviceName))
                     is Op.SaveAppointment -> JsonPrimitive(saveAppointmentLocal(op, now))
                     is Op.SetAppointmentStatus -> JsonPrimitive(setAppointmentStatusLocal(op, now))
                     is Op.MarkReminded -> { db.agendaQueries.setReminded(now, now, op.id); JsonNull }
@@ -3255,6 +3265,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 "Cuadró el banco con el estado de cuenta" to join(Banks.short(it), "saldo del banco ${m(op.bankBalance)}", "diferencia ${m(op.bankBalance - op.appBalance)}")
             }
             is Op.LogEvent -> op.action to op.detail
+            is Op.VoidOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Anuló el pedido ${it.number}" to join(it.clientName, m(it.total), op.reason.trim()) }
+            is Op.DeliverOrder -> db.saleOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Entregó el pedido ${it.number}" to join(it.clientName, it.saleNumber?.let { n -> "venta #$n" }) }
             else -> null
         }
     }
@@ -3270,6 +3282,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "fiscalCertCopies" -> "copias del certificado en los equipos"
         "payAutoMembers" -> "cobrar membresías solas"
         "ticketDesign" -> "diseño del ticket"; "ticketLogo" -> "logo en el ticket"; "ticketBarcode" -> "código de barras en el ticket"
+        "ordersOn" -> "vender y cobrar en caja"; "orderReserve" -> "apartar la mercancía del pedido"; "orderExpiry" -> "vencimiento de los pedidos"
+        "orderPrices" -> "la caja puede cambiar precios"; "orderDispatch" -> "despacho de pedidos"; "orderTvCall" -> "llamar el pedido en la TV"
+        "orderStations" -> "lo que hace cada equipo con los pedidos"
         else -> if (k.startsWith("tv")) "pantalla para clientes" else k
     }
 
@@ -3371,9 +3386,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             op.lines.filter { it.productId != null && it.trackStock }.groupBy { it.productId!! }.forEach { (pid, ls) ->
                 val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: return@forEach
                 val want = ls.sumOf { it.units }
-                val here = stockAt(pid)
+                // Lo apartado en los pedidos por cobrar no se vende dos veces (lo del pedido que se cobra, sí).
+                val held = reservedAt(pid, opBranch, op.orderId)
+                val here = stockAt(pid) - held
                 if (p.trackStock == 1L && want > here + 1e-9)
-                    throw RuleException(if (here <= 0) "${p.name}: no hay existencias en esta sucursal" else "${p.name}: solo quedan ${here.fmtQty()}")
+                    throw RuleException(when {
+                        held > 0 -> "${p.name}: solo hay ${here.coerceAtLeast(0.0).fmtQty()} disponibles (${held.fmtQty()} apartados en pedidos por cobrar)"
+                        here <= 0 -> "${p.name}: no hay existencias en esta sucursal"
+                        else -> "${p.name}: solo quedan ${here.fmtQty()}"
+                    })
             }
         }
     }
@@ -4264,6 +4285,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (db.branchQueries.selectById(opBranch).executeAsOneOrNull()?.warehouse == 1L)
             throw RuleException("Este equipo está en un almacén: los almacenes guardan mercancía pero no venden. Cámbialo a una sucursal en Trabajo en red.")
         checkSaleRules(op)
+        // Vender y cobrar en caja: el pedido que se cobra (que siga por cobrar y que se respete la regla de los precios).
+        val order = orderForSale(op)
         // Con IMEI, el costo es el de cada unidad (identificación específica).
         val lines = op.lines.map { l ->
             if (l.serials.isEmpty()) return@map l
@@ -4387,6 +4410,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
             if (p.washPlan.isNotBlank()) throw RuleException("${p.name} se vende desde Lavadero → Membresías → Vender plan (para anotar el cliente y la placa)")
         }
+        // Vender y cobrar en caja: la venta es de quien preparó el pedido (su comisión) y el pedido queda cobrado.
+        if (order != null) orderPaid(op, order, saleId, number)
         // Facturación electrónica: el e-CF ya viene firmado (caja sin conexión) o se firma aquí.
         if (op.ecf != null) fiscal.store(op.ecf, saleId, op.deviceId, op.createdAt)
         else if (fiscal.active && totals.total > 0) fiscal.store(fiscal.issueForSale(op, totals.total, op.createdAt), saleId, deviceId, op.createdAt)
@@ -4506,13 +4531,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "branchId" to JsonPrimitive(branchId), "createdAt" to JsonPrimitive(op.createdAt),
                     )))
                 }
+                // El pedido cobrado sin conexión sale de "Por cobrar" en este equipo (la nube lo marca al recibir la venta).
+                op.orderId?.let { oid ->
+                    driver.execute(null, "UPDATE saleOrder SET status = ?, paidAt = ?, cashierName = ?, updatedAt = ? WHERE id = ? AND status IN ('OPEN', 'EXPIRED')", 5) {
+                        bindString(0, if (rules.orderDispatch) OrderStatus.PAID else OrderStatus.DELIVERED); bindLong(1, op.createdAt)
+                        bindString(2, op.userName); bindLong(3, op.createdAt); bindLong(4, oid)
+                    }
+                }
                 db.syncQueries.outboxAdd(opId, Op.json.encodeToString(Op.serializer(), op), pid, Time.now())
             }
             clearChangeLog()
         }
         // El cobro se cortó a mitad: queda "por confirmar" hasta que el principal o la nube respondan.
         if (uncertain) metaPut("dudosa.$pid", "1")
-        driver.notifyListeners("sale", "saleItem", "salePay", "product", "stockMove", "outbox", "ecfDoc")
+        driver.notifyListeners("sale", "saleItem", "salePay", "product", "stockMove", "outbox", "ecfDoc", "saleOrder")
         return pid
     }
 
@@ -4602,7 +4634,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun applyOffline(original: Op, opId: String): JsonElement {
         // Un producto nuevo lleva su código desde aquí: la etiqueta que se imprima sin internet vale también en la nube.
         val op = if (original is Op.SaveProduct && original.draft.id == null && original.draft.code.isBlank())
-            original.copy(draft = original.draft.copy(code = newCode())) else original
+            original.copy(draft = original.draft.copy(code = newCode()))
+        // Un pedido hecho sin conexión lleva desde aquí su número con el código del equipo ("P-K7-03"): es el que sale
+        // impreso en el papelito y el que queda en la nube.
+        else if (original is Op.CreateOrder && original.number.isBlank() && db.saleOrderQueries.byUid(original.uid).executeAsOneOrNull() == null)
+            original.copy(number = locked { nextOfflineOrderNumber(original.createdAt.takeIf { it > 0 } ?: Time.now()) })
+        else original
         var touched: List<Pair<String, String>> = emptyList()
         val result = locked {
             // Primero se prueba (y se deshace) para saber qué filas toca; después se aplica de verdad con su "antes".
@@ -5186,13 +5223,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         insurance: SaleInsurance? = null,
         rx: ControlledRx? = null,
         pays: List<PayPart> = emptyList(),
+        orderId: Long? = null,
+        priceAuthBy: String = "",
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, if (pays.size > 1) Banks.methodOf(pays) else paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
-            insurance = insurance, rx = rx, pays = pays,
+            insurance = insurance, rx = rx, pays = pays, orderId = orderId, priceAuthBy = priceAuthBy,
         )
         pays.firstOrNull { it.method == PaymentMethods.TRANSFER }?.accountId?.let(::rememberTransferAccount)
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
@@ -6487,10 +6526,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val periodSales = salesBetween(from, to).filter { it.status != SaleStatus.VOID }
         // También quien se desactivó en el período pero vendió en él.
         val all = withContext(io) { db.appUserQueries.selectAll().executeAsList() }
-        val people = all.filter { u -> u.active == 1L || periodSales.any { it.userId == u.id } }
+        val people = all.filter { u -> u.active == 1L || periodSales.any { (it.sellerId ?: it.userId) == u.id } }
         // La comisión va sobre lo vendido sin ITBIS y menos lo devuelto en el período (de cada usuario, por su id).
         val returned = withContext(io) { db.inventoryQueries.returnsBetween(from, to).executeAsList() }.groupBy { it.saleId }
-        val sales = periodSales.groupBy { it.userId }
+        // Vender y cobrar en caja: la venta de un pedido es de quien lo preparó, aunque la haya cobrado otro.
+        val sales = periodSales.groupBy { it.sellerId ?: it.userId }
         val washers = if (s.modCarwash) washerReport(from, to) else emptyList()
         val therapists = if (s.modSpa) therapistReport(from, to) else emptyList()
         val paid = withContext(io) { db.timeClockQueries.paysFor(from, to).executeAsList() }
@@ -6505,7 +6545,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }.associate { it.userId to it.paidAt }
         val usedCrew = mutableSetOf<String>()
         val rows = people.map { u ->
-            val mine = sales[u.id].orEmpty() + sales[null].orEmpty().filter { it.userName == u.name }
+            val mine = sales[u.id].orEmpty() + sales[null].orEmpty().filter { it.sellerName.ifBlank { it.userName } == u.name }
             val sold = (mine.sumOf { (it.total - it.tax) - returned[it.id].orEmpty().sumOf { r -> r.total - r.tax } }).coerceAtLeast(0)
             val w = crewName(u, washers.map { it.name })?.let { n -> washers.first { it.name == n } }
             val t = crewName(u, therapists.map { it.name })?.let { n -> therapists.first { it.name == n } }
@@ -6595,6 +6635,225 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val admins = users.value.filter { it.active == 1L && it.role == Roles.ADMIN && it.pinHash.isBlank() }
         for (a in admins) if (cloud.checkPinOnline(a.id, pin)) { metaPut(failKey("admin"), "0:0"); return PinResult.Ok to a.name }
         return local
+    }
+
+    // ================= Vender y cobrar en caja =================
+
+    /** Lo apartado de un producto en la sucursal: los pedidos abiertos que no han vencido (menos el pedido [except]). */
+    fun reservedAt(productId: Long, branch: Long, except: Long? = null, now: Long = Time.now()): Double =
+        db.saleOrderQueries.open().executeAsList()
+            .filter { it.reserve == 1L && it.branchId == branch && it.id != except && (it.expiresAt ?: Long.MAX_VALUE) > now }
+            .sumOf { o -> Orders.items(o).filter { it.productId == productId && it.trackStock }.sumOf { it.units } }
+
+    /** Lo apartado de cada producto en una sucursal (para mostrar "disponible" al vender). */
+    fun reservedMap(list: List<SaleOrder>, branch: Long, except: Long? = null, now: Long = Time.now()): Map<Long, Double> {
+        val out = HashMap<Long, Double>()
+        list.filter { it.status == OrderStatus.OPEN && it.reserve == 1L && it.branchId == branch && it.id != except && (it.expiresAt ?: Long.MAX_VALUE) > now }
+            .forEach { o -> Orders.items(o).filter { it.productId != null && it.trackStock }.forEach { l -> out[l.productId!!] = (out[l.productId] ?: 0.0) + l.units } }
+        return out
+    }
+
+    /** Número del próximo pedido hecho sin conexión en este equipo ("P-K7-03"). Cuenta por día y no se repite. */
+    private fun nextOfflineOrderNumber(at: Long): String {
+        val day = Orders.day(at)
+        val (d, n) = (metaGet("orderSeq")?.split(':')?.takeIf { it.size == 2 } ?: listOf("", "0"))
+        val next = (if (d == day) n.toLongOrNull() ?: 0 else 0) + 1
+        db.syncQueries.metaPut("orderSeq", "$day:$next")
+        return Orders.offline(deviceId, next)
+    }
+
+    private fun createOrderLocal(op: Op.CreateOrder, now: Long): Long {
+        if (op.uid.isBlank()) throw RuleException("El pedido no tiene identificador")
+        // Ya llegó (la caja lo creó desde el QR, o es un reenvío): es el mismo pedido.
+        db.saleOrderQueries.byUid(op.uid).executeAsOneOrNull()?.let { return it.id }
+        if (op.lines.isEmpty()) throw RuleException("El pedido no tiene artículos")
+        op.lines.forEach { l ->
+            if (l.qty <= 0) throw RuleException("${l.name}: la cantidad debe ser mayor que cero")
+            if (l.price < 0) throw RuleException("${l.name}: el precio no puede ser negativo")
+        }
+        if (db.branchQueries.selectById(opBranch).executeAsOneOrNull()?.warehouse == 1L)
+            throw RuleException("Este equipo está en un almacén: los almacenes no venden. Cámbialo a una sucursal en Trabajo en red.")
+        val s = currentSettings()
+        // Hecho sin conexión o leído del QR: la hora del equipo (no del futuro ni de hace días).
+        val created = if (op.createdAt > 0) deviceTime(op.createdAt, now) else now
+        val day = Orders.day(created)
+        val authority = role != NetRole.CLIENT && role != NetRole.CLOUD
+        var seq = 0L
+        var number = op.number.trim().take(12)
+        if (number.isBlank()) {
+            if (authority) { seq = db.saleOrderQueries.maxSeq(day).executeAsOne() + 1; number = Orders.online(seq) }
+            else number = nextOfflineOrderNumber(created)
+        } else if (db.saleOrderQueries.numberTaken(day, number).executeAsOne() > 0) {
+            // Dos equipos sin conexión con el mismo código (muy raro): el segundo lleva una letra más para no confundirlos.
+            number = ('B'..'Z').map { "$number$it" }.first { db.saleOrderQueries.numberTaken(day, it).executeAsOne() == 0L }
+        }
+        // Apartar: no se aparta lo que ya está apartado en otro pedido. Lo hecho sin conexión (con su número ya impreso) no se rechaza.
+        if (s.orderReserve && !op.allowNoStock && op.number.isBlank()) {
+            op.lines.filter { it.productId != null && it.trackStock }.groupBy { it.productId!! }.forEach { (pid, ls) ->
+                val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: return@forEach
+                if (p.trackStock != 1L) return@forEach
+                val want = ls.sumOf { it.units }
+                val held = reservedAt(pid, opBranch, now = now)
+                val free = stockAt(pid) - held
+                if (want > free + 1e-9) throw RuleException(
+                    if (held > 0) "${p.name}: solo hay ${free.coerceAtLeast(0.0).fmtQty()} disponibles (${held.fmtQty()} apartados en otros pedidos)"
+                    else if (free <= 0) "${p.name}: no hay existencias en esta sucursal" else "${p.name}: solo quedan ${free.fmtQty()}",
+                )
+            }
+        }
+        val discount = op.discount.coerceAtLeast(0)
+        val total = totalsFor(op.lines, discount, s).total
+        db.saleOrderQueries.insert(
+            op.uid.take(40), number, day, seq, op.clientId, op.clientName.trim().ifBlank { "Consumidor final" }.take(80), op.clientDoc.trim().take(20),
+            op.note.trim().take(200), op.ecfType.toLong(), Orders.encodeItems(op.lines), total, discount, if (s.orderReserve) 1 else 0,
+            Orders.expiresAt(created, s.orderExpiry), op.sellerId, op.sellerName.trim().take(60), op.deviceId, op.quoteId, op.source, opBranch, created, now,
+        )
+        val id = db.saleOrderQueries.lastId().executeAsOne()
+        // Llamar el pedido en la TV apenas se envía (si así se configuró).
+        if (s.orderTvCall && authority) db.saleOrderQueries.setCalled(now, "", now, id)
+        return id
+    }
+
+    private fun voidOrderLocal(op: Op.VoidOrder, now: Long) {
+        val o = db.saleOrderQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese pedido no existe")
+        when (o.status) {
+            OrderStatus.VOID -> return
+            OrderStatus.PAID, OrderStatus.DELIVERED -> throw RuleException("El pedido ${o.number} ya se cobró: anula la venta en Ventas")
+        }
+        db.saleOrderQueries.setStatus(OrderStatus.VOID, op.reason.trim().take(120), now, o.id)
+    }
+
+    private fun deliverOrderLocal(op: Op.DeliverOrder, now: Long) {
+        val o = db.saleOrderQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese pedido no existe")
+        when (o.status) {
+            OrderStatus.DELIVERED -> return
+            OrderStatus.PAID -> db.saleOrderQueries.setDelivered(now, op.user.take(60), now, o.id)
+            else -> throw RuleException("El pedido ${o.number} no se ha cobrado: el cliente tiene que pasar por la caja")
+        }
+    }
+
+    /** Vencen los pedidos abiertos que pasaron su hora: se liberan y queda en la actividad. Devuelve cuántos. */
+    private fun expireOrdersLocal(before: Long, now: Long, actor: String, device: String): Int {
+        val due = db.saleOrderQueries.due(before).executeAsList()
+        val sym = currentSettings().currencySymbol
+        for (o in due) {
+            db.saleOrderQueries.setStatus(OrderStatus.EXPIRED, "Venció sin cobrarse", now, o.id)
+            db.auditQueries.insert("Venció el pedido ${o.number}", listOf(o.clientName, Money.format(o.total, sym), "vendedor ${o.sellerName}".takeIf { o.sellerName.isNotBlank() })
+                .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ").take(400), actor, device, now)
+        }
+        return due.size
+    }
+
+    /** Revisa la regla "La caja puede cambiar precios" al cobrar un pedido. */
+    private fun checkOrderPrices(op: Op.RecordSale, o: SaleOrder) {
+        val rule = currentSettings().orderPrices
+        if (rule == Orders.PRICES_YES) return
+        val asked = Orders.items(o)
+        val changed = op.lines.any { l ->
+            val same = asked.filter { it.productId == l.productId && it.packQty == l.packQty && it.name == l.name }
+            same.isNotEmpty() && same.none { it.price == l.price }
+        }
+        if (!changed) return
+        if (rule == Orders.PRICES_NO) throw RuleException("La caja no puede cambiar los precios del pedido ${o.number} (Configuración → Cobrar en caja)")
+        if (op.priceAuthBy.isBlank()) throw RuleException("Para cambiar precios del pedido ${o.number} hace falta el PIN de un administrador")
+    }
+
+    /** Antes de guardar la venta de un pedido: que se pueda cobrar. Devuelve el pedido (null si no es de un pedido). */
+    private fun orderForSale(op: Op.RecordSale): SaleOrder? {
+        val id = op.orderId ?: return null
+        val o = db.saleOrderQueries.byId(id).executeAsOneOrNull()
+        if (op.offline) return o
+        if (o == null) throw RuleException("Ese pedido no existe")
+        when (o.status) {
+            OrderStatus.PAID, OrderStatus.DELIVERED -> throw RuleException("El pedido ${o.number} ya se cobró")
+            OrderStatus.VOID -> throw RuleException("El pedido ${o.number} está anulado")
+        }
+        checkOrderPrices(op, o)
+        return o
+    }
+
+    /** Después de guardar la venta del pedido: la venta queda a nombre del vendedor y el pedido, cobrado. */
+    private fun orderPaid(op: Op.RecordSale, o: SaleOrder, saleId: Long, number: Long) {
+        db.saleQueries.setSeller(o.sellerId, o.sellerName, o.id, saleId)
+        if (o.status != OrderStatus.OPEN && o.status != OrderStatus.EXPIRED) return
+        val dispatch = currentSettings().orderDispatch
+        db.saleOrderQueries.setPaid(if (dispatch) OrderStatus.PAID else OrderStatus.DELIVERED, saleId, number, op.userName.take(60), op.createdAt, op.createdAt, o.id)
+        if (!dispatch) db.saleOrderQueries.setDelivered(op.createdAt, "", op.createdAt, o.id)
+    }
+
+    /** Pedidos por cobrar (en vivo: llegan solos de los otros equipos). */
+    val openOrders: StateFlow<List<SaleOrder>> = screenList {
+        db.saleOrderQueries.open().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, db.saleOrderQueries.open().executeAsList())
+    }
+
+    /** Pagados que faltan por entregar (despacho). */
+    fun toDeliverFlow() = db.saleOrderQueries.toDeliver().asFlow().mapToList(io)
+
+    suspend fun orderById(id: Long): SaleOrder? = withContext(io) { db.saleOrderQueries.byId(id).executeAsOneOrNull() }
+    suspend fun orderByUid(uid: String): SaleOrder? = withContext(io) { db.saleOrderQueries.byUid(uid).executeAsOneOrNull() }
+    fun orderFlow(id: Long) = db.saleOrderQueries.byId(id).asFlow().mapToOneOrNull(io)
+
+    /** El pedido de un número escrito o escaneado ("P-0157", "P0157", "157"). */
+    suspend fun orderByCode(text: String): SaleOrder? = withContext(io) {
+        Orders.normalize(text)?.let { db.saleOrderQueries.byNumber(it).executeAsOneOrNull() }
+    }
+
+    /** Envía el carrito a la caja. Devuelve el id del pedido (provisional si se hizo sin conexión). */
+    suspend fun createOrder(
+        uid: String, lines: List<CartLine>, client: Client?, note: String, ecfType: Int = 0, quoteId: Long? = null, allowNoStock: Boolean = false, discount: Long = 0,
+    ): Long {
+        val u = currentUser.value
+        return run(Op.CreateOrder(uid, lines, client?.id, client?.name ?: "Consumidor final", client?.docId.orEmpty(), note, ecfType, quoteId,
+            u?.id, u?.name ?: "", deviceId, Time.now(), allowNoStock = allowNoStock, discount = discount)).asId()
+    }
+
+    /**
+     * La caja leyó el QR del papelito: crea el pedido aquí (o abre el que ya está, si ya llegó). Los productos se toman del
+     * catálogo de este equipo con el precio del papelito.
+     */
+    suspend fun orderFromQr(q: Orders.QrOrder): Long {
+        db.saleOrderQueries.byUid(q.uid).executeAsOneOrNull()?.let { return it.id }
+        val lines = withContext(io) {
+            q.lines.map { l ->
+                val p = (l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
+                    ?: l.code.takeIf { it.isNotBlank() }?.let { db.productQueries.selectByCode(it).executeAsOneOrNull() })
+                    ?: throw RuleException("El papelito tiene un producto que este equipo no conoce. Búscalo por su número cuando vuelva la conexión.")
+                val pack = if (l.packQty != 1.0) Packs.presentations(p).firstOrNull { it.qty == l.packQty } else null
+                (if (pack != null) CartLine.ofPack(p, pack, l.qty, currentSettings().currencySymbol) else CartLine.of(p, l.qty)).copy(price = l.price)
+            }
+        }
+        val client = q.clientId?.let { clientById(it) }
+        return run(Op.CreateOrder(q.uid, lines, client?.id ?: q.clientId, client?.name ?: q.clientName, client?.docId.orEmpty(), q.note, q.ecfType, null,
+            q.sellerId, q.sellerName, deviceId, q.createdAt, number = q.number, source = Orders.SOURCE_QR)).asId()
+    }
+
+    suspend fun voidOrder(id: Long, reason: String) { run(Op.VoidOrder(id, reason, userName)) }
+    suspend fun deliverOrder(id: Long) { run(Op.DeliverOrder(id, userName)) }
+    suspend fun callOrder(id: Long, station: String) { run(Op.CallOrder(id, station, userName)) }
+
+    /** En la nube o en el principal (o un equipo solo): vence los pedidos que ya pasaron su hora. Devuelve cuántos. */
+    fun expireOrdersDue(now: Long = Time.now()): Int {
+        if (role == NetRole.CLIENT || role == NetRole.CLOUD) return 0
+        if (db.saleOrderQueries.due(now).executeAsList().isEmpty()) return 0
+        return applyLocal(Op.ExpireOrders(now), "Sistema", "Sistema").jsonPrimitive.content.toIntOrNull() ?: 0
+    }
+
+    /** Reporte de los pedidos de un período: cobrados, vencidos, anulados, espera promedio y ventas por vendedor. */
+    data class OrderReport(
+        val made: Int, val paid: Int, val expired: Int, val voided: Int, val open: Int, val avgWaitMin: Int,
+        /** Vendedor → (pedidos cobrados, monto). */
+        val bySeller: List<Triple<String, Int, Long>>,
+    )
+
+    suspend fun orderReport(from: Long, to: Long, branch: Long? = null): OrderReport = withContext(io) {
+        val all = db.saleOrderQueries.between(from, to).executeAsList().filter { branch == null || it.branchId == branch }
+        val paid = all.filter { it.status == OrderStatus.PAID || it.status == OrderStatus.DELIVERED }
+        val waits = paid.mapNotNull { o -> o.paidAt?.let { (it - o.createdAt).coerceAtLeast(0) } }
+        OrderReport(
+            all.size, paid.size, all.count { it.status == OrderStatus.EXPIRED }, all.count { it.status == OrderStatus.VOID }, all.count { it.status == OrderStatus.OPEN },
+            if (waits.isEmpty()) 0 else (waits.average() / 60_000).roundToLong().toInt(),
+            paid.groupBy { it.sellerName.ifBlank { "Sin vendedor" } }.map { (n, l) -> Triple(n, l.size, l.sumOf { it.total }) }.sortedByDescending { it.third },
+        )
     }
 
     // ================= Respaldo =================

@@ -120,7 +120,46 @@ sealed class Op {
          * Vacío en equipos viejos y en cobros de una sola forma sin cuenta elegida: se usa [paymentMethod] y [received] como siempre.
          */
         val pays: List<PayPart> = emptyList(),
+        /** Vender y cobrar en caja: el pedido que se cobra con esta venta (la venta queda a nombre de quien lo preparó). */
+        val orderId: Long? = null,
+        /** Vender y cobrar en caja: el administrador que puso su PIN para cambiar precios del pedido (regla "Con PIN"). */
+        val priceAuthBy: String = "",
     ) : Op()
+
+    /**
+     * Vender y cobrar en caja: el vendedor envía su carrito a la caja. Devuelve el id del pedido. [uid] es único: si llega
+     * dos veces (la cola sin internet, o la caja lo creó desde el QR del papelito) se devuelve el mismo pedido.
+     * [number] viene puesto cuando se creó sin conexión ("P-K7-03") o desde el QR; si no, lo pone la nube o el principal.
+     */
+    @Serializable @SerialName("orderCreate")
+    data class CreateOrder(
+        val uid: String, val lines: List<CartLine>, val clientId: Long?, val clientName: String, val clientDoc: String = "",
+        val note: String = "", val ecfType: Int = 0, val quoteId: Long? = null,
+        val sellerId: Long? = null, val sellerName: String = "", val deviceId: String = "", val createdAt: Long = 0,
+        val number: String = "",
+        /** "qr": la caja lo creó escaneando el papelito (sin internet en el equipo del vendedor). */
+        val source: String = "",
+        /** Quien lo prepara tiene permiso de vender sin existencias. */
+        val allowNoStock: Boolean = false,
+        /** Descuento del pedido (el de la cotización o el que dio el vendedor con su permiso); la caja lo cobra igual. */
+        val discount: Long = 0,
+    ) : Op()
+
+    /** Anula un pedido que no se ha cobrado (libera lo apartado). */
+    @Serializable @SerialName("orderVoid")
+    data class VoidOrder(val id: Long, val reason: String = "", val user: String = "") : Op()
+
+    /** Despacho: el pedido pagado se entregó al cliente. */
+    @Serializable @SerialName("orderDeliver")
+    data class DeliverOrder(val id: Long, val user: String = "") : Op()
+
+    /** La caja llama el pedido en la TV ("Pase a caja"). [station]: el nombre de la caja que llama. */
+    @Serializable @SerialName("orderCall")
+    data class CallOrder(val id: Long, val station: String = "", val user: String = "") : Op()
+
+    /** Vencen los pedidos abiertos cuya hora de vencer es antes de [before] (los anula y libera lo apartado). Lo hace la nube o el principal. */
+    @Serializable @SerialName("orderExpire")
+    data class ExpireOrders(val before: Long) : Op()
 
     /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
     @Serializable @SerialName("giftBatch")
@@ -765,13 +804,16 @@ object Roles {
     const val ADMIN = "ADMIN"
     const val SELLER = "VENDEDOR"
     const val TECH = "TECNICO"
-    val all = listOf(ADMIN, SELLER, TECH)
+    /** Vender y cobrar en caja: cobra los pedidos que preparan los vendedores (y vende en su caja). */
+    const val CASHIER = "CAJERO"
+    val all = listOf(ADMIN, SELLER, CASHIER, TECH)
 
-    fun label(r: String) = when (r) { ADMIN -> "Administrador"; SELLER -> "Vendedor"; TECH -> "Técnico"; else -> r }
+    fun label(r: String) = when (r) { ADMIN -> "Administrador"; SELLER -> "Vendedor"; TECH -> "Técnico"; CASHIER -> "Cajero"; else -> r }
 
     fun description(r: String) = when (r) {
         ADMIN -> "Todo: configuración, usuarios, anular ventas, reportes y equipos de la red."
-        SELLER -> "Vende, cotiza, atiende clientes y abre la caja. No anula ventas ni cambia la configuración."
+        SELLER -> "Vende, cotiza, atiende clientes, prepara pedidos para la caja y abre la caja. No anula ventas ni cambia la configuración."
+        CASHIER -> "Cobra en la caja, también los pedidos que preparan los vendedores, y abre y cierra la caja. No cambia la configuración."
         TECH -> "Como vendedor, y además trabaja las órdenes del taller."
         else -> ""
     }
@@ -806,25 +848,45 @@ enum class Permission(val title: String, val detail: String) {
     SETTINGS("Configuración del negocio", "Datos del negocio, impuestos, ticket, respaldo y estados del taller"),
     NETWORK("Trabajo en red", "Unir equipos y quitarles el acceso"),
     USERS("Usuarios y permisos", "Crear usuarios y cambiar lo que pueden hacer"),
+    ORDER_PREPARE("Preparar pedidos", "Armar el pedido y enviarlo a la caja (Vender y cobrar en caja)"),
+    ORDER_CHARGE("Cobrar pedidos", "Ver los pedidos por cobrar, cobrarlos, llamarlos y anularlos"),
+    ORDER_DELIVER("Entregar pedidos", "Despacho: marcar como entregados los pedidos pagados"),
 }
 
 object Permissions {
     private val seller = setOf(Permission.SELL, Permission.DISCOUNTS, Permission.CLIENTS, Permission.QUOTES, Permission.SALES_HISTORY, Permission.CASH, Permission.LABELS, Permission.COLLECT)
 
+    /** Vender y cobrar en caja: lo de los pedidos que trae cada rol (el vendedor prepara, el cajero cobra; los dos entregan). */
+    private fun orderDefaults(role: String?): Set<Permission> = when (role) {
+        null, Roles.ADMIN -> setOf(Permission.ORDER_PREPARE, Permission.ORDER_CHARGE, Permission.ORDER_DELIVER)
+        Roles.CASHIER -> setOf(Permission.ORDER_CHARGE, Permission.ORDER_DELIVER)
+        else -> setOf(Permission.ORDER_PREPARE, Permission.ORDER_DELIVER)
+    }
+
     /** Lo que trae cada rol de entrada. */
     fun defaults(role: String?): Set<Permission> = when (role) {
         null, Roles.ADMIN -> Permission.entries.toSet()
-        Roles.TECH -> seller + Permission.WORKSHOP + Permission.WORKSHOP_DELIVER
-        else -> seller
+        Roles.TECH -> seller + Permission.WORKSHOP + Permission.WORKSHOP_DELIVER + orderDefaults(role)
+        Roles.CASHIER -> seller - Permission.QUOTES + Permission.RETURNS + orderDefaults(role)
+        else -> seller + orderDefaults(role)
     }
+
+    /**
+     * Marca de los permisos guardados desde que existen los de los pedidos. Los guardados antes (sin la marca) reciben los
+     * de los pedidos que trae su rol; así un vendedor con permisos a su medida puede preparar pedidos sin que haya que
+     * volver a guardarlo. Los equipos viejos ignoran la marca.
+     */
+    const val ORDERS_MARK = "PEDIDOS"
 
     /** Permisos guardados del usuario ("" = los de su rol). El administrador siempre lo tiene todo. */
     fun effective(role: String?, stored: String): Set<Permission> {
         if (role == null || role == Roles.ADMIN || stored.isBlank()) return defaults(role)
-        return stored.split(',').mapNotNull { n -> Permission.entries.firstOrNull { it.name == n.trim() } }.toSet()
+        val names = stored.split(',').map { it.trim() }
+        val set = names.mapNotNull { n -> Permission.entries.firstOrNull { it.name == n } }.toSet()
+        return if (ORDERS_MARK in names || names == listOf("NONE")) set else set + orderDefaults(role)
     }
 
-    fun encode(set: Set<Permission>) = Permission.entries.filter { it in set }.joinToString(",") { it.name }
+    fun encode(set: Set<Permission>) = (Permission.entries.filter { it in set }.map { it.name } + ORDERS_MARK).joinToString(",")
 }
 
 fun can(role: String?, p: Permission, stored: String = ""): Boolean = p in Permissions.effective(role, stored)

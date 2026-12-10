@@ -151,6 +151,8 @@ fun MoreScreen() {
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir al proveedor", Screen.Reorder))
         if (app.insuranceOn(s)) add(MoreItem(Icons.Rounded.HealthAndSafety, "Seguros por cobrar", "Lo que te deben las ARS, reclamaciones y glosas", Screen.Insurance))
         if (s.modSpa) add(MoreItem(Icons.Rounded.Spa, "Masajes", "Agenda, paquetes, membresías y terapeutas", Screen.SpaHome))
+        if (app.chargesOrders(s)) add(MoreItem(Icons.Rounded.ReceiptLong, "Por cobrar", "${app.repo.openOrders.collectAsState().value.count { it.branchId == app.repo.branchId }} pedidos esperando en la caja", Screen.OrdersToCharge))
+        if (app.deliversOrders(s)) add(MoreItem(Icons.Rounded.Inventory2, "Por entregar", "Pedidos pagados para despachar", Screen.OrdersToDeliver))
         add(MoreItem(Icons.Rounded.AccountBalanceWallet, "Cuentas por cobrar", "Ventas a crédito y abonos", Screen.Receivables))
         add(MoreItem(Icons.Rounded.ReceiptLong, "Cuentas por pagar", "Compras a crédito, facturas de suplidores y gastos fijos", Screen.Payables))
         add(MoreItem(Icons.Rounded.CardGiftcard, "Tarjetas de regalo", "Lotes para vender o regalar, imprimir y canjear", Screen.GiftCards))

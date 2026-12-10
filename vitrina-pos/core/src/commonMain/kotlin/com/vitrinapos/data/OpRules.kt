@@ -31,7 +31,11 @@ object OpRules {
         is Op.VoidPayable, is Op.VoidPayablePayment -> listOf(Permission.PURCHASES, Permission.VOID_SALES)
         is Op.SaveClient -> listOf(Permission.CLIENTS, Permission.SELL, Permission.WORKSHOP)
         is Op.SaveSupplier -> listOf(Permission.SUPPLIERS)
-        is Op.RecordSale -> listOf(Permission.SELL)
+        // Cobrar un pedido de la caja pide "Cobrar pedidos"; una venta normal, "Vender y cobrar".
+        is Op.RecordSale -> if (op.orderId != null) listOf(Permission.ORDER_CHARGE) else listOf(Permission.SELL)
+        is Op.CreateOrder -> if (op.source == Orders.SOURCE_QR) listOf(Permission.ORDER_CHARGE, Permission.ORDER_PREPARE) else listOf(Permission.ORDER_PREPARE)
+        is Op.VoidOrder, is Op.CallOrder, is Op.ExpireOrders -> listOf(Permission.ORDER_CHARGE)
+        is Op.DeliverOrder -> listOf(Permission.ORDER_DELIVER)
         is Op.ReceiveCreditPayment -> listOf(Permission.COLLECT)
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
@@ -111,6 +115,7 @@ object OpRules {
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
+        if (op is Op.CreateOrder && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
         if (op is Op.RecordSale && (op.paymentMethod == PaymentMethods.CREDIT || op.pays.any { it.method == PaymentMethods.CREDIT }) && !can(user, Permission.SELL_CREDIT))
             return "No tienes permiso para vender a crédito"
         return null
@@ -122,6 +127,11 @@ object OpRules {
         val id = user?.id
         return when (op) {
             is Op.RecordSale -> op.copy(userId = id, userName = name, deviceId = deviceId)
+            // El pedido es de quien lo preparó; si la caja lo creó desde el QR del papelito, del vendedor que dice el papelito.
+            is Op.CreateOrder -> if (op.source == Orders.SOURCE_QR) op else op.copy(sellerId = id, sellerName = name, deviceId = deviceId)
+            is Op.VoidOrder -> op.copy(user = name)
+            is Op.DeliverOrder -> op.copy(user = name)
+            is Op.CallOrder -> op.copy(user = name)
             is Op.SaveRepair -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.DeliverRepair -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.SaveProduct -> op.copy(user = name)

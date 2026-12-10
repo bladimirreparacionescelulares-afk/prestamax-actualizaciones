@@ -187,6 +187,20 @@ data class AppSettings(
     val liveScaleTv: Boolean = false,
     /** Lavadero: lo más que cubre el lavado gratis (centavos; 0 = el servicio completo). */
     val washStampCap: Long = 0,
+    // Vender y cobrar en caja (vendedor y cajero separados). Apagado: todo sigue como siempre.
+    val ordersOn: Boolean = false,
+    /** La mercancía del pedido queda apartada mientras el cliente paga. */
+    val orderReserve: Boolean = true,
+    /** El pedido vence en (minutos; 0 = nunca; -1 = al cerrar el día). Ver Orders.expiryOptions. */
+    val orderExpiry: Int = 120,
+    /** Si la caja puede cambiar precios del pedido: YES, PIN (con el PIN de un administrador) o NO. */
+    val orderPrices: String = "PIN",
+    /** Despacho: los pedidos pagados quedan "Por entregar" hasta que alguien los entrega. */
+    val orderDispatch: Boolean = false,
+    /** Llamar el pedido en la TV de los clientes al enviarlo a la caja. */
+    val orderTvCall: Boolean = false,
+    /** Lo que hace cada equipo (vende, cobra, entrega): lista en JSON (ver Orders.stations). */
+    val orderStations: String = "",
     val modImei: Boolean = true,
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
@@ -387,6 +401,13 @@ data class AppSettings(
         "liveScaleBar" to liveScaleBar.toString(),
         "liveScaleTv" to liveScaleTv.toString(),
         "washStampCap" to washStampCap.toString(),
+        "ordersOn" to ordersOn.toString(),
+        "orderReserve" to orderReserve.toString(),
+        "orderExpiry" to orderExpiry.toString(),
+        "orderPrices" to orderPrices,
+        "orderDispatch" to orderDispatch.toString(),
+        "orderTvCall" to orderTvCall.toString(),
+        "orderStations" to orderStations,
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
@@ -586,6 +607,13 @@ data class AppSettings(
                 liveScaleBar = b("liveScaleBar", d.liveScaleBar),
                 liveScaleTv = b("liveScaleTv", d.liveScaleTv),
                 washStampCap = m["washStampCap"]?.toLongOrNull()?.coerceAtLeast(0) ?: d.washStampCap,
+                ordersOn = b("ordersOn", d.ordersOn),
+                orderReserve = b("orderReserve", d.orderReserve),
+                orderExpiry = i("orderExpiry", d.orderExpiry).takeIf { it in Orders.expiryOptions } ?: d.orderExpiry,
+                orderPrices = s("orderPrices", d.orderPrices).takeIf { it in listOf(Orders.PRICES_YES, Orders.PRICES_PIN, Orders.PRICES_NO) } ?: d.orderPrices,
+                orderDispatch = b("orderDispatch", d.orderDispatch),
+                orderTvCall = b("orderTvCall", d.orderTvCall),
+                orderStations = s("orderStations", d.orderStations),
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),

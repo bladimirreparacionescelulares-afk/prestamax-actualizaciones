@@ -1,0 +1,207 @@
+package com.vitrinapos.data
+
+import com.vitrinapos.db.SaleOrder
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.zip.Deflater
+import java.util.zip.Inflater
+
+/** Estados de un pedido de "Vender y cobrar en caja". */
+object OrderStatus {
+    const val OPEN = "OPEN"
+    const val PAID = "PAID"
+    const val DELIVERED = "DELIVERED"
+    const val VOID = "VOID"
+    const val EXPIRED = "EXPIRED"
+
+    fun label(s: String) = when (s) {
+        OPEN -> "Por cobrar"; PAID -> "Pagado"; DELIVERED -> "Entregado"; VOID -> "Anulado"; EXPIRED -> "Vencido"; else -> s
+    }
+}
+
+/** Lo que hace cada equipo con los pedidos (Configuración → Cobrar en caja). */
+@Serializable
+data class OrderStation(
+    val id: String,
+    val name: String,
+    /** "Computadora", "Celular", "Tableta" o lo que se escriba (es solo para reconocerlo). */
+    val kind: String = "",
+    val sells: Boolean = true,
+    val charges: Boolean = true,
+    val delivers: Boolean = false,
+)
+
+/**
+ * Vender y cobrar en caja: el vendedor arma el pedido y lo envía a la caja; el cliente pasa a pagar con su número.
+ *
+ * **Números de pedido.** La nube (o el equipo principal de la red) da "P-0001", "P-0002"… y vuelve a empezar cada día:
+ * cortos para decirlos en voz alta y únicos en el día aunque vendan varios equipos, porque los da uno solo.
+ * Un equipo sin conexión no puede pedir el siguiente: usa su propio número con el código de 2 letras del equipo,
+ * "P-K7-01", "P-K7-02"… (sale de su identificador: dos equipos no chocan entre sí ni con los de la nube, que no llevan
+ * letras). Ese número ya está impreso en el papelito, así que se queda igual cuando el pedido llega a la nube.
+ * Lo que identifica al pedido para conciliarlo es su [SaleOrder.uid] (va en el QR): si llega dos veces (la cola del
+ * vendedor y la caja que lo escaneó) es el mismo pedido.
+ *
+ * **QR sin internet** (ver [qr] y [fromQr]): el papelito y la pantalla del pedido llevan el pedido entero, comprimido.
+ */
+object Orders {
+    /** El pedido lo creó la caja leyendo el QR del papelito. */
+    const val SOURCE_QR = "qr"
+
+    /** Lo más que lleva el QR (líneas de productos): con más no cabe legible en un papelito de 58 mm. */
+    const val QR_MAX_LINES = 40
+
+    /** Opciones de "El pedido vence en" (minutos; 0 = nunca; -1 = al cerrar el día). */
+    val expiryOptions = listOf(30, 60, 120, 240, -1, 0)
+
+    fun expiryLabel(m: Int) = when (m) {
+        0 -> "Nunca"; -1 -> "Al cerrar el día"; 30 -> "30 minutos"; 60 -> "1 hora"; else -> if (m % 60 == 0) "${m / 60} horas" else "$m minutos"
+    }
+
+    /** Si la caja puede cambiar precios del pedido: sí, con el PIN de un administrador o no. */
+    const val PRICES_YES = "YES"
+    const val PRICES_PIN = "PIN"
+    const val PRICES_NO = "NO"
+    fun pricesLabel(p: String) = when (p) { PRICES_YES -> "Sí"; PRICES_NO -> "No"; else -> "Con PIN" }
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    private val lines = ListSerializer(CartLine.serializer())
+
+    fun encodeItems(l: List<CartLine>): String = json.encodeToString(lines, l)
+    fun items(o: SaleOrder): List<CartLine> = runCatching { json.decodeFromString(lines, o.items) }.getOrDefault(emptyList())
+
+    /** Cuántos artículos lleva (lo pesado cuenta como uno, como el carrito). */
+    fun count(l: List<CartLine>): Double = l.sumOf { if (it.scale.isNotBlank() || it.qty % 1.0 != 0.0) 1.0 else it.qty }
+
+    fun day(ms: Long) = Time.local(ms).date.toString()
+
+    fun online(seq: Long) = "P-" + seq.toString().padStart(4, '0')
+
+    /** Código corto del equipo (una letra y un número) para los pedidos que hace sin conexión. */
+    fun deviceCode(deviceId: String): String {
+        val letters = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+        val h = deviceId.hashCode().toLong() and 0x7fffffff
+        return "${letters[(h % letters.length).toInt()]}${(h / letters.length) % 10}"
+    }
+
+    fun offline(deviceId: String, seq: Long) = "P-${deviceCode(deviceId)}-" + seq.toString().padStart(2, '0')
+
+    /** El número sin guiones (el del código de barras del papelito): "P0157", "PK703". */
+    fun barcode(number: String) = number.replace("-", "").uppercase()
+
+    /** Lo escaneado o escrito ("p-157", "P0157", "157") como lo guarda [barcode]; null si no parece un pedido. */
+    fun normalize(text: String): String? {
+        val t = text.trim().uppercase().replace(" ", "").replace("-", "")
+        Regex("^P?0*(\\d{1,6})$").find(t)?.let { return "P" + it.groupValues[1].padStart(4, '0') }
+        Regex("^P([A-Z]\\d)(\\d{1,4})$").find(t)?.let { return "P" + it.groupValues[1] + it.groupValues[2].padStart(2, '0') }
+        return null
+    }
+
+    fun looksLikeCode(text: String) = text.trim().startsWith(QR_PREFIX) || Regex("^[Pp]-?(\\d{1,6}|[A-Za-z]\\d-?\\d{1,4})$").matches(text.trim())
+
+    /** Cuándo vence un pedido hecho a [at] según la configuración (null = no vence). */
+    fun expiresAt(at: Long, minutes: Int): Long? = when {
+        minutes == 0 -> null
+        minutes < 0 -> Time.addDays(Time.startOfDay(at), 1) - 1
+        else -> at + minutes * 60_000L
+    }
+
+    /** "hace 9 min" y su color: verde (menos de 5), amarillo (menos de 20) y rojo. */
+    fun waited(createdAt: Long, now: Long = Time.now()): Pair<String, Int> {
+        val m = ((now - createdAt) / 60_000).coerceAtLeast(0)
+        val text = when {
+            m < 1 -> "ahora"
+            m < 60 -> "hace $m min"
+            else -> "hace ${m / 60} h ${m % 60} min"
+        }
+        return text to when { m < 5 -> 0; m < 20 -> 1; else -> 2 }
+    }
+
+    /** "vence en 5 min" cuando faltan 10 minutos o menos (null si falta más o no vence). */
+    fun dueSoon(o: SaleOrder, now: Long = Time.now()): String? {
+        val e = o.expiresAt ?: return null
+        val m = (e - now) / 60_000
+        return if (m in 0..10) "vence en ${m.coerceAtLeast(1)} min" else null
+    }
+
+    // ---------- Lo que hace cada equipo ----------
+
+    private val stationList = ListSerializer(OrderStation.serializer())
+    fun stations(s: AppSettings): List<OrderStation> = runCatching { json.decodeFromString(stationList, s.orderStations) }.getOrDefault(emptyList())
+    fun encodeStations(l: List<OrderStation>) = Json.encodeToString(stationList, l)
+
+    /** Lo que hace este equipo; si todavía no está en la lista: la computadora vende y cobra, el celular solo vende. */
+    fun station(s: AppSettings, deviceId: String, name: String, desktop: Boolean): OrderStation =
+        stations(s).firstOrNull { it.id == deviceId } ?: OrderStation(deviceId, name, if (desktop) "Computadora" else "Celular", sells = true, charges = desktop)
+
+    // ---------- QR del pedido (sin internet) ----------
+
+    const val QR_PREFIX = "VPP1:"
+
+    /** Lo que lleva el QR (y lo que la caja crea al leerlo). */
+    data class QrOrder(
+        val uid: String, val number: String, val createdAt: Long, val sellerId: Long?, val sellerName: String,
+        val clientId: Long?, val clientName: String, val ecfType: Int, val note: String, val lines: List<QrLine>,
+    )
+    data class QrLine(val productId: Long?, val code: String, val qty: Double, val price: Long, val packQty: Double)
+
+    private fun clean(s: String, max: Int) = s.replace('|', '/').replace('\n', ' ').trim().take(max)
+    private fun n36(v: Long?) = v?.toString(36).orEmpty()
+    private fun qty(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
+
+    /**
+     * El pedido en el QR. Antes de comprimir es una línea de texto con "|" entre los campos:
+     *
+     *   VP1|uid|número|creado (minutos, base 36)|id del vendedor|nombre del vendedor|id del cliente|nombre del cliente|tipo de e-CF|nota|líneas
+     *
+     * y las líneas separadas por ",": `id*cantidad*precio` (id y precio en centavos, en base 36), con `*unidades` al final
+     * si es una presentación (una funda de 300). Un producto creado sin internet (su id todavía es provisional) va por su
+     * código: `c:CÓDIGO*cantidad*precio`. Se comprime (deflate) y va en Base64 con "VPP1:" adelante.
+     * Null si tiene más de [QR_MAX_LINES] líneas (no cabría): ese pedido se busca por su número.
+     */
+    fun qr(o: SaleOrder): String? = qr(QrOrder(
+        o.uid, o.number, o.createdAt, o.sellerId, o.sellerName, o.clientId, o.clientName, o.ecfType.toInt(), o.note,
+        items(o).map { QrLine(it.productId, it.code, it.qty, it.price, it.packQty) },
+    ))
+
+    fun qr(q: QrOrder): String? {
+        if (q.lines.size > QR_MAX_LINES || q.lines.isEmpty()) return null
+        val items = q.lines.joinToString(",") { l ->
+            val id = if (l.productId != null && !OfflineQueue.isProvisional(l.productId)) n36(l.productId) else "c:" + clean(l.code, 20).replace(",", "").replace("*", "")
+            "$id*${qty(l.qty)}*${n36(l.price)}" + if (l.packQty != 1.0) "*${qty(l.packQty)}" else ""
+        }
+        val text = listOf(
+            "VP1", clean(q.uid, 40), clean(q.number, 12), n36(q.createdAt / 60_000), n36(q.sellerId), clean(q.sellerName, 30),
+            n36(q.clientId), clean(q.clientName, 40), q.ecfType.toString(), clean(q.note, 80), items,
+        ).joinToString("|")
+        val d = Deflater(Deflater.BEST_COMPRESSION)
+        d.setInput(text.toByteArray(Charsets.UTF_8)); d.finish()
+        val out = ByteArrayOutputStream(); val buf = ByteArray(1024)
+        while (!d.finished()) out.write(buf, 0, d.deflate(buf))
+        d.end()
+        return QR_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray())
+    }
+
+    /** Lee el QR del papelito (null si no es de un pedido o está dañado). */
+    fun fromQr(text: String): QrOrder? = runCatching {
+        val t = text.trim()
+        if (!t.startsWith(QR_PREFIX)) return null
+        val raw = Base64.getUrlDecoder().decode(t.removePrefix(QR_PREFIX))
+        val inf = Inflater(); inf.setInput(raw)
+        val out = ByteArrayOutputStream(); val buf = ByteArray(1024)
+        while (!inf.finished()) { val n = inf.inflate(buf); if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break; out.write(buf, 0, n) }
+        inf.end()
+        val f = out.toString(Charsets.UTF_8).split('|')
+        if (f.size < 11 || f[0] != "VP1") return null
+        fun l36(s: String) = s.takeIf { it.isNotBlank() }?.toLong(36)
+        val lines = f[10].split(',').filter { it.isNotBlank() }.map { e ->
+            val p = e.split('*')
+            val byCode = p[0].startsWith("c:")
+            QrLine(if (byCode) null else p[0].toLong(36), if (byCode) p[0].removePrefix("c:") else "", p[1].toDouble(), p[2].toLong(36), p.getOrNull(3)?.toDouble() ?: 1.0)
+        }
+        QrOrder(f[1], f[2], (l36(f[3]) ?: 0) * 60_000, l36(f[4]), f[5], l36(f[6]), f[7], f[8].toIntOrNull() ?: 0, f[9], lines)
+    }.getOrNull()
+}

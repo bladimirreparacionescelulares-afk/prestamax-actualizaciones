@@ -139,7 +139,13 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
 @Composable
 fun PosScreen(wide: Boolean) {
     val app = LocalAppState.current
-    val products by app.repo.products.collectAsState()
+    val catalog by app.repo.products.collectAsState()
+    // Vender y cobrar en caja: lo apartado en los pedidos por cobrar no está disponible (la existencia que se ve baja).
+    val openOrders by app.repo.openOrders.collectAsState()
+    val products = remember(catalog, openOrders, app.cartOrderId) {
+        val held = if (openOrders.isEmpty()) emptyMap() else app.reserved(openOrders)
+        if (held.isEmpty()) catalog else catalog.map { p -> held[p.id]?.let { p.copy(stock = p.stock - it) } ?: p }
+    }
     val categories by app.repo.categories.collectAsState()
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<Long?>(null) }
@@ -169,7 +175,7 @@ fun PosScreen(wide: Boolean) {
     // Teclas de la computadora: F9 Tara, F10 Cero, F8 Escribir peso y F12 Cobrar.
     androidx.compose.runtime.DisposableEffect(Unit) {
         val stop = com.vitrinapos.ui.FunctionKeys.listen { n ->
-            if (n == 12) { if (app.cart.isNotEmpty() && app.weighing == null) app.open(Screen.Checkout); app.cart.isNotEmpty() } else app.scaleKey(n)
+            if (n == 12) { if (app.cart.isNotEmpty() && app.weighing == null) app.open(if (app.onlySendsOrders()) Screen.OrderNew else Screen.Checkout); app.cart.isNotEmpty() } else app.scaleKey(n)
         }
         onDispose { stop() }
     }
@@ -427,8 +433,10 @@ private fun CartBar(app: AppState, modifier: Modifier) {
         "Vaciar el carrito", "Se quitan los ${app.cartCount.fmtQty()} artículos de esta venta.", "Vaciar",
         onConfirm = { app.clearCart() }, onDismiss = { confirmClear = false }, destructive = true,
     )
+    // Vender y cobrar en caja: el equipo que no cobra arma el pedido y lo envía a la caja.
+    val sends = app.onlySendsOrders()
     Surface(
-        onClick = { app.open(Screen.Checkout) },
+        onClick = { app.open(if (sends) Screen.OrderNew else Screen.Checkout) },
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.inverseSurface,
         shadowElevation = 10.dp,
@@ -446,7 +454,7 @@ private fun CartBar(app: AppState, modifier: Modifier) {
                 Modifier.clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.cta).padding(horizontal = 18.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Cobrar", color = AppTheme.extra.onCta, fontWeight = FontWeight.Bold)
+                Text(if (sends) "Enviar a caja" else "Cobrar", color = AppTheme.extra.onCta, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(6.dp))
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = AppTheme.extra.onCta, modifier = Modifier.size(18.dp))
             }
@@ -480,7 +488,27 @@ private fun CartPanel(app: AppState) {
         }
         Divider()
         TotalsBlock(totals, s.currencySymbol, s.taxName)
-        Button(
+        // Vender y cobrar en caja: la nota para la caja y "Enviar a caja" (en lugar de Cobrar si este equipo no cobra).
+        val prepares = app.preparesOrders(s)
+        val sends = app.onlySendsOrders(s)
+        if (prepares && app.cartOrderId == null) {
+            com.vitrinapos.ui.components.TextInput(app.cartNote, { app.cartNote = it.take(200) }, "Nota para caja")
+            if (s.orderReserve) Text("La mercancía queda apartada mientras el cliente paga", fontSize = 11.sp, color = AppTheme.extra.muted)
+        }
+        val scope = com.vitrinapos.ui.components.rememberSafeScope()
+        var sending by remember { mutableStateOf(false) }
+        if (prepares && app.cartOrderId == null) {
+            val send: () -> Unit = { if (!sending) { sending = true; scope.launch { app.sendToCaja(if (s.fiscalEnabled && app.cartClient?.docId?.filter { it.isDigit() }?.length in listOf(9, 11)) 31 else 0); sending = false } } }
+            if (sends) Button(
+                onClick = send, enabled = app.cart.isNotEmpty() && !sending, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color(0xFF0E7C66), contentColor = androidx.compose.ui.graphics.Color.White),
+            ) { Text(if (sending) "Enviando…" else "🧾 Enviar a caja" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            else OutlinedButton(onClick = send, enabled = app.cart.isNotEmpty() && !sending, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) {
+                Text(if (sending) "Enviando…" else "🧾 Enviar a caja", fontWeight = FontWeight.Bold)
+            }
+        }
+        if (sends && app.cartOrderId == null) Text("Este equipo no cobra: solo prepara pedidos", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        else Button(
             onClick = { app.open(Screen.Checkout) },
             enabled = app.cart.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -553,11 +581,30 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
         if (qty <= 0) { app.setLineQty(index, 0.0); return }
         if (index in app.cart.indices) { app.cart[index] = line.copy(price = price); app.setLineQty(index, qty) }
     }
-    if (edit) LineEditDialog(line, canChangePrice = app.can(com.vitrinapos.data.Permission.CHANGE_PRICES), onDismiss = { edit = false }, onSave = { qty, price ->
+    // Vender y cobrar en caja: los precios del pedido los cambia la caja según la regla (Sí, Con PIN o No).
+    val orderRule = if (app.cartOrderId != null) s.orderPrices else null
+    var orderPrice by remember { mutableStateOf<Pair<Double, Long>?>(null) }
+    val canChange = when (orderRule) {
+        null -> app.can(com.vitrinapos.data.Permission.CHANGE_PRICES)
+        com.vitrinapos.data.Orders.PRICES_NO -> false
+        else -> true
+    }
+    if (edit) LineEditDialog(line, canChangePrice = canChange, onDismiss = { edit = false }, onSave = { qty, price ->
         edit = false
-        // Por debajo del costo hace falta un administrador.
-        if (price != line.price && price < line.cost && app.needsAdminAuth) pendingPrice = qty to price else apply(qty, price)
+        when {
+            price != line.price && orderRule == com.vitrinapos.data.Orders.PRICES_PIN && app.cartPriceAuth.isBlank() -> orderPrice = qty to price
+            // Por debajo del costo hace falta un administrador.
+            price != line.price && price < line.cost && app.needsAdminAuth -> pendingPrice = qty to price
+            else -> apply(qty, price)
+        }
     })
+    orderPrice?.let { (q, p) ->
+        com.vitrinapos.ui.components.AdminAuthDialog(
+            "Cambiar el precio del pedido",
+            "${line.name}: ${Money.format(line.price, s.currencySymbol)} → ${Money.format(p, s.currencySymbol)}. La caja necesita el PIN de un administrador.",
+            onAuthorized = { who -> orderPrice = null; app.cartPriceAuth = who.ifBlank { "Administrador" }; apply(q, p) }, onDismiss = { orderPrice = null },
+        )
+    }
     pendingPrice?.let { (q, p) ->
         com.vitrinapos.ui.components.AdminAuthDialog(
             "Precio por debajo del costo",
@@ -634,7 +681,8 @@ fun CheckoutScreen() {
     var mustUpdate by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(app.versionGate) { if (app.versionGate != com.vitrinapos.data.MinVersion.Gate.BLOCKED) mustUpdate = false }
     // Facturación electrónica: tipo de comprobante y datos del comprador.
-    var ecfType by remember { mutableStateOf(com.vitrinapos.fiscal.EcfType.CONSUMO) }
+    // Un pedido de la caja abre con el comprobante que pidió el vendedor.
+    var ecfType by remember { mutableStateOf(app.cartEcfType?.let { com.vitrinapos.fiscal.EcfType.of(it) } ?: com.vitrinapos.fiscal.EcfType.CONSUMO) }
     var buyerId by remember(app.cartClient) { mutableStateOf(app.cartClient?.docId ?: "") }
     var buyerName by remember(app.cartClient) { mutableStateOf(app.cartClient?.name ?: "") }
     val buyerCheck = com.vitrinapos.fiscal.TaxId.check(buyerId)
@@ -744,6 +792,8 @@ fun CheckoutScreen() {
                     insurance = app.cartInsurance,
                     rx = app.cartRx,
                     pays = pays,
+                    orderId = app.cartOrderId,
+                    priceAuthBy = app.cartPriceAuth,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -779,7 +829,10 @@ fun CheckoutScreen() {
     Column(Modifier.fillMaxSize()) {
         // Mientras se guarda la venta no se sale de aquí (ni con el botón atrás del teléfono).
         com.vitrinapos.platform.PlatformBackHandler(enabled = busy) { app.toast("Guardando la venta…") }
-        ScreenHeader("Cobrar venta", onBack = { if (busy) app.toast("Guardando la venta…") else app.back() }) {
+        val orderNo = app.cartOrderId?.let { id -> app.repo.openOrders.collectAsState().value.firstOrNull { it.id == id }?.number }
+        ScreenHeader(if (orderNo != null) "Cobrar pedido $orderNo" else "Cobrar venta", onBack = { if (busy) app.toast("Guardando la venta…") else app.back() }) {
+            // Vender y cobrar en caja: en vez de cobrar aquí, mandar el carrito a la caja.
+            if (app.cartOrderId == null && app.preparesOrders() && app.cart.isNotEmpty()) TextButton(onClick = { app.replace(Screen.OrderNew) }) { Text("Enviar a caja") }
             TextButton(onClick = { pickClient = true }) {
                 Icon(Icons.Rounded.Person, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
                 Text(app.cartClient?.name ?: "Consumidor final", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))

@@ -718,14 +718,31 @@
     }).catch(function (e) { if (e !== "fin") sinRed(true); });
   }
   function pedirVivo() {
-    // Con la pantalla completa (plantilla 4) no se muestra la compra ni el turno: no se piden.
-    if (!datos || datos.template === 4 || datos.template === 5 || (!datos.cart && !datos.turns)) return Promise.resolve();
+    // Con la pantalla completa (plantilla 4) no se muestra la compra ni el turno: no se piden. El llamado a caja sí (sale encima de todo).
+    var compra = datos && datos.template !== 4 && datos.template !== 5 && (datos.cart || datos.turns);
+    if (!datos || (!compra && !datos.calls)) return Promise.resolve();
     return fetch(api("vivo"), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j) return;
+      pintarLlamado(j.call || null);
+      if (!compra) return;
       var antes = JSON.stringify(vivo);
       vivo = { cart: j.cart || null, turn: j.turn || 0 };
       if (JSON.stringify(vivo) !== antes) { pintarVivo(); acomodarTodo(); }
     }).catch(function () {});
+  }
+
+  // ---------- Vender y cobrar en caja: "PASE A CAJA · P-0157" unos segundos sobre los anuncios ----------
+  var llamado = "";
+  function pintarLlamado(c) {
+    var k = c ? c.number + "|" + c.at : "";
+    if (k === llamado) return;
+    llamado = k;
+    var viejo = stage.querySelector(".llamado");
+    if (viejo) viejo.remove();
+    if (!c) return;
+    var d = el("div", "llamado", [el("div", "ll-pase", ["PASE A CAJA"]), el("div", "ll-num", [c.number]), el("div", "ll-caja", [c.station || "Caja"])]);
+    stage.appendChild(d);
+    requestAnimationFrame(function () { d.classList.add("ver"); });
   }
 
   function pantalla() {

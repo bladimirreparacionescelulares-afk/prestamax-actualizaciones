@@ -149,6 +149,9 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
 
+    /** Vender y cobrar en caja: los pedidos que vencen se anulan solos. */
+    val orderExpiry by lazy { OrderExpiry(tenants) }
+
     /** La versión más nueva publicada de la app (las entregas de GitHub). Las pruebas la cambian. */
     var latestPublished: suspend () -> String? = { Sitio.latestVersion() }
 
@@ -920,12 +923,15 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
                 if (newSlug != null) { if (newSlug.isBlank()) s.control.clearBookingSlug(biz) else s.control.setBookingSlug(newSlug, biz) }
                 if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)
+                if (op is Op.CreateOrder) s.orderExpiry.touch(biz, repo)
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))
             }
             get("/cambios") {
                 val ctx = s.device(call)
                 val repo = s.tenants.repo(ctx.claims.business)
                 val since = call.request.queryParameters["desde"]?.toLongOrNull() ?: 0
+                // Pedidos que pasaron su hora: se vencen antes de mandar los cambios (la caja lo ve al momento).
+                s.orderExpiry.touch(ctx.claims.business, repo)
                 if (call.request.queryParameters["esperar"] == "1" && repo.maxSeq() <= since) {
                     withTimeoutOrNull(25_000) { repo.changeSignal.first { it > since } }
                 }

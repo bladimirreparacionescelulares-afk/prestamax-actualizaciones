@@ -204,6 +204,18 @@ sealed interface Screen {
     data class Scanner(val mode: String) : Screen
     /** Visor de PDF de la app (2.6). */
     data class PdfViewer(val path: String, val title: String) : Screen
+    /** Vender y cobrar en caja: el pedido que arma el vendedor en el celular (antes de enviarlo). */
+    data object OrderNew : Screen
+    /** "Enviado a caja": el número, el QR y el papelito del pedido ([uid]: así se encuentra también si se hizo sin conexión). */
+    data class OrderSent(val uid: String) : Screen
+    /** La caja: los pedidos por cobrar en vivo. */
+    data object OrdersToCharge : Screen
+    /** Un pedido por cobrar (en el celular, en su propia pantalla). */
+    data class OrderDetail(val id: Long) : Screen
+    /** Despacho: los pedidos pagados por entregar. */
+    data object OrdersToDeliver : Screen
+    /** Configuración → Cobrar en caja. */
+    data object OrderSettings : Screen
 }
 
 val LocalAppState = staticCompositionLocalOf<AppState> { error("AppState no disponible") }
@@ -753,11 +765,12 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return can(com.vitrinapos.data.Permission.SELL_NO_STOCK)
     }
 
-    /** Cantidad máxima que se puede llevar de un producto (null = sin límite). */
+    /** Cantidad máxima que se puede llevar de un producto (null = sin límite). Lo apartado en pedidos por cobrar no cuenta. */
     fun stockLimit(productId: Long?): Double? {
         if (productId == null || canSellNoStock) return null
         val p = repo.products.value.firstOrNull { it.id == productId } ?: return null
-        return if (p.trackStock == 1L) p.stock.coerceAtLeast(0.0) else null
+        val held = if (settingsNow.ordersOn || repo.openOrders.value.isNotEmpty()) reserved()[productId] ?: 0.0 else 0.0
+        return if (p.trackStock == 1L) (p.stock - held).coerceAtLeast(0.0) else null
     }
 
     private fun stockMessage(name: String, limit: Double) =
@@ -865,6 +878,73 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     fun clearCart() {
         cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
+        cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""
+    }
+
+    // ---------- Vender y cobrar en caja ----------
+
+    /** El pedido que se está cobrando (la venta queda a nombre de quien lo preparó). */
+    var cartOrderId by mutableStateOf<Long?>(null)
+    /** Comprobante con que abre el cobro (el que pidió el vendedor en el pedido). */
+    var cartEcfType by mutableStateOf<Int?>(null)
+    /** "Nota para caja" del pedido que se está armando. */
+    var cartNote by mutableStateOf("")
+    /** El administrador que autorizó con su PIN cambiar precios del pedido (regla "Con PIN"). */
+    var cartPriceAuth by mutableStateOf("")
+
+    /** Lo que hace este equipo con los pedidos (Configuración → Cobrar en caja). */
+    fun orderStation(s: AppSettings = settingsNow): com.vitrinapos.data.OrderStation =
+        com.vitrinapos.data.Orders.station(s, repo.deviceId, repo.localDeviceName, platform.isDesktop)
+
+    /** Este equipo prepara pedidos para la caja (y quien entró tiene el permiso). */
+    fun preparesOrders(s: AppSettings = settingsNow) = s.ordersOn && orderStation(s).sells && can(Permission.ORDER_PREPARE)
+    /** Este equipo cobra los pedidos (menú "Por cobrar"). */
+    fun chargesOrders(s: AppSettings = settingsNow) = s.ordersOn && orderStation(s).charges && can(Permission.ORDER_CHARGE)
+    /** Despacho: este equipo entrega los pedidos pagados (menú "Por entregar"). */
+    fun deliversOrders(s: AppSettings = settingsNow) = s.ordersOn && s.orderDispatch && orderStation(s).let { it.delivers || it.charges } && can(Permission.ORDER_DELIVER)
+    /** Este equipo no cobra: en Vender, "Enviar a caja" va en lugar de "Cobrar". */
+    fun onlySendsOrders(s: AppSettings = settingsNow) = preparesOrders(s) && !(orderStation(s).charges && can(Permission.SELL))
+
+    /** Lo apartado en los pedidos por cobrar de esta sucursal (menos el pedido que se está cobrando). */
+    fun reserved(orders: List<com.vitrinapos.db.SaleOrder> = repo.openOrders.value): Map<Long, Double> =
+        repo.reservedMap(orders, repo.branchId, cartOrderId)
+
+    /** Lleva el pedido al cobro: sus productos al carrito, su cliente y su comprobante. */
+    fun chargeOrder(o: com.vitrinapos.db.SaleOrder) {
+        if (o.status != com.vitrinapos.data.OrderStatus.OPEN && o.status != com.vitrinapos.data.OrderStatus.EXPIRED) { toast("El pedido ${o.number} ya está ${com.vitrinapos.data.OrderStatus.label(o.status).lowercase()}"); return }
+        if (cartOrderId == o.id && cart.isNotEmpty()) { open(Screen.Checkout); return }
+        if (cart.isNotEmpty()) { toast("Hay otra venta en el carrito: cóbrala primero o vacía el carrito"); return }
+        clearCart()
+        cart.addAll(com.vitrinapos.data.Orders.items(o))
+        cartOrderId = o.id
+        cartQuoteId = o.quoteId
+        cartDiscount = o.discount
+        cartEcfType = o.ecfType.toInt().takeIf { it > 0 }
+        scope.launch {
+            o.clientId?.let { repo.clientById(it) }?.let { cartClient = it }
+            open(Screen.Checkout)
+        }
+    }
+
+    /** Envía el carrito a la caja y abre "Enviado a caja". */
+    suspend fun sendToCaja(ecfType: Int = 0): Boolean {
+        val uid = java.util.UUID.randomUUID().toString()
+        runCatching {
+            repo.createOrder(uid, cart.toList(), cartClient, cartNote.trim(), ecfType, cartQuoteId, allowNoStock = canSellNoStock, discount = cartDiscount)
+        }.onFailure { toast("No se pudo enviar: ${it.message}"); return false }
+        clearCart()
+        open(Screen.OrderSent(uid))
+        return true
+    }
+
+    /** Lo escaneado o escrito en la caja: el QR del papelito (aunque no haya internet) o su número. Abre el pedido. */
+    suspend fun openOrderByCode(text: String): com.vitrinapos.db.SaleOrder? {
+        val q = com.vitrinapos.data.Orders.fromQr(text)
+        val o = if (q != null) {
+            runCatching { repo.orderFromQr(q) }.onFailure { toast(it.message ?: "No se pudo leer el papelito") }.getOrNull()?.let { repo.orderById(it) }
+        } else repo.orderByCode(text)
+        if (o == null && q == null) toast("No hay un pedido con el número ${text.trim()}")
+        return o
     }
 
     // ---------- Lavadero ----------
@@ -1090,7 +1170,12 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 /** Permisos que abren cada pantalla (basta con uno). Vacío = cualquiera puede entrar. */
 fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
     return when (screen) {
-        Screen.Pos, Screen.Checkout, is Screen.Scanner -> listOf(Permission.SELL)
+        Screen.Pos, is Screen.Scanner -> listOf(Permission.SELL, Permission.ORDER_PREPARE)
+        Screen.Checkout -> listOf(Permission.SELL, Permission.ORDER_CHARGE)
+        Screen.OrderNew, is Screen.OrderSent -> listOf(Permission.ORDER_PREPARE)
+        Screen.OrdersToCharge, is Screen.OrderDetail -> listOf(Permission.ORDER_CHARGE)
+        Screen.OrdersToDeliver -> listOf(Permission.ORDER_DELIVER, Permission.ORDER_CHARGE)
+        Screen.OrderSettings -> listOf(Permission.SETTINGS)
         is Screen.ProductForm, Screen.Categories -> listOf(Permission.CATALOG_EDIT)
         Screen.StockMoves, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, is Screen.ProductUnits -> listOf(Permission.ADJUST_STOCK)
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> listOf(Permission.PURCHASES)

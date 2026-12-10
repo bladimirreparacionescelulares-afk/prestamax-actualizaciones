@@ -94,6 +94,14 @@ Varios celulares, tablets y computadoras trabajan con los mismos datos por Wi-Fi
 - Cada equipo usa su propia impresora y su propia caja.
 - En Windows, la primera vez aparece el aviso del Firewall: hay que elegir "Permitir acceso" en redes privadas. Usa el puerto TCP 8740 y UDP 8741.
 
+### Vender y cobrar en caja (opcional)
+
+- Configuración → **Cobrar en caja**: el vendedor arma el pedido en su celular y lo envía a la caja; el cliente paga con su número (P-0157).
+- Lo que hace cada equipo (vende, cobra, entrega), apartar la mercancía, cuándo vence el pedido, si la caja cambia precios (sí, con PIN o no), despacho y llamado en la TV.
+- La caja ve los pedidos en vivo (nube o red del local), los busca escaneando el papelito o por su número y los cobra con el cobro de siempre. La venta queda a nombre del vendedor (comisión) y de quien cobró.
+- Sin internet: el pedido lleva un número del equipo (P-K7-03) y un QR con todo el pedido; la caja lo crea al escanearlo y se junta solo al volver la conexión (formato en `core/.../data/Orders.kt`).
+- Guía: sección 2.10.
+
 ### Usuarios con PIN
 
 Cada persona entra con su nombre y PIN, y queda registrado quién vendió, quién anuló y quién ajustó stock.

@@ -25,7 +25,11 @@ CREATE TABLE sale (
   -- Lo que se pagó con tarjetas de regalo de monto (no entra a la caja).
   giftPaid INTEGER NOT NULL DEFAULT 0,
   -- Lo que cubrió el seguro (ARS) en una venta de farmacia: no entra a la caja.
-  insured INTEGER NOT NULL DEFAULT 0
+  insured INTEGER NOT NULL DEFAULT 0,
+  -- Vender y cobrar en caja: quien preparó el pedido (gana la comisión) y el pedido. Quien cobró es userId/userName.
+  sellerId INTEGER,
+  sellerName TEXT NOT NULL DEFAULT '',
+  orderId INTEGER
 );
 
 CREATE INDEX sale_created ON sale(createdAt);
@@ -147,3 +151,7 @@ UPDATE sale SET insured = ? WHERE id = ?;
 -- Reportes para la DGII: ITBIS de las ventas de un mes.
 taxBetween:
 SELECT coalesce(sum(tax), 0) FROM sale WHERE status = 'OK' AND createdAt >= ? AND createdAt < ?;
+
+-- Vender y cobrar en caja: la venta queda a nombre de quien preparó el pedido.
+setSeller:
+UPDATE sale SET sellerId = ?, sellerName = ?, orderId = ? WHERE id = ?;

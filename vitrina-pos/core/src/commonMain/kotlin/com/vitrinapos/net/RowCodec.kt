@@ -43,6 +43,15 @@ object RowCodec {
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
             "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L, "giftPaid" to L, "insured" to L,
+            "sellerId" to L, "sellerName" to S, "orderId" to L,
+        ),
+        // Vender y cobrar en caja: los pedidos que arma el vendedor y cobra la caja (se ven en vivo en las cajas).
+        t(
+            "saleOrder", "id" to L, "uid" to S, "number" to S, "day" to S, "seq" to L, "clientId" to L, "clientName" to S, "clientDoc" to S,
+            "note" to S, "ecfType" to L, "items" to S, "total" to L, "discount" to L, "status" to S, "reserve" to L, "expiresAt" to L, "sellerId" to L,
+            "sellerName" to S, "deviceId" to S, "quoteId" to L, "saleId" to L, "saleNumber" to L, "cashierName" to S, "paidAt" to L,
+            "deliveredAt" to L, "deliveredBy" to S, "voidReason" to S, "calledAt" to L, "calledBy" to S, "source" to S, "branchId" to L,
+            "createdAt" to L, "updatedAt" to L,
         ),
         // Tarjetas de regalo: lotes, cada tarjeta y lo que se pagó con ellas.
         t(

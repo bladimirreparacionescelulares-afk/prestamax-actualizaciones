@@ -550,6 +550,8 @@ fun ReportsScreen() {
                 if ((extra?.third ?: 0) > 0) KeyValue("Compras registradas", Money.format(extra?.third ?: 0, sym))
             }
 
+            // Vender y cobrar en caja: pedidos cobrados, vencidos, anulados, la espera y las ventas de cada vendedor.
+            OrdersReportCard(from, to, branchSel)
             SectionTitle("Más vendidos")
             if (top.isEmpty()) Text("Sin ventas en este periodo.", color = AppTheme.extra.muted)
             else AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {

@@ -96,6 +96,10 @@ internal fun settingsEntries(): List<SettingsEntry> = listOf(
         "itbis impuesto moneda precio incluye tasa") { s -> s.settingsNow.let { "${it.taxName} ${it.taxRate.toString().removeSuffix(".0")} % · ${it.currencySymbol}" } },
     SettingsEntry("ventas", Icons.Rounded.ShoppingCart, Color(0xFF1565C0), "Ventas y cotizaciones", "Reglas de venta y validez de las cotizaciones", SETTINGS_GROUPS[0],
         "descuento caja abierta existencias stock cotizacion condiciones validez") { "Reglas de venta, descuentos, validez" },
+    SettingsEntry("caja-pedidos", Icons.Rounded.ShoppingCart, Color(0xFF0E7C66), "Cobrar en caja", "Vendedor y cajero separados: pedidos que cobra la caja", SETTINGS_GROUPS[0],
+        "pedido vendedor cajero caja despacho apartar vence papelito", target = Screen.OrderSettings) { app ->
+        app.settingsNow.let { s -> if (s.ordersOn) "Encendido · vence en ${com.vitrinapos.data.Orders.expiryLabel(s.orderExpiry).lowercase()}" else "Apagado: cada equipo vende y cobra" }
+    },
     SettingsEntry("modulos", Icons.Rounded.Extension, Color(0xFF6A1B9A), "Módulos", "Lo que se muestra según tu tipo de negocio", SETTINGS_GROUPS[0],
         "taller imei variantes lavadero masajes spa etiquetas tipo de negocio garantia diagnostico") { app ->
         app.settingsNow.let { s ->

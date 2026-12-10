@@ -169,6 +169,10 @@ fun moduleItems(ws: Workspace): List<ModuleItem> = when (ws) {
     Workspace.PHARMACY -> listOf(
         ModuleItem("Inicio", Icons.Rounded.Home, Screen.PharmaHome),
         ModuleItem("Vender", Icons.Rounded.ShoppingCart, Screen.Pos, count = { it.cart.size }),
+        // Vender y cobrar en caja: la farmacia también puede separar quien despacha de quien cobra.
+        ModuleItem("Por cobrar", Icons.Rounded.ReceiptLong, Screen.OrdersToCharge, visible = { it.chargesOrders() },
+            count = { a -> a.repo.openOrders.value.count { it.branchId == a.repo.branchId } }),
+        ModuleItem("Por entregar", Icons.Rounded.MoveToInbox, Screen.OrdersToDeliver, visible = { it.deliversOrders() }),
         ModuleItem("Ventas", Icons.Rounded.ReceiptLong, Screen.SalesHistory),
         ModuleItem("Medicamentos", Icons.Rounded.Medication, Screen.Catalog, section = "MEDICAMENTOS"),
         ModuleItem("Recibir mercancía", Icons.Rounded.MoveToInbox, action = { it.open(Screen.StockEntry()) }, visible = { it.allows(Screen.StockEntry()) }),
