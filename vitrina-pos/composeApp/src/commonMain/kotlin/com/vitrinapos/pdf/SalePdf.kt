@@ -25,11 +25,16 @@ import kotlin.math.roundToLong
 object SalePdf {
     fun fileName(sale: Sale, ecf: EcfDoc?) = if (ecf != null) "${ecf.encf}.pdf" else "Factura ${Ticket.saleCode(sale.number.coerceAtLeast(0))}.pdf"
 
-    fun doc(s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, pays: List<com.vitrinapos.db.SalePay> = emptyList()): DocPdf.Doc {
+    fun doc(
+        s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, pays: List<com.vitrinapos.db.SalePay> = emptyList(),
+        units: Map<Long, String> = emptyMap(),
+    ): DocPdf.Doc {
         val rows = items.map {
             val imei = it.serials.split(',').filter { sn -> sn.isNotBlank() }
+            // Venta por peso: "1.250 lb" en la cantidad.
+            val unit = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }.orEmpty()
             DocPdf.Row(it.code, it.name + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,
-                (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = rateOf(s, it.taxable, it.taxRate))
+                (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = rateOf(s, it.taxable, it.taxRate), unit = unit)
         }
         val byRate = byRate(s, items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }, sale.discount, sale.taxIncluded == 1L)
         val exempt = rows.filter { it.exempt }.sumOf { it.amount }
@@ -95,8 +100,10 @@ object SalePdf {
         businessTagline = s.fiscalName.takeIf { it.isNotBlank() && it != s.businessName } ?: s.businessTagline,
     )
 
-    fun draw(c: PdfCanvas, s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, logo: File?, pays: List<com.vitrinapos.db.SalePay> = emptyList()) =
-        DocPdf.draw(c, issuer(s, ecf), logo, doc(s, sale, items, client, ecf, pays))
+    fun draw(
+        c: PdfCanvas, s: AppSettings, sale: Sale, items: List<SaleItem>, client: Client?, ecf: EcfDoc?, logo: File?, pays: List<com.vitrinapos.db.SalePay> = emptyList(),
+        units: Map<Long, String> = emptyMap(),
+    ) = DocPdf.draw(c, issuer(s, ecf), logo, doc(s, sale, items, client, ecf, pays, units))
 
     /** Tasa de una línea (null si es exenta). */
     internal fun rateOf(s: AppSettings, taxable: Long, rate: Double?): Double? =

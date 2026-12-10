@@ -73,6 +73,9 @@ kotlin {
             implementation("net.java.dev.jna:jna-platform:5.14.0")
             // Báscula conectada a la caja (1.69): puertos serie / USB-serie en Windows y Mac.
             implementation("com.fazecast:jSerialComm:2.11.0")
+            // Báscula USB directa (HID, "báscula de punto de venta") en Windows, Mac y Linux. Trae hidapi adentro;
+            // usa la misma JNA de arriba (sin esto pediría "la más nueva" y cambiaría sola).
+            implementation("org.hid4java:hid4java:0.8.0") { exclude(group = "net.java.dev.jna", module = "jna") }
         }
         val desktopTest by getting {
             dependencies {

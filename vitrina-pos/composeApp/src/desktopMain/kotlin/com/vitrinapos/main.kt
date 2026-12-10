@@ -90,6 +90,8 @@ fun main() {
                     awt.keyChar != java.awt.event.KeyEvent.CHAR_UNDEFINED) com.vitrinapos.ui.ScanWedge.char(awt.keyChar, awt.`when`)
                 if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) &&
                     com.vitrinapos.ui.ScanWedge.enter(awt?.`when` ?: System.currentTimeMillis())) true
+                // F8, F9, F10 (báscula) y F12 (cobrar) en Vender.
+                else if (e.type == KeyEventType.KeyDown && fnKey(e.key) != 0 && com.vitrinapos.ui.FunctionKeys.press(fnKey(e.key))) true
                 else if (e.type == KeyEventType.KeyDown && e.key == Key.F11) {
                     if (full) leaveFull()
                     else {
@@ -144,3 +146,6 @@ private fun BoxScope.FullScreenNotice(times: Int, fullscreen: Boolean) {
 }
 
 private fun ByteArray.decodeToImageBitmap() = org.jetbrains.skia.Image.makeFromEncoded(this).toComposeImageBitmap()
+
+/** F8 → 8, F9 → 9, F10 → 10, F12 → 12; cualquier otra tecla → 0. */
+private fun fnKey(k: Key): Int = when (k) { Key.F8 -> 8; Key.F9 -> 9; Key.F10 -> 10; Key.F12 -> 12; else -> 0 }

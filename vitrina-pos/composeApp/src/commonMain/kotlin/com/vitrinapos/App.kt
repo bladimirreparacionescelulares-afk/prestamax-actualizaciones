@@ -269,6 +269,16 @@ private fun MainShell(app: AppState) {
     if (app.workspace == com.vitrinapos.ui.Workspace.PHARMACY) LaunchedEffect(Unit) { app.watchExpiringLots() }
     // Pantalla para clientes: la compra que se está cobrando sale en la TV (solo si está encendida).
     LaunchedEffect(Unit) { app.tvLive.run() }
+    // Báscula que escribe como teclado: lo que escribe (rápido y con Enter) es el peso, no va al buscador.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val mine: (String) -> Boolean = { text ->
+            if (app.liveScale.typed(text, app.settingsNow)) { app.scaleTyped = text to com.vitrinapos.data.Time.now(); true } else false
+        }
+        com.vitrinapos.ui.ScanWedge.weight = mine
+        // Solo se quita si sigue siendo el de esta pantalla (al volver a armar la app, el nuevo ya está puesto).
+        onDispose { if (com.vitrinapos.ui.ScanWedge.weight === mine) com.vitrinapos.ui.ScanWedge.weight = null }
+    }
+    if (app.typingWeight) com.vitrinapos.ui.screens.TypeWeightDialog()
     // Masajes: el código de una reserva ("R-7K3P") pasado por el lector abre la reserva.
     if (app.workspace == com.vitrinapos.ui.Workspace.SPA) {
         val spaScope = rememberCoroutineScope()
@@ -421,6 +431,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.DgiiReports -> DgiiReportsScreen()
         Screen.PayOnline -> PayOnlineScreen()
         Screen.ScaleLabels -> ScaleLabelsScreen()
+        Screen.ScaleDevice -> ScaleDeviceScreen()
         Screen.Employees -> EmployeesScreen()
         Screen.Accounting -> AccountingScreen()
         Screen.EmployeeAdvances -> AdvancesScreen()

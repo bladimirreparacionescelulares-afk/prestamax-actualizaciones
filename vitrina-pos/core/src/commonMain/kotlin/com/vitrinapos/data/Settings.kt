@@ -164,6 +164,19 @@ data class AppSettings(
     val liveScaleUnit: String = "lb",
     /** Decimales cuando la báscula manda el peso sin punto (0 = según la unidad: libras 2, kilos 3). */
     val liveScaleDecimals: Int = 0,
+    /**
+     * Cómo está conectada la báscula de este equipo: USB, SERIAL (cable serie / COM), BT (Bluetooth), NET (en la red)
+     * o KEYB (escribe como teclado). Vacío en los equipos de antes = cable serie.
+     */
+    val liveScaleLink: String = "",
+    /** Báscula en la red: dirección y puerto ("192.168.1.50:4001"). */
+    val liveScaleNet: String = "",
+    /** Tara (envase) por defecto, en la unidad de la báscula: se le quita a los productos que no tienen la suya. */
+    val liveScaleTare: Double = 0.0,
+    /** Mostrar el peso arriba en la pantalla de vender (la franja con Tara y Cero y los "Pesables"). */
+    val liveScaleBar: Boolean = true,
+    /** Mostrar el peso en la TV del cliente (junto con su compra en vivo). */
+    val liveScaleTv: Boolean = false,
     /** Lavadero: lo más que cubre el lavado gratis (centavos; 0 = el servicio completo). */
     val washStampCap: Long = 0,
     val modImei: Boolean = true,
@@ -357,6 +370,11 @@ data class AppSettings(
         "liveScaleFormat" to liveScaleFormat,
         "liveScaleUnit" to liveScaleUnit,
         "liveScaleDecimals" to liveScaleDecimals.toString(),
+        "liveScaleLink" to liveScaleLink,
+        "liveScaleNet" to liveScaleNet,
+        "liveScaleTare" to liveScaleTare.toString(),
+        "liveScaleBar" to liveScaleBar.toString(),
+        "liveScaleTv" to liveScaleTv.toString(),
         "washStampCap" to washStampCap.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
@@ -422,6 +440,7 @@ data class AppSettings(
             "labelPrinterId", "labelPrinterName", "labelLanguage", "labelDpi", "labelGap", "labelDarkness", "labelOffX", "labelOffY",
             "themeMode", "posView",
             "liveScaleOn", "liveScalePort", "liveScalePortName", "liveScaleProto", "liveScaleBaud", "liveScaleFormat", "liveScaleUnit", "liveScaleDecimals",
+            "liveScaleLink", "liveScaleNet", "liveScaleTare", "liveScaleBar", "liveScaleTv",
         )
 
         fun fromMap(m: Map<String, String>): AppSettings {
@@ -547,6 +566,11 @@ data class AppSettings(
                 liveScaleFormat = s("liveScaleFormat", d.liveScaleFormat).takeIf { it in LiveScale.formats } ?: d.liveScaleFormat,
                 liveScaleUnit = s("liveScaleUnit", d.liveScaleUnit).takeIf { it == "lb" || it == "kg" } ?: d.liveScaleUnit,
                 liveScaleDecimals = i("liveScaleDecimals", d.liveScaleDecimals).coerceIn(0, 3),
+                liveScaleLink = s("liveScaleLink", d.liveScaleLink).takeIf { it.isEmpty() || it in LiveScale.links } ?: d.liveScaleLink,
+                liveScaleNet = s("liveScaleNet", d.liveScaleNet).take(120),
+                liveScaleTare = m["liveScaleTare"]?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }?.let { Scale.round3(it) } ?: d.liveScaleTare,
+                liveScaleBar = b("liveScaleBar", d.liveScaleBar),
+                liveScaleTv = b("liveScaleTv", d.liveScaleTv),
                 washStampCap = m["washStampCap"]?.toLongOrNull()?.coerceAtLeast(0) ?: d.washStampCap,
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),

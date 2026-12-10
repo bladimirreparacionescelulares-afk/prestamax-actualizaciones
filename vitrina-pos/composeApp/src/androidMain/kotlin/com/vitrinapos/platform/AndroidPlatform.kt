@@ -232,6 +232,93 @@ class AndroidPlatform(private val context: Context) : Platform {
         }
     }
 
+    // ---------- Báscula: USB directa (HID) y Bluetooth (SPP, como puerto serie) ----------
+
+    /** Interfaz HID de un equipo USB que puede ser una báscula (no teclado ni ratón de arranque). */
+    private fun hidInterface(dev: android.hardware.usb.UsbDevice): android.hardware.usb.UsbInterface? =
+        (0 until dev.interfaceCount).map { dev.getInterface(it) }.firstOrNull { i ->
+            i.interfaceClass == android.hardware.usb.UsbConstants.USB_CLASS_HID && i.interfaceProtocol == 0 &&
+                (0 until i.endpointCount).any { e -> i.getEndpoint(e).direction == android.hardware.usb.UsbConstants.USB_DIR_IN }
+        }
+
+    @SuppressLint("MissingPermission")
+    override suspend fun scalePorts(link: String): List<PrinterDevice> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        when (link) {
+            com.vitrinapos.data.LiveScale.LINK_BT -> runCatching {
+                val a = adapter ?: return@runCatching emptyList()
+                if (!a.isEnabled) return@runCatching emptyList()
+                a.bondedDevices.orEmpty().filter { !isLikelyPrinter(it) }.map {
+                    PrinterDevice(com.vitrinapos.data.LiveScale.BT_PREFIX + it.address, it.name ?: it.address, "Bluetooth · ${it.address}")
+                }
+            }.getOrDefault(emptyList())
+            com.vitrinapos.data.LiveScale.LINK_USB -> {
+                val serial = serialPorts()
+                val hids = runCatching {
+                    usb.deviceList.values.filter { d -> serial.none { it.id == d.deviceName } && hidInterface(d) != null }.map { d ->
+                        val name = d.productName?.takeIf { it.isNotBlank() } ?: "Báscula USB"
+                        PrinterDevice(com.vitrinapos.data.LiveScale.HID_PREFIX + d.deviceName, "$name · USB directo", "USB %04X:%04X".format(d.vendorId, d.productId))
+                    }
+                }.getOrDefault(emptyList())
+                hids + serial
+            }
+            else -> serialPorts()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    override suspend fun openScale(link: String, id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link {
+        if (id.startsWith(com.vitrinapos.data.LiveScale.BT_PREFIX)) return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val a = adapter ?: throw IllegalStateException("Este equipo no tiene Bluetooth.")
+            if (!a.isEnabled) throw IllegalStateException("Enciende el Bluetooth del equipo.")
+            val device = a.getRemoteDevice(id.removePrefix(com.vitrinapos.data.LiveScale.BT_PREFIX))
+            runCatching { a.cancelDiscovery() }
+            val socket = runCatching { device.createRfcommSocketToServiceRecord(SPP).also { it.connect() } }.getOrElse {
+                runCatching {
+                    @Suppress("DiscouragedPrivateApi")
+                    val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    (m.invoke(device, 1) as BluetoothSocket).also { it.connect() }
+                }.getOrElse { throw IllegalStateException("No se pudo conectar con la báscula por Bluetooth. Revisa que esté encendida y emparejada.") }
+            }
+            val input = socket.inputStream
+            val output = socket.outputStream
+            object : com.vitrinapos.data.LiveScale.Link {
+                override fun write(bytes: ByteArray) { if (bytes.isNotEmpty()) { output.write(bytes); output.flush() } }
+                override fun read(maxMs: Int): ByteArray {
+                    // El Bluetooth no tiene tiempo límite al leer: se espera a que haya algo.
+                    val end = System.currentTimeMillis() + maxMs.coerceAtLeast(1)
+                    while (input.available() == 0 && System.currentTimeMillis() < end) Thread.sleep(10)
+                    val n = input.available().coerceAtMost(512)
+                    if (n <= 0) return ByteArray(0)
+                    val buf = ByteArray(n)
+                    val got = input.read(buf)
+                    return if (got > 0) buf.copyOf(got) else ByteArray(0)
+                }
+                override fun close() { runCatching { socket.close() } }
+            }
+        }
+        if (!id.startsWith(com.vitrinapos.data.LiveScale.HID_PREFIX)) return openSerial(id, baud, format)
+        val name = id.removePrefix(com.vitrinapos.data.LiveScale.HID_PREFIX)
+        val dev = usb.deviceList.values.firstOrNull { it.deviceName == name }
+            ?: usb.deviceList.values.firstOrNull { hidInterface(it) != null }
+            ?: throw IllegalStateException("No se ve la báscula USB. Conéctala con el cable OTG.")
+        if (!usb.hasPermission(dev) && !askUsb(dev)) throw IllegalStateException("Android no dio permiso para usar la báscula. Vuelve a intentarlo y toca Aceptar.")
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val itf = hidInterface(dev) ?: throw IllegalStateException("Ese equipo USB no es una báscula.")
+            val ep = (0 until itf.endpointCount).map { itf.getEndpoint(it) }.first { it.direction == android.hardware.usb.UsbConstants.USB_DIR_IN }
+            val conn = usb.openDevice(dev) ?: throw IllegalStateException("No se pudo abrir la báscula por USB.")
+            if (!conn.claimInterface(itf, true)) { conn.close(); throw IllegalStateException("No se pudo usar la báscula por USB.") }
+            object : com.vitrinapos.data.LiveScale.Link {
+                override fun write(bytes: ByteArray) {}
+                override fun read(maxMs: Int): ByteArray {
+                    val buf = ByteArray(ep.maxPacketSize.coerceAtLeast(8))
+                    val n = conn.bulkTransfer(ep, buf, buf.size, maxMs.coerceAtLeast(1))
+                    return if (n > 0) buf.copyOf(n) else ByteArray(0)
+                }
+                override fun close() { runCatching { conn.releaseInterface(itf) }; runCatching { conn.close() } }
+            }
+        }
+    }
+
     override fun scanFeedback(ok: Boolean) {
         runCatching { tone?.startTone(if (ok) android.media.ToneGenerator.TONE_PROP_BEEP else android.media.ToneGenerator.TONE_PROP_NACK, 120) }
         runCatching {

@@ -28,7 +28,8 @@ object DocPdf {
     private const val FOOT = 22f       // pie con "Página 1 de 2"
 
     /** [rate]: tasa de ITBIS de la línea (18, 16) cuando se sabe; con tasas distintas en el documento sale al lado del nombre. */
-    class Row(val code: String, val name: String, val qty: Double, val price: Long, val amount: Long, val exempt: Boolean = false, val rate: Double? = null)
+    /** [unit]: "lb", "kg"… en lo que se vende por peso (la cantidad sale con 3 decimales y la unidad). */
+    class Row(val code: String, val name: String, val qty: Double, val price: Long, val amount: Long, val exempt: Boolean = false, val rate: Double? = null, val unit: String = "")
 
     /** Bloque fiscal del e-CF: el QR de consulta de la DGII y sus datos al lado. */
     class Fiscal(val qr: String, val lines: List<String>, val warning: String? = null)
@@ -160,7 +161,7 @@ object DocPdf {
                     c.text(cols.num, base, "$n", 7.8f, false, SOFT, TextAlign.Right)
                     if (hasCodes) c.text(cols.code, base, ellipsize(c, r.code, 7.8f, false, cols.desc - cols.code - 6f), 7.8f, false, SOFT)
                     c.text(cols.desc, base, ellipsize(c, r.name + rateTag(r, mixedRates), 7.8f, false, cols.descMax), 7.8f, false, INK)
-                    c.text(cols.qty, base, r.qty.fmtQty(), 7.8f, false, INK, TextAlign.Right)
+                    c.text(cols.qty, base, if (r.unit.isNotEmpty()) com.vitrinapos.data.Scale.fmt3(r.qty) + " " + r.unit else r.qty.fmtQty(), 7.8f, false, INK, TextAlign.Right)
                     c.text(cols.price, base, Money.plain(r.price), 7.8f, false, INK, TextAlign.Right)
                     c.text(right, base, Money.plain(r.amount), 7.8f, false, INK, TextAlign.Right)
                     y += ROW

@@ -173,7 +173,7 @@ suspend fun com.vitrinapos.AppState.salePdf(saleId: Long): java.io.File? {
     return kotlinx.coroutines.withContext(platform.io) {
         val file = java.io.File(repo.docsDir, com.vitrinapos.pdf.SalePdf.fileName(sale, ecf))
         val pays = repo.salePays(saleId)
-        platform.writePdf(file) { c -> com.vitrinapos.pdf.SalePdf.draw(c, s, sale, items, client, ecf, repo.imageFile(s.logoPath), pays) }
+        platform.writePdf(file) { c -> com.vitrinapos.pdf.SalePdf.draw(c, s, sale, items, client, ecf, repo.imageFile(s.logoPath), pays, weightUnits()) }
         file
     }
 }
@@ -211,8 +211,8 @@ fun SaleDetailScreen(id: Long) {
     val missing by app.repo.missingTransferSales.collectAsState()
     val pending by app.repo.pendingTransfers.collectAsState()
     val pays by produceState(emptyList<com.vitrinapos.db.SalePay>(), id, refresh, sale.balance, missing, pending) { value = app.repo.salePays(id) }
-    val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId))
-        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays)
+    val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId), units = app.weightUnits())
+        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits())
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
     val returns by produceState(emptyList<com.vitrinapos.db.SaleReturn>(), id, refresh) { value = app.repo.returnsBySale(id) }
@@ -330,7 +330,7 @@ fun SaleDetailScreen(id: Long) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
-                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays)) { app.open(Screen.Settings) }
+                        app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits())) { app.open(Screen.Settings) }
                     }
                     SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
                     if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))

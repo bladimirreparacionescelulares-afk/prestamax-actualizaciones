@@ -115,8 +115,12 @@ internal fun settingsEntries(): List<SettingsEntry> = listOf(
         "etiquetas impresora de etiquetas tspl zpl", target = Screen.LabelPrinter, adminOnly = false) { app ->
         app.settingsNow.let { if (it.labelPrinterId.isNotBlank()) "${it.labelPrinter.language.title} · ${it.labelPrinterName}" else "Sin configurar" }
     },
-    SettingsEntry("bascula", Icons.Rounded.Scale, Color(0xFFF9A825), "Báscula", "", SETTINGS_GROUPS[1],
-        "bascula peso libra kilo etiqueta balanza", target = Screen.ScaleLabels, adminOnly = false) { app ->
+    SettingsEntry("bascula-caja", Icons.Rounded.Scale, Color(0xFF0F2A3F), "Báscula de esta caja", "", SETTINGS_GROUPS[1],
+        "bascula peso libra kilo balanza usb serie com bluetooth red teclado torrey toledo cas dibal digi mettler tara", target = Screen.ScaleDevice, adminOnly = false) { app ->
+        app.settingsNow.let { s -> if (s.liveScaleOn) "Conectada · " + app.liveScale.describe(s) else "Sin báscula conectada" }
+    },
+    SettingsEntry("bascula", Icons.Rounded.Scale, Color(0xFFF9A825), "Etiquetas de báscula", "", SETTINGS_GROUPS[1],
+        "bascula peso libra kilo etiqueta balanza codigo de barras", target = Screen.ScaleLabels, adminOnly = false) { app ->
         app.settingsNow.let { s ->
             listOfNotNull("Conectada a la caja".takeIf { s.liveScaleOn }, "Lee etiquetas".takeIf { s.scaleOn }).joinToString(" · ").ifBlank { "Productos por peso" }
         }

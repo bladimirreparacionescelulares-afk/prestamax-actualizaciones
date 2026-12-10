@@ -187,12 +187,17 @@ object CustomerTv {
     @Serializable
     data class LiveLine(val name: String, val qty: Double, val amount: Long)
 
-    /** La compra que se está cobrando. Nunca lleva el cliente, su cédula ni su número de afiliado: solo el nombre de la ARS. */
+    /**
+     * La compra que se está cobrando. Nunca lleva el cliente, su cédula ni su número de afiliado: solo el nombre de la ARS.
+     * [weight]: lo que marca la báscula de la caja ("1.250 lb"), si se eligió mostrarlo en la TV (vacío = no se muestra).
+     */
     @Serializable
     data class LiveCart(
         val state: String = OPEN, val lines: List<LiveLine> = emptyList(), val insurer: String = "", val covered: Long = 0,
-        val discount: Long = 0, val total: Long = 0,
+        val discount: Long = 0, val total: Long = 0, val weight: String = "",
     )
+
+    private val WEIGHT = Regex("""^\d{1,5}\.\d{3} (lb|kg|oz|g)$""")
 
     /** Lo que manda la caja: la compra y, si se usa, el turno que se está atendiendo. */
     @Serializable
@@ -210,12 +215,13 @@ object CustomerTv {
     data class Uploaded(val file: String, val size: Long, val kind: String)
 
     /** La compra del carrito para la TV: lo que paga el cliente ya con lo que cubre el seguro. */
-    fun cartFrom(lines: List<CartLine>, discount: Long, insurance: SaleInsurance?, total: Long): LiveCart {
+    fun cartFrom(lines: List<CartLine>, discount: Long, insurance: SaleInsurance?, total: Long, weight: String = ""): LiveCart {
         val covered = insurance?.covered?.coerceIn(0, total) ?: 0
+        val w = weight.takeIf { WEIGHT.matches(it) }.orEmpty()
         return LiveCart(
-            if (lines.isEmpty()) EMPTY else OPEN,
+            if (lines.isEmpty() && w.isEmpty()) EMPTY else OPEN,
             lines.take(40).map { LiveLine(it.name.take(60), it.qty, it.amount) },
-            insurance?.insurerName.orEmpty().take(40), covered, discount.coerceAtLeast(0), (total - covered).coerceAtLeast(0),
+            insurance?.insurerName.orEmpty().take(40), covered, discount.coerceAtLeast(0), (total - covered).coerceAtLeast(0), w,
         )
     }
 
@@ -224,5 +230,6 @@ object CustomerTv {
         c.state.takeIf { it in setOf(OPEN, PAID, EMPTY) } ?: EMPTY,
         c.lines.take(40).map { LiveLine(it.name.replace(Regex("[\\r\\n\\t]"), " ").trim().take(60), (it.qty * 1000).roundToLong() / 1000.0, it.amount) },
         c.insurer.trim().take(40), c.covered.coerceAtLeast(0), c.discount.coerceAtLeast(0), c.total.coerceAtLeast(0),
+        c.weight.trim().takeIf { WEIGHT.matches(it) }.orEmpty(),
     )
 }

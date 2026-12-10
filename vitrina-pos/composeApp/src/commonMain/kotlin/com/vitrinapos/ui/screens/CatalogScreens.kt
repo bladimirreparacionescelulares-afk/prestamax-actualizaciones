@@ -398,6 +398,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var unit by remember { mutableStateOf("und") }
     var scaleCode by remember { mutableStateOf("") }
     var shelfDays by remember { mutableStateOf("") }
+    // Venta por peso con la báscula conectada: tara del envase, peso mínimo y "Pesables".
+    var weigh by remember { mutableStateOf(com.vitrinapos.data.WeighInfo()) }
     // ITBIS del producto: 18 % (normal), 16 % (tasa reducida) o exento.
     var taxChoice by remember { mutableStateOf(com.vitrinapos.data.Itbis.Choice.NORMAL) }
     var trackStock by remember { mutableStateOf(true) }
@@ -431,6 +433,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 name = p.name; code = p.code; categoryId = p.categoryId; supplierId = p.supplierId
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
                 scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
+                weigh = com.vitrinapos.data.WeighInfo(p.weighTare, p.weighMin, p.weighQuick == 1L)
                 taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
                 trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
@@ -474,7 +477,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     val priceError = if (showErrors && price == null) "Escribe el precio" else if (price != null && price!! <= 0) "El precio debe ser mayor que cero" else null
     val codeError = if (duplicate) "Ya existe otro producto con este código" else null
 
-    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug)
+    val snapshot = listOf(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -504,6 +507,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                         shelfDays.toIntOrNull() ?: 0,
                     ),
                     drug = if (app.pharmaOn(s) && !isService) drug else null,
+                    weigh = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) weigh else com.vitrinapos.data.WeighInfo(),
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -699,7 +703,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
             }
             if (app.pharmaOn(s) && !isService && trackStock && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
             if (!isService) ProductScaleSection(unit, { unit = it }, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it },
-                products.filter { it.id != id }, price)
+                products.filter { it.id != id }, price, weigh, { weigh = it })
             if (isService || !com.vitrinapos.data.Scale.isWeight(unit)) DropdownField("Unidad", unit, units, { it }, { unit = it ?: "und" }, noneLabel = null)
             ProductTaxSection(taxChoice, { taxChoice = it }, price)
             TextInput(description, { description = it }, "Descripción (opcional)", singleLine = false, minLines = 2)

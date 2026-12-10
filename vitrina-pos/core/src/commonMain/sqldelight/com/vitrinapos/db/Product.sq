@@ -45,7 +45,11 @@ CREATE TABLE product (
   -- Medicamento controlado: '' no, PSICO, ESTUPE u OTRO (1.74).
   controlled TEXT NOT NULL DEFAULT '',
   -- ITBIS de este producto: NULL = la tasa del negocio (18 %), 16 = tasa reducida. Exento es taxable = 0 (49).
-  taxRate REAL
+  taxRate REAL,
+  -- Venta por peso con la báscula conectada: tara del envase, peso mínimo y si sale en "Pesables" (54).
+  weighTare REAL NOT NULL DEFAULT 0,
+  weighMin REAL NOT NULL DEFAULT 0,
+  weighQuick INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX product_code ON product(code);
@@ -61,6 +65,9 @@ UPDATE product SET washPlan = ? WHERE id = ?;
 
 setScale:
 UPDATE product SET scaleCode = ?, shelfDays = ? WHERE id = ?;
+
+setWeigh:
+UPDATE product SET weighTare = ?, weighMin = ?, weighQuick = ? WHERE id = ?;
 
 setDrug:
 UPDATE product SET activeIngredient = ?, strength = ?, dosageForm = ?, lab = ?, rxRequired = ?, controlled = ? WHERE id = ?;

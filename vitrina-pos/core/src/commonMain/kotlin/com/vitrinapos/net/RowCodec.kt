@@ -34,6 +34,7 @@ object RowCodec {
             "active" to L, "createdAt" to L, "updatedAt" to L, "isService" to L, "serialized" to L, "variantGroup" to S, "variantName" to S, "altCodes" to S,
             "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S, "washPrices" to S, "washPlan" to S, "scaleCode" to S, "shelfDays" to L,
             "activeIngredient" to S, "strength" to S, "dosageForm" to S, "lab" to S, "rxRequired" to L, "controlled" to S, "taxRate" to D,
+            "weighTare" to D, "weighMin" to D, "weighQuick" to L,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),

@@ -222,6 +222,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             insurance: com.vitrinapos.db.InsuranceAuth? = null,
             /** Formas de pago de la venta (pago combinado): cada una con su monto. Vacío = como antes, con la forma de la venta. */
             pays: List<com.vitrinapos.db.SalePay> = emptyList(),
+            /** Unidad de los productos que se venden por peso (id → "lb"): la cantidad sale "1.250 lb x 320.00/lb". */
+            units: Map<Long, String> = emptyMap(),
         ): Ticket {
             val t = of(s)
             val modern = t.design == Design.MODERN
@@ -262,6 +264,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             // Artículos. En farmacia, los exentos de ITBIS (medicamentos) llevan (E), como en la factura.
             val markExempt = !mixed && s.modInsurance && items.any { it.taxable == 0L }
             fun itemName(it: SaleItem) = if (markExempt && it.taxable == 0L) "${it.name} (E)" else it.name
+            // Venta por peso: la cantidad con sus 3 decimales y la unidad.
+            fun weightUnit(it: SaleItem) = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }
+            fun byWeight(it: SaleItem) = weightUnit(it)?.let { u -> "${com.vitrinapos.data.Scale.fmt3(it.qty)} $u x ${Money.plain(it.price)}/$u" }
             if (modern) { t.blank(); t.band("ARTÍCULOS", Align.Left) } else t.separator()
             if (!modern && !narrow) {
                 // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE; debajo, el código y el precio de cada uno.
@@ -272,7 +277,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                     val names = wrap(itemName(it), t.width - 6 - amountW)
                     t.raw(it.qty.fmtQty().padStart(4).take(4) + "  " + names.first().padEnd(t.width - 6 - amountW) + amount.padStart(amountW))
                     names.drop(1).forEach { n -> t.raw("      $n") }
-                    val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
+                    val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
                     if (detail.isNotEmpty()) t.indented(6, detail.joinToString(" · "))
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(6, "IMEI: $sn") }
                 }
@@ -281,7 +286,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 if (!modern) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
                 items.forEach {
                     t.left(itemName(it), if (modern) Style.Bold else Style.Normal)
-                    t.pair("  ${it.qty.fmtQty()} x ${Money.plain(it.price)}", Money.plain(Math.round(it.qty * it.price)) + mark(it))
+                    t.pair("  " + (byWeight(it) ?: "${it.qty.fmtQty()} x ${Money.plain(it.price)}"), Money.plain(Math.round(it.qty * it.price)) + mark(it))
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.left("  IMEI: $sn") }
                 }
             }

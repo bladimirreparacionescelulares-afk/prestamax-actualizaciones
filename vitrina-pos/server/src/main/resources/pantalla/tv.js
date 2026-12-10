@@ -387,7 +387,7 @@
   // ---------- Su compra y el turno, en vivo ----------
   function pintarVivo() {
     var c = vivo.cart;
-    var hay = !!(c && (c.lines.length || c.state === "PAID"));
+    var hay = !!(c && (c.lines.length || c.state === "PAID" || c.weight));
     var t1 = datos.template === 1;
     function total() { return el("div", "total", [el("span", "", ["Total"]), el("span", "", [datos.currency + " " + dinero(c.total)])]); }
     function ahorro(caja) { if (!t1 && c.covered > 0) caja.appendChild(el("div", "ahorro", ["🎉 Su seguro le ahorró " + datos.currency + " " + dinero(c.covered)])); }
@@ -407,11 +407,13 @@
         var mas = el("div", "mas muted");
         mas.hidden = true;
         if (lineas.length > max) { caja.dataset.antes = String(lineas.length - max); mas.hidden = false; mas.textContent = "+ " + (lineas.length - max) + " productos más"; lineas = lineas.slice(-max); }
+        // Lo que marca la báscula de la caja (si la caja eligió mostrarlo).
+        if (c.weight) caja.appendChild(el("div", "peso", [el("span", "", ["⚖ En la báscula"]), el("b", "", [c.weight])]));
         caja.appendChild(mas);
         caja.appendChild(lista(lineas.map(function (l) { return el("div", "linea", [el("span", "", [l.name + (cant(l.qty) !== 1 ? " x" + cant(l.qty) : "")]), el("span", "", [dinero(l.amount)])]); })));
         if (c.discount > 0) caja.appendChild(el("div", "linea cubre", [el("span", "", ["Descuento"]), el("span", "", ["-" + dinero(c.discount)])]));
         if (c.covered > 0) caja.appendChild(el("div", "linea cubre", [el("span", "", ["Cubre " + (c.insurer || "el seguro")]), el("span", "", ["-" + dinero(c.covered)])]));
-        caja.appendChild(total());
+        if (c.lines.length) caja.appendChild(total());
         ahorro(caja);
         if (caja.dataset.nota) caja.appendChild(el("div", "nota muted", ["Al terminar de cobrar vuelven las ofertas."]));
       }

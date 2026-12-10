@@ -8,6 +8,10 @@ import com.vitrinapos.data.CustomerTv
 import com.vitrinapos.data.Time
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -32,14 +36,31 @@ class TvLive(private val app: AppState) {
         return app.graph.cloud != null && s.tvCode.isNotBlank() && s.tvLiveCart && CustomerTv.showsLive(s.tvTemplate) && app.planHas("pantalla")
     }
 
-    /** Sigue el carrito mientras la app está abierta. */
+    /**
+     * Lo que marca la báscula para la TV ("1.250 lb"), si esta caja eligió mostrarlo: solo pesos quietos (mientras se
+     * mueve no se manda nada, así no se gasta internet), vacío en cero o sin báscula.
+     */
+    private fun weightFor(ui: LiveScaleService.Ui): String? {
+        val s = app.settingsNow
+        if (!s.liveScaleOn || !s.liveScaleTv || !ui.live) return ""
+        val r = ui.shown ?: return ""
+        return when (r.state) {
+            com.vitrinapos.data.LiveScale.State.STABLE -> com.vitrinapos.data.Scale.fmt3(r.weight) + " " + r.unit
+            com.vitrinapos.data.LiveScale.State.MOTION -> null
+            else -> ""
+        }
+    }
+
+    /** Sigue el carrito (y el peso de la báscula, si se muestra) mientras la app está abierta. */
     suspend fun run() {
-        snapshotFlow { Triple(app.cart.toList(), app.cartInsurance, app.cartDiscount) }.collectLatest { (lines, ins, discount) ->
+        val weights = app.liveScale.state.map { weightFor(it) }.filterNotNull().distinctUntilChanged()
+        combine(snapshotFlow { Triple(app.cart.toList(), app.cartInsurance, app.cartDiscount) }, weights) { c, w -> c to w }.collectLatest { (cart, weight) ->
+            val (lines, ins, discount) = cart
             delay(400)
             if (!enabled()) return@collectLatest
-            if (lines.isEmpty() && Time.now() - paidAt < 7_000) return@collectLatest
+            if (lines.isEmpty() && weight.isEmpty() && Time.now() - paidAt < 7_000) return@collectLatest
             val total = app.repo.totalsFor(lines, discount).total
-            send(CustomerTv.cartFrom(lines, discount, ins, total))
+            send(CustomerTv.cartFrom(lines, discount, ins, total, weight))
         }
     }
 

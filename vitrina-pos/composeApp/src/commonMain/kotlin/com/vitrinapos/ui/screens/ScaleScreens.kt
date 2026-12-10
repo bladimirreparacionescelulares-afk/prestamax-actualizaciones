@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -101,7 +102,8 @@ fun scaleLineText(app: AppState, line: com.vitrinapos.data.CartLine): String {
     val unit = p?.unit ?: "lb"
     val sym = app.settingsNow.currencySymbol
     return if (line.packQty != 1.0) "${Scale.fmt3(line.units)} $unit · precio de la etiqueta · ⚖"
-    else "${Scale.fmt3(line.qty)} $unit × ${Money.format(line.price, sym)} · ⚖ " + if (line.scale.startsWith("peso:")) "báscula" else "etiqueta"
+    else if (line.scale.startsWith("peso:")) "${Scale.fmt3(line.qty)} $unit × ${Money.plain(line.price)}/$unit"
+    else "${Scale.fmt3(line.qty)} $unit × ${Money.format(line.price, sym)} · ⚖ etiqueta"
 }
 
 @Composable
@@ -322,7 +324,7 @@ fun ScaleLabelsScreen() {
             if (maxWidth >= 900.dp) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(Modifier.weight(1.25f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LiveScaleCard(compact = false)
+                        LiveScaleSummaryCard()
                         if (labelsOpen) Labels()
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -335,52 +337,93 @@ fun ScaleLabelsScreen() {
                     Column(
                         Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) { LiveScaleCard(compact = true); Labels(); ProductsCard() }
+                    ) { LiveScaleSummaryCard(); Labels(); ProductsCard() }
                 }
             }
         }
     }
 }
 
-/** En el producto: "Se vende por peso" (unidad, código de báscula y días que dura). */
+/**
+ * En el producto: "Se vende por peso". Precio por libra o kilo, tara del envase, peso mínimo para vender, si sale en
+ * "Pesables" (la fila de Vender) y, para las etiquetas de báscula, su código y los días que dura.
+ */
 @Composable
 fun ProductScaleSection(
     unit: String, onUnit: (String) -> Unit,
     scaleCode: String, onScaleCode: (String) -> Unit,
     days: String, onDays: (String) -> Unit,
     otherProducts: List<Product>, price: Long?,
+    weigh: com.vitrinapos.data.WeighInfo = com.vitrinapos.data.WeighInfo(), onWeigh: (com.vitrinapos.data.WeighInfo) -> Unit = {},
 ) {
     val app = LocalAppState.current
     val s = app.settings
     val byWeight = Scale.isWeight(unit)
+    val u = Scale.norm(unit)
     val taken = scaleCode.toIntOrNull()?.let { n -> otherProducts.firstOrNull { it.active == 1L && it.scaleCode.toIntOrNull() == n } }
-    AppCard(padding = PaddingValues(14.dp)) {
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Se vende por peso", fontWeight = FontWeight.SemiBold)
-                Text("Libras o kilos, con su etiqueta de báscula", fontSize = 12.sp, color = AppTheme.extra.muted)
+                Text("Se vende por peso", fontWeight = FontWeight.ExtraBold)
+                Text("El precio es por libra o por kilo", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
             Switch(byWeight, { on ->
-                if (on) { onUnit(if (Scale.isWeight(unit)) Scale.norm(unit) else s.scaleUnit); if (scaleCode.isBlank()) onScaleCode(Scale.nextCode(otherProducts, s.scaleCodeLen)) }
-                else { onUnit("und"); onScaleCode("") }
+                if (on) {
+                    onUnit(if (Scale.isWeight(unit)) Scale.norm(unit) else s.liveScaleUnit.takeIf { s.liveScaleOn } ?: s.scaleUnit)
+                    if (scaleCode.isBlank()) onScaleCode(Scale.nextCode(otherProducts, s.scaleCodeLen))
+                    onWeigh(weigh.copy(quick = true))
+                } else { onUnit("und"); onScaleCode("") }
             })
         }
-        if (byWeight) {
-            Spacer(Modifier.height(8.dp))
-            Seg(listOf("lb" to "Libra (lb)", "kg" to "Kilo (kg)", "oz" to "Onza"), Scale.norm(unit), onUnit)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextInput(scaleCode, { onScaleCode(it.filter(Char::isDigit).take(6)) }, "Código de báscula", Modifier.weight(1f), keyboard = KeyboardType.Number,
-                    error = taken?.let { "Ya lo tiene ${it.name}" })
-                TextInput(days, { onDays(it.filter(Char::isDigit).take(3)) }, "Días que dura", Modifier.weight(1f), keyboard = KeyboardType.Number, placeholder = "Opcional")
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                (if (price != null && price > 0) "Precio por ${Scale.unitName(unit)}: ${Money.format(price, s.currencySymbol)}. " else "") +
-                    "Escribe este mismo código y precio en tu báscula (o usa Etiquetas de báscula → Exportar)." +
-                    if (!s.scaleOn) " Enciende \"Leer etiquetas de báscula\" en Más → Etiquetas de báscula." else "",
-                fontSize = 12.sp, color = AppTheme.extra.muted,
-            )
-        }
     }
+    if (!byWeight) return
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        @Composable
+        fun RowLine(label: String, last: Boolean = false, control: @Composable () -> Unit) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, fontSize = 15.sp, modifier = Modifier.weight(1f)); Spacer(Modifier.width(8.dp)); control()
+            }
+            if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
+        }
+        RowLine("Precio por") { InlinePick(u, listOf("lb", "kg", "oz"), { when (it) { "kg" -> "Kilo"; "oz" -> "Onza"; else -> "Libra" } }, onUnit) }
+        RowLine("Precio") {
+            Text(if (price != null && price > 0) "${Money.format(price, s.currencySymbol)} / $u" else "Escríbelo arriba", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
+                color = if (price != null && price > 0) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted)
+        }
+        RowLine("Tara del envase") { InlineNumber(weigh.tare, { onWeigh(weigh.copy(tare = it)) }, u) }
+        RowLine("Peso mínimo para vender") { InlineNumber(weigh.min, { onWeigh(weigh.copy(min = it)) }, u) }
+        RowLine("Mostrar en \"Pesables\"") { Switch(weigh.quick, { onWeigh(weigh.copy(quick = it)) }) }
+        RowLine("Código de báscula (etiquetas)") {
+            InlineDigits(scaleCode, { onScaleCode(it.filter(Char::isDigit).take(6)) }, "Opcional")
+        }
+        RowLine("Días que dura (etiqueta)", last = true) { InlineDigits(days, { onDays(it.filter(Char::isDigit).take(3)) }, "—") }
+    }
+    taken?.let { Text("El código de báscula ${scaleCode} ya lo tiene ${it.name}", fontSize = 12.sp, color = AppTheme.extra.danger) }
+    val other = if (u == "kg") "libras" else "kilos"
+    val mine = when (u) { "kg" -> "kilos"; "oz" -> "onzas"; else -> "libras" }
+    Text(
+        "Si la báscula pesa en $other, la caja lo convierte sola a $mine." +
+            (if (s.scaleOn) " Para las etiquetas, escribe este mismo código y precio en tu báscula." else ""),
+        fontSize = 12.5.sp, color = AppTheme.extra.muted,
+    )
+}
+
+/** Un número corto que se escribe en el sitio (código de báscula, días). */
+@Composable
+private fun InlineDigits(value: String, onChange: (String) -> Unit, placeholder: String) {
+    androidx.compose.foundation.text.BasicTextField(
+        value, onChange, singleLine = true,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number),
+        textStyle = androidx.compose.ui.text.TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = Modifier.width(92.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterEnd) {
+                if (value.isEmpty()) Text(placeholder, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AppTheme.extra.muted)
+                inner()
+            }
+        },
+    )
 }

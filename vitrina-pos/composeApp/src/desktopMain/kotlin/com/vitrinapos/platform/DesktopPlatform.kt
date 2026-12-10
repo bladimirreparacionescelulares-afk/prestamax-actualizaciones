@@ -198,6 +198,65 @@ class DesktopPlatform : Platform {
             }
         }
 
+    // ---------- Báscula: USB directa (HID), USB-serie y Bluetooth (como puerto COM) ----------
+
+    /** hidapi (con hid4java): se arranca la primera vez que se busca una báscula USB. */
+    private val hid: org.hid4java.HidServices? by lazy {
+        runCatching {
+            val spec = org.hid4java.HidServicesSpecification().apply {
+                setAutoStart(false); setAutoDataRead(false); setScanMode(org.hid4java.ScanMode.NO_SCAN)
+            }
+            org.hid4java.HidManager.getHidServices(spec)
+        }.getOrNull()
+    }
+
+    /** Básculas USB directas: los equipos HID de la página de uso 0x8D ("báscula de punto de venta"). */
+    private fun hidScales(): List<org.hid4java.HidDevice> = runCatching {
+        val h = hid ?: return emptyList()
+        h.scan()
+        h.attachedHidDevices.filter { it.usagePage == 0x8D }
+    }.getOrDefault(emptyList())
+
+    private fun hidName(d: org.hid4java.HidDevice) = listOfNotNull(d.manufacturer?.trim()?.ifBlank { null }, d.product?.trim()?.ifBlank { null })
+        .joinToString(" ").ifBlank { "Báscula USB" }
+
+    override suspend fun scalePorts(link: String): List<PrinterDevice> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val serial = serialPorts()
+        when (link) {
+            com.vitrinapos.data.LiveScale.LINK_USB -> {
+                val hids = hidScales().map { d ->
+                    PrinterDevice(com.vitrinapos.data.LiveScale.HID_PREFIX + d.path, "${hidName(d)} · USB directo", "USB %04X:%04X".format(d.vendorId, d.productId))
+                }
+                // USB-serie: los puertos que dicen USB (CH340, Prolific, FTDI…); si ninguno lo dice, todos.
+                val usb = serial.filter { it.name.contains("usb", true) || it.detail.contains("usb", true) || it.id.contains("usb", true) || it.id.contains("ACM") }
+                hids + usb.ifEmpty { serial }.map { it.copy(name = it.name + " · USB-serie") }
+            }
+            // En la computadora la báscula Bluetooth emparejada sale como un puerto COM ("Serie estándar sobre Bluetooth").
+            com.vitrinapos.data.LiveScale.LINK_BT -> serial.sortedByDescending { it.name.contains("bluetooth", true) || it.detail.contains("bluetooth", true) }
+            else -> serial
+        }
+    }
+
+    override suspend fun openScale(link: String, id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link {
+        if (!com.vitrinapos.data.LiveScale.isHidPort(id)) return openSerial(id, baud, format)
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val path = id.removePrefix(com.vitrinapos.data.LiveScale.HID_PREFIX)
+            val dev = hidScales().firstOrNull { it.path == path } ?: hidScales().firstOrNull()
+                ?: throw IllegalStateException("No se ve la báscula USB. Revisa el cable y vuelve a conectarla.")
+            if (!dev.isOpen && !dev.open()) throw IllegalStateException("No se pudo abrir la báscula USB. Cierra otro programa que la esté usando.")
+            object : com.vitrinapos.data.LiveScale.Link {
+                override fun write(bytes: ByteArray) {}
+                override fun read(maxMs: Int): ByteArray {
+                    val buf = ByteArray(64)
+                    val n = dev.read(buf, maxMs.coerceAtLeast(1))
+                    if (n < 0) throw java.io.IOException(dev.lastErrorMessage ?: "Se desconectó la báscula USB")
+                    return if (n > 0) buf.copyOf(n) else ByteArray(0)
+                }
+                override fun close() { runCatching { dev.close() } }
+            }
+        }
+    }
+
     override fun scanFeedback(ok: Boolean) {
         runCatching { Toolkit.getDefaultToolkit().beep() }
     }

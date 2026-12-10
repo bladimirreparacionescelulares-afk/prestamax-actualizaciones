@@ -131,7 +131,7 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         return true
     }
     // Producto por peso con la báscula conectada: se pesa.
-    if (weighsLive(p)) { weighing = p.id; return true }
+    if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; return true }
     if (addToCart(p)) toast("Agregado: ${p.fullName}")
     return true
 }
@@ -160,6 +160,24 @@ fun PosScreen(wide: Boolean) {
             if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = code))
         }
     }
+    // Báscula conectada: la franja del peso arriba (con Tara y Cero) y los "Pesables". Mientras se ve, la báscula queda abierta.
+    val bar = app.scaleBarOn(s)
+    androidx.compose.runtime.DisposableEffect(bar) {
+        if (bar) app.liveScale.acquire(app.settingsNow)
+        onDispose { if (bar) app.liveScale.release() }
+    }
+    // Teclas de la computadora: F9 Tara, F10 Cero, F8 Escribir peso y F12 Cobrar.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val stop = com.vitrinapos.ui.FunctionKeys.listen { n ->
+            if (n == 12) { if (app.cart.isNotEmpty() && app.weighing == null) app.open(Screen.Checkout); app.cart.isNotEmpty() } else app.scaleKey(n)
+        }
+        onDispose { stop() }
+    }
+    // Lo que escribió la báscula de teclado no se queda en el buscador.
+    androidx.compose.runtime.LaunchedEffect(app.scaleTyped) {
+        val t = app.scaleTyped?.first ?: return@LaunchedEffect
+        if (query.endsWith(t)) query = query.removeSuffix(t).trimEnd()
+    }
     val listView = app.settings.posView == "LIST"
     // Se calcula solo cuando cambian los productos, la búsqueda o la categoría (no en cada toque del carrito).
     val list = remember(products, query, category) {
@@ -173,6 +191,12 @@ fun PosScreen(wide: Boolean) {
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
+            if (bar) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+                ScaleStrip(wide)
+                Spacer(Modifier.height(12.dp))
+                PesablesSection(wide, products)
+                if (wide) Text("Todos los productos", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.padding(top = 12.dp))
+            }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 SearchBox(
                     query, { query = it }, if (app.pharmaOn(s)) "Nombre, código o principio activo" else if (scanner != null) "Buscar por nombre o código" else "Buscar o escanear código (lector USB)",
@@ -216,6 +240,7 @@ fun PosScreen(wide: Boolean) {
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (bar && !wide && app.cart.isNotEmpty()) item(key = "pesado") { ScaleCartPreview() }
                         items(list, key = { it.id }) { p ->
                             val group = if (query.isBlank() && p.variantGroup.isNotBlank()) products.filter { it.variantGroup == p.variantGroup } else emptyList()
                             if (group.size > 1) ProductListRow(p, group.sumOf { app.qtyInCart(it.id) }, variants = group.size, onAdd = { app.variantPicker = p.variantGroup }, onEdit = {})
@@ -232,6 +257,7 @@ fun PosScreen(wide: Boolean) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        if (bar && !wide && app.cart.isNotEmpty()) item(key = "pesado", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { ScaleCartPreview() }
                         items(list, key = { it.id }) { p ->
                             val group = if (query.isBlank() && p.variantGroup.isNotBlank()) products.filter { it.variantGroup == p.variantGroup } else emptyList()
                             if (group.size > 1) VariantTile(p, group, group.sumOf { app.qtyInCart(it.id) }) { app.variantPicker = p.variantGroup }
@@ -451,7 +477,7 @@ private fun CartPanel(app: AppState) {
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
-        ) { Text("Cobrar ${Money.format(totals.total, s.currencySymbol)}", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        ) { Text("Cobrar ${Money.format(totals.total, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         if (app.cart.isNotEmpty()) TextButton(onClick = { app.clearCart() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Vaciar carrito") }
     }
     if (pickClient) {
@@ -732,7 +758,7 @@ fun CheckoutScreen() {
                 val sale = app.repo.saleById(saleId)
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
                 if (sale != null) app.print(Ticket.forSale(app.settingsNow, sale, app.repo.saleItems(saleId), ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
-                    pays = app.repo.salePays(saleId)))
+                    pays = app.repo.salePays(saleId), units = app.weightUnits()))
             }
             busy = false
             if (app.current != Screen.Checkout) { app.toast("Venta guardada"); return@launch }

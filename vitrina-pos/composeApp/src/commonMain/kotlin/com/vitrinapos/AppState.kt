@@ -163,6 +163,8 @@ sealed interface Screen {
     /** Cobros en línea: conectar Azul o CardNET y qué se cobra. */
     data object PayOnline : Screen
     data object ScaleLabels : Screen
+    /** Ajustes → Báscula de esta caja: cómo está conectada, la marca y el peso en vivo. */
+    data object ScaleDevice : Screen
     data object Employees : Screen
     data object Accounting : Screen
     data object EmployeeAdvances : Screen
@@ -586,6 +588,69 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Con la báscula conectada encendida, un producto por libra/kilo/onza se pesa en vez de sumar 1. */
     fun weighsLive(p: Product): Boolean = settingsNow.liveScaleOn && p.serialized != 1L && com.vitrinapos.data.Scale.isWeight(p.unit)
 
+    /** Unidad de los productos que se venden por peso (para el ticket: "1.250 lb x 320.00/lb"). */
+    fun weightUnits(): Map<Long, String> =
+        repo.products.value.filter { com.vitrinapos.data.Scale.isWeight(it.unit) }.associate { it.id to com.vitrinapos.data.Scale.norm(it.unit) }
+
+    /** La franja del peso arriba en Vender (báscula encendida y "Mostrar el peso en la pantalla de cobrar"). */
+    fun scaleBarOn(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = s.liveScaleOn && s.liveScaleBar
+
+    /** El último peso quieto que ya se agregó (la cuenta de la báscula): el mismo peso no entra dos veces seguidas. */
+    var usedSettle by mutableStateOf(-1)
+
+    /** Cuánto espera la ventana de pesar con el peso quieto antes de agregarlo sola (para que se vea). */
+    var weighAutoMs = 700L
+
+    /** Peso escrito a mano con "Escribir peso" (F8), en la unidad de la báscula: entra con el próximo producto que se toque. */
+    var typedWeight by mutableStateOf<Double?>(null)
+
+    /** Se está escribiendo un peso a mano (ventana de F8). */
+    var typingWeight by mutableStateOf(false)
+
+    /** Lo último que escribió la báscula de teclado (para quitarlo del buscador si cayó ahí). */
+    var scaleTyped by mutableStateOf<Pair<String, Long>?>(null)
+
+    /** Lo que se cobraría de [p] con lo que marca ahora la báscula (null si no está dando el peso). */
+    fun weighCalc(p: Product, ui: LiveScaleService.Ui = liveScale.state.value): com.vitrinapos.data.Weigh.Calc? {
+        val r = ui.zeroed?.takeIf { ui.live } ?: return null
+        val s = settingsNow
+        return com.vitrinapos.data.Weigh.calc(r, p.unit, ui.tare, p.weighTare, s.liveScaleTare, s.liveScaleUnit)
+    }
+
+    /**
+     * Tocar un pesable o escanear su código con la franja del peso a la vista: entra con el peso de la báscula si está
+     * quieto, es nuevo y llega al mínimo del producto. true = ya se agregó (o se avisó por qué no); false = abrir la ventana.
+     */
+    fun weighNow(p: Product): Boolean {
+        val s = settingsNow
+        if (!scaleBarOn(s)) return false
+        typedWeight?.let { w ->
+            val wt = com.vitrinapos.data.Scale.round3(com.vitrinapos.data.Scale.convert(w, s.liveScaleUnit, p.unit))
+            if (p.weighMin > 0 && wt + 1e-9 < p.weighMin) return false
+            if (addWeighed(p, wt, fromScale = false)) typedWeight = null
+            return true
+        }
+        val ui = liveScale.state.value
+        if (!ui.live || ui.settle == usedSettle) return false
+        val c = weighCalc(p, ui) ?: return false
+        val v = com.vitrinapos.data.Weigh.verdict(c, p.weighMin)
+        if (v !is com.vitrinapos.data.Weigh.Verdict.Ok) return false
+        if (addWeighed(p, v.weight, fromScale = true)) usedSettle = ui.settle
+        return true
+    }
+
+    /** Teclas de la franja en la computadora: F9 Tara, F10 Cero, F8 Escribir peso. true si se usó la tecla. */
+    fun scaleKey(n: Int): Boolean {
+        if (!scaleBarOn()) return false
+        when (n) {
+            9 -> toast(liveScale.tareNow())
+            10 -> toast(liveScale.zeroNow())
+            8 -> { if (weighing == null) typingWeight = true else return false }
+            else -> return false
+        }
+        return true
+    }
+
     /** Agrega lo que se pesó: una línea propia con ese peso (no se junta con otras ni se cambia a mano sin permiso). */
     fun addWeighed(p: Product, weight: Double, fromScale: Boolean): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
@@ -601,7 +666,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Toque en un producto de Vender: si tiene presentaciones se elige cuál; si no, se agrega una unidad. */
     fun tapProduct(p: Product) {
-        if (weighsLive(p)) { weighing = p.id; return }
+        if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; return }
         if (p.packs.isNotEmpty() && com.vitrinapos.data.Packs.presentations(p).isNotEmpty() && p.serialized != 1L) packPicker = p.id else addToCart(p)
     }
 
@@ -1058,6 +1123,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Reports, Screen.DgiiReports, is Screen.Dgii606 -> listOf(Permission.REPORTS)
         Screen.PayOnline -> listOf(Permission.SETTINGS)
         Screen.ScaleLabels -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
+        // La báscula es de cada equipo (como la impresora): la puede conectar quien vende.
+        Screen.ScaleDevice -> listOf(Permission.SETTINGS, Permission.SELL)
         Screen.Employees, is Screen.EmployeeAttendance, is Screen.Severance -> listOf(Permission.USERS)
         Screen.Accounting -> listOf(Permission.REPORTS)
         Screen.EmployeeAdvances, Screen.EmployeeVacations -> listOf(Permission.USERS)

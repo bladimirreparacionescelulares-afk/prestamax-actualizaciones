@@ -56,6 +56,17 @@ interface Platform : CorePlatform {
     suspend fun openSerial(id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link =
         throw IllegalStateException("Este equipo no puede conectar básculas por cable.")
 
+    /**
+     * Básculas que se ven por esa forma de conexión ([com.vitrinapos.data.LiveScale.LINK_USB], LINK_SERIAL o LINK_BT):
+     * por USB, las USB-serie y las USB directas (HID, con id "hid:…"); por cable serie, los puertos COM; por Bluetooth,
+     * las emparejadas (en la computadora salen como puerto COM). Vacío si este sistema no tiene.
+     */
+    suspend fun scalePorts(link: String): List<PrinterDevice> =
+        if (link == com.vitrinapos.data.LiveScale.LINK_SERIAL || link == com.vitrinapos.data.LiveScale.LINK_USB) serialPorts() else emptyList()
+
+    /** Abre la báscula de [scalePorts] (por la red y por teclado no pasa por aquí). */
+    suspend fun openScale(link: String, id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link = openSerial(id, baud, format)
+
     /** Pitido (y vibración en el celular) al escanear: [ok] = encontrado. */
     fun scanFeedback(ok: Boolean)
 

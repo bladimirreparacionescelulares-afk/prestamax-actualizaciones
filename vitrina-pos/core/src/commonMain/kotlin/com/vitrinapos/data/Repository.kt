@@ -206,6 +206,8 @@ data class ProductDraft(
     val washPlan: WashPlan? = null,
     /** Báscula: código de báscula y días que dura. null = no se tocan. */
     val scale: ScaleInfo? = null,
+    /** Venta por peso con la báscula conectada: tara, peso mínimo y "Pesables". null = no se tocan (equipos anteriores). */
+    val weigh: WeighInfo? = null,
     /** Farmacia: principio activo, concentración, forma, laboratorio y receta. null = no se tocan. */
     val drug: DrugInfo? = null,
     /**
@@ -1695,6 +1697,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     ?.let { throw RuleException("El código de báscula $c ya lo tiene \"${it.name}\"") }
             }
             db.productQueries.setScale(c, sc.days.coerceIn(0, 365).toLong(), id)
+        }
+        d.weigh?.let { w ->
+            val byWeight = Scale.isWeight(d.unit) && !d.isService
+            if (w.tare < 0 || w.min < 0) throw RuleException("La tara y el peso mínimo no pueden ser negativos")
+            db.productQueries.setWeigh(
+                if (byWeight) Scale.round3(w.tare.coerceAtMost(1000.0)) else 0.0,
+                if (byWeight) Scale.round3(w.min.coerceAtMost(100_000.0)) else 0.0,
+                if (byWeight && w.quick) 1 else 0, id,
+            )
         }
         d.washPrices?.let { w ->
             if (w.prices.values.any { it < 0 }) throw RuleException("Los precios no pueden ser negativos")
