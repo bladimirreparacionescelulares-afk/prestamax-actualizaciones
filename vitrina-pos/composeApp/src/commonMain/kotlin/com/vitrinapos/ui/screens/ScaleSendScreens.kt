@@ -53,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -195,8 +196,15 @@ fun ScaleSendScreen() {
         ScaleSendPreview.job?.let { job = it }
     }
 
-    fun toggle(id: Long) { pickedState = if (id in picked) picked - id else picked + id }
-    fun markAll() { pickedState = if (sendable.all { it.product.id in picked }) emptySet() else sendable.map { it.product.id }.toSet() }
+    // Se lee lo marcado en el momento del toque (no lo que había al dibujar): Compose puede guardar el toque viejo de una
+    // fila y, con la lista vieja, marcar uno desmarcaba el anterior.
+    val rowsNow by rememberUpdatedState(rows)
+    fun currentPicked() = pickedState ?: ScaleSend.defaultPicked(rowsNow)
+    fun toggle(id: Long) { val cur = currentPicked(); pickedState = if (id in cur) cur - id else cur + id }
+    fun markAll() {
+        val cur = currentPicked(); val ids = rowsNow.filter { it.problem == null }.map { it.product.id }.toSet()
+        pickedState = if (ids.isNotEmpty() && ids.all { it in cur }) emptySet() else ids
+    }
 
     /** Lo marcado, con número para los que no tenían (null si no hay nada que mandar). */
     fun picks(): List<Pair<ScaleSend.Row, com.vitrinapos.data.ScaleItem>>? {
@@ -414,7 +422,8 @@ private fun DeskTable(rows: List<ScaleSend.Row>, picked: Set<Long>, prefix: Stri
             StatusTag(ScaleSend.Status.PRICE); Spacer(Modifier.width(6.dp))
             StatusTag(ScaleSend.Status.NEW); Spacer(Modifier.width(6.dp))
             StatusTag(ScaleSend.Status.SAME); Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onAll, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Marcar todos", fontWeight = FontWeight.Bold) }
+            val all = rows.filter { it.problem == null }.let { l -> l.isNotEmpty() && l.all { it.product.id in picked } }
+            TextButton(onClick = onAll, contentPadding = PaddingValues(horizontal = 6.dp)) { Text(if (all) "Desmarcar todos" else "Marcar todos", fontWeight = FontWeight.Bold) }
         }
         if (rows.isEmpty()) {
             Text("Todavía no hay productos por peso. En un producto, enciende \"Se vende por peso\" (libra, kilo u onza).", fontSize = 13.sp, color = AppTheme.extra.muted,
@@ -724,8 +733,17 @@ fun ScaleIpCard() {
         Text("Con su IP, Vitrina le manda los productos directo, sin MKPLU. La báscula y este equipo deben estar en la misma red (192.168.1.x).",
             fontSize = 12.5.sp, color = AppTheme.extra.muted)
         Spacer(Modifier.height(8.dp))
-        com.vitrinapos.ui.components.TextInput(ip, { v -> ip = v.filter { it.isDigit() || it == '.' }.take(15); result = null }, "IP de la báscula",
-            keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, placeholder = "192.168.1.150", error = problem)
+        // El campo de la IP resaltado (antes se perdía entre lo blanco de la tarjeta).
+        val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary
+        Column(Modifier.fillMaxWidth().background(accent.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .border(2.dp, accent.copy(alpha = if (ip.isBlank()) 0.85f else 0.45f), RoundedCornerShape(16.dp)).padding(12.dp)) {
+            Text("IP de la báscula", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp, color = accent)
+            Text("Está en el menú de red de la báscula. Ejemplo: 192.168.1.150", fontSize = 12.sp, color = AppTheme.extra.muted)
+            Spacer(Modifier.height(6.dp))
+            com.vitrinapos.ui.components.TextInput(ip, { v -> ip = v.filter { it.isDigit() || it == '.' }.take(15); result = null }, "Escribe la IP aquí",
+                keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, placeholder = "192.168.1.150", error = problem,
+                modifier = Modifier.fillMaxWidth().background(androidx.compose.material3.MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)))
+        }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (changed) Button(onClick = {
