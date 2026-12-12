@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -166,6 +167,8 @@ fun CatalogScreen() {
                     selecting = !selecting; selected.clear()
                 }
                 SquareIconButton(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, "Cambiar vista") { grid = !grid }
+                // Editar en hoja: muchos precios y existencias a la vez, como en Excel.
+                if (app.platform.isDesktop && products.isNotEmpty() && (canEdit || app.can(com.vitrinapos.data.Permission.ADJUST_STOCK))) SquareIconButton(Icons.Rounded.TableChart, "Editar en hoja") { app.open(Screen.ProductSheet) }
                 SquareIconButton(Icons.Rounded.QrCode2, "Etiquetas") { app.open(Screen.Labels) }
                 SquareIconButton(Icons.Rounded.MoveToInbox, "Entrada de mercancía") { app.open(Screen.StockEntry()) }
                 // Escanear y crear: en la computadora, a la vista (con el lector se cargan muchos productos seguidos).
@@ -177,6 +180,7 @@ fun CatalogScreen() {
                         // 1.87: escanear y las plantillas son del módulo "escanear" (con candado si el plan no lo trae).
                         val scanLock: @Composable (() -> Unit)? = if (app.planHas(com.vitrinapos.data.PlanModules.SCAN)) null else ({ PlanLockIcon() })
                         androidx.compose.material3.DropdownMenuItem({ Text("Escanear y crear") }, { menu = false; app.open(Screen.ScanCreate) }, trailingIcon = scanLock)
+                        if (products.isNotEmpty()) androidx.compose.material3.DropdownMenuItem({ Text("Editar en hoja") }, { menu = false; app.open(Screen.ProductSheet) })
                         androidx.compose.material3.DropdownMenuItem({ Text("Importar productos (Excel, CSV, TXT)") }, { menu = false; app.open(Screen.ImportProducts) })
                         androidx.compose.material3.DropdownMenuItem({ Text("Exportar productos") }, { menu = false; app.open(Screen.ExportProducts) })
                         // Plantillas: una lista de productos comunes de su tipo de negocio, y luego ponerles precio.

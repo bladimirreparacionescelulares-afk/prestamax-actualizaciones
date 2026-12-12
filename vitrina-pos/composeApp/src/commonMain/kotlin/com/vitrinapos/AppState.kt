@@ -67,6 +67,8 @@ sealed interface Screen {
     data class LoadTemplate(val preset: String? = null) : Screen
     /** Poner precios a lo que se cargó de una plantilla (y a lo que está en 0). */
     data object SetPrices : Screen
+    /** Editar en hoja (18-B): cambiar precios, costos y existencias de muchos productos como en Excel. */
+    data object ProductSheet : Screen
     data object Purchases : Screen
     data class PurchaseDetail(val id: Long) : Screen
     data object StockCount : Screen
@@ -573,7 +575,14 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return false
     }
 
+    /** La pestaña a la que se quería ir cuando se preguntó "Salir sin guardar" (desde el menú). */
+    var leaveTo by mutableStateOf<Screen?>(null)
+
     fun selectTab(t: Screen) {
+        // Con cambios sin guardar en una pantalla abierta, primero se pregunta (como al volver atrás).
+        val open = unsaved
+        if (open != null && open in stack && !confirmLeave) { leaveTo = t; confirmLeave = true; return }
+        confirmLeave = false; leaveTo = null
         stack.clear(); unsaved = null; mainMenuOpen = false; moduleMenuOpen = false
         // Farmacia, lavadero y masajes trabajan siempre en su módulo: su inicio es el del módulo y no hay menú del programa.
         val closed = closedWorkspace()
@@ -1346,6 +1355,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.StockMoves, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, is Screen.ProductUnits -> listOf(Permission.ADJUST_STOCK)
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> listOf(Permission.PURCHASES)
         Screen.Inventory -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
+        Screen.ProductSheet -> listOf(Permission.CATALOG_EDIT, Permission.ADJUST_STOCK)
         Screen.Activity -> listOf(Permission.AUDIT)
         is Screen.MergeProducts, Screen.ImportProducts, Screen.ExportProducts, Screen.ScanCreate, is Screen.LoadTemplate, Screen.SetPrices -> listOf(Permission.CATALOG_EDIT)
         Screen.ImeiSearch -> listOf(Permission.ADJUST_STOCK, Permission.SALES_HISTORY)

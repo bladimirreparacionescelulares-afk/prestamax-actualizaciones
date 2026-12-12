@@ -38,6 +38,15 @@ sealed class Op {
     data class SetProductsTax(val ids: List<Long>, val taxable: Boolean, val rate: Double?, val user: String = "") : Op()
 
     /**
+     * Editar en hoja (18-B): lo que se cambió en muchos productos, todo junto (se guarda todo o nada). Las existencias se
+     * guardan como ajuste con [reason] ("Conteo", "Mercancía dañada"…; en el kardex sale "Conteo (hoja)"). Si un producto
+     * cambió en otra caja desde que se cargó la hoja (su [SheetChange.was]), no se guarda nada y se dice cuál; [offline]
+     * (lo que esperó en la cola sin internet) se guarda igual, como un cambio normal del producto.
+     */
+    @Serializable @SerialName("productsSheet")
+    data class EditProductsBatch(val items: List<SheetChange>, val reason: String = "", val user: String = "", val offline: Boolean = false) : Op()
+
+    /**
      * Ajuste de existencias a [newStock]. [expected]: la existencia que se veía al ajustar (null en equipos viejos). Si viene,
      * se aplica la diferencia: lo que otras cajas vendieron mientras tanto (por ejemplo, con el ajuste esperando sin internet) no se borra.
      */

@@ -58,6 +58,7 @@ object HelpLinks {
         Screen.ScanCreate -> "4.9"
         is Screen.LoadTemplate -> "4.10"
         Screen.SetPrices -> "4.11"
+        Screen.ProductSheet -> "4.13"
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> "4.5"
         Screen.Inventory, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, Screen.StockMoves -> "4.6"
         is Screen.Warehouses, is Screen.MoveStock, Screen.Transfers, Screen.NewTransfer -> "4.7"

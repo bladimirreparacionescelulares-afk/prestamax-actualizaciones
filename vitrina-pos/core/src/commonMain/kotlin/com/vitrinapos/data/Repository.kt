@@ -1014,6 +1014,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         }
                         JsonPrimitive(n)
                     }
+                    is Op.EditProductsBatch -> JsonPrimitive(editSheetLocal(op, now))
                     is Op.EnsureCodes -> {
                         val out = LinkedHashMap<String, JsonElement>()
                         for (id in op.ids) {
@@ -1932,6 +1933,81 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (d.areaId != null) db.areaQueries.setProductArea(checkArea(d.areaId), now, d.id)
             d.id
         }
+    }
+
+    /**
+     * Editar en hoja (dentro de la transacción): todo o nada. Revisa primero todos los productos (que existan, que no
+     * hayan cambiado en otra caja, códigos, precios) y después guarda; las existencias quedan como ajuste con su motivo.
+     */
+    private fun editSheetLocal(op: Op.EditProductsBatch, now: Long): Int {
+        val items = op.items.filter { it != SheetChange(it.id, was = it.was) }
+        if (items.isEmpty()) throw RuleException("No hay cambios que guardar")
+        if (items.size > 5_000) throw RuleException("Son demasiados productos para guardar de una vez (máximo 5,000)")
+        if (items.map { it.id }.toSet().size != items.size) throw RuleException("Un producto viene dos veces en la hoja")
+        val business = settings.value.taxRate
+        val stockChanges = items.any { it.stock != null }
+        if (stockChanges && op.reason.isBlank()) throw RuleException("Elige el motivo del ajuste de existencia")
+        val note = SheetEdit.moveNote(op.reason)
+        val cats = db.categoryQueries.selectAll().executeAsList().map { it.id }.toSet()
+        val products = items.associate { c ->
+            val p = db.productQueries.selectById(c.id).executeAsOneOrNull()?.takeIf { it.active == 1L }
+                ?: throw RuleException("Un producto de la hoja ya no existe (lo borraron en otra caja)")
+            c.id to p
+        }
+        // Lo que cambió en otra caja desde que se cargó la hoja: no se pisa (lo que esperó sin internet sí se guarda).
+        if (!op.offline) {
+            val changed = items.mapNotNull { c -> SheetEdit.serverConflicts(c, products.getValue(c.id), business).takeIf { it.isNotEmpty() }?.let { "${products.getValue(c.id).fullName} (${it.joinToString(", ")})" } }
+            if (changed.isNotEmpty()) throw RuleException("Cambió en otra caja mientras editabas: ${changed.take(5).joinToString("; ")}${if (changed.size > 5) " y ${changed.size - 5} más" else ""}. Vuelve a guardar para revisarlo.")
+        }
+        // Códigos: ni de otro producto ni repetidos en la hoja.
+        val newCodes = items.mapNotNull { c -> c.code?.trim()?.let { c.id to it } }
+        newCodes.groupBy { it.second.lowercase() }.values.firstOrNull { it.size > 1 }?.let { throw RuleException("El código ${it.first().second} está repetido en la hoja") }
+        if (newCodes.isNotEmpty()) {
+            val moving = newCodes.map { it.first }.toSet()
+            val owners = SheetEdit.codeOwners(db.productQueries.selectActive().executeAsList().filter { it.id !in moving } +
+                products.values.filter { it.id in moving }.map { it.copy(code = "") })
+            for ((id, code) in newCodes) {
+                if (code.isEmpty()) throw RuleException("${products.getValue(id).fullName}: el código no puede quedar vacío")
+                owners[code.lowercase()]?.takeIf { it != id }?.let { o ->
+                    throw RuleException("El código $code ya lo tiene \"${db.productQueries.selectById(o).executeAsOneOrNull()?.fullName ?: "otro producto"}\"")
+                }
+            }
+        }
+        for (c in items) {
+            val p = products.getValue(c.id)
+            c.name?.let { if (it.isBlank()) throw RuleException("El nombre no puede quedar vacío") }
+            c.price?.let { if (it <= 0) throw RuleException("${p.fullName}: el precio de venta debe ser mayor que cero") }
+            c.cost?.let { if (it < 0) throw RuleException("${p.fullName}: el costo no puede ser negativo") }
+            c.minStock?.let { if (it < 0) throw RuleException("${p.fullName}: el mínimo no puede ser negativo") }
+            c.categoryId?.let { if (it != 0L && it !in cats) throw RuleException("Una categoría de la hoja ya no existe") }
+            c.taxRate?.let { if (it < 0 || it > 100) throw RuleException("El ITBIS no es válido") }
+            c.stock?.let { s ->
+                if (s < 0) throw RuleException("${p.fullName}: la existencia no puede quedar en negativo")
+                SheetEdit.stockLock(p)?.let { throw RuleException("${p.fullName}: $it") }
+            }
+        }
+        for (c in items) {
+            val p = products.getValue(c.id)
+            val taxable = c.taxRate?.let { if (it > 0) 1L else 0L } ?: p.taxable
+            val catalog = c.name != null || c.code != null || c.categoryId != null || c.cost != null || c.price != null || c.minStock != null || c.taxRate != null
+            if (catalog) {
+                db.productQueries.update(
+                    c.name?.trim() ?: p.name, c.code?.trim() ?: p.code, c.categoryId?.let { if (it == 0L) null else it } ?: p.categoryId, p.supplierId,
+                    c.cost ?: p.cost, c.price ?: p.price, c.minStock ?: p.minStock, p.unit, taxable, p.trackStock, p.imagePath, p.description, now, p.id,
+                )
+                c.taxRate?.let { db.productQueries.setTaxRate(if (it > 0) Itbis.stored(it, business) else null, p.id) }
+            }
+            c.stock?.let { s ->
+                val here = stockAt(p.id)
+                // Con la existencia que se veía, se aplica la diferencia (como el conteo): lo vendido mientras tanto no se borra.
+                val target = c.was?.stock?.let { (s + (here - it)).coerceAtLeast(0.0) } ?: s
+                if (kotlin.math.abs(target - here) > 1e-9) {
+                    setStockAt(p.id, target, now)
+                    logMove(p.id, MoveType.ADJUST, target - here, note, now, op.user)
+                }
+            }
+        }
+        return items.size
     }
 
     private fun cleanSerials(list: List<String>): List<String> = list.map { it.trim().uppercase() }.filter { it.isNotEmpty() }
@@ -3454,6 +3530,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 op.items.count { it.setPrice }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "precio" else "precios"}" },
             ).ifBlank { "${op.items.size} productos" }
             is Op.SetProductPrices -> "Puso precios" to "${op.prices.size} ${if (op.prices.size == 1) "producto" else "productos"}" + (op.prices.singleOrNull()?.let { c -> prod(c.id)?.let { ": ${it.fullName} ${m(it.price)} → ${m(c.price)}" } } ?: "")
+            is Op.EditProductsBatch -> {
+                val n = op.items.size
+                fun c(k: Int, one: String, many: String) = if (k == 0) null else "$k ${if (k == 1) one else many}"
+                "Editó en hoja" to join("$n ${if (n == 1) "producto" else "productos"}",
+                    listOfNotNull(c(op.items.count { it.price != null }, "precio", "precios"), c(op.items.count { it.cost != null }, "costo", "costos"),
+                        c(op.items.count { it.stock != null }, "existencia", "existencias")).joinToString(", ").ifBlank { null },
+                    op.items.singleOrNull()?.let { ch -> prod(ch.id)?.let { p -> ch.price?.let { "${p.fullName}: ${m(p.price)} → ${m(it)}" } ?: p.fullName } },
+                    if (op.items.any { it.stock != null }) "motivo: ${op.reason}" else null)
+            }
             is Op.SetProductsTax -> "Cambió el ITBIS" to "${op.ids.size} productos a ${if (op.taxable) Itbis.label(op.rate ?: currentSettings().taxRate) else "Exento"}"
             is Op.AdjustStock -> prod(op.productId)?.let { "Ajustó existencias" to join("${it.fullName}: ${it.stock.fmtQty()} → ${op.newStock.fmtQty()}", op.note) }
             is Op.VoidSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let { sale ->
@@ -5108,6 +5193,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun queued(op: Op): Op = when (op) {
         is Op.ReceiveCreditPayment -> op.copy(offline = true)
         is Op.PayPayable -> op.copy(offline = true)
+        // Editar en hoja sin internet: lo que otra caja cambió mientras tanto no lo frena (se guarda como un cambio normal).
+        is Op.EditProductsBatch -> op.copy(offline = true)
         else -> op
     }
 
@@ -5454,6 +5541,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (ids.isEmpty()) return 0
         val (taxable, rate) = Itbis.draftOf(choice)
         return (run(Op.SetProductsTax(ids, taxable, if (taxable) rate else null, userName)) as? JsonPrimitive)?.intOrNull ?: ids.size
+    }
+
+    /**
+     * Editar en hoja: guarda todos los cambios juntos (una sola operación: todo o nada; sin internet, espera en la cola).
+     * [reason]: el motivo del ajuste de las existencias. Devuelve cuántos productos cambió.
+     */
+    suspend fun editProductsBatch(items: List<SheetChange>, reason: String): Int {
+        if (items.isEmpty()) return 0
+        return (run(Op.EditProductsBatch(items, reason.trim(), userName)) as? JsonPrimitive)?.intOrNull ?: items.size
     }
 
     /** Asegura que los productos tengan código (para su QR). Devuelve id → código. */

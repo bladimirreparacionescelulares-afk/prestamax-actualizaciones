@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
@@ -161,6 +162,7 @@ fun InventoryScreen() {
             }
             InvActions(buildList {
                 if (canBuy) add(Triple(Icons.Rounded.MoveToInbox, "Nueva compra", "Con su NCF; actualiza el costo") to { app.open(Screen.StockEntry()) })
+                if (canStock || app.can(Permission.CATALOG_EDIT)) add(Triple(Icons.Rounded.TableChart, "Editar en hoja", "Precios y existencias como en Excel") to { app.open(Screen.ProductSheet) })
                 if (canBuy) add(Triple(Icons.Rounded.ReceiptLong, "Compras", "${purchases.count { it.status == SaleStatus.OK }} registradas") to { app.open(Screen.Purchases) })
                 if (canStock) add(Triple(Icons.Rounded.Warehouse, "Almacenes", "Qué hay en cada lugar y mover mercancía") to { app.open(Screen.Warehouses()) })
                 if (canStock) add(Triple(Icons.Rounded.Checklist, "Conteo físico", if (app.repo.countDraft().isNotEmpty()) "Hay un conteo en curso" else "Cuenta con el escáner") to { app.open(Screen.StockCount) })

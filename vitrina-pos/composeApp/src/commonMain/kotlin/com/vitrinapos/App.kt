@@ -358,10 +358,15 @@ private fun MainShell(app: AppState) {
             Row(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
                 app.labelPrompt?.let { LabelPromptDialog(it) }
                 if (app.showUpdate) UpdateDialog(app)
-                if (app.confirmLeave) com.vitrinapos.ui.components.ConfirmDialog(
-                    "Salir sin guardar", "Tienes cambios sin guardar en esta pantalla. Si sales, se pierden.", "Salir sin guardar",
-                    onConfirm = { app.confirmLeave = true; app.back() }, onDismiss = { app.confirmLeave = false }, destructive = true,
-                )
+                if (app.confirmLeave) {
+                    // A dónde se iba (una pestaña del menú) o null (volver atrás); se lee antes de que "Cancelar" lo borre.
+                    val target = app.leaveTo
+                    com.vitrinapos.ui.components.ConfirmDialog(
+                        "Salir sin guardar", "Tienes cambios sin guardar en esta pantalla. Si sales, se pierden.", "Salir sin guardar",
+                        onConfirm = { app.confirmLeave = true; if (target != null) app.selectTab(target) else app.back() },
+                        onDismiss = { app.confirmLeave = false; app.leaveTo = null }, destructive = true,
+                    )
+                }
                 app.unitPicker?.let { com.vitrinapos.ui.screens.UnitPickerDialog(it) }
                 app.variantPicker?.let { com.vitrinapos.ui.screens.VariantPickerDialog(it) }
                 com.vitrinapos.ui.screens.ScaleDialogs()
@@ -564,6 +569,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.ScanCreate -> com.vitrinapos.ui.screens.ScanCreateScreen()
         is Screen.LoadTemplate -> com.vitrinapos.ui.screens.LoadTemplateScreen(screen.preset)
         Screen.SetPrices -> com.vitrinapos.ui.screens.SetPricesScreen()
+        Screen.ProductSheet -> com.vitrinapos.ui.screens.ProductSheetScreen()
         Screen.ExportProducts -> com.vitrinapos.ui.screens.ExportProductsScreen()
         Screen.Purchases -> com.vitrinapos.ui.screens.PurchasesScreen()
         is Screen.PurchaseDetail -> com.vitrinapos.ui.screens.PurchaseDetailScreen(screen.id)

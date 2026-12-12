@@ -20,6 +20,8 @@ object OpRules {
         is Op.DeleteCategory, is Op.DeleteProduct, is Op.DeleteClient, is Op.DeleteSupplier, is Op.DeleteQuote -> listOf(Permission.DELETE_RECORDS)
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
         is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductPrices -> listOf(Permission.CATALOG_EDIT)
+        // Editar en hoja: cada parte con su permiso (los productos, las existencias y el costo; ver deny).
+        is Op.EditProductsBatch -> listOf(Permission.CATALOG_EDIT, Permission.ADJUST_STOCK)
         is Op.ImportProducts, is Op.UndoImport -> listOf(Permission.CATALOG_EDIT)
         // Báscula de etiquetas: enviar es de quien imprime etiquetas o edita productos (como poner códigos); traer de la
         // báscula crea productos y cambia precios.
@@ -140,6 +142,7 @@ object OpRules {
         if (op is Op.HrOp) HrBook.deny(op, user)?.let { return it }
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
+        if (op is Op.EditProductsBatch) SheetEdit.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.EnterEcfGoods && EcfEntry.touchesCatalog(op) && !can(user, Permission.CATALOG_EDIT))
             return "No tienes permiso para crear productos ni cambiar precios (${Permission.CATALOG_EDIT.title})"
         if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
@@ -165,6 +168,7 @@ object OpRules {
             is Op.DeliverRepair -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.SaveProduct -> op.copy(user = name)
             is Op.SetProductsTax -> op.copy(user = name)
+            is Op.EditProductsBatch -> op.copy(user = name)
             is Op.SetProductPrices -> op.copy(user = name)
             is Op.SetProductsArea -> op.copy(user = name)
             is Op.SetCategoryArea -> op.copy(user = name)

@@ -138,7 +138,8 @@ class GuiaShots {
             "plantillas" -> plantillas()
             "ecfcompra" -> ecfcompra()
             "basculaenvio" -> basculaEnvio()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio() }
+            "hoja" -> hoja()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); hoja() }
         }
     }
 
@@ -165,6 +166,27 @@ class GuiaShots {
             shoot(g, "bascula-enviando-celular", 412, 900, 160..700, frames = 60) { a -> send(a) }
         } finally {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            g.repo.close()
+        }
+    }
+
+    /** 4.13 · Editar en hoja (el colmado de la maqueta: 9 cambios en 6 productos, Leche Rica por debajo del costo). */
+    private fun hoja() {
+        val s = HojaShots.sample("guia-hoja")
+        val g = s.g
+        val pv = com.vitrinapos.ui.screens.ProductSheetPreview
+        fun prep() { pv.reset(); pv.pending = HojaShots.mockupEdits(s); pv.marked = HojaShots.marked(s) }
+        try {
+            prep(); pv.select = s.ids.getValue("Habichuela roja Goya 15 oz") to com.vitrinapos.data.SheetEdit.Col.STOCK; pv.editText = "24"
+            shoot(g, "hoja-pc", 1440, 980, frames = 60) { a -> HojaShots.open(a) }
+            prep(); pv.bulk = true; pv.bulkAmount = "5"
+            shoot(g, "hoja-cambiar-varios-pc", 1440, 980, 100..880, frames = 60) { a -> HojaShots.open(a) }
+            prep(); pv.save = true
+            shoot(g, "hoja-guardar-pc", 1440, 980, 212..770, frames = 60) { a -> HojaShots.open(a) }
+            prep(); pv.marked = emptySet(); pv.phoneCol = com.vitrinapos.data.SheetEdit.Col.PRICE
+            shoot(g, "hoja-celular", 412, 900, frames = 60) { a -> HojaShots.open(a) }
+        } finally {
+            pv.reset()
             g.repo.close()
         }
     }
