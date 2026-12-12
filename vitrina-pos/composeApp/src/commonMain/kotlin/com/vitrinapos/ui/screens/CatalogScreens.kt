@@ -169,17 +169,19 @@ fun CatalogScreen() {
                 SquareIconButton(Icons.Rounded.QrCode2, "Etiquetas") { app.open(Screen.Labels) }
                 SquareIconButton(Icons.Rounded.MoveToInbox, "Entrada de mercancía") { app.open(Screen.StockEntry()) }
                 // Escanear y crear: en la computadora, a la vista (con el lector se cargan muchos productos seguidos).
-                if (canEdit && app.platform.isDesktop) SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear y crear") { app.open(Screen.ScanCreate) }
+                if (canEdit && app.platform.isDesktop && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear y crear") { app.open(Screen.ScanCreate) }
                 if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) Box {
                     var menu by remember { mutableStateOf(false) }
                     SquareIconButton(Icons.Rounded.ImportExport, "Importar o exportar") { menu = true }
                     androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
-                        androidx.compose.material3.DropdownMenuItem({ Text("Escanear y crear") }, { menu = false; app.open(Screen.ScanCreate) })
+                        // 1.87: escanear y las plantillas son del módulo "escanear" (con candado si el plan no lo trae).
+                        val scanLock: @Composable (() -> Unit)? = if (app.planHas(com.vitrinapos.data.PlanModules.SCAN)) null else ({ PlanLockIcon() })
+                        androidx.compose.material3.DropdownMenuItem({ Text("Escanear y crear") }, { menu = false; app.open(Screen.ScanCreate) }, trailingIcon = scanLock)
                         androidx.compose.material3.DropdownMenuItem({ Text("Importar productos (Excel, CSV, TXT)") }, { menu = false; app.open(Screen.ImportProducts) })
                         androidx.compose.material3.DropdownMenuItem({ Text("Exportar productos") }, { menu = false; app.open(Screen.ExportProducts) })
                         // Plantillas: una lista de productos comunes de su tipo de negocio, y luego ponerles precio.
-                        androidx.compose.material3.DropdownMenuItem({ Text("Cargar productos de ejemplo") }, { menu = false; app.open(Screen.LoadTemplate()) })
-                        if (toPrice > 0) androidx.compose.material3.DropdownMenuItem({ Text("Poner precios · $toPrice por revisar") }, { menu = false; app.open(Screen.SetPrices) })
+                        androidx.compose.material3.DropdownMenuItem({ Text("Cargar productos de ejemplo") }, { menu = false; app.open(Screen.LoadTemplate()) }, trailingIcon = scanLock)
+                        if (toPrice > 0) androidx.compose.material3.DropdownMenuItem({ Text("Poner precios · $toPrice por revisar") }, { menu = false; app.open(Screen.SetPrices) }, trailingIcon = scanLock)
                     }
                 }
             }
@@ -202,7 +204,7 @@ fun CatalogScreen() {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
                 products.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Tu catálogo está vacío", "Agrega productos con foto, nombre y precio, o empieza con una lista de productos de tu tipo de negocio.") {
-                    if (canEdit) androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) { Text("Cargar productos de ejemplo") }
+                    if (canEdit && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) { Text("Cargar productos de ejemplo") }
                 }
                 list.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Sin resultados", "Prueba con otra búsqueda o quita los filtros.")
                 grid && !selecting -> LazyVerticalGrid(

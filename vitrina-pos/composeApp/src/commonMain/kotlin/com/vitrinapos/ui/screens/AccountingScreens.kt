@@ -131,7 +131,11 @@ fun AccountingScreen() {
             when (tab) {
                 0 -> SummaryTab(month, prev, wide) { tab = 1 }
                 1 -> ExpensesTab(month, wide) { refresh++ }
-                2 -> GovTab(wide)
+                // 1.87: pagar la TSS y el IR-3 de la nómina es de Recursos Humanos y nómina (módulo rrhh).
+                2 -> if (app.planHas(com.vitrinapos.data.PlanModules.HR)) GovTab(wide)
+                    else Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
+                        PlanLockedCard(com.vitrinapos.data.PlanModules.HR, Modifier.widthIn(max = 560.dp).fillMaxWidth(), title = "TSS y DGII (IR-3) de la nómina")
+                    }
                 else -> AccountantTab(y, m, wide)
             }
         }

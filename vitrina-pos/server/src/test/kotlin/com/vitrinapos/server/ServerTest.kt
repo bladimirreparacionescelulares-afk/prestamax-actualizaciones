@@ -154,8 +154,9 @@ class ServerTest {
         // Pero sí puede cambiar su propio PIN.
         assertEquals(HttpStatusCode.OK, c.op(Op.SaveUser(sellerId, "Pedro", Crypto.pinHash("2468"), Roles.SELLER, true), t.token, st.token).status)
 
-        // Plan Esencial: sin inventario ni taller, y un solo equipo.
-        c.postJson("/admin/v1/negocios/${creds.businessId}/plan", PlanChange("esencial"), adminToken)
+        // Un plan sin inventario ni taller, y un solo equipo (desde la 1.87 Esencial trae inventario: se usa uno hecho en el panel).
+        server.control.createPlan("solo-ventas", "Solo ventas")
+        c.postJson("/admin/v1/negocios/${creds.businessId}/plan", PlanChange("solo-ventas"), adminToken)
         val buy = c.op(Op.SavePurchase(null, "", "", "", 0, listOf(PurchaseLine(1, 1.0, 100)), 0, "Contado", "", ""), t.token, ut.token)
         assertEquals(HttpStatusCode.Forbidden, buy.status)
         assertTrue(buy.bodyAsText().contains("módulo de Inventario"))

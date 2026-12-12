@@ -307,8 +307,13 @@ class CatalogoVitrina(private val s: VitrinaServer) {
 
 /** Lo que piden los equipos (con su sesión): buscar códigos, buscar nombres y bajar fotos. */
 fun Route.catalogoApi(s: VitrinaServer) {
+    // 1.87: buscar en el catálogo Vitrina es parte de "Escanear y crear" (módulo escanear).
+    fun planHasScan(business: Long) {
+        if (Modules.SCAN !in s.entitlements(business).modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de ${Modules.labels[Modules.SCAN]}")
+    }
     post("/catalogo/codigos") {
         val ctx = s.device(call)
+        planHasScan(ctx.claims.business)
         if (!s.catalog.lookupLimit.allow(ctx.device.id)) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiadas búsquedas: espera un momento")
         val r = call.receive<CatalogLookupReq>()
         if (r.codes.size > VitrinaCatalog.MAX_CODES) throw ApiError(HttpStatusCode.BadRequest, "Máximo ${VitrinaCatalog.MAX_CODES} códigos a la vez")
@@ -316,6 +321,7 @@ fun Route.catalogoApi(s: VitrinaServer) {
     }
     get("/catalogo/nombres") {
         val ctx = s.device(call)
+        planHasScan(ctx.claims.business)
         if (!s.catalog.searchLimit.allow(ctx.device.id)) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiadas búsquedas: espera un momento")
         val q = call.request.queryParameters["q"].orEmpty().take(60)
         call.respond(CatalogItems(withContext(Dispatchers.IO) { s.catalog.search(q) }))

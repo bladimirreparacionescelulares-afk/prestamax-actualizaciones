@@ -805,7 +805,7 @@ fun CashScreen() {
     var lastClose by remember { mutableStateOf<com.vitrinapos.print.Ticket?>(null) }
     // Depositar efectivo en el banco (Caja y bancos), desde la caja o al cerrarla.
     var depositing by remember { mutableStateOf(false) }
-    val hasBanks = app.repo.bankAccounts.collectAsState().value.any { it.kind == com.vitrinapos.data.Banks.BANK && it.active == 1L }
+    val hasBanks = app.planHas(com.vitrinapos.data.PlanModules.BANKS) && app.repo.bankAccounts.collectAsState().value.any { it.kind == com.vitrinapos.data.Banks.BANK && it.active == 1L }
     if (depositing) DepositCashDialog(onDismiss = { depositing = false }) { depositing = false; refresh++ }
 
     Column(Modifier.fillMaxSize()) {

@@ -118,6 +118,7 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
 @Serializable data class AlertKind(val kind: String, val on: Boolean)
 @Serializable data class Outage(val from: Long, val to: Long)
 @Serializable data class PlanModule(val module: String, val include: Boolean)
+/** Un módulo para el editor de planes del panel: clave, nombre y si va siempre (no se puede quitar). */
 @Serializable data class PlanChange(val plan: String)
 @Serializable data class PaidUntil(val until: Long)
 @Serializable data class TrialDays(val days: Int)
@@ -515,7 +516,8 @@ class RateLimiter(private val perMinute: Int, private val windowMs: Long = 60_00
  */
 /** El módulo del plan que hace falta para encender cada parte en Configuración. */
 private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modules.CARWASH, "modPharma" to Modules.PHARMA,
-    "modInsurance" to Modules.INSURANCE, "modTaller" to Modules.WORKSHOP, "modImei" to Modules.IMEI, "modVariants" to Modules.VARIANTS)
+    "modInsurance" to Modules.INSURANCE, "modTaller" to Modules.WORKSHOP, "modImei" to Modules.IMEI, "modVariants" to Modules.VARIANTS,
+    "ordersOn" to Modules.ORDERS, "areasOn" to Modules.AREAS)
 
 /** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
 private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/")
@@ -1466,7 +1468,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             // Los módulos que existen, con su nombre: el panel arma los interruptores con esta lista (uno nuevo aparece solo).
             get("/modulos") {
                 s.requireAdmin(call)
-                call.respond(Modules.all.map { ModuleInfo(it, Modules.label(it), it == Modules.SALES, Modules.descriptions[it].orEmpty(), Modules.kinds[it].orEmpty()) })
+                call.respond(Modules.all.map { ModuleInfo(it, Modules.label(it), it in Modules.always, Modules.descriptions[it].orEmpty(), Modules.kinds[it].orEmpty()) })
             }
             // Inicio del panel: lo que pagan al mes los negocios al día, contra el mes pasado.
             get("/inicio") { s.requireAdmin(call); call.respond(s.panelHome()) }
@@ -1539,6 +1541,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 call.respond(TempPassword(acc.email, temp))
             }
             get("/planes") { s.requireAdmin(call); call.respond(s.control.plans()) }
+            // Los módulos que se pueden poner en un plan, con su nombre (el editor de planes del panel se arma con esto).
             post("/planes/{id}/precios") {
                 s.requireAdmin(call)
                 val id = call.parameters["id"]!!; val r = call.receive<PlanPrices>()

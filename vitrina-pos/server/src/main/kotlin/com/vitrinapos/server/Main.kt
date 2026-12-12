@@ -46,15 +46,19 @@ fun main() {
     val server = VitrinaServer(config, control, tenants, mailer, backups)
     // Sin la llave de Resend: aviso claro en el registro y en el panel → Vigilancia.
     runCatching { warnIfMailOff(control, mailer) }.onFailure { log.warn("No se pudo revisar el correo: {}", it.message) }
+    // 1.87: quien ya usa bancos, áreas, cobrar en caja, báscula, ponchador o Recursos Humanos y su plan no los trae los
+    // conserva como extra (una sola vez, antes de atender a los equipos: así ninguno ve un candado por un momento).
+    runCatching { ModulosNuevos.grandfather(server) }.onFailure { log.error("No se pudo revisar los módulos nuevos", it) }
     // Vigilancia (2.7g): revisa cada 5 minutos y avisa por correo.
     server.monitor.start()
     Thread({ runCatching { server.grandfatherPharmacy() }.onFailure { log.error("No se pudo revisar las farmacias", it) }; runCatching { server.startFiscal() }.onFailure { log.error("No se pudo arrancar el envío a la DGII", it) } }, "dgii").apply { isDaemon = true }.start()
 
     // Tareas de la noche (hora de República Dominicana), en un solo hilo y una detrás de otra. Cada una anota cuándo corrió:
-    // si el servidor estuvo apagado a las 3:00, corre al arrancar; y nunca corre dos veces en menos de 20 horas.
+    // le toca a las 3:00 si no ha corrido desde entonces; si el servidor estuvo apagado a esa hora, corre al arrancar (las
+    // pesadas, como las copias, esperan a las 3:00 si es de día, salvo que la última buena tenga más de 30 horas).
     val jobs = DailyJobs(control::setting, control::setSetting)
     // Copias de todos los negocios y de la base central (antes de esta anotación, cuenta la última copia hecha).
-    jobs.add("copias", lastFallback = { backups.state().lastRun }) { backups.runAll(control.allBusinesses().map { it.id }) }
+    jobs.add("copias", lastFallback = { backups.state().lastRun }, heavy = true, lastOk = { backups.state().lastRun }) { backups.runAll(control.allBusinesses().map { it.id }) }
     // Una vez al día, el despachador revisa todos los negocios con facturación (secuencias vencidas por anular, etc.).
     jobs.add("dgii") { server.markFiscalBusinesses() }
     // Renovación automática con la tarjeta guardada (Cobros 2): avisos de 3 días antes y cobros del día. Antes de los avisos
@@ -65,7 +69,7 @@ fun main() {
     // Avisos de vencimiento del plan (2.8).
     jobs.add("avisos") { server.billing.sendReminders() }
     // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.
-    jobs.add("compactar") { server.compactAll() }
+    jobs.add("compactar", heavy = true) { server.compactAll() }
     // Modo ponchador (60): las fotos de las marcas se guardan 90 días y después se borran solas.
     jobs.add("fotos-ponchador") { server.purgePunchPhotosAll() }
     val scheduler = jobs.start(firstDelayMinutes = 2, periodMinutes = 10)

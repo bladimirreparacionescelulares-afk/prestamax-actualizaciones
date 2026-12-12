@@ -168,7 +168,9 @@ fun BanksScreen(wide: Boolean) {
     }
     val accounts = ov?.accounts.orEmpty().filter { canBanks || it.kind == Banks.CASH }
     val cashHere = ov?.accounts?.firstOrNull { it.kind == Banks.CASH && it.deviceId == app.repo.deviceId && it.session?.closedAt == null }
-    val hasBanks = ov?.accounts?.any { it.kind == Banks.BANK } == true
+    // 1.87: la caja es de todos los planes; los bancos (cuentas, depósitos, transferencias, tarjetas, cuadre) son del módulo bancos.
+    val bankPlan = app.planHas(com.vitrinapos.data.PlanModules.BANKS)
+    val hasBanks = bankPlan && ov?.accounts?.any { it.kind == Banks.BANK } == true
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Caja y bancos", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
@@ -241,7 +243,8 @@ fun BanksScreen(wide: Boolean) {
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { creating = true }, shape = RoundedCornerShape(12.dp)) { Text("Agregar cuenta de banco") }
             }
-            if (!canBanks) AppCard { Text("Los saldos de los bancos los ve quien tiene el permiso “Caja y bancos”. Toca tu caja para abrirla, cerrarla o anotar un gasto.", fontSize = 13.sp, color = ex.muted) }
+            if (!bankPlan) PlanLockedCard(com.vitrinapos.data.PlanModules.BANKS, Modifier.widthIn(max = 640.dp).fillMaxWidth(), title = "Bancos, depósitos y transferencias")
+            else if (!canBanks) AppCard { Text("Los saldos de los bancos los ve quien tiene el permiso “Caja y bancos”. Toca tu caja para abrirla, cerrarla o anotar un gasto.", fontSize = 13.sp, color = ex.muted) }
             if (canBanks && checks.isNotEmpty()) {
                 SectionTitle("Transferencias por confirmar")
                 if (wide) TransferTable(checks, sym, onConfirm = ::confirm, onMissing = { missingOf = it }, onOpen = { c -> c.move.saleId?.let { app.open(Screen.SaleDetail(it)) } })
@@ -782,6 +785,8 @@ private fun TransferResolveDialog(c: TransferCheck, onDismiss: () -> Unit, onDon
 @Composable
 fun TransferAccountRow(selected: Long?, onSelect: (Long) -> Unit) {
     val app = LocalAppState.current
+    // 1.87: a qué cuenta llegó la transferencia es de "Caja y bancos" (módulo bancos); sin él, se cobra sin elegir cuenta.
+    if (!app.planHas(com.vitrinapos.data.PlanModules.BANKS)) return
     val banks = app.repo.bankAccounts.collectAsState().value.filter { it.kind == Banks.BANK && it.active == 1L }
     val ex = AppTheme.extra
     if (banks.isEmpty()) {

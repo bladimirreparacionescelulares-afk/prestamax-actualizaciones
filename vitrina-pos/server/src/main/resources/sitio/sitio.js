@@ -16,14 +16,17 @@
   var names = { facturacion: 'Facturación electrónica e-CF', inventario: 'Inventario y cotizaciones', taller: 'Taller de reparaciones', imei: 'IMEI y seriales',
     variantes: 'Variantes (talla, color)', carwash: 'Turnos, bahías y lavadores', spa: 'Agenda, paquetes y terapeutas', etiquetas: 'Etiquetas con código de barras',
     actividad: 'Empleados y actividad', ventas: 'Ventas, caja y reportes',
-    farmacia: 'Lotes, vencimientos y controlados', seguros: 'Ventas con seguro (ARS)' };
-  var order = ['seguros', 'farmacia', 'facturacion', 'inventario', 'taller', 'imei', 'carwash', 'spa', 'variantes', 'actividad', 'etiquetas', 'ventas'];
+    farmacia: 'Lotes, vencimientos y controlados', seguros: 'Ventas con seguro (ARS)',
+    escanear: 'Escanear y crear productos', bancos: 'Caja y bancos', areas: 'Áreas del negocio', cobrarcaja: 'Vender y cobrar en caja',
+    bascula: 'Báscula conectada', ponchador: 'Ponchador en la entrada', rrhh: 'Recursos Humanos y nómina' };
+  var order = ['seguros', 'farmacia', 'rrhh', 'facturacion', 'taller', 'imei', 'bancos', 'cobrarcaja', 'areas', 'ponchador', 'bascula', 'carwash', 'spa',
+    'inventario', 'escanear', 'variantes', 'actividad', 'etiquetas', 'ventas'];
   var icons = { lavadero: '🚗', spa: '💆', farmacia: '💊' };
   var data = null, period = 'm';
   function feats(p) {
     var mods = p.modules || [];
     var top = (p.maxDevices >= 99 ? 'Equipos sin límite' : p.maxDevices + (p.maxDevices > 1 ? ' equipos' : ' equipo')) + (p.maxUsers > 0 ? ' · ' + p.maxUsers + ' usuarios' : '');
-    return [top].concat(order.filter(function (k) { return mods.indexOf(k) >= 0; }).map(function (k) { return names[k]; })).slice(0, 5);
+    return [top].concat(order.filter(function (k) { return mods.indexOf(k) >= 0; }).map(function (k) { return names[k]; })).slice(0, 7);
   }
   function price(p) {
     if (period === 'a' && p.yearly > 0) return rd(p.yearly) + '<small> /año</small>';

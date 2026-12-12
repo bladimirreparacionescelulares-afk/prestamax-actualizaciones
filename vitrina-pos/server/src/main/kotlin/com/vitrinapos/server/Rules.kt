@@ -4,6 +4,7 @@ import com.vitrinapos.net.*
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.OpRules
+import com.vitrinapos.data.PlanModules
 import com.vitrinapos.db.AppUser
 import kotlinx.serialization.Serializable
 
@@ -37,18 +38,29 @@ object Modules {
     const val TV = "pantalla"
     /** Comisiones de terapeutas (masajes). */
     const val COMMISSIONS = "comisiones"
+    /** Escanear y crear, catálogo Vitrina, productos de ejemplo y "Poner precios" (1.87). */
+    const val SCAN = PlanModules.SCAN
+    /** Bancos, depósitos, transferencias por confirmar, tarjetas, cuadre y flujo de dinero; la caja sigue en ventas (1.87). */
+    const val BANKS = PlanModules.BANKS
+    /** Áreas del negocio (1.87). */
+    const val AREAS = PlanModules.AREAS
+    /** Vender y cobrar en caja: pedidos (1.87). */
+    const val ORDERS = PlanModules.ORDERS
+    /** Báscula conectada a la caja; las etiquetas de báscula siguen en etiquetas (1.87). */
+    const val SCALE = PlanModules.SCALE
+    /** Ponchador en la entrada (1.87). */
+    const val PONCHADOR = PlanModules.PONCHADOR
+    /** Recursos Humanos y nómina; la lista de empleados, su ficha y la asistencia siguen en todos (1.87). */
+    const val HR = PlanModules.HR
     val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH, PHARMA, INSURANCE,
-        REORDER, BOOKING, MEMBERSHIPS, TV, COMMISSIONS)
+        REORDER, BOOKING, MEMBERSHIPS, TV, COMMISSIONS, SCAN, BANKS, AREAS, ORDERS, SCALE, PONCHADOR, HR)
     /**
-     * Nombre de cada módulo como lo ve el dueño en el panel (planes y extras). Un módulo nuevo se agrega a [all] y aquí:
-     * el panel lo muestra solo. Sin nombre aquí, el panel usa la clave.
+     * Nombre de cada módulo como lo ve el dueño en el panel (planes y extras), el mismo que en la app ([PlanModules]).
+     * Un módulo nuevo se agrega a [all] y a PlanModules: el panel lo muestra solo.
      */
-    val labels: Map<String, String> = mapOf(
-        SALES to "Ventas y caja", INVENTORY to "Inventario", WORKSHOP to "Taller", IMEI to "IMEI y serie", VARIANTS to "Variantes",
-        QUOTES to "Cotizaciones", LABELS to "Etiquetas", FISCAL to "Facturación electrónica", AUDIT to "Actividad", MULTI to "Varios equipos",
-        SPA to "Centro de masajes", CARWASH to "Lavadero", PHARMA to "Farmacia", INSURANCE to "Seguros (ARS)", REORDER to "Pedido sugerido",
-        BOOKING to "Reservas en línea", MEMBERSHIPS to "Membresías", TV to "Pantalla en la TV", COMMISSIONS to "Comisiones",
-    )
+    val labels: Map<String, String> = all.associateWith { PlanModules.label(it) }
+    /** Los que van en todos los planes. */
+    val always: Set<String> = PlanModules.always
     /** Lo que hace cada módulo, en una línea (el panel lo muestra debajo del nombre). */
     val descriptions: Map<String, String> = mapOf(
         INVENTORY to "Compras, conteos, mermas y transferencias", WORKSHOP to "Órdenes de reparación y garantía", IMEI to "Control por número de serie",
@@ -58,6 +70,10 @@ object Modules {
         PHARMA to "Lotes y vencimientos, equivalentes y libro de controlados", REORDER to "Lo que hace falta pedir al proveedor",
         BOOKING to "El cliente reserva desde su celular", MEMBERSHIPS to "Planes mensuales para clientes", TV to "TV para clientes: ofertas, precios y turnos",
         COMMISSIONS to "Comisiones de terapeutas", INSURANCE to "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
+        SCAN to "Escanear y crear productos, catálogo Vitrina y plantillas", BANKS to "Cuentas de banco, depósitos y cuadre",
+        AREAS to "Cocina, bar y otras áreas del negocio", ORDERS to "Un equipo toma el pedido y otro cobra",
+        SCALE to "Báscula conectada a la caja", PONCHADOR to "Tableta en la entrada para marcar con foto",
+        HR to "Nómina, préstamos, vacaciones, TSS y prestaciones",
     )
     /** Módulos de un tipo de negocio (PHARMACY, CARWASH, SPA); los demás valen para todos. */
     val kinds: Map<String, List<String>> = mapOf(
@@ -114,6 +130,16 @@ object Rules {
         is Op.ReissueEcf, is Op.ReleaseFiscalBlocks, is Op.RetryEcfVoid, is Op.IssuePurchaseEcf, is Op.IssueDebitNote -> Modules.FISCAL
         is Op.CashMove -> if (op.ecf43) Modules.FISCAL else null
         is Op.RecordSale -> if (op.fiscal != null || op.ecf != null) Modules.FISCAL else null
+        // 1.87: partes que ahora separan los planes. Lo automático (anotar el equipo en su área o como estación de la caja,
+        // vencer pedidos) no se frena: así un equipo nunca se queda con su cola trabada.
+        is Op.SaveBankAccount, is Op.DepositCash, is Op.MoveMoney, is Op.CheckTransfer, is Op.BankEntry, is Op.CashFromBank,
+        is Op.SettleCards, is Op.FinishRecon -> Modules.BANKS
+        is Op.SaveArea, is Op.SetProductsArea, is Op.SetCategoryArea, is Op.SetDeviceAreas, is Op.SetUserAreas -> Modules.AREAS
+        is Op.CreateOrder, is Op.VoidOrder, is Op.DeliverOrder, is Op.CallOrder -> Modules.ORDERS
+        is Op.KioskPunch, is Op.SetPonchador, is Op.SetPunchPin, is Op.PrintCarnet, is Op.VoidPunch -> Modules.PONCHADOR
+        is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.RepayAdvance, is Op.SaveVacation, is Op.SaveLeave, is Op.DecideLeave,
+        is Op.VoidLeave, is Op.GiveRaise, is Op.SaveOvertime, is Op.MarkCommissionPaid, is Op.MarkPayslipSent, is Op.PayGovernment,
+        is Op.VoidGovPayment, is Op.SignSeverance, is Op.PaySeverance -> Modules.HR
         is Op.SaveProduct -> when {
             op.draft.serialized -> Modules.IMEI
             op.draft.variantGroup.isNotBlank() -> Modules.VARIANTS

@@ -159,7 +159,8 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.CardGiftcard, "Tarjetas de regalo", "Lotes para vender o regalar, imprimir y canjear", Screen.GiftCards))
         add(MoreItem(Icons.Rounded.BarChart, "Reportes", "Ventas y ganancias", Screen.Reports))
         add(MoreItem(Icons.Rounded.AccountBalance, "Contabilidad", "Ganancia del mes, gastos y lo del contador", Screen.Accounting))
-        add(MoreItem(Icons.Rounded.PointOfSale, "Caja y bancos", (if (cash != null) "Caja abierta" else "Caja cerrada") + " · bancos, depósitos y transferencias", Screen.Banks))
+        add(MoreItem(Icons.Rounded.PointOfSale, "Caja y bancos", (if (cash != null) "Caja abierta" else "Caja cerrada") +
+            if (app.planHas(com.vitrinapos.data.PlanModules.BANKS)) " · bancos, depósitos y transferencias" else "", Screen.Banks))
         add(MoreItem(Icons.Rounded.QrCode2, "Etiquetas", "QR y precio para tus productos", Screen.Labels))
         add(MoreItem(Icons.Rounded.Tv, "Pantalla para clientes", "Ofertas, precios y tu compra en la TV", Screen.PharmaTv))
         add(MoreItem(Icons.Rounded.Category, "Categorías", "${categories.size} categorías", Screen.Categories))
@@ -172,8 +173,8 @@ fun MoreScreen() {
                 .ifBlank { if (s.payPractice) "Práctica encendida" else "Depósitos con tarjeta" }, if (app.allows(Screen.PayOnline)) Screen.PayOnline else Screen.PaymentsReceived))
         val branchList = app.repo.branches.collectAsState().value.filter { it.active == 1L }
         add(MoreItem(Icons.Rounded.Store, "Sucursales", if (branchList.size > 1) "${branchList.size} sucursales · aquí: ${app.repo.thisBranch?.name ?: "Principal"}" else "Locales del negocio", Screen.Branches))
-        add(MoreItem(Icons.Rounded.Groups, "Recursos Humanos", "Empleados, asistencia, permisos, nómina y préstamos", Screen.Employees))
-        if (app.repo.currentUser.collectAsState().value != null) add(MoreItem(Icons.Rounded.BeachAccess, "Mis vacaciones y permisos", "Pide días libres y mira los que te quedan", Screen.MyLeave))
+        add(MoreItem(Icons.Rounded.Groups, "Recursos Humanos", if (app.planHas(com.vitrinapos.data.PlanModules.HR)) "Empleados, asistencia, permisos, nómina y préstamos" else "Empleados y asistencia", Screen.Employees))
+        if (app.repo.currentUser.collectAsState().value != null && app.planHas(com.vitrinapos.data.PlanModules.HR)) add(MoreItem(Icons.Rounded.BeachAccess, "Mis vacaciones y permisos", "Pide días libres y mira los que te quedan", Screen.MyLeave))
     }.filter { app.allows(it.screen) }.let { all ->
         // Farmacia, lavadero y masajes: aquí solo lo que no está ya en el menú de su módulo.
         val ws = app.closedWorkspace(s) ?: return@let all

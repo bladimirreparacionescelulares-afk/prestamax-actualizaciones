@@ -360,6 +360,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Sin usuarios configurados todo está permitido; con usuarios, según el rol de quien entró. */
     fun can(p: com.vitrinapos.data.Permission): Boolean {
+        // 1.87: lo de bancos, los pedidos y la nómina, además del permiso, lo tiene que traer el plan (en la nube).
+        if (!planAllows(p)) return false
         if (com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty()) return true
         val cur = repo.currentUser.value ?: return false
         // Se usa la copia más reciente del usuario: si el administrador le cambia los permisos, aplican al momento.
@@ -395,6 +397,37 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** En la nube: si el plan del negocio (o un extra) trae el módulo. Sin nube, o sin saberlo todavía, sí. */
     fun planHas(module: String): Boolean = graph.cloud?.plan?.value?.let { module in it.modules } ?: true
+
+    /**
+     * 1.87 · módulos que separan los planes: el que le falta al plan para abrir esta pantalla (null = se abre). La pantalla
+     * sale con el candado ("Disponible en el plan …") en vez de esconderse, para que se sepa que existe y cómo tenerla.
+     */
+    fun planLock(screen: Screen): String? {
+        val key = when (screen) {
+            Screen.ScanCreate, is Screen.LoadTemplate, Screen.SetPrices -> com.vitrinapos.data.PlanModules.SCAN
+            is Screen.BankAccount, is Screen.CardDeposit, is Screen.BankRecon, Screen.MoneyFlow -> com.vitrinapos.data.PlanModules.BANKS
+            Screen.AreaSettings -> com.vitrinapos.data.PlanModules.AREAS
+            Screen.OrderSettings, Screen.OrdersToCharge, Screen.OrdersToDeliver, Screen.OrderNew, is Screen.OrderSent, is Screen.OrderDetail -> com.vitrinapos.data.PlanModules.ORDERS
+            Screen.ScaleDevice -> com.vitrinapos.data.PlanModules.SCALE
+            Screen.PonchadorSettings, Screen.PunchPhotos -> com.vitrinapos.data.PlanModules.PONCHADOR
+            Screen.EmployeeAdvances, Screen.EmployeeVacations, Screen.MyLeave, is Screen.Severance -> com.vitrinapos.data.PlanModules.HR
+            else -> null
+        } ?: return null
+        return key.takeIf { !planHas(it) }
+    }
+
+    /** Planes que se ofrecen (para decir en qué plan viene un módulo); se piden una vez al abrir un candado. */
+    var offeredPlans by mutableStateOf<List<com.vitrinapos.net.PublicPlan>?>(null)
+
+    /** "Negocio o Pro": los planes del mismo tipo que el del negocio que traen [module], del más barato al más caro. */
+    fun plansWith(module: String): String {
+        val mine = graph.cloud?.plan?.value?.plan
+        val all = offeredPlans.orEmpty()
+        val kind = all.firstOrNull { it.id == mine }?.kind ?: com.vitrinapos.ui.screens.planKindOf(settingsNow.businessType)
+        val names = all.filter { it.kind == kind && module in it.modules && it.monthly > 0 }.sortedBy { it.monthly }.map { it.name }
+        if (names.isNotEmpty()) return if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + " o " + names.last()
+        return com.vitrinapos.ui.screens.planFallback(module, kind)
+    }
 
     /** Farmacia (lotes, vencimientos, controlados, equivalentes): encendida y, en la nube, incluida en el plan. */
     fun pharmaOn(s: AppSettings = settingsNow): Boolean = s.modPharma && planHas("farmacia")
@@ -451,6 +484,14 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s)
             else -> true
         }
+    }
+
+    private fun planAllows(p: com.vitrinapos.data.Permission): Boolean = when (p) {
+        com.vitrinapos.data.Permission.BANKS -> planHas(com.vitrinapos.data.PlanModules.BANKS)
+        com.vitrinapos.data.Permission.ORDER_PREPARE, com.vitrinapos.data.Permission.ORDER_CHARGE, com.vitrinapos.data.Permission.ORDER_DELIVER ->
+            planHas(com.vitrinapos.data.PlanModules.ORDERS)
+        com.vitrinapos.data.Permission.HR_LEAVE, com.vitrinapos.data.Permission.HR_PAY -> planHas(com.vitrinapos.data.PlanModules.HR)
+        else -> true
     }
 
     /** Si el usuario que entró puede abrir esta pantalla. */
@@ -649,14 +690,17 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var weighing by mutableStateOf<Long?>(null)
 
     /** Con la báscula conectada encendida, un producto por libra/kilo/onza se pesa en vez de sumar 1. */
-    fun weighsLive(p: Product): Boolean = settingsNow.liveScaleOn && p.serialized != 1L && com.vitrinapos.data.Scale.isWeight(p.unit)
+    fun weighsLive(p: Product): Boolean = scaleLiveOn() && p.serialized != 1L && com.vitrinapos.data.Scale.isWeight(p.unit)
+
+    /** La báscula conectada de este equipo está encendida y el plan la trae (1.87: módulo bascula). */
+    fun scaleLiveOn(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = s.liveScaleOn && planHas(com.vitrinapos.data.PlanModules.SCALE)
 
     /** Unidad de los productos que se venden por peso (para el ticket: "1.250 lb x 320.00/lb"). */
     fun weightUnits(): Map<Long, String> =
         repo.products.value.filter { com.vitrinapos.data.Scale.isWeight(it.unit) }.associate { it.id to com.vitrinapos.data.Scale.norm(it.unit) }
 
     /** La franja del peso arriba en Vender (báscula encendida y "Mostrar el peso en la pantalla de cobrar"). */
-    fun scaleBarOn(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = s.liveScaleOn && s.liveScaleBar
+    fun scaleBarOn(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = scaleLiveOn(s) && s.liveScaleBar
 
     /** El último peso quieto que ya se agregó (la cuenta de la báscula): el mismo peso no entra dos veces seguidas. */
     var usedSettle by mutableStateOf(-1)
@@ -971,7 +1015,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     // ---------- Áreas del negocio ----------
 
     /** Las áreas encendidas y con al menos un área activa. */
-    fun areasOn(s: AppSettings = settingsNow): Boolean = s.areasOn && repo.areas.value.any { it.active == 1L }
+    fun areasOn(s: AppSettings = settingsNow): Boolean = s.areasOn && planHas(com.vitrinapos.data.PlanModules.AREAS) && repo.areas.value.any { it.active == 1L }
 
     /** Las áreas activas, en su orden. */
     fun activeAreas(): List<com.vitrinapos.db.Area> = repo.areas.value.filter { it.active == 1L }

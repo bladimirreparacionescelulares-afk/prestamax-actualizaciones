@@ -418,13 +418,18 @@ data class LockedFeature(val label: String, val icon: ImageVector, val module: S
 fun lockedFeatures(app: AppState): List<LockedFeature> {
     val s = app.settings
     val type = s.businessType
-    // Solo para los negocios de un módulo (lavadero, masajes): a los demás se les ve el menú de siempre.
-    if (type != com.vitrinapos.data.BusinessType.CARWASH.name && type != com.vitrinapos.data.BusinessType.SPA.name) return emptyList()
+    // Los módulos que no usa un negocio de un módulo (lavadero, masajes): a los demás se les ve el menú de siempre.
+    val single = type == com.vitrinapos.data.BusinessType.CARWASH.name || type == com.vitrinapos.data.BusinessType.SPA.name
     return buildList {
-        if (!s.modCarwash && type != com.vitrinapos.data.BusinessType.SPA.name) add(LockedFeature("Lavadero", Icons.Rounded.DirectionsCar, "carwash"))
-        if (!s.modSpa) add(LockedFeature("Masajes", Icons.Rounded.Spa, "spa"))
-        if (!s.modTaller) add(LockedFeature("Taller", Icons.Rounded.Build, "taller"))
-        if (!s.modQuotes) add(LockedFeature("Cotizaciones", Icons.Rounded.Description, "cotizaciones"))
+        if (single) {
+            if (!s.modCarwash && type != com.vitrinapos.data.BusinessType.SPA.name) add(LockedFeature("Lavadero", Icons.Rounded.DirectionsCar, "carwash"))
+            if (!s.modSpa) add(LockedFeature("Masajes", Icons.Rounded.Spa, "spa"))
+            if (!s.modTaller) add(LockedFeature("Taller", Icons.Rounded.Build, "taller"))
+            if (!s.modQuotes) add(LockedFeature("Cotizaciones", Icons.Rounded.Description, "cotizaciones"))
+        }
+        // 1.87: lo que separa los planes y tiene su lugar en el menú (lo demás sale con candado en Configuración y en su pantalla).
+        if (!app.planHas(com.vitrinapos.data.PlanModules.ORDERS)) add(LockedFeature("Vender y cobrar en caja", Icons.Rounded.ReceiptLong, com.vitrinapos.data.PlanModules.ORDERS))
+        if (!app.planHas(com.vitrinapos.data.PlanModules.HR)) add(LockedFeature("Nómina y préstamos", Icons.Rounded.Payments, com.vitrinapos.data.PlanModules.HR))
     }
 }
 

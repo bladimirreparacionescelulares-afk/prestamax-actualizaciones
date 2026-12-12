@@ -254,9 +254,11 @@ private fun today() = Time.local(Time.now()).date
 
 // ---------- Quién puede qué ----------
 
-internal fun AppState.hrPay() = can(Permission.HR_PAY) || can(Permission.USERS)
+// 1.87: salarios, nómina, préstamos, permisos y vacaciones son del módulo rrhh; la lista de empleados, su ficha y la
+// asistencia siguen en todos los planes.
+internal fun AppState.hrPay() = planHas(com.vitrinapos.data.PlanModules.HR) && (can(Permission.HR_PAY) || can(Permission.USERS))
 internal fun AppState.hrStaff() = can(Permission.HR_STAFF) || can(Permission.USERS)
-internal fun AppState.hrLeave() = can(Permission.HR_LEAVE) || can(Permission.USERS)
+internal fun AppState.hrLeave() = planHas(com.vitrinapos.data.PlanModules.HR) && (can(Permission.HR_LEAVE) || can(Permission.USERS))
 
 // ---------- Pedidos por aprobar (el número en el menú) ----------
 
@@ -604,6 +606,7 @@ fun EmployeeFileScreen(id: Long, startTab: Int = 0) {
                     }
                 }
                 // Modo ponchador (60): "Ponchado" con el PIN de ponchar y el carnet (para quien maneja Recursos Humanos).
+                val hrPlan = app.planHas(com.vitrinapos.data.PlanModules.HR)
                 PillTabs(listOf(0 to "Resumen", 1 to "Pagos", 2 to "Permisos", 5 to "Ponchado", 3 to "Documentos", 4 to "Historial")
                     .filter { (pay || it.first != 1) && (app.hrStaff() || it.first != 5) }, tab, wrap = true) { tab = it }
                 when (tab) {
@@ -656,7 +659,7 @@ fun EmployeeFileScreen(id: Long, startTab: Int = 0) {
                         }
                         LoansCard(app, myLoans, onNew = { dialog = "prestamo" })
                     }
-                    2 -> {
+                    2 -> if (!hrPlan) PlanLockedCard(com.vitrinapos.data.PlanModules.HR, title = "Permisos y vacaciones") else {
                         val bal = Hr.vacationBalance(u.hiredAt, mine)
                         AppCard {
                             Text("Vacaciones", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp)
@@ -683,7 +686,8 @@ fun EmployeeFileScreen(id: Long, startTab: Int = 0) {
                         if (app.hrStaff()) GreenButton("+ Agregar documento", Modifier.fillMaxWidth()) { dialog = "documento" }
                         Text("Se guardan en la nube (o en el equipo principal) y se bajan solo al verlos.", fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
-                    5 -> PunchSection(u)
+                    5 -> if (app.planHas(com.vitrinapos.data.PlanModules.PONCHADOR)) PunchSection(u)
+                        else PlanLockedCard(com.vitrinapos.data.PlanModules.PONCHADOR, title = "PIN de ponchar y carnet")
                     else -> AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                         Text("Historial", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                         val shown = events.filter { pay || (it.kind != Hr.EV_RAISE && it.kind != Hr.EV_LOAN && it.kind != Hr.EV_REPAY && it.kind != Hr.EV_PAYSLIP) }

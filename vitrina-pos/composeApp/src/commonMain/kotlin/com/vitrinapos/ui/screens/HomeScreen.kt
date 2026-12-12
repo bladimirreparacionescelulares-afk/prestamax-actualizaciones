@@ -246,7 +246,7 @@ fun HomeScreen() {
                         Text("Tómale una foto, ponle nombre y precio. En segundos ya lo puedes vender.", color = AppTheme.extra.muted, textAlign = TextAlign.Center)
                         Button(onClick = { app.open(Screen.ProductForm()) }, shape = RoundedCornerShape(14.dp)) { Text("Nuevo producto") }
                         // Plantillas: la lista de su tipo de negocio ya elegida (también si llegó desde la página web con "Abrir en Vitrina").
-                        if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {
+                        if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT) && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) {
                             val k = com.vitrinapos.data.ProductTemplates.forBusiness(app.settings.businessType)
                             androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate(k?.id)) }, shape = RoundedCornerShape(14.dp)) {
                                 Text(if (k != null) "Cargar productos de ejemplo · ${k.title}" else "Cargar productos de ejemplo", textAlign = TextAlign.Center)

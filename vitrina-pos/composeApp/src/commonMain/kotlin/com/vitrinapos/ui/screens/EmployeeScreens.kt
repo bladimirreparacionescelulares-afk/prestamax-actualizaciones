@@ -424,9 +424,12 @@ fun EmployeesScreen() {
     val app = LocalAppState.current
     // Recursos Humanos: Empleados · Asistencia · Permisos y vacaciones · Comisiones · Nómina · Préstamos · Regalía.
     val pay = app.hrPay()
+    // 1.87: sin el módulo rrhh quedan Empleados y Asistencia; lo demás (permisos, nómina, préstamos…) en una pestaña con candado.
+    val hrPlan = app.planHas(com.vitrinapos.data.PlanModules.HR)
     val tabs = listOfNotNull(
-        0 to "Empleados", (1 to "Asistencia").takeIf { app.hrStaff() }, 2 to "Permisos y vacaciones",
+        0 to "Empleados", (1 to "Asistencia").takeIf { app.hrStaff() }, (2 to "Permisos y vacaciones").takeIf { hrPlan },
         (3 to "Comisiones").takeIf { pay }, (4 to "Nómina").takeIf { pay }, (5 to "Préstamos").takeIf { pay }, (6 to "Regalía").takeIf { pay },
+        (9 to "Nómina y permisos").takeIf { !hrPlan },
     )
     var tab by remember { mutableIntStateOf(EmployeesPreview.tab.also { EmployeesPreview.tab = 0 }) }
     var range by remember { mutableIntStateOf(if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1) }
@@ -452,6 +455,9 @@ fun EmployeesScreen() {
                     4 -> PayrollTab(wide)
                     5 -> LoansTab(wide)
                     6 -> BonusTab(wide)
+                    9 -> Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.TopCenter) {
+                        PlanLockedCard(com.vitrinapos.data.PlanModules.HR, Modifier.widthIn(max = 560.dp).fillMaxWidth())
+                    }
                     else -> HrEmployeesTab(wide)
                 }
             }

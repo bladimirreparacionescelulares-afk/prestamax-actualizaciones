@@ -754,15 +754,8 @@ fun planStateText(p: Entitlements): String {
     }
 }
 
-private val MODULE_NAMES = mapOf(
-    "ventas" to "Ventas y caja", "inventario" to "Inventario", "taller" to "Taller", "imei" to "IMEI y serie",
-    "variantes" to "Variantes", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas",
-    "facturacion" to "Facturación electrónica", "actividad" to "Actividad", "multiequipo" to "Varios equipos", "spa" to "Centro de masajes",
-    "carwash" to "Lavadero", "farmacia" to "Farmacia", "seguros" to "Seguros (ARS)",
-)
-
 /** Nombre de un módulo del plan para mostrarlo. */
-internal fun moduleName(m: String) = MODULE_NAMES[m] ?: m.replaceFirstChar { it.uppercase() }
+internal fun moduleName(m: String) = com.vitrinapos.data.PlanModules.label(m)
 
 /** Panel de la nube (en Trabajo en red): estado, plan, equipos y salir. */
 @OptIn(ExperimentalLayoutApi::class)

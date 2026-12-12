@@ -218,6 +218,9 @@ internal fun SettingsList(rows: List<SettingsEntry>, onClick: (SettingsEntry) ->
 /** Ícono a la izquierda, nombre y lo que tiene puesto, y la flecha. */
 @Composable
 internal fun SettingsMenuRow(e: SettingsEntry, sub: String, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
+    // 1.87: lo que el plan no trae (áreas, cobrar en caja, báscula, ponchador) sale con candado y en qué plan viene.
+    val lock = e.target?.let { LocalAppState.current.planLock(it) }
+    val sub = if (lock != null) planAvailText(lock) else sub
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 12.dp else 0.dp))
             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
@@ -231,6 +234,7 @@ internal fun SettingsMenuRow(e: SettingsEntry, sub: String, selected: Boolean, c
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             if (sub.isNotBlank()) Text(sub, fontSize = 12.3.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (lock != null) { Spacer(Modifier.width(6.dp)); PlanLockIcon() }
         if (!compact) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = AppTheme.extra.muted)
     }
 }

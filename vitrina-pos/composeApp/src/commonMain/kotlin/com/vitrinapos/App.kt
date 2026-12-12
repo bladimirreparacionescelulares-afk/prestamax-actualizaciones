@@ -303,7 +303,7 @@ private fun MainShell(app: AppState) {
     // Báscula que escribe como teclado: lo que escribe (rápido y con Enter) es el peso, no va al buscador.
     androidx.compose.runtime.DisposableEffect(Unit) {
         val mine: (String) -> Boolean = { text ->
-            if (app.liveScale.typed(text, app.settingsNow)) { app.scaleTyped = text to com.vitrinapos.data.Time.now(); true } else false
+            if (app.scaleLiveOn() && app.liveScale.typed(text, app.settingsNow)) { app.scaleTyped = text to com.vitrinapos.data.Time.now(); true } else false
         }
         com.vitrinapos.ui.ScanWedge.weight = mine
         // Solo se quita si sigue siendo el de esta pantalla (al volver a armar la app, el nuevo ya está puesto).
@@ -437,6 +437,8 @@ private fun WorkingBar(app: AppState) {
 @Composable
 fun ScreenContent(screen: Screen, wide: Boolean) {
     val app = LocalAppState.current
+    // 1.87: lo que el plan no trae sale con el candado ("Disponible en el plan …"), no escondido.
+    app.planLock(screen)?.let { PlanLockedScreen(it); return }
     if (!app.allows(screen)) { NoAccessScreen(); return }
     when (screen) {
         Screen.Home -> when (LocalAppState.current.let { it.closedWorkspace(it.settings) }) {
@@ -740,7 +742,8 @@ private fun SideBar(app: AppState) {
                 Text("OTRAS FUNCIONES", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ex.muted.copy(alpha = 0.7f),
                     modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp))
                 locked.forEach { f -> com.vitrinapos.ui.LockedRow(f) { ask = f } }
-                ask?.let { f ->
+                ask?.takeIf { it.module in com.vitrinapos.data.PlanModules.NEW_187 }?.let { f -> PlanLockDialog(f.module) { ask = null } }
+                ask?.takeIf { it.module !in com.vitrinapos.data.PlanModules.NEW_187 }?.let { f ->
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { ask = null },
                         icon = { Icon(Icons.Rounded.Lock, null) },

@@ -15,7 +15,7 @@ class TareasYCorreosTest {
     private fun at(day: Int, hour: Int, minute: Int = 0) = ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 
     @Test
-    fun tareaPerdidaCorreAlArrancarYNuncaDosVecesEn20Horas() {
+    fun tareaPerdidaCorreAlArrancarYVuelveALas3SinCorrerse() {
         val store = HashMap<String, String>()
         var now = at(10, 3, 0)
         val jobs = DailyJobs(store::get, { k, v -> store[k] = v }, zone, 3) { now }
@@ -28,23 +28,102 @@ class TareasYCorreosTest {
         now = at(10, 3, 10)
         assertEquals(emptyList(), jobs.runDue())
 
-        // El servidor estuvo apagado a las 3:00 del día 11 y arranca a las 9:00: corren al arrancar.
+        // El servidor estuvo apagado a las 3:00 del día 11 y arranca a las 9:00: las tareas livianas corren al arrancar.
         now = at(11, 9, 0)
         assertEquals(listOf("copias", "avisos"), jobs.runDue())
         assertEquals(2, copias); assertEquals(2, avisos)
-        // A las 3:00 del día siguiente apenas pasaron 18 horas: no se repiten...
-        now = at(12, 3, 0)
-        assertEquals(emptyList(), jobs.runDue())
-        // ...corren en cuanto se cumplen las 20 horas, y al otro día vuelven a su hora.
-        now = at(12, 4, 59)
-        assertEquals(emptyList(), jobs.runDue())
-        now = at(12, 5, 0)
-        assertEquals(listOf("copias", "avisos"), jobs.runDue())
-        now = at(12, 14, 0)
+        now = at(11, 14, 0)
         assertEquals(emptyList(), jobs.runDue(), "una vez por noche")
+        // A las 3:00 del día siguiente vuelven a su hora (antes esperaban 20 horas y la hora se corría a las 5:00, 7:37...).
+        now = at(12, 3, 0)
+        assertEquals(listOf("copias", "avisos"), jobs.runDue())
+        now = at(12, 5, 0)
+        assertEquals(emptyList(), jobs.runDue())
         now = at(13, 3, 0)
         assertEquals(listOf("copias", "avisos"), jobs.runDue(), "de vuelta a las 3:00")
         assertEquals(4, copias)
+    }
+
+    @Test
+    fun laHoraNoSeCorreDespuesDeUnaCopiaTarde() {
+        // Lo que pasó en producción: la copia corrió a las 7:37 (después de un reinicio) y con la regla de 20 horas la de la
+        // noche siguiente habría sido a las 3:37 o más tarde. Ahora vuelve a las 3:00.
+        val store = HashMap<String, String>()
+        var now = at(10, 3, 0)
+        val jobs = DailyJobs(store::get, { k, v -> store[k] = v }, zone, 3) { now }
+        store["tarea.copias.ultima"] = at(9, 7, 37).toString()
+        jobs.add("copias") {}
+        assertTrue(jobs.due(DailyJobs.Job("copias", { 0L }) {}, now))
+        assertEquals(listOf("copias"), jobs.runDue())
+        assertEquals(at(10, 3, 0).toString(), store["tarea.copias.ultima"])
+        now = at(10, 3, 10)
+        assertEquals(emptyList(), jobs.runDue(), "no dos veces la misma noche")
+    }
+
+    @Test
+    fun ponerseAlDiaAntesDeLas3NoRepiteALas3() {
+        val store = HashMap<String, String>()
+        // La última vez fue anteayer; el servidor arranca a las 2:50 y se pone al día.
+        var now = at(10, 2, 50)
+        val jobs = DailyJobs(store::get, { k, v -> store[k] = v }, zone, 3) { now }
+        var n = 0
+        jobs.add("avisos", lastFallback = { at(8, 3, 0) }) { n++ }
+        assertEquals(listOf("avisos"), jobs.runDue())
+        // A las 3:00, a las 4:50 y a las 5:00 no se repite: esa corrida de las 2:50 ya cuenta por esta noche.
+        for (h in listOf(at(10, 3, 0), at(10, 4, 50), at(10, 5, 0), at(10, 23, 0))) { now = h; assertEquals(emptyList(), jobs.runDue()) }
+        // La noche siguiente, a su hora.
+        now = at(11, 3, 0)
+        assertEquals(listOf("avisos"), jobs.runDue())
+        assertEquals(2, n)
+        // Una corrida más de 2 horas antes de las 3:00 (a las 0:30) no cuenta: a las 3:00 corre otra vez.
+        store["tarea.avisos.ultima"] = at(12, 0, 30).toString()
+        now = at(12, 3, 0)
+        assertEquals(listOf("avisos"), jobs.runDue())
+    }
+
+    @Test
+    fun lasCopiasNoSePonenAlDiaEnHorasDeTrabajo() {
+        val store = HashMap<String, String>()
+        var lastOk = at(10, 3, 0)
+        var now = at(11, 8, 0)
+        val jobs = DailyJobs(store::get, { k, v -> store[k] = v }, zone, 3) { now }
+        var copias = 0; var avisos = 0
+        store["tarea.copias.ultima"] = at(10, 3, 0).toString()
+        store["tarea.avisos.ultima"] = at(10, 3, 0).toString()
+        jobs.add("copias", heavy = true, lastOk = { lastOk }) { copias++; lastOk = now }
+        jobs.add("avisos") { avisos++ }
+        // El servidor estuvo apagado a las 3:00 del 11 y arranca a las 8:00: los avisos sí, la copia espera (la última buena
+        // tiene 29 horas).
+        assertEquals(listOf("avisos"), jobs.runDue())
+        now = at(11, 8, 50)
+        assertEquals(emptyList(), jobs.runDue())
+        // A las 9:10 la última copia buena ya pasa de 30 horas: corre aunque sea de día.
+        now = at(11, 9, 10)
+        assertEquals(listOf("copias"), jobs.runDue())
+        // Y vuelve a su hora la noche siguiente.
+        now = at(12, 3, 0)
+        assertEquals(listOf("copias", "avisos"), jobs.runDue())
+        assertEquals(2, copias)
+
+        // Copia de la noche fallida (la anotación dice que corrió, pero la última buena es vieja) y reinicio a las 10:00:
+        // la última buena tiene 31 horas: corre ya. Si la última buena es reciente, espera a las 3:00.
+        val store2 = HashMap<String, String>()
+        var ok2 = at(12, 3, 0)
+        now = at(13, 10, 0)
+        val jobs2 = DailyJobs(store2::get, { k, v -> store2[k] = v }, zone, 3) { now }
+        store2["tarea.copias.ultima"] = at(12, 3, 0).toString()
+        jobs2.add("copias", heavy = true, lastOk = { ok2 }) { ok2 = now }
+        assertEquals(listOf("copias"), jobs2.runDue())
+        val store3 = HashMap<String, String>()
+        now = at(13, 10, 0)
+        val jobs3 = DailyJobs(store3::get, { k, v -> store3[k] = v }, zone, 3) { now }
+        store3["tarea.copias.ultima"] = at(12, 3, 0).toString()
+        jobs3.add("copias", heavy = true, lastOk = { at(12, 8, 0) }) {}
+        assertEquals(emptyList(), jobs3.runDue(), "la buena tiene 26 horas: espera a las 3:00")
+        now = at(13, 22, 0)
+        assertEquals(listOf("copias"), jobs3.runDue(), "fuera de las horas de trabajo se pone al día")
+        now = at(14, 3, 0)
+        assertEquals(listOf("copias"), jobs3.runDue(), "y a las 3:00 vuelve a su hora (5 horas después, no 2)")
     }
 
     @Test

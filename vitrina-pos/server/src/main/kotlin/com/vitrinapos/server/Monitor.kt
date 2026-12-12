@@ -127,7 +127,9 @@ class Monitor(private val server: VitrinaServer, private val clock: () -> Long =
         val lastDay = entries.maxOfOrNull { it.day }.orEmpty()
         val todays = entries.filter { it.day == lastDay }
         val failed = todays.filter { !it.ok }
-        val backupStale = b != null && b.lastRun > 0 && now - b.lastRun > 30 * 3_600_000L
+        // De día la copia que faltó espera a las 3:00 hasta que la última tenga 30 horas (DailyJobs): se avisa si después de
+        // eso tampoco se hizo (las tareas se revisan cada 10 minutos y la copia tarda unos minutos).
+        val backupStale = b != null && b.lastRun > 0 && now - b.lastRun > DailyJobs.OVERDUE_MS + 45 * 60_000L
         // Copias sanas que se quedaron solo en este servidor: si se pierde el servidor, se pierden con él.
         val notInCloud = if (b?.cloudConfigured == true) todays.filter { it.ok && !it.cloud } else emptyList()
         val testFailed = b?.restoreTest?.takeIf { !it.ok }

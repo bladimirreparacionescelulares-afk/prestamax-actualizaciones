@@ -251,7 +251,7 @@ private fun familyFeatures(p: PublicPlan, plans: List<PublicPlan>): List<String>
         "PHARMACY" -> listOf("Ventas y caja", "Lotes y vencimientos", "Libro de controlados", "Equivalentes")
         "CARWASH" -> listOf("Turnos con ticket", "Lavadores y pagos", "Cobrar y caja", "Vehículos")
         else -> listOf("Agenda y terapeutas", "Paquetes de sesiones", "Cabinas", "Ventas y caja")
-    } + p.modules.filter { it in setOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "facturacion") }.mapNotNull { FAMILY_EXTRAS[it] }
+    } + p.modules.filter { it in setOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "facturacion", "escanear") }.mapNotNull { FAMILY_EXTRAS[it] }
     val prev = fam[i - 1]
     val added = p.modules.filter { it !in prev.modules }.sortedBy { FAMILY_ORDER.indexOf(it).let { x -> if (x < 0) 99 else x } }.mapNotNull { FAMILY_EXTRAS[it] }
     val branches = if (p.maxBranches != prev.maxBranches && (p.maxBranches == 0 || p.maxBranches > 1)) listOf("+ Sucursales") else emptyList()
@@ -262,8 +262,12 @@ private val FAMILY_EXTRAS = mapOf(
     "seguros" to "Ventas con seguro (ARS)", "pedido" to "Pedido sugerido", "reservas" to "Reservas en línea", "membresias" to "Membresías",
     "pantalla" to "Pantalla en la TV", "comisiones" to "Comisiones", "facturacion" to "Facturación electrónica", "actividad" to "Actividad",
     "inventario" to "Inventario y compras", "cotizaciones" to "Cotizaciones", "multiequipo" to "Varios equipos",
+    // 1.87: módulos que separan los planes.
+    "escanear" to "Escanear y crear productos", "bancos" to "Caja y bancos", "areas" to "Áreas del negocio", "cobrarcaja" to "Vender y cobrar en caja",
+    "bascula" to "Báscula conectada", "ponchador" to "Ponchador en la entrada", "rrhh" to "Recursos Humanos y nómina",
 )
-private val FAMILY_ORDER = listOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "facturacion", "inventario", "cotizaciones", "multiequipo", "actividad")
+private val FAMILY_ORDER = listOf("seguros", "pedido", "reservas", "membresias", "pantalla", "comisiones", "rrhh", "facturacion", "bancos", "cobrarcaja",
+    "areas", "ponchador", "bascula", "escanear", "inventario", "cotizaciones", "multiequipo", "actividad")
 
 /** Lo que trae cada módulo, como se lo decimos al cliente. */
 private val FEATURES = mapOf(
@@ -271,8 +275,11 @@ private val FEATURES = mapOf(
     "variantes" to "Variantes", "cotizaciones" to "Cotizaciones", "etiquetas" to "Etiquetas", "facturacion" to "Facturación electrónica",
     "actividad" to "Actividad", "multiequipo" to "Varios equipos", "spa" to "Paquetes y agenda", "carwash" to "Lavadero",
     "farmacia" to "Lotes, vencimientos y controlados", "seguros" to "Ventas con seguro (ARS)",
+    "escanear" to "Escanear y crear productos", "bancos" to "Caja y bancos", "areas" to "Áreas del negocio", "cobrarcaja" to "Vender y cobrar en caja",
+    "bascula" to "Báscula conectada", "ponchador" to "Ponchador en la entrada", "rrhh" to "Recursos Humanos y nómina",
 )
-private val FEATURE_ORDER = listOf("ventas", "seguros", "farmacia", "spa", "carwash", "taller", "imei", "facturacion", "inventario", "cotizaciones", "variantes", "multiequipo", "actividad", "etiquetas")
+private val FEATURE_ORDER = listOf("ventas", "seguros", "farmacia", "spa", "carwash", "rrhh", "taller", "imei", "facturacion", "bancos", "cobrarcaja", "areas",
+    "ponchador", "bascula", "inventario", "cotizaciones", "escanear", "variantes", "multiequipo", "actividad", "etiquetas")
 
 /**
  * Qué trae el plan, sin repetir: "Todo lo de Esencial, más: …" (el plan anterior más grande que cabe en este).
