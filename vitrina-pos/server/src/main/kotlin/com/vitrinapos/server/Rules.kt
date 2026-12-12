@@ -39,7 +39,36 @@ object Modules {
     const val COMMISSIONS = "comisiones"
     val all = listOf(SALES, INVENTORY, WORKSHOP, IMEI, VARIANTS, QUOTES, LABELS, FISCAL, AUDIT, MULTI, SPA, CARWASH, PHARMA, INSURANCE,
         REORDER, BOOKING, MEMBERSHIPS, TV, COMMISSIONS)
+    /**
+     * Nombre de cada módulo como lo ve el dueño en el panel (planes y extras). Un módulo nuevo se agrega a [all] y aquí:
+     * el panel lo muestra solo. Sin nombre aquí, el panel usa la clave.
+     */
+    val labels: Map<String, String> = mapOf(
+        SALES to "Ventas y caja", INVENTORY to "Inventario", WORKSHOP to "Taller", IMEI to "IMEI y serie", VARIANTS to "Variantes",
+        QUOTES to "Cotizaciones", LABELS to "Etiquetas", FISCAL to "Facturación electrónica", AUDIT to "Actividad", MULTI to "Varios equipos",
+        SPA to "Centro de masajes", CARWASH to "Lavadero", PHARMA to "Farmacia", INSURANCE to "Seguros (ARS)", REORDER to "Pedido sugerido",
+        BOOKING to "Reservas en línea", MEMBERSHIPS to "Membresías", TV to "Pantalla en la TV", COMMISSIONS to "Comisiones",
+    )
+    /** Lo que hace cada módulo, en una línea (el panel lo muestra debajo del nombre). */
+    val descriptions: Map<String, String> = mapOf(
+        INVENTORY to "Compras, conteos, mermas y transferencias", WORKSHOP to "Órdenes de reparación y garantía", IMEI to "Control por número de serie",
+        VARIANTS to "Tallas, colores y modelos", QUOTES to "Cotizaciones que se vuelven venta", LABELS to "Etiquetas con código de barras",
+        FISCAL to "e-CF ante la DGII desde la nube", AUDIT to "Quién hizo qué y cuándo", MULTI to "Varias cajas y celulares a la vez",
+        SPA to "Paquetes, agenda y terapeutas", CARWASH to "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos",
+        PHARMA to "Lotes y vencimientos, equivalentes y libro de controlados", REORDER to "Lo que hace falta pedir al proveedor",
+        BOOKING to "El cliente reserva desde su celular", MEMBERSHIPS to "Planes mensuales para clientes", TV to "TV para clientes: ofertas, precios y turnos",
+        COMMISSIONS to "Comisiones de terapeutas", INSURANCE to "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
+    )
+    /** Módulos de un tipo de negocio (PHARMACY, CARWASH, SPA); los demás valen para todos. */
+    val kinds: Map<String, List<String>> = mapOf(
+        PHARMA to listOf("PHARMACY"), INSURANCE to listOf("PHARMACY"), REORDER to listOf("PHARMACY"), CARWASH to listOf("CARWASH"), SPA to listOf("SPA"),
+        COMMISSIONS to listOf("SPA"), BOOKING to listOf("CARWASH", "SPA"), MEMBERSHIPS to listOf("CARWASH", "SPA"),
+    )
+    fun label(key: String) = labels[key] ?: key
 }
+
+/** Un módulo para el panel: clave, nombre, si va siempre (Ventas), qué hace y de qué tipos de negocio es (vacío = todos). */
+@Serializable data class ModuleInfo(val key: String, val nombre: String, val siempre: Boolean = false, val descripcion: String = "", val tipos: List<String> = emptyList())
 
 /** Estado del pago de un negocio. */
 enum class PlanState { TRIAL, ACTIVE, GRACE, READ_ONLY, SUSPENDED }

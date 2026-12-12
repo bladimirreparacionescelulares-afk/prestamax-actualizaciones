@@ -419,6 +419,32 @@ class ControlStore(
     fun allBusinesses(): List<Business> = q("SELECT id, cuenta_id, nombre, tipo, suspendido FROM negocio ORDER BY id", map = ::business)
     private fun business(r: ResultSet) = Business(r.getLong(1), r.getLong(2), r.getString(3), r.getString(4), r.getBoolean(5))
 
+    /** Cuándo se creó cada negocio (para la ficha del panel). */
+    fun businessCreatedAt(): Map<Long, Long> = q("SELECT id, creado FROM negocio") { it.getLong(1) to it.getTimestamp(2).time }.toMap()
+
+    /** ¿Tiene algún pago aprobado? (un negocio así no se borra desde el panel: se suspende). */
+    fun hasApprovedPayments(businessId: Long): Boolean =
+        q("SELECT 1 FROM pago WHERE negocio_id = ? AND estado = 'aprobado' LIMIT 1", businessId) { true }.isNotEmpty()
+
+    /**
+     * Borra un negocio de la base central (panel → Borrar negocio): su suscripción, equipos, módulos, empleados, tarjeta y
+     * pagos sin aprobar. Si la cuenta del dueño se queda sin negocios ni trabajos en otros, se borra también (el correo queda libre).
+     */
+    fun deleteBusiness(businessId: Long) = tx { c ->
+        val account = c.q("SELECT cuenta_id FROM negocio WHERE id = ?", businessId) { it.getLong(1) }.singleOrNull() ?: return@tx
+        for (t in listOf("cobro_auto", "tarjeta_plan", "aviso_cobro", "pago", "miembro", "equipo", "modulo_extra", "suscripcion"))
+            c.u("DELETE FROM $t WHERE negocio_id = ?", businessId)
+        c.u("DELETE FROM negocio WHERE id = ?", businessId)
+        val others = c.q("SELECT COUNT(*) FROM negocio WHERE cuenta_id = ?", account) { it.getLong(1) }.single() +
+            c.q("SELECT COUNT(*) FROM miembro WHERE cuenta_id = ?", account) { it.getLong(1) }.single()
+        if (others == 0L) {
+            c.u("DELETE FROM restablecimiento WHERE cuenta_id = ?", account)
+            c.u("DELETE FROM cuenta WHERE id = ?", account)
+        }
+    }
+
+    fun renameBusiness(businessId: Long, name: String) = u("UPDATE negocio SET nombre = ? WHERE id = ?", name, businessId)
+
     fun setSuspended(businessId: Long, suspended: Boolean) = u("UPDATE negocio SET suspendido = ? WHERE id = ?", suspended, businessId)
 
     fun subscription(businessId: Long): Subscription? = cached("suscripcion:$businessId") { loadSubscription(businessId) }

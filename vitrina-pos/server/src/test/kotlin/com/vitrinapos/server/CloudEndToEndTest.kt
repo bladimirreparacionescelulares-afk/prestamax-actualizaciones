@@ -183,7 +183,7 @@ class CloudEndToEndTest {
         val page = java.net.URL("$url/panel").openConnection() as java.net.HttpURLConnection
         assertEquals(200, page.responseCode)
         assertTrue(page.getHeaderField("Content-Security-Policy").contains("frame-ancestors 'none'"))
-        assertTrue(page.inputStream.readBytes().decodeToString().contains("Panel administrativo"))
+        assertTrue(page.inputStream.readBytes().decodeToString().contains("Panel Vitrina"))
         assertEquals(200, (java.net.URL("$url/panel/app.js").openConnection() as java.net.HttpURLConnection).responseCode)
         assertEquals(404, (java.net.URL("$url/panel/otro.js").openConnection() as java.net.HttpURLConnection).responseCode)
         // Clave equivocada: no entra (y al rato frena).

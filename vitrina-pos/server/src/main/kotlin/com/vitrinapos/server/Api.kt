@@ -91,6 +91,8 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
     // Para el panel: dueño, tamaño y uso.
     val ownerName: String = "", val branches: Int = 1, val users: Int = 0, val sales30: Long = 0, val sales30Count: Int = 0,
     val lastUse: Long? = null, val created: Long? = null,
+    /** Cuándo se creó la cuenta del negocio (en la nube), su RNC y teléfono (de su configuración) y desde cuándo está suspendido. */
+    val registered: Long? = null, val rnc: String = "", val phone: String = "", val suspendedSince: Long? = null,
     /** WhatsApp del dueño y de dónde vino la cuenta ("web" = el formulario de la página). */
     val whatsapp: String = "", val origin: String = "",
     // Facturación electrónica (2.4): si está activa, comprobantes por enviar o rechazados y vencimiento del certificado.
@@ -125,7 +127,11 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
 @Serializable data class NewPlan(val name: String, val kind: String = "GENERAL")
 @Serializable data class PlanData(val name: String, val description: String = "", val public: Boolean = true, val kind: String? = null, val recommended: Boolean? = null)
 @Serializable data class TempPassword(val email: String, val temporaryPassword: String)
-@Serializable data class AdminLogEntry(val action: String, val detail: String, val at: Long)
+@Serializable data class AdminLogEntry(
+    val action: String, val detail: String, val at: Long,
+    /** En palabras para el panel (ver [PanelActivity]): qué se hizo, el detalle, el grupo (pagos, planes, negocios, servidor) y un ícono. */
+    val text: String = "", val sub: String = "", val kind: String = "", val icon: String = "",
+)
 
 // ================= Servidor =================
 
@@ -219,6 +225,26 @@ class VitrinaServer(
         val modules = ((plan?.modules ?: listOf(Modules.SALES)) + control.extraModules(businessId)).distinct().sorted()
         val until = sub?.let { maxOf(it.paidUntil ?: 0, it.trialUntil ?: 0) }?.takeIf { it > 0 }
         return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1)
+    }
+
+    /**
+     * Inicio del panel: lo que pagan cada mes los negocios al día (plan + extras) y cómo quedó el mes pasado.
+     * Cada vez que se abre se anota la cifra del mes (ajuste "panel.mensual.AAAA-MM"): la del mes pasado es la última que vio.
+     */
+    fun panelHome(now: Long = System.currentTimeMillis()): PanelHome {
+        val active = control.allBusinesses().filter { runCatching { entitlements(it.id).state }.getOrNull() == "ACTIVE" }
+        val monthly = active.sumOf { runCatching { billing.amount(it.id, 1) }.getOrDefault(0L) }
+        val today = java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), Tenants.ZONE)
+        val key = { d: java.time.ZonedDateTime -> "panel.mensual.%04d-%02d".format(d.year, d.monthValue) }
+        runCatching { if (control.setting(key(today)) != monthly.toString()) control.setSetting(key(today), monthly.toString()) }
+        val prev = today.minusMonths(1)
+        val monthStart = today.withDayOfMonth(1).toLocalDate().atStartOfDay(Tenants.ZONE)
+        val prevStart = monthStart.minusMonths(1)
+        val paid = control.paidSince(monthStart.toInstant().toEpochMilli()).first
+        val paidPrev = control.paidSince(prevStart.toInstant().toEpochMilli()).first - paid
+        val weekAgo = now - 7 * 86_400_000L
+        val devices = control.allBusinesses().sumOf { b -> control.devices(b.id).count { !it.revoked && (it.lastUse ?: it.created) >= weekAgo } }
+        return PanelHome(monthly, control.setting(key(prev))?.toLongOrNull(), PanelActivity.MONTH_NAMES[prev.monthValue - 1], active.size, paid, paidPrev, devices)
     }
 
     /** Envío a la DGII de todos los negocios (2.7d). Null en las pruebas que envían a mano. */
@@ -667,16 +693,31 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         receptorRoutes(receptor)
         // ================= Panel web administrativo (solo para el dueño de Vitrina POS) =================
         // Página y archivos del panel; los datos los pide a /admin/v1 con la clave del panel.
-        val panelFiles = mapOf("" to ContentType.Text.Html, "app.js" to ContentType.Application.JavaScript, "app.css" to ContentType.Text.CSS)
+        // Se puede instalar como app (PWA): manifiesto, íconos y un service worker que guarda SOLO los archivos de la página
+        // (nunca lo que responde /admin/v1). La versión del servidor va en los enlaces y en el nombre de la caché del worker,
+        // así después de vitrina-actualizar se ve lo nuevo.
+        val panelFiles = mapOf("" to ContentType.Text.Html, "app.js" to ContentType.Application.JavaScript, "app.css" to ContentType.Text.CSS,
+            "sw.js" to ContentType.Application.JavaScript, "manifest.webmanifest" to ContentType("application", "manifest+json"),
+            "icon-192.png" to ContentType.Image.PNG, "icon-512.png" to ContentType.Image.PNG, "icon-maskable-512.png" to ContentType.Image.PNG,
+            "nunito-sans.woff2" to ContentType("font", "woff2"))
+        val panelText = setOf("", "app.js", "app.css", "sw.js", "manifest.webmanifest")
         suspend fun ApplicationCall.panel(name: String) {
             val type = panelFiles[name] ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
-            val text = javaClass.getResource("/panel/" + name.ifBlank { "index.html" })?.readText() ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+            val res = javaClass.getResource("/panel/" + name.ifBlank { "index.html" }) ?: return respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
             // blob: para ver la foto del comprobante (se baja con la clave del panel y se muestra desde la memoria).
-            response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            // manifest-src y worker-src: instalar el panel como app.
+            response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             response.headers.append("X-Content-Type-Options", "nosniff")
             response.headers.append("Referrer-Policy", "no-referrer")
-            response.headers.append("Cache-Control", "no-store")
-            respondText(text, type)
+            if (name in panelText) {
+                // La página y el worker se piden siempre al servidor (no-store); el worker guarda su propia copia para abrir sin internet.
+                response.headers.append("Cache-Control", "no-store")
+                if (name == "sw.js") response.headers.append("Service-Worker-Allowed", "/panel/")
+                respondText(res.readText().replace("{{VERSION}}", AppInfo.VERSION), type)
+            } else {
+                response.headers.append("Cache-Control", "public, max-age=86400")
+                respondBytes(res.readBytes(), type)
+            }
         }
         get("/panel") { call.panel("") }
         get("/panel/") { call.panel("") }
@@ -1330,6 +1371,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.requireAdmin(call)
                 val monthAgo = System.currentTimeMillis() - 30 * 86_400_000L
                 val contacts = s.control.businessContacts()
+                val registered = s.control.businessCreatedAt()
+                val suspendedSince = PanelActivity.suspendedSince(s.control.adminActivity(2000))
                 val out = s.control.allBusinesses().map { b ->
                     val e = s.entitlements(b.id)
                     val sub = s.control.subscription(b.id)
@@ -1337,10 +1380,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     val devs = s.control.devices(b.id)
                     // Tamaño y uso del negocio (de su propia base).
                     var fiscal: AdminFiscal? = null
+                    var rnc = ""; var phone = ""
                     val stats = if (s.tenants.exists(b.id)) runCatching {
                         val repo = s.tenants.repo(b.id)
                         val sales = repo.salesByBranch(monthAgo, Long.MAX_VALUE).values
                         fiscal = AdminFiscal.of(repo)
+                        repo.settings.value.let { rnc = it.taxId.trim(); phone = it.phone.trim() }
                         listOf(
                             repo.db.branchQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
                             repo.db.appUserQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
@@ -1357,6 +1402,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         certHolder = fiscal?.holder.orEmpty(), certUntil = fiscal?.until,
                         extraPrices = s.control.extraPrices(b.id), photosBytes = s.photosUsed(b.id),
                         whatsapp = contacts[b.id]?.first.orEmpty(), origin = contacts[b.id]?.second.orEmpty(),
+                        registered = registered[b.id], rnc = rnc, phone = phone, suspendedSince = if (b.suspended) suspendedSince[b.id] else null,
                     )
                 }
                 call.respond(out)
@@ -1389,6 +1435,41 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 s.control.setSuspended(id, r.suspended); s.control.adminLog(if (r.suspended) "Suspendió" else "Reactivó", "negocio $id")
                 call.respond(s.entitlements(id))
             }
+            // Borrar un negocio (pruebas o cuentas repetidas): hay que escribir su nombre, y uno con pagos no se borra (se suspende).
+            // Su base no se pierde: se aparta en la carpeta de datos ("borrado-negocio-…") y las copias de la noche se quedan.
+            post("/negocios/{id}/borrar") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!.toLong()
+                val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese negocio no existe")
+                val r = call.receive<DeleteBusiness>()
+                if (r.confirm.trim().lowercase() != b.name.trim().lowercase()) throw ApiError(HttpStatusCode.BadRequest, "Escribe el nombre del negocio tal como aparece para confirmar")
+                if (s.control.hasApprovedPayments(id)) throw ApiError(HttpStatusCode.Conflict, "Este negocio tiene pagos registrados: suspéndelo en vez de borrarlo")
+                s.control.deleteBusiness(id)
+                runCatching { s.tenants.retire(id) }
+                s.control.adminLog("Borró un negocio", "negocio $id · ${b.name}")
+                call.respond(Message(message = "${b.name} se borró"))
+            }
+            // Cambiar el nombre del negocio: en la base central y en la configuración del negocio (le llega a sus equipos).
+            put("/negocios/{id}/nombre") {
+                s.requireAdmin(call)
+                val id = call.parameters["id"]!!.toLong()
+                val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese negocio no existe")
+                val name = call.receive<RenameRequest>().name.trim().replace(Regex("\\s+"), " ")
+                if (name.length !in 2..80) throw ApiError(HttpStatusCode.BadRequest, "El nombre lleva de 2 a 80 letras")
+                if (name != b.name) {
+                    s.control.renameBusiness(id, name)
+                    if (s.tenants.exists(id)) s.tenants.use(id) { it.applyLocal(Op.SaveSettings(mapOf("businessName" to name)), "Administración", "Nube") }
+                    s.control.adminLog("Cambió el nombre de un negocio", "negocio $id · «${b.name}» → «$name»")
+                }
+                call.respond(Message(message = "Nombre cambiado"))
+            }
+            // Los módulos que existen, con su nombre: el panel arma los interruptores con esta lista (uno nuevo aparece solo).
+            get("/modulos") {
+                s.requireAdmin(call)
+                call.respond(Modules.all.map { ModuleInfo(it, Modules.label(it), it == Modules.SALES, Modules.descriptions[it].orEmpty(), Modules.kinds[it].orEmpty()) })
+            }
+            // Inicio del panel: lo que pagan al mes los negocios al día, contra el mes pasado.
+            get("/inicio") { s.requireAdmin(call); call.respond(s.panelHome()) }
             post("/negocios/{id}/modulos") {
                 s.requireAdmin(call)
                 val id = call.parameters["id"]!!.toLong(); val r = call.receive<ModuleChange>()
@@ -1620,7 +1701,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             get("/versiones") { s.requireAdmin(call); call.respond(s.versionsView()) }
             get("/actividad") {
                 s.requireAdmin(call)
-                call.respond(s.control.adminActivity().map { AdminLogEntry(it.first, it.second, it.third) })
+                val names = s.control.allBusinesses().associate { it.id to it.name }
+                val plans = s.control.plans().associate { it.id to it.name }
+                call.respond(s.control.adminActivity(500).map { PanelActivity.render(it.first, it.second, it.third, names, plans) })
             }
         }
     }

@@ -152,6 +152,19 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
     /** Cuántas bases hay abiertas ahora. */
     fun openCount(): Int = synchronized(open) { open.size }
 
+    /**
+     * Aparta la base de un negocio que se borró desde el panel: se cierra y su carpeta pasa a "borrado-negocio-ID-fecha"
+     * (no se pierde: si fue un error, se puede devolver a mano).
+     */
+    fun retire(businessId: Long) = synchronized(lockOf(businessId)) {
+        closeOpen(businessId)
+        val d = dir(businessId)
+        if (d.exists()) {
+            val stamp = java.time.LocalDateTime.now(ZONE).format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+            if (!d.renameTo(File(root, "borrado-negocio-$businessId-$stamp"))) log.warn("No se pudo apartar la carpeta del negocio {}", businessId)
+        }
+    }
+
     // ---------- Envío a la DGII pendiente (2.7d) ----------
     // Un archivo en la carpeta del negocio dice que tiene algo para la DGII. Sobrevive a cerrar la base y a reiniciar el servidor.
 
