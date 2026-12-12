@@ -146,6 +146,9 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     /** Membresías que se cobran solas con la tarjeta que guardó el cliente (Cobros 2 · Parte B). */
     val memberAuto by lazy { MemberAutoPay(this) }
 
+    /** Catálogo Vitrina: códigos de barras compartidos (Escanear y crear). */
+    val catalog by lazy { CatalogoVitrina(this) }
+
     /** Vigilancia del servidor (2.7g). */
     val monitor by lazy { Monitor(this) }
 
@@ -649,6 +652,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         route("/v1") {
             reservasApi(s, reservas)
             pantallaApi(s, tv)
+            catalogoApi(s)
             // Página del pago del plan (abre el navegador del dueño) y la vuelta del banco o de PayPal.
             get("/pago-plan/{pago}") {
                 val pg = s.billing.page(call.parameters["pago"]!!, call.siteOrigin(), call.ip())
@@ -932,6 +936,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (newSlug != null) { if (newSlug.isBlank()) s.control.clearBookingSlug(biz) else s.control.setBookingSlug(newSlug, biz) }
                 if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)
                 if (op is Op.CreateOrder) s.orderExpiry.touch(biz, repo)
+                // Catálogo Vitrina: un producto nuevo hecho a mano con código de barras (si el negocio comparte). Nunca detiene la operación.
+                if (op is Op.SaveProduct && op.draft.id == null && !repeated) (result as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()?.let { id ->
+                    runCatching { s.catalog.fromNewProduct(biz, repo, id) }.onFailure { log.warn("Catálogo Vitrina: no se anotó el producto {}", id, it) }
+                }
                 // Recursos Humanos: al pagar la nómina, cada empleado con correo recibe su volante (sin que haya que hacer nada más).
                 if (op is Op.PayPayroll && !repeated) runCatching { s.sendPayslips(biz, repo, op) }
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))

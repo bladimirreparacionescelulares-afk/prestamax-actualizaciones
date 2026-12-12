@@ -71,7 +71,7 @@ class CloudClient(
     val baseUrl: String,
     val deviceId: String,
     private val deviceSecret: String,
-) : RemoteGateway {
+) : RemoteGateway, com.vitrinapos.data.CatalogApi {
     private val scope = CoroutineScope(SupervisorJob() + repo.platform.io)
     private val pullLock = Mutex()
     private val flushLock = Mutex()
@@ -698,6 +698,25 @@ class CloudClient(
 
     /** "Cerrar sesión de la cuenta": este equipo se da de baja en la nube (deja de contar en el plan). */
     suspend fun leave() { send("POST", "/v1/sesion/salir", "{}") }
+
+    // ---------- Catálogo Vitrina (Escanear y crear) ----------
+    // Cortos y sin la revisión de la red (la pantalla nunca espera más de ~2 s): si no hay internet, se escribe a mano.
+
+    override suspend fun catalogLookup(codes: List<String>): List<com.vitrinapos.data.CatalogItem> {
+        if (netDown) throw IOException("Sin conexión con la nube")
+        val body = json.encodeToString(com.vitrinapos.data.CatalogLookupReq.serializer(), com.vitrinapos.data.CatalogLookupReq(codes))
+        return json.decodeFromString(com.vitrinapos.data.CatalogItems.serializer(), send("POST", "/v1/catalogo/codigos", body, timeoutMs = 2_500, watch = false)).items
+    }
+
+    override suspend fun catalogSearch(text: String): List<com.vitrinapos.data.CatalogItem> {
+        if (netDown) throw IOException("Sin conexión con la nube")
+        return json.decodeFromString(com.vitrinapos.data.CatalogItems.serializer(), send("GET", "/v1/catalogo/nombres?q=" + enc(text.take(60)), null, timeoutMs = 2_000, watch = false)).items
+    }
+
+    override suspend fun catalogPhoto(name: String): ByteArray? = try {
+        val token = ensureDeviceToken()
+        withContext(repo.platform.io) { http(baseUrl, "GET", "/v1/catalogo/fotos/" + enc(File(name).name), null, null, token, null, 6_000) }
+    } catch (e: HttpStatusException) { if (e.code == 404) null else throw e }
 
     companion object {
         val json = Json(Op.json) { explicitNulls = false }

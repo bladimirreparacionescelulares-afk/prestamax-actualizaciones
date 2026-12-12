@@ -221,6 +221,8 @@ data class AppSettings(
     val modVariants: Boolean = true,
     val modQuotes: Boolean = true,
     val modLabels: Boolean = true,
+    /** Catálogo Vitrina: los productos nuevos con código de barras comparten código, nombre y foto (nunca precios). */
+    val shareCatalog: Boolean = true,
     // Seguridad
     /** Minutos sin uso para bloquear (0 = nunca). Solo aplica con usuarios. */
     val lockMinutes: Int = 5,
@@ -436,6 +438,7 @@ data class AppSettings(
         "modVariants" to modVariants.toString(),
         "modQuotes" to modQuotes.toString(),
         "modLabels" to modLabels.toString(),
+        "shareCatalog" to shareCatalog.toString(),
         "lockMinutes" to lockMinutes.toString(),
         "blindClose" to blindClose.toString(),
         "cashDiffLimit" to cashDiffLimit.toString(),
@@ -650,6 +653,7 @@ data class AppSettings(
                 modVariants = b("modVariants", d.modVariants),
                 modQuotes = b("modQuotes", d.modQuotes),
                 modLabels = b("modLabels", d.modLabels),
+                shareCatalog = b("shareCatalog", d.shareCatalog),
                 lockMinutes = i("lockMinutes", d.lockMinutes),
                 blindClose = b("blindClose", d.blindClose),
                 cashDiffLimit = m["cashDiffLimit"]?.toLongOrNull() ?: d.cashDiffLimit,
