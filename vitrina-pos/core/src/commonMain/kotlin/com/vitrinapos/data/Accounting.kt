@@ -12,6 +12,8 @@ import kotlinx.datetime.plus
 object Accounting {
     const val CASH = "cash"
     const val PAYABLE = "payable"
+    /** Una factura recibida que se marcó como gasto ("Es un gasto, no mercancía") y no está en Por pagar. */
+    const val ECF = "ecf"
     const val COMMISSION = "commission"
     const val PAYROLL = "payroll"
     const val COMMISSIONS = "Nómina y comisiones"
@@ -103,6 +105,7 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
             .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept, it.purchaseId) }
             .forEach { expenses += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName },
                 "Por pagar" + (if (it.supplierName.isNotBlank()) " · ${it.supplierName}" else "") + if (it.status == Payables.PAID) " · pagado" else "", it.amount, it.category) }
+        expenses += ecfExpenses(from, to, withDetail = true)
         db.timeClockQueries.paysBetween(from, to).executeAsList()
             .forEach { expenses += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "Empleados", it.amount, Accounting.COMMISSIONS) }
         // Nómina pagada: el bruto y lo que aporta el patrono (TSS, riesgos e INFOTEP).
@@ -255,11 +258,24 @@ private fun Repository.accountingMonthNoDgii(from: Long, to: Long): List<Account
     db.payableQueries.createdBetween(from, to).executeAsList()
         .filter { it.status != Payables.VOID && Accounting.isExpensePayable(it.kind, it.supplierName, it.concept, it.purchaseId) }
         .forEach { list += Accounting.Expense(Accounting.PAYABLE, it.id, it.createdAt, it.concept.ifBlank { it.supplierName }, "", it.amount, it.category) }
+    list += ecfExpenses(from, to, withDetail = false)
     db.timeClockQueries.paysBetween(from, to).executeAsList()
         .forEach { list += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "", it.amount, Accounting.COMMISSIONS) }
     list += bankExpenses(from, to, withDetail = false)
     return list
 }
+
+/**
+ * Facturas recibidas que son gasto ("Es un gasto, no mercancía", 61), por la fecha de la factura. Las que llegaron a crédito
+ * ya cuentan como gasto en su cuenta por pagar: aquí solo las que no tienen cuenta.
+ */
+private fun Repository.ecfExpenses(from: Long, to: Long, withDetail: Boolean): List<Accounting.Expense> =
+    db.ecfReceivedQueries.expenses(from - 62L * 86_400_000L).executeAsList().mapNotNull { r ->
+        val date = EcfEntry.issuedAt(r.issuedOn) ?: r.receivedAt
+        if (date !in from until to || db.payableQueries.byReceived(r.id).executeAsList().isNotEmpty()) return@mapNotNull null
+        Accounting.Expense(Accounting.ECF, r.id, date, r.issuerName.ifBlank { r.issuerRnc } + " · " + r.encf,
+            if (withDetail) "Factura recibida · gasto" else "", r.total, r.expenseCategory)
+    }
 
 /**
  * Caja y bancos (Fase 2): los gastos pagados desde un banco y lo que se quedó el procesador de tarjetas en cada depósito

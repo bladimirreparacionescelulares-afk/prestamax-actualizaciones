@@ -481,6 +481,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.FiscalServices -> FiscalServicesScreen()
         Screen.FiscalReceived -> FiscalReceivedScreen()
         is Screen.FiscalReceivedDetail -> FiscalReceivedDetailScreen(screen.id)
+        is Screen.EcfGoods -> com.vitrinapos.ui.screens.EcfGoodsScreen(screen.id)
         is Screen.UserDetail -> UserDetailScreen(screen.id)
         is Screen.RepairDetail -> RepairDetailScreen(screen.id)
         is Screen.ProductForm -> ProductFormScreen(screen.id, screen.presetCode, screen.copyOf)

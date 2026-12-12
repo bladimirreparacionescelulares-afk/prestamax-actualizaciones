@@ -991,44 +991,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         } else { db.categoryQueries.update(op.name.trim(), op.color, op.id); op.id },
                     )
                     is Op.DeleteCategory -> { db.categoryQueries.clearFromProducts(op.id); db.categoryQueries.delete(op.id); JsonNull }
-                    is Op.SaveProduct -> {
-                        // Todo producto lleva código: si no lo escribieron, se le asigna uno para su etiqueta.
-                        var d = if (op.draft.code.isBlank()) op.draft.copy(code = newCode()) else op.draft
-                        if (d.serialized) d = d.copy(trackStock = true, isService = false)
-                        if (d.sessions > 0) d = d.copy(trackStock = false, isService = true, serialized = false)
-                        if (d.price <= 0) throw RuleException("El precio de venta debe ser mayor que cero")
-                        if (d.cost < 0) throw RuleException("El costo no puede ser negativo")
-                        (db.productQueries.selectByCode(d.code.trim()).executeAsList() + db.productQueries.selectByAltCode(d.code.trim()).executeAsList())
-                            .firstOrNull { it.active == 1L && it.id != d.id }
-                            ?.let { throw RuleException("El código ${d.code.trim()} ya lo tiene \"${it.name}\"") }
-                        db.productQueries.selectActive().executeAsList()
-                            .firstOrNull { o -> o.id != d.id && o.packs.isNotEmpty() && Packs.presentations(o).any { it.code.equals(d.code.trim(), true) } }
-                            ?.let { throw RuleException("El código ${d.code.trim()} es de una presentación de \"${it.name}\"") }
-                        if (d.id == null) {
-                            db.productQueries.insert(
-                                d.name.trim(), d.code.trim(), d.categoryId, d.supplierId, d.cost, d.price, d.initialStock, d.minStock,
-                                d.unit.ifBlank { "und" }, if (d.taxable) 1 else 0, if (d.trackStock) 1 else 0, d.imagePath, d.description.trim(), now, now,
-                            )
-                            val id = db.productQueries.lastId().executeAsOne()
-                            db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, d.initialStock)
-                            db.productQueries.setService(if (d.isService) 1 else 0, id)
-                            saveExtras(d, id)
-                            // Áreas: la que eligieron o, si no, la de su categoría.
-                            (if (d.areaId != null) checkArea(d.areaId) else d.categoryId?.let { c -> db.categoryQueries.selectAll().executeAsList().firstOrNull { it.id == c }?.areaId })
-                                ?.let { db.areaQueries.setProductArea(it, now, id) }
-                            if (d.initialStock != 0.0) logMove(id, MoveType.INITIAL, d.initialStock, "", now, op.user)
-                            JsonPrimitive(id)
-                        } else {
-                            db.productQueries.update(
-                                d.name.trim(), d.code.trim(), d.categoryId, d.supplierId, d.cost, d.price, d.minStock,
-                                d.unit.ifBlank { "und" }, if (d.taxable) 1 else 0, if (d.trackStock) 1 else 0, d.imagePath, d.description.trim(), now, d.id,
-                            )
-                            db.productQueries.setService(if (d.isService) 1 else 0, d.id)
-                            saveExtras(d, d.id)
-                            if (d.areaId != null) db.areaQueries.setProductArea(checkArea(d.areaId), now, d.id)
-                            JsonPrimitive(d.id)
-                        }
-                    }
+                    is Op.SaveProduct -> JsonPrimitive(saveProductLocal(op, now))
                     is Op.DeleteProduct -> { db.productQueries.deactivate(now, op.id); JsonNull }
                     is Op.SetProductPrices -> {
                         // Poner precios: solo el precio. La hora del cambio queda después de la de creación (así se sabe que ya tiene el precio del dueño).
@@ -1333,6 +1296,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     }
                     is Op.SavePurchase -> JsonPrimitive(savePurchaseLocal(op, now))
                     is Op.VoidPurchase -> { voidPurchaseLocal(op, now); JsonNull }
+                    is Op.EnterEcfGoods -> JsonPrimitive(enterEcfGoodsLocal(op, now))
+                    is Op.UndoEcfGoods -> { undoEcfGoodsLocal(op, now); JsonNull }
+                    is Op.MarkEcfExpense -> { markEcfExpenseLocal(op, now); JsonNull }
                     is Op.MoveStock -> JsonPrimitive(moveStockLocal(op, now))
                     is Op.SavePayable -> JsonPrimitive(savePayableLocal(op, now))
                     is Op.IssuePurchaseEcf -> JsonPrimitive(issuePurchaseLocal(op, now))
@@ -1473,6 +1439,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         when (op.source) {
                             "cash" -> db.cashSessionQueries.setMoveCategory(c, op.id)
                             "payable" -> db.payableQueries.setCategory(c, op.id)
+                            Accounting.ECF -> db.ecfReceivedQueries.setExpenseCategory(c, op.id)
                             Accounting.BANK -> db.bankQueries.setMoveCategory(c, op.id)
                             Accounting.SETTLE -> db.bankQueries.setSettleCategory(c, op.id)
                             else -> throw RuleException("Gasto no válido")
@@ -1925,10 +1892,53 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (d.variantGroup.startsWith("g") && owner != null && owner != id) db.productQueries.joinGroup(d.variantGroup, owner)
     }
 
+    /** Crea o cambia un producto (dentro de la transacción). Devuelve su id. */
+    private fun saveProductLocal(op: Op.SaveProduct, now: Long): Long {
+        // Todo producto lleva código: si no lo escribieron, se le asigna uno para su etiqueta.
+        var d = if (op.draft.code.isBlank()) op.draft.copy(code = newCode()) else op.draft
+        if (d.serialized) d = d.copy(trackStock = true, isService = false)
+        if (d.sessions > 0) d = d.copy(trackStock = false, isService = true, serialized = false)
+        if (d.price <= 0) throw RuleException("El precio de venta debe ser mayor que cero")
+        if (d.cost < 0) throw RuleException("El costo no puede ser negativo")
+        (db.productQueries.selectByCode(d.code.trim()).executeAsList() + db.productQueries.selectByAltCode(d.code.trim()).executeAsList())
+            .firstOrNull { it.active == 1L && it.id != d.id }
+            ?.let { throw RuleException("El código ${d.code.trim()} ya lo tiene \"${it.name}\"") }
+        db.productQueries.selectActive().executeAsList()
+            .firstOrNull { o -> o.id != d.id && o.packs.isNotEmpty() && Packs.presentations(o).any { it.code.equals(d.code.trim(), true) } }
+            ?.let { throw RuleException("El código ${d.code.trim()} es de una presentación de \"${it.name}\"") }
+        return if (d.id == null) {
+            db.productQueries.insert(
+                d.name.trim(), d.code.trim(), d.categoryId, d.supplierId, d.cost, d.price, d.initialStock, d.minStock,
+                d.unit.ifBlank { "und" }, if (d.taxable) 1 else 0, if (d.trackStock) 1 else 0, d.imagePath, d.description.trim(), now, now,
+            )
+            val id = db.productQueries.lastId().executeAsOne()
+            db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, d.initialStock)
+            db.productQueries.setService(if (d.isService) 1 else 0, id)
+            saveExtras(d, id)
+            // Áreas: la que eligieron o, si no, la de su categoría.
+            (if (d.areaId != null) checkArea(d.areaId) else d.categoryId?.let { c -> db.categoryQueries.selectAll().executeAsList().firstOrNull { it.id == c }?.areaId })
+                ?.let { db.areaQueries.setProductArea(it, now, id) }
+            if (d.initialStock != 0.0) logMove(id, MoveType.INITIAL, d.initialStock, "", now, op.user)
+            id
+        } else {
+            db.productQueries.update(
+                d.name.trim(), d.code.trim(), d.categoryId, d.supplierId, d.cost, d.price, d.minStock,
+                d.unit.ifBlank { "und" }, if (d.taxable) 1 else 0, if (d.trackStock) 1 else 0, d.imagePath, d.description.trim(), now, d.id,
+            )
+            db.productQueries.setService(if (d.isService) 1 else 0, d.id)
+            saveExtras(d, d.id)
+            if (d.areaId != null) db.areaQueries.setProductArea(checkArea(d.areaId), now, d.id)
+            d.id
+        }
+    }
+
     private fun cleanSerials(list: List<String>): List<String> = list.map { it.trim().uppercase() }.filter { it.isNotEmpty() }
 
-    /** Compra (dentro de una transacción). Devuelve su id. */
-    private fun savePurchaseLocal(op: Op.SavePurchase, now: Long): Long {
+    /**
+     * Compra (dentro de una transacción). Devuelve su id. [docSubtotal]: el subtotal de la factura (desde una e-CF recibida:
+     * así la compra y el 606 dicen lo mismo que la factura, aunque algo no entre al inventario o haya centavos de redondeo).
+     */
+    private fun savePurchaseLocal(op: Op.SavePurchase, now: Long, docSubtotal: Long? = null): Long {
         val lines = op.lines.filter { it.qty != 0.0 }
         if (lines.isEmpty()) throw RuleException("La compra no tiene productos")
         lines.forEach {
@@ -1956,7 +1966,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             l.productId to p
         }
-        val subtotal = lines.sumOf { (it.qty * it.unitCost).roundToLong() }
+        val subtotal = docSubtotal ?: lines.sumOf { (it.qty * it.unitCost).roundToLong() }
         val number = db.inventoryQueries.nextPurchaseNumber().executeAsOne()
         db.inventoryQueries.insertPurchase(
             number, op.supplierId, op.supplierName.trim(), rnc, ncf, op.docDate, subtotal, op.tax, subtotal + op.tax,
@@ -1991,6 +2001,111 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
         }
         return id
+    }
+
+    // ================= Entrar mercancía desde la factura del suplidor (61) =================
+
+    /** La compra con la que entró una factura recibida (la unida, o una compra de antes con su mismo e-NCF). */
+    private fun ecfPurchaseOf(r: com.vitrinapos.db.EcfReceived): com.vitrinapos.db.Purchase? =
+        (r.purchaseId?.let { db.inventoryQueries.purchaseById(it).executeAsOneOrNull() }
+            ?: db.inventoryQueries.purchaseByNcf(r.encf, com.vitrinapos.fiscal.TaxId.digits(r.issuerRnc)).executeAsOneOrNull())
+            ?.takeIf { it.status == SaleStatus.OK }
+
+    /** El suplidor de la factura por su RNC; si no estaba, se crea con el nombre que trae la factura. */
+    private fun supplierForEcf(r: com.vitrinapos.db.EcfReceived, now: Long): com.vitrinapos.db.Supplier {
+        val rnc = com.vitrinapos.fiscal.TaxId.digits(r.issuerRnc)
+        db.supplierQueries.selectAll().executeAsList().firstOrNull { com.vitrinapos.fiscal.TaxId.digits(it.docId) == rnc }?.let { return it }
+        db.supplierQueries.insert(r.issuerName.trim().ifBlank { "RNC ${com.vitrinapos.fiscal.TaxId.format(rnc)}" }.take(120), "", "", "",
+            com.vitrinapos.fiscal.TaxId.format(rnc), "", "Se creó solo con su factura electrónica ${r.encf}", now)
+        return db.supplierQueries.selectById(db.supplierQueries.lastId().executeAsOne()).executeAsOne()
+    }
+
+    /** Entra la mercancía de una factura recibida: suplidor, productos nuevos, precios, lo que se recuerda y la compra. */
+    private fun enterEcfGoodsLocal(op: Op.EnterEcfGoods, now: Long): Long {
+        val r = db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull() ?: throw RuleException("Esa factura recibida ya no está")
+        ecfPurchaseOf(r)?.let { throw RuleException("Esta factura ya entró al inventario con la compra #${it.number}") }
+        if (r.inventory == EcfEntry.EXPENSE) throw RuleException("Esta factura está marcada como gasto. Quítale la marca para entrarla como mercancía.")
+        if (r.status == "REJECTED") throw RuleException("Rechazaste esta factura: no se puede entrar al inventario")
+        if (r.type !in EcfEntry.GOODS_TYPES) throw RuleException("Una nota de crédito o de débito no trae mercancía")
+        if (op.paymentMethod != PaymentMethods.CASH && op.paymentMethod != PaymentMethods.CREDIT) throw RuleException("Elige si se pagó al contado o a crédito")
+        val inLines = op.lines.filter { !it.skip }
+        if (inLines.isEmpty()) throw RuleException("Ninguna línea entra al inventario. Si no es mercancía, márcala como gasto.")
+        val s = currentSettings()
+        val supplier = supplierForEcf(r, now)
+        val rnc = com.vitrinapos.fiscal.TaxId.digits(r.issuerRnc)
+        val purchaseLines = ArrayList<PurchaseLine>()
+        for (l in inLines) {
+            if (l.units <= 0) throw RuleException("${l.label.ifBlank { "Una línea" }}: escribe cuántas unidades trae")
+            if (l.unitCost < 0) throw RuleException("El costo no puede ser negativo")
+            val pid = if (l.productId != null) {
+                val p = db.productQueries.selectById(l.productId).executeAsOneOrNull()?.takeIf { it.active == 1L }
+                    ?: throw RuleException("${l.label.ifBlank { "Un producto" }}: el producto que elegiste ya no existe")
+                if (p.serialized == 1L) throw RuleException("${p.fullName} lleva IMEI: entra esa línea con Nueva compra")
+                // Precio nuevo (el que gana lo mismo con el costo nuevo, o el que escribió el dueño).
+                if (l.price != null && l.price > 0 && l.price != p.price) db.productQueries.update(
+                    p.name, p.code, p.categoryId, p.supplierId, p.cost, l.price, p.minStock, p.unit, p.taxable, p.trackStock, p.imagePath, p.description,
+                    maxOf(now, p.createdAt + 1), p.id,
+                )
+                if (p.supplierId == null) db.productQueries.selectById(p.id).executeAsOne().let { q ->
+                    db.productQueries.update(q.name, q.code, q.categoryId, supplier.id, q.cost, q.price, q.minStock, q.unit, q.taxable, q.trackStock, q.imagePath, q.description, maxOf(now, q.updatedAt), q.id)
+                }
+                p.id
+            } else {
+                val n = l.newProduct ?: throw RuleException("${l.label.ifBlank { "Una línea" }}: elige el producto o créalo")
+                if (n.name.isBlank()) throw RuleException("Ponle nombre al producto nuevo")
+                // Nunca se repite un producto sin querer: si ya hay uno con ese nombre (o ese código), se elige ese.
+                val norm = EcfEntry.normalized(n.name)
+                db.productQueries.selectActive().executeAsList().firstOrNull { EcfEntry.normalized(it.fullName) == norm }
+                    ?.let { throw RuleException("Ya tienes \"${it.fullName}\": elígelo en vez de crear otro") }
+                saveProductLocal(Op.SaveProduct(ProductDraft(
+                    null, n.name.trim(), n.code.trim(), n.categoryId, supplier.id, l.unitCost, n.price, 0.0, 0.0, n.unit.ifBlank { "und" },
+                    n.taxable, true, null, "", taxRate = if (n.taxable) (n.rate ?: s.taxRate) else 0.0,
+                ), op.user), now)
+            }
+            purchaseLines += PurchaseLine(pid, l.units, l.unitCost)
+            // Lo que se recuerda para la próxima factura de este suplidor.
+            if (l.remember && l.itemKey.isNotBlank() && rnc.isNotEmpty()) {
+                val key = EcfEntry.mapKey(rnc, l.itemKey)
+                val old = db.supplierItemQueries.byKey(key).executeAsOneOrNull()
+                db.supplierItemQueries.upsert(key, rnc, l.itemKey, l.label.take(120), pid, l.packQty.takeIf { it > 0 } ?: 1.0, l.packName.take(30),
+                    if (old != null && old.productId == pid) old.uses + 1 else 1, op.user, now)
+            }
+        }
+        val docDate = EcfEntry.issuedAt(r.issuedOn) ?: r.receivedAt
+        val purchaseId = savePurchaseLocal(
+            Op.SavePurchase(supplier.id, supplier.name, rnc, r.encf, docDate, purchaseLines, r.tax, op.paymentMethod,
+                "Desde la factura electrónica ${r.encf}", op.user, dueAt = op.dueAt, branchId = op.branchId),
+            now, docSubtotal = r.total - r.tax,
+        )
+        // Si la factura ya estaba en Por pagar (llegó a crédito), esa cuenta es la de la compra: no se cuenta dos veces.
+        db.payableQueries.byReceived(r.id).executeAsList().filter { it.purchaseId == null }.forEach { db.payableQueries.setPurchase(purchaseId, now, it.id) }
+        db.ecfReceivedQueries.setInventory(purchaseId, EcfEntry.PURCHASE, "", now, op.user, r.id)
+        return purchaseId
+    }
+
+    /** "Deshacer" el mismo día: se anula la compra (existencias, costo y Por pagar) y la factura vuelve a quedar sin entrar. */
+    private fun undoEcfGoodsLocal(op: Op.UndoEcfGoods, now: Long) {
+        val r = db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull() ?: throw RuleException("Esa factura recibida ya no está")
+        val pu = r.purchaseId?.let { db.inventoryQueries.purchaseById(it).executeAsOneOrNull() }?.takeIf { it.status == SaleStatus.OK }
+            ?: run { db.ecfReceivedQueries.setInventory(null, "", "", null, "", r.id); return }
+        if (Time.startOfDay(pu.createdAt) != Time.startOfDay(now))
+            throw RuleException("Solo se puede deshacer el mismo día. Para corregirla, anula la compra #${pu.number} en Inventario → Compras.")
+        voidPurchaseLocal(Op.VoidPurchase(pu.id, "Deshecha desde la factura ${r.encf}", op.user), now)
+        db.ecfReceivedQueries.setInventory(null, "", "", null, "", r.id)
+    }
+
+    /** "Es un gasto, no mercancía": cuenta como gasto con su categoría (y su cuenta por pagar, si llegó a crédito, también). */
+    private fun markEcfExpenseLocal(op: Op.MarkEcfExpense, now: Long) {
+        val r = db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull() ?: throw RuleException("Esa factura recibida ya no está")
+        if (op.undo) {
+            if (r.inventory == EcfEntry.EXPENSE) db.ecfReceivedQueries.setInventory(null, "", "", null, "", r.id)
+            return
+        }
+        ecfPurchaseOf(r)?.let { throw RuleException("Esta factura ya entró al inventario con la compra #${it.number}") }
+        val cat = op.category.trim().take(40)
+        if (cat.isEmpty()) throw RuleException("Elige de qué es el gasto")
+        db.ecfReceivedQueries.setInventory(null, EcfEntry.EXPENSE, cat, now, op.user, r.id)
+        db.payableQueries.byReceived(r.id).executeAsList().forEach { db.payableQueries.setCategory(cat, it.id) }
     }
 
     // ================= Cuentas por pagar =================
@@ -2184,6 +2299,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
         }
         db.inventoryQueries.setPurchaseStatus(SaleStatus.VOID, op.id)
+        // Si entró desde la factura de un suplidor, la factura vuelve a quedar sin entrar (se puede entrar otra vez).
+        db.ecfReceivedQueries.byPurchase(op.id).executeAsList().forEach { db.ecfReceivedQueries.setInventory(null, "", "", null, "", it.id) }
     }
 
     private fun stockLossLocal(op: Op.StockLoss, now: Long) {
@@ -3285,6 +3402,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             for (t in listOf("saleItem", "stockMove", "purchaseItem", "productUnit", "quoteItem", "stockCountItem", "saleReturnItem")) {
                 driver.execute(null, "UPDATE $t SET productId = ? WHERE productId = ?", 2) { bindLong(0, keep.id); bindLong(1, o.id) }
             }
+            // Lo que se recordaba de los suplidores (61) pasa al que queda.
+            db.supplierItemQueries.moveProduct(keep.id, o.id)
             db.productQueries.deactivate(now, o.id)
         }
         val codes = (keep.altCodes.split(',') + others.flatMap { it.altCodes.split(',') + it.code })
@@ -3343,6 +3462,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.ApplyCount -> "Aplicó un conteo físico" to "${op.lines.size} productos"
             is Op.SavePurchase -> "Registró una compra" to join(op.supplierName, op.ncf, "${op.lines.size} productos")
             is Op.VoidPurchase -> db.inventoryQueries.purchaseById(op.id).executeAsOneOrNull()?.let { "Anuló la compra #${it.number}" to join(m(it.total), op.reason) }
+            is Op.EnterEcfGoods -> db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull()?.let { r ->
+                "Entró mercancía desde una factura" to join(r.issuerName.ifBlank { r.issuerRnc }, r.encf, "${op.lines.count { !it.skip }} productos",
+                    "${op.lines.count { it.newProduct != null }} nuevos".takeIf { op.lines.any { it.newProduct != null } })
+            }
+            is Op.UndoEcfGoods -> db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull()?.let { "Deshizo la mercancía de una factura" to join(it.issuerName, it.encf) }
+            is Op.MarkEcfExpense -> db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull()?.let {
+                (if (op.undo) "Quitó la marca de gasto de una factura" else "Marcó una factura como gasto") to join(it.issuerName, it.encf, op.category.takeIf { !op.undo })
+            }
             is Op.OpenCash -> "Abrió la caja" to m(op.amount)
             is Op.CloseCash -> db.cashSessionQueries.selectById(op.sessionId).executeAsOneOrNull()?.let {
                 val diff = op.counted - expectedCashSync(it)
@@ -6107,6 +6234,42 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** "Aceptar de todos modos" una factura recibida que no se pudo confirmar con la DGII: pasa a cuentas por pagar y al 606. */
     suspend fun acceptReceivedEcfAnyway(id: Long) { run(Op.AnswerReceivedEcf(id, true, "", userName, acceptUnverified = true)) }
 
+    // ---------- Entrar mercancía desde la factura del suplidor (61) ----------
+
+    /** Lo que Vitrina recuerda de los artículos de los suplidores. */
+    val supplierItems: StateFlow<List<com.vitrinapos.db.SupplierItem>> = screenList {
+        db.supplierItemQueries.all().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+
+    /** Lo recordado de un suplidor (por su RNC): clave del artículo a producto y unidades por empaque. */
+    suspend fun ecfMemory(rnc: String): Map<String, EcfEntry.Memory> = withContext(io) {
+        db.supplierItemQueries.bySupplier(com.vitrinapos.fiscal.TaxId.digits(rnc)).executeAsList()
+            .associate { it.itemKey to EcfEntry.Memory(it.productId, it.packQty, it.packName) }
+    }
+
+    /** La compra con la que entró una factura recibida (o null si todavía no entra). */
+    suspend fun ecfPurchase(id: Long): com.vitrinapos.db.Purchase? = withContext(io) {
+        db.ecfReceivedQueries.byId(id).executeAsOneOrNull()?.let { ecfPurchaseOf(it) }
+    }
+
+    /** Las facturas recibidas que ya entraron al inventario: id de la factura a su compra (también las de antes, por su e-NCF). */
+    fun ecfPurchases(received: List<com.vitrinapos.db.EcfReceived>, purchases: List<com.vitrinapos.db.Purchase>): Map<Long, com.vitrinapos.db.Purchase> {
+        val ok = purchases.filter { it.status == SaleStatus.OK }
+        val byId = ok.associateBy { it.id }
+        val byNcf = ok.filter { it.ncf.isNotBlank() }.associateBy { it.ncf.uppercase() + "|" + com.vitrinapos.fiscal.TaxId.digits(it.supplierRnc) }
+        return received.mapNotNull { r -> (r.purchaseId?.let { byId[it] } ?: byNcf[r.encf.uppercase() + "|" + r.issuerRnc])?.let { r.id to it } }.toMap()
+    }
+
+    /** Entra la mercancía de la factura. Devuelve el id de la compra. */
+    suspend fun enterEcfGoods(ecfId: Long, lines: List<EcfGoodsLine>, paymentMethod: String, dueAt: Long?, branchId: Long? = null): Long =
+        run(Op.EnterEcfGoods(ecfId, lines, paymentMethod, dueAt, userName, branchId)).asId()
+
+    /** "Deshacer" (el mismo día) la mercancía que entró desde la factura. */
+    suspend fun undoEcfGoods(ecfId: Long) { run(Op.UndoEcfGoods(ecfId, userName)) }
+
+    /** "Es un gasto, no mercancía" (o quitar la marca con [undo]). */
+    suspend fun markEcfExpense(ecfId: Long, category: String, undo: Boolean = false) { run(Op.MarkEcfExpense(ecfId, category, undo, userName)) }
+
     suspend fun ecfForSale(saleId: Long): List<com.vitrinapos.db.EcfDoc> = withContext(io) { db.fiscalQueries.docBySale(saleId).executeAsList() }
 
     suspend fun saveFiscalRange(type: Int, fromNo: Long, toNo: Long, expiresAt: Long?) { run(Op.SaveFiscalRange(type, fromNo, toNo, expiresAt)) }
@@ -6571,7 +6734,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         val rows = ArrayList<Dgii606.Row>()
         // Compras de inventario con su comprobante.
-        val purchases = db.inventoryQueries.purchasesBetween(from, to).executeAsList().filter { it.ncf.isNotBlank() }
+        // Una compra que entró desde una factura recibida que todavía no se confirma con la DGII (o que la DGII no confirma)
+        // espera, como la factura: entra al 606 cuando se confirme o se acepte de todos modos.
+        val unverified = db.ecfReceivedQueries.receivedSince(from - 62L * 86_400_000L).executeAsList()
+            .filter { it.purchaseId != null && (it.dgiiCheck == "PENDING" || it.dgiiCheck == "FAILED") }.mapNotNull { it.purchaseId }.toSet()
+        val purchases = db.inventoryQueries.purchasesBetween(from, to).executeAsList().filter { it.ncf.isNotBlank() && it.id !in unverified }
         purchases.forEach { p ->
             val rnc = com.vitrinapos.fiscal.TaxId.digits(p.supplierRnc)
             val key = "p:${p.id}"

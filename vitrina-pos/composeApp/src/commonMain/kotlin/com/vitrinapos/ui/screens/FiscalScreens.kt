@@ -910,42 +910,9 @@ private fun receivedCheck(state: String): Pair<String, Boolean>? = when (state) 
     else -> null
 }
 
+/** Facturas recibidas, con la columna "Inventario" (Entrar mercancía desde la factura, 61). */
 @Composable
-fun FiscalReceivedScreen() {
-    val app = LocalAppState.current
-    val sym = app.settings.currencySymbol
-    val received by app.repo.ecfReceived.collectAsState()
-    var filter by remember { mutableStateOf("PENDING") }
-    val list = received.filter { it.status == filter }
-    Page("Facturas recibidas", "De tus suplidores · e-CF") {
-        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("PENDING" to "Por responder (${received.count { it.status == "PENDING" }})", "APPROVED" to "Aprobadas", "REJECTED" to "Rechazadas").forEach { (k, t) ->
-                com.vitrinapos.ui.components.FlatFilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t, fontSize = 12.sp, maxLines = 1, softWrap = false) })
-            }
-        }
-        if (list.isEmpty()) Text(
-            if (received.isEmpty()) "Todavía no llegan facturas. Llegan solas a la nube cuando un suplidor te factura con tu RNC." else "No hay facturas en este grupo.",
-            color = AppTheme.extra.muted,
-        )
-        list.forEach { r ->
-            AppCard(onClick = { app.open(Screen.FiscalReceivedDetail(r.id)) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(r.issuerName.ifBlank { TaxId.format(r.issuerRnc) }, fontWeight = FontWeight.Bold)
-                        Text(r.encf, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp)
-                        Text("${Money.format(r.total, sym)} · ${Time.dateTime(r.receivedAt)}", fontSize = 12.sp, color = AppTheme.extra.muted)
-                        receivedCheck(r.dgiiCheck)?.let { (t, bad) ->
-                            Text(t, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (bad) AppTheme.extra.danger else AppTheme.extra.warn)
-                        }
-                    }
-                    ReceivedPill(r.status)
-                }
-            }
-        }
-        Text("Llegan solas a la nube cuando un suplidor te factura con tu RNC. A cada una la nube ya le respondió “recibida”. " +
-            "Las que dicen “Por verificar” todavía no se han confirmado con la DGII: no entran a cuentas por pagar ni al 606.", fontSize = 12.sp, color = AppTheme.extra.muted)
-    }
-}
+fun FiscalReceivedScreen() = ReceivedInvoicesScreen()
 
 @Composable
 fun FiscalReceivedDetailScreen(id: Long) {
@@ -1017,7 +984,8 @@ fun FiscalReceivedDetailScreen(id: Long) {
             }
         }
         if (r.dgiiCheck == "MANUAL") Text(r.dgiiCheckNote.ifBlank { "Aceptada sin confirmar con la DGII" }, fontSize = 12.sp, color = AppTheme.extra.muted)
-        if (r.status == "PENDING") {
+        ReceivedInventoryCard(r, lines.isNotEmpty())
+        if (r.status == "PENDING" && app.can(com.vitrinapos.data.Permission.FISCAL)) {
             Text("¿Estás de acuerdo con esta factura?", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { answer(true) }, enabled = !busy, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Aprobar") }
@@ -1026,7 +994,7 @@ fun FiscalReceivedDetailScreen(id: Long) {
                 }
             }
             Text("La respuesta va firmada al suplidor y con copia a la DGII. Es opcional, pero ayuda a tener tus compras en orden.", fontSize = 12.sp, color = AppTheme.extra.muted)
-        } else AppCard(color = if (r.status == "APPROVED") AppTheme.extra.okSoft else AppTheme.extra.dangerSoft) {
+        } else if (r.status != "PENDING") AppCard(color = if (r.status == "APPROVED") AppTheme.extra.okSoft else AppTheme.extra.dangerSoft) {
             Text(if (r.status == "APPROVED") "La aprobaste" else "La rechazaste", fontWeight = FontWeight.Bold)
             if (r.reason.isNotBlank()) Text("Motivo: ${r.reason}", fontSize = 13.sp)
             Text(
@@ -1039,9 +1007,9 @@ fun FiscalReceivedDetailScreen(id: Long) {
             )
             if (r.answerNote.isNotBlank()) Text(r.answerNote, fontSize = 12.sp, color = AppTheme.extra.muted)
         }
-        if (app.allows(Screen.StockEntry())) TextButton(onClick = {
-            val date = runCatching { java.time.LocalDate.parse(r.issuedOn, java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy")).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
-            app.open(Screen.StockEntry(rnc = r.issuerRnc, ncf = r.encf, date = date, tax = r.tax, note = "Factura electrónica de ${r.issuerName.ifBlank { r.issuerRnc }}"))
+        // Una factura sin el detalle de sus artículos (las de antes): se registra la compra a mano, con su NCF.
+        if (lines.isEmpty() && app.allows(Screen.StockEntry()) && r.inventory.isBlank() && r.type in com.vitrinapos.data.EcfEntry.GOODS_TYPES) TextButton(onClick = {
+            app.open(stockEntryFor(r))
         }) { Text("Registrar como compra (con su NCF)") }
     }
     if (accepting) AlertDialog(
@@ -1080,6 +1048,35 @@ fun FiscalReceivedDetailScreen(id: Long) {
     )
 }
 
+
+/** En el detalle de una factura recibida: qué pasó con ella en el inventario, y los botones para entrarla o marcarla como gasto. */
+@Composable
+private fun ReceivedInventoryCard(r: com.vitrinapos.db.EcfReceived, hasLines: Boolean) {
+    val app = LocalAppState.current
+    val purchase by androidx.compose.runtime.produceState<com.vitrinapos.db.Purchase?>(null, r.purchaseId, r.inventory) { value = app.repo.ecfPurchase(r.id) }
+    var expense by remember { mutableStateOf(false) }
+    val pu = purchase
+    when {
+        pu != null -> AppCard(color = AppTheme.extra.okSoft, onClick = { app.open(Screen.PurchaseDetail(pu.id)) }) {
+            Text("✓ Entró al inventario · compra #${pu.number}", fontWeight = FontWeight.Bold, color = AppTheme.extra.ok)
+            Text("Toca para ver la compra" + (if (r.enteredBy.isNotBlank()) " · la entró ${r.enteredBy}" else ""), fontSize = 13.sp)
+        }
+        r.inventory == com.vitrinapos.data.EcfEntry.EXPENSE -> AppCard(onClick = { app.open(Screen.EcfGoods(r.id)) }) {
+            Text("Es un gasto · ${r.expenseCategory}", fontWeight = FontWeight.Bold)
+            Text("Cuenta en Contabilidad y en el 606. No entra al inventario.", fontSize = 13.sp, color = AppTheme.extra.muted)
+        }
+        r.type !in com.vitrinapos.data.EcfEntry.GOODS_TYPES || r.status == "REJECTED" || !app.can(com.vitrinapos.data.Permission.PURCHASES) -> {}
+        else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (hasLines) Button(onClick = { app.open(Screen.EcfGoods(r.id)) }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Entrar mercancía", fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(onClick = { expense = true }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Es un gasto, no mercancía")
+            }
+        }
+    }
+    if (expense) EcfExpenseDialog(r) { expense = false }
+}
 
 // ================= Entrega al cliente (2.4c) =================
 

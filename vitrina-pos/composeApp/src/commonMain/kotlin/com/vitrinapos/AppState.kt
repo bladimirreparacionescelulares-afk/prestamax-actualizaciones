@@ -49,6 +49,8 @@ sealed interface Screen {
     /** Facturas electrónicas recibidas de los suplidores (2.4b). */
     data object FiscalReceived : Screen
     data class FiscalReceivedDetail(val id: Long) : Screen
+    /** Entrar mercancía desde la factura del suplidor (61). */
+    data class EcfGoods(val id: Long) : Screen
     data class UserDetail(val id: Long) : Screen
     data class RepairDetail(val id: Long) : Screen
 
@@ -420,7 +422,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 // La pantalla para clientes: con farmacia, en su módulo; en los demás negocios que venden, en todos (el candado del plan sale adentro).
                 Screen.PharmaTv -> if (settingsNow.modPharma) "farmacia" else null
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.PurchaseEcf, Screen.FiscalSequences,
-                Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> "facturacion"
+                Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail, is Screen.EcfGoods -> "facturacion"
                 else -> null
             }
             if (key != null && key !in p.modules) return false
@@ -1356,7 +1358,10 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Transfers, Screen.NewTransfer -> listOf(Permission.ADJUST_STOCK)
         Screen.Users, is Screen.UserDetail -> listOf(Permission.USERS)
         Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.FiscalSequences,
-        Screen.FiscalServices, Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> listOf(Permission.FISCAL)
+        Screen.FiscalServices -> listOf(Permission.FISCAL)
+        // Facturas recibidas: quien maneja la facturación (aprobar o rechazar) y quien entra las compras (entrar la mercancía).
+        Screen.FiscalReceived, is Screen.FiscalReceivedDetail -> listOf(Permission.FISCAL, Permission.PURCHASES)
+        is Screen.EcfGoods -> listOf(Permission.PURCHASES)
         Screen.FiscalDocs -> listOf(Permission.FISCAL, Permission.SALES_HISTORY)
         else -> emptyList()
     }

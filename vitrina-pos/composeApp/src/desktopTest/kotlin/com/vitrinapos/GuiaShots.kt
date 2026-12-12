@@ -136,11 +136,31 @@ class GuiaShots {
             "parte9" -> parte9()
             "parte10" -> parte10()
             "plantillas" -> plantillas()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas() }
+            "ecfcompra" -> ecfcompra()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra() }
         }
     }
 
     /** 4.9: Escanear y crear (el celular con un producto del catálogo Vitrina y la computadora con el lector y la lista). */
+    /** 4.12 · Entrar mercancía desde la factura del suplidor (la factura de ejemplo de la Distribuidora Caribe). */
+    private fun ecfcompra() {
+        val s = EcfCompraShots.sample("guia-ecfcompra")
+        val g = s.g
+        fun goods(a: AppState) { a.selectTab(Screen.More); a.open(Screen.Fiscal); a.open(Screen.FiscalReceived); a.open(Screen.EcfGoods(s.caribe)) }
+        try {
+            com.vitrinapos.ui.screens.EcfGoodsPreview.reset()
+            shoot(g, "ecf-compra-lista-pc", 1440, 620) { a -> a.selectTab(Screen.More); a.open(Screen.Fiscal); a.open(Screen.FiscalReceived) }
+            shoot(g, "ecf-compra-entrar-pc", 1440, 1040, frames = 60) { a -> goods(a) }
+            com.vitrinapos.ui.screens.EcfGoodsPreview.chooserLine = 2; com.vitrinapos.ui.screens.EcfGoodsPreview.chooserQuery = "salsa victo"
+            shoot(g, "ecf-compra-elegir-celular", 412, 1000, 0..760, frames = 60) { a -> goods(a) }
+            com.vitrinapos.ui.screens.EcfGoodsPreview.reset(); com.vitrinapos.ui.screens.EcfGoodsPreview.autoEnter = true
+            shoot(g, "ecf-compra-listo-celular", 412, 900, 0..660, frames = 70) { a -> goods(a) }
+        } finally {
+            com.vitrinapos.ui.screens.EcfGoodsPreview.reset()
+            g.repo.close()
+        }
+    }
+
     private fun escanear() {
         fun app(tag: String, desktop: Boolean): Pair<AppGraph, EscanearSample> {
             System.setProperty("vitrina.dataDir", Files.createTempDirectory(tag).toString())

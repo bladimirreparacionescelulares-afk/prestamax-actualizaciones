@@ -413,6 +413,26 @@ sealed class Op {
     @Serializable @SerialName("purchaseVoid")
     data class VoidPurchase(val id: Long, val reason: String, val user: String) : Op()
 
+    /**
+     * Entrar mercancía desde la factura del suplidor (61): de una vez, el suplidor (si no estaba, se crea con el RNC de la
+     * factura), los productos nuevos, los precios nuevos, lo que se recuerda de cada artículo y la compra con el e-NCF de la
+     * factura (para el 606), a contado o a crédito (Por pagar). La factura queda unida a la compra: entra una sola vez.
+     * Devuelve el id de la compra.
+     */
+    @Serializable @SerialName("ecfGoods")
+    data class EnterEcfGoods(
+        val ecfId: Long, val lines: List<EcfGoodsLine>, val paymentMethod: String, val dueAt: Long? = null,
+        val user: String = "", val branchId: Long? = null,
+    ) : Op()
+
+    /** "Deshacer" el mismo día una mercancía que entró desde la factura: se anula su compra y la factura queda sin entrar. */
+    @Serializable @SerialName("ecfGoodsUndo")
+    data class UndoEcfGoods(val ecfId: Long, val user: String = "") : Op()
+
+    /** "Es un gasto, no mercancía": la factura recibida cuenta como gasto con su categoría ([undo] = vuelve a sin entrar). */
+    @Serializable @SerialName("ecfExpense")
+    data class MarkEcfExpense(val ecfId: Long, val category: String, val undo: Boolean = false, val user: String = "") : Op()
+
     /** Merma: mercancía dañada, vencida, perdida o de uso interno. */
     @Serializable @SerialName("stockLoss")
     data class StockLoss(val productId: Long, val qty: Double, val reason: String, val note: String, val serials: List<String>, val user: String, val authorizedBy: String = "") : Op()

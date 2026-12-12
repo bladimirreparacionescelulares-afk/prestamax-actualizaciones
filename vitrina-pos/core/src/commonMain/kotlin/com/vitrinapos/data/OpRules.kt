@@ -26,6 +26,10 @@ object OpRules {
         is Op.CreateBooking, is Op.SetBookingStatus, is Op.MoveBooking, is Op.ArriveBooking -> listOf(Permission.SELL)
         is Op.AdjustStock, is Op.RegisterEntry, is Op.StockLoss, is Op.ApplyCount, is Op.AddUnits -> listOf(Permission.ADJUST_STOCK)
         is Op.SavePurchase, is Op.VoidPurchase -> listOf(Permission.PURCHASES)
+        // Entrar mercancía desde la factura: Compras (crear productos o cambiar precios pide además editar productos, ver deny).
+        is Op.EnterEcfGoods, is Op.UndoEcfGoods -> listOf(Permission.PURCHASES)
+        // "Es un gasto": quien entra las compras o quien lleva la contabilidad.
+        is Op.MarkEcfExpense -> listOf(Permission.PURCHASES, Permission.REPORTS)
         is Op.SavePayable, is Op.PayPayable, is Op.IssuePurchaseEcf -> listOf(Permission.PURCHASES)
         is Op.IssueDebitNote -> listOf(Permission.SELL)
         is Op.VoidPayable, is Op.VoidPayablePayment -> listOf(Permission.PURCHASES, Permission.VOID_SALES)
@@ -132,6 +136,8 @@ object OpRules {
         if (op is Op.HrOp) HrBook.deny(op, user)?.let { return it }
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
+        if (op is Op.EnterEcfGoods && EcfEntry.touchesCatalog(op) && !can(user, Permission.CATALOG_EDIT))
+            return "No tienes permiso para crear productos ni cambiar precios (${Permission.CATALOG_EDIT.title})"
         if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
         if (op is Op.CreateOrder && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
@@ -214,6 +220,9 @@ object OpRules {
             is Op.SetRepairStatus -> op.copy(user = name)
             is Op.SavePurchase -> op.copy(user = name)
             is Op.VoidPurchase -> op.copy(user = name)
+            is Op.EnterEcfGoods -> op.copy(user = name)
+            is Op.UndoEcfGoods -> op.copy(user = name)
+            is Op.MarkEcfExpense -> op.copy(user = name)
             is Op.StockLoss -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)

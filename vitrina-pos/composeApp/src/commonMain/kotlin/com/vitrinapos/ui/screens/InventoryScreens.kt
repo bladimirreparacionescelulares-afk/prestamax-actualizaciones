@@ -586,7 +586,12 @@ fun PurchaseDetailScreen(id: Long) {
         value = app.repo.purchaseById(id)?.let { it to app.repo.purchaseItems(id) }
     }
     var voiding by remember { mutableStateOf(false) }
+    var undoing by remember { mutableStateOf(false) }
+    // Entrar mercancía desde la factura (61): la factura del suplidor con la que entró.
+    val received by app.repo.ecfReceived.collectAsState()
+    val fromEcf = received.firstOrNull { it.purchaseId == id }
     val (p, items) = data ?: run { Column { ScreenHeader("Compra", onBack = { app.back() }) }; return }
+    val sameDay = Time.startOfDay(p.createdAt) == Time.startOfDay(Time.now())
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Compra #${p.number}", subtitle = Time.dateTime(p.createdAt) + (if (p.userName.isNotBlank()) " · ${p.userName}" else ""), onBack = { app.back() })
         Column(
@@ -594,13 +599,17 @@ fun PurchaseDetailScreen(id: Long) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (p.status != SaleStatus.OK) Pill("Compra anulada: la mercancía salió del inventario", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
+            if (fromEcf != null && p.status == SaleStatus.OK) AppCard(color = AppTheme.extra.okSoft, onClick = { app.open(Screen.FiscalReceivedDetail(fromEcf.id)) }) {
+                Text("Entró desde la factura electrónica ${fromEcf.encf}", fontWeight = FontWeight.SemiBold, color = AppTheme.extra.ok)
+                Text(if (sameDay) "Si te equivocaste, puedes deshacerla hoy." else "Toca para ver la factura del suplidor.", fontSize = 13.sp)
+            }
             AppCard {
                 KeyValue("Proveedor", p.supplierName.ifBlank { "Sin proveedor" })
                 if (p.supplierRnc.isNotBlank()) KeyValue("RNC", p.supplierRnc)
                 KeyValue("NCF", p.ncf.ifBlank { "—" })
                 KeyValue("Fecha de la factura", Time.date(p.docDate))
                 KeyValue("Pago", p.paymentMethod)
-                if (p.note.isNotBlank()) KeyValue("Nota", p.note)
+                if (p.note.isNotBlank() && fromEcf == null) KeyValue("Nota", p.note)
             }
             AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                 items.forEachIndexed { i, it ->
@@ -623,11 +632,22 @@ fun PurchaseDetailScreen(id: Long) {
             }
         }
         if (p.status == SaleStatus.OK && app.can(Permission.PURCHASES)) Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-            OutlinedButton(onClick = { voiding = true }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp), shape = RoundedCornerShape(14.dp)) {
+            if (fromEcf != null && sameDay) OutlinedButton(onClick = { undoing = true }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Deshacer la entrada (solo hoy)", color = MaterialTheme.colorScheme.error)
+            }
+            else OutlinedButton(onClick = { voiding = true }, modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp), shape = RoundedCornerShape(14.dp)) {
                 Text("Anular compra", color = MaterialTheme.colorScheme.error)
             }
         }
     }
+    if (undoing && fromEcf != null) com.vitrinapos.ui.components.ConfirmDialog(
+        "Deshacer la entrada",
+        "La mercancía sale del inventario, el costo vuelve al de antes y la cuenta por pagar se anula. La factura ${fromEcf.encf} vuelve a quedar sin entrar. Los productos nuevos y los precios se quedan como están.",
+        "Deshacer", onConfirm = {
+            undoing = false
+            scope.launch { runCatching { app.repo.undoEcfGoods(fromEcf.id) }.onSuccess { refresh++; app.toast("Listo: la entrada se deshizo") }.onFailure { app.toast(it.message ?: "No se pudo deshacer") } }
+        }, onDismiss = { undoing = false }, destructive = true,
+    )
     if (voiding) ReasonDialog("Anular compra #${p.number}", "La mercancía sale del inventario y el costo vuelve al de antes. Solo se puede si todavía está en existencia.", "Anular",
         onDismiss = { voiding = false }) { reason ->
         voiding = false

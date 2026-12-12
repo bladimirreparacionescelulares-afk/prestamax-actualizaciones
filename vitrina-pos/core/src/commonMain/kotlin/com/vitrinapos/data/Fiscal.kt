@@ -916,6 +916,8 @@ class Fiscal(private val repo: Repository) {
     /** Factura a crédito (tipo de pago 2): entra a cuentas por pagar, con su fecha límite (o a 30 días). Solo una vez. */
     private fun payableFor(r: com.vitrinapos.db.EcfReceived, now: Long) {
         if (r.status == "REJECTED" || db.payableQueries.byReceived(r.id).executeAsList().isNotEmpty()) return
+        // Ya entró como compra (desde la factura o a mano con su e-NCF): esa compra tiene su propia cuenta, o se pagó al contado.
+        if (r.purchaseId != null || db.inventoryQueries.purchaseByNcf(r.encf, r.issuerRnc).executeAsList().any { it.status == SaleStatus.OK }) return
         if (!Regex("<TipoPago>\\s*2\\s*</TipoPago>").containsMatchIn(r.xml) || r.total <= 0) return
         val due = Payables.parseEcfDate(Regex("<FechaLimitePago>([^<]+)</FechaLimitePago>").find(r.xml)?.groupValues?.get(1))
             ?: (Time.startOfDay(now) + Payables.DEFAULT_DAYS * 86_400_000L + 86_399_000L)

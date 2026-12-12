@@ -240,7 +240,12 @@ object RowCodec {
             "total" to L, "xml" to S, "receivedAt" to L, "status" to S, "reason" to S, "answeredAt" to L, "answeredBy" to S, "answerXml" to S,
             "answerState" to S, "answerNote" to S, "answerAttempts" to L, "dgiiCheck" to S, "dgiiCheckNote" to S, "dgiiCheckAt" to L,
             "dgiiCheckAttempts" to L,
+            // Entrar mercancía desde la factura (61): con qué compra entró, o que es un gasto.
+            "purchaseId" to L, "inventory" to S, "expenseCategory" to S, "enteredAt" to L, "enteredBy" to S,
         ),
+        // Lo que Vitrina recuerda de los artículos de cada suplidor (61): producto y unidades por empaque.
+        t("supplierItem", "key" to S, "supplierRnc" to S, "itemKey" to S, "label" to S, "productId" to L, "packQty" to D, "packName" to S,
+            "uses" to L, "byUser" to S, "updatedAt" to L, key = "key"),
         // Áreas del negocio (58): colmado y ferretería en el mismo local, con un solo RNC.
         t("area", "id" to L, "name" to S, "color" to L, "icon" to S, "sort" to L, "active" to L, "createdAt" to L),
         // Sucursales (2.2) y existencia de cada producto en cada sucursal.

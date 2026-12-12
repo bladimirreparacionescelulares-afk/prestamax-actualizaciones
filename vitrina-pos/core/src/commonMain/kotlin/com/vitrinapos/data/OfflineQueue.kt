@@ -31,6 +31,8 @@ object OfflineQueue {
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.SetExpenseCategory, is Op.ReceiveCreditPayment,
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote,
         is Op.SavePurchase, is Op.SavePayable, is Op.PayPayable,
+        // Entrar mercancía desde la factura: la factura ya está en el equipo, se entra sin internet y se envía después.
+        is Op.EnterEcfGoods, is Op.UndoEcfGoods, is Op.MarkEcfExpense,
         is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.UseSession,
         is Op.SetRepairStatus, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded,
         is Op.ClockPunch, is Op.KioskPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent, is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.SaveLot, is Op.RemoveLot,

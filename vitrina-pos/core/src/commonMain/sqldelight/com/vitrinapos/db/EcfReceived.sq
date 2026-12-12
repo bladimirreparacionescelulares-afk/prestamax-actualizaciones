@@ -25,7 +25,14 @@ CREATE TABLE ecfReceived (
   dgiiCheck TEXT NOT NULL DEFAULT '',
   dgiiCheckNote TEXT NOT NULL DEFAULT '',
   dgiiCheckAt INTEGER,
-  dgiiCheckAttempts INTEGER NOT NULL DEFAULT 0
+  dgiiCheckAttempts INTEGER NOT NULL DEFAULT 0,
+  -- Entrar mercancía desde la factura (61): '' (sin entrar), PURCHASE (entró al inventario con la compra purchaseId)
+  -- o EXPENSE (no es mercancía: es un gasto, con su categoría). Una factura entra una sola vez.
+  purchaseId INTEGER,
+  inventory TEXT NOT NULL DEFAULT '',
+  expenseCategory TEXT NOT NULL DEFAULT '',
+  enteredAt INTEGER,
+  enteredBy TEXT NOT NULL DEFAULT ''
 );
 
 CREATE UNIQUE INDEX ecfReceived_key ON ecfReceived(issuerRnc, encf);
@@ -73,3 +80,17 @@ SELECT max(receivedAt) AS last FROM ecfReceived;
 -- Reportes para la DGII: facturas recibidas desde una fecha (se filtran por su fecha de emisión).
 receivedSince:
 SELECT * FROM ecfReceived WHERE receivedAt >= ? ORDER BY receivedAt;
+
+-- Entrar mercancía desde la factura (61): la compra con la que entró, o que es un gasto (con su categoría).
+setInventory:
+UPDATE ecfReceived SET purchaseId = ?, inventory = ?, expenseCategory = ?, enteredAt = ?, enteredBy = ? WHERE id = ?;
+
+setExpenseCategory:
+UPDATE ecfReceived SET expenseCategory = ? WHERE id = ?;
+
+byPurchase:
+SELECT * FROM ecfReceived WHERE purchaseId = ?;
+
+-- Las que se marcaron como gasto (contabilidad).
+expenses:
+SELECT * FROM ecfReceived WHERE inventory = 'EXPENSE' AND receivedAt >= ? ORDER BY receivedAt;

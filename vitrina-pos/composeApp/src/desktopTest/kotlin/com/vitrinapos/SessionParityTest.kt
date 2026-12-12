@@ -316,7 +316,13 @@ class SessionParityTest {
             }
             run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalReceived) }) {
                 onNodeWithText("TECNOIMPORT SRL").assertExists()
-                onNodeWithText("Por responder (1)").assertExists()
+                onNodeWithText("Por aprobar · 1").assertExists()
+                onNodeWithText("Sin entrar").assertExists()
+            }
+            // Entrar mercancía: una factura sin el detalle de sus artículos (las de antes) lo dice y ofrece la compra a mano.
+            run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalReceived); it.open(Screen.EcfGoods(id)) }) {
+                onNodeWithText("Esta factura no trae el detalle de sus artículos").assertExists()
+                onNodeWithText("Registrar como compra (con su NCF)").assertExists()
             }
             run(graph, phone = phone, { it.selectTab(Screen.More); it.open(Screen.FiscalReceivedDetail(id)) }) {
                 onNodeWithText("Aprobar").assertExists()

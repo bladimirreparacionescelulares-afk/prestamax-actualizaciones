@@ -215,6 +215,11 @@ data class AppSettings(
     val areaDefault: Long = 0,
     /** El área que usa cada equipo: lista en JSON (ver Areas.devices). */
     val areaDevices: String = "",
+    // ---------- Entrar mercancía desde la factura (61) ----------
+    /** Margen (sobre el costo, en %) del precio que se sugiere a los productos nuevos. */
+    val ecfNewMargin: Int = 30,
+    /** Si el costo subió, se sugiere subir el precio para ganar el mismo porcentaje que antes. */
+    val ecfKeepMargin: Boolean = true,
     // ---------- Modo ponchador (60) ----------
     /** Cómo ponchan en los ponchadores: con su PIN de ponchar (4 números) y/o con su carnet con QR. */
     val punchPinOn: Boolean = true,
@@ -447,6 +452,8 @@ data class AppSettings(
         "areaUserOnly" to areaUserOnly.toString(),
         "areaDefault" to areaDefault.toString(),
         "areaDevices" to areaDevices,
+        "ecfNewMargin" to ecfNewMargin.toString(),
+        "ecfKeepMargin" to ecfKeepMargin.toString(),
         "punchPinOn" to punchPinOn.toString(),
         "punchQrOn" to punchQrOn.toString(),
         "punchPhoto" to punchPhoto.toString(),
@@ -671,6 +678,8 @@ data class AppSettings(
                 areaUserOnly = b("areaUserOnly", d.areaUserOnly),
                 areaDefault = l("areaDefault", d.areaDefault).coerceAtLeast(0),
                 areaDevices = s("areaDevices", d.areaDevices),
+                ecfNewMargin = i("ecfNewMargin", d.ecfNewMargin).coerceIn(0, 500),
+                ecfKeepMargin = b("ecfKeepMargin", d.ecfKeepMargin),
                 punchPinOn = b("punchPinOn", d.punchPinOn),
                 punchQrOn = b("punchQrOn", d.punchQrOn),
                 punchPhoto = b("punchPhoto", d.punchPhoto),
