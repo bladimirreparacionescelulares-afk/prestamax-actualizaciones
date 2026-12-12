@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -95,11 +96,26 @@ fun HomeScreen() {
 
     Column(Modifier.fillMaxSize()) {
         val me = app.user
-        ScreenHeader(s.businessName, subtitle = Time.greeting() + (me?.let { ", ${it.name.substringBefore(' ')}" } ?: "")) {
-            BranchPill()
-            Spacer(Modifier.width(6.dp))
-            NetworkPill { app.open(if (app.can(com.vitrinapos.data.Permission.NETWORK)) Screen.Network else Screen.More) }
-            SquareIconButton(Icons.Rounded.Settings, "Configuración") { app.open(Screen.Settings) }
+        val hello = Time.greeting() + (me?.let { ", ${it.name.substringBefore(' ')}" } ?: "")
+        val onNet = { app.open(if (app.can(com.vitrinapos.data.Permission.NETWORK)) Screen.Network else Screen.More) }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 600.dp) ScreenHeader(s.businessName, subtitle = hello) {
+                BranchPill()
+                Spacer(Modifier.width(6.dp))
+                NetworkPill(onClick = onNet)
+                SquareIconButton(Icons.Rounded.Settings, "Configuración") { app.open(Screen.Settings) }
+            } else Column {
+                // En el celular el saludo y el nombre van solos arriba; los avisos (equipo principal, internet) debajo,
+                // así no se parte el saludo letra por letra.
+                ScreenHeader(s.businessName, subtitle = hello) {
+                    SquareIconButton(Icons.Rounded.Settings, "Configuración") { app.open(Screen.Settings) }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 10.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BranchPill()
+                    NetworkPill(onClick = onNet)
+                }
+            }
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),

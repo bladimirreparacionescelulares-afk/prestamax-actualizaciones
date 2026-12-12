@@ -134,7 +134,7 @@ class GuiaShots {
             "parte9" -> parte9()
             "parte10" -> parte10()
             "plantillas" -> plantillas()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte4(); parte6(); parte7(); parte9(); parte10(); plantillas() }
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas() }
         }
     }
 

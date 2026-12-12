@@ -192,7 +192,7 @@ fun ScreenHeader(
         }
         Column(Modifier.weight(1f)) {
             if (subtitle != null && onBack == null) {
-                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = AppTheme.extra.muted)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // En el celular, con botones arriba, el título se achica un poco antes de cortarse ("Editar producto").
             val ts = MaterialTheme.typography.titleLarge
