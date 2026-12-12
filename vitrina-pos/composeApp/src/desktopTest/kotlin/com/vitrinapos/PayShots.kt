@@ -48,7 +48,8 @@ class PayShots {
             val sv = repo.bookableServices(BookingKind.WASH, web = false)
             fun id(n: String) = sv.first { it.name == n }.id
             val day = Time.startOfDay()
-            val soon = ((Time.now() - day) / 1_800_000 + 2) * 1_800_000 + day
+            // Pronto (dentro de una hora larga); de noche, mañana a las 8:00, para que las dos reservas caigan en el horario (cierra 23:30).
+            val soon = (((Time.now() - day) / 1_800_000 + 2) * 1_800_000 + day).let { if (it + 2 * 3_600_000L > day + 23 * 3_600_000L) Time.addDays(day, 1) + 8 * 3_600_000L else it }
             fun book(name: String, phone: String, at: Long, svcs: List<Long>): Long =
                 repo.applyLocal(Op.CreateBooking(BookingKind.WASH, at, svcs, name, phone, VehicleType.YIPETA.name, "A123456", withDeposit = true)).toString().trim('"').toLong()
             suspend fun pay(b: Long, status: String, card: String, msg: String = ""): Long {
