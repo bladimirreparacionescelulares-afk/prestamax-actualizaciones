@@ -445,6 +445,24 @@ class ControlStore(
 
     fun renameBusiness(businessId: Long, name: String) = u("UPDATE negocio SET nombre = ? WHERE id = ?", name, businessId)
 
+    /** Tipo de negocio (el nombre de BusinessType), cambiado desde el panel. */
+    fun setBusinessType(businessId: Long, type: String) = u("UPDATE negocio SET tipo = ? WHERE id = ?", type, businessId)
+
+    /** WhatsApp del negocio, cambiado desde el panel (el origen no se toca). */
+    fun setBusinessWhatsapp(businessId: Long, whatsapp: String) = u("UPDATE negocio SET whatsapp = ? WHERE id = ?", whatsapp.take(30), businessId)
+
+    /** Nombre del dueño (de la cuenta: vale para todos sus negocios). */
+    fun setAccountName(accountId: Long, name: String) = u("UPDATE cuenta SET nombre = ? WHERE id = ?", name.trim(), accountId)
+
+    /**
+     * Correo de la cuenta (con el que entra el dueño). Los códigos para recuperar la contraseña que no se usaron dejan de
+     * servir: se enviaron al correo de antes. Las sesiones y los equipos no dependen del correo (van por el número de cuenta).
+     */
+    fun setAccountEmail(accountId: Long, email: String) = tx { c ->
+        c.u("UPDATE cuenta SET correo = ?, intentos_fallidos = 0, bloqueada_hasta = NULL WHERE id = ?", email.trim().lowercase(), accountId)
+        c.u("UPDATE restablecimiento SET usado = TRUE WHERE cuenta_id = ? AND NOT usado", accountId)
+    }
+
     fun setSuspended(businessId: Long, suspended: Boolean) = u("UPDATE negocio SET suspendido = ? WHERE id = ?", suspended, businessId)
 
     fun subscription(businessId: Long): Subscription? = cached("suscripcion:$businessId") { loadSubscription(businessId) }

@@ -597,6 +597,17 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (tab == Screen.Home || !allows(tab)) tab = startOf(closed)
     }
 
+    /**
+     * Ya no es farmacia, lavadero ni masajes (cambió el plan, el tipo desde el panel o se apagó el módulo): vuelve al
+     * programa completo. Si seguía dentro de ese módulo [before] (p. ej. en Vender de la farmacia), sale aunque la pantalla
+     * siga existiendo; si estaba en otro módulo, sale solo si su pantalla ya no está.
+     */
+    fun leftClosedWorkspace(before: com.vitrinapos.ui.Workspace?) {
+        val ws = workspace ?: return
+        if (closedWorkspace() != null) return
+        if (ws == before || !moduleOn(tab)) selectTab(Screen.Home)
+    }
+
     /** La pestaña de inicio: la del módulo para farmacia, lavadero y masajes; si no, la general. */
     val homeTab: Screen get() = closedWorkspace()?.let { startOf(it) } ?: Screen.Home
 
@@ -705,6 +716,13 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** La báscula conectada de este equipo está encendida y el plan la trae (1.87: módulo bascula). */
     fun scaleLiveOn(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = s.liveScaleOn && planHas(com.vitrinapos.data.PlanModules.SCALE)
+
+    /**
+     * La báscula se ofrece en este negocio: si su tipo vende por peso, o si ya la usa (productos por peso o una báscula
+     * configurada). Una farmacia o una tienda de celulares no ve sus opciones; se registre así o cambie de tipo después.
+     */
+    fun scaleShown(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean =
+        com.vitrinapos.data.BusinessType.scaleShown(s, repo.products.value.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) })
 
     /** Unidad de los productos que se venden por peso (para el ticket: "1.250 lb x 320.00/lb"). */
     fun weightUnits(): Map<Long, String> =

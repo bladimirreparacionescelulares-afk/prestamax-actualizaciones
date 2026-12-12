@@ -747,23 +747,34 @@ data class AppSettings(
     }
 }
 
-/** Tipos de negocio y los módulos que traen encendidos. */
-enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false, val carwash: Boolean = false, val insurance: Boolean = false, val pharma: Boolean = insurance) {
+/**
+ * Tipos de negocio y los módulos que traen encendidos. [weighs]: vende productos por peso (colmado, supermercado,
+ * ferretería, otro); en los demás la báscula no se ofrece en la app salvo que ya la usen (ver [scaleShown]).
+ */
+enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false, val carwash: Boolean = false, val insurance: Boolean = false, val pharma: Boolean = insurance, val weighs: Boolean = false) {
     PHONES("Celulares y accesorios", "Con taller de reparación", true, true, true, true, true),
     REPAIR("Taller de reparación", "Equipos, órdenes y garantía", true, true, false, true, true),
-    COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true),
-    SUPER("Supermercado", "Muchos productos y varias cajas", false, false, false, false, true),
-    HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true),
+    COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true, weighs = true),
+    SUPER("Supermercado", "Muchos productos y varias cajas", false, false, false, false, true, weighs = true),
+    HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true, weighs = true),
     CLOTHES("Ropa y calzado", "Tallas y colores", false, false, true, false, true),
     PHARMACY("Farmacia", "Seguros (ARS), lotes y controlados", false, false, false, false, true, insurance = true),
     SPA("Centro de masajes o spa", "Sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
     CARWASH("Lavadero de vehículos", "Turnos, bahías y reservas", false, false, false, false, false, carwash = true),
-    OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true);
+    OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true, weighs = true);
 
     fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash, modInsurance = insurance, modPharma = pharma)
 
     companion object {
         fun of(name: String) = entries.firstOrNull { it.name == name }
+
+        /**
+         * Si la app ofrece la báscula (Configuración → Báscula de esta caja y Etiquetas de báscula): en los negocios que
+         * pesan, o sin tipo elegido; en los demás (farmacia, celulares, ropa, masajes, lavadero), solo si ya la usan:
+         * tienen productos por peso o una báscula configurada. Lo que se usa nunca se esconde.
+         */
+        fun scaleShown(s: AppSettings, weighedProducts: Boolean): Boolean =
+            (of(s.businessType)?.weighs ?: true) || weighedProducts || s.liveScaleOn || s.scaleOn || s.scaleIp.isNotBlank()
     }
 }
 

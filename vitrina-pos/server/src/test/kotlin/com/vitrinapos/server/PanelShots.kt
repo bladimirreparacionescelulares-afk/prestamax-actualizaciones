@@ -70,6 +70,10 @@ class PanelShots {
         sql("UPDATE equipo SET version = '1.86.1', ultimo_uso = ? WHERE negocio_id IN (?, ?)", Timestamp(now - 3_600_000), ids[0], ids[5])
         sql("UPDATE equipo SET version = '1.85.0', ultimo_uso = ? WHERE negocio_id = ?", Timestamp(now - 2 * day), ids[3])
         c.addExtraModule(ids[7], "pedido", 50000)
+        // La farmacia con extras de farmacia y RNC (para "Editar datos": al pasarla a supermercado sugiere el plan y quitar los extras).
+        c.addExtraModule(ids[9], "seguros", 50000)
+        c.addExtraModule(ids[9], "pedido", 30000)
+        tenants.use(ids[9]) { it.applyLocal(Op.SaveSettings(mapOf("taxId" to "1-01-50000-2", "phone" to "809-555-0199")), "Prueba", "Nube") }
         // Pagos: dos aprobados este mes, uno el mes pasado, uno rechazado, una transferencia por revisar y un PayPal sin terminar.
         fun pay(biz: Long, plan: String, amount: Long, method: String, state: String, at: Long, until: Long? = null, card: String = "", order: String = "", ref: String = "") =
             sql("INSERT INTO pago(negocio_id, plan_id, meses, monto, metodo, estado, creado, resuelto, hasta, tarjeta, orden, referencia) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

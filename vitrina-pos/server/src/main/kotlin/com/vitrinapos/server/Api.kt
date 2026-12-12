@@ -93,6 +93,8 @@ class ApiError(val status: HttpStatusCode, message: String) : RuntimeException(m
     val lastUse: Long? = null, val created: Long? = null,
     /** Cuándo se creó la cuenta del negocio (en la nube), su RNC y teléfono (de su configuración) y desde cuándo está suspendido. */
     val registered: Long? = null, val rnc: String = "", val phone: String = "", val suspendedSince: Long? = null,
+    /** El plan del mismo nivel en cada familia (GENERAL, PHARMACY, CARWASH, SPA): el panel lo sugiere al cambiar el tipo. */
+    val planFor: Map<String, String> = emptyMap(),
     /** WhatsApp del dueño y de dónde vino la cuenta ("web" = el formulario de la página). */
     val whatsapp: String = "", val origin: String = "",
     // Facturación electrónica (2.4): si está activa, comprobantes por enviar o rechazados y vencimiento del certificado.
@@ -373,14 +375,8 @@ class VitrinaServer(
     private suspend fun seedBusiness(businessId: Long, businessName: String, type: BusinessType?, ownerName: String, ownerPin: String, planId: String) {
         val repo = tenants.repo(businessId)
         val base = AppSettings(businessName = businessName.trim(), currencySymbol = "RD$", onboarded = true)
-        val typed = type?.apply(base) ?: base
-        val plan = control.plan(planId)
-        repo.saveSettings(typed.copy(
-            modSpa = typed.modSpa || (plan != null && Modules.SPA in plan.modules),
-            modCarwash = typed.modCarwash || (plan != null && Modules.CARWASH in plan.modules),
-            modPharma = typed.modPharma || (plan != null && Modules.PHARMA in plan.modules),
-            modInsurance = typed.modInsurance || (plan != null && Modules.INSURANCE in plan.modules),
-        ))
+        // El mismo cálculo que al cambiar el tipo desde el panel (ver typedSettings).
+        repo.saveSettings(typedSettings(base, type, control.plan(planId)))
         repo.saveUser(null, ownerName.trim(), ownerPin, Roles.ADMIN, true)
     }
 
@@ -1387,7 +1383,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         val repo = s.tenants.repo(b.id)
                         val sales = repo.salesByBranch(monthAgo, Long.MAX_VALUE).values
                         fiscal = AdminFiscal.of(repo)
-                        repo.settings.value.let { rnc = it.taxId.trim(); phone = it.phone.trim() }
+                        repo.settings.value.let { rnc = it.taxId.trim().ifBlank { com.vitrinapos.fiscal.TaxId.format(it.fiscalRnc.trim()) }; phone = it.phone.trim() }
                         listOf(
                             repo.db.branchQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
                             repo.db.appUserQueries.selectAll().executeAsList().count { it.active == 1L }.toLong(),
@@ -1405,6 +1401,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         extraPrices = s.control.extraPrices(b.id), photosBytes = s.photosUsed(b.id),
                         whatsapp = contacts[b.id]?.first.orEmpty(), origin = contacts[b.id]?.second.orEmpty(),
                         registered = registered[b.id], rnc = rnc, phone = phone, suspendedSince = if (b.suspended) suspendedSince[b.id] else null,
+                        planFor = s.control.equivalentPlans(e.plan),
                     )
                 }
                 call.respond(out)
@@ -1454,16 +1451,19 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             // Cambiar el nombre del negocio: en la base central y en la configuración del negocio (le llega a sus equipos).
             put("/negocios/{id}/nombre") {
                 s.requireAdmin(call)
-                val id = call.parameters["id"]!!.toLong()
-                val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Ese negocio no existe")
-                val name = call.receive<RenameRequest>().name.trim().replace(Regex("\\s+"), " ")
-                if (name.length !in 2..80) throw ApiError(HttpStatusCode.BadRequest, "El nombre lleva de 2 a 80 letras")
-                if (name != b.name) {
-                    s.control.renameBusiness(id, name)
-                    if (s.tenants.exists(id)) s.tenants.use(id) { it.applyLocal(Op.SaveSettings(mapOf("businessName" to name)), "Administración", "Nube") }
-                    s.control.adminLog("Cambió el nombre de un negocio", "negocio $id · «${b.name}» → «$name»")
-                }
+                s.editBusiness(call.parameters["id"]!!.toLong(), BusinessEdit(name = call.receive<RenameRequest>().name))
                 call.respond(Message(message = "Nombre cambiado"))
+            }
+            // Ficha → Editar datos: nombre, tipo, dueño, correo, WhatsApp, teléfono y RNC (solo lo que cambió). Ver [editBusiness].
+            put("/negocios/{id}/datos") {
+                s.requireAdmin(call)
+                call.respond(s.editBusiness(call.parameters["id"]!!.toLong(), call.receive<BusinessEdit>()))
+            }
+            // Cambiar el tipo de negocio (p. ej. de Farmacia a Supermercado): base central, configuración y módulos del negocio.
+            put("/negocios/{id}/tipo") {
+                s.requireAdmin(call)
+                val r = call.receive<TypeChange>()
+                call.respond(s.editBusiness(call.parameters["id"]!!.toLong(), BusinessEdit(type = r.type, plan = r.plan, removeExtras = r.removeExtras)))
             }
             // Los módulos que existen, con su nombre: el panel arma los interruptores con esta lista (uno nuevo aparece solo).
             get("/modulos") {

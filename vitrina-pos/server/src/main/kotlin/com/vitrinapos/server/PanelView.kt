@@ -90,6 +90,11 @@ object PanelActivity {
                 val m = Regex("«(.*)» → «(.*)»").find(rest)
                 e(if (m != null) "Cambió el nombre de «${m.groupValues[1]}» a «${m.groupValues[2]}»" else "Cambió el nombre de ${biz(bizId)}", "", "negocios", "✏️")
             }
+            // Datos de la ficha (panel → Editar datos): "Cambió el tipo de negocio · «Farmacia» → «Supermercado»", de qué negocio abajo.
+            "Cambió el tipo de negocio", "Cambió el nombre del dueño", "Cambió el correo del dueño", "Cambió el WhatsApp", "Cambió el teléfono", "Cambió el RNC" -> {
+                val m = Regex("«(.*)» → «(.*)»").find(rest)
+                e(if (m != null) "$action · «${m.groupValues[1]}» → «${m.groupValues[2]}»" else action, biz(bizId), "negocios", if (action == "Cambió el correo del dueño") "📧" else "✏️")
+            }
             "Borró un negocio" -> e("Borró ${rest.ifBlank { biz(bizId) }}", "", "negocios", "🗑️")
             "Restableció una contraseña" -> e("Creó una contraseña temporal", detail, "negocios", "🔑")
             "Cambió precios" -> {

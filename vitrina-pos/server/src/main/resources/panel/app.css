@@ -226,6 +226,17 @@ button.kv:first-child { border-top: 0; }
 .modal-card p { margin: 6px 0; line-height: 1.45; }
 .modal-card ul { padding-left: 20px; line-height: 1.5; }
 .modal-card .end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+/* Editar datos: botones abajo siempre a la vista, partes del tipo nuevo y la confirmación */
+.modal-card .end.sticky { position: sticky; bottom: -20px; margin: 16px -20px -20px; padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); background: var(--sheet); border-top: 1px solid var(--ln); z-index: 1; }
+.modal-card .grab { display: none; }
+.modal-card .sub { border: 1px solid var(--ln); background: var(--cd); border-radius: 14px; padding: 10px 12px 2px; margin-top: 10px; }
+.modal-card .sub > b { font-size: 13.5px; }
+.modal-card .sub .choices { margin: 8px 0 10px; }
+.modal-card .sub .check:first-of-type { border-top: 0; }
+.cfm { border: 1px solid var(--ln); border-left: 3px solid var(--w); background: var(--ws); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.cfm b { display: block; overflow-wrap: anywhere; }
+.cfm p { margin: 4px 0 0; font-size: 13.5px; color: var(--ink2); }
+.h button.more { min-height: 32px; padding: 4px 2px; font-size: 13px; }
 .choices { display: grid; gap: 8px; margin: 12px 0; }
 .choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: 1px solid var(--ln); background: var(--cd); color: var(--ink); border-radius: 14px; padding: 11px 14px; min-height: 56px; margin: 0; font-weight: 800; width: 100%; }
 .choice span { color: var(--mu); font-size: 13px; font-weight: 600; }
@@ -295,6 +306,10 @@ a.si { text-decoration: none; }
   .sheet { max-width: 480px; border-radius: 24px; }
 }
 @media (max-width: 899px) {
+  /* En el celular, los formularios largos salen como hoja desde abajo. */
+  .modal.bottom { place-items: end stretch; padding: 0; }
+  .modal.bottom .modal-card { max-width: none; border-radius: 24px 24px 0 0; border-bottom: 0; max-height: 92vh; padding-top: 10px; }
+  .modal.bottom .modal-card .grab { display: block; }
   .grid2 > div > .h:first-child, .grid2 > .h:first-child { margin-top: 16px; }
   .home-top .dstats { display: none; }
 }
@@ -304,3 +319,4 @@ a.si { text-decoration: none; }
   .bnav button span { padding: 1px 8px; }
   .g3 b { font-size: 17px; }
 }
+@media (prefers-color-scheme: light) { .grab { background: rgba(0,0,0,.18); } }

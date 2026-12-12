@@ -96,8 +96,10 @@ function toast(msg) {
   const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add("hidden"), 3800);
 }
-function modal(html) {
-  $("modal-card").innerHTML = html; $("modal").classList.remove("hidden");
+/** [bottom]: en el celular sale como hoja desde abajo (formularios largos); en la computadora, igual que las demás. */
+function modal(html, bottom = false) {
+  $("modal-card").innerHTML = (bottom ? '<div class="grab" aria-hidden="true"></div>' : "") + html;
+  $("modal").classList.toggle("bottom", bottom); $("modal").classList.remove("hidden");
   setTimeout(() => ($("modal-card").querySelector("[autofocus], input, button.btn") || $("modal-card")).focus?.(), 30);
 }
 function closeModal() { $("modal").classList.add("hidden"); }
@@ -450,12 +452,117 @@ async function act(id, fn, ok) {
   try { await fn(); toast(ok); await load(); route(); loadSide(); } catch (err) { toast(err.message); }
 }
 
+// ---------- Editar datos del negocio ----------
+/** Tipo de plan que le toca a un tipo de negocio (farmacia, lavadero y masajes tienen los suyos). */
+const typeKind = (t) => ["PHARMACY", "CARWASH", "SPA"].includes(t) ? t : "GENERAL";
+const KIND_FOR = { GENERAL: "general", PHARMACY: "para farmacias", CARWASH: "para lavaderos", SPA: "para centros de masajes" };
+const digits = (t) => String(t || "").replace(/\D/g, "");
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+const clean = (t) => String(t || "").trim().replace(/\s+/g, " ");
+
+/**
+ * Ficha → Editar datos: nombre, tipo, dueño, correo, WhatsApp, teléfono y RNC. Al cambiar el tipo, si el plan no es de
+ * su familia, sugiere el del mismo nivel (Farmacia → Negocio) y ofrece quitar los extras del tipo de antes, todo en el
+ * mismo paso. Guarda solo lo que cambió; el correo, el tipo y el RNC con certificado se confirman antes.
+ * [v]: lo escrito (al volver de la confirmación o si el servidor dijo que no), [errMsg]: el error a mostrar.
+ */
+function editBusiness(b, v = null, errMsg = "") {
+  const orig = { name: b.name, type: b.type || "", ownerName: b.ownerName || "", email: b.email || "", whatsapp: b.whatsapp || "", phone: b.phone || "", rnc: b.rnc || "" };
+  v = v || { ...orig, plan: b.plan, removeExtras: null };
+  const others = businesses.filter((x) => x.accountId === b.accountId && x.id !== b.id).length;
+  const ecfCert = b.fiscalOn && b.certUntil;
+  modal(`<h2>Editar datos</h2><p class="mu small">${esc(b.name)} · lo que cambies le llega a la app del negocio al sincronizar.</p>
+    <label for="ed-name">Nombre del negocio</label><input id="ed-name" maxlength="80" value="${esc(v.name)}" autocomplete="off">
+    <label for="ed-type">Tipo de negocio</label>
+    <select id="ed-type">${TYPES[orig.type] ? "" : `<option value="" ${v.type ? "" : "selected"}>Sin elegir</option>`}${Object.entries(TYPES).map(([k, t]) => `<option value="${k}" ${k === v.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+    <div id="ed-typex"></div>
+    <label for="ed-owner">Dueño</label><input id="ed-owner" maxlength="80" value="${esc(v.ownerName)}" autocomplete="off" placeholder="Nombre del dueño">
+    <label for="ed-email">Correo del dueño</label><input id="ed-email" type="email" inputmode="email" maxlength="120" value="${esc(v.email)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="note">Con este correo entra a la app${others ? `, también en ${plural(others, "negocio más", "negocios más")}` : ""}.</p>
+    <div class="row2 mt"><div><label for="ed-wa">WhatsApp</label><input id="ed-wa" type="tel" inputmode="tel" maxlength="30" value="${esc(v.whatsapp)}" autocomplete="off" placeholder="809 555 0100"></div>
+      <div><label for="ed-phone">Teléfono</label><input id="ed-phone" type="tel" inputmode="tel" maxlength="30" value="${esc(v.phone)}" autocomplete="off" placeholder="809 555 0100"></div></div>
+    <label for="ed-rnc">RNC</label><input id="ed-rnc" inputmode="numeric" maxlength="20" value="${esc(v.rnc)}" autocomplete="off" placeholder="9 números (11 si es cédula)">
+    ${ecfCert ? `<p class="note w">Factura electrónicamente con certificado: cambiar el RNC cambia sus facturas.</p>` : ""}
+    <p class="error" id="ed-err" role="alert">${esc(errMsg)}</p>
+    <div class="end sticky"><button class="btn2" type="button" data-close>Cancelar</button><button class="btn" type="button" id="ed-save">Guardar</button></div>`, true);
+
+  // El tipo nuevo: qué pasa en la app, el plan de su familia (con el del mismo nivel elegido) y los extras del tipo de antes.
+  const typeExtra = () => {
+    const t = $("ed-type").value, box = $("ed-typex");
+    if (!t || t === orig.type) { box.innerHTML = ""; return; }
+    const cur = planOf(b), kind = typeKind(t), mismatch = cur && kindOf(cur) !== kind;
+    const fam = plans.filter((p) => kindOf(p) === kind).sort((x, y) => (y.public - x.public) || (x.monthly - y.monthly));
+    const want = v.type === t && v.plan ? v.plan : mismatch ? (b.planFor?.[kind] || fam.find((p) => p.public)?.id || b.plan) : b.plan;
+    const oldExtras = (b.extras || []).filter((k) => MOD_KIND[k] && !MOD_KIND[k].includes(kind));
+    const prices = b.extraPrices || {};
+    box.innerHTML = `<p class="note">La app cambia su menú y sus módulos a ${esc(TYPES[t])}, como si se hubiera registrado así. Lo de ${esc(TYPES[orig.type] || "antes")} no se borra: queda escondido.</p>
+      ${mismatch ? `<div class="sub"><b>Plan</b><p class="note">El plan ${esc(cur.name)} es ${esc(KIND_FOR[kindOf(cur)])}. Te sugerimos el del mismo nivel para ${esc(TYPES[t])}:</p>
+        <div class="choices">${fam.map((p) => `<label class="choice radio"><input type="radio" name="ed-plan" value="${esc(p.id)}" ${p.id === want ? "checked" : ""}>
+          <b>${esc(p.name)}${p.id === b.planFor?.[kind] ? ' <span class="chip cg">Sugerido</span>' : ""}${p.public ? "" : ' <span class="chip cm">Oculto</span>'}</b><span>${rd(p.monthly)} al mes · ${plural(p.maxDevices, "equipo", "equipos")}</span></label>`).join("")}
+          <label class="choice radio"><input type="radio" name="ed-plan" value="${esc(b.plan)}" ${want === b.plan ? "checked" : ""}><b>Dejar ${esc(cur.name)}</b><span>No es de este tipo de negocio</span></label></div></div>` : ""}
+      ${oldExtras.length ? `<div class="sub"><b>Extras de ${esc(TYPES[orig.type] || "antes")}</b>
+        ${oldExtras.map((k) => `<label class="check"><input type="checkbox" name="ed-extra" value="${esc(k)}" ${!v.removeExtras || v.type !== t || v.removeExtras.includes(k) ? "checked" : ""}> Quitar ${esc(MODULES[k] || k)}${prices[k] ? ` · ${rd(prices[k])}/mes` : ""}</label>`).join("")}
+        <p class="note">Deja de cobrarse. Lo anotado no se borra.</p></div>` : ""}`;
+  };
+  typeExtra();
+  $("ed-type").addEventListener("change", typeExtra);
+
+  const read = () => ({
+    name: clean($("ed-name").value), type: $("ed-type").value, ownerName: clean($("ed-owner").value), email: $("ed-email").value.trim().toLowerCase(),
+    whatsapp: clean($("ed-wa").value), phone: clean($("ed-phone").value), rnc: $("ed-rnc").value.trim(),
+    plan: document.querySelector('input[name="ed-plan"]:checked')?.value || b.plan,
+    removeExtras: [...document.querySelectorAll('input[name="ed-extra"]:checked')].map((c) => c.value),
+  });
+  const fail = (msg, el) => { $("ed-err").textContent = msg; if (el) $(el).focus(); };
+  const save = () => {
+    const n = read(), body = {};
+    if (n.name.length < 2 || n.name.length > 80) return fail("El nombre lleva de 2 a 80 letras", "ed-name");
+    if (n.ownerName !== clean(orig.ownerName) && (n.ownerName.length < 2 || n.ownerName.length > 80)) return fail("El nombre del dueño lleva de 2 a 80 letras", "ed-owner");
+    if (!EMAIL_RE.test(n.email)) return fail("Escribe un correo válido", "ed-email");
+    if (n.whatsapp && (digits(n.whatsapp).length < 10 || digits(n.whatsapp).length > 15)) return fail("Revisa el WhatsApp: lleva de 10 a 15 números", "ed-wa");
+    if (n.phone && (digits(n.phone).length < 7 || digits(n.phone).length > 15)) return fail("Revisa el teléfono: lleva de 7 a 15 números", "ed-phone");
+    if (![0, 9, 11].includes(digits(n.rnc).length)) return fail("El RNC lleva 9 números (o 11 si es una cédula)", "ed-rnc");
+    for (const k of ["name", "ownerName", "email", "whatsapp", "phone"]) if (n[k] !== clean(orig[k])) body[k] = n[k];
+    if (n.type && n.type !== orig.type) {
+      body.type = n.type;
+      if (n.plan !== b.plan) body.plan = n.plan;
+      if (n.removeExtras.length) body.removeExtras = n.removeExtras;
+    }
+    if (digits(n.rnc) !== digits(orig.rnc)) body.rnc = digits(n.rnc);
+    if (!Object.keys(body).length) { closeModal(); toast("No cambiaste nada"); return; }
+    const rncRisk = "rnc" in body && ecfCert;
+    if (!body.type && !body.email && !rncRisk) return send(body, n);
+    // Lo que cambia cómo entra el dueño, su menú o sus facturas: se revisa antes.
+    const box = (title, text) => `<div class="cfm"><b>${title}</b><p>${text}</p></div>`;
+    modal(`<h2>Revisa antes de guardar</h2>
+      ${body.type ? box(`Tipo: ${esc(TYPES[orig.type] || "Sin elegir")} → ${esc(TYPES[body.type])}`, `La app del negocio cambia su menú y sus módulos al sincronizar. Lo de ${esc(TYPES[orig.type] || "antes")} no se borra: queda escondido.`) : ""}
+      ${body.plan ? box(`Plan: ${esc(planName(b.plan))} → ${esc(planName(body.plan))}`, `Desde hoy paga ${rd(plans.find((p) => p.id === body.plan)?.monthly || 0)} al mes. La fecha pagada no cambia.`) : ""}
+      ${body.removeExtras ? box("Extras que se quitan", esc(body.removeExtras.map((k) => MODULES[k] || k).join(", ")) + ". Dejan de cobrarse; lo anotado no se borra.") : ""}
+      ${body.email ? box(`Correo para entrar: ${esc(orig.email)} → ${esc(body.email)}`, `Desde ahora el dueño entra a la app con el correo nuevo y la misma contraseña${others ? ", también en sus otros negocios" : ""}. Sus equipos siguen funcionando. Le avisamos a los dos correos.`) : ""}
+      ${rncRisk ? box(`RNC: ${esc(orig.rnc || "sin RNC")} → ${esc(body.rnc || "sin RNC")}`, `Este negocio factura electrónicamente con certificado${b.certHolder ? ` (${esc(b.certHolder)})` : ""}. Las facturas nuevas salen con el RNC nuevo: el certificado y la DGII tienen que estar a ese RNC.`) : ""}
+      <p class="error" id="ed-err" role="alert"></p>
+      <div class="end sticky"><button class="btn2" type="button" id="cf-back">Volver</button><button class="btn" type="button" id="ed-save">Sí, guardar</button></div>`, true);
+    $("cf-back").addEventListener("click", () => editBusiness(b, n));
+    $("ed-save").addEventListener("click", () => send(body, n));
+  };
+  const send = async (body, n) => {
+    const btn = $("ed-save"); btn.disabled = true; btn.textContent = "Guardando…";
+    try {
+      const r = await api(`/negocios/${b.id}/datos`, { method: "PUT", body });
+      closeModal(); toast(r.warning ? `${r.message}. ${r.warning}` : r.message);
+      await load(); route(); loadSide();
+    } catch (err) { editBusiness(b, n, err.message); }
+  };
+  $("ed-save").addEventListener("click", save);
+  $("modal-card").querySelectorAll("input:not([type=radio]):not([type=checkbox])").forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); }));
+}
+
 // ---------- Ficha del negocio ----------
 function renderDetail(id) {
   const b = businesses.find((x) => x.id === id);
   if (!b) { toast("Ese negocio ya no está"); return go("negocios"); }
   const plan = planOf(b), u = until(b), d = dd(u), total = monthlyOf(b);
-  setTop({ back: "negocios", backDesk: true, title: b.name, sub: b.email, actions: `<button class="ic" type="button" id="rename" aria-label="Editar nombre">✏️</button>` });
+  setTop({ back: "negocios", backDesk: true, title: b.name, sub: b.email, actions: `<button class="ic" type="button" id="rename" aria-label="Editar datos" title="Editar datos">✏️</button>` });
   const head = b.state === "SUSPENDED" ? "Suspendido" : b.state === "READ_ONLY" ? "Vencido: solo consulta" : b.state === "GRACE" ? (d < 0 ? `Venció hace ${plural(-d, "día", "días")}` : "Pago pendiente")
     : d === null ? STATES[b.state] : d < 0 ? (b.state === "TRIAL" ? "Prueba vencida" : `Venció hace ${plural(-d, "día", "días")}`) : d === 0 ? "Vence hoy" : d === 1 ? "Vence mañana" : `Vence en ${d} días`;
   const headSub = [b.state === "SUSPENDED" ? (b.suspendedSince ? "Desde el " + dS(b.suspendedSince) : "") : dY(u), "Plan " + (plan?.name || b.plan), rd(total) + "/mes"].filter(Boolean).join(" · ");
@@ -475,13 +582,14 @@ function renderDetail(id) {
         ${wa ? `<a class="btn2" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : `<button class="btn2" type="button" disabled title="No dejó WhatsApp ni teléfono">💬 Sin WhatsApp</button>`}
         <a class="btn2" href="mailto:${esc(b.email)}?subject=${encodeURIComponent("Vitrina POS · " + b.name)}">✉️ Correo</a>
       </div>
-      <div class="h">El negocio</div>
+      <div class="h">El negocio<button class="more linkbtn" type="button" id="edit-data">✏️ Editar datos</button></div>
       <div class="cd kvs">
         ${kv("Tipo", esc(TYPES[b.type] || b.type || "—"))}
-        ${b.ownerName ? kv("Dueño", esc(b.ownerName)) : ""}
+        ${kv("Dueño", esc(b.ownerName || "—"))}
         ${kv("Correo", esc(b.email))}
-        ${b.rnc ? kv("RNC", esc(b.rnc)) : ""}
-        ${b.whatsapp || b.phone ? kv(b.whatsapp ? "WhatsApp" : "Teléfono", esc(b.whatsapp || b.phone)) : ""}
+        ${kv("RNC", esc(b.rnc || "—"))}
+        ${kv("WhatsApp", esc(b.whatsapp || "—"))}
+        ${kv("Teléfono", esc(b.phone || "—"))}
         ${kv("Creado", esc(dY(created) + (b.origin === "web" ? " · desde la página" : b.origin ? " · desde la app" : "")))}
         ${kv("Equipos", `${b.devices} de ${plan?.maxDevices ?? "—"}`)}
         ${kv("Usuarios", `${b.users}${plan?.maxUsers ? " de " + plan.maxUsers : ""}`)}
@@ -493,6 +601,7 @@ function renderDetail(id) {
       <div class="h">Plan y módulos</div>
       <div class="cd kvs">
         <button class="kv" type="button" id="change-plan"><span>Plan</span><b>${esc(plan?.name || b.plan)} ›</b></button>
+        ${plan && kindOf(plan) !== typeKind(b.type) ? `<p class="note w">El plan ${esc(plan.name)} es ${esc(KIND_FOR[kindOf(plan)])} y el negocio es ${esc(TYPES[b.type] || "otro tipo")}: cámbiale el plan para que tenga lo suyo.</p>` : ""}
         <button class="kv" type="button" data-go="negocio/${b.id}/modulos"><span>Módulos extra</span><b>${esc(extras.length ? extras.map((k) => MODULES[k] || k).join(", ") : "Ninguno")} ›</b></button>
         ${kv("Prueba hasta", esc(dY(b.trialUntil)))}
         ${kv("Pagado hasta", esc(dY(b.paidUntil)))}
@@ -543,8 +652,8 @@ function renderDetail(id) {
   });
   $("change-plan").addEventListener("click", () => {
     modal(`<h2>Cambiar el plan</h2><p class="mu">${esc(b.name)} pasa al plan que elijas. Los extras que le vendiste se mantienen.</p>
-      <div class="choices">${plans.map((p) => `<label class="choice radio"><input type="radio" name="np" value="${esc(p.id)}" ${p.id === b.plan ? "checked" : ""}>
-        <b>${esc(p.name)}${p.public ? "" : ' <span class="chip cm">Oculto</span>'}</b><span>${rd(p.monthly)} al mes · ${plural(p.maxDevices, "equipo", "equipos")} · ${p.modules.length} módulos</span></label>`).join("")}</div>
+      <div class="choices">${[...plans].sort((x, y) => (kindOf(x) !== typeKind(b.type)) - (kindOf(y) !== typeKind(b.type))).map((p) => `<label class="choice radio"><input type="radio" name="np" value="${esc(p.id)}" ${p.id === b.plan ? "checked" : ""}>
+        <b>${esc(p.name)}${p.public ? "" : ' <span class="chip cm">Oculto</span>'}${kindOf(p) !== typeKind(b.type) ? ` <span class="chip cw">${esc(PLAN_KINDS[kindOf(p)])}</span>` : ""}</b><span>${rd(p.monthly)} al mes · ${plural(p.maxDevices, "equipo", "equipos")} · ${p.modules.length} módulos</span></label>`).join("")}</div>
       <div class="end"><button class="btn2" data-close>Cancelar</button><button class="btn" id="np-save">Cambiar plan</button></div>`);
     $("np-save").addEventListener("click", () => {
       const v = document.querySelector('input[name="np"]:checked')?.value;
@@ -552,20 +661,8 @@ function renderDetail(id) {
       if (v && v !== b.plan) act(id, () => post(`/negocios/${id}/plan`, { plan: v }), "Plan cambiado a " + planName(v));
     });
   });
-  $("rename").addEventListener("click", () => {
-    modal(`<h2>Editar nombre</h2><p class="mu">Cambia en el panel y en la app del negocio (le llega a sus equipos al sincronizar).</p>
-      <label for="rn-name">Nombre del negocio</label><input id="rn-name" maxlength="80" value="${esc(b.name)}" autocomplete="off">
-      <p class="error" id="rn-err"></p>
-      <div class="end"><button class="btn2" data-close>Cancelar</button><button class="btn" id="rn-ok">Guardar</button></div>`);
-    const save = () => {
-      const name = $("rn-name").value.trim().replace(/\s+/g, " ");
-      if (name.length < 2 || name.length > 80) { $("rn-err").textContent = "El nombre lleva de 2 a 80 letras"; return; }
-      closeModal();
-      if (name !== b.name) act(id, () => api(`/negocios/${id}/nombre`, { method: "PUT", body: { name } }), "Nombre cambiado a " + name);
-    };
-    $("rn-ok").addEventListener("click", save);
-    $("rn-name").addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
-  });
+  $("rename").addEventListener("click", () => editBusiness(b));
+  $("edit-data").addEventListener("click", () => editBusiness(b));
   $("suspend").addEventListener("click", async () => {
     if (!b.suspended && !(await ask("¿Suspender " + b.name + "?", "Nadie del negocio podrá usar la app hasta que lo reactives. Sus datos se conservan.", "Suspender", true))) return;
     act(id, () => post(`/negocios/${id}/suspender`, { suspended: !b.suspended }), b.suspended ? "Negocio reactivado" : "Negocio suspendido");

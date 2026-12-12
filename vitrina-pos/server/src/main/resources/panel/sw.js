@@ -3,7 +3,9 @@
 // Primero la red (así se ve lo nuevo después de vitrina-actualizar); sin red, la copia guardada.
 "use strict";
 const VERSION = "{{VERSION}}";
-const CACHE = "panel-vitrina-" + VERSION;
+// REV: se sube al cambiar los archivos del panel sin cambiar la versión (así el panel instalado toma lo nuevo).
+const REV = 2;
+const CACHE = "panel-vitrina-" + VERSION + "." + REV;
 const SHELL = ["/panel/", "/panel/app.css?v=" + VERSION, "/panel/app.js?v=" + VERSION, "/panel/manifest.webmanifest",
   "/panel/icon-192.png?v=" + VERSION, "/panel/icon-512.png?v=" + VERSION, "/panel/nunito-sans.woff2"];
 const STATIC = /^\/panel\/(|index\.html|app\.css|app\.js|manifest\.webmanifest|icon-192\.png|icon-512\.png|icon-maskable-512\.png|nunito-sans\.woff2)$/;

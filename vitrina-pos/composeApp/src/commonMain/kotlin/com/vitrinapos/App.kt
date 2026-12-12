@@ -326,10 +326,13 @@ private fun MainShell(app: AppState) {
     // Un lavadero (o un centro de masajes) abre directo en su módulo.
     // Farmacia, lavadero y masajes: siempre en su módulo (también si cambia el plan o se enciende el módulo).
     val closedWs = app.closedWorkspace(mods)
+    // El módulo de antes: si el negocio deja de ser farmacia, lavadero o masajes (p. ej. el tipo cambió desde el panel), sale de él.
+    val lastClosed = remember { arrayOfNulls<com.vitrinapos.ui.Workspace>(1) }
     LaunchedEffect(closedWs, planNow) {
         if (closedWs != null && app.workspace != closedWs) app.enterClosedWorkspace()
-        // Dejó de ser un negocio de un solo módulo (cambió el plan o se apagó): vuelve al programa completo.
-        else if (closedWs == null && app.workspace != null && !app.moduleOn(app.tab)) app.selectTab(Screen.Home)
+        // Dejó de ser un negocio de un solo módulo (cambió el plan, el tipo o se apagó): vuelve al programa completo.
+        else if (closedWs == null) app.leftClosedWorkspace(lastClosed[0])
+        lastClosed[0] = closedWs
     }
     LaunchedEffect(app.user?.id) {
         // Negocio de un solo módulo: al cambiar de usuario, si no puede ver la pestaña abierta, va a su inicio.

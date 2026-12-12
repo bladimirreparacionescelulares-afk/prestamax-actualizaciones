@@ -75,13 +75,18 @@ internal val SAVE_KEYS = setOf("negocio", "impuestos", "impresora", "ventas", "s
  * Una fila de Configuración. [target]: otra pantalla (Usuarios, Etiquetadora…); sin él, una parte de esta.
  * [words]: palabras para el buscador ("itbis", "gaveta"…).
  */
+/** Las opciones de la báscula en Configuración. */
+private val SCALE_KEYS = setOf("bascula-caja", "bascula")
+
 internal class SettingsEntry(
     val key: String, val icon: ImageVector, val tint: Color, val title: String, val hint: String, val group: String,
     val words: String, val target: Screen? = null, val adminOnly: Boolean = true,
     val subtitle: (AppState) -> String,
 ) {
     fun visible(app: AppState, admin: Boolean): Boolean = (!adminOnly || admin) && (target == null || app.allows(target)) &&
-        (key != "plan" || app.graph.cloud != null) && (key != "seguros" || app.insuranceOn())
+        (key != "plan" || app.graph.cloud != null) && (key != "seguros" || app.insuranceOn()) &&
+        // La báscula, solo en los negocios que pesan o que ya la usan (ver AppState.scaleShown).
+        (key !in SCALE_KEYS || app.scaleShown())
     fun matches(q: String): Boolean {
         val n = norm(q)
         return n.isBlank() || norm("$title $hint $words").contains(n)
