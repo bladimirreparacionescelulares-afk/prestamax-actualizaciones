@@ -16,13 +16,16 @@ const val PROTOCOL_VERSION = 1
  * - 2: Vender y cobrar en caja (los pedidos y anotar los equipos).
  * - 3: Áreas del negocio (crear áreas y asignar productos, equipos y empleados).
  * - 4: Recursos Humanos (empleados sin entrada, permisos y vacaciones, préstamos, aumentos y documentos).
+ * - 5: Modo ponchador (marcas con foto desde un ponchador, PIN de ponchar, carnets y anular marcas).
  */
-const val NET_LEVEL = 4
+const val NET_LEVEL = 5
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
 /** Desde este nivel el principal entiende Recursos Humanos. */
 const val NET_LEVEL_HR = 4
+/** Desde este nivel el principal entiende el modo ponchador. */
+const val NET_LEVEL_PONCHADOR = 5
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

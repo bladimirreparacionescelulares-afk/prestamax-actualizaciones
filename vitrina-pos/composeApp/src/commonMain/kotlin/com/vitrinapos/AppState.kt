@@ -180,6 +180,10 @@ sealed interface Screen {
     data class EmployeeForm(val id: Long? = null) : Screen
     /** Recursos Humanos: la ficha del empleado (Resumen, Pagos, Permisos, Documentos, Historial). */
     data class EmployeeFile(val id: Long, val tab: Int = 0) : Screen
+    /** Modo ponchador (60): Configuración → Ponchador. */
+    data object PonchadorSettings : Screen
+    /** Modo ponchador (60): Recursos Humanos → Asistencia → Revisar fotos. */
+    data object PunchPhotos : Screen
     /** Mis vacaciones y permisos: lo que pide el empleado desde su sesión. */
     data object MyLeave : Screen
     data class Severance(val id: Long) : Screen
@@ -470,6 +474,24 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         tab = Screen.Home
         lockedUserId = null
         unsaved = null
+    }
+
+    // ---------- Modo ponchador (60) ----------
+
+    /** Este equipo está de ponchador (sin nadie que haya entrado): la pantalla de marcar tapa la app. */
+    var kiosk by mutableStateOf(repo.settings.value.kioskOn)
+
+    /** Entra al ponchador (ya encendido con el PIN de Recursos Humanos): sale quien estaba y queda la pantalla de marcar. */
+    fun enterKiosk() {
+        kiosk = true
+        logout()
+        scope.launch { runCatching { repo.updateSettings { it.copy(kioskOn = true) } } }
+    }
+
+    /** Sale del ponchador (con el PIN del administrador): vuelve a "¿Quién va a usar la app?". */
+    fun leaveKiosk() {
+        kiosk = false
+        scope.launch { runCatching { repo.updateSettings { it.copy(kioskOn = false) } } }
     }
 
     /** "Cambiar de usuario": vuelve a "¿Quién va a usar la app?". La cuenta sigue iniciada. */
@@ -1313,6 +1335,9 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         // Recursos Humanos: cada parte con su permiso; "Usuarios y permisos" sigue viéndolo todo.
         Screen.Employees, is Screen.EmployeeFile -> listOf(Permission.HR_STAFF, Permission.HR_LEAVE, Permission.HR_PAY, Permission.USERS)
         is Screen.EmployeeForm, is Screen.EmployeeAttendance -> listOf(Permission.HR_STAFF, Permission.USERS)
+        // Modo ponchador: las fotos de las marcas solo las ve Recursos Humanos; encenderlo lo pide también con su PIN.
+        Screen.PunchPhotos -> listOf(Permission.HR_STAFF, Permission.USERS)
+        Screen.PonchadorSettings -> listOf(Permission.SETTINGS, Permission.HR_STAFF, Permission.USERS)
         is Screen.Severance -> listOf(Permission.HR_PAY, Permission.USERS)
         Screen.Accounting -> listOf(Permission.REPORTS)
         Screen.EmployeeAdvances -> listOf(Permission.HR_PAY, Permission.USERS)

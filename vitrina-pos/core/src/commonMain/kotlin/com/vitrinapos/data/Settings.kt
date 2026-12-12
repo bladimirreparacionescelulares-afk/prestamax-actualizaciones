@@ -215,6 +215,20 @@ data class AppSettings(
     val areaDefault: Long = 0,
     /** El área que usa cada equipo: lista en JSON (ver Areas.devices). */
     val areaDevices: String = "",
+    // ---------- Modo ponchador (60) ----------
+    /** Cómo ponchan en los ponchadores: con su PIN de ponchar (4 números) y/o con su carnet con QR. */
+    val punchPinOn: Boolean = true,
+    val punchQrOn: Boolean = true,
+    /** Foto obligatoria al ponchar (contra el "ponchar por otro"): sin foto no se anota, salvo con permiso del administrador. */
+    val punchPhoto: Boolean = true,
+    /** Llave con que se firman los carnets (la pone el equipo principal o la nube; nunca llega al celular personal). */
+    val punchKey: String = "",
+    /** Equipos encendidos como ponchador: {"id del equipo": "nombre del ponchador"} (lo cambia [Op.SetPonchador]). */
+    val ponchadores: String = "",
+    /** Este equipo está en modo ponchador (de este equipo; se sale con el PIN de un administrador). */
+    val kioskOn: Boolean = false,
+    /** En la pantalla del ponchador: "Hoy en el trabajo" (de este equipo). */
+    val kioskShowWorking: Boolean = true,
     /** Pantalla para clientes: el área que muestra (0 = todo el negocio). */
     val tvArea: Long = 0,
     val modImei: Boolean = true,
@@ -433,6 +447,13 @@ data class AppSettings(
         "areaUserOnly" to areaUserOnly.toString(),
         "areaDefault" to areaDefault.toString(),
         "areaDevices" to areaDevices,
+        "punchPinOn" to punchPinOn.toString(),
+        "punchQrOn" to punchQrOn.toString(),
+        "punchPhoto" to punchPhoto.toString(),
+        "punchKey" to punchKey,
+        "ponchadores" to ponchadores,
+        "kioskOn" to kioskOn.toString(),
+        "kioskShowWorking" to kioskShowWorking.toString(),
         "tvArea" to tvArea.toString(),
         "modImei" to modImei.toString(),
         "modVariants" to modVariants.toString(),
@@ -500,6 +521,8 @@ data class AppSettings(
             "themeMode", "posView",
             "liveScaleOn", "liveScalePort", "liveScalePortName", "liveScaleProto", "liveScaleBaud", "liveScaleFormat", "liveScaleUnit", "liveScaleDecimals",
             "liveScaleLink", "liveScaleNet", "liveScaleTare", "liveScaleBar", "liveScaleTv",
+            // Modo ponchador (60): si este equipo está de ponchador y si muestra quién está trabajando.
+            "kioskOn", "kioskShowWorking",
         )
 
         fun fromMap(m: Map<String, String>): AppSettings {
@@ -648,6 +671,13 @@ data class AppSettings(
                 areaUserOnly = b("areaUserOnly", d.areaUserOnly),
                 areaDefault = l("areaDefault", d.areaDefault).coerceAtLeast(0),
                 areaDevices = s("areaDevices", d.areaDevices),
+                punchPinOn = b("punchPinOn", d.punchPinOn),
+                punchQrOn = b("punchQrOn", d.punchQrOn),
+                punchPhoto = b("punchPhoto", d.punchPhoto),
+                punchKey = s("punchKey", d.punchKey),
+                ponchadores = s("ponchadores", d.ponchadores),
+                kioskOn = b("kioskOn", d.kioskOn),
+                kioskShowWorking = b("kioskShowWorking", d.kioskShowWorking),
                 tvArea = l("tvArea", d.tvArea).coerceAtLeast(0),
                 modImei = b("modImei", d.modImei),
                 modVariants = b("modVariants", d.modVariants),

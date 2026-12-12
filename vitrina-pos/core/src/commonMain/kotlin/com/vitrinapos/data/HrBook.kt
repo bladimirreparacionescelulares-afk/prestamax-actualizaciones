@@ -144,6 +144,7 @@ object HrBook {
                     JsonPrimitive(id)
                 }
             }
+            is Op.SetPunchPin, is Op.PrintCarnet, is Op.VoidPunch, is Op.SetPonchador -> Ponchador.apply(r, op, now)
             is Op.MarkPayslipSent -> {
                 val u = user(op.userId)
                 event(r, u.id, Hr.EV_PAYSLIP, "Volante enviado por ${op.via.take(20)}", Hr.periodLabel(op.from, op.to), 0, now, op.by)
@@ -153,7 +154,7 @@ object HrBook {
     }
 
     /** La nómina que cubre ese día para ese empleado ya se pagó. */
-    private fun payrollCovers(r: Repository, userId: Long, day: String): Boolean {
+    internal fun payrollCovers(r: Repository, userId: Long, day: String): Boolean {
         val at = Time.startOfDay(LocalDate.parse(day))
         return r.db.payrollQueries.payrollsAll().executeAsList().any { p -> at >= p.fromAt && at < p.toAt && Payroll.decodeLines(p.lines).any { it.userId == userId } }
     }
@@ -236,6 +237,7 @@ object HrBook {
             is Op.SaveOvertime -> if (op.voidId != null) "Quitó horas extras" to "#${op.voidId}" else "Anotó horas extras" to "${name(op.userId)} · ${Attendance.hours(op.minutes)} · ${op.day}"
             is Op.SaveHrDoc -> if (op.voidId != null) "Quitó un documento de un empleado" to "#${op.voidId}" else "Agregó un documento de un empleado" to "${name(op.userId)} · ${Hr.docLabel(op.kind)}"
             is Op.MarkPayslipSent -> null
+            is Op.SetPunchPin, is Op.PrintCarnet, is Op.VoidPunch, is Op.SetPonchador -> Ponchador.describe(r, op)
         }
     }
 
@@ -247,6 +249,8 @@ object HrBook {
         is Op.DecideLeave, is Op.VoidLeave -> listOf(Permission.HR_LEAVE, Permission.USERS)
         is Op.GiveRaise, is Op.RepayAdvance, is Op.MarkPayslipSent -> listOf(Permission.HR_PAY, Permission.USERS)
         is Op.SaveOvertime, is Op.SaveHrDoc -> listOf(Permission.HR_STAFF, Permission.USERS)
+        // Modo ponchador (60): el PIN de ponchar, el carnet, anular marcas y encender un ponchador.
+        is Op.SetPunchPin, is Op.PrintCarnet, is Op.VoidPunch, is Op.SetPonchador -> Ponchador.permissionFor(op)
     }
 
     /** Lo que además revisa [OpRules.deny]. */

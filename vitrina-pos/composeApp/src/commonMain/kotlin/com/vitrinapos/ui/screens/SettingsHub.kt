@@ -132,6 +132,13 @@ internal fun settingsEntries(): List<SettingsEntry> = listOf(
         "bascula peso libra kilo balanza usb serie com bluetooth red teclado torrey toledo cas dibal digi mettler tara", target = Screen.ScaleDevice, adminOnly = false) { app ->
         app.settingsNow.let { s -> if (s.liveScaleOn) "Conectada · " + app.liveScale.describe(s) else "Sin báscula conectada" }
     },
+    // Modo ponchador (60): una tableta (o este equipo) donde los empleados marcan la entrada y la salida.
+    SettingsEntry("ponchador", Icons.Rounded.Badge, Color(0xFF0B5E4E), "Ponchador", "Una tableta en la entrada para marcar con PIN o carnet, con foto", SETTINGS_GROUPS[1],
+        "ponchador ponchar reloj marcar entrada salida asistencia kiosco tableta carnet foto huella empleados", target = Screen.PonchadorSettings, adminOnly = false) { app ->
+        val s = app.settingsNow
+        val all = com.vitrinapos.data.Ponchador.stations(s.ponchadores)
+        all[app.repo.deviceId]?.let { "Este equipo: $it" } ?: if (all.isEmpty()) "Apagado" else "${all.size} ${if (all.size == 1) "ponchador" else "ponchadores"}: ${all.values.joinToString(", ")}"
+    },
     SettingsEntry("bascula", Icons.Rounded.Scale, Color(0xFFF9A825), "Etiquetas de báscula", "", SETTINGS_GROUPS[1],
         "bascula peso libra kilo etiqueta balanza codigo de barras", target = Screen.ScaleLabels, adminOnly = false) { app ->
         app.settingsNow.let { s ->

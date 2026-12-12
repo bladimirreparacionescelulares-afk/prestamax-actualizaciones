@@ -69,6 +69,8 @@ object OpRules {
         is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
         is Op.ClockPunch -> null
+        // El ponchador: sin nadie que haya entrado; solo desde un equipo encendido como ponchador (lo revisa quien la aplica).
+        is Op.KioskPunch -> null
         is Op.SaveBranch -> listOf(Permission.SETTINGS)
         // Áreas del negocio: crearlas y asignar productos, categorías y equipos es de Configuración; las áreas de un
         // empleado, también de quien maneja los usuarios. Anotarse en la lista de equipos: cualquier usuario activo.
@@ -240,8 +242,14 @@ object OpRules {
             is Op.SaveOvertime -> op.copy(by = name)
             is Op.SaveHrDoc -> op.copy(by = name)
             is Op.MarkPayslipSent -> op.copy(by = name)
+            // Modo ponchador (60): el equipo lo pone quien la recibe; la hora es la del ponchador (pudo estar sin internet).
+            is Op.KioskPunch -> op.copy(device = deviceId)
+            is Op.SetPonchador -> op.copy(deviceId = deviceId, by = name)
+            is Op.SetPunchPin -> op.copy(by = name)
+            is Op.PrintCarnet -> op.copy(by = name)
+            is Op.VoidPunch -> op.copy(by = name)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
-            is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && (k != "fiscalCertCopies" || v.isEmpty()) })
+            is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && k != "punchKey" && k != "ponchadores" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op
         }
     }

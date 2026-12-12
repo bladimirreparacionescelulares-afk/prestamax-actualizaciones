@@ -77,10 +77,11 @@ fecha = Diciembre 2026
 - 7.3-abonos-y-recibos.md
 - 7.4-cuentas-por-cobrar.md
 
-8 | #4f8a2b | Recursos Humanos | empleados, permisos, préstamos, nómina
+8 | #4f8a2b | Recursos Humanos | empleados, permisos, préstamos, nómina, ponchador
 - 8.1-recursos-humanos.md
 - 8.2-permisos-y-vacaciones.md
 - 8.3-prestamos-y-volantes.md
+- 8.4-ponchador.md
 
 9 | #5f6b68 | Farmacia · Taller · Lavadero · Masajes | cada negocio, su capítulo
 - 9.1-farmacia-vender-con-seguro.md

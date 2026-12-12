@@ -58,9 +58,16 @@ object Crypto {
     private const val PIN_ITERATIONS = 120_000
 
     /** Huella del PIN con sal y PBKDF2: "p2$iteraciones$sal$huella". Nunca se guarda el PIN tal cual. */
-    fun pinHash(pin: String): String {
+    fun pinHash(pin: String, iterations: Int = PIN_ITERATIONS): String {
         val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-        return "p2\$" + PIN_ITERATIONS + "\$" + hex(salt) + "\$" + hex(pbkdf2(pin, salt, PIN_ITERATIONS))
+        return "p2\$" + iterations + "\$" + hex(salt) + "\$" + hex(pbkdf2(pin, salt, iterations))
+    }
+
+    /** Firma corta (HMAC-SHA256 en hexadecimal) de [message] con [key]. */
+    fun hmacHex(key: String, message: String): String {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key.toByteArray(), "HmacSHA256"))
+        return hex(mac.doFinal(message.toByteArray()))
     }
 
     fun verifyPin(stored: String, pin: String): Boolean {

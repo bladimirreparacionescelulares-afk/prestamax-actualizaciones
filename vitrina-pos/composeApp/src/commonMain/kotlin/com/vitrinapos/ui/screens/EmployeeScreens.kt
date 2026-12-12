@@ -61,6 +61,7 @@ import com.vitrinapos.data.Clock
 import com.vitrinapos.data.CommissionRow
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
+import com.vitrinapos.data.Ponchador
 import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Sheets
 import com.vitrinapos.data.Therapists
@@ -474,6 +475,18 @@ private fun AttendanceTab(wide: Boolean, range: Int, onRange: (Int) -> Unit) {
 
     @Composable
     fun Today() {
+        // Modo ponchador (60): las fotos de las marcas de hoy, para ver quién ponchó de verdad.
+        val withPhoto = today.count { it.photo.isNotBlank() || it.method == Ponchador.ADMIN }
+        if (withPhoto > 0 || Ponchador.stations(app.settings.ponchadores).isNotEmpty()) AppCard(Modifier.fillMaxWidth().padding(bottom = 12.dp), onClick = { app.open(Screen.PunchPhotos) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Revisar fotos de hoy", fontWeight = FontWeight.Bold)
+                    val noPhoto = today.count { it.method == Ponchador.ADMIN && it.voided == 0L }
+                    Text("$withPhoto marca${if (withPhoto == 1) "" else "s"} del ponchador" + if (noPhoto > 0) " · $noPhoto sin foto" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
+                }
+                Text("›", fontSize = 22.sp, color = AppTheme.extra.muted)
+            }
+        }
         AppCard {
             Text("Hoy · ${Time.longDate(now).substringBefore(" de 20")}", fontWeight = FontWeight.Bold)
             val st = people.map { it to Attendance.status(today.filter { e -> e.userId == it.id }, WorkSchedule.parse(it.schedule), now) }

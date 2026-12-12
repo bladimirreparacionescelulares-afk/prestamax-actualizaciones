@@ -603,7 +603,9 @@ fun EmployeeFileScreen(id: Long, startTab: Int = 0) {
                         Tag(st.label, st.tone)
                     }
                 }
-                PillTabs(listOf(0 to "Resumen", 1 to "Pagos", 2 to "Permisos", 3 to "Documentos", 4 to "Historial").filter { pay || it.first != 1 }, tab, wrap = true) { tab = it }
+                // Modo ponchador (60): "Ponchado" con el PIN de ponchar y el carnet (para quien maneja Recursos Humanos).
+                PillTabs(listOf(0 to "Resumen", 1 to "Pagos", 2 to "Permisos", 5 to "Ponchado", 3 to "Documentos", 4 to "Historial")
+                    .filter { (pay || it.first != 1) && (app.hrStaff() || it.first != 5) }, tab, wrap = true) { tab = it }
                 when (tab) {
                     0 -> {
                         val bal = Hr.vacationBalance(u.hiredAt, mine)
@@ -681,6 +683,7 @@ fun EmployeeFileScreen(id: Long, startTab: Int = 0) {
                         if (app.hrStaff()) GreenButton("+ Agregar documento", Modifier.fillMaxWidth()) { dialog = "documento" }
                         Text("Se guardan en la nube (o en el equipo principal) y se bajan solo al verlos.", fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
+                    5 -> PunchSection(u)
                     else -> AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                         Text("Historial", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                         val shown = events.filter { pay || (it.kind != Hr.EV_RAISE && it.kind != Hr.EV_LOAN && it.kind != Hr.EV_REPAY && it.kind != Hr.EV_PAYSLIP) }

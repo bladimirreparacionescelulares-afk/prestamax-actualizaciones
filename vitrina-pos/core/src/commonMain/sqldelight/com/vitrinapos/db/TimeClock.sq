@@ -12,10 +12,20 @@ CREATE TABLE timeClock (
   byUser TEXT NOT NULL DEFAULT '',
   device TEXT NOT NULL DEFAULT '',
   voided INTEGER NOT NULL DEFAULT 0,
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  -- Modo ponchador (60): la foto, el ponchador, cómo ponchó (PIN, QR o ADMIN) y quién permitió ponchar sin foto;
+  -- anulada desde "Revisar fotos": el motivo, quién y cuándo.
+  photo TEXT NOT NULL DEFAULT '',
+  station TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL DEFAULT '',
+  allowedBy TEXT NOT NULL DEFAULT '',
+  voidReason TEXT NOT NULL DEFAULT '',
+  voidedBy TEXT NOT NULL DEFAULT '',
+  voidedAt INTEGER
 );
 
 CREATE INDEX timeClock_user ON timeClock(userId, at);
+CREATE INDEX timeClock_at ON timeClock(at);
 
 CREATE TABLE commissionPay (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -58,3 +68,30 @@ UPDATE appUser SET schedule = ?, clockRequired = ?, salesPct = ? WHERE id = ?;
 
 paysBetween:
 SELECT * FROM commissionPay WHERE paidAt >= ? AND paidAt < ? ORDER BY paidAt;
+
+
+-- ---------- Modo ponchador (60) ----------
+
+insertKiosk:
+INSERT INTO timeClock(userId, userName, kind, at, day, note, byUser, device, createdAt, photo, station, method, allowedBy)
+VALUES (?, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?);
+
+byId:
+SELECT * FROM timeClock WHERE id = ?;
+
+-- Todas las marcas de un rango, también las anuladas desde "Revisar fotos" (para verlas y deshacer).
+reviewBetween:
+SELECT * FROM timeClock WHERE at >= ? AND at < ? AND (voided = 0 OR voidReason != '') AND kind != 'FIX' ORDER BY at DESC, id DESC;
+
+voidOne:
+UPDATE timeClock SET voided = 1, voidReason = ?, voidedBy = ?, voidedAt = ? WHERE id = ?;
+
+unvoidOne:
+UPDATE timeClock SET voided = 0, voidReason = '', voidedBy = ?, voidedAt = ? WHERE id = ?;
+
+-- Fotos de más de 90 días (se borran solas).
+oldPhotos:
+SELECT id, photo FROM timeClock WHERE photo != '' AND at < ?;
+
+clearPhoto:
+UPDATE timeClock SET photo = '' WHERE id = ?;

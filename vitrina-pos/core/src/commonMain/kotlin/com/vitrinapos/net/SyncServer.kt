@@ -178,6 +178,11 @@ class SyncServer(
      * nombre del usuario revisado. Devuelve la operación y quién la hizo (para la actividad).
      */
     internal fun verified(op: Op, req: ApiRequest, deviceId: String): Pair<Op, String> {
+        // Modo ponchador: no hay nadie que haya entrado; vale solo desde un equipo encendido como ponchador (con su equipo).
+        if (op is Op.KioskPunch) {
+            if (!com.vitrinapos.data.Ponchador.isStation(repo.currentSettings(), deviceId)) throw Denied("Este equipo no está encendido como ponchador")
+            return op.copy(device = deviceId) to (op.station.ifBlank { "Ponchador" })
+        }
         val users = repo.db.appUserQueries.selectAll().executeAsList()
         // Negocio sin usuarios (con PIN): trabaja como el dueño, igual que en la nube.
         if (com.vitrinapos.data.Hr.loginUsers(users).isEmpty()) return op to req.user

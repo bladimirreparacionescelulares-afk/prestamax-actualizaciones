@@ -70,6 +70,7 @@ object HelpLinks {
         Screen.ScaleDevice -> "5.3"
         Screen.Employees, is Screen.EmployeeForm, is Screen.EmployeeFile, Screen.EmployeeAdvances -> "8.1"
         Screen.MyLeave, Screen.EmployeeVacations -> "8.2"
+        Screen.PonchadorSettings, Screen.PunchPhotos -> "8.4"
         Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.FiscalSequences -> "6.1"
         Screen.PurchaseEcf -> "6.2"
         Screen.FiscalDocs -> "6.4"

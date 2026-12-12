@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.use
 import com.sun.net.httpserver.HttpServer
@@ -127,6 +128,7 @@ class GuiaShots {
             "caja" -> caja()
             "areas" -> areas()
             "rrhh" -> rrhh()
+            "ponchador" -> ponchador()
             "parte4" -> parte4()
             "escanear" -> escanear()
             "parte6" -> parte6()
@@ -134,7 +136,7 @@ class GuiaShots {
             "parte9" -> parte9()
             "parte10" -> parte10()
             "plantillas" -> plantillas()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas() }
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas() }
         }
     }
 
@@ -234,6 +236,33 @@ class GuiaShots {
         shoot(g, "rrhh-prestamo-celular", 412, 1000) { com.vitrinapos.ui.screens.HrPreview.dialog = "prestamo"; com.vitrinapos.ui.screens.HrPreview.amount = "9000"; it.open(Screen.EmployeeFile(x.carla)) }
         shoot(g, "rrhh-volante-celular", 412, 1000) { com.vitrinapos.ui.screens.EmployeesPreview.tab = 4; com.vitrinapos.ui.screens.PayrollPreview.openUser = x.carla; it.open(Screen.Employees) }
         g.repo.close()
+    }
+
+    /** 8.4: el ponchador (la tableta esperando, la cámara, la entrada, sin cámara, Configuración, la ficha y Revisar fotos). */
+    private fun ponchador() {
+        val x = PonchadorShots.sample("guia-ponchador")
+        val g = x.g
+        val r = g.repo
+        fun u(id: Long) = r.db.appUserQueries.selectById(id).executeAsOne()
+        fun kiosk(name: String, w: Int, h: Int, state: com.vitrinapos.ui.screens.KioskState?, camera: Boolean = true) {
+            com.vitrinapos.ui.screens.PonchadorPreview.state = state
+            com.vitrinapos.ui.screens.PonchadorPreview.now = PonchadorShots.todayAt(7, 58)
+            com.vitrinapos.ui.screens.PonchadorPreview.pin = if (state == null) "48" else ""
+            com.vitrinapos.platform.KioskCameras.fake = { _ -> FakeKioskCamera(PonchadorShots.anaFace, ready = camera, why = "No se encontró una cámara") }
+            scene(name, w, h) { App(g) { it.kiosk = true } }
+        }
+        val entry = com.vitrinapos.data.Ponchador.result(u(x.ana), com.vitrinapos.data.Attendance.IN, PonchadorShots.todayAt(7, 58), emptyList())
+        kiosk("ponchador-tableta", 1280, 800, null)
+        kiosk("ponchador-camara-tableta", 1280, 800, com.vitrinapos.ui.screens.KioskState.Camera(u(x.ana), com.vitrinapos.data.Attendance.IN, com.vitrinapos.data.Ponchador.PIN, "", 2))
+        kiosk("ponchador-entrada-tableta", 1280, 800, com.vitrinapos.ui.screens.KioskState.Done(u(x.ana), entry, PonchadorShots.anaFace.toComposeImageBitmap()))
+        kiosk("ponchador-sin-camara-tableta", 1280, 800, com.vitrinapos.ui.screens.KioskState.NoCamera(u(x.pedro), com.vitrinapos.data.Attendance.IN,
+            com.vitrinapos.data.Ponchador.PIN, "", "No se encontró una cámara en esta computadora"), camera = false)
+        com.vitrinapos.ui.screens.PonchadorPreview.state = null; com.vitrinapos.ui.screens.PonchadorPreview.now = null; com.vitrinapos.ui.screens.PonchadorPreview.pin = ""
+        shoot(g, "ponchador-config-celular", 412, 900, 0..780) { it.kiosk = false; it.open(Screen.Settings); it.open(Screen.PonchadorSettings) }
+        shoot(g, "ponchador-ficha-celular", 412, 1000, 0..940) { it.kiosk = false; it.open(Screen.Employees); it.open(Screen.EmployeeFile(x.pedro, 5)) }
+        shoot(g, "ponchador-fotos-pc", 1280, 800, 0..760) { it.kiosk = false; it.open(Screen.Employees); it.open(Screen.PunchPhotos) }
+        com.vitrinapos.platform.KioskCameras.fake = null
+        r.close()
     }
 
     /**

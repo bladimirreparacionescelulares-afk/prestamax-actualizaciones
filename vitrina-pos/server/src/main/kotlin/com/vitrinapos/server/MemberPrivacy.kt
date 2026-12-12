@@ -21,7 +21,7 @@ object MemberPrivacy {
         "birthday" to JsonPrimitive(""), "email" to JsonPrimitive(""), "contract" to JsonPrimitive("FIJO"), "payMethod" to JsonPrimitive("EFECTIVO"),
         "bankName" to JsonPrimitive(""), "bankAccount" to JsonPrimitive(""), "nss" to JsonPrimitive(""), "afp" to JsonPrimitive(""), "ars" to JsonPrimitive(""),
     )
-    private val pin = mapOf("pinHash" to JsonPrimitive(""))
+    private val pin = mapOf("pinHash" to JsonPrimitive(""), "punchPin" to JsonPrimitive(""))
 
     private val hrActions = listOf(
         "Pagó la nómina", "Bono en la nómina", "Descuento en la nómina", "Dio un avance", "Vacaciones", "Anuló vacaciones",
@@ -31,6 +31,9 @@ object MemberPrivacy {
         "Registró un empleado", "Cambió la ficha de un empleado", "Dio un préstamo", "Dio un aumento", "Recibió un pago de préstamo", "Anotó horas extras",
         "Quitó horas extras", "Agregó un documento de un empleado", "Quitó un documento de un empleado", "Pidió ", "Dio vacaciones", "Dio licencia",
         "Dio permiso", "Aprobó ", "No aprobó ", "Quitó vacaciones", "Quitó licencia", "Quitó permiso",
+        // Modo ponchador (60)
+        "Ponchó en el ponchador", "Ponchó sin foto", "Anuló una marca", "Volvió a contar una marca", "Cambió el PIN de ponchar", "Quitó el PIN de ponchar",
+        "Imprimió un carnet de ponchar", "Encendió un ponchador", "Apagó un ponchador",
     )
     private val hrNotes = listOf("Nómina ", "Avance a ", "Préstamo a ", "Pago de préstamo de ", "Pago de avance de ", "Liquidación de ", "Comisión · ", "Regalía pascual · ", "Pago TSS", "Pago INFOTEP", "Pago IR-3")
 
@@ -45,6 +48,10 @@ object MemberPrivacy {
             // Los movimientos de caja de pagos a empleados llegan sin el nombre (la caja sigue cuadrando).
             "cashMove" -> row["note"]?.jsonPrimitive?.content?.takeIf { n -> hrNotes.any { n.startsWith(it) } }
                 ?.let { c.copy(row = JsonObject(row + ("note" to JsonPrimitive("Pago a empleados")))) } ?: c
+            // Sus propias marcas le llegan sin la foto del ponchador (las fotos solo las ve Recursos Humanos).
+            "timeClock" -> c.takeIf { row.long("userId") == me }?.let { if ("photo" in row) it.copy(row = JsonObject(row + ("photo" to JsonPrimitive("")))) else it }
+            // La llave de los carnets del ponchador no le llega (con ella se podría hacer un carnet de otro).
+            "setting" -> c.takeIf { row["key"]?.jsonPrimitive?.content != "punchKey" }
             in own -> c.takeIf { row.long("userId") == me }
             // Ningún PIN ajeno llega al celular personal (ni el del administrador): la autorización de un administrador
             // ahí se revisa en la nube.

@@ -74,6 +74,7 @@ internal fun fromOfflineQueue(op: Op, deadline: Long): Boolean = when (op) {
     is Op.OpenCash -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.CloseCash -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.ClockPunch -> op.at < deadline
+    is Op.KioskPunch -> op.at < deadline
     is Op.CashFromBank -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.SettleCards -> (op.at ?: Long.MAX_VALUE) < deadline
     else -> false

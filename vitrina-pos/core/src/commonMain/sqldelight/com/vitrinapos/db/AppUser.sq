@@ -38,7 +38,11 @@ CREATE TABLE appUser (
   bankAccount TEXT NOT NULL DEFAULT '',
   nss TEXT NOT NULL DEFAULT '',
   afp TEXT NOT NULL DEFAULT '',
-  ars TEXT NOT NULL DEFAULT ''
+  ars TEXT NOT NULL DEFAULT '',
+  -- Modo ponchador (60): el PIN de ponchar (huella con sal; aparte del de entrar, sirve aunque no use el programa) y la
+  -- versión de su carnet con QR (al imprimir otro sube y el viejo deja de servir).
+  punchPin TEXT NOT NULL DEFAULT '',
+  carnetVersion INTEGER NOT NULL DEFAULT 0
 );
 
 selectAll:
@@ -78,3 +82,11 @@ UPDATE appUser SET usesApp = ?, role = ?, pinHash = ? WHERE id = ?;
 
 setSalary:
 UPDATE appUser SET salary = ? WHERE id = ?;
+
+
+-- Modo ponchador (60).
+setPunchPin:
+UPDATE appUser SET punchPin = ? WHERE id = ?;
+
+setCarnetVersion:
+UPDATE appUser SET carnetVersion = ? WHERE id = ?;

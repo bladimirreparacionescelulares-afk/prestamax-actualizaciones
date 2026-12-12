@@ -66,6 +66,8 @@ fun main() {
     jobs.add("avisos") { server.billing.sendReminders() }
     // Registro de cambios compacto (2.7f): de cada dato queda solo su último cambio. Uno por uno, sin abrirlos todos a la vez.
     jobs.add("compactar") { server.compactAll() }
+    // Modo ponchador (60): las fotos de las marcas se guardan 90 días y después se borran solas.
+    jobs.add("fotos-ponchador") { server.purgePunchPhotosAll() }
     val scheduler = jobs.start(firstDelayMinutes = 2, periodMinutes = 10)
     // Pagos del plan en línea que el cliente no terminó de ver (cerró la pestaña, falló la consulta): se le pregunta al banco
     // al arrancar y cada 15 minutos; si se cobraron, el plan se extiende (una sola vez por pago). Mismo hilo: no se cruza con las copias.

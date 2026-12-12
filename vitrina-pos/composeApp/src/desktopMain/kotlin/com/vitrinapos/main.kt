@@ -78,6 +78,19 @@ fun main() {
             state.placement = WindowPlacement.Floating
             if (before == WindowPlacement.Maximized) state.placement = WindowPlacement.Maximized
         }
+        fun enterFull(tell: Boolean = true) {
+            before = state.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
+            native = awtWindow?.let { com.vitrinapos.platform.SystemTheme.enterFullscreen(it) } == true
+            full = true; if (tell) notice++
+            if (!native) state.placement = WindowPlacement.Fullscreen
+        }
+        // Modo ponchador (60): mientras está a la vista, pantalla completa (al salir con el PIN, vuelve como estaba).
+        val kioskFull by com.vitrinapos.platform.DesktopKiosk.full.collectAsState()
+        var kioskEntered by remember { mutableStateOf(false) }
+        LaunchedEffect(kioskFull) {
+            if (kioskFull && !full) { delay(300); enterFull(tell = false); kioskEntered = true }
+            else if (!kioskFull && kioskEntered) { kioskEntered = false; if (full) leaveFull() }
+        }
         Window(
             onCloseRequest = { graph.repo.close(); exitApplication() },
             title = "Vitrina POS",
@@ -93,13 +106,8 @@ fun main() {
                 // F8, F9, F10 (báscula) y F12 (cobrar) en Vender.
                 else if (e.type == KeyEventType.KeyDown && fnKey(e.key) != 0 && com.vitrinapos.ui.FunctionKeys.press(fnKey(e.key))) true
                 else if (e.type == KeyEventType.KeyDown && e.key == Key.F11) {
-                    if (full) leaveFull()
-                    else {
-                        before = state.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating
-                        native = awtWindow?.let { com.vitrinapos.platform.SystemTheme.enterFullscreen(it) } == true
-                        full = true; notice++
-                        if (!native) state.placement = WindowPlacement.Fullscreen
-                    }
+                    // En el ponchador no se sale de la pantalla completa con F11 (se sale con el PIN del administrador).
+                    if (!kioskFull) { if (full) leaveFull() else enterFull() }
                     true
                 } else false
             },

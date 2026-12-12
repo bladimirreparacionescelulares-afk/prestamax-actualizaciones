@@ -210,6 +210,11 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
     var dispatcher: FiscalDispatcher? = null
 
     /** Compacta el registro de cambios de todos los negocios (cada noche, 2.7f). Devuelve cuántas filas quitó. */
+    /** Modo ponchador (60): borra las fotos de las marcas de más de 90 días en todos los negocios (cada noche). */
+    fun purgePunchPhotosAll(now: Long = System.currentTimeMillis()): Int = control.allBusinesses().filter { tenants.exists(it.id) }.sumOf { b ->
+        runCatching { tenants.use(b.id) { com.vitrinapos.data.Ponchador.purgePhotos(it, now) } }.getOrDefault(0)
+    }.also { if (it > 0) log.info("Fotos del ponchador borradas (más de 90 días): {}", it) }
+
     fun compactAll(): Long = control.allBusinesses().filter { tenants.exists(it.id) }.sumOf { b ->
         runCatching { tenants.use(b.id) { it.compactChangeLog() } }.getOrDefault(0L)
     }.also { if (it > 0) log.info("Registro de cambios compactado: {} filas menos", it) }
@@ -897,7 +902,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                     val seller = repo.db.appUserQueries.selectAll().executeAsList().firstOrNull { it.id == sale.userId }
                     if (seller != null && (ctx.device.memberUserId == null || ctx.device.memberUserId == seller.id)) user = seller
                 }
-                if (user == null && active.isNotEmpty()) throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu PIN para continuar")
+                // Modo ponchador (60): la marca no lleva a nadie que haya entrado; vale solo desde un equipo encendido como
+                // ponchador (nunca desde el celular personal de un empleado).
+                val kiosk = r.op is Op.KioskPunch
+                if (kiosk && (ctx.device.memberUserId != null || !com.vitrinapos.data.Ponchador.isStation(repo.currentSettings(), ctx.device.id)))
+                    throw ApiError(HttpStatusCode.Forbidden, "Este equipo no está encendido como ponchador")
+                if (user == null && active.isNotEmpty() && !kiosk) throw ApiError(HttpStatusCode.Unauthorized, "Entra con tu PIN para continuar")
                 Rules.moduleFor(r.op)?.let { m -> if (m !in ent.modules) throw ApiError(HttpStatusCode.Forbidden, "Tu plan no incluye el módulo de ${Billing.MODULE_NAMES[m] ?: m}") }
                 // Encender en Configuración un módulo que el plan no trae no tiene efecto (esa parte del pedido se ignora).
                 val op = r.op.let { o ->
@@ -982,6 +992,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 if (!IMAGE_NAME.matches(name)) throw ApiError(HttpStatusCode.BadRequest, "Nombre no válido")
                 // Los documentos de los empleados (cédula, contrato, licencias) no se dan al celular personal de un empleado.
                 if (name.startsWith("hd_") && ctx.device.memberUserId != null) throw ApiError(HttpStatusCode.Forbidden, "Ese documento no se ve desde este equipo")
+                // Las fotos del ponchador tampoco (solo las ve Recursos Humanos, desde los equipos del negocio).
+                if (com.vitrinapos.data.Ponchador.isPhoto(name) && ctx.device.memberUserId != null) throw ApiError(HttpStatusCode.Forbidden, "Esa foto no se ve desde este equipo")
                 val f = File(s.tenants.repo(ctx.claims.business).imagesDir, name)
                 if (!f.exists()) throw ApiError(HttpStatusCode.NotFound, "No existe la foto")
                 call.respondFile(f)

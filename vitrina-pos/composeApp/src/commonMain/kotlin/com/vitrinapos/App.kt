@@ -165,6 +165,13 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
     val app = remember(graph) { AppState(graph, scope).also(onReady) }
     // El carrito queda guardado en el equipo: si Android cierra la app, la venta no se pierde.
     LaunchedEffect(app) { CartKeeper.keep(app) }
+    // Modo ponchador (60): las fotos de las marcas de más de 90 días se borran solas (al abrir y una vez al día).
+    LaunchedEffect(app) {
+        while (true) {
+            runCatching { kotlinx.coroutines.withContext(graph.platform.io) { com.vitrinapos.data.Ponchador.purgePhotos(app.repo) } }
+            kotlinx.coroutines.delay(24 * 3_600_000L)
+        }
+    }
     app.requestPrinterPermission = rememberPrinterPermission()
     // Tema (2.5): el que eligió este equipo, o el del sistema al día aunque la app esté abierta.
     val systemFlow = remember(graph) { graph.platform.systemDark() }
@@ -205,6 +212,8 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
                     !settings.onboarded -> com.vitrinapos.ui.screens.CloudAccountScreen(
                         com.vitrinapos.ui.screens.CloudMode.LOGIN, entry = true, onLan = { connecting = true }, onClose = {},
                     )
+                    // Modo ponchador (60): sin nadie que haya entrado, solo la pantalla de marcar (se sale con el PIN del administrador).
+                    app.kiosk -> com.vitrinapos.ui.screens.PonchadorKiosk()
                     activeUsers.isNotEmpty() && current == null -> LoginScreen(activeUsers)
                     activeUsers.isEmpty() && settings.pin.isNotBlank() && !unlocked -> LockScreen(settings.pin) { unlocked = true }
                     else -> {
@@ -461,6 +470,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.EmployeeAttendance -> EmployeeAttendanceScreen(screen.id)
         is Screen.EmployeeForm -> com.vitrinapos.ui.screens.EmployeeFormScreen(screen.id)
         is Screen.EmployeeFile -> com.vitrinapos.ui.screens.EmployeeFileScreen(screen.id, screen.tab)
+        Screen.PonchadorSettings -> com.vitrinapos.ui.screens.PonchadorSettingsScreen()
+        Screen.PunchPhotos -> com.vitrinapos.ui.screens.PunchPhotosScreen()
         Screen.MyLeave -> com.vitrinapos.ui.screens.MyLeaveScreen()
         is Screen.Severance -> SeveranceScreen(screen.id)
         Screen.PaymentsReceived -> PaymentsReceivedScreen()

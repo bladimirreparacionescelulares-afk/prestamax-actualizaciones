@@ -33,7 +33,7 @@ object OfflineQueue {
         is Op.SavePurchase, is Op.SavePayable, is Op.PayPayable,
         is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded, is Op.UseSession,
         is Op.SetRepairStatus, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded,
-        is Op.ClockPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent, is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.SaveLot, is Op.RemoveLot,
+        is Op.ClockPunch, is Op.KioskPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent, is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.SaveLot, is Op.RemoveLot,
         // Caja y bancos: depositar, mover y revisar transferencias esperan en la cola; crear una cuenta pide internet.
         is Op.DepositCash, is Op.MoveMoney, is Op.CheckTransfer,
         // Fase 2: un gasto del banco, sacar efectivo para la caja y el depósito de las tarjetas también esperan en la cola.

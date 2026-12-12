@@ -94,7 +94,7 @@ class EmployeeShots {
         val d = LocalDate(2026, 3, 2)
         val e = listOf(
             Attendance.IN to at(d, 8, 15), Attendance.LUNCH to at(d, 12, 0), Attendance.BACK to at(d, 13, 0), Attendance.OUT to at(d, 17, 30),
-        ).mapIndexed { i, (k, t) -> com.vitrinapos.db.TimeClock(i.toLong(), 1, "X", k, t, d.toString(), "", "", "", 0, t) }
+        ).mapIndexed { i, (k, t) -> com.vitrinapos.db.TimeClock(i.toLong(), 1, "X", k, t, d.toString(), "", "", "", 0, t, "", "", "", "", "", "", null) }
         val day = Attendance.days(e, s, d, d, at(d, 20, 0)).single()
         assertEquals(15, day.late); assertEquals(15, day.extra); assertEquals(8 * 60 + 15, day.worked)
         // Sin la salida: "no ponchó la salida" y no suma horas de más.
@@ -128,7 +128,7 @@ class EmployeeShots {
         assertEquals(4 * 60, Attendance.days(nightEntries, WorkSchedule(), night, night, Time.now()).single().worked)
         // Extra: sin ponchar el almuerzo se da por tomado; en su día libre, todo es extra.
         val sch = WorkSchedule(setOf(1, 2, 3, 4, 5), 8 * 60, 17 * 60, 60, 10)
-        fun tc(k: String, ms: Long) = com.vitrinapos.db.TimeClock(0, 1, "x", k, ms, Attendance.dayOf(ms), "", "", "", 0, ms)
+        fun tc(k: String, ms: Long) = com.vitrinapos.db.TimeClock(0, 1, "x", k, ms, Attendance.dayOf(ms), "", "", "", 0, ms, "", "", "", "", "", "", null)
         val mon = LocalDate(2026, 3, 2); val sun = LocalDate(2026, 3, 8)
         assertEquals(30, Attendance.days(listOf(tc(Attendance.IN, at(mon, 8, 0)), tc(Attendance.OUT, at(mon, 17, 30))), sch, mon, mon, Time.now()).single().extra)
         assertEquals(180, Attendance.days(listOf(tc(Attendance.IN, at(sun, 9, 0)), tc(Attendance.OUT, at(sun, 12, 0))), sch, sun, sun, Time.now()).single().extra)

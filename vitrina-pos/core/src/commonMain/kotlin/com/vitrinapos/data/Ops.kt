@@ -866,6 +866,42 @@ sealed class Op {
     @Serializable @SerialName("payslipSent")
     data class MarkPayslipSent(val userId: Long, val from: Long, val to: Long, val via: String, val by: String = "") : HrOp()
 
+    // ---------- Modo ponchador (60) ----------
+
+    /**
+     * Una marca hecha en un ponchador (sin nadie que haya entrado al programa): entrada o salida de [userId] a la hora del
+     * ponchador ([at], por si estaba sin internet). [method]: PIN, QR (con el carnet [qr], que se vuelve a revisar) o ADMIN
+     * (sin foto, con permiso de [allowedBy]). [photo]: la foto que tomó la cámara. [device]: el equipo (lo pone quien la
+     * recibe); solo vale desde un equipo encendido como ponchador. Ver [Ponchador].
+     */
+    @Serializable @SerialName("kioskPunch")
+    data class KioskPunch(
+        val userId: Long, val kind: String, val at: Long, val method: String, val qr: String = "", val photo: String = "",
+        val station: String = "", val device: String = "", val allowedBy: String = "",
+    ) : Op()
+
+    /** El PIN de ponchar de un empleado (4 números, distinto para cada uno; el equipo principal o la nube guarda su huella). */
+    @Serializable @SerialName("punchPin")
+    data class SetPunchPin(val userId: Long, val pin: String, val by: String = "") : HrOp()
+
+    /** Carnet nuevo: sube la versión (el carnet viejo deja de servir). Devuelve lo que lleva el QR. */
+    @Serializable @SerialName("carnet")
+    data class PrintCarnet(val userId: Long, val by: String = "") : HrOp()
+
+    /** "Anular esta marca" desde Revisar fotos (con el motivo): no cuenta para las horas ni la nómina. [undo]: deshacerlo. */
+    @Serializable @SerialName("punchVoid")
+    data class VoidPunch(val id: Long, val reason: String = "", val undo: Boolean = false, val by: String = "") : HrOp()
+
+    /**
+     * Encender o apagar un equipo como ponchador (con su nombre) y cómo se poncha en el negocio ([pinOn], [qrOn], [photo];
+     * null = como estaba). [deviceId] lo pone quien la recibe: es el equipo que la manda.
+     */
+    @Serializable @SerialName("ponchador")
+    data class SetPonchador(
+        val deviceId: String, val name: String, val on: Boolean, val pinOn: Boolean? = null, val qrOn: Boolean? = null, val photo: Boolean? = null,
+        val by: String = "",
+    ) : HrOp()
+
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 
     /** Una ARS con la que trabaja el negocio (nueva o cambiada). Devuelve su id. */

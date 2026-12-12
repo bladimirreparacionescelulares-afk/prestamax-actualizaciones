@@ -849,6 +849,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Recursos Humanos (HrBook) ejecuta sus operaciones por aquí. */
     internal suspend fun runOp(op: Op, key: Any = op): JsonElement = run(op, key)
 
+    /**
+     * Una operación a nombre de otra persona que puso su PIN aquí (encender o apagar el ponchador con el PIN de quien
+     * maneja Recursos Humanos): la nube o el principal revisan ese PIN. Trabajando solo, se aplica aquí.
+     */
+    internal suspend fun runOpAs(op: Op, userId: Long, pin: String): JsonElement {
+        val r = remote ?: return run(op)
+        return once(op) { remoteWork { r.executeAs(userId, pin, op, UUID.randomUUID().toString()) } }
+    }
+
     private suspend fun run(op: Op, key: Any = op): JsonElement = once(key) {
         checkVersion(op)
         val r = remote
@@ -1398,6 +1407,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.PayInsuranceClaim -> { payClaimLocal(op, now); JsonNull }
                     is Op.VoidInsuranceClaim -> { voidClaimLocal(op, now); JsonNull }
                     is Op.ClockPunch -> { clockLocal(op, now); JsonNull }
+                    is Op.KioskPunch -> JsonPrimitive(Ponchador.punchLocal(this@Repository, op, now))
                     is Op.HrOp -> HrBook.apply(this@Repository, op, now)
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
@@ -3346,6 +3356,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.IssueDebitNote -> "Nota de débito" to join(op.concept, m(op.amount))
             is Op.SetUserPermissions -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió permisos" to it.name }
             is Op.ClockPunch -> db.appUserQueries.selectById(op.userId).executeAsOneOrNull()?.let { "Ponchó: ${Attendance.label(op.kind).lowercase()}" to it.name }
+            is Op.KioskPunch -> Ponchador.describe(this, op)
             is Op.SetExpenseCategory -> null
             is Op.PayGovernment -> "Pagó ${Gov.short(op.kind)}" to "${Gov.periodName(op.period)} · " + Money.format(op.amount + op.surcharge, currentSettings().currencySymbol)
             is Op.VoidGovPayment -> "Anuló un pago a la TSS o la DGII" to "#${op.id}"

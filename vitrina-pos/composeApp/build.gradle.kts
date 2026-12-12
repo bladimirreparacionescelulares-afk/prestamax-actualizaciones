@@ -76,6 +76,8 @@ kotlin {
             // Báscula USB directa (HID, "báscula de punto de venta") en Windows, Mac y Linux. Trae hidapi adentro;
             // usa la misma JNA de arriba (sin esto pediría "la más nueva" y cambiaría sola).
             implementation("org.hid4java:hid4java:0.8.0") { exclude(group = "net.java.dev.jna", module = "jna") }
+            // Modo ponchador (60): la webcam de la computadora (foto de cada marca y lectura del carnet con QR).
+            implementation("com.github.sarxos:webcam-capture:0.3.12")
         }
         val desktopTest by getting {
             dependencies {
@@ -167,6 +169,6 @@ tasks.withType<Test>().configureEach {
     // Prueba de la app con un servidor de la nube corriendo: -DcloudUrl=http://127.0.0.1:8080
     System.getProperty("cloudUrl")?.let { systemProperty("cloudUrl", it) }
     // Capturas de la Guía de uso: -Dguia=.../server/src/main/resources/guia/capturas (ver el README de esa carpeta).
-    listOf("phoneCode", "phonePort", "labeldebug", "fiscalOut", "dgiiLive", "logo", "carga", "guia", "guia.solo").forEach { k -> System.getProperty(k)?.let { systemProperty(k, it) } }
+    listOf("phoneCode", "phonePort", "labeldebug", "fiscalOut", "dgiiLive", "logo", "carga", "guia", "guia.solo", "ponchador.solo").forEach { k -> System.getProperty(k)?.let { systemProperty(k, it) } }
     outputs.upToDateWhen { System.getProperty("screenshots") == null && System.getProperty("phoneCode") == null && System.getProperty("dgiiLive") == null && System.getProperty("carga") == null && System.getProperty("guia") == null }
 }

@@ -194,8 +194,12 @@ object RowCodec {
             "schedule" to S, "clockRequired" to L, "salesPct" to D, "salary" to L, "payFreq" to S, "areas" to S,
             // Recursos Humanos (59).
             "usesApp" to L, "birthday" to S, "email" to S, "workArea" to L, "contract" to S, "payMethod" to S, "bankName" to S, "bankAccount" to S,
-            "nss" to S, "afp" to S, "ars" to S),
-        t("timeClock", "id" to L, "userId" to L, "userName" to S, "kind" to S, "at" to L, "day" to S, "note" to S, "byUser" to S, "device" to S, "voided" to L, "createdAt" to L),
+            "nss" to S, "afp" to S, "ars" to S,
+            // Modo ponchador (60).
+            "punchPin" to S, "carnetVersion" to L),
+        t("timeClock", "id" to L, "userId" to L, "userName" to S, "kind" to S, "at" to L, "day" to S, "note" to S, "byUser" to S, "device" to S, "voided" to L, "createdAt" to L,
+            // Modo ponchador (60): la foto, el ponchador, cómo ponchó y si la anularon desde Revisar fotos.
+            "photo" to S, "station" to S, "method" to S, "allowedBy" to S, "voidReason" to S, "voidedBy" to S, "voidedAt" to L),
         t("payroll", "id" to L, "fromAt" to L, "toAt" to L, "gross" to L, "net" to L, "employer" to L, "lines" to S, "fromCash" to L, "byUser" to S, "paidAt" to L),
         t("payrollAdjust", "id" to L, "userId" to L, "fromAt" to L, "kind" to S, "amount" to L, "note" to S),
         t("advance", "id" to L, "userId" to L, "userName" to S, "amount" to L, "installments" to L, "paidBack" to L, "note" to S, "byUser" to S, "createdAt" to L,
