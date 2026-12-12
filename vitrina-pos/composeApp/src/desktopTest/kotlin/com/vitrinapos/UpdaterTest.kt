@@ -73,4 +73,15 @@ class UpdaterTest {
             assertFalse(java.io.File(dir, "VitrinaPOS.apk").exists())
         } finally { server.stop(0) }
     }
+
+    @Test
+    fun ponerElNombreFinalAunqueYaExista() {
+        // En Windows un instalador viejo o trancado por el antivirus hacía fallar "renombrar" de un solo intento.
+        val dir = Files.createTempDirectory("upd").toFile()
+        val part = java.io.File(dir, "Vitrina.msi.part").apply { writeText("nuevo") }
+        val dest = java.io.File(dir, "Vitrina.msi").apply { writeText("viejo") }
+        assertTrue(Updater.moveIntoPlace(part, dest, tries = 2, waitMs = 1))
+        assertEquals("nuevo", dest.readText())
+        assertFalse(part.exists())
+    }
 }

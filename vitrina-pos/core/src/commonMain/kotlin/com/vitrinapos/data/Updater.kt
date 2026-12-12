@@ -121,7 +121,28 @@ object Updater {
         } finally { c.disconnect() }
         val hash = md.digest().joinToString("") { "%02x".format(it) }
         if (u.sha256.isNotBlank() && hash != u.sha256) { part.delete(); throw IOException("El archivo descargado no coincide con el publicado. Inténtalo otra vez.") }
-        if (!part.renameTo(dest)) { part.delete(); throw IOException("No se pudo guardar el instalador descargado") }
+        if (!moveIntoPlace(part, dest)) { part.delete(); throw IOException("No se pudo guardar el instalador descargado") }
         return dest
+    }
+
+    /**
+     * Le pone su nombre final al instalador. En Windows el antivirus (Defender) suele revisar el archivo recién bajado y
+     * lo tiene trancado unos segundos: un solo intento de renombrar falla. Se reintenta hasta ~15 s y, si sigue trancado,
+     * se copia (el antivirus deja leer mientras revisa).
+     */
+    fun moveIntoPlace(part: File, dest: File, tries: Int = 30, waitMs: Long = 500): Boolean {
+        repeat(tries) { i ->
+            try {
+                java.nio.file.Files.move(part.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                return true
+            } catch (_: Exception) {
+                if (i < tries - 1) Thread.sleep(waitMs)
+            }
+        }
+        return try {
+            java.nio.file.Files.copy(part.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            part.delete()
+            dest.length() > 0
+        } catch (_: Exception) { false }
     }
 }
