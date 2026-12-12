@@ -18,8 +18,9 @@ const val PROTOCOL_VERSION = 1
  * - 4: Recursos Humanos (empleados sin entrada, permisos y vacaciones, préstamos, aumentos y documentos).
  * - 5: Modo ponchador (marcas con foto desde un ponchador, PIN de ponchar, carnets y anular marcas).
  * - 6: Entrar mercancía desde la factura del suplidor (y lo que se recuerda de sus artículos).
+ * - 7: Enviar productos a la báscula de etiquetas y traerlos de ella.
  */
-const val NET_LEVEL = 6
+const val NET_LEVEL = 7
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -29,6 +30,8 @@ const val NET_LEVEL_HR = 4
 const val NET_LEVEL_PONCHADOR = 5
 /** Desde este nivel el principal entiende entrar mercancía desde la factura del suplidor. */
 const val NET_LEVEL_ECF_GOODS = 6
+/** Desde este nivel el principal entiende enviar productos a la báscula de etiquetas. */
+const val NET_LEVEL_SCALE_SEND = 7
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

@@ -137,11 +137,38 @@ class GuiaShots {
             "parte10" -> parte10()
             "plantillas" -> plantillas()
             "ecfcompra" -> ecfcompra()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra() }
+            "basculaenvio" -> basculaEnvio()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio() }
         }
     }
 
     /** 4.9: Escanear y crear (el celular con un producto del catálogo Vitrina y la computadora con el lector y la lista). */
+    /** 5.7 · Enviar los productos a la báscula de etiquetas (el colmado de la maqueta: 4 precios cambiaron y 2 nuevos). */
+    private fun basculaEnvio() {
+        val s = BasculaEnvioShots.sample("guia-bascula-envio")
+        val g = s.g
+        fun send(a: AppState) { a.selectTab(Screen.More); a.open(Screen.Inventory); a.open(Screen.ScaleSend) }
+        try {
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            shoot(g, "bascula-envio-pc", 1440, 900, frames = 60) { a -> send(a) }
+            shoot(g, "bascula-aviso-celular", 412, 900, 0..420, frames = 60) { a -> a.selectTab(Screen.Home) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.importFile = BasculaEnvioShots.scaleFile()
+            shoot(g, "bascula-traer-celular", 412, 900, 60..860, frames = 60) { a -> send(a) }
+            // Directo por la red, con la IP de la báscula.
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            BasculaEnvioShots.withIp(g)
+            shoot(g, "bascula-directo-pc", 1440, 900, frames = 60) { a -> send(a) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.ipResult = true to "✓ Báscula conectada"
+            shoot(g, "bascula-ip-pc", 1440, 900, 0..560, frames = 60) { a -> send(a) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            com.vitrinapos.ui.screens.ScaleSendPreview.job = com.vitrinapos.ui.screens.ScaleJob("Enviando 14 productos…", 6, 14)
+            shoot(g, "bascula-enviando-celular", 412, 900, 160..700, frames = 60) { a -> send(a) }
+        } finally {
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            g.repo.close()
+        }
+    }
+
     /** 4.12 · Entrar mercancía desde la factura del suplidor (la factura de ejemplo de la Distribuidora Caribe). */
     private fun ecfcompra() {
         val s = EcfCompraShots.sample("guia-ecfcompra")

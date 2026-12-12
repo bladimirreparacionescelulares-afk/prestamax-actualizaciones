@@ -266,6 +266,12 @@ class DesktopPlatform : Platform {
         runCatching { Desktop.getDesktop().open(file.parentFile) }
     }
 
+    override fun downloadsDir(): File? {
+        val home = File(System.getProperty("user.home") ?: return null)
+        // En Windows y la Mac la carpeta se llama Downloads (el sistema la muestra como "Descargas"); en Linux puede ser Descargas.
+        return listOf("Downloads", "Descargas").map { File(home, it) }.firstOrNull { it.isDirectory } ?: File(home, "Downloads").takeIf { it.mkdirs() || it.isDirectory }
+    }
+
     override fun shareText(text: String, title: String) {
         runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
     }

@@ -129,11 +129,6 @@ internal fun Small(text: String) = Text(text, fontSize = 12.sp, color = AppTheme
 private fun weighed(products: List<Product>) = products.filter { it.active == 1L && Scale.isWeight(it.unit) && it.scaleCode.isNotBlank() }
     .sortedBy { it.scaleCode.toIntOrNull() ?: Int.MAX_VALUE }
 
-private const val SENT_KEY = "scale.sent"
-
-/** Precios que se mandaron a la báscula la última vez (en este equipo): id → precio. */
-private fun sentPrices(app: AppState): Map<Long, Long> = app.repo.metaGet(SENT_KEY).orEmpty().split(';')
-    .mapNotNull { e -> e.split(':').takeIf { it.size == 2 }?.let { (a, b) -> a.toLongOrNull()?.let { id -> b.toLongOrNull()?.let { id to it } } } }.toMap()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -144,7 +139,8 @@ fun ScaleLabelsScreen() {
     val products by app.repo.products.collectAsState()
     val files = rememberFileExchange()
     var test by remember { mutableStateOf("") }
-    var sent by remember { mutableStateOf(sentPrices(app)) }
+    val sentList by app.repo.scaleSent.collectAsState()
+    val sent = remember(sentList) { sentList.associateBy { it.productId } }
     // Con la báscula conectada encendida, lo de etiquetas queda resumido (se abre con "Cambiar").
     var labelsOpen by remember { mutableStateOf(!s.liveScaleOn) }
     val scanner = rememberBarcodeScanner { test = it.trim() }
@@ -160,11 +156,7 @@ fun ScaleLabelsScreen() {
         }
         files.saveAs("Productos para la báscula.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             { it.write(Sheets.writeXlsx(listOf("Báscula" to rows), numeric = setOf(2, 4), widths = listOf(16, 36, 12, 9, 13, 18))) }) { ok ->
-            if (ok) {
-                app.repo.metaPut(SENT_KEY, list.joinToString(";") { "${it.id}:${it.price}" })
-                sent = sentPrices(app)
-                app.toast("Exportados ${list.size} productos ($sym)")
-            }
+            if (ok) app.toast("Exportados ${list.size} productos ($sym)")
         }
     }
 
@@ -280,18 +272,22 @@ fun ScaleLabelsScreen() {
                         Text(p.name, maxLines = 1)
                         Text("${Money.format(p.price, s.currencySymbol)} / ${p.unit}" + if (p.shelfDays > 0) " · dura ${p.shelfDays} días" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
-                    val old = sent[p.id]
-                    if (sent.isNotEmpty() && old == null) Pill("Nuevo", AppTheme.extra.warn, AppTheme.extra.warn.copy(alpha = 0.14f))
-                    else if (old != null && old != p.price) Pill("Precio cambió", AppTheme.extra.warn, AppTheme.extra.warn.copy(alpha = 0.14f))
+                    val st = com.vitrinapos.data.ScaleSend.status(p, sent[p.id])
+                    if (sent.isNotEmpty() && st == com.vitrinapos.data.ScaleSend.Status.NEW) Pill("Nuevo", AppTheme.extra.warn, AppTheme.extra.warn.copy(alpha = 0.14f))
+                    else if (st == com.vitrinapos.data.ScaleSend.Status.PRICE) Pill("Precio cambió", AppTheme.extra.warn, AppTheme.extra.warn.copy(alpha = 0.14f))
                 }
             }
             if (list.size > 60) Text("+ ${list.size - 60} más (todos van en el archivo)", fontSize = 13.sp, color = AppTheme.extra.muted)
             Spacer(Modifier.height(10.dp))
-            Button(onClick = { export() }, enabled = list.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Rounded.FileDownload, null); Spacer(Modifier.width(6.dp)); Text("Exportar para la báscula (Excel)")
+            Button(onClick = { app.open(com.vitrinapos.Screen.ScaleSend) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(12.dp)) {
+                Text("Enviar productos a la báscula ›", fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(6.dp))
-            Text("El archivo se carga con el programa que trae la báscula, o se copia a mano. Si cambias un precio, aquí sale \"Precio cambió\" para que actualices la báscula.",
+            OutlinedButton(onClick = { export() }, enabled = list.isNotEmpty(), modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Rounded.FileDownload, null); Spacer(Modifier.width(6.dp)); Text("Exportar la lista a Excel")
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Para la báscula Merkato MK-LPS1, Vitrina los manda directo por la red (con su IP) o prepara el archivo de MKPLU. Para otras básculas, usa el Excel o cópialo a mano. Si cambias un precio, aquí sale \"Precio cambió\".",
                 fontSize = 12.sp, color = AppTheme.extra.muted)
         }
     }
@@ -326,6 +322,7 @@ fun ScaleLabelsScreen() {
                     Column(Modifier.weight(1.25f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         LiveScaleSummaryCard()
                         if (labelsOpen) Labels()
+                        ScaleIpCard()
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!labelsOpen) LabelsSummary()
@@ -337,7 +334,7 @@ fun ScaleLabelsScreen() {
                     Column(
                         Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) { LiveScaleSummaryCard(); Labels(); ProductsCard() }
+                    ) { LiveScaleSummaryCard(); Labels(); ScaleIpCard(); ProductsCard() }
                 }
             }
         }

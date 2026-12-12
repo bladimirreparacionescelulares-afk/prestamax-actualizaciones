@@ -40,7 +40,7 @@ class GuiaTest {
         }
         // La parte 5 (báscula) ya está completa: sin pendientes escondidos y con todas sus capturas.
         val bascula = idx.parts.single { it.n == 5 }.sections
-        assertEquals((1..6).map { "5.$it" }, bascula.map { it.num })
+        assertEquals((1..7).map { "5.$it" }, bascula.map { it.num })
         bascula.forEach { s ->
             assertFalse(Guia::class.java.getResource("/guia/${s.file}")!!.readText().contains("PENDIENTE"), "${s.file}: tiene un pendiente")
             assertTrue(s.missing.isEmpty(), "${s.file}: faltan las capturas ${s.missing}")

@@ -137,6 +137,8 @@ object Rules {
         is Op.SaveArea, is Op.SetProductsArea, is Op.SetCategoryArea, is Op.SetDeviceAreas, is Op.SetUserAreas -> Modules.AREAS
         is Op.CreateOrder, is Op.VoidOrder, is Op.DeliverOrder, is Op.CallOrder -> Modules.ORDERS
         is Op.KioskPunch, is Op.SetPonchador, is Op.SetPunchPin, is Op.PrintCarnet, is Op.VoidPunch -> Modules.PONCHADOR
+        // Enviar productos a la báscula de etiquetas y traerlos de ella (62).
+        is Op.MarkScaleSent, is Op.ImportScaleItems -> Modules.SCALE
         is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.RepayAdvance, is Op.SaveVacation, is Op.SaveLeave, is Op.DecideLeave,
         is Op.VoidLeave, is Op.GiveRaise, is Op.SaveOvertime, is Op.MarkCommissionPaid, is Op.MarkPayslipSent, is Op.PayGovernment,
         is Op.VoidGovPayment, is Op.SignSeverance, is Op.PaySeverance -> Modules.HR

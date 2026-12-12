@@ -71,6 +71,9 @@ interface Platform : CorePlatform {
     fun scanFeedback(ok: Boolean)
 
     fun shareFile(file: File, mime: String, title: String)
+
+    /** La carpeta Descargas de la computadora (donde MKPLU busca el archivo de la báscula). Null en el celular: allá se comparte. */
+    fun downloadsDir(): File? = null
     fun shareText(text: String, title: String)
     fun openFile(file: File)
 

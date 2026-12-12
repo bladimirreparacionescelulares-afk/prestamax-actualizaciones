@@ -128,6 +128,7 @@ fun HomeScreen() {
             TodayShiftCard()
             BonusReminderCard()
             FiscalAlertCards { app.open(Screen.Fiscal) }
+            ScaleAlertCard()
             OverdueCreditCard()
             OverduePayablesCard()
             TodayAppointmentsCard()

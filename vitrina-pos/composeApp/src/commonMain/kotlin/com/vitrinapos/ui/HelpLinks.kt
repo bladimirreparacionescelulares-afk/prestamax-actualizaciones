@@ -68,6 +68,7 @@ object HelpLinks {
         Screen.Receivables -> "7.4"
         Screen.ScaleLabels -> "5.2"
         Screen.ScaleDevice -> "5.3"
+        Screen.ScaleSend -> "5.7"
         Screen.Employees, is Screen.EmployeeForm, is Screen.EmployeeFile, Screen.EmployeeAdvances -> "8.1"
         Screen.MyLeave, Screen.EmployeeVacations -> "8.2"
         Screen.PonchadorSettings, Screen.PunchPhotos -> "8.4"

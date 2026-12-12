@@ -35,7 +35,7 @@ object PlanModules {
     const val AREAS = "areas"
     /** Vender y cobrar en caja: el vendedor arma el pedido y la caja lo cobra. */
     const val ORDERS = "cobrarcaja"
-    /** Báscula conectada a la caja (las etiquetas de báscula siguen en etiquetas). */
+    /** Báscula conectada a la caja y enviar productos a la báscula de etiquetas (leer las etiquetas sigue en etiquetas). */
     const val SCALE = "bascula"
     /** Ponchador: tableta en la entrada para marcar con PIN o carnet. */
     const val PONCHADOR = "ponchador"
@@ -86,7 +86,7 @@ object PlanModules {
         BANKS to listOf("Cuentas de banco y sus saldos", "Depositar el efectivo de la caja", "Transferencias por confirmar", "Pagar desde el banco y depósitos de tarjetas", "Cuadrar con el estado de cuenta y flujo de dinero"),
         AREAS to listOf("Colmado y ferretería con un solo RNC", "Cada producto y cada caja con su área", "Ventas, cierre y ganancias por área"),
         ORDERS to listOf("El vendedor arma el pedido y lo envía a la caja", "El cajero lo busca o escanea y cobra", "Despacho y llamado en la TV"),
-        SCALE to listOf("La báscula conectada a la caja", "El peso pasa solo al vender", "Tara, peso mínimo y pesables"),
+        SCALE to listOf("La báscula conectada a la caja", "El peso pasa solo al vender", "Tara, peso mínimo y pesables", "Enviar los precios a la báscula de etiquetas"),
         PONCHADOR to listOf("Una tableta en la entrada para marcar", "PIN de ponchar o carnet con QR", "Foto al marcar y \"Revisar fotos de hoy\""),
         HR to listOf("Permisos y vacaciones", "Nómina con TSS e ISR y volantes", "Préstamos, aumentos y horas extras", "Regalía y liquidación", "Pago de la TSS y el IR-3"),
     )

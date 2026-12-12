@@ -173,6 +173,8 @@ sealed interface Screen {
     data object ScaleLabels : Screen
     /** Ajustes → Báscula de esta caja: cómo está conectada, la marca y el peso en vivo. */
     data object ScaleDevice : Screen
+    /** Inventario → Báscula: enviar los productos por peso a la báscula de etiquetas (archivo para MKPLU) y traerlos de ella. */
+    data object ScaleSend : Screen
     data object Employees : Screen
     data object Accounting : Screen
     data object EmployeeAdvances : Screen
@@ -408,7 +410,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             is Screen.BankAccount, is Screen.CardDeposit, is Screen.BankRecon, Screen.MoneyFlow -> com.vitrinapos.data.PlanModules.BANKS
             Screen.AreaSettings -> com.vitrinapos.data.PlanModules.AREAS
             Screen.OrderSettings, Screen.OrdersToCharge, Screen.OrdersToDeliver, Screen.OrderNew, is Screen.OrderSent, is Screen.OrderDetail -> com.vitrinapos.data.PlanModules.ORDERS
-            Screen.ScaleDevice -> com.vitrinapos.data.PlanModules.SCALE
+            Screen.ScaleDevice, Screen.ScaleSend -> com.vitrinapos.data.PlanModules.SCALE
             Screen.PonchadorSettings, Screen.PunchPhotos -> com.vitrinapos.data.PlanModules.PONCHADOR
             Screen.EmployeeAdvances, Screen.EmployeeVacations, Screen.MyLeave, is Screen.Severance -> com.vitrinapos.data.PlanModules.HR
             else -> null
@@ -1376,6 +1378,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Reports, Screen.DgiiReports, is Screen.Dgii606 -> listOf(Permission.REPORTS)
         Screen.PayOnline -> listOf(Permission.SETTINGS)
         Screen.ScaleLabels -> listOf(Permission.SETTINGS, Permission.CATALOG_EDIT)
+        // Enviar a la báscula de etiquetas: quien imprime etiquetas o edita productos (traer de la báscula pide editar productos).
+        Screen.ScaleSend -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
         // La báscula es de cada equipo (como la impresora): la puede conectar quien vende.
         Screen.ScaleDevice -> listOf(Permission.SETTINGS, Permission.SELL)
         // Recursos Humanos: cada parte con su permiso; "Usuarios y permisos" sigue viéndolo todo.

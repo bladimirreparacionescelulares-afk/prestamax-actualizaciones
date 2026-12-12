@@ -164,6 +164,10 @@ data class AppSettings(
     val scaleCodeLen: Int = 5,
     val scaleUnit: String = "lb",
     val scaleDecimals: Int = 3,
+    /** Enviar a la báscula de etiquetas (62): aviso en Inicio cuando cambia el precio de un producto por peso ya enviado. */
+    val scaleAlertOn: Boolean = true,
+    /** La IP de la báscula de etiquetas en la red del local (vacía = se usa el archivo para MKPLU). */
+    val scaleIp: String = "",
     /** Báscula conectada a la caja (1.69), propia de este equipo: puerto, idioma, velocidad, formato y unidad. */
     val liveScaleOn: Boolean = false,
     val liveScalePort: String = "",
@@ -425,6 +429,8 @@ data class AppSettings(
         "scaleCodeLen" to scaleCodeLen.toString(),
         "scaleUnit" to scaleUnit,
         "scaleDecimals" to scaleDecimals.toString(),
+        "scaleAlertOn" to scaleAlertOn.toString(),
+        "scaleIp" to scaleIp,
         "liveScaleOn" to liveScaleOn.toString(),
         "liveScalePort" to liveScalePort,
         "liveScalePortName" to liveScalePortName,
@@ -651,6 +657,8 @@ data class AppSettings(
                 scaleCodeLen = i("scaleCodeLen", d.scaleCodeLen).coerceIn(4, 6),
                 scaleUnit = s("scaleUnit", d.scaleUnit),
                 scaleDecimals = i("scaleDecimals", d.scaleDecimals).coerceIn(0, 3),
+                scaleAlertOn = b("scaleAlertOn", d.scaleAlertOn),
+                scaleIp = s("scaleIp", d.scaleIp).trim(),
                 liveScaleOn = b("liveScaleOn", d.liveScaleOn),
                 liveScalePort = s("liveScalePort", d.liveScalePort),
                 liveScalePortName = s("liveScalePortName", d.liveScalePortName),

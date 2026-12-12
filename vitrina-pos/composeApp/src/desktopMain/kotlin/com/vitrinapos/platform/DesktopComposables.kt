@@ -135,6 +135,7 @@ private fun extensionsOf(mime: String): List<String> = when (mime.lowercase()) {
     "application/vnd.ms-excel" -> listOf("xls", "xlsx")
     "text/csv", "text/comma-separated-values" -> listOf("csv")
     "text/plain" -> listOf("txt")
+    "application/x-txp" -> listOf("txp")
     "application/x-pkcs12", "application/pkcs12" -> listOf("p12", "pfx")
     "text/xml", "application/xml" -> listOf("xml")
     "image/png" -> listOf("png")

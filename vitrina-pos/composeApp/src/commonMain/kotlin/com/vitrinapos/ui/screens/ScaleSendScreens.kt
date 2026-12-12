@@ -1,0 +1,794 @@
+package com.vitrinapos.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.vitrinapos.LocalAppState
+import com.vitrinapos.Screen
+import com.vitrinapos.data.Money
+import com.vitrinapos.data.MkpluFile
+import com.vitrinapos.data.Permission
+import com.vitrinapos.data.Scale
+import com.vitrinapos.data.RongtaNet
+import com.vitrinapos.data.ScaleOutput
+import com.vitrinapos.data.ScaleSend
+import com.vitrinapos.data.Time
+import com.vitrinapos.data.Txp
+import com.vitrinapos.platform.rememberFileExchange
+import com.vitrinapos.ui.components.AppCard
+import com.vitrinapos.ui.components.Divider
+import com.vitrinapos.ui.components.FitText
+import com.vitrinapos.ui.components.Pill
+import com.vitrinapos.ui.components.infoColors
+import com.vitrinapos.ui.components.rememberSafeScope
+import com.vitrinapos.ui.theme.AppTheme
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// ================= Enviar productos a la báscula de etiquetas (Merkato MK-LPS1 / Rongta RLS1000) =================
+
+/** Para las capturas: abrir "Traer de la báscula" con un archivo ya leído, la ventana de envío o la prueba de conexión. */
+object ScaleSendPreview {
+    var importFile: ByteArray? = null
+    var job: ScaleJob? = null
+    var ipResult: Pair<Boolean, String>? = null
+    fun reset() { importFile = null; job = null; ipResult = null }
+}
+
+/** Lo que se está haciendo con la báscula por la red: "Enviando 14 productos… 6/14", y cómo terminó. */
+data class ScaleJob(val title: String, val done: Int = 0, val total: Int = 0, val result: String? = null, val error: String? = null, val reading: Boolean = false)
+
+/** "Precio cambió" ámbar, "Nuevo" azul, "Igual" gris. */
+@Composable
+private fun statusColors(st: ScaleSend.Status): Pair<Color, Color> = when (st) {
+    ScaleSend.Status.PRICE, ScaleSend.Status.OTHER -> AppTheme.extra.warn to AppTheme.extra.warnSoft
+    ScaleSend.Status.NEW -> infoColors()
+    ScaleSend.Status.SAME -> AppTheme.extra.muted to MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+}
+
+@Composable
+private fun StatusTag(st: ScaleSend.Status, short: Boolean = false) {
+    val (fg, bg) = statusColors(st)
+    Pill(if (short && st == ScaleSend.Status.PRICE) "Cambió" else st.label, fg, bg)
+}
+
+/** El número de báscula en su cuadrito ("1", o "—" si todavía no tiene). */
+@Composable
+private fun CodeChip(code: String) {
+    Box(
+        Modifier.width(34.dp).clip(RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(code.toIntOrNull()?.toString() ?: "—", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+}
+
+private fun daysText(d: Long) = when { d <= 0 -> "—"; d == 1L -> "1 día"; else -> "$d días" }
+
+/** "hoy 7:42 p. m.", "ayer 9:10 a. m." o "5 dic 7:42 p. m.". */
+private fun whenText(ms: Long) = Time.relativeDay(ms).let { if (it == "Hoy" || it == "Ayer") it.lowercase() else it } + " " + Time.time(ms)
+
+@Composable
+private fun PriceText(r: ScaleSend.Row, big: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        r.oldPrice?.let {
+            Text(if (big) Money.plain(it) else Money.plain(it).removeSuffix(".00"), fontSize = 11.5.sp, color = AppTheme.extra.muted,
+                textDecoration = TextDecoration.LineThrough, maxLines = 1)
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(if (r.price > 0) Money.plain(r.price) else "Sin precio", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1,
+            color = if (r.price > 0) MaterialTheme.colorScheme.onSurface else AppTheme.extra.danger)
+    }
+}
+
+@Composable
+private fun StatCardTone(title: String, value: String, sub: String, tone: Int?, modifier: Modifier) {
+    val ex = AppTheme.extra
+    val (ifg, ibg) = infoColors()
+    val (fg, bg, border) = when (tone) {
+        1 -> Triple(ex.warn, ex.warnSoft, ex.warn.copy(alpha = 0.35f))
+        2 -> Triple(ifg, ibg, ifg.copy(alpha = 0.3f))
+        else -> Triple(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface, ex.line)
+    }
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = bg, border = BorderStroke(1.dp, border)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(title, fontSize = 13.sp, color = if (tone == null) ex.muted else fg.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FitText(value, 26.sp, Modifier.fillMaxWidth(), fontWeight = FontWeight.ExtraBold, color = fg, minSize = 18.sp)
+            if (sub.isNotEmpty()) Text(sub, fontSize = 12.5.sp, color = if (tone == null) ex.muted else fg.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun ScaleSendScreen() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    val files = rememberFileExchange()
+    val products by app.repo.products.collectAsState()
+    val sentList by app.repo.scaleSent.collectAsState()
+    val sent = remember(sentList) { sentList.associateBy { it.productId } }
+    val rows = remember(products, sent) { ScaleSend.rows(products, sent) }
+    var pickedState by remember { mutableStateOf<Set<Long>?>(null) }
+    val picked = pickedState ?: ScaleSend.defaultPicked(rows)
+    var saving by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf<Txp.Parsed?>(null) }
+    val prefix = ScaleSend.prefix(s)
+    val canImport = app.can(Permission.CATALOG_EDIT)
+    val lastSent = sentList.maxByOrNull { it.sentAt }
+    val sendable = rows.filter { it.problem == null }
+    val toSend = sendable.count { it.product.id in picked }
+    val weighed = rows.count { it.weighed }
+    val priceCount = rows.count { it.weighed && it.status == ScaleSend.Status.PRICE }
+    val newCount = rows.count { it.weighed && it.status == ScaleSend.Status.NEW }
+    val noCode = rows.count { it.weighed && it.code.isBlank() }
+    val otherUnits = rows.any { it.weighed && Scale.norm(it.product.unit) != "lb" }
+    val direct = ScaleSend.hasIp(s)
+    var job by remember { mutableStateOf<ScaleJob?>(null) }
+
+    LaunchedEffect(Unit) {
+        ScaleSendPreview.importFile?.let { importing = Txp.parse(it) }
+        ScaleSendPreview.job?.let { job = it }
+    }
+
+    fun toggle(id: Long) { pickedState = if (id in picked) picked - id else picked + id }
+    fun markAll() { pickedState = if (sendable.all { it.product.id in picked }) emptySet() else sendable.map { it.product.id }.toSet() }
+
+    /** Lo marcado, con número para los que no tenían (null si no hay nada que mandar). */
+    fun picks(): List<Pair<ScaleSend.Row, com.vitrinapos.data.ScaleItem>>? {
+        val items = ScaleSend.items(rows, picked, ScaleSend.assignCodes(rows, picked, products, s.scaleCodeLen))
+        if (items.isEmpty()) { app.toast("Marca por lo menos un producto"); return null }
+        return items
+    }
+
+    /** Directo por la red: reemplaza los productos de la báscula por los marcados y anota lo enviado. */
+    fun sendDirect() {
+        if (saving) return
+        val items = picks() ?: return
+        saving = true
+        job = ScaleJob("Enviando ${items.size} productos…", 0, items.size)
+        scope.launch {
+            runCatching {
+                RongtaNet(s.scaleIp.trim()).send(items.map { it.second }, prefix) { d, t -> job = job?.copy(done = d, total = t) }
+                app.repo.markScaleSent(ScaleSend.sentItems(items))
+            }.onSuccess { job = job?.copy(done = items.size, result = "Listo: la báscula ya tiene los precios"); pickedState = null }
+                .onFailure { job = job?.copy(error = it.message ?: RongtaNet.NO_ANSWER) }
+            saving = false
+        }
+    }
+
+    /** Prepara el archivo: le pone número a los que no tienen, anota lo enviado y lo deja en Descargas (o lo comparte). */
+    fun prepare(share: Boolean) {
+        if (saving) return
+        val items = picks() ?: return
+        saving = true
+        scope.launch {
+            runCatching {
+                val out = MkpluFile.send(items.map { it.second }, prefix)
+                app.repo.markScaleSent(ScaleSend.sentItems(items))
+                when (out) {
+                    is ScaleOutput.FileToOpen -> {
+                        val dir = (if (share) null else app.platform.downloadsDir()) ?: app.repo.docsDir
+                        val f = withContext(app.platform.io) { java.io.File(dir, out.name).also { it.writeBytes(out.bytes) } }
+                        if (share || app.platform.downloadsDir() == null) {
+                            app.platform.shareFile(f, out.mime, "Productos para la báscula")
+                            "Listo: comparte ${out.name} y ábrelo en MKPLU"
+                        } else "Listo: ${out.name} está en Descargas. Ábrelo en MKPLU"
+                    }
+                    is ScaleOutput.Sent -> "Listo: ${out.count} productos en la báscula"
+                }
+            }.onSuccess { app.toast(it); pickedState = null }.onFailure { app.toast(it.message ?: "No se pudo preparar el archivo") }
+            saving = false
+        }
+    }
+
+    fun pickFile() {
+        var bytes: ByteArray? = null
+        files.openNamed(arrayOf("application/x-txp", "text/plain", "*/*"), { _, input -> bytes = input.readBytes() }) { ok ->
+            val b = bytes
+            if (!ok || b == null) return@openNamed
+            val parsed = Txp.parse(b)
+            if (parsed.rows.isEmpty()) app.toast("Ese archivo no trae productos de la báscula (guárdalo desde MKPLU como .txp)") else importing = parsed
+        }
+    }
+
+    /** "Traer de la báscula" directo: lee sus productos por la red. */
+    fun readDirect() {
+        if (saving) return
+        saving = true
+        job = ScaleJob("Leyendo los productos de la báscula…", reading = true)
+        scope.launch {
+            runCatching { RongtaNet(s.scaleIp.trim()).read { n -> job = job?.copy(done = n) } }
+                .onSuccess { rows -> if (rows.isEmpty()) job = job?.copy(error = "La báscula no tiene productos") else { job = null; importing = Txp.Parsed(rows, 0) } }
+                .onFailure { job = job?.copy(error = it.message ?: RongtaNet.NO_ANSWER) }
+            saving = false
+        }
+    }
+
+    fun bring() = if (direct) readDirect() else pickFile()
+
+    importing?.let { parsed ->
+        ScaleImportDialog(parsed, onDismiss = { importing = null; ScaleSendPreview.reset() })
+    }
+    job?.let { j -> ScaleJobDialog(j, onClose = { job = null; ScaleSendPreview.reset() }, onFile = { job = null; if (j.reading) pickFile() else prepare(app.platform.downloadsDir() == null) }) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 900.dp
+        val share = !wide || app.platform.downloadsDir() == null
+        val label = (if (share) "Compartir archivo" else "Preparar archivo") + " ($toSend)"
+        val sub = "Merkato MK-LPS1 · etiquetas que empiezan con $prefix · libras"
+        val last = lastSent?.let { "Último envío: ${whenText(it.sentAt)}" }
+        val lastBy = lastSent?.let { last + (if (it.byUser.isNotBlank()) " · ${it.byUser}" else "") }
+
+        /** El botón principal: directo a la báscula (con IP) o el archivo. */
+        @Composable
+        fun SendButton(modifier: Modifier) {
+            Button(onClick = { if (direct) sendDirect() else prepare(share) }, enabled = !saving && toSend > 0, modifier = modifier, shape = RoundedCornerShape(12.dp)) {
+                Icon(if (direct) Icons.Rounded.Scale else if (share) Icons.Rounded.Share else Icons.Rounded.Description, null, Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (direct) "Enviar a la báscula ($toSend)" else label, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+
+        /** Con IP, el archivo queda de respaldo. */
+        @Composable
+        fun FileButton() {
+            OutlinedButton(onClick = { prepare(share) }, enabled = !saving && toSend > 0, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(44.dp)) {
+                Icon(if (share) Icons.Rounded.Share else Icons.Rounded.Description, null, Modifier.size(19.dp)); Spacer(Modifier.width(6.dp))
+                Text(if (share) "Compartir archivo" else "Preparar archivo", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+
+        @Composable
+        fun ImportButton() {
+            OutlinedButton(onClick = { bring() }, enabled = canImport && !saving, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(44.dp)) {
+                Icon(Icons.Rounded.FileDownload, null, Modifier.size(19.dp)); Spacer(Modifier.width(6.dp)); Text("Traer de la báscula", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+
+        val replaceNote = "Se reemplazan todos los productos de la báscula por los marcados aquí"
+
+        Column(Modifier.fillMaxSize()) {
+            // Encabezado: Inventario › Báscula, el título y lo de la báscula; en la computadora, los botones al lado.
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = if (wide) 16.dp else 6.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { app.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
+                Column(Modifier.weight(1f)) {
+                    Text("Inventario › Báscula", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
+                    FitText(if (wide) "Enviar productos a la báscula" else "Enviar a la báscula", if (wide) 24.sp else 21.sp, Modifier.fillMaxWidth(),
+                        fontWeight = FontWeight.ExtraBold, minSize = 17.sp)
+                    if (wide) Text(sub, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else if (last != null) Text(last, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                com.vitrinapos.ui.HelpButton()
+                if (wide) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ImportButton()
+                            Spacer(Modifier.width(10.dp))
+                            if (direct) { FileButton(); Spacer(Modifier.width(10.dp)) }
+                            SendButton(Modifier.height(44.dp))
+                        }
+                        Text(replaceNote, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    }
+                } else {
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Más") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("Traer de la báscula") }, enabled = canImport, onClick = { menu = false; bring() },
+                                leadingIcon = { Icon(Icons.Rounded.FileDownload, null) })
+                            if (direct) DropdownMenuItem(text = { Text("Traer de un archivo") }, enabled = canImport, onClick = { menu = false; pickFile() },
+                                leadingIcon = { Icon(Icons.Rounded.Description, null) })
+                            if (direct) DropdownMenuItem(text = { Text("Compartir archivo (MKPLU)") }, enabled = !saving && toSend > 0, onClick = { menu = false; prepare(true) },
+                                leadingIcon = { Icon(Icons.Rounded.Share, null) })
+                            DropdownMenuItem(text = { Text(if (sendable.isNotEmpty() && sendable.all { it.product.id in picked }) "Desmarcar todos" else "Marcar todos") },
+                                onClick = { menu = false; markAll() }, leadingIcon = { Icon(Icons.Rounded.Check, null) })
+                            DropdownMenuItem(text = { Text("Ajustes de etiquetas") }, onClick = { menu = false; app.open(Screen.ScaleLabels) },
+                                leadingIcon = { Icon(Icons.Rounded.Scale, null) })
+                        }
+                    }
+                }
+            }
+
+            if (wide) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StatCardTone("Productos por peso", weighed.toString(), "$toSend marcados para enviar", null, Modifier.weight(1f))
+                        StatCardTone("Precio cambió", priceCount.toString(), lastSent?.let { "desde el último envío (${Time.shortDate(it.sentAt)})" } ?: "todavía no se ha enviado", 1, Modifier.weight(1f))
+                        StatCardTone("Nuevos", newCount.toString(), "nunca se han enviado", 2, Modifier.weight(1f))
+                        StatCardTone("Sin número de báscula", noCode.toString(), "Vitrina les pone uno solo", null, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        DeskTable(rows, picked, prefix, lastBy, Modifier.weight(1.6f), ::toggle, ::markAll)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ScaleIpCard()
+                            StepsCard(direct)
+                            AlertSwitchCard(priceCount)
+                            LabelsCheckCard(otherUnits)
+                            TipCard(direct)
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCardTone("Precio cambió", priceCount.toString(), "", 1, Modifier.weight(1f))
+                        StatCardTone("Nuevos", newCount.toString(), "", 2, Modifier.weight(1f))
+                    }
+                    PhoneList(rows, picked, ::toggle)
+                    ScaleIpCard()
+                    LabelsCheckCard(otherUnits)
+                    val (fg, bg) = AppTheme.extra.warn to AppTheme.extra.warnSoft
+                    if (!direct) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(14.dp)) {
+                        Icon(Icons.Rounded.Computer, null, Modifier.size(18.dp).padding(top = 2.dp), tint = fg)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Sin la IP, la báscula se carga desde la computadora", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
+                            Text("Comparte el archivo por WhatsApp o correo y ábrelo en MKPLU. Con la IP de la báscula, este celular la manda directo (en el mismo Wi-Fi).",
+                                fontSize = 13.sp, color = fg.copy(alpha = 0.9f))
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 6.dp)) {
+                    SendButton(Modifier.fillMaxWidth().height(50.dp))
+                    Text(replaceNote, fontSize = 12.sp, color = AppTheme.extra.muted, lineHeight = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeskTable(rows: List<ScaleSend.Row>, picked: Set<Long>, prefix: String, last: String?, modifier: Modifier, onToggle: (Long) -> Unit, onAll: () -> Unit) {
+    AppCard(modifier, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Lo que va para la báscula", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1)
+                Text(last ?: "Todavía no se ha enviado nada desde Vitrina", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            StatusTag(ScaleSend.Status.PRICE); Spacer(Modifier.width(6.dp))
+            StatusTag(ScaleSend.Status.NEW); Spacer(Modifier.width(6.dp))
+            StatusTag(ScaleSend.Status.SAME); Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onAll, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Marcar todos", fontWeight = FontWeight.Bold) }
+        }
+        if (rows.isEmpty()) {
+            Text("Todavía no hay productos por peso. En un producto, enciende \"Se vende por peso\" (libra, kilo u onza).", fontSize = 13.sp, color = AppTheme.extra.muted,
+                modifier = Modifier.padding(vertical = 12.dp))
+            return@AppCard
+        }
+        @Composable fun h(t: String, m: Modifier) = Text(t, m, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, maxLines = 1)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(40.dp))
+            h("N.º", Modifier.width(46.dp))
+            h("Nombre en la báscula", Modifier.weight(1f))
+            Box(Modifier.width(140.dp).padding(end = 12.dp), contentAlignment = Alignment.CenterEnd) { h("Precio / lb", Modifier) }
+            h("Vence en", Modifier.width(76.dp))
+            h("Estado", Modifier.width(112.dp))
+        }
+        Divider()
+        rows.forEachIndexed { i, r ->
+            if (i > 0) Divider()
+            val can = r.problem == null
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = can) { onToggle(r.product.id) }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(40.dp)) { Checkbox(r.product.id in picked && can, { onToggle(r.product.id) }, enabled = can) }
+                Box(Modifier.width(46.dp)) { CodeChip(r.code) }
+                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    r.problem?.let { Text(" $it", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1) }
+                }
+                Box(Modifier.width(140.dp).padding(end = 12.dp), contentAlignment = Alignment.CenterEnd) { PriceText(r) }
+                Text(daysText(r.product.shelfDays), Modifier.width(76.dp), fontSize = 13.5.sp, maxLines = 1)
+                Box(Modifier.width(112.dp)) { StatusTag(r.status) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        val first = rows.firstOrNull { it.codeNumber != null }
+        if (first != null) {
+            val code = first.codeNumber!!.toString().padStart(5, '0')
+            Text(buildAnnotatedString {
+                append("El número es el que sale en la etiqueta: $prefix")
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append(code) }
+                append(" = ${first.name}")
+            }, fontSize = 12.5.sp, color = AppTheme.extra.muted)
+        }
+    }
+}
+
+@Composable
+private fun PhoneList(rows: List<ScaleSend.Row>, picked: Set<Long>, onToggle: (Long) -> Unit) {
+    // En el celular, lo que cambió primero.
+    val order = remember(rows) { rows.sortedBy { when (it.status) { ScaleSend.Status.PRICE -> 0; ScaleSend.Status.NEW -> 1; ScaleSend.Status.OTHER -> 2; ScaleSend.Status.SAME -> 3 } } }
+    AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+        if (order.isEmpty()) Text("Todavía no hay productos por peso. En un producto, enciende \"Se vende por peso\".", fontSize = 13.sp, color = AppTheme.extra.muted,
+            modifier = Modifier.padding(vertical = 12.dp))
+        order.forEachIndexed { i, r ->
+            if (i > 0) Divider()
+            val can = r.problem == null
+            Row(Modifier.fillMaxWidth().clickable(enabled = can) { onToggle(r.product.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(r.product.id in picked && can, { onToggle(r.product.id) }, enabled = can, modifier = Modifier.size(36.dp))
+                Spacer(Modifier.width(4.dp))
+                CodeChip(r.code)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(r.problem ?: (if (r.product.shelfDays > 0) "Vence en ${daysText(r.product.shelfDays)}" else "Sin días de vencimiento"),
+                        fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    PriceText(r, big = false)
+                    Spacer(Modifier.height(2.dp))
+                    StatusTag(r.status, short = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepsCard(direct: Boolean) {
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(if (direct) "Con el archivo (si la red falla)" else "Después de preparar el archivo", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        Spacer(Modifier.height(8.dp))
+        @Composable
+        fun Step(n: Int, last: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                    Text(n.toString(), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), content = content)
+            }
+            if (!last) Box(Modifier.fillMaxWidth().padding(start = 40.dp).height(1.dp).background(AppTheme.extra.line))
+        }
+        val muted = AppTheme.extra.muted
+        Step(1) {
+            Text("Abre MKPLU en esta computadora", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("El programa que vino con la báscula", fontSize = 12.5.sp, color = muted)
+        }
+        Step(2) {
+            Text("ARCHIVO → ABRIR", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(buildAnnotatedString {
+                append("Escoge ")
+                withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)) { append(Txp.FILE_NAME) }
+                append(" (en Descargas)")
+            }, fontSize = 12.5.sp, color = muted)
+        }
+        Step(3, last = true) {
+            Text("PLU Up and Down → Descargar PLU", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Con la IP de la báscula (192.168.1.…): listo, la báscula ya tiene los precios", fontSize = 12.5.sp, color = muted)
+        }
+    }
+}
+
+@Composable
+private fun AlertSwitchCard(priceCount: Int) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Avisarme cuando cambie un precio por peso", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("Sale un aviso en Inicio: \"${when (priceCount) { 0 -> "Precios de báscula cambiaron"; 1 -> "1 precio de báscula cambió"; else -> "$priceCount precios de báscula cambiaron" }}\"",
+                    fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(s.scaleAlertOn, { on ->
+                scope.launch { runCatching { app.repo.updateSettings { it.copy(scaleAlertOn = on) } }.onFailure { app.toast(it.message ?: "No se pudo guardar") } }
+            })
+        }
+    }
+}
+
+/** Si la caja todavía no lee bien las etiquetas de esta báscula (22 00001 00079: código de 5 y peso con 2 decimales), lo dice y lo arregla. */
+@Composable
+private fun LabelsCheckCard(otherUnits: Boolean) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    val reads = ScaleSend.readsLabels(s)
+    if (reads && !otherUnits) return
+    val (fg, bg) = infoColors()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(14.dp)) {
+        if (!reads) {
+            Text("La caja todavía no lee estas etiquetas", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
+            Text("La etiqueta trae el código de 5 números y el peso en libras con 2 decimales (${ScaleSend.prefix(s)} 00001 00079 = 0.79 lb).", fontSize = 12.5.sp, color = fg)
+            if (app.can(Permission.SETTINGS)) TextButton(onClick = {
+                scope.launch { runCatching { app.repo.updateSettings { ScaleSend.labelSettings(it) } }.onSuccess { app.toast("Listo: la caja lee las etiquetas de esta báscula") }
+                    .onFailure { app.toast(it.message ?: "No se pudo guardar") } }
+            }, contentPadding = PaddingValues(0.dp)) { Text("Ajustar la caja para esta báscula ›", fontWeight = FontWeight.Bold, color = fg) }
+        }
+        if (otherUnits) {
+            if (!reads) Spacer(Modifier.height(6.dp))
+            Text("La báscula pesa en libras: los productos por kilo u onza van con su precio por libra.", fontSize = 12.5.sp, color = fg)
+        }
+    }
+}
+
+@Composable
+private fun TipCard(direct: Boolean) {
+    val fg = AppTheme.extra.warn
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.warnSoft).padding(14.dp)) {
+        Icon(Icons.Rounded.Lightbulb, null, Modifier.size(18.dp), tint = fg)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text("\"Traer de la báscula\"", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
+            Text(if (direct) "Si la báscula ya tiene productos, Vitrina los lee directo de ella y crea los que faltan con su número, precio y días de vencimiento."
+                else "Si la báscula ya tiene productos, Vitrina los lee del archivo que guardas en MKPLU y los crea con su número, precio y días de vencimiento.",
+                fontSize = 12.5.sp, color = fg.copy(alpha = 0.9f))
+        }
+    }
+}
+
+/** "Traer de la báscula": lo que trae el archivo, qué se crea y qué precio es distinto (el precio se cambia solo si el dueño lo marca). */
+@Composable
+private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    val products by app.repo.products.collectAsState()
+    val plan = remember(parsed, products) { ScaleSend.importPlan(parsed.rows, products) }
+    var setPrices by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val news = plan.count { it.kind == ScaleSend.ImportKind.NEW && it.row.price > 0 }
+    val noPrice = plan.count { it.kind == ScaleSend.ImportKind.NEW && it.row.price <= 0 }
+    val diff = plan.count { it.kind == ScaleSend.ImportKind.PRICE }
+    val same = plan.count { it.kind == ScaleSend.ImportKind.SAME }
+    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxHeight(0.9f), contentAlignment = Alignment.Center) {
+        Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.padding(top = 18.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp)) {
+                    Text("Traer de la báscula", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                    Text("${plan.size} productos en el archivo · $news nuevos · $diff con precio distinto · $same iguales", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    if (parsed.bad > 0 || noPrice > 0) Text(
+                        listOfNotNull(parsed.bad.takeIf { it > 0 }?.let { "$it líneas no se entendieron" }, noPrice.takeIf { it > 0 }?.let { "$it sin precio no se crean" }).joinToString(" · "),
+                        fontSize = 12.5.sp, color = AppTheme.extra.warn,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
+                        plan.forEachIndexed { i, l ->
+                            if (i > 0) Divider()
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CodeChip(l.row.code.toString())
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(l.row.name.ifBlank { "Producto ${l.row.code}" }, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val vp = l.product
+                                    Text(
+                                        when {
+                                            vp == null -> "Se crea por libra" + if (l.row.shelfDays > 0) " · ${daysText(l.row.shelfDays.toLong())}" else ""
+                                            l.kind == ScaleSend.ImportKind.PRICE -> (if (vp.name != l.row.name) "${vp.name} · " else "") + "En Vitrina: ${Money.plain(ScaleSend.lbPrice(vp))}"
+                                            vp.name != l.row.name -> "En Vitrina: ${vp.name}"
+                                            else -> "Ya está en Vitrina"
+                                        },
+                                        fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(if (l.row.price > 0) Money.plain(l.row.price) else "Sin precio", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
+                                    val (fg, bg) = when (l.kind) {
+                                        ScaleSend.ImportKind.NEW -> infoColors()
+                                        ScaleSend.ImportKind.PRICE -> AppTheme.extra.warn to AppTheme.extra.warnSoft
+                                        ScaleSend.ImportKind.SAME -> AppTheme.extra.muted to MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                    }
+                                    Pill(l.kind.label, fg, bg)
+                                }
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    if (diff > 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { setPrices = !setPrices }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(setPrices, { setPrices = it })
+                        Text("Poner en Vitrina el precio de la báscula en ${if (diff == 1) "el que lo tiene distinto" else "los $diff que lo tienen distinto"}", fontSize = 13.5.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancelar") }
+                        Spacer(Modifier.weight(1f))
+                        Button(onClick = {
+                            if (saving) return@Button
+                            saving = true
+                            scope.launch {
+                                runCatching { app.repo.importScaleItems(ScaleSend.importItems(plan, setPrices, s.scaleCodeLen)) }
+                                    .onSuccess { (c, p) ->
+                                        app.toast("Listo: " + listOfNotNull("$c ${if (c == 1) "producto nuevo" else "productos nuevos"}", p.takeIf { it > 0 }?.let { "$it ${if (it == 1) "precio" else "precios"}" }).joinToString(" y "))
+                                        onDismiss()
+                                    }
+                                    .onFailure { saving = false; app.toast(it.message ?: "No se pudo traer de la báscula") }
+                            }
+                        }, enabled = !saving && plan.isNotEmpty(), shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp)) {
+                            Text(if (saving) "Guardando…" else if (news > 0) "Crear $news y traer" else "Traer de la báscula", fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+/** Aviso en Inicio: "4 precios de báscula cambiaron — la báscula todavía imprime el precio viejo". Se quita al preparar el archivo. */
+@Composable
+fun ScaleAlertCard() {
+    val app = LocalAppState.current
+    val s = app.settings
+    if (!s.scaleAlertOn || app.planLock(Screen.ScaleSend) != null || !app.allows(Screen.ScaleSend)) return
+    val products by app.repo.products.collectAsState()
+    val sentList by app.repo.scaleSent.collectAsState()
+    val changed = remember(products, sentList) { ScaleSend.priceChanged(products, sentList.associateBy { it.productId }) }
+    if (changed.isEmpty()) return
+    val fg = AppTheme.extra.warn
+    AppCard(onClick = { app.open(Screen.ScaleSend) }, color = AppTheme.extra.warnSoft) {
+        Row {
+            Icon(Icons.Rounded.Scale, null, Modifier.size(20.dp).padding(top = 1.dp), tint = fg)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (changed.size == 1) "1 precio de báscula cambió" else "${changed.size} precios de báscula cambiaron", fontWeight = FontWeight.Bold, color = fg)
+                Text("${ScaleSend.namesText(changed.map { it.fullNameText() })}. La báscula todavía imprime el precio viejo.", fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+                Spacer(Modifier.height(4.dp))
+                Text("Enviar a la báscula ›", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+private fun com.vitrinapos.db.Product.fullNameText() = if (variantName.isBlank()) name else "$name · $variantName"
+
+/**
+ * La báscula en la red: su IP (de todo el negocio) y "Probar conexión" (abre y cierra la sesión). Con la IP puesta, los
+ * productos se mandan directo, sin MKPLU.
+ */
+@Composable
+fun ScaleIpCard() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    var ip by remember(s.scaleIp) { mutableStateOf(s.scaleIp) }
+    var testing by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Pair<Boolean, String>?>(ScaleSendPreview.ipResult) }
+    val problem = ScaleSend.ipProblem(ip)
+    val changed = ip.trim() != s.scaleIp
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Text("Báscula en la red", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        Text("Con su IP, Vitrina le manda los productos directo, sin MKPLU. La báscula y este equipo deben estar en la misma red (192.168.1.x).",
+            fontSize = 12.5.sp, color = AppTheme.extra.muted)
+        Spacer(Modifier.height(8.dp))
+        com.vitrinapos.ui.components.TextInput(ip, { v -> ip = v.filter { it.isDigit() || it == '.' }.take(15); result = null }, "IP de la báscula",
+            keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, placeholder = "192.168.1.150", error = problem)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (changed) Button(onClick = {
+                scope.launch {
+                    runCatching { app.repo.updateSettings { it.copy(scaleIp = ip.trim()) } }
+                        .onSuccess { app.toast(if (ip.isBlank()) "Sin IP: se usa el archivo para MKPLU" else "IP guardada") }
+                        .onFailure { app.toast(it.message ?: "No se pudo guardar") }
+                }
+            }, enabled = problem == null, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(42.dp)) { Text("Guardar", fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = {
+                if (testing) return@OutlinedButton
+                testing = true; result = null
+                scope.launch {
+                    result = runCatching { RongtaNet(ip.trim()).test() }.fold({ true to "✓ Báscula conectada" }, { false to (it.message ?: RongtaNet.NO_ANSWER) })
+                    testing = false
+                }
+            }, enabled = ip.isNotBlank() && problem == null && !testing, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(42.dp)) {
+                Text(if (testing) "Probando…" else "Probar conexión", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+        result?.let { (ok, msg) ->
+            Spacer(Modifier.height(8.dp))
+            Text(msg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (ok) AppTheme.extra.ok else AppTheme.extra.danger,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ok) AppTheme.extra.okSoft else AppTheme.extra.dangerSoft)
+                    .padding(horizontal = 12.dp, vertical = 8.dp))
+        }
+    }
+}
+
+/** "Enviando 14 productos… 6/14" y cómo terminó; si falla, ofrece el archivo. */
+@Composable
+private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Unit) {
+    val running = job.result == null && job.error == null
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!running) onClose() },
+        icon = { Icon(Icons.Rounded.Scale, null, tint = if (job.error != null) AppTheme.extra.danger else MaterialTheme.colorScheme.primary) },
+        title = { Text(job.result?.let { "Listo" } ?: if (job.error != null) "No se pudo" else if (job.reading) "Traer de la báscula" else "Enviar a la báscula") },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                when {
+                    job.result != null -> Text(job.result, fontSize = 15.sp)
+                    job.error != null -> {
+                        Text(job.error, fontSize = 15.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(if (job.reading) "También puedes traerlos del archivo guardado en MKPLU." else "Mientras tanto, puedes usar el archivo para MKPLU.",
+                            fontSize = 13.sp, color = AppTheme.extra.muted)
+                    }
+                    else -> {
+                        Text(if (job.reading) job.title + (if (job.done > 0) " ${job.done}" else "") else "${job.title} ${job.done}/${job.total}", fontSize = 15.sp)
+                        Spacer(Modifier.height(12.dp))
+                        if (job.total > 0) androidx.compose.material3.LinearProgressIndicator(progress = { job.done / job.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                        else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(8.dp))
+                        Text("No apagues la báscula ni cierres esta pantalla.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!running) Button(onClick = onClose, shape = RoundedCornerShape(12.dp)) { Text(if (job.result != null) "Entendido" else "Cerrar") }
+        },
+        dismissButton = {
+            if (job.error != null) TextButton(onClick = onFile) { Text(if (job.reading) "Abrir un archivo" else "Preparar archivo") }
+        },
+    )
+}

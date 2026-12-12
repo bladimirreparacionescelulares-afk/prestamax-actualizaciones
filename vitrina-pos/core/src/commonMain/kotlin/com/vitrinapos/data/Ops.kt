@@ -414,6 +414,20 @@ sealed class Op {
     data class VoidPurchase(val id: Long, val reason: String, val user: String) : Op()
 
     /**
+     * Enviar productos a la báscula de etiquetas (62): anota lo que se mandó de cada producto (número, nombre, precio por
+     * libra y días) para saber después qué cambió. A los que no tenían número de báscula se les pone el que va en el archivo.
+     */
+    @Serializable @SerialName("scaleSent")
+    data class MarkScaleSent(val items: List<ScaleSentItem>, val user: String = "") : Op()
+
+    /**
+     * "Traer de la báscula": crea como productos por peso los que la báscula tiene y Vitrina no (por su número), pone el
+     * precio de la báscula en los que el dueño confirmó y anota lo que tiene la báscula. Devuelve {created, prices}.
+     */
+    @Serializable @SerialName("scaleImport")
+    data class ImportScaleItems(val items: List<ScaleImportItem>, val user: String = "") : Op()
+
+    /**
      * Entrar mercancía desde la factura del suplidor (61): de una vez, el suplidor (si no estaba, se crea con el RNC de la
      * factura), los productos nuevos, los precios nuevos, lo que se recuerda de cada artículo y la compra con el e-NCF de la
      * factura (para el 606), a contado o a crédito (Por pagar). La factura queda unida a la compra: entra una sola vez.

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
@@ -124,6 +125,7 @@ fun InventoryScreen() {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val allProducts by app.repo.products.collectAsState()
+    val scaleSent by app.repo.scaleSent.collectAsState()
     // Áreas del negocio: las existencias son las mismas (es el mismo local); solo se filtra la vista y el valor por área.
     val areas by app.repo.areas.collectAsState()
     val st = app.settings
@@ -166,6 +168,12 @@ fun InventoryScreen() {
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
                 if (canStock) add(Triple(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale") to { app.open(Screen.StockMoves) })
                 if (canBuy) add(Triple(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir") to { app.open(Screen.Reorder) })
+                // Báscula de etiquetas: enviar los precios por peso (sale si hay productos por peso; sin el módulo, con su candado adentro).
+                if (app.allows(Screen.ScaleSend) && allProducts.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) }) {
+                    val sentList = scaleSent.associateBy { it.productId }
+                    val changed = com.vitrinapos.data.ScaleSend.priceChanged(allProducts, sentList).size
+                    add(Triple(Icons.Rounded.Scale, "Báscula", if (changed > 0) "$changed ${if (changed == 1) "precio cambió" else "precios cambiaron"}: enviar" else "Enviar productos a la báscula") to { app.open(Screen.ScaleSend) })
+                }
                 if (canStock) {
                     val pending = app.repo.transfers.value.count { it.status == com.vitrinapos.data.TransferStatus.IN_TRANSIT && it.toBranch == app.repo.branchId }
                     add(Triple(Icons.Rounded.LocalShipping, "Transferencias", if (pending > 0) "$pending por recibir aquí" else "Pasar mercancía a otra sucursal") to { app.open(Screen.Transfers) })

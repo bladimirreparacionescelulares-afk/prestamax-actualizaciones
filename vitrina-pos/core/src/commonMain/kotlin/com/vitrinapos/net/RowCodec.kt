@@ -246,6 +246,8 @@ object RowCodec {
         // Lo que Vitrina recuerda de los artículos de cada suplidor (61): producto y unidades por empaque.
         t("supplierItem", "key" to S, "supplierRnc" to S, "itemKey" to S, "label" to S, "productId" to L, "packQty" to D, "packName" to S,
             "uses" to L, "byUser" to S, "updatedAt" to L, key = "key"),
+        // Enviar productos a la báscula de etiquetas (62): lo último que se mandó de cada producto.
+        t("scaleSent", "productId" to L, "code" to S, "name" to S, "price" to L, "shelfDays" to L, "sentAt" to L, "byUser" to S, key = "productId"),
         // Áreas del negocio (58): colmado y ferretería en el mismo local, con un solo RNC.
         t("area", "id" to L, "name" to S, "color" to L, "icon" to S, "sort" to L, "active" to L, "createdAt" to L),
         // Sucursales (2.2) y existencia de cada producto en cada sucursal.

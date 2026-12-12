@@ -1299,6 +1299,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.EnterEcfGoods -> JsonPrimitive(enterEcfGoodsLocal(op, now))
                     is Op.UndoEcfGoods -> { undoEcfGoodsLocal(op, now); JsonNull }
                     is Op.MarkEcfExpense -> { markEcfExpenseLocal(op, now); JsonNull }
+                    is Op.MarkScaleSent -> JsonPrimitive(markScaleSentLocal(op, now))
+                    is Op.ImportScaleItems -> importScaleLocal(op, now)
                     is Op.MoveStock -> JsonPrimitive(moveStockLocal(op, now))
                     is Op.SavePayable -> JsonPrimitive(savePayableLocal(op, now))
                     is Op.IssuePurchaseEcf -> JsonPrimitive(issuePurchaseLocal(op, now))
@@ -3445,6 +3447,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
             }
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
+            is Op.MarkScaleSent -> "Envió productos a la báscula" to "${op.items.size} ${if (op.items.size == 1) "producto" else "productos"}" +
+                (op.items.singleOrNull()?.let { ": ${it.name} ${m(it.price)}" } ?: "")
+            is Op.ImportScaleItems -> "Trajo productos de la báscula" to join(
+                op.items.count { it.productId == null }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "nuevo" else "nuevos"}" },
+                op.items.count { it.setPrice }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "precio" else "precios"}" },
+            ).ifBlank { "${op.items.size} productos" }
             is Op.SetProductPrices -> "Puso precios" to "${op.prices.size} ${if (op.prices.size == 1) "producto" else "productos"}" + (op.prices.singleOrNull()?.let { c -> prod(c.id)?.let { ": ${it.fullName} ${m(it.price)} → ${m(c.price)}" } } ?: "")
             is Op.SetProductsTax -> "Cambió el ITBIS" to "${op.ids.size} productos a ${if (op.taxable) Itbis.label(op.rate ?: currentSettings().taxRate) else "Exento"}"
             is Op.AdjustStock -> prod(op.productId)?.let { "Ajustó existencias" to join("${it.fullName}: ${it.stock.fmtQty()} → ${op.newStock.fmtQty()}", op.note) }
@@ -3651,7 +3659,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "areasOn" -> "áreas del negocio"; "areaTicket" -> "nombre del área en el ticket"; "areaDeviceOnly" -> "cada caja vende solo su área"
         "areaUserOnly" -> "cada empleado ve solo su área"; "areaDefault" -> "productos sin área van a"; "areaDevices" -> "el área de cada equipo"
         "tvArea" -> "el área de la pantalla para clientes"
-        else -> if (k.startsWith("tv")) "pantalla para clientes" else k
+        "scaleAlertOn" -> "aviso de precios de báscula"; "scaleIp" -> "IP de la báscula"
+        else -> if (k.startsWith("scale")) "etiquetas de báscula" else if (k.startsWith("tv")) "pantalla para clientes" else k
     }
 
     private fun addUnitsLocal(op: Op.AddUnits, now: Long) {
@@ -6233,6 +6242,79 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun answerReceivedEcf(id: Long, approve: Boolean, reason: String) { run(Op.AnswerReceivedEcf(id, approve, reason.trim(), userName)) }
     /** "Aceptar de todos modos" una factura recibida que no se pudo confirmar con la DGII: pasa a cuentas por pagar y al 606. */
     suspend fun acceptReceivedEcfAnyway(id: Long) { run(Op.AnswerReceivedEcf(id, true, "", userName, acceptUnverified = true)) }
+
+    // ---------- Enviar productos a la báscula de etiquetas (62) ----------
+
+    /** Lo último que se mandó a la báscula de cada producto. */
+    val scaleSent: StateFlow<List<com.vitrinapos.db.ScaleSent>> = screenList {
+        db.scaleSentQueries.all().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, db.scaleSentQueries.all().executeAsList())
+    }
+
+    /** Anota lo que se mandó a la báscula (y el número de báscula de los que no tenían). Devuelve cuántos. */
+    suspend fun markScaleSent(items: List<ScaleSentItem>) { run(Op.MarkScaleSent(items, userName)) }
+
+    /** "Traer de la báscula": crea los que faltan y pone los precios confirmados. Devuelve (creados, precios). */
+    suspend fun importScaleItems(items: List<ScaleImportItem>): Pair<Int, Int> {
+        val r = run(Op.ImportScaleItems(items, userName)) as? JsonObject
+        return (r?.get("created")?.jsonPrimitive?.intOrNull ?: 0) to (r?.get("prices")?.jsonPrimitive?.intOrNull ?: 0)
+    }
+
+    private fun markScaleSentLocal(op: Op.MarkScaleSent, now: Long): Int {
+        if (op.items.isEmpty()) throw RuleException("Marca por lo menos un producto")
+        val active = db.productQueries.selectActive().executeAsList()
+        var n = 0
+        for (i in op.items.distinctBy { it.productId }) {
+            val p = db.productQueries.selectById(i.productId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: continue
+            val code = i.code.trim()
+            val num = code.toIntOrNull()?.takeIf { it in 1..Txp.MAX_CODE && code.length <= 6 } ?: throw RuleException("${p.name}: el número de báscula no es válido")
+            if (p.scaleCode.isBlank()) {
+                // Sin número: se le pone el del archivo, si ningún otro lo tiene (otro equipo pudo usarlo mientras tanto).
+                active.firstOrNull { it.id != p.id && it.scaleCode.toIntOrNull() == num }
+                    ?.let { throw RuleException("El número de báscula $code ya lo tiene \"${it.name}\". Vuelve a preparar el archivo.") }
+                db.productQueries.setScale(code, p.shelfDays, p.id)
+            } else if (p.scaleCode.toIntOrNull() != num) throw RuleException("${p.name} cambió de número de báscula. Vuelve a preparar el archivo.")
+            db.scaleSentQueries.upsert(p.id, code, i.name.take(60), i.price.coerceAtLeast(0), i.shelfDays.coerceIn(0, 999).toLong(), now, op.user.take(60))
+            n++
+        }
+        return n
+    }
+
+    private fun importScaleLocal(op: Op.ImportScaleItems, now: Long): JsonElement {
+        if (op.items.isEmpty()) throw RuleException("El archivo no trae productos")
+        val len = currentSettings().scaleCodeLen.coerceIn(4, 6)
+        var created = 0
+        var prices = 0
+        for (i in op.items.distinctBy { it.code.toIntOrNull() }) {
+            val num = i.code.trim().toIntOrNull()?.takeIf { it in 1..Txp.MAX_CODE } ?: continue
+            val active = db.productQueries.selectActive().executeAsList()
+            val p = i.productId?.let { id -> db.productQueries.selectById(id).executeAsOneOrNull()?.takeIf { it.active == 1L } }
+                ?: active.firstOrNull { it.scaleCode.toIntOrNull() == num }
+            val id = if (p != null) {
+                if (i.setPrice && i.price > 0) {
+                    val price = ScaleSend.fromLb(i.price, p.unit)
+                    if (price != p.price) {
+                        db.productQueries.update(p.name, p.code, p.categoryId, p.supplierId, p.cost, price, p.minStock, p.unit, p.taxable, p.trackStock,
+                            p.imagePath, p.description, maxOf(now, p.createdAt + 1), p.id)
+                        prices++
+                    }
+                }
+                p.id
+            } else {
+                if (i.price <= 0) continue
+                val name = Txp.cleanName(i.name).ifBlank { "Producto ${i.code.trim()}" }
+                created++
+                saveProductLocal(Op.SaveProduct(ProductDraft(
+                    id = null, name = name, code = "", categoryId = null, supplierId = null, cost = 0, price = i.price, initialStock = 0.0, minStock = 0.0,
+                    unit = "lb", taxable = true, trackStock = true, imagePath = null, description = "",
+                    scale = ScaleInfo(num.toString().padStart(len, '0'), i.shelfDays.coerceIn(0, 365)), weigh = WeighInfo(quick = true),
+                ), op.user), now)
+            }
+            // Lo que tiene la báscula ahora: así se ve qué cambia después.
+            val code = db.productQueries.selectById(id).executeAsOne().scaleCode
+            db.scaleSentQueries.upsert(id, code, Txp.cleanName(i.name), i.price.coerceAtLeast(0), i.shelfDays.coerceIn(0, 999).toLong(), now, op.user.take(60))
+        }
+        return JsonObject(mapOf("created" to JsonPrimitive(created), "prices" to JsonPrimitive(prices)))
+    }
 
     // ---------- Entrar mercancía desde la factura del suplidor (61) ----------
 

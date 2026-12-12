@@ -465,6 +465,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.PayOnline -> PayOnlineScreen()
         Screen.ScaleLabels -> ScaleLabelsScreen()
         Screen.ScaleDevice -> ScaleDeviceScreen()
+        Screen.ScaleSend -> com.vitrinapos.ui.screens.ScaleSendScreen()
         Screen.Employees -> EmployeesScreen()
         Screen.Accounting -> AccountingScreen()
         Screen.EmployeeAdvances -> AdvancesScreen()

@@ -1,0 +1,343 @@
+package com.vitrinapos.data
+
+import com.vitrinapos.db.Product
+import com.vitrinapos.db.ScaleSent
+import kotlinx.serialization.Serializable
+import kotlin.math.roundToLong
+
+// ================= Enviar productos a la báscula de etiquetas =================
+//
+// La báscula Merkato MK-LPS1 (la misma Rongta RLS1000) se carga con su programa MKPLU: Vitrina prepara el archivo .txp
+// (ARCHIVO → ABRIR en MKPLU y "Descargar PLU"). La etiqueta sale así: 22 00001 00079 7 = prefijo 22, producto 00001,
+// 0.79 lb y el dígito de control. "Traer de la báscula" lee el mismo archivo guardado desde MKPLU.
+
+/**
+ * Lo que se le manda a la báscula de cada producto. [price]: centavos por libra. [lf]: el "código LF" de la báscula; en
+ * Vitrina es el mismo número de báscula (así nunca se contradicen).
+ */
+data class ScaleItem(val code: Int, val name: String, val price: Long, val shelfDays: Int, val lf: Int = code)
+
+/**
+ * Cómo llegan los productos a la báscula: directo por la red ([RongtaNet], con la IP de la báscula) o con un archivo que
+ * se abre en MKPLU ([MkpluFile], el camino de respaldo). La pantalla es la misma.
+ */
+interface ScaleLink {
+    /** Nombre corto para la pantalla ("Archivo para MKPLU"). */
+    val title: String
+    /** Manda los productos; [progress] dice cuántos van de cuántos. */
+    suspend fun send(items: List<ScaleItem>, prefix: String, progress: (Int, Int) -> Unit = { _, _ -> }): ScaleOutput
+}
+
+/** Lo que queda después de enviar: un archivo para guardar o compartir, o productos que ya llegaron a la báscula. */
+sealed class ScaleOutput {
+    class FileToOpen(val name: String, val mime: String, val bytes: ByteArray, val count: Int) : ScaleOutput()
+    data class Sent(val count: Int) : ScaleOutput()
+}
+
+/** El archivo .txp para MKPLU (el único camino probado con la báscula). */
+object MkpluFile : ScaleLink {
+    override val title = "Archivo para MKPLU"
+    override suspend fun send(items: List<ScaleItem>, prefix: String, progress: (Int, Int) -> Unit): ScaleOutput =
+        ScaleOutput.FileToOpen(Txp.FILE_NAME, Txp.MIME, Txp.write(items, prefix), items.size)
+}
+
+/**
+ * El archivo de productos (PLU) de MKPLU: texto separado por tabuladores, una línea por producto con 58 campos, fin de
+ * línea CRLF y letras en windows-1252 (los acentos salen bien en la etiqueta: "Jamón").
+ */
+object Txp {
+    const val FILE_NAME = "vitrina-bascula.txp"
+    const val MIME = "application/octet-stream"
+    const val FIELDS = 58
+    /** Lo que cabe del nombre en la etiqueta. */
+    const val NAME_MAX = 24
+    /** El código de "libra" en la báscula (el único probado). */
+    const val UNIT_LB = "6"
+    /** El número más alto que cabe en los 5 números del código de la etiqueta. */
+    const val MAX_CODE = 99999
+
+    /**
+     * Una línea real de la báscula (la primera del archivo de fábrica): se copia y se cambian solo los campos de abajo, para
+     * que todo lo demás quede como la báscula lo espera.
+     */
+    const val TEMPLATE = "1\tChinese cabbage\t1\t1\t20\t90\t6\t22\t0.000\t15\t0\t0.000\t0\t0\t0\t0\tD0\t0\t0\t\t\t0\t0\t0.0\t0.00\t0\t\t0.0000\t0" +
+        "\t\t\t\t\t\t\t\t\t\t0\t0\t0\t0\t0\t0\t0\t0.00\t0\t0.000\t0.000\t90\t\t0\t0.00\t0\t0\t0\t0.000\t0"
+
+    // Campos (contando desde 1).
+    const val F_PLU = 1
+    const val F_NAME = 2
+    const val F_LF = 3
+    /** El código que sale en el código de barras de la etiqueta (5 números). */
+    const val F_CODE = 4
+    const val F_BARCODE = 5
+    /** Precio por libra en centavos (25000 = 250.00). */
+    const val F_PRICE = 6
+    const val F_UNIT = 7
+    /** Departamento = los 2 primeros números de la etiqueta (22). */
+    const val F_DEPT = 8
+    /** Días para la fecha de vencimiento (empaque + días). */
+    const val F_DAYS = 10
+    const val F_FORMAT = 17
+    /** El precio otra vez. */
+    const val F_PRICE2 = 50
+
+    private val template: List<String> = TEMPLATE.split('\t')
+
+    /** Una línea del archivo (sin el fin de línea). El número del producto va igual en los campos 1, 3 y 4. */
+    fun line(item: ScaleItem, prefix: String): String {
+        val f = template.toMutableList()
+        fun set(n: Int, v: String) { f[n - 1] = v }
+        val code = item.code.toString()
+        set(F_PLU, code)
+        set(F_NAME, cleanName(item.name))
+        set(F_LF, item.lf.toString())
+        set(F_CODE, code)
+        set(F_PRICE, item.price.coerceAtLeast(0).toString())
+        set(F_UNIT, UNIT_LB)
+        if (prefix.length == 2 && prefix.all(Char::isDigit)) set(F_DEPT, prefix)
+        set(F_DAYS, item.shelfDays.coerceIn(0, 999).toString())
+        set(F_PRICE2, item.price.coerceAtLeast(0).toString())
+        return f.joinToString("\t")
+    }
+
+    /** El archivo completo: cada línea con CRLF (también la última, como los de la báscula), en windows-1252. */
+    fun write(items: List<ScaleItem>, prefix: String): ByteArray =
+        Cp1252.encode(items.joinToString("") { line(it, prefix) + "\r\n" })
+
+    /** Una línea leída del archivo de la báscula. [price]: centavos por libra. */
+    data class Row(val plu: Int, val code: Int, val name: String, val price: Long, val shelfDays: Int, val unit: String, val dept: String)
+
+    /** Lo leído: las líneas buenas y cuántas no se entendieron. */
+    data class Parsed(val rows: List<Row>, val bad: Int)
+
+    /** Lee un archivo .txp (el que se guarda desde MKPLU). Las líneas que no se entienden se cuentan y se saltan. */
+    fun parse(bytes: ByteArray): Parsed {
+        val text = Cp1252.decode(bytes).removePrefix("﻿")
+        var bad = 0
+        val rows = text.split('\n').map { it.trimEnd('\r') }.filter { it.isNotBlank() }.mapNotNull { l ->
+            val f = l.split('\t')
+            fun at(n: Int) = f.getOrNull(n - 1)?.trim().orEmpty()
+            val code = at(F_CODE).toIntOrNull()?.takeIf { it > 0 } ?: at(F_PLU).toIntOrNull()?.takeIf { it > 0 }
+            if (f.size < F_DAYS || code == null) { bad++; return@mapNotNull null }
+            val price = at(F_PRICE).let { p -> p.toLongOrNull() ?: p.toDoubleOrNull()?.let { (it * 100).roundToLong() } } ?: 0L
+            Row(at(F_PLU).toIntOrNull() ?: code, code, cleanName(at(F_NAME)), price.coerceAtLeast(0), at(F_DAYS).toIntOrNull()?.coerceIn(0, 999) ?: 0, at(F_UNIT), at(F_DEPT))
+        }
+        return Parsed(rows, bad)
+    }
+
+    /**
+     * El nombre para la etiqueta: sin tabuladores ni saltos de línea, sin espacios de más y de [NAME_MAX] letras como mucho
+     * (cortado en un espacio si se puede). Los acentos se quedan; lo que no existe en windows-1252 se cambia por su letra
+     * sin adorno o por "?".
+     */
+    fun cleanName(name: String): String {
+        val plain = buildString {
+            // Por letra completa (un emoji son dos "char" y va como un solo "?").
+            name.codePoints().forEach { cp ->
+                val ch = String(Character.toChars(cp))
+                val c = ch[0]
+                when {
+                    ch.length == 1 && (c.isWhitespace() || c.isISOControl()) -> append(' ')
+                    ch.length == 1 && Cp1252.fits(c) -> append(c)
+                    else -> {
+                        val base = java.text.Normalizer.normalize(ch, java.text.Normalizer.Form.NFD).filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+                        append(if (base.isNotEmpty() && base.all(Cp1252::fits)) base else "?")
+                    }
+                }
+            }
+        }.replace(Regex(" +"), " ").trim()
+        if (plain.length <= NAME_MAX) return plain
+        val cut = plain.take(NAME_MAX + 1)
+        val space = cut.lastIndexOf(' ')
+        return (if (space >= NAME_MAX / 2) cut.take(space) else plain.take(NAME_MAX)).trimEnd(' ', ',', '.', '-', '·', '/')
+    }
+}
+
+/** windows-1252 a mano (igual en la computadora y en el celular): la parte de 0x80 a 0x9F es la que cambia. */
+object Cp1252 {
+    private val high = charArrayOf(
+        '€', '�', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '�', 'Ž', '�',
+        '�', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '�', 'ž', 'Ÿ',
+    )
+    private val reverse: Map<Char, Int> = high.withIndex().filter { it.value != '�' }.associate { it.value to 0x80 + it.index }
+
+    fun fits(c: Char): Boolean = c.code < 0x80 || c.code in 0xA0..0xFF || c in reverse
+
+    fun encode(s: String): ByteArray = ByteArray(s.length) { i ->
+        val c = s[i]
+        when {
+            c.code < 0x80 || c.code in 0xA0..0xFF -> c.code.toByte()
+            else -> (reverse[c] ?: '?'.code).toByte()
+        }
+    }
+
+    fun decode(b: ByteArray): String = buildString(b.size) {
+        for (x in b) {
+            val v = x.toInt() and 0xFF
+            append(if (v in 0x80..0x9F) high[v - 0x80] else v.toChar())
+        }
+    }
+}
+
+/** Lo que va en "Enviar productos a la báscula": qué cambió desde el último envío y qué se manda. */
+object ScaleSend {
+    enum class Status(val label: String) { PRICE("Precio cambió"), NEW("Nuevo"), OTHER("Cambió"), SAME("Igual") }
+
+    /**
+     * Una fila de la lista. [weighed]: se vende por peso (los que no, salen sin poder marcarse). [code]: su número de
+     * báscula (vacío si todavía no tiene: se le pone uno al preparar). [price]: por libra, como lo cobra la báscula.
+     */
+    data class Row(val product: Product, val weighed: Boolean, val code: String, val name: String, val price: Long, val sent: ScaleSent?, val status: Status) {
+        val codeNumber: Int? get() = code.toIntOrNull()?.takeIf { it in 1..Txp.MAX_CODE }
+        val oldPrice: Long? get() = sent?.price?.takeIf { status == Status.PRICE }
+        /** Por qué no se puede enviar (null si se puede). */
+        val problem: String? get() = when {
+            !weighed -> "no se pesa en la báscula"
+            price <= 0 -> "sin precio"
+            code.isNotBlank() && codeNumber == null -> "el número ${code} no cabe en la etiqueta"
+            else -> null
+        }
+    }
+
+    /** Los 2 primeros números de la etiqueta: el primero de "Empieza con" (22 si no hay ninguno). */
+    fun prefix(s: AppSettings): String = Scale.prefixes(s).firstOrNull() ?: "22"
+
+    /** El precio por libra (la báscula pesa en libras): los productos por kilo u onza se pasan a libra. */
+    fun lbPrice(p: Product): Long = when (Scale.norm(p.unit)) {
+        "kg" -> (p.price / 2.2046226218).roundToLong()
+        "oz" -> p.price * 16
+        else -> p.price
+    }
+
+    /** Al revés: el precio por libra de la báscula en la unidad del producto. */
+    fun fromLb(price: Long, unit: String): Long = when (Scale.norm(unit)) {
+        "kg" -> (price * 2.2046226218).roundToLong()
+        "oz" -> (price / 16.0).roundToLong()
+        else -> price
+    }
+
+    fun scaleName(p: Product): String = Txp.cleanName(p.fullName)
+
+    fun status(p: Product, sent: ScaleSent?): Status {
+        if (sent == null) return Status.NEW
+        if (sent.price != lbPrice(p)) return Status.PRICE
+        val sameCode = sent.code.toIntOrNull() == p.scaleCode.toIntOrNull() && p.scaleCode.isNotBlank()
+        if (!sameCode || sent.name != scaleName(p) || sent.shelfDays != p.shelfDays) return Status.OTHER
+        return Status.SAME
+    }
+
+    /** Los productos de la lista: los que se venden por peso y los que tienen número de báscula. Por número; los sin número al final. */
+    fun rows(products: List<Product>, sent: Map<Long, ScaleSent>): List<Row> = products
+        .filter { it.active == 1L && (Scale.isWeight(it.unit) || it.scaleCode.isNotBlank()) && it.isService == 0L }
+        .map { p ->
+            val weighed = Scale.isWeight(p.unit)
+            Row(p, weighed, p.scaleCode.trim(), scaleName(p), lbPrice(p), sent[p.id], status(p, sent[p.id]))
+        }
+        .sortedWith(compareBy<Row>({ it.code.toIntOrNull() ?: Int.MAX_VALUE }, { it.name.lowercase() }))
+
+    /** Lo que se marca solo: todo lo que se pesa y se puede enviar. */
+    fun defaultPicked(rows: List<Row>): Set<Long> = rows.filter { it.problem == null }.map { it.product.id }.toSet()
+
+    /**
+     * Números para los marcados que no tienen: los siguientes libres (con los ceros del largo de la etiqueta), sin chocar
+     * con ningún producto. Devuelve id → número.
+     */
+    fun assignCodes(rows: List<Row>, picked: Set<Long>, all: List<Product>, len: Int): Map<Long, String> {
+        val used = all.filter { it.active == 1L }.mapNotNull { it.scaleCode.toIntOrNull() }.toMutableSet()
+        val out = LinkedHashMap<Long, String>()
+        for (r in rows) {
+            if (r.product.id !in picked || r.code.isNotBlank() || !r.weighed) continue
+            var n = 1
+            while (n in used) n++
+            used += n
+            out[r.product.id] = n.toString().padStart(len.coerceIn(4, 6), '0')
+        }
+        return out
+    }
+
+    /** Lo que se manda: las filas marcadas que se pueden enviar, con su número (el que tenían o el que se les puso). */
+    fun items(rows: List<Row>, picked: Set<Long>, codes: Map<Long, String>): List<Pair<Row, ScaleItem>> = rows.mapNotNull { r ->
+        if (r.product.id !in picked) return@mapNotNull null
+        val withCode = codes[r.product.id]?.let { r.copy(code = it) } ?: r
+        if (withCode.problem != null) return@mapNotNull null
+        val n = withCode.codeNumber ?: return@mapNotNull null
+        withCode to ScaleItem(n, r.name, r.price, r.product.shelfDays.toInt())
+    }
+
+    /** Lo que se anota como enviado (va en la operación). */
+    fun sentItems(items: List<Pair<Row, ScaleItem>>): List<ScaleSentItem> =
+        items.map { (r, i) -> ScaleSentItem(r.product.id, r.code, i.name, i.price, i.shelfDays) }
+
+    /** Productos por peso cuyo precio cambió desde el último envío (los que la báscula todavía imprime con el precio viejo). */
+    fun priceChanged(products: List<Product>, sent: Map<Long, ScaleSent>): List<Product> =
+        products.filter { p -> p.active == 1L && Scale.isWeight(p.unit) && sent[p.id]?.let { it.price != lbPrice(p) } == true }
+            .sortedWith(compareBy<Product>({ it.scaleCode.toIntOrNull() ?: Int.MAX_VALUE }, { it.name.lowercase() }))
+
+    /** "Queso de freir, Jamón picado y 2 más". */
+    fun namesText(names: List<String>, show: Int = 2): String = when {
+        names.isEmpty() -> ""
+        names.size == 1 -> names[0]
+        names.size <= show + 1 -> names.dropLast(1).joinToString(", ") + " y " + names.last()
+        else -> names.take(show).joinToString(", ") + " y ${names.size - show} más"
+    }
+
+    /** La caja lee bien las etiquetas de esta báscula: prefijo, código de 5 números y peso en libras con 2 decimales. */
+    fun readsLabels(s: AppSettings): Boolean =
+        s.scaleOn && s.scaleCodeLen == 5 && s.scaleMode == Scale.WEIGHT && Scale.norm(s.scaleUnit) == "lb" && s.scaleDecimals == 2
+
+    /** Los ajustes de etiquetas para esta báscula (22 00001 00079 7: 0.79 lb). */
+    fun labelSettings(s: AppSettings): AppSettings =
+        s.copy(scaleOn = true, scaleCodeLen = 5, scaleMode = Scale.WEIGHT, scaleUnit = "lb", scaleDecimals = 2, scalePrefixes = Scale.prefixes(s).ifEmpty { listOf("22") }.joinToString(","))
+
+    // ---------- Traer de la báscula ----------
+
+    enum class ImportKind(val label: String) { NEW("Nuevo"), PRICE("Otro precio"), SAME("Igual") }
+
+    /** Un producto del archivo de la báscula y el de Vitrina con el mismo número (o null: se crea). */
+    data class ImportLine(val row: Txp.Row, val product: Product?, val kind: ImportKind)
+
+    fun importPlan(rows: List<Txp.Row>, products: List<Product>): List<ImportLine> {
+        val byCode = products.filter { it.active == 1L }.mapNotNull { p -> p.scaleCode.toIntOrNull()?.takeIf { it > 0 }?.let { it to p } }.toMap()
+        return rows.distinctBy { it.code }.map { r ->
+            val p = byCode[r.code]
+            ImportLine(r, p, when {
+                p == null -> ImportKind.NEW
+                lbPrice(p) != r.price && r.price > 0 -> ImportKind.PRICE
+                else -> ImportKind.SAME
+            })
+        }
+    }
+
+    /** Lo que va en la operación. [setPrices]: el dueño confirmó poner el precio de la báscula en los que lo tienen distinto. */
+    fun importItems(plan: List<ImportLine>, setPrices: Boolean, len: Int): List<ScaleImportItem> = plan.mapNotNull { l ->
+        if (l.product == null && l.row.price <= 0) return@mapNotNull null
+        ScaleImportItem(
+            code = l.row.code.toString().padStart(len.coerceIn(4, 6), '0'), name = l.row.name, price = l.row.price, shelfDays = l.row.shelfDays,
+            productId = l.product?.id, setPrice = setPrices && l.kind == ImportKind.PRICE,
+        )
+    }
+
+    /** Lo que no cuadra en la IP de la báscula (null si está bien o vacía: sin IP se usa el archivo). */
+    fun ipProblem(ip: String): String? {
+        val t = ip.trim()
+        if (t.isEmpty()) return null
+        val parts = t.split('.')
+        val ok = parts.size == 4 && parts.all { p -> p.isNotEmpty() && p.length <= 3 && p.all(Char::isDigit) && p.toInt() in 0..255 }
+        return if (ok) null else "Escribe la IP con 4 números separados por puntos, como 192.168.1.150"
+    }
+
+    /** La báscula tiene IP: se manda directo por la red. */
+    fun hasIp(s: AppSettings) = s.scaleIp.isNotBlank() && ipProblem(s.scaleIp) == null
+
+    fun needsNewPrincipal(op: Op) = op is Op.MarkScaleSent || op is Op.ImportScaleItems
+
+    fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para enviar productos a la báscula"
+}
+
+/** Lo que se mandó a la báscula de un producto: su número, nombre, precio por libra y días que dura. */
+@Serializable
+data class ScaleSentItem(val productId: Long, val code: String, val name: String, val price: Long, val shelfDays: Int)
+
+/** Un producto traído del archivo de la báscula. [productId]: el de Vitrina con el mismo número (null = se crea). */
+@Serializable
+data class ScaleImportItem(val code: String, val name: String, val price: Long, val shelfDays: Int, val productId: Long? = null, val setPrice: Boolean = false)
