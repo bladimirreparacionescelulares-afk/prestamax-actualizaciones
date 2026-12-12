@@ -93,7 +93,7 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
     fun repo(businessId: Long): Repository {
         synchronized(open) { open[businessId]?.let { return it } }
         // Se abre fuera del candado general: solo espera quien pide este mismo negocio.
-        synchronized(opening.computeIfAbsent(businessId) { Any() }) {
+        synchronized(lockOf(businessId)) {
             synchronized(open) { open[businessId]?.let { return it } }
             val r = Repository(ServerPlatform(dir(businessId), masterKey), keepLists = false)
             runCatching { onOpen(businessId, r) }
@@ -124,6 +124,15 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
     }
 
     private fun closeAll(list: List<Repository>) = list.forEach { runCatching { it.close() } }
+
+    /** El candado de un negocio: abrirlo, restaurarlo o reemplazar su base (solo espera quien pide ese mismo negocio). */
+    private fun lockOf(businessId: Long): Any = opening.computeIfAbsent(businessId) { Any() }
+
+    /**
+     * Saca la base del negocio de las abiertas y la cierra. Se cierra fuera del candado general: cerrar espera a que
+     * termine lo que esa base estaba guardando, y mientras tanto los demás negocios siguen trabajando (incidente del 11/12).
+     */
+    private fun closeOpen(businessId: Long) { synchronized(open) { open.remove(businessId) }?.let { runCatching { it.close() } } }
 
     /** Usa la base del negocio sin que se cierre mientras tanto (el envío a la DGII). */
     fun <T> use(businessId: Long, block: (Repository) -> T): T {
@@ -161,7 +170,11 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
         root.listFiles()?.filter { it.isDirectory && it.name.startsWith("negocio-") && File(it, "dgii.pendiente").exists() }
             ?.mapNotNull { it.name.removePrefix("negocio-").toLongOrNull() } ?: emptyList()
 
-    override fun close() = synchronized(open) { open.values.forEach { runCatching { it.close() } }; open.clear() }
+    override fun close() {
+        // Se sacan todas de una vez y se cierran fuera del candado general.
+        val all = synchronized(open) { open.values.toList().also { open.clear() } }
+        closeAll(all)
+    }
 
     /** ¿El negocio está recién creado (sin productos ni ventas)? Solo entonces se puede reemplazar con los datos de un equipo. */
     fun isFresh(businessId: Long): Boolean {
@@ -217,8 +230,8 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
     }
 
     /** Pone [file] como la base del negocio (cerrando la que estaba abierta). */
-    private fun swapIn(businessId: Long, file: File) = synchronized(open) {
-        open.remove(businessId)?.let { runCatching { it.close() } }
+    private fun swapIn(businessId: Long, file: File) = synchronized(lockOf(businessId)) {
+        closeOpen(businessId)
         val db = File(dir(businessId), "negocio.db")
         listOf("-wal", "-shm", "-journal").forEach { File(db.path + it).delete() }
         if (!file.renameTo(db)) { file.copyTo(db, overwrite = true); file.delete() }
@@ -231,9 +244,10 @@ class Tenants(private val root: File, private val masterKey: ByteArray, private 
      * Devuelve cuántos comprobantes fiscales posteriores se conservaron.
      * Con [merge] = false (la base actual falta o está dañada) no se mezcla nada de ella: queda la copia tal cual.
      */
-    fun restore(businessId: Long, copy: File, merge: Boolean = true): Int = synchronized(open) {
-        // Se cierra la base abierta para que la actual quede completa en su archivo.
-        open.remove(businessId)?.let { runCatching { it.close() } }
+    fun restore(businessId: Long, copy: File, merge: Boolean = true): Int = synchronized(lockOf(businessId)) {
+        // Se cierra la base abierta para que la actual quede completa en su archivo. Antes esto (y toda la mezcla) se hacía
+        // con el candado general: una restauración larga detenía a todos los negocios. Ahora solo espera este negocio.
+        closeOpen(businessId)
         val current = File(dir(businessId), "negocio.db")
         var kept = 0
         // Primero se pone el esquema de la copia al día; después, todo en una sola conexión (ATTACH vive en su conexión).

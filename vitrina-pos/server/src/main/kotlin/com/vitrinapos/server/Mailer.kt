@@ -58,7 +58,7 @@ class ResendMailer(
             .timeout(Duration.ofSeconds(15))
             .header("Authorization", "Bearer $apiKey").header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body)).build()
-        http.send(req, HttpResponse.BodyHandlers.ofString()).let { it.statusCode() to it.body() }
+        http.sendWithin(req, HttpResponse.BodyHandlers.ofString()).let { it.statusCode() to it.body() }
     }
 
     override fun send(to: String, subject: String, text: String): Boolean {

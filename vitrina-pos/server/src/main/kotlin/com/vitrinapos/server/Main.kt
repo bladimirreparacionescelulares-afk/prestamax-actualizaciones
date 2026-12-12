@@ -1,8 +1,6 @@
 package com.vitrinapos.server
 
 import com.vitrinapos.AppInfo
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.netty.Netty
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.util.Base64
@@ -13,6 +11,8 @@ import java.util.concurrent.TimeUnit
  * DATABASE_URL, DATA_DIR, TOKEN_SECRET, MASTER_KEY, ADMIN_TOKEN, PORT, HOST, RESEND_API_KEY, MAIL_FROM.
  */
 fun main() {
+    // Ktor pone su propio apagado, que espera sin límite a los hilos de red: se apaga solo con el nuestro (con límite).
+    System.setProperty("io.ktor.server.engine.ShutdownHook", "false")
     // Las reglas con hora local (horario del centro de masajes, cierres del día) usan la hora de República Dominicana.
     if (System.getenv("TZ").isNullOrBlank()) java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(Tenants.ZONE))
     val log = LoggerFactory.getLogger("vitrina")
@@ -80,18 +80,31 @@ fun main() {
 
     val port = env("PORT")?.toIntOrNull() ?: 8080
     log.info("Vitrina POS servidor {} en el puerto {}", AppInfo.VERSION, port)
-    val engine = embeddedServer(Netty, port = port, host = env("HOST") ?: "0.0.0.0") { vitrinaApi(server) }
-    // Al apagar (reinicio, actualización): primero deja de recibir pedidos, después para las tareas, espera (hasta 20 s)
-    // al envío a la DGII en curso para que su respuesta quede guardada, y al final cierra las bases.
+    val engine = vitrinaEngine(server, port, env("HOST") ?: "0.0.0.0")
+    val diag = File(config.dataDir, "diagnostico")
+    // Vigía interno (incidente del 11/12): cada 30 s prueba que el servidor conteste, que haya hilos para los pedidos y que la
+    // base central dé conexión. Si algo lleva más de 60 s trabado, deja un volcado de hilos en DATA_DIR/diagnostico.
+    val autovigia = Autovigia(diag, listOf(
+        Autovigia.Check("salud") { selfCheck(port) },
+        Autovigia.Check("pedidos") { server.requests.ping(8_000) },
+        Autovigia.Check("base-central") { control.ping() },
+    ), info = server::diagnostics)
+    // Al apagar (reinicio, actualización): todo en menos de ~20 s y nunca se queda trabado (ver shutdownServer).
     Runtime.getRuntime().addShutdownHook(Thread({
         log.info("Apagando el servidor")
-        runCatching { engine.stop(1_000, 5_000) }
-        runCatching { jobs.stop(5) }
-        runCatching { server.monitor.stop() }
-        runCatching { server.dispatcher?.stop(20) }
-        runCatching { tenants.close() }
-        runCatching { control.close() }
-        log.info("Servidor apagado")
+        shutdownServer(server, engine, jobs, autovigia, diag)
     }, "apagado"))
+    // La primera revisión del vigía interno es a los 30 s (el servidor ya arrancó).
+    autovigia.start()
     engine.start(wait = true)
+}
+
+/** Prueba del vigía interno: pide /salud a este mismo servidor (pasa por el motor de red como un pedido de afuera). */
+private fun selfCheck(port: Int) {
+    val c = java.net.URL("http://127.0.0.1:$port/salud").openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection
+    try {
+        c.connectTimeout = 5_000; c.readTimeout = 8_000
+        if (c.responseCode != 200) throw java.io.IOException("/salud respondió ${c.responseCode}")
+        c.inputStream.use { it.readBytes() }
+    } finally { c.disconnect() }
 }

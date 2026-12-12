@@ -921,8 +921,21 @@
     if (si && !d) stage.appendChild(el("div", "sinred"));
     if (!si && d) d.remove();
   }
+  /**
+   * Pedido con tiempo límite (incidente del 11/12): si el servidor no contesta, la TV no deja pedidos colgados que se
+   * van sumando cada 2 segundos; se corta y se vuelve a intentar en la próxima vuelta.
+   */
+  function pedirConLimite(url, ms) {
+    if (!window.AbortController) return fetch(url, { cache: "no-store" });
+    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, ms);
+    return fetch(url, { cache: "no-store", signal: ctl.signal }).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+  }
+  var datosEnCurso = false, vivoEnCurso = false;
   function pedirDatos() {
-    return fetch(api("datos"), { cache: "no-store" }).then(function (r) {
+    // Uno a la vez: si el anterior todavía no contesta, no se pide otro encima.
+    if (datosEnCurso) return Promise.resolve();
+    datosEnCurso = true;
+    return pedirConLimite(api("datos"), 20000).then(function (r) {
       return r.json().then(function (j) {
         if (r.status === 404) { guardar(GUARDADO, null); aviso("El código cambió", (j.error || "") + " En unos segundos sale para escribirlo."); setTimeout(function () { location.replace("/tv"); }, 12000); throw "fin"; }
         if (r.status === 410) { aviso("Pantalla apagada", j.error || "La pantalla no está activa."); throw "fin"; }
@@ -933,20 +946,22 @@
         if (j.version !== version) { version = j.version; datos = j; gen = !!j.kind && j.kind !== "FARMACIA"; pintar(); video.cargar(j.template === 5 ? [] : j.media, !!j.sound); }
         sinRed(false);
       });
-    }).catch(function (e) { if (e !== "fin") sinRed(true); });
+    }).catch(function (e) { if (e !== "fin") sinRed(true); }).then(function () { datosEnCurso = false; });
   }
   function pedirVivo() {
     // Con solo video (plantilla 4) o los precios no se muestra la compra: no se pide. El turno y el llamado a caja sí.
     var compra = datos && datos.template !== 4 && datos.template !== 5 && datos.cart;
     if (!datos || (!compra && !datos.calls && !datos.turns)) return Promise.resolve();
-    return fetch(api("vivo"), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (vivoEnCurso) return Promise.resolve();
+    vivoEnCurso = true;
+    return pedirConLimite(api("vivo"), 8000).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j) return;
       pintarLlamado(j.call || null);
       if (!compra && !datos.turns) return;
       var antes = JSON.stringify(vivo);
       vivo = { cart: compra ? j.cart || null : null, turn: j.turn || 0, turnAt: j.turnAt || 0 };
       if (JSON.stringify(vivo) !== antes) { pintarVivo(); acomodarTodo(); }
-    }).catch(function () {});
+    }).catch(function () {}).then(function () { vivoEnCurso = false; });
   }
 
   // ---------- Vender y cobrar en caja: "PASE A CAJA · P-0157 · Juan M." unos segundos sobre los anuncios ----------

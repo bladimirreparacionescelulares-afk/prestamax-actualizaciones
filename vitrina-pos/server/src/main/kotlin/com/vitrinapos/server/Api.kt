@@ -131,7 +131,11 @@ internal class AdminFiscal(val on: Boolean, val env: String, val pending: Int, v
 
 @Serializable data class RestoreRequest(val day: String, val fromCloud: Boolean = false, val confirm: String = "")
 
-class VitrinaServer(val config: Config, val control: ControlStore, val tenants: Tenants, val mailer: Mailer, val backups: Backups? = null) {
+class VitrinaServer(
+    val config: Config, val control: ControlStore, val tenants: Tenants, val mailer: Mailer, val backups: Backups? = null,
+    /** Pedidos que se atienden a la vez (ver [RequestPool]; las pruebas usan menos). */
+    private val requestThreads: Int = 96,
+) {
     private val log = LoggerFactory.getLogger("vitrina")
 
     /** Cobro del servicio (2.8). */
@@ -154,6 +158,17 @@ class VitrinaServer(val config: Config, val control: ControlStore, val tenants: 
 
     /** Vender y cobrar en caja: los pedidos que vencen se anulan solos. */
     val orderExpiry by lazy { OrderExpiry(tenants) }
+
+    /** Hilos donde se atienden los pedidos (fuera de los hilos de red de Netty; incidente del 11/12). */
+    val requests by lazy { RequestPool(requestThreads) }
+
+    /** El servidor se está apagando: los equipos que esperan cambios (/v1/cambios) reciben su respuesta ya. */
+    val stopping = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Datos para el volcado de hilos y el registro: conexiones a PostgreSQL, hilos de pedidos y bases abiertas. */
+    fun diagnostics(): String = listOf(
+        control.poolStats(), requests.stats(), "Bases de negocios abiertas: ${tenants.openCount()}",
+    ).joinToString("\n")
 
     /** La versión más nueva publicada de la app (las entregas de GitHub). Las pruebas la cambian. */
     var latestPublished: suspend () -> String? = { Sitio.latestVersion() }
@@ -592,7 +607,16 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     val log = LoggerFactory.getLogger("api")
     val loginLimit = RateLimiter(10)
     val mailLimit = RateLimiter(3)
+    /** El aviso de "sin conexión libre" sale en el registro a lo más 6 veces por minuto (no lo llena si dura). */
+    val busyLog = RateLimiter(6)
 
+    // Cada pedido se atiende en los hilos de pedidos, nunca en los de red de Netty (incidente del 11/12: con uno o dos
+    // hilos de red, un pedido trabado en la base o en un banco dejaba sin respuesta a todos). /salud se queda en el hilo
+    // de red a propósito: es liviano (no toca ninguna base) y así dice si el motor de red sigue vivo.
+    intercept(io.ktor.server.application.ApplicationCallPipeline.Setup) {
+        if (call.request.path() == "/salud") proceed()
+        else kotlinx.coroutines.withContext(s.requests.dispatcher) { proceed() }
+    }
     install(ContentNegotiation) { json(Json(Op.json) { explicitNulls = false }) }
     install(CallLogging) { level = Level.INFO; filter { !it.request.path().startsWith("/salud") } }
     // Los formularios públicos (crear cuenta, entrar, reservar) son pequeños: un pedido enorme se corta antes de leerlo.
@@ -613,6 +637,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         // Un número mal escrito en la dirección no debe mostrar detalles internos.
         exception<NumberFormatException> { call, _ -> call.respond(HttpStatusCode.BadRequest, ErrorBody(error = "Pedido no válido")) }
         exception<IllegalArgumentException> { call, e -> call.respond(HttpStatusCode.BadRequest, ErrorBody(error = e.message ?: "Pedido no válido")) }
+        // No hubo una conexión libre a la base central a tiempo: "ocupado" (el equipo reintenta) en vez de quedarse esperando.
+        exception<java.sql.SQLTransientConnectionException> { call, e ->
+            if (busyLog.allow("ocupado")) log.warn("Sin conexión libre a PostgreSQL en {}: {}. {}", call.request.path(), e.message, s.diagnostics())
+            call.response.headers.append(io.ktor.http.HttpHeaders.RetryAfter, "5")
+            call.respond(HttpStatusCode.ServiceUnavailable, ErrorBody(error = "El servidor está muy ocupado en este momento. Inténtalo otra vez en unos segundos."))
+        }
         exception<Throwable> { call, e ->
             log.error("Error en {}", call.request.path(), e)
             call.respond(HttpStatusCode.InternalServerError, ErrorBody(error = "Error en el servidor. Inténtalo de nuevo."))
@@ -960,8 +990,9 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val since = call.request.queryParameters["desde"]?.toLongOrNull() ?: 0
                 // Pedidos que pasaron su hora: se vencen antes de mandar los cambios (la caja lo ve al momento).
                 s.orderExpiry.touch(ctx.claims.business, repo)
-                if (call.request.queryParameters["esperar"] == "1" && repo.maxSeq() <= since) {
-                    withTimeoutOrNull(25_000) { repo.changeSignal.first { it > since } }
+                if (call.request.queryParameters["esperar"] == "1" && repo.maxSeq() <= since && !s.stopping.value) {
+                    // Espera sin ocupar ningún hilo (se suspende) hasta un cambio, 25 s o que el servidor se apague.
+                    withTimeoutOrNull(25_000) { kotlinx.coroutines.flow.combine(repo.changeSignal, s.stopping) { seq, stop -> seq > since || stop }.first { it } }
                 }
                 val limit = 400L
                 // Primera descarga de un equipo: sin el historial viejo (2.7f). Lo pide después, al abrirlo.

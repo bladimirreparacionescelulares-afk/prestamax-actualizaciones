@@ -531,38 +531,94 @@ else
 fi
 COPIAS
 
-# Vigía (2.7g): cada 5 minutos mira si el servidor responde. Si no, avisa por correo (al correo guardado en el
-# panel → Vigilancia), intenta reiniciarlo y avisa cuando vuelve. Un servidor caído no puede avisar de sí mismo.
+# Vigía (2.7g; renovado tras el incidente del 11/12): cada minuto mira si el servidor responde. Con 3 fallas seguidas
+# guarda un volcado de hilos (para saber por qué se trabó), avisa por correo (al correo guardado en el panel →
+# Vigilancia), lo reinicia y avisa cuando vuelve. Un servidor caído no puede avisar de sí mismo.
+# Este instalador lo vuelve a escribir cada vez que se ejecuta (también con vitrina-actualizar): así llega a los servidores
+# que ya existen en su próxima actualización.
 mkdir -p /var/lib/vitrina-vigia
+install -d -o vitrina -g vitrina -m 750 "$DATOS/diagnostico"
 poner_comando vitrina-vigia <<'VIGIA'
 #!/usr/bin/env bash
-ENVF=/etc/vitrina/vitrina.env
-DATOS=/var/lib/vitrina
-EST=/var/lib/vitrina-vigia
+# Vigía de Vitrina POS (lo pone el instalador). Las variables VIGIA_* solo las usan las pruebas.
+ENVF=${VIGIA_ENVF:-/etc/vitrina/vitrina.env}
+DATOS=${VIGIA_DATOS:-/var/lib/vitrina}
+EST=${VIGIA_EST:-/var/lib/vitrina-vigia}
+CANDADO=${VIGIA_CANDADO:-/run/vitrina-actualizar.lock}
+URL=${VIGIA_URL:-http://127.0.0.1:8080/salud}
+FALLAS=${VIGIA_FALLAS:-3}
+MIN_ARRANQUE=${VIGIA_MIN_ARRANQUE:-120}
+DIAG="$DATOS/diagnostico"
+# Las fechas de los correos y de los archivos, en hora de República Dominicana (el Droplet está en UTC).
+export TZ=America/Santo_Domingo
 mkdir -p "$EST"
-KEY=$(sed -n 's/^RESEND_API_KEY=//p' "$ENVF")
-FROM=$(sed -n 's/^MAIL_FROM=//p' "$ENVF"); FROM=${FROM:-Vitrina POS <no-responder@facturaprord.online>}
+KEY=$(sed -n 's/^RESEND_API_KEY=//p' "$ENVF" 2>/dev/null)
+FROM=$(sed -n 's/^MAIL_FROM=//p' "$ENVF" 2>/dev/null); FROM=${FROM:-Vitrina POS <no-responder@facturaprord.online>}
 TO=$(tr -d '[:space:]' < "$DATOS/vigia.correo" 2>/dev/null)
+fecha() { date -d "@$(( $1 / 1000 ))" '+%d/%m/%Y a las %H:%M'; }
+# El texto va con \n (salto de línea en JSON); las comillas se escapan.
 correo() {
   [ -n "$KEY" ] && [ -n "$TO" ] || return 0
+  local asunto=${1//\"/\\\"} texto=${2//\"/\\\"}
   curl -fsS -m 20 https://api.resend.com/emails -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-    -d "$(printf '{"from":"%s","to":["%s"],"subject":"%s","text":"%s"}' "$FROM" "$TO" "$1" "$2")" >/dev/null || true
+    -d "$(printf '{"from":"%s","to":["%s"],"subject":"%s","text":"%s"}' "$FROM" "$TO" "$asunto" "$texto")" >/dev/null || true
 }
-if curl -fs -m 15 http://127.0.0.1:8080/salud >/dev/null; then
+# Volcado de hilos del servidor trabado, antes de reiniciarlo. Con jcmd si está instalado; si no (el servidor usa solo el
+# JRE), kill -3 hace que Java escriba el volcado en su registro y de ahí se copia. Se quedan los 10 últimos.
+volcado() {
+  local pid=$1 f desde
+  install -d -o vitrina -g vitrina -m 750 "$DIAG" 2>/dev/null || mkdir -p "$DIAG"
+  f="$DIAG/vigia-$(date '+%Y-%m-%d_%H-%M-%S').txt"
+  { echo "Volcado de hilos tomado por el vigía antes de reiniciar el servidor ($(date '+%d/%m/%Y %H:%M:%S'), hora de RD)"
+    echo "Proceso: ${pid:-ninguno}"; echo; } > "$f"
+  if [ "${pid:-0}" -gt 0 ] 2>/dev/null; then
+    if command -v jcmd >/dev/null 2>&1 && timeout 20 runuser -u vitrina -- jcmd "$pid" Thread.print -l >> "$f" 2>&1; then
+      :
+    else
+      desde=$(date '+%Y-%m-%d %H:%M:%S')
+      echo "(Sin jcmd: volcado con kill -3, copiado del registro del servicio)" >> "$f"
+      kill -3 "$pid" 2>/dev/null
+      sleep "${VIGIA_ESPERA_VOLCADO:-3}"
+      journalctl -u vitrina --since "$desde" -o cat --no-pager >> "$f" 2>&1
+    fi
+  else
+    echo "El servicio no tenía un proceso en marcha." >> "$f"
+  fi
+  # También los volcados que dejó el vigía interno del servidor (los más nuevos explican mejor).
+  ls -1t "$DIAG"/vigia-*.txt 2>/dev/null | tail -n +11 | xargs -r rm -f
+  echo "$f"
+}
+
+# Se está actualizando o volviendo atrás (vitrina-actualizar y vitrina-revertir tienen este candado): no se revisa.
+if ! flock -n "$CANDADO" true 2>/dev/null; then exit 0; fi
+# El servicio está arrancando o apagándose: tampoco cuenta como falla.
+case "$(systemctl is-active vitrina 2>/dev/null)" in activating|deactivating|reloading) exit 0;; esac
+PID=$(systemctl show -p MainPID --value vitrina 2>/dev/null); PID=${PID:-0}
+if [ "$PID" -gt 0 ] 2>/dev/null; then
+  # Recién arrancado (menos de 2 minutos): puede estar abriendo sus bases.
+  E=$(ps -o etimes= -p "$PID" 2>/dev/null | tr -d '[:space:]')
+  if [ -n "$E" ] && [ "$E" -lt "$MIN_ARRANQUE" ]; then exit 0; fi
+fi
+
+if curl -fs -m 15 "$URL" >/dev/null; then
   if [ -f "$EST/avisado" ]; then
     DESDE=$(cat "$EST/caido" 2>/dev/null || date +%s%3N); AHORA=$(date +%s%3N)
-    correo "Vitrina POS · El servidor volvió a funcionar" "El servidor no respondía desde el $(date -d @$((DESDE/1000)) '+%d/%m a las %H:%M'). Ya responde otra vez."
-    TOKEN=$(sed -n 's/^ADMIN_TOKEN=//p' "$ENVF")
+    correo "Vitrina POS · El servidor volvió a funcionar" "El servidor no respondía desde el $(fecha "$DESDE") (hora de RD). Ya responde otra vez desde el $(fecha "$AHORA").$(cat "$EST/archivo" 2>/dev/null | sed 's/^/\\n\\nEl volcado de hilos de cuando estaba trabado quedó en: /')"
+    TOKEN=$(sed -n 's/^ADMIN_TOKEN=//p' "$ENVF" 2>/dev/null)
     curl -fs -m 15 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-      -d "{\"from\":$DESDE,\"to\":$AHORA}" http://127.0.0.1:8080/admin/v1/vigilancia/caida >/dev/null || true
+      -d "{\"from\":$DESDE,\"to\":$AHORA}" "${URL%/salud}/admin/v1/vigilancia/caida" >/dev/null || true
   fi
-  rm -f "$EST/fallas" "$EST/caido" "$EST/avisado"
+  rm -f "$EST/fallas" "$EST/caido" "$EST/avisado" "$EST/archivo"
 else
   N=$(( $(cat "$EST/fallas" 2>/dev/null || echo 0) + 1 )); echo "$N" > "$EST/fallas"
   [ -f "$EST/caido" ] || date +%s%3N > "$EST/caido"
-  if [ "$N" -ge 2 ] && [ ! -f "$EST/avisado" ]; then
+  if [ "$N" -ge "$FALLAS" ] && [ ! -f "$EST/avisado" ]; then
     touch "$EST/avisado"
-    correo "Vitrina POS · El servidor no responde" "El servidor de Vitrina POS no responde desde hace unos minutos. Se intentó reiniciar solo. Si sigue así, entra al servidor y mira el motivo con: journalctl -u vitrina -n 50"
+    ARCHIVO=$(volcado "$PID"); echo "$ARCHIVO" > "$EST/archivo"
+    correo "Vitrina POS · El servidor no responde" "El servidor de Vitrina POS no responde desde el $(fecha "$(cat "$EST/caido")") (hora de RD). Se guardó un volcado de hilos en $ARCHIVO y se reinició solo.\n\nSi sigue así, entra al servidor y mira el motivo con: journalctl -u vitrina -n 100\nLos volcados (también los del vigía interno) están en $DIAG"
+    systemctl restart vitrina || true
+  elif [ -f "$EST/avisado" ] && [ $(( N % 10 )) -eq 0 ]; then
+    # Sigue sin responder después de reiniciarlo: se intenta otra vez cada 10 minutos (sin otro correo).
     systemctl restart vitrina || true
   fi
 fi
@@ -574,14 +630,16 @@ Description=Vigía de Vitrina POS (avisa si el servidor no responde)
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/vitrina-vigia
+TimeoutStartSec=150
 EOF
 cat > /etc/systemd/system/vitrina-vigia.timer <<'EOF'
 [Unit]
-Description=Revisa cada 5 minutos que el servidor de Vitrina POS responda
+Description=Revisa cada minuto que el servidor de Vitrina POS responda
 
 [Timer]
 OnBootSec=3min
-OnUnitActiveSec=5min
+OnUnitActiveSec=1min
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target
@@ -763,6 +821,8 @@ EnvironmentFile=$ENVF
 Environment="JAVA_OPTS=-Xmx${XMX}m -XX:+ExitOnOutOfMemoryError"
 ExecStart=$APP/actual/bin/vitrina-server
 MemoryMax=${MEMMAX}M
+# El servidor se apaga solo en menos de ~22 s (incidente del 11/12: antes podía quedarse trabado y systemd esperaba 90 s).
+TimeoutStopSec=30
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

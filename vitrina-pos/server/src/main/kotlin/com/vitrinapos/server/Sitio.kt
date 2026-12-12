@@ -204,7 +204,7 @@ $main
             runCatching {
                 val req = HttpRequest.newBuilder(URI("https://api.github.com/repos/$REPO/releases?per_page=30"))
                     .header("Accept", "application/vnd.github+json").header("User-Agent", "VitrinaPOS-sitio").timeout(Duration.ofSeconds(10)).build()
-                val arr = Json.parseToJsonElement(http.send(req, HttpResponse.BodyHandlers.ofString()).body()).jsonArray
+                val arr = Json.parseToJsonElement(http.sendWithin(req, HttpResponse.BodyHandlers.ofString()).body()).jsonArray
                 fun ver(t: String) = t.removePrefix("vitrina-v").split('.').map { it.toIntOrNull() ?: 0 }.let { it + List(3) { 0 } }.take(3).fold(0L) { a, b -> a * 10_000 + b }
                 val best = arr.map { it.jsonObject }.filter {
                     val tag = it["tag_name"]?.jsonPrimitive?.content.orEmpty()

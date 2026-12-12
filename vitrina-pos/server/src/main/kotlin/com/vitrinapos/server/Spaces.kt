@@ -47,7 +47,7 @@ class Spaces(
 
     fun get(objectKey: String, dest: File) {
         val req = signed("GET", objectKey, emptyMap(), EMPTY_HASH, HttpRequest.BodyPublishers.noBody(), Duration.ofMinutes(30))
-        val r = http.send(req, HttpResponse.BodyHandlers.ofFile(dest.toPath()))
+        val r = http.sendWithin(req, HttpResponse.BodyHandlers.ofFile(dest.toPath()))
         if (r.statusCode() !in 200..299) { val msg = dest.readText().take(200); dest.delete(); throw SpacesException("No se pudo bajar $objectKey (HTTP ${r.statusCode()}): $msg", r.statusCode()) }
     }
 
@@ -97,7 +97,7 @@ class Spaces(
     private fun send(method: String, objectKey: String, query: Map<String, String>, payloadHash: String, body: HttpRequest.BodyPublisher,
                      timeout: Duration = Duration.ofSeconds(60)): HttpResponse<String> =
         try {
-            http.send(signed(method, objectKey, query, payloadHash, body, timeout), HttpResponse.BodyHandlers.ofString())
+            http.sendWithin(signed(method, objectKey, query, payloadHash, body, timeout), HttpResponse.BodyHandlers.ofString())
         } catch (e: java.io.IOException) {
             throw SpacesException("Sin conexión con Spaces: ${e.message ?: e.javaClass.simpleName}")
         }

@@ -60,7 +60,7 @@ class OpenFoodFacts : ExternalCatalog {
     override fun product(code: String, timeoutMs: Long): ExternalProduct? {
         val req = HttpRequest.newBuilder(URI("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=$FIELDS"))
             .timeout(Duration.ofMillis(timeoutMs)).header("User-Agent", USER_AGENT).header("Accept", "application/json").GET().build()
-        val r = try { http.send(req, HttpResponse.BodyHandlers.ofString()) } catch (e: InterruptedException) { throw IOException(e) }
+        val r = try { http.sendWithin(req, HttpResponse.BodyHandlers.ofString(), extraMs = 500) } catch (e: InterruptedException) { throw IOException(e) }
         if (r.statusCode() == 404) return null
         if (r.statusCode() != 200) throw IOException("Open Food Facts respondió ${r.statusCode()}")
         return parse(r.body())
@@ -69,7 +69,7 @@ class OpenFoodFacts : ExternalCatalog {
     override fun image(url: String, timeoutMs: Long): ByteArray? {
         if (!safeImageUrl(url)) return null
         val req = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofMillis(timeoutMs)).header("User-Agent", USER_AGENT).GET().build()
-        val r = try { http.send(req, HttpResponse.BodyHandlers.ofByteArray()) } catch (e: InterruptedException) { throw IOException(e) }
+        val r = try { http.sendWithin(req, HttpResponse.BodyHandlers.ofByteArray(), extraMs = 1_000) } catch (e: InterruptedException) { throw IOException(e) }
         return r.body().takeIf { r.statusCode() == 200 && it.size in 1..MAX_PHOTO }
     }
 

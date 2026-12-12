@@ -73,11 +73,26 @@ data class AutoCharge(
 
 
 /** Base de control (PostgreSQL): cuentas, negocios, planes, suscripciones y equipos. */
-class ControlStore(jdbcUrl: String) : AutoCloseable {
+class ControlStore(
+    jdbcUrl: String,
+    /** Conexiones a la vez (los pedidos corren en hasta 96 hilos; casi todos usan la base solo un instante). */
+    poolSize: Int = 16,
+    /** Lo más que un pedido espera una conexión libre: después contesta 503 "ocupado" en vez de quedarse trabado. */
+    connectionTimeoutMs: Long = 10_000,
+) : AutoCloseable {
     private val ds = HikariDataSource(HikariConfig().apply {
         this.jdbcUrl = jdbcUrl
-        maximumPoolSize = 8
+        maximumPoolSize = poolSize
         poolName = "control"
+        connectionTimeout = connectionTimeoutMs
+        validationTimeout = minOf(5_000L, connectionTimeoutMs).coerceAtLeast(250L)
+        // Una conexión prestada más de 60 s sin devolver queda en el registro (WARN) con el lugar del código que la pidió.
+        leakDetectionThreshold = 60_000
+        // Incidente del 11/12: nada en PostgreSQL espera sin límite (una consulta, un candado de fila, una transacción abierta).
+        // Si la red con PostgreSQL se corta a mitad de una respuesta, el controlador se rinde a los 5 minutos.
+        addDataSourceProperty("socketTimeout", "300")
+        addDataSourceProperty("connectTimeout", "10")
+        addDataSourceProperty("options", "-c statement_timeout=60000 -c lock_timeout=15000 -c idle_in_transaction_session_timeout=300000")
     })
 
     /** Datos en memoria (2.7d): se declara antes de migrar, que ya escribe. */
@@ -86,6 +101,15 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
     init { migrate() }
 
     override fun close() = ds.close()
+
+    /** ¿La base central da una conexión y contesta? (vigía interno). Lanza si no. */
+    fun ping() { ds.connection.use { c -> c.createStatement().use { it.execute("SELECT 1") } } }
+
+    /** Cómo está el grupo de conexiones (para el volcado de hilos y el registro). */
+    fun poolStats(): String = runCatching {
+        val p = ds.hikariPoolMXBean
+        "Conexiones a PostgreSQL: ${p.activeConnections} prestadas, ${p.idleConnections} libres, ${p.totalConnections} abiertas de ${ds.maximumPoolSize}, ${p.threadsAwaitingConnection} hilos esperando una"
+    }.getOrElse { "Conexiones a PostgreSQL: no se pudo leer ($it)" }
 
     fun <T> tx(block: (Connection) -> T): T = ds.connection.use { c ->
         c.autoCommit = false
@@ -114,6 +138,8 @@ class ControlStore(jdbcUrl: String) : AutoCloseable {
     // ---------- Migraciones ----------
 
     private fun migrate() = tx { c ->
+        // Las migraciones (al arrancar) pueden tardar más que una consulta normal: sin los límites de cada pedido.
+        c.createStatement().use { it.execute("SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = 0") }
         c.createStatement().use { it.execute("CREATE TABLE IF NOT EXISTS esquema (version INT PRIMARY KEY, aplicado TIMESTAMPTZ NOT NULL DEFAULT now())") }
         // Una sola instancia aplica las migraciones a la vez.
         c.createStatement().use { it.execute("LOCK TABLE esquema IN EXCLUSIVE MODE") }

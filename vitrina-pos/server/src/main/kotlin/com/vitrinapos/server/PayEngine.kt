@@ -58,7 +58,7 @@ class PayEngine(private val tenants: Tenants) {
         val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30)).header("Accept", "application/json")
         if (body != null) b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body))
         else b.method(method, HttpRequest.BodyPublishers.noBody())
-        val r = client.send(b.build(), HttpResponse.BodyHandlers.ofString())
+        val r = client.sendWithin(b.build(), HttpResponse.BodyHandlers.ofString())
         r.statusCode() to r.body()
     }
     private val client by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build() }
@@ -234,7 +234,7 @@ class PayEngine(private val tenants: Tenants) {
         val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(30))
         headers.forEach { (k, v) -> b.header(k, v) }
         b.method(method, if (body != null) HttpRequest.BodyPublishers.ofString(body) else HttpRequest.BodyPublishers.noBody())
-        val r = client.send(b.build(), HttpResponse.BodyHandlers.ofString())
+        val r = client.sendWithin(b.build(), HttpResponse.BodyHandlers.ofString())
         r.statusCode() to r.body()
     }
     private fun paypalBase(k: PaypalKeys) = if (k.live) "https://api-m.paypal.com" else "https://api-m.sandbox.paypal.com"
@@ -407,7 +407,7 @@ class PayEngine(private val tenants: Tenants) {
     var azulHttp: (AzulApiKeys, String, String, Map<String, String>) -> Pair<Int, String> = { keys, url, body, headers ->
         val b = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(120)).POST(HttpRequest.BodyPublishers.ofString(body))
         headers.forEach { (k, v) -> b.header(k, v) }
-        val r = azulClient(keys).send(b.build(), HttpResponse.BodyHandlers.ofString())
+        val r = azulClient(keys).sendWithin(b.build(), HttpResponse.BodyHandlers.ofString())
         r.statusCode() to r.body()
     }
     private val azulClients = ConcurrentHashMap<String, HttpClient>()
