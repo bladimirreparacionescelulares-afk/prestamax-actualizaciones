@@ -1924,6 +1924,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (d.initialStock != 0.0) logMove(id, MoveType.INITIAL, d.initialStock, "", now, op.user)
             id
         } else {
+            // Cambiar el costo de un producto pide "Cambiar costos" (el dueño y el administrador siempre lo tienen). Se revisa
+            // aquí, donde se sabe el costo de antes, para que valga igual en el equipo, en la red local y en la nube.
+            db.productQueries.selectById(d.id).executeAsOneOrNull()?.let { before ->
+                if (before.cost != d.cost) {
+                    val who = db.appUserQueries.selectAll().executeAsList().firstOrNull { it.name == op.user && it.active == 1L }
+                    if (who != null && !OpRules.can(who, Permission.COST_EDIT)) throw RuleException("No tienes permiso para cambiar el costo (${Permission.COST_EDIT.title})")
+                }
+            }
             db.productQueries.update(
                 d.name.trim(), d.code.trim(), d.categoryId, d.supplierId, d.cost, d.price, d.minStock,
                 d.unit.ifBlank { "und" }, if (d.taxable) 1 else 0, if (d.trackStock) 1 else 0, d.imagePath, d.description.trim(), now, d.id,

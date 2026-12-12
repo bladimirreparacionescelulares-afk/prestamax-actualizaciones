@@ -645,12 +645,21 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     }
                 },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MoneyInput(cost, { cost = it }, "Costo", Modifier.weight(1f))
+            // El costo: lo cambia quien tiene "Cambiar costos" (el dueño y el administrador siempre); con "Reportes y ganancias"
+            // solo se ve; sin ninguno de los dos no sale (ni la ganancia).
+            val costEdit = app.can(com.vitrinapos.data.Permission.COST_EDIT)
+            val costSee = costEdit || app.can(com.vitrinapos.data.Permission.REPORTS)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (costEdit) MoneyInput(cost, { cost = it }, "Costo", Modifier.weight(1f))
+                else if (costSee) Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.line.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                    Text("Costo", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    Text(Money.format(cost ?: 0, s.currencySymbol), fontWeight = FontWeight.Bold)
+                    Text("Sin permiso para cambiarlo", fontSize = 11.sp, color = AppTheme.extra.muted)
+                }
                 MoneyInput(price, { price = it }, "Precio de venta *", Modifier.weight(1f), error = priceError)
             }
             val c = cost; val p = price
-            if (c != null && p != null && p > 0) {
+            if (costSee && c != null && p != null && p > 0) {
                 val profit = p - c
                 val pct = if (p > 0) profit * 100.0 / p else 0.0
                 Row(

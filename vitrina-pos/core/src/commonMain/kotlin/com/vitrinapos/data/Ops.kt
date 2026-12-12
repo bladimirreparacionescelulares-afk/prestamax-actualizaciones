@@ -1014,7 +1014,7 @@ enum class Permission(val title: String, val detail: String) {
     SELL_CREDIT("Vender a crédito", "Cobrar a crédito a un cliente, dentro de su límite"),
     COLLECT("Cobrar abonos", "Recibir pagos de las ventas a crédito e imprimir el recibo"),
     CATALOG_EDIT("Crear y editar productos", "Agregar productos, precios, fotos y categorías"),
-    COST_EDIT("Cambiar costos en la hoja", "Ver y cambiar el costo de los productos en Editar en hoja (el dueño y los administradores siempre pueden)"),
+    COST_EDIT("Cambiar costos", "Ver y cambiar el costo de los productos, en su ficha y en Editar en hoja (el dueño y los administradores siempre pueden)"),
     ADJUST_STOCK("Inventario", "Ajustar existencias, conteo físico, mermas, IMEI y kardex"),
     PURCHASES("Compras", "Registrar compras a proveedores con su NCF y su costo"),
     CLIENTS("Clientes", "Ver y registrar clientes"),

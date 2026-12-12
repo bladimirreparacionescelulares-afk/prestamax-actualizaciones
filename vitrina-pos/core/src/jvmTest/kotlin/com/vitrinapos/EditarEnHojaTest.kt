@@ -170,6 +170,19 @@ class EditarEnHojaTest {
         // El administrador (y el dueño) lo trae siempre; los demás roles no lo traen de entrada.
         assertTrue(Permission.COST_EDIT in Permissions.defaults(Roles.ADMIN))
         assertTrue(Permission.COST_EDIT !in Permissions.defaults(Roles.CASHIER))
+        // En la ficha del producto también: un vendedor con "Crear y editar productos" pero sin "Cambiar costos" no cambia el costo.
+        run {
+            val pid = r.saveProduct(draft("Galleta", "GA-1", 50, 80))
+            r.saveUser(null, "Vende", "1357", Roles.SELLER, true)
+            val seller = r.db.appUserQueries.selectAll().executeAsList().first { it.name == "Vende" }
+            r.db.appUserQueries.setPermissions(Permission.CATALOG_EDIT.name, seller.id)
+            val d = draft("Galleta", "GA-1", 50, 80).copy(id = pid)
+            assertFailsWith<RuleException> { r.applyLocal(Op.SaveProduct(d.copy(cost = 60), "Vende")) }
+            r.applyLocal(Op.SaveProduct(d.copy(price = 90), "Vende")) // el precio sí
+            r.db.appUserQueries.setPermissions("${Permission.CATALOG_EDIT.name},${Permission.COST_EDIT.name}", seller.id)
+            r.applyLocal(Op.SaveProduct(d.copy(cost = 60, price = 90), "Vende"))
+            assertEquals(60L, r.productById(pid)!!.cost)
+        }
         // Con Reportes ve el costo pero no lo cambia (gris); con el permiso lo cambia.
         val pc = r.productById(r.saveProduct(draft("Aceite", "AC-1", 100, 200)))!!
         assertNotNull(SheetEdit.lock(pc, Col.COST, SheetEdit.Access(catalog = true, stock = true, cost = true, costEdit = false)))
