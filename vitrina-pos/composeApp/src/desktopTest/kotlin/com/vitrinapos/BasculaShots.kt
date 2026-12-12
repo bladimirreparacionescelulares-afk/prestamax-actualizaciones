@@ -15,6 +15,7 @@ import com.vitrinapos.platform.Platform
 import com.vitrinapos.platform.PrinterDevice
 import com.vitrinapos.ui.FunctionKeys
 import com.vitrinapos.ui.ScanWedge
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
@@ -160,7 +161,15 @@ class BasculaShots {
     fun basculaDeTeclado() = runBlocking {
         val g = setup("bascula-teclado")
         runBlocking { g.repo.updateSettings { it.copy(liveScaleLink = LiveScale.LINK_KEYB) } }
+        // La conexión de la báscula es de este equipo (se guarda en "meta") y la configuración que leen la caja y la báscula
+        // (app.settingsNow = repo.settings) se pone al día un instante después, en segundo plano. Antes se seguía sin esperar:
+        // a veces la báscula arrancaba con la conexión vieja (USB, la Torrey de mentira que dice 1.270 lb y pisaba el peso
+        // escrito) y typed() no tomaba lo escrito. Se espera a que la configuración diga "teclado" (con la báscula encendida).
+        kotlinx.coroutines.withTimeout(10_000) {
+            g.repo.settings.first { it.liveScaleLink == LiveScale.LINK_KEYB && it.liveScaleOn && it.liveScalePort == "COM4" }
+        }
         val app = AppState(g, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default))
+        assertEquals(LiveScale.LINK_KEYB, app.settingsNow.liveScaleLink)
         app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first()
         val queso = app.repo.db.productQueries.selectActive().executeAsList().first { it.name.startsWith("Queso") }
         ScanWedge.reset()
