@@ -94,6 +94,54 @@ object Scale {
         }
     }
 
+    /**
+     * Parece una etiqueta de báscula de cualquier marca: 13 números que empiezan con 2 (20 a 29, los códigos de uso
+     * interno de la tienda) y con el dígito de control bien.
+     */
+    fun looksLikeLabel(code: String): Boolean {
+        val c = code.trim()
+        return c.length == 13 && c.all(Char::isDigit) && c[0] == '2' && checkDigit(c.take(12)) == c[12] - '0'
+    }
+
+    /**
+     * Lo escaneado en la caja, con el producto que tiene ese código exacto ([exact], o null). La etiqueta de báscula va
+     * primero cuando es la de ese mismo producto (su número de báscula sale en la etiqueta): pasa cuando la etiqueta se
+     * guardó como su código ("Escanear y crear" o "Crear" desde Vender), y como cambia con cada peso se cobra el peso de la
+     * etiqueta, nunca 1 libra. Si el código es de otro producto (un código interno de Vitrina que empieza con 20, uno de la
+     * tienda), se vende ese producto como siempre.
+     */
+    fun readScan(code: String, s: AppSettings, products: List<Product>, exact: Product?): Read {
+        if (s.scaleOn) {
+            when (val r = read(code, s, products)) {
+                is Read.Ok -> return if (exact == null || exact.id == r.product.id) r else Read.NotScale
+                is Read.Bad -> return if (exact == null) r else Read.NotScale
+                Read.NotScale -> {}
+            }
+        }
+        // La caja no está ajustada para leer esta etiqueta: se avisa en vez de cobrar 1 libra o de crear un producto con ella.
+        if (!looksLikeLabel(code)) return Read.NotScale
+        val c = code.trim()
+        if (exact != null) return if (codeIsLabel(exact.copy(code = c))) Read.Bad(notSetUp(s) + " Además, ${exact.name} tiene esa etiqueta guardada como su código: quítala en su ficha.") else Read.NotScale
+        if (labelOwner(c, products) != null) return Read.Bad(notSetUp(s))
+        return Read.NotScale
+    }
+
+    /** El producto por peso cuyo número de báscula sale en la etiqueta (con el largo de código que sea: 4, 5 o 6). */
+    fun labelOwner(code: String, products: List<Product>): Product? = (5 downTo 4).plus(6).firstNotNullOfOrNull { len ->
+        val n = code.substring(2, 2 + len).toIntOrNull()?.takeIf { it > 0 } ?: return@firstNotNullOfOrNull null
+        products.firstOrNull { it.active == 1L && isWeight(it.unit) && it.scaleCode.toIntOrNull() == n }
+    }
+
+    private fun notSetUp(s: AppSettings) =
+        if (!s.scaleOn) "Es una etiqueta de la báscula, pero la caja todavía no lee etiquetas. Enciéndelo en Báscula → Ajustes de etiquetas (o toca \"Ajustar la caja para esta báscula\" en Enviar a la báscula)."
+        else "Es una etiqueta de la báscula, pero la caja no está ajustada para leerla (empieza con ${s.scalePrefixes}). Revisa Báscula → Ajustes de etiquetas."
+
+    /**
+     * El código guardado en un producto por peso es una de sus etiquetas de báscula (lleva su propio número de báscula):
+     * cambia con cada peso, no sirve como código. Los códigos internos de Vitrina (20 + números al azar) no cuentan.
+     */
+    fun codeIsLabel(p: Product): Boolean = isWeight(p.unit) && looksLikeLabel(p.code) && labelOwner(p.code.trim(), listOf(p)) != null
+
     /** 2.350 (siempre con tres decimales, como la báscula). */
     fun fmt3(x: Double): String = String.format(java.util.Locale.US, "%.3f", x)
 }

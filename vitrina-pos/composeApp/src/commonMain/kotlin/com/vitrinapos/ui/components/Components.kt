@@ -83,6 +83,7 @@ import com.vitrinapos.data.parseQty
 import com.vitrinapos.db.Client
 import com.vitrinapos.db.Product
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.typingField
 import com.vitrinapos.ui.theme.CategoryPalette
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -407,11 +408,12 @@ fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modi
 }
 
 @Composable
-fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onSubmit: (() -> Unit)? = null) {
+fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onSubmit: (() -> Unit)? = null, scanField: Boolean = false) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = modifier,
+        // El buscador de Vender también recibe lo que escribe el lector (no cuenta como "otro campo").
+        modifier = if (scanField) modifier else modifier.then(Modifier.typingField()),
         singleLine = true,
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
@@ -456,7 +458,7 @@ fun TextInput(
         onValueChange = onChange,
         visualTransformation = visual,
         label = { Text(label) },
-        modifier = modifier,
+        modifier = modifier.then(Modifier.typingField()),
         singleLine = singleLine,
         minLines = minLines,
         isError = error != null,

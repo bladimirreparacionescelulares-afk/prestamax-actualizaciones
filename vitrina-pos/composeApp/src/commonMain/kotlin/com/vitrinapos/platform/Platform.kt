@@ -67,6 +67,12 @@ interface Platform : CorePlatform {
     /** Abre la báscula de [scalePorts] (por la red y por teclado no pasa por aquí). */
     suspend fun openScale(link: String, id: String, baud: Int, format: String): com.vitrinapos.data.LiveScale.Link = openSerial(id, baud, format)
 
+    /**
+     * Hay un teclado de verdad (la computadora, o una tableta con teclado o lector USB/Bluetooth conectado): Vender puede
+     * poner el cursor en el buscador sin que salga el teclado de la pantalla.
+     */
+    fun hasHardwareKeyboard(): Boolean = isDesktop
+
     /** Pitido (y vibración en el celular) al escanear: [ok] = encontrado. */
     fun scanFeedback(ok: Boolean)
 

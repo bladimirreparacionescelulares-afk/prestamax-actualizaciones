@@ -281,41 +281,131 @@ object ScaleSend {
         else -> names.take(show).joinToString(", ") + " y ${names.size - show} más"
     }
 
-    /** La caja lee bien las etiquetas de esta báscula: prefijo, código de 5 números y peso en libras con 2 decimales. */
-    fun readsLabels(s: AppSettings): Boolean =
-        s.scaleOn && s.scaleCodeLen == 5 && s.scaleMode == Scale.WEIGHT && Scale.norm(s.scaleUnit) == "lb" && s.scaleDecimals == 2
+    /** El departamento de fábrica de la báscula: sus etiquetas empiezan con 22. */
+    const val FACTORY_PREFIX = "22"
 
-    /** Los ajustes de etiquetas para esta báscula (22 00001 00079 7: 0.79 lb). */
-    fun labelSettings(s: AppSettings): AppSettings =
-        s.copy(scaleOn = true, scaleCodeLen = 5, scaleMode = Scale.WEIGHT, scaleUnit = "lb", scaleDecimals = 2, scalePrefixes = Scale.prefixes(s).ifEmpty { listOf("22") }.joinToString(","))
+    /** La caja lee bien las etiquetas de esta báscula: empiezan con 22, código de 5 números y peso en libras con 2 decimales. */
+    fun readsLabels(s: AppSettings): Boolean =
+        s.scaleOn && s.scaleCodeLen == 5 && s.scaleMode == Scale.WEIGHT && Scale.norm(s.scaleUnit) == "lb" && s.scaleDecimals == 2 &&
+            FACTORY_PREFIX in Scale.prefixes(s)
+
+    /**
+     * Los ajustes de etiquetas para esta báscula (22 00001 00127 5: 1.27 lb). Si la caja nunca leyó etiquetas, el 22 va
+     * primero (es lo que se le manda a la báscula como departamento); si ya leía otras, se le agrega el 22 al final.
+     */
+    fun labelSettings(s: AppSettings): AppSettings {
+        val old = Scale.prefixes(s)
+        val prefixes = if (!s.scaleOn) (listOf(FACTORY_PREFIX) + old) else (old + FACTORY_PREFIX)
+        return s.copy(scaleOn = true, scaleCodeLen = 5, scaleMode = Scale.WEIGHT, scaleUnit = "lb", scaleDecimals = 2, scalePrefixes = prefixes.distinct().joinToString(","))
+    }
+
+    /**
+     * Ajustar la caja sola después de hablar con la báscula (probar, enviar o traer): solo si es seguro, es decir, si la
+     * caja nunca leyó etiquetas o lo que no cuadra sigue como vino (nadie lo escogió a mano). Devuelve los ajustes nuevos, o
+     * null si ya lee bien o si alguien escogió otros valores (entonces solo se muestra el aviso para ajustar).
+     */
+    fun autoLabels(s: AppSettings): AppSettings? {
+        if (readsLabels(s)) return null
+        if (!s.scaleOn) return labelSettings(s)
+        val d = AppSettings()
+        val untouched = (s.scaleCodeLen == 5 || s.scaleCodeLen == d.scaleCodeLen) && (s.scaleMode == Scale.WEIGHT || s.scaleMode == d.scaleMode) &&
+            (Scale.norm(s.scaleUnit) == "lb" || s.scaleUnit == d.scaleUnit) && (s.scaleDecimals == 2 || s.scaleDecimals == d.scaleDecimals)
+        return if (untouched) labelSettings(s) else null
+    }
+
+    /** Lo que no cuadra para leer las etiquetas de esta báscula ("el peso con 3 decimales"), para el aviso. */
+    fun labelsMismatch(s: AppSettings): List<String> = buildList {
+        if (!s.scaleOn) { add("la caja no lee etiquetas"); return@buildList }
+        if (FACTORY_PREFIX !in Scale.prefixes(s)) add("no lee las que empiezan con $FACTORY_PREFIX")
+        if (s.scaleCodeLen != 5) add("el código es de ${s.scaleCodeLen} números (son 5)")
+        if (s.scaleMode != Scale.WEIGHT) add("lee el precio (la etiqueta trae el peso)")
+        if (Scale.norm(s.scaleUnit) != "lb") add("pesa en ${s.scaleUnit} (son libras)")
+        if (s.scaleDecimals != 2) add("el peso con ${s.scaleDecimals} decimales (son 2)")
+    }
 
     // ---------- Traer de la báscula ----------
 
-    enum class ImportKind(val label: String) { NEW("Nuevo"), PRICE("Otro precio"), SAME("Igual") }
+    /** Cómo está cada producto del archivo frente a Vitrina. */
+    enum class ImportKind(val label: String) {
+        NEW("Nuevo"), NAME("Nombre distinto"), PRICE("Precio distinto"), BOTH("Nombre y precio distintos"), DAYS("Días distintos"), SAME("Igual"),
+    }
 
-    /** Un producto del archivo de la báscula y el de Vitrina con el mismo número (o null: se crea). */
-    data class ImportLine(val row: Txp.Row, val product: Product?, val kind: ImportKind)
+    /**
+     * Un producto del archivo de la báscula y el de Vitrina con el mismo número (o null: se crea). [nameDiff], [priceDiff] y
+     * [daysDiff]: lo que no es igual. [noStock]: el de Vitrina cuenta existencia y no tiene (en Vender sale "Agotado").
+     */
+    data class ImportLine(val row: Txp.Row, val product: Product?, val kind: ImportKind,
+                          val nameDiff: Boolean = false, val priceDiff: Boolean = false, val daysDiff: Boolean = false, val noStock: Boolean = false) {
+        /** Hay algo distinto que se puede tomar de la báscula ("Usar lo de la báscula"). */
+        val differs: Boolean get() = product != null && (nameDiff || priceDiff || daysDiff)
+    }
+
+    /** El nombre de la báscula y el de Vitrina son el mismo (sin fijarse en mayúsculas ni en lo que no cabe en la etiqueta). */
+    fun sameName(p: Product, scaleName: String): Boolean = scaleName.isBlank() || scaleName(p).equals(scaleName, ignoreCase = true)
 
     fun importPlan(rows: List<Txp.Row>, products: List<Product>): List<ImportLine> {
         val byCode = products.filter { it.active == 1L }.mapNotNull { p -> p.scaleCode.toIntOrNull()?.takeIf { it > 0 }?.let { it to p } }.toMap()
         return rows.distinctBy { it.code }.map { r ->
-            val p = byCode[r.code]
-            ImportLine(r, p, when {
-                p == null -> ImportKind.NEW
-                lbPrice(p) != r.price && r.price > 0 -> ImportKind.PRICE
+            val p = byCode[r.code] ?: return@map ImportLine(r, null, ImportKind.NEW)
+            val name = !sameName(p, r.name)
+            val price = r.price > 0 && lbPrice(p) != r.price
+            val days = r.shelfDays.toLong() != p.shelfDays
+            val kind = when {
+                name && price -> ImportKind.BOTH
+                name -> ImportKind.NAME
+                price -> ImportKind.PRICE
+                days -> ImportKind.DAYS
                 else -> ImportKind.SAME
-            })
+            }
+            ImportLine(r, p, kind, name, price, days, noStock = p.trackStock == 1L && p.stock <= 1e-9 && Scale.isWeight(p.unit))
         }
     }
 
-    /** Lo que va en la operación. [setPrices]: el dueño confirmó poner el precio de la báscula en los que lo tienen distinto. */
-    fun importItems(plan: List<ImportLine>, setPrices: Boolean, len: Int): List<ScaleImportItem> = plan.mapNotNull { l ->
+    /** Lo que dice el encabezado: "3 en la báscula · 0 nuevos · 1 con nombre distinto · 1 con precio distinto · 1 igual". */
+    fun importSummary(plan: List<ImportLine>): String {
+        val news = plan.count { it.kind == ImportKind.NEW && it.row.price > 0 }
+        val names = plan.count { it.nameDiff }
+        val prices = plan.count { it.priceDiff }
+        val days = plan.count { it.kind == ImportKind.DAYS }
+        val same = plan.count { it.kind == ImportKind.SAME }
+        return listOfNotNull(
+            "${plan.size} en la báscula",
+            "$news ${if (news == 1) "nuevo" else "nuevos"}",
+            names.takeIf { it > 0 }?.let { "$it con nombre distinto" },
+            prices.takeIf { it > 0 }?.let { "$it con precio distinto" },
+            days.takeIf { it > 0 }?.let { "$it con otros días" },
+            "$same ${if (same == 1) "igual" else "iguales"}",
+        ).joinToString(" · ")
+    }
+
+    /**
+     * Lo que va en la operación. [useScale]: los números de báscula en los que se toma lo de la báscula (nombre, precio y
+     * días que no cuadran). [sellNoStock]: los de Vitrina que no tienen existencia se venden sin contarla (como los nuevos).
+     */
+    fun importItems(plan: List<ImportLine>, useScale: Set<Int>, len: Int, sellNoStock: Boolean = true): List<ScaleImportItem> = plan.mapNotNull { l ->
         if (l.product == null && l.row.price <= 0) return@mapNotNull null
+        val use = l.differs && l.row.code in useScale
         ScaleImportItem(
             code = l.row.code.toString().padStart(len.coerceIn(4, 6), '0'), name = l.row.name, price = l.row.price, shelfDays = l.row.shelfDays,
-            productId = l.product?.id, setPrice = setPrices && l.kind == ImportKind.PRICE,
+            productId = l.product?.id, setPrice = use && l.priceDiff, setName = use && l.nameDiff, setDays = use && l.daysDiff,
+            noStock = sellNoStock && l.noStock,
         )
     }
+
+    /** Lo que se marca solo: tomar lo de la báscula en todos los que tienen algo distinto (la persona escogió traer de ella). */
+    fun defaultUseScale(plan: List<ImportLine>): Set<Int> = plan.filter { it.differs }.map { it.row.code }.toSet()
+
+    /** "Listo: 1 producto actualizado, 0 nuevos". */
+    fun importDoneText(r: ImportResult): String {
+        val parts = mutableListOf<String>()
+        if (r.updated > 0 || r.created == 0) parts += "${r.updated} ${if (r.updated == 1) "producto actualizado" else "productos actualizados"}"
+        parts += "${r.created} ${if (r.created == 1) "nuevo" else "nuevos"}"
+        if (r.unblocked > 0) parts += "${r.unblocked} ya se ${if (r.unblocked == 1) "puede" else "pueden"} vender sin existencia"
+        return "Listo: " + parts.joinToString(", ")
+    }
+
+    /** Lo que hizo "Traer de la báscula": creados, actualizados (nombre, precio o días) y los que ya se venden sin existencia. */
+    data class ImportResult(val created: Int, val updated: Int, val prices: Int = 0, val names: Int = 0, val unblocked: Int = 0)
 
     /** Lo que no cuadra en la IP de la báscula (null si está bien o vacía: sin IP se usa el archivo). */
     fun ipProblem(ip: String): String? {
@@ -331,6 +421,16 @@ object ScaleSend {
 
     fun needsNewPrincipal(op: Op) = op is Op.MarkScaleSent || op is Op.ImportScaleItems
 
+    /**
+     * Lo que tiene que entender el principal: enviar desde el nivel 7; traer desde el 8 (cambia nombres y días y crea los
+     * productos sin contar existencia: uno viejo los crearía "Agotado").
+     */
+    fun levelFor(op: Op): Int = when (op) {
+        is Op.ImportScaleItems -> com.vitrinapos.net.NET_LEVEL_SCALE_IMPORT
+        is Op.MarkScaleSent -> com.vitrinapos.net.NET_LEVEL_SCALE_SEND
+        else -> 0
+    }
+
     fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para enviar productos a la báscula"
 }
 
@@ -338,6 +438,12 @@ object ScaleSend {
 @Serializable
 data class ScaleSentItem(val productId: Long, val code: String, val name: String, val price: Long, val shelfDays: Int)
 
-/** Un producto traído del archivo de la báscula. [productId]: el de Vitrina con el mismo número (null = se crea). */
+/**
+ * Un producto traído de la báscula. [productId]: el de Vitrina con el mismo número (null = se crea, sin contar existencia).
+ * [setPrice], [setName], [setDays]: se toma eso de la báscula. [noStock]: el de Vitrina deja de contar existencia (no tenía).
+ */
 @Serializable
-data class ScaleImportItem(val code: String, val name: String, val price: Long, val shelfDays: Int, val productId: Long? = null, val setPrice: Boolean = false)
+data class ScaleImportItem(
+    val code: String, val name: String, val price: Long, val shelfDays: Int, val productId: Long? = null, val setPrice: Boolean = false,
+    val setName: Boolean = false, val setDays: Boolean = false, val noStock: Boolean = false,
+)

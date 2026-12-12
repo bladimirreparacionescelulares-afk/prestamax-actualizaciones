@@ -104,6 +104,18 @@ object ScaleSendPreview {
 /** Lo que se está haciendo con la báscula por la red: "Enviando 14 productos… 6/14", y cómo terminó. */
 data class ScaleJob(val title: String, val done: Int = 0, val total: Int = 0, val result: String? = null, val error: String? = null, val reading: Boolean = false)
 
+/** Lo que se agrega al aviso cuando la caja se ajustó sola para leer las etiquetas de la báscula. */
+const val LABELS_AUTO_TEXT = "La caja ya lee las etiquetas de esta báscula (empiezan con 22, peso con 2 decimales)"
+
+/**
+ * Después de hablar bien con la báscula (probar, enviar o traer): si la caja todavía no lee sus etiquetas y es seguro
+ * cambiarlo ([ScaleSend.autoLabels]), se ajusta sola. Devuelve true si se ajustó (para decirlo en el aviso).
+ */
+suspend fun com.vitrinapos.AppState.autoScaleLabels(): Boolean {
+    if (ScaleSend.autoLabels(settingsNow) == null || !can(Permission.SETTINGS)) return false
+    return runCatching { repo.updateSettings { ScaleSend.autoLabels(it) ?: it } }.isSuccess
+}
+
 /** "Precio cambió" ámbar, "Nuevo" azul, "Igual" gris. */
 @Composable
 private fun statusColors(st: ScaleSend.Status): Pair<Color, Color> = when (st) {
@@ -223,7 +235,8 @@ fun ScaleSendScreen() {
             runCatching {
                 RongtaNet(s.scaleIp.trim()).send(items.map { it.second }, prefix) { d, t -> job = job?.copy(done = d, total = t) }
                 app.repo.markScaleSent(ScaleSend.sentItems(items))
-            }.onSuccess { job = job?.copy(done = items.size, result = "Listo: la báscula ya tiene los precios"); pickedState = null }
+                app.autoScaleLabels()
+            }.onSuccess { auto -> job = job?.copy(done = items.size, result = "Listo: la báscula ya tiene los precios" + if (auto) ".\n$LABELS_AUTO_TEXT." else ""); pickedState = null }
                 .onFailure { job = job?.copy(error = it.message ?: RongtaNet.NO_ANSWER) }
             saving = false
         }
@@ -238,6 +251,7 @@ fun ScaleSendScreen() {
             runCatching {
                 val out = MkpluFile.send(items.map { it.second }, prefix)
                 app.repo.markScaleSent(ScaleSend.sentItems(items))
+                val auto = app.autoScaleLabels()
                 when (out) {
                     is ScaleOutput.FileToOpen -> {
                         val dir = (if (share) null else app.platform.downloadsDir()) ?: app.repo.docsDir
@@ -248,7 +262,7 @@ fun ScaleSendScreen() {
                         } else "Listo: ${out.name} está en Descargas. Ábrelo en MKPLU"
                     }
                     is ScaleOutput.Sent -> "Listo: ${out.count} productos en la báscula"
-                }
+                } + if (auto) ". $LABELS_AUTO_TEXT" else ""
             }.onSuccess { app.toast(it); pickedState = null }.onFailure { app.toast(it.message ?: "No se pudo preparar el archivo") }
             saving = false
         }
@@ -364,6 +378,7 @@ fun ScaleSendScreen() {
 
             if (wide) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    LabelsFixBanner(wide = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         StatCardTone("Productos por peso", weighed.toString(), "$toSend marcados para enviar", null, Modifier.weight(1f))
                         StatCardTone("Precio cambió", priceCount.toString(), lastSent?.let { "desde el último envío (${Time.shortDate(it.sentAt)})" } ?: "todavía no se ha enviado", 1, Modifier.weight(1f))
@@ -376,20 +391,21 @@ fun ScaleSendScreen() {
                             ScaleIpCard()
                             StepsCard(direct)
                             AlertSwitchCard(priceCount)
-                            LabelsCheckCard(otherUnits)
+                            OtherUnitsNote(otherUnits)
                             TipCard(direct)
                         }
                     }
                 }
             } else {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LabelsFixBanner(wide = false)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatCardTone("Precio cambió", priceCount.toString(), "", 1, Modifier.weight(1f))
                         StatCardTone("Nuevos", newCount.toString(), "", 2, Modifier.weight(1f))
                     }
                     PhoneList(rows, picked, ::toggle)
                     ScaleIpCard()
-                    LabelsCheckCard(otherUnits)
+                    OtherUnitsNote(otherUnits)
                     val (fg, bg) = AppTheme.extra.warn to AppTheme.extra.warnSoft
                     if (!direct) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(14.dp)) {
                         Icon(Icons.Rounded.Computer, null, Modifier.size(18.dp).padding(top = 2.dp), tint = fg)
@@ -555,29 +571,56 @@ private fun AlertSwitchCard(priceCount: Int) {
     }
 }
 
-/** Si la caja todavía no lee bien las etiquetas de esta báscula (22 00001 00079: código de 5 y peso con 2 decimales), lo dice y lo arregla. */
+/**
+ * Arriba de todo, si la caja todavía no lee bien las etiquetas de esta báscula (22 00001 00127 5 = 1.27 lb): qué no cuadra y
+ * un botón para ajustarla. Sin esto, la etiqueta se lee mal (1.27 lb salía como 0.127) o no se lee.
+ */
 @Composable
-private fun LabelsCheckCard(otherUnits: Boolean) {
+private fun LabelsFixBanner(wide: Boolean) {
     val app = LocalAppState.current
     val s = app.settings
     val scope = rememberSafeScope()
-    val reads = ScaleSend.readsLabels(s)
-    if (reads && !otherUnits) return
-    val (fg, bg) = infoColors()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(14.dp)) {
-        if (!reads) {
-            Text("La caja todavía no lee estas etiquetas", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
-            Text("La etiqueta trae el código de 5 números y el peso en libras con 2 decimales (${ScaleSend.prefix(s)} 00001 00079 = 0.79 lb).", fontSize = 12.5.sp, color = fg)
-            if (app.can(Permission.SETTINGS)) TextButton(onClick = {
-                scope.launch { runCatching { app.repo.updateSettings { ScaleSend.labelSettings(it) } }.onSuccess { app.toast("Listo: la caja lee las etiquetas de esta báscula") }
-                    .onFailure { app.toast(it.message ?: "No se pudo guardar") } }
-            }, contentPadding = PaddingValues(0.dp)) { Text("Ajustar la caja para esta báscula ›", fontWeight = FontWeight.Bold, color = fg) }
-        }
-        if (otherUnits) {
-            if (!reads) Spacer(Modifier.height(6.dp))
-            Text("La báscula pesa en libras: los productos por kilo u onza van con su precio por libra.", fontSize = 12.5.sp, color = fg)
+    if (ScaleSend.readsLabels(s)) return
+    val fg = AppTheme.extra.warn
+    val canFix = app.can(Permission.SETTINGS)
+    val fix: @Composable () -> Unit = {
+        if (canFix) Button(onClick = {
+            scope.launch { runCatching { app.repo.updateSettings { ScaleSend.labelSettings(it) } }.onSuccess { app.toast("Listo: la caja lee las etiquetas de esta báscula") }
+                .onFailure { app.toast(it.message ?: "No se pudo guardar") } }
+        }, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(44.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = fg, contentColor = Color.White)) {
+            Icon(Icons.Rounded.Scale, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+            Text("Ajustar la caja para esta báscula", fontWeight = FontWeight.Bold, maxLines = 1)
+        } else Text("Pide al administrador que toque \"Ajustar la caja para esta báscula\".", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = fg)
+    }
+    val text: @Composable (Modifier) -> Unit = { m ->
+        Column(m) {
+            Text("La caja todavía no lee bien las etiquetas de esta báscula", fontWeight = FontWeight.ExtraBold, color = fg, fontSize = 15.sp)
+            Text("Sus etiquetas traen el código de 5 números y el peso en libras con 2 decimales: ${ScaleSend.FACTORY_PREFIX} 00001 00127 5 = 1.27 lb. " +
+                "Ahora: " + ScaleSend.labelsMismatch(s).joinToString(", ") + ".", fontSize = 13.sp, color = fg.copy(alpha = 0.92f))
         }
     }
+    Surface(shape = RoundedCornerShape(16.dp), color = AppTheme.extra.warnSoft, border = BorderStroke(1.5.dp, fg.copy(alpha = 0.55f)), modifier = Modifier.fillMaxWidth()) {
+        if (wide) Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Scale, null, Modifier.size(22.dp), tint = fg)
+            Spacer(Modifier.width(12.dp))
+            text(Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            fix()
+        } else Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            text(Modifier.fillMaxWidth())
+            fix()
+        }
+    }
+}
+
+/** La báscula pesa en libras: los productos por kilo u onza van con su precio por libra. */
+@Composable
+private fun OtherUnitsNote(otherUnits: Boolean) {
+    if (!otherUnits) return
+    val (fg, bg) = infoColors()
+    Text("La báscula pesa en libras: los productos por kilo u onza van con su precio por libra.", fontSize = 12.5.sp, color = fg,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(14.dp))
 }
 
 @Composable
@@ -588,14 +631,25 @@ private fun TipCard(direct: Boolean) {
         Spacer(Modifier.width(10.dp))
         Column {
             Text("\"Traer de la báscula\"", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
-            Text(if (direct) "Si la báscula ya tiene productos, Vitrina los lee directo de ella y crea los que faltan con su número, precio y días de vencimiento."
-                else "Si la báscula ya tiene productos, Vitrina los lee del archivo que guardas en MKPLU y los crea con su número, precio y días de vencimiento.",
+            Text((if (direct) "Si la báscula ya tiene productos, Vitrina los lee directo de ella" else "Si la báscula ya tiene productos, Vitrina los lee del archivo que guardas en MKPLU") +
+                ": crea los que faltan (listos para vender) y, si un número tiene otro nombre o precio en Vitrina, toma el de la báscula.",
                 fontSize = 12.5.sp, color = fg.copy(alpha = 0.9f))
         }
     }
 }
 
-/** "Traer de la báscula": lo que trae el archivo, qué se crea y qué precio es distinto (el precio se cambia solo si el dueño lo marca). */
+/** Colores de cada estado de "Traer de la báscula": nuevo azul, distinto ámbar, igual gris. */
+@Composable
+private fun importColors(k: ScaleSend.ImportKind): Pair<Color, Color> = when (k) {
+    ScaleSend.ImportKind.NEW -> infoColors()
+    ScaleSend.ImportKind.SAME -> AppTheme.extra.muted to MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+    else -> AppTheme.extra.warn to AppTheme.extra.warnSoft
+}
+
+/**
+ * "Traer de la báscula": lo que trae la báscula frente a Vitrina. Los nuevos se crean (sin contar existencia, para venderlos
+ * enseguida); en los que tienen otro nombre, precio o días, "Usar lo de la báscula" viene marcado y Vitrina toma lo de ella.
+ */
 @Composable
 private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
     val app = LocalAppState.current
@@ -603,63 +657,94 @@ private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
     val scope = rememberSafeScope()
     val products by app.repo.products.collectAsState()
     val plan = remember(parsed, products) { ScaleSend.importPlan(parsed.rows, products) }
-    var setPrices by remember { mutableStateOf(false) }
+    // Lo que se deja como está en Vitrina (se quitó "Usar lo de la báscula"): así lo marcado sigue al día aunque cambie la lista.
+    var keep by remember { mutableStateOf(emptySet<Int>()) }
+    val useScale = ScaleSend.defaultUseScale(plan) - keep
+    var sellNoStock by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     val news = plan.count { it.kind == ScaleSend.ImportKind.NEW && it.row.price > 0 }
     val noPrice = plan.count { it.kind == ScaleSend.ImportKind.NEW && it.row.price <= 0 }
-    val diff = plan.count { it.kind == ScaleSend.ImportKind.PRICE }
-    val same = plan.count { it.kind == ScaleSend.ImportKind.SAME }
+    val updates = plan.count { it.differs && it.row.code in useScale }
+    val blocked = plan.filter { it.noStock }
+    val muted = AppTheme.extra.muted
     Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxHeight(0.9f), contentAlignment = Alignment.Center) {
-        Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.fillMaxHeight(0.92f), contentAlignment = Alignment.Center) {
+        Surface(Modifier.widthIn(max = 660.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.padding(top = 18.dp)) {
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Text("Traer de la báscula", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                    Text("${plan.size} productos en el archivo · $news nuevos · $diff con precio distinto · $same iguales", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    Text(ScaleSend.importSummary(plan), fontSize = 13.sp, color = muted)
                     if (parsed.bad > 0 || noPrice > 0) Text(
                         listOfNotNull(parsed.bad.takeIf { it > 0 }?.let { "$it líneas no se entendieron" }, noPrice.takeIf { it > 0 }?.let { "$it sin precio no se crean" }).joinToString(" · "),
                         fontSize = 12.5.sp, color = AppTheme.extra.warn,
                     )
+                    if (news > 0) {
+                        val (ifg, ibg) = infoColors()
+                        Text("Los nuevos se venden sin contar existencia; puedes activarla en su ficha.", fontSize = 12.5.sp, color = ifg,
+                            modifier = Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ibg).padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                // En el celular la etiqueta del estado va debajo del nombre (así "Nombre y precio distintos" no aprieta el nombre).
+                val narrow = maxWidth < 520.dp
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                         plan.forEachIndexed { i, l ->
                             if (i > 0) Divider()
-                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CodeChip(l.row.code.toString())
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(l.row.name.ifBlank { "Producto ${l.row.code}" }, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val vp = l.product
-                                    Text(
-                                        when {
-                                            vp == null -> "Se crea por libra" + if (l.row.shelfDays > 0) " · ${daysText(l.row.shelfDays.toLong())}" else ""
-                                            l.kind == ScaleSend.ImportKind.PRICE -> (if (vp.name != l.row.name) "${vp.name} · " else "") + "En Vitrina: ${Money.plain(ScaleSend.lbPrice(vp))}"
-                                            vp.name != l.row.name -> "En Vitrina: ${vp.name}"
-                                            else -> "Ya está en Vitrina"
-                                        },
-                                        fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(if (l.row.price > 0) Money.plain(l.row.price) else "Sin precio", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
-                                    val (fg, bg) = when (l.kind) {
-                                        ScaleSend.ImportKind.NEW -> infoColors()
-                                        ScaleSend.ImportKind.PRICE -> AppTheme.extra.warn to AppTheme.extra.warnSoft
-                                        ScaleSend.ImportKind.SAME -> AppTheme.extra.muted to MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            val vp = l.product
+                            val (pfg, pbg) = importColors(l.kind)
+                            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                Row(verticalAlignment = if (narrow) Alignment.Top else Alignment.CenterVertically) {
+                                    CodeChip(l.row.code.toString())
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(l.row.name.ifBlank { "Producto ${l.row.code}" }, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            when {
+                                                vp == null -> "Se crea por libra" + (if (l.row.shelfDays > 0) " · ${daysText(l.row.shelfDays.toLong())}" else "") + " · sin contar existencia"
+                                                l.differs -> buildList {
+                                                    add("En Vitrina: " + if (l.nameDiff) vp.name else "mismo nombre")
+                                                    if (l.priceDiff) add(Money.plain(ScaleSend.lbPrice(vp)))
+                                                    if (l.daysDiff) add(daysText(vp.shelfDays))
+                                                }.joinToString(" · ")
+                                                else -> "Ya está en Vitrina"
+                                            } + if (l.noStock) " · sin existencia" else "",
+                                            fontSize = 12.sp, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (narrow) Pill(l.kind.label, pfg, pbg, Modifier.padding(top = 4.dp))
                                     }
-                                    Pill(l.kind.label, fg, bg)
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(if (l.row.price > 0) Money.plain(l.row.price) else "Sin precio", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
+                                        if (!narrow) Pill(l.kind.label, pfg, pbg)
+                                    }
+                                }
+                                if (l.differs) {
+                                    val on = l.row.code in useScale
+                                    val what = listOfNotNull("nombre".takeIf { l.nameDiff }, "precio".takeIf { l.priceDiff }, "días".takeIf { l.daysDiff })
+                                    Row(Modifier.padding(start = 40.dp, top = 2.dp).clip(RoundedCornerShape(8.dp))
+                                        .clickable { keep = if (on) keep + l.row.code else keep - l.row.code }.padding(end = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(on, { keep = if (on) keep + l.row.code else keep - l.row.code }, Modifier.size(32.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(buildAnnotatedString {
+                                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Usar lo de la báscula") }
+                                            withStyle(SpanStyle(color = muted, fontSize = 12.5.sp)) { append(" · " + ScaleSend.namesText(what)) }
+                                        }, fontSize = 13.sp)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                }
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    if (diff > 0) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { setPrices = !setPrices }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(setPrices, { setPrices = it })
-                        Text("Poner en Vitrina el precio de la báscula en ${if (diff == 1) "el que lo tiene distinto" else "los $diff que lo tienen distinto"}", fontSize = 13.5.sp)
+                    if (blocked.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { sellNoStock = !sellNoStock }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(sellNoStock, { sellNoStock = it })
+                        Text("Vender sin contar existencia ${if (blocked.size == 1) "el que no tiene" else "los ${blocked.size} que no tienen"} (" +
+                            ScaleSend.namesText(blocked.map { it.product!!.name }) + ")", fontSize = 13.5.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancelar") }
@@ -668,15 +753,22 @@ private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
                             if (saving) return@Button
                             saving = true
                             scope.launch {
-                                runCatching { app.repo.importScaleItems(ScaleSend.importItems(plan, setPrices, s.scaleCodeLen)) }
-                                    .onSuccess { (c, p) ->
-                                        app.toast("Listo: " + listOfNotNull("$c ${if (c == 1) "producto nuevo" else "productos nuevos"}", p.takeIf { it > 0 }?.let { "$it ${if (it == 1) "precio" else "precios"}" }).joinToString(" y "))
-                                        onDismiss()
-                                    }
-                                    .onFailure { saving = false; app.toast(it.message ?: "No se pudo traer de la báscula") }
+                                runCatching {
+                                    val r = app.repo.importScaleItems(ScaleSend.importItems(plan, useScale, s.scaleCodeLen, sellNoStock))
+                                    r to app.autoScaleLabels()
+                                }.onSuccess { (r, auto) ->
+                                    app.toast(ScaleSend.importDoneText(r) + if (auto) ". $LABELS_AUTO_TEXT" else "")
+                                    onDismiss()
+                                }.onFailure { saving = false; app.toast(it.message ?: "No se pudo traer de la báscula") }
                             }
                         }, enabled = !saving && plan.isNotEmpty(), shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp)) {
-                            Text(if (saving) "Guardando…" else if (news > 0) "Crear $news y traer" else "Traer de la báscula", fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(when {
+                                saving -> "Guardando…"
+                                news > 0 && updates > 0 -> "Crear $news y actualizar $updates"
+                                news > 0 -> "Crear $news y traer"
+                                updates > 0 -> "Actualizar $updates"
+                                else -> "Traer de la báscula"
+                            }, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -759,6 +851,7 @@ fun ScaleIpCard() {
                 scope.launch {
                     result = runCatching { RongtaNet(ip.trim()).test() }.fold({ true to "✓ Báscula conectada" }, { false to (it.message ?: RongtaNet.NO_ANSWER) })
                     testing = false
+                    if (result?.first == true && app.autoScaleLabels()) app.toast(LABELS_AUTO_TEXT)
                 }
             }, enabled = ip.isNotBlank() && problem == null && !testing, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(42.dp)) {
                 Text(if (testing) "Probando…" else "Probar conexión", fontWeight = FontWeight.Bold, maxLines = 1)

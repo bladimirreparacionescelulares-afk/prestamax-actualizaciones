@@ -1,5 +1,7 @@
 package com.vitrinapos
 
+import com.vitrinapos.ui.screens.addByCode
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -138,8 +140,37 @@ class GuiaShots {
             "plantillas" -> plantillas()
             "ecfcompra" -> ecfcompra()
             "basculaenvio" -> basculaEnvio()
+            "basculavender" -> basculaVender()
             "hoja" -> hoja()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); hoja() }
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVender(); hoja() }
+        }
+    }
+
+    /**
+     * 2.1 y 5.7 · Escanear enseguida en Vender (una etiqueta de báscula en el carrito) y "Traer de la báscula" con un número
+     * que en Vitrina tiene otro nombre (el caso de la tienda: el 1 era "Chinese Cabbage").
+     */
+    private fun basculaVender() {
+        val g = VenderEscanearTest.sample("guia-bascula-vender")
+        try {
+            shoot(g, "vender-escanear-pc", 1280, 760, frames = 60) { a ->
+                a.selectTab(Screen.Pos)
+                a.addByCode(VenderEscanearTest.ARROZ, a.repo.products.value); a.addByCode(VenderEscanearTest.LABEL, a.repo.products.value)
+            }
+            runBlocking {
+                val q = g.repo.db.productQueries.selectActive().executeAsList().first { it.name == "Queso de freir" }
+                g.repo.saveProduct(com.vitrinapos.data.ProductDraft(q.id, "Chinese Cabbage", q.code, null, null, 0, 25_000, 0.0, 0.0, "lb", true, true, null, "",
+                    scale = com.vitrinapos.data.ScaleInfo("00001", 15)))
+                g.repo.adjustStock(q.id, 20.0, "Conteo")
+            }
+            com.vitrinapos.ui.screens.ScaleSendPreview.importFile = com.vitrinapos.data.Txp.write(listOf(
+                com.vitrinapos.data.ScaleItem(1, "Queso de freir", 25_000, 15), com.vitrinapos.data.ScaleItem(4, "Salami de pollo", 15_000, 10),
+                com.vitrinapos.data.ScaleItem(5, "Queso blanco", 21_000, 12),
+            ), "22")
+            shoot(g, "bascula-traer-nombre-pc", 1280, 820, frames = 60) { a -> a.selectTab(Screen.More); a.open(Screen.Inventory); a.open(Screen.ScaleSend) }
+        } finally {
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            g.repo.close()
         }
     }
 

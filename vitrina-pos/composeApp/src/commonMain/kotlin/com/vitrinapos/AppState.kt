@@ -837,14 +837,17 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Etiqueta que no cuadra (sin producto, dañada…): se avisa en una ventana. */
     var scaleProblem by mutableStateOf<String?>(null)
 
+    /** Etiqueta de un producto que cuenta existencia y no tiene: se explica qué hacer (y el administrador puede permitirlo). */
+    var scaleNoStock by mutableStateOf<CartLine?>(null)
+
     /**
      * Si [code] es una etiqueta de báscula, la agrega (o avisa qué no cuadra) y devuelve true.
-     * false = no es de báscula: se busca como código normal.
+     * false = no es de báscula: se busca como código normal. [exact]: el producto con ese código exacto (la etiqueta va
+     * primero si ese producto se pesa).
      */
-    fun addScaleCode(code: String, products: List<Product>): Boolean {
+    fun addScaleCode(code: String, products: List<Product>, exact: Product? = null): Boolean {
         val s = settingsNow
-        if (!s.scaleOn) return false
-        return when (val r = com.vitrinapos.data.Scale.read(code, s, products)) {
+        return when (val r = com.vitrinapos.data.Scale.readScan(code, s, products, exact)) {
             com.vitrinapos.data.Scale.Read.NotScale -> false
             is com.vitrinapos.data.Scale.Read.Bad -> { platform.scanFeedback(false); scaleProblem = r.message; true }
             is com.vitrinapos.data.Scale.Read.Ok -> { addScaleLine(r.line); true }
@@ -859,12 +862,25 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val limit = stockLimit(line.productId)
         val pid = line.productId
         if (limit != null && pid != null && qtyInCart(pid) + line.units > limit + 1e-9) {
-            toast(stockMessage(line.name.substringBefore(" · "), limit)); platform.scanFeedback(false); return false
+            // Igual que cualquier producto (permiso "Vender sin existencias"), pero con la explicación en una ventana: al
+            // escanear no se mira la pantalla y un aviso que se va solo se pierde.
+            platform.scanFeedback(false); scaleNoStock = line; return false
         }
         cart.add(line)
         platform.scanFeedback(true)
         toast("⚖ " + line.name.substringBefore(" · ") + " · " + com.vitrinapos.data.Scale.fmt3(line.units) + " " + (repo.products.value.firstOrNull { it.id == line.productId }?.unit ?: "lb") + " agregado")
         return true
+    }
+
+    /** Quien está vendiendo es el administrador (o la tienda no tiene usuarios): puede permitir vender sin existencias. */
+    val sellerIsAdmin: Boolean get() =
+        com.vitrinapos.data.Hr.loginUsers(repo.users.value).isEmpty() || repo.currentUser.value?.role == com.vitrinapos.data.Roles.ADMIN
+
+    /** Por qué no se puede llevar más de un producto y qué hacer ("…: no hay existencias. Para venderlo igual…"). */
+    fun noStockHelp(): String = when {
+        sellerIsAdmin && can(com.vitrinapos.data.Permission.SETTINGS) ->
+            "Para venderlo igual, enciende \"El administrador puede vender sin existencias\" (Configuración → Ventas), o entra la mercancía. También puedes quitarle el control de existencia en su ficha."
+        else -> "Para venderlo, pide al administrador que entre la mercancía o que te dé el permiso \"Vender sin existencias\"."
     }
 
     /** Agrega [count] de una presentación (funda, caja…) sin pasar del stock. */
@@ -898,7 +914,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     private fun stockMessage(name: String, limit: Double) =
-        if (limit <= 0) "$name: no hay existencias" else "$name: solo hay ${limit.fmtQty()}"
+        (if (limit <= 0) "$name: no hay existencias" else "$name: solo hay ${limit.fmtQty()}") +
+            if (sellerIsAdmin) ". Para venderlo igual: Configuración → Ventas" else ". Pide el permiso \"Vender sin existencias\""
 
     /** Producto con IMEI al que hay que elegirle la unidad (abre el selector). */
     var unitPicker by mutableStateOf<Long?>(null)

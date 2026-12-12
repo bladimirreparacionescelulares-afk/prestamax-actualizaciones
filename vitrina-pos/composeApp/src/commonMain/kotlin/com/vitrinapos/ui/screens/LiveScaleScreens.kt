@@ -1,5 +1,6 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.ui.typingField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -527,7 +528,7 @@ fun InlineNumber(value: Double, onChange: (Double) -> Unit, suffix: String, widt
             textStyle = TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.End, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier.width(width).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                .padding(horizontal = 8.dp, vertical = 5.dp),
+                .padding(horizontal = 8.dp, vertical = 5.dp).typingField(),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterEnd) {
                     if (text.isEmpty()) Text("0.000", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AppTheme.extra.muted)

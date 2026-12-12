@@ -86,6 +86,32 @@ fun ScaleDialogs() {
             dismissButton = { TextButton(onClick = { app.scaleDup = null }) { Text("No agregar") } },
         )
     }
+    // Etiqueta de un producto que cuenta existencia y no tiene: lo mismo que con cualquier producto ("Vender sin existencias"),
+    // explicado. El administrador puede permitirlo aquí mismo y la etiqueta entra.
+    app.scaleNoStock?.let { line ->
+        val scope = rememberSafeScope()
+        val name = line.name.substringBefore(" · ")
+        val prod = app.repo.products.value.firstOrNull { it.id == line.productId }
+        val have = (prod?.stock ?: 0.0) - app.cart.filter { it.productId == line.productId }.sumOf { it.units }
+        val unit = prod?.unit ?: "lb"
+        val canAllow = app.sellerIsAdmin && app.can(com.vitrinapos.data.Permission.SETTINGS) && app.can(com.vitrinapos.data.Permission.SELL_NO_STOCK)
+        AlertDialog(
+            onDismissRequest = { app.scaleNoStock = null },
+            title = { Text(if (have <= 0) "$name: no hay existencias" else "$name: solo quedan ${Scale.fmt3(have)} $unit") },
+            text = { Text("La etiqueta dice ${Scale.fmt3(line.units)} $unit y Vitrina cuenta la existencia de este producto. " + app.noStockHelp()) },
+            confirmButton = {
+                if (canAllow) Button(onClick = {
+                    app.scaleNoStock = null
+                    scope.launch {
+                        runCatching { app.repo.updateSettings { it.copy(adminNoStock = true) } }
+                            .onSuccess { app.addScaleLine(line, again = true) }.onFailure { app.toast(it.message ?: "No se pudo guardar") }
+                    }
+                }, shape = RoundedCornerShape(12.dp)) { Text("Permitir y agregar") }
+                else Button(onClick = { app.scaleNoStock = null }, shape = RoundedCornerShape(12.dp)) { Text("Entendido") }
+            },
+            dismissButton = { if (canAllow) TextButton(onClick = { app.scaleNoStock = null }) { Text("Ahora no") } },
+        )
+    }
     app.scaleProblem?.let { msg ->
         AlertDialog(
             onDismissRequest = { app.scaleProblem = null },

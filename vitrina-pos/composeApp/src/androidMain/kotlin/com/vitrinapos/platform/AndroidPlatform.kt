@@ -34,6 +34,10 @@ import kotlin.math.roundToInt
 
 class AndroidPlatform(private val context: Context) : Platform {
     override val isDesktop = false
+
+    override fun hasHardwareKeyboard(): Boolean = context.resources.configuration.let {
+        it.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY && it.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+    }
     override val platformName = "Android"
     override val defaultDeviceName: String = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
         .filter { !it.isNullOrBlank() }.joinToString(" ").replaceFirstChar { it.uppercase() }.ifBlank { "Celular" }

@@ -1,5 +1,14 @@
 package com.vitrinapos.ui
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+
 /**
  * Lector de códigos USB o Bluetooth: escribe como un teclado, pero muy rápido y termina con Enter.
  * Aquí se reconocen esas ráfagas en cualquier pantalla, sin tocar "Escanear": si una pantalla está escuchando
@@ -47,6 +56,31 @@ object ScanWedge {
 
     /** Para las pruebas. */
     fun reset() { buffer.clear(); lastAt = 0L; listeners.clear(); weight = null }
+}
+
+/**
+ * Si hay un campo de texto con el cursor (el nombre del cliente, la nota…). Vender toma lo que escribe el lector de códigos
+ * en cualquier parte, pero nunca si la persona está escribiendo en otro campo: eso es de ese campo.
+ */
+object TypingFocus {
+    private val tokens = HashSet<Any>()
+    /** Cuántos campos tienen el cursor (0 o 1; se ve en la pantalla: "Listo para escanear"). */
+    var count by mutableIntStateOf(0)
+        private set
+
+    val active: Boolean get() = count > 0
+
+    @Synchronized fun got(token: Any) { if (tokens.add(token)) count = tokens.size }
+    @Synchronized fun lost(token: Any) { if (tokens.remove(token)) count = tokens.size }
+    /** Para las pruebas. */
+    @Synchronized fun reset() { tokens.clear(); count = 0 }
+}
+
+/** Marca un campo de texto: mientras tiene el cursor, lo que escribe el lector es suyo ([TypingFocus]). */
+fun Modifier.typingField(): Modifier = composed {
+    val token = remember { Any() }
+    DisposableEffect(token) { onDispose { TypingFocus.lost(token) } }
+    onFocusChanged { if (it.isFocused) TypingFocus.got(token) else TypingFocus.lost(token) }
 }
 
 /**

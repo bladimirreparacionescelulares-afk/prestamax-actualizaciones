@@ -85,7 +85,8 @@ fun ScannerScreen(mode: String) {
             return
         }
         val p = app.repo.productForCode(code, products)
-        if (p == null && mode == ScanMode.SALE && app.addScaleCode(code, products)) { unknown = null; last = null; return }
+        // La etiqueta de báscula va antes que el código guardado de un producto por peso (cambia con cada peso).
+        if (mode == ScanMode.SALE && app.addScaleCode(code, products, p)) { unknown = null; last = null; return }
         if (p == null && app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null) {
             app.platform.scanFeedback(true)
             scope.launch { if (app.openRepairByCode(code)) app.stack.remove(Screen.Scanner(mode)) }

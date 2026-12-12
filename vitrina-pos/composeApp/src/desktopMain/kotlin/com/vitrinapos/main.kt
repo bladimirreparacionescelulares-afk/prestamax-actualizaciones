@@ -98,11 +98,7 @@ fun main() {
             state = state,
             onPreviewKeyEvent = { e ->
                 // Lector de códigos USB (escribe como un teclado): se reconoce en cualquier pantalla.
-                val awt = e.nativeKeyEvent as? java.awt.event.KeyEvent
-                if (e.type == KeyEventType.KeyDown && awt != null && e.key != Key.Enter && e.key != Key.NumPadEnter &&
-                    awt.keyChar != java.awt.event.KeyEvent.CHAR_UNDEFINED) com.vitrinapos.ui.ScanWedge.char(awt.keyChar, awt.`when`)
-                if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) &&
-                    com.vitrinapos.ui.ScanWedge.enter(awt?.`when` ?: System.currentTimeMillis())) true
+                if (com.vitrinapos.platform.DesktopWedge.key(e)) true
                 // F8, F9, F10 (báscula) y F12 (cobrar) en Vender.
                 else if (e.type == KeyEventType.KeyDown && fnKey(e.key) != 0 && com.vitrinapos.ui.FunctionKeys.press(fnKey(e.key))) true
                 else if (e.type == KeyEventType.KeyDown && e.key == Key.F11) {

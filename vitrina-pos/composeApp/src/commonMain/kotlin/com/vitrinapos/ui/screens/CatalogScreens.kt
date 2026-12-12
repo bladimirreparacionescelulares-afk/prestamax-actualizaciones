@@ -645,6 +645,21 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                     }
                 },
             )
+            // Una etiqueta de la báscula guardada como código (pasa al escanearla en "Crear"): cambia con cada peso, no sirve.
+            // Avisa si es la etiqueta de este mismo producto (lleva su número de báscula) o si se acaba de escanear la de otro.
+            val labelOwner = remember(code, products) {
+                if (!com.vitrinapos.data.Scale.looksLikeLabel(code)) null
+                else com.vitrinapos.data.Scale.labelOwner(code.trim(), products)?.takeIf { o -> o.id == id || products.firstOrNull { it.id == id }?.code != code.trim() }
+            }
+            if (labelOwner != null) {
+                val fg = AppTheme.extra.warn
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.warnSoft).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text("Este código es una etiqueta de la báscula", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
+                    Text("Cambia con cada peso, así que no sirve como código del producto. En Vender, la etiqueta se lee por el número de báscula" +
+                        (labelOwner?.let { " (es de ${it.name})" } ?: "") + ".", fontSize = 12.5.sp, color = fg)
+                    TextButton(onClick = { code = "" }, contentPadding = PaddingValues(0.dp)) { Text("Quitar este código ›", fontWeight = FontWeight.Bold, color = fg) }
+                }
+            }
             // El costo: lo cambia quien tiene "Cambiar costos" (el dueño y el administrador siempre); con "Reportes y ganancias"
             // solo se ve; sin ninguno de los dos no sale (ni la ganancia).
             val costEdit = app.can(com.vitrinapos.data.Permission.COST_EDIT)

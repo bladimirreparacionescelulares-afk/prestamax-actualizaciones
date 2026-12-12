@@ -206,28 +206,36 @@ class BasculaEnvioTest {
             ScaleItem(1, "Queso de freir", 25_000, 15), ScaleItem(2, "Salami", 17_500, 10), ScaleItem(19, "Queso blanco", 21_000, 12), ScaleItem(20, "Sin precio", 0, 0),
         ), "22"))
         val plan = ScaleSend.importPlan(file.rows, ps(r))
-        assertEquals(listOf(ScaleSend.ImportKind.PRICE, ScaleSend.ImportKind.SAME, ScaleSend.ImportKind.NEW, ScaleSend.ImportKind.NEW), plan.map { it.kind })
+        // El salami tiene otro nombre en la báscula: ya no sale "Igual".
+        assertEquals(listOf(ScaleSend.ImportKind.PRICE, ScaleSend.ImportKind.NAME, ScaleSend.ImportKind.NEW, ScaleSend.ImportKind.NEW), plan.map { it.kind })
         assertEquals(queso, plan[0].product?.id); assertEquals(salami, plan[1].product?.id)
-        // Sin confirmar el precio: el de Vitrina se queda; el sin precio no se crea.
-        val items = ScaleSend.importItems(plan, setPrices = false, len = 5)
+        assertEquals(setOf(1, 2), ScaleSend.defaultUseScale(plan))
+        // Dejando lo de Vitrina (sin "Usar lo de la báscula"): precio y nombre se quedan; el sin precio no se crea.
+        val items = ScaleSend.importItems(plan, useScale = emptySet(), len = 5)
         assertEquals(3, items.size)
-        assertEquals(1 to 0, r.importScaleItems(items))
+        assertEquals(ScaleSend.ImportResult(created = 1, updated = 0), r.importScaleItems(items))
         assertEquals(26_500, r.productById(queso)!!.price)
+        assertEquals("Salami Induveca", r.productById(salami)!!.name)
         val blanco = ps(r).single { it.name == "Queso blanco" }
         assertEquals("lb", blanco.unit); assertEquals("00019", blanco.scaleCode); assertEquals(12L, blanco.shelfDays); assertEquals(21_000, blanco.price)
+        assertEquals(0L, blanco.trackStock, "lo traído de la báscula se vende sin contar existencia")
         // Queda anotado lo que tiene la báscula: el queso sale "Precio cambió" (la báscula tiene 250), el salami "Cambió" (otro nombre).
         val sent = r.db.scaleSentQueries.all().executeAsList().associateBy { it.productId }
         assertEquals(ScaleSend.Status.PRICE, ScaleSend.status(r.productById(queso)!!, sent[queso]))
         assertEquals(ScaleSend.Status.OTHER, ScaleSend.status(r.productById(salami)!!, sent[salami]))
         assertEquals(ScaleSend.Status.SAME, ScaleSend.status(blanco, sent[blanco.id]))
-        // Confirmando el precio: Vitrina toma el de la báscula. Otra vez el mismo archivo no repite productos.
+        // Usando lo de la báscula (lo marcado solo): Vitrina toma su precio y su nombre. Otra vez el mismo archivo no repite productos.
         val again = ScaleSend.importPlan(file.rows, ps(r))
-        assertEquals(1 to 1, r.importScaleItems(ScaleSend.importItems(again, setPrices = true, len = 5)).let { it.first + 1 to it.second })
+        val res2 = r.importScaleItems(ScaleSend.importItems(again, ScaleSend.defaultUseScale(again), len = 5))
+        assertEquals(ScaleSend.ImportResult(created = 0, updated = 2, prices = 1, names = 1), res2)
+        assertEquals("Listo: 2 productos actualizados, 0 nuevos", ScaleSend.importDoneText(res2))
         assertEquals(25_000, r.productById(queso)!!.price)
+        assertEquals("Salami", r.productById(salami)!!.name)
         assertEquals(1, ps(r).count { it.name == "Queso blanco" })
+        assertTrue(ScaleSend.importPlan(file.rows, ps(r)).filter { it.product != null }.all { it.kind == ScaleSend.ImportKind.SAME })
         // El archivo de fábrica (112 verduras en inglés, con nombres repetidos) se trae normal.
         val fab = Txp.parse(res("fabrica.txp"))
-        val (created, _) = r.importScaleItems(ScaleSend.importItems(ScaleSend.importPlan(fab.rows, ps(r)), false, 5))
+        val created = r.importScaleItems(ScaleSend.importItems(ScaleSend.importPlan(fab.rows, ps(r)), emptySet(), 5)).created
         // Los números 1, 2 y 19 ya son productos de Vitrina: se crean los otros 109, cada uno con su número.
         assertEquals(109, created)
         val four = fab.rows.first { it.code == 4 }
@@ -245,6 +253,10 @@ class BasculaEnvioTest {
         assertFalse(OfflineQueue.allowed(imp), "traer de la báscula crea productos: pide internet")
         assertTrue(ScaleSend.needsNewPrincipal(mark) && ScaleSend.needsNewPrincipal(imp))
         assertTrue(NET_LEVEL >= NET_LEVEL_SCALE_SEND)
+        // Traer pide un principal que cambie nombres y cree sin contar existencia (uno viejo los crearía "Agotado").
+        assertEquals(NET_LEVEL_SCALE_SEND, ScaleSend.levelFor(mark))
+        assertEquals(com.vitrinapos.net.NET_LEVEL_SCALE_IMPORT, ScaleSend.levelFor(imp))
+        assertTrue(NET_LEVEL >= com.vitrinapos.net.NET_LEVEL_SCALE_IMPORT)
         runBlocking {
             val r = repo("bascula-permisos")
             r.saveUser(null, "Ana Vendedora", "1357", Roles.SELLER, true)

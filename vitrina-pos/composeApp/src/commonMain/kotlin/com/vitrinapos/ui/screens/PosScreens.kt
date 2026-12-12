@@ -74,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,8 +122,9 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         return true
     }
     val p = repo.productForCode(c, products)
-    // ¿Es una etiqueta de báscula (peso variable)?
-    if (p == null && addScaleCode(c, products)) return true
+    // ¿Es una etiqueta de báscula (peso variable)? Va antes que el código guardado de un producto por peso: la etiqueta
+    // cambia con cada peso, así que se cobra lo que dice (nunca 1 libra por haberla guardado como código).
+    if (addScaleCode(c, products, p)) return true
     if (p == null) {
         // ¿Es el IMEI de un equipo en existencia?
         val u = repo.availableUnits.value.firstOrNull { it.serial.equals(c, ignoreCase = true) } ?: return false
@@ -156,7 +158,8 @@ fun PosScreen(wide: Boolean) {
     // Farmacia: al mantener presionado un medicamento salen sus equivalentes (1.73).
     var equiv by remember { mutableStateOf<com.vitrinapos.db.Product?>(null) }
     equiv?.let { e -> EquivalentsSheet(e, products, onAdd = { app.tapProduct(it) }, onDismiss = { equiv = null }) }
-    val scanner = rememberBarcodeScanner { code ->
+    /** Un código leído (cámara o lector USB/Bluetooth): al carrito; la etiqueta de báscula con su peso; si no existe, crearlo. */
+    fun onCode(code: String) {
         if (GiftCards.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
             app.open(Screen.GiftRedeem(GiftCards.normalize(code)))
         } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
@@ -164,9 +167,45 @@ fun PosScreen(wide: Boolean) {
         } else if (Ticket.parseSaleCode(code) != null && products.none { it.code.equals(code.trim(), true) }) {
             scope.launch { app.openSaleByCode(code) }
         } else if (!app.addByCode(code, products)) {
+            app.platform.scanFeedback(false)
             app.toast("No hay producto con el código $code")
             if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = code))
         }
+    }
+    val scanner = rememberBarcodeScanner { code -> onCode(code) }
+    // Escanear enseguida: el lector de códigos (escribe como un teclado, rápido y con Enter) se toma en cualquier parte de
+    // Vender, sin tocar el buscador. Nunca si la persona está escribiendo en otro campo (la nota, el nombre del cliente…).
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // El cursor va al buscador solo con teclado de verdad: en el celular no sale el teclado de la pantalla.
+    val autoFocus = remember { app.platform.hasHardwareKeyboard() }
+    fun focusSearch() { if (autoFocus && !com.vitrinapos.ui.TypingFocus.active) runCatching { searchFocus.requestFocus() } }
+    val onWedge by androidx.compose.runtime.rememberUpdatedState<(String) -> Boolean> { code ->
+        val c = code.trim()
+        val mine = products.any { it.code.equals(c, true) }
+        when {
+            com.vitrinapos.ui.TypingFocus.active -> false
+            // Los tickets del lavadero y las reservas son de su pantalla.
+            !mine && (com.vitrinapos.data.Washes.looksLikeCode(c) || com.vitrinapos.data.Bookings.looksLikeCode(c) || com.vitrinapos.data.WashMembers.codeIn(c) != null) -> false
+            else -> {
+                app.wedgeSeen = true
+                // Si el cursor estaba en el buscador, lo que escribió el lector no se queda ahí.
+                query = ""
+                onCode(c)
+                true
+            }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val stop = com.vitrinapos.ui.ScanWedge.listen { code -> onWedge(code) }
+        onDispose { stop() }
+    }
+    // Al abrir Vender (o volver), después de agregar algo y al cerrar las ventanas: el cursor en el buscador.
+    val dialogOpen = app.scaleProblem != null || app.scaleDup != null || app.scaleNoStock != null || app.weighing != null || app.packPicker != null ||
+        app.unitPicker != null || app.variantPicker != null || app.typingWeight || equiv != null
+    androidx.compose.runtime.LaunchedEffect(app.cart.size, dialogOpen) {
+        if (dialogOpen) return@LaunchedEffect
+        kotlinx.coroutines.delay(60)
+        focusSearch()
     }
     // Báscula conectada: la franja del peso arriba (con Tara y Cero) y los "Pesables". Mientras se ve, la báscula queda abierta.
     val bar = app.scaleBarOn(s)
@@ -228,7 +267,8 @@ fun PosScreen(wide: Boolean) {
                         scanner != null -> if (wide) "Buscar por nombre o código" else "Nombre o código"
                         else -> if (wide) "Buscar o escanear código (lector USB)" else "Buscar o escanear"
                     },
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).focusRequester(searchFocus),
+                    scanField = true,
                     onSubmit = {
                         if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
@@ -252,6 +292,8 @@ fun PosScreen(wide: Boolean) {
                 Spacer(Modifier.width(2.dp))
                 com.vitrinapos.ui.HelpButton("2.1")
             }
+            // "Listo para escanear": el lector se toma aquí aunque el cursor no esté en el buscador.
+            if (!com.vitrinapos.ui.TypingFocus.active && (autoFocus || app.wedgeSeen)) ScanReadyHint(wide, Modifier.padding(start = 20.dp, end = 16.dp, bottom = 4.dp))
             if (app.areasOn(s)) PosAreaBar(areaChoices, visible, posArea) { posArea = it }
             // Con áreas, solo las categorías que tienen productos a la vista (la caja de la ferretería no ve "Víveres").
             val shownCats = if (!app.areasOn(s)) categories else remember(categories, shownProducts) {
@@ -320,6 +362,18 @@ fun PosScreen(wide: Boolean) {
                 CartPanel(app)
             }
         }
+    }
+}
+
+/** "● Listo para escanear": pasa el lector de códigos y el producto entra al carrito, sin tocar el buscador. */
+@Composable
+private fun ScanReadyHint(wide: Boolean, modifier: Modifier = Modifier) {
+    val ok = AppTheme.extra.ok
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ok))
+        Spacer(Modifier.width(6.dp))
+        Text("Listo para escanear", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = ok, maxLines = 1)
+        Text(if (wide) " · pasa el lector y el producto entra al carrito" else " · pasa el lector", fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

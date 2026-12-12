@@ -199,6 +199,11 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
         val code = raw.trim()
         if (code.isEmpty()) throw RuleException("El código está vacío")
         entry(code)?.let { return@withLock ScanResult.Again(bumpLocked(it)) }
+        // Una etiqueta de la báscula cambia con cada peso: no se guarda como código de un producto.
+        if (Scale.looksLikeLabel(code)) {
+            val owner = withContext(repo.io) { Scale.labelOwner(code, repo.db.productQueries.selectActive().executeAsList()) }
+            if (owner != null) throw RuleException("Es una etiqueta de la báscula (${owner.name}): cambia con cada peso y no sirve como código. Ese producto se vende escaneando su etiqueta en Vender.")
+        }
         val now = Time.now()
         val business = repo.currentSettings().taxRate
         val defaultItbis = if (business > 0) Itbis.NORMAL else 0.0
