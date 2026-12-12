@@ -451,6 +451,13 @@ fun SettingsScreen(section: String? = null) {
                 SwitchRow("El administrador puede vender sin existencias", "Apagado: nadie vende más de lo que hay en stock. A otros usuarios se les da el permiso en Configuración → Usuarios y PIN", d.adminNoStock) { d = d.copy(adminNoStock = it) }
                 Text("Vender sin stock o cambiar precios se permite por usuario en Configuración → Usuarios y PIN.", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
+            "catalogo" -> {
+                SwitchRow("Compartir mis productos nuevos con el catálogo Vitrina (solo código, nombre y foto; nunca precios)",
+                    "Al crear un producto con código de barras, otros negocios lo encuentran con nombre y foto al escanearlo. Tú también encuentras los suyos.",
+                    d.shareCatalog) { d = d.copy(shareCatalog = it) }
+                Text("En Catálogo → Importar o exportar → Escanear y crear: pasa el lector o la cámara por tus productos y salen solos.",
+                    fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
             "seguridad" -> {
                 TextInput(d.lockMinutes.toString(), { d = d.copy(lockMinutes = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) },
                     "Bloquear tras minutos sin uso (0 = nunca)", keyboard = KeyboardType.Number)

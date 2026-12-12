@@ -69,7 +69,7 @@ import com.vitrinapos.ui.theme.AppTheme
 internal val SETTINGS_GROUPS = listOf("Negocio y ventas", "Equipos de este negocio", "Seguridad y datos")
 
 /** Partes que se editan con el borrador y el botón "Guardar". */
-internal val SAVE_KEYS = setOf("negocio", "impuestos", "impresora", "ventas", "seguridad", "modulos")
+internal val SAVE_KEYS = setOf("negocio", "impuestos", "impresora", "ventas", "seguridad", "modulos", "catalogo")
 
 /**
  * Una fila de Configuración. [target]: otra pantalla (Usuarios, Etiquetadora…); sin él, una parte de esta.
@@ -104,6 +104,10 @@ internal fun settingsEntries(): List<SettingsEntry> = listOf(
     SettingsEntry("areas", Icons.Rounded.Storefront, Color(0xFFE0612F), "Áreas del negocio", "Un solo RNC dividido en partes: colmado, ferretería…", SETTINGS_GROUPS[0],
         "area areas colmado ferreteria seccion parte division departamento local", target = Screen.AreaSettings) { app ->
         app.settingsNow.let { s -> if (s.areasOn) app.activeAreas().joinToString(" · ") { it.name }.ifBlank { "Encendido" } else "Apagado: todo junto" }
+    },
+    SettingsEntry("catalogo", Icons.Rounded.QrCode2, Color(0xFF0E7C66), "Productos y catálogo", "Catálogo Vitrina: códigos de barras compartidos", SETTINGS_GROUPS[0],
+        "catalogo vitrina compartir codigo de barras escanear crear productos foto") { app ->
+        if (app.settingsNow.shareCatalog) "Compartes tus productos nuevos (sin precios)" else "No compartes tus productos"
     },
     SettingsEntry("modulos", Icons.Rounded.Extension, Color(0xFF6A1B9A), "Módulos", "Lo que se muestra según tu tipo de negocio", SETTINGS_GROUPS[0],
         "taller imei variantes lavadero masajes spa etiquetas tipo de negocio garantia diagnostico") { app ->

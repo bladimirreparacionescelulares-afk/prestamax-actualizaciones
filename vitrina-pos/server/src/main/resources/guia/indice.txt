@@ -51,6 +51,7 @@ fecha = Diciembre 2026
 - 4.6-ajustes-mermas-y-conteo.md
 - 4.7-almacenes-y-transferencias.md
 - 4.8-proveedores-y-cuentas-por-pagar.md
+- 4.9-escanear-y-crear.md
 - 4.10-cargar-productos-de-ejemplo.md
 - 4.11-poner-precios.md
 

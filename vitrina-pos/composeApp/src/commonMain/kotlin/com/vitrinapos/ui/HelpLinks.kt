@@ -36,6 +36,7 @@ object HelpLinks {
             "datos" -> "10.3"
             "actualizaciones" -> "10.4"
             "seguros" -> "9.1"
+            "catalogo" -> "4.9"
             else -> "1.6"
         }
         Screen.Checkout -> "2.2"
@@ -54,6 +55,7 @@ object HelpLinks {
         Screen.MoneyFlow -> "3.10"
         is Screen.ProductForm, Screen.Categories -> "4.1"
         Screen.ImportProducts, Screen.ExportProducts -> "4.4"
+        Screen.ScanCreate -> "4.9"
         is Screen.LoadTemplate -> "4.10"
         Screen.SetPrices -> "4.11"
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> "4.5"

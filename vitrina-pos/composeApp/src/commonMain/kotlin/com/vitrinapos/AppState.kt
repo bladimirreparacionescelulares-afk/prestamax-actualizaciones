@@ -58,6 +58,8 @@ sealed interface Screen {
     data object Activity : Screen
     data class MergeProducts(val productId: Long) : Screen
     data object ImportProducts : Screen
+    /** Escanear y crear: pasar el lector o la cámara por los productos y que salgan con nombre y foto (catálogo Vitrina). */
+    data object ScanCreate : Screen
     data object ExportProducts : Screen
     /** Plantillas: cargar productos de ejemplo según el negocio ([preset] = el tipo de plantilla ya elegido). */
     data class LoadTemplate(val preset: String? = null) : Screen
@@ -601,6 +603,15 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Archivo de productos que se abre en Importar (por ejemplo, el que se compartió con la app). */
     var pendingImport by mutableStateOf<ByteArray?>(null)
+
+    /** Catálogo Vitrina de mentira para las pruebas (sin él, el de la nube si el equipo está conectado). */
+    var catalogApi: com.vitrinapos.data.CatalogApi? = null
+    /** Escanear y crear: la sesión (guardada en el equipo) y lo que se hace con cada código. */
+    val scanCreate by lazy { com.vitrinapos.data.ScanCreate(repo) { catalogApi ?: graph.cloud } }
+    /** Escanear y crear abre con este código a la vista (de la sesión). */
+    var scanOpen: String? = null
+    /** Ya se vio el lector de códigos escribir en esta sesión de la app ("● Lector conectado"). */
+    var wedgeSeen by mutableStateOf(false)
 
     /** Producto con presentaciones al que se le elige cómo venderlo (abre "Vender rápido"). */
     var packPicker by mutableStateOf<Long?>(null)
@@ -1266,7 +1277,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> listOf(Permission.PURCHASES)
         Screen.Inventory -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.Activity -> listOf(Permission.AUDIT)
-        is Screen.MergeProducts, Screen.ImportProducts, Screen.ExportProducts, is Screen.LoadTemplate, Screen.SetPrices -> listOf(Permission.CATALOG_EDIT)
+        is Screen.MergeProducts, Screen.ImportProducts, Screen.ExportProducts, Screen.ScanCreate, is Screen.LoadTemplate, Screen.SetPrices -> listOf(Permission.CATALOG_EDIT)
         Screen.ImeiSearch -> listOf(Permission.ADJUST_STOCK, Permission.SALES_HISTORY)
         is Screen.SaleReturn -> listOf(Permission.RETURNS)
         Screen.Clients, is Screen.ClientForm, is Screen.ClientDetail -> listOf(Permission.CLIENTS)

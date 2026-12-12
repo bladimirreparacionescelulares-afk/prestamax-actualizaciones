@@ -168,10 +168,13 @@ fun CatalogScreen() {
                 SquareIconButton(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, "Cambiar vista") { grid = !grid }
                 SquareIconButton(Icons.Rounded.QrCode2, "Etiquetas") { app.open(Screen.Labels) }
                 SquareIconButton(Icons.Rounded.MoveToInbox, "Entrada de mercancía") { app.open(Screen.StockEntry()) }
+                // Escanear y crear: en la computadora, a la vista (con el lector se cargan muchos productos seguidos).
+                if (canEdit && app.platform.isDesktop) SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear y crear") { app.open(Screen.ScanCreate) }
                 if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) Box {
                     var menu by remember { mutableStateOf(false) }
                     SquareIconButton(Icons.Rounded.ImportExport, "Importar o exportar") { menu = true }
                     androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                        androidx.compose.material3.DropdownMenuItem({ Text("Escanear y crear") }, { menu = false; app.open(Screen.ScanCreate) })
                         androidx.compose.material3.DropdownMenuItem({ Text("Importar productos (Excel, CSV, TXT)") }, { menu = false; app.open(Screen.ImportProducts) })
                         androidx.compose.material3.DropdownMenuItem({ Text("Exportar productos") }, { menu = false; app.open(Screen.ExportProducts) })
                         // Plantillas: una lista de productos comunes de su tipo de negocio, y luego ponerles precio.

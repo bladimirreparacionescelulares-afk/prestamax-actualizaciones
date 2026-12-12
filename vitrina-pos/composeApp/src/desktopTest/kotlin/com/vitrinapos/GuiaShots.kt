@@ -128,6 +128,7 @@ class GuiaShots {
             "areas" -> areas()
             "rrhh" -> rrhh()
             "parte4" -> parte4()
+            "escanear" -> escanear()
             "parte6" -> parte6()
             "parte7" -> parte7()
             "parte9" -> parte9()
@@ -135,6 +136,20 @@ class GuiaShots {
             "plantillas" -> plantillas()
             else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte4(); parte6(); parte7(); parte9(); parte10(); plantillas() }
         }
+    }
+
+    /** 4.9: Escanear y crear (el celular con un producto del catálogo Vitrina y la computadora con el lector y la lista). */
+    private fun escanear() {
+        fun app(tag: String, desktop: Boolean): Pair<AppGraph, EscanearSample> {
+            System.setProperty("vitrina.dataDir", Files.createTempDirectory(tag).toString())
+            val g = AppGraph(DesktopPlatform())
+            val s = EscanearSample(g.repo).build(desktop)
+            return g to s
+        }
+        val (g1, s1) = app("guia-escanear-cel", desktop = false)
+        shoot(g1, "escanear-celular", 412, 820) { it.catalogApi = s1.catalog; it.scanOpen = s1.arroz; it.selectTab(Screen.Catalog); it.open(Screen.ScanCreate) }
+        val (g3, s3) = app("guia-escanear-pc", desktop = true)
+        shoot(g3, "escanear-pc", 1440, 860) { it.catalogApi = s3.catalog; it.wedgeSeen = true; it.scanOpen = s3.aceite; it.selectTab(Screen.Catalog); it.open(Screen.ScanCreate) }
     }
 
     /** 2.10: vender y cobrar en caja en una ferretería (el vendedor, la caja y la configuración). */
