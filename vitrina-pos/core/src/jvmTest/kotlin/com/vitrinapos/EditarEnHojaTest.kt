@@ -163,9 +163,17 @@ class EditarEnHojaTest {
         val inv = user(Permission.ADJUST_STOCK)
         assertNull(OpRules.deny(stock, inv))
         assertNotNull(OpRules.deny(price, inv))
-        // El costo pide ver costos (Reportes) además de editar productos.
-        assertNull(OpRules.deny(cost, user(Permission.CATALOG_EDIT, Permission.REPORTS)))
+        // El costo pide su propio permiso ("Cambiar costos en la hoja") además de editar productos; ver reportes no basta.
+        assertNull(OpRules.deny(cost, user(Permission.CATALOG_EDIT, Permission.COST_EDIT)))
+        assertNotNull(OpRules.deny(cost, user(Permission.CATALOG_EDIT, Permission.REPORTS)))
         assertNotNull(OpRules.deny(cost, user(Permission.REPORTS)))
+        // El administrador (y el dueño) lo trae siempre; los demás roles no lo traen de entrada.
+        assertTrue(Permission.COST_EDIT in Permissions.defaults(Roles.ADMIN))
+        assertTrue(Permission.COST_EDIT !in Permissions.defaults(Roles.CASHIER))
+        // Con Reportes ve el costo pero no lo cambia (gris); con el permiso lo cambia.
+        val pc = r.productById(r.saveProduct(draft("Aceite", "AC-1", 100, 200)))!!
+        assertNotNull(SheetEdit.lock(pc, Col.COST, SheetEdit.Access(catalog = true, stock = true, cost = true, costEdit = false)))
+        assertNull(SheetEdit.lock(pc, Col.COST, SheetEdit.Access(catalog = true, stock = true, cost = true, costEdit = true)))
         assertNotNull(OpRules.deny(price, user(Permission.SELL)))
         // La pantalla: sin ver costos no salen Costo ni Ganancia; sin inventario en el plan, ni Existencia ni Mínimo.
         val noCost = SheetEdit.Access(catalog = true, stock = false, cost = false)

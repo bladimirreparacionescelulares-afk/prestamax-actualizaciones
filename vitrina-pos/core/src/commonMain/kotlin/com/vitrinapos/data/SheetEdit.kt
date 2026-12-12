@@ -56,8 +56,11 @@ object SheetEdit {
     /** Una celda: el producto y su columna. */
     data class Key(val id: Long, val col: Col)
 
-    /** Lo que puede hacer quien edita. [cost]: ve y cambia el costo; [inventory]: el plan trae inventario (existencia y mínimo). */
-    data class Access(val catalog: Boolean, val stock: Boolean, val cost: Boolean, val inventory: Boolean = true)
+    /**
+     * Lo que puede hacer quien edita. [cost]: ve el costo (Reportes y ganancias o Cambiar costos); [costEdit]: lo cambia
+     * (permiso "Cambiar costos en la hoja"); [inventory]: el plan trae inventario (existencia y mínimo).
+     */
+    data class Access(val catalog: Boolean, val stock: Boolean, val cost: Boolean, val inventory: Boolean = true, val costEdit: Boolean = cost)
 
     /** Un valor ya leído. */
     sealed interface V {
@@ -121,6 +124,7 @@ object SheetEdit {
         }
         Col.COST -> when {
             !a.cost -> "No tienes permiso para ver costos"
+            !a.costEdit -> "No tienes permiso para cambiar costos (${Permission.COST_EDIT.title})"
             !a.catalog -> "No tienes permiso para editar productos"
             else -> null
         }
@@ -373,7 +377,7 @@ object SheetEdit {
         val catalog = op.items.any { it.name != null || it.code != null || it.categoryId != null || it.price != null || it.minStock != null || it.taxRate != null || it.cost != null }
         if (catalog && !can(Permission.CATALOG_EDIT)) return "No tienes permiso para esto (${Permission.CATALOG_EDIT.title})"
         if (op.items.any { it.stock != null } && !can(Permission.ADJUST_STOCK)) return "No tienes permiso para cambiar existencias (${Permission.ADJUST_STOCK.title})"
-        if (op.items.any { it.cost != null } && !can(Permission.REPORTS)) return "No tienes permiso para cambiar costos (${Permission.REPORTS.title})"
+        if (op.items.any { it.cost != null } && !can(Permission.COST_EDIT)) return "No tienes permiso para cambiar costos (${Permission.COST_EDIT.title})"
         return null
     }
 

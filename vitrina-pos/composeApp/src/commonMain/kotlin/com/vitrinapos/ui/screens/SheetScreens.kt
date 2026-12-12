@@ -263,7 +263,8 @@ fun ProductSheetScreen() {
     val suppliers by app.repo.suppliers.collectAsState()
     val access = SheetEdit.Access(
         catalog = app.can(Permission.CATALOG_EDIT), stock = app.can(Permission.ADJUST_STOCK),
-        cost = app.can(Permission.REPORTS), inventory = app.planHas(PlanModules.INVENTORY),
+        cost = app.can(Permission.REPORTS) || app.can(Permission.COST_EDIT), inventory = app.planHas(PlanModules.INVENTORY),
+        costEdit = app.can(Permission.COST_EDIT),
     )
     val st = remember { SheetState(app, access) }
     val products = remember(all) { all.filter { it.active == 1L } }
