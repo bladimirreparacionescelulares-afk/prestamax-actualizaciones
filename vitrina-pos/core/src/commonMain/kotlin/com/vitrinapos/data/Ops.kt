@@ -30,6 +30,10 @@ sealed class Op {
     data class DeleteProduct(val id: Long) : Op()
 
     /** Cambia el ITBIS de varios productos a la vez: exento ([taxable] = false) o la tasa [rate] (18 o 16). Las ventas ya hechas no cambian. */
+    /** Poner precios: el precio de venta de varios productos a la vez (los que se cargaron de una plantilla o están en 0). */
+    @Serializable @SerialName("productsPrice")
+    data class SetProductPrices(val prices: List<PriceChange>, val user: String = "") : Op()
+
     @Serializable @SerialName("productsTax")
     data class SetProductsTax(val ids: List<Long>, val taxable: Boolean, val rate: Double?, val user: String = "") : Op()
 

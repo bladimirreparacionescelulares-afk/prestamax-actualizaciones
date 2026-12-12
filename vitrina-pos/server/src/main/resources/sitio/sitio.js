@@ -194,3 +194,18 @@
       .catch(function () { err('', 'No hay conexión. Revisa tu internet y vuelve a intentarlo.'); btn.disabled = false; btn.textContent = 'Crear mi cuenta gratis →'; });
   });
 })();
+
+// Plantillas (/sitio/plantillas → "Abrir en Vitrina"): el formulario llega con el tipo de negocio elegido y dice qué lista se carga en la app.
+(function () {
+  var q = /[?&]plantilla=([a-z]+)/.exec(location.search), sel = document.getElementById('r-type');
+  if (!q || !sel) return;
+  var t = { colmado: ['COLMADO', 'Colmado y minimarket'], ferreteria: ['HARDWARE', 'Ferretería'], farmacia: ['PHARMACY', 'Farmacia'], celulares: ['PHONES', 'Celulares y accesorios'] }[q[1]];
+  if (!t) return;
+  sel.value = t[0];
+  var chip = document.getElementById('pchip');
+  if (chip && !document.getElementById('tmsg')) {
+    var d = document.createElement('div'); d.className = 'tmsg'; d.id = 'tmsg';
+    d.innerHTML = 'Al entrar a la app, en <b>Inicio</b> toca <b>Cargar productos de ejemplo</b>: la lista de <b>' + t[1] + '</b> ya sale elegida.';
+    chip.parentNode.insertBefore(d, chip.nextSibling);
+  }
+})();

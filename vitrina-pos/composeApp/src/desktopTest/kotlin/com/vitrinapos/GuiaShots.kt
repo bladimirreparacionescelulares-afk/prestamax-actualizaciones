@@ -132,7 +132,8 @@ class GuiaShots {
             "parte7" -> parte7()
             "parte9" -> parte9()
             "parte10" -> parte10()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte4(); parte6(); parte7(); parte9(); parte10() }
+            "plantillas" -> plantillas()
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); parte4(); parte6(); parte7(); parte9(); parte10(); plantillas() }
         }
     }
 
@@ -1037,6 +1038,36 @@ class GuiaShots {
         shoot(g, "proveedores-celular", 412, 860, 0..420) { it.selectTab(Screen.More); it.open(Screen.Suppliers) }
         shoot(g, "por-pagar-celular", 412, 860) { it.selectTab(Screen.More); it.open(Screen.Payables) }
         repo.close()
+    }
+
+    /** 4.10 y 4.11: cargar los productos de ejemplo de un colmado (contra una nube de prueba) y ponerles precio. */
+    private fun plantillas() {
+        val http = PlantillasTest.fakeCloud()
+        System.setProperty("vitrina.cloudUrl", "http://127.0.0.1:${http.address.port}")
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-plantillas").toString())
+        val g = AppGraph(DesktopPlatform())
+        val repo = g.repo
+        try {
+            runBlocking {
+                repo.saveSettings(repo.settings.value.copy(businessName = "Colmado La Esquina", businessType = BusinessType.COLMADO.name, onboarded = true,
+                    currencySymbol = "RD$", modTaller = false, modImei = false, modVariants = false))
+                repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            }
+            shoot(g, "plantillas-cargar-pc", 1280, 800) { it.selectTab(Screen.Catalog); it.open(Screen.LoadTemplate()) }
+            runBlocking {
+                repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
+                val t = PlantillasTest.template("colmado")
+                repo.importProducts(com.vitrinapos.data.ProductTemplates.fileName(com.vitrinapos.data.ProductTemplates.kind("colmado")!!), com.vitrinapos.data.ImportPolicy.TEMPLATE,
+                    com.vitrinapos.data.ProductTemplates.toImportItems(t.items, true))
+                // Ya le puso precio a casi todo; faltan las cervezas y los licores (salen primero).
+                val beer = repo.db.categoryQueries.selectAll().executeAsList().first { it.name == "Cervezas y licores" }.id
+                val rows = repo.db.productQueries.selectActive().executeAsList()
+                repo.setPrices(rows.filter { it.categoryId != beer }.map { com.vitrinapos.data.PriceChange(it.id, it.price) })
+            }
+            shoot(g, "plantillas-precios-celular", 412, 860, 0..760) { it.selectTab(Screen.Catalog); it.open(Screen.SetPrices) }
+        } finally {
+            repo.close(); http.stop(0); System.clearProperty("vitrina.cloudUrl")
+        }
     }
 
     /** 7 · Clientes y crédito: los clientes del colmado, su crédito, un abono, el recibo y quién debe. */

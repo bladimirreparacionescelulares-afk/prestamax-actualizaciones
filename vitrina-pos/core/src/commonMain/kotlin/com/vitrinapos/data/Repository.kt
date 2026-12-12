@@ -1021,6 +1021,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         }
                     }
                     is Op.DeleteProduct -> { db.productQueries.deactivate(now, op.id); JsonNull }
+                    is Op.SetProductPrices -> {
+                        // Poner precios: solo el precio. La hora del cambio queda después de la de creación (así se sabe que ya tiene el precio del dueño).
+                        var n = 0
+                        for (c in op.prices.distinctBy { it.id }) {
+                            if (c.price <= 0) continue
+                            val p = db.productQueries.selectById(c.id).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: continue
+                            db.productQueries.update(p.name, p.code, p.categoryId, p.supplierId, p.cost, c.price, p.minStock, p.unit, p.taxable, p.trackStock,
+                                p.imagePath, p.description, maxOf(now, p.createdAt + 1), p.id)
+                            n++
+                        }
+                        JsonPrimitive(n)
+                    }
                     is Op.SetProductsTax -> {
                         val rate = if (op.taxable) Itbis.stored(op.rate, settings.value.taxRate) else null
                         var n = 0
@@ -2357,24 +2369,26 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         for (it in op.items) {
             val p = ProductImport.match(it, products, byCode, byName)
             if (p == null) {
-                if (it.name.isBlank() || (it.price ?: 0) <= 0) { skipped++; continue }
+                // Plantillas: un producto nuevo puede entrar sin precio (lo pone el dueño en Poner precios).
+                if (it.name.isBlank() || ((it.price ?: 0) <= 0 && op.policy != ImportPolicy.TEMPLATE)) { skipped++; continue }
                 val code = it.code.ifBlank { newCode() }
                 if (db.productQueries.selectByCode(code).executeAsOneOrNull() != null) { skipped++; continue }
-                val stock = it.stock ?: 0.0
-                db.productQueries.insert(it.name.trim(), code, category(it.category), null, it.cost ?: 0, it.price!!, stock, it.minStock ?: 0.0,
-                    it.unit.ifBlank { "und" }, if (it.taxable == false) 0 else 1, 1, null, "", now, now)
+                val stock = if (it.service) 0.0 else it.stock ?: 0.0
+                db.productQueries.insert(it.name.trim(), code, category(it.category), null, it.cost ?: 0, (it.price ?: 0).coerceAtLeast(0), stock, it.minStock ?: 0.0,
+                    it.unit.ifBlank { "und" }, if (it.taxable == false) 0 else 1, if (it.service) 0 else 1, null, "", now, now)
                 val id = db.productQueries.lastId().executeAsOne()
+                if (it.service) db.productQueries.setService(1, id)
                 if (it.taxable == true) Itbis.stored(it.taxRate, business)?.let { r -> db.productQueries.setTaxRate(r, id) }
                 db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, stock)
                 if (stock != 0.0) logMove(id, MoveType.INITIAL, stock, note, now, op.user)
-                if (it.packQty != null && it.packQty >= 2) db.productQueries.setPacks(Packs.encode(listOf(packOf(it, it.price))), id)
+                if (it.packQty != null && it.packQty >= 2) db.productQueries.setPacks(Packs.encode(listOf(packOf(it, it.price ?: 0))), id)
                 (areaOf(it.area) ?: category(it.category)?.let { c -> db.categoryQueries.selectAll().executeAsList().firstOrNull { x -> x.id == c }?.areaId })
                     ?.let { a -> db.areaQueries.setProductArea(a, now, id) }
                 undo += ImportUndo(id, created = true)
                 created++
                 continue
             }
-            if (op.policy == ImportPolicy.SKIP) { skipped++; continue }
+            if (ImportPolicy.keepsExisting(op.policy)) { skipped++; continue }
             val price = it.price?.takeIf { v -> v > 0 } ?: p.price
             val cost = it.cost ?: p.cost
             val name = if (it.name.isNotBlank() && it.code.isNotBlank()) it.name.trim() else p.name
@@ -3302,6 +3316,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
             }
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
+            is Op.SetProductPrices -> "Puso precios" to "${op.prices.size} ${if (op.prices.size == 1) "producto" else "productos"}" + (op.prices.singleOrNull()?.let { c -> prod(c.id)?.let { ": ${it.fullName} ${m(it.price)} → ${m(c.price)}" } } ?: "")
             is Op.SetProductsTax -> "Cambió el ITBIS" to "${op.ids.size} productos a ${if (op.taxable) Itbis.label(op.rate ?: currentSettings().taxRate) else "Exento"}"
             is Op.AdjustStock -> prod(op.productId)?.let { "Ajustó existencias" to join("${it.fullName}: ${it.stock.fmtQty()} → ${op.newStock.fmtQty()}", op.note) }
             is Op.VoidSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let { sale ->
@@ -5270,6 +5285,21 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun saveProduct(d: ProductDraft): Long = run(Op.SaveProduct(d, userName)).asId()
 
     suspend fun deleteProduct(id: Long) { run(Op.DeleteProduct(id)) }
+
+    /** Poner precios: guarda los precios en envíos de [ProductTemplates.PRICES_CHUNK] (cada envío espera en la cola si no hay internet). */
+    suspend fun setPrices(prices: List<PriceChange>): Int {
+        var n = 0
+        for (part in prices.filter { it.price > 0 }.chunked(ProductTemplates.PRICES_CHUNK)) n += (run(Op.SetProductPrices(part, userName)) as? JsonPrimitive)?.intOrNull ?: part.size
+        return n
+    }
+
+    /** Los productos que entraron con plantillas (importaciones "Plantilla: …" que no se deshicieron). */
+    suspend fun templateProductIds(): Set<Long> = withContext(io) {
+        db.importLogQueries.templates().executeAsList().flatMap { r ->
+            runCatching { Op.json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ImportUndo.serializer()), r.undo) }.getOrDefault(emptyList())
+                .filter { it.created }.map { it.id }
+        }.toSet()
+    }
 
     /** Cambia el ITBIS de varios productos (exento, 18 % o 16 %). Devuelve cuántos cambió. */
     suspend fun setProductsTax(ids: List<Long>, choice: Itbis.Choice): Int {

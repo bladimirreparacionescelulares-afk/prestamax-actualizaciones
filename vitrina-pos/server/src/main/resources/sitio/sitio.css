@@ -138,3 +138,21 @@ footer .logo{margin-bottom:10px}.copy{border-top:1px solid #1d2f2a;color:#8a9d97
 .wa{display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px solid #25D366;color:#128C7E;border-radius:13px;padding:11px;font-weight:800;text-decoration:none;margin-top:16px}
 @media (max-width:960px){.reg{grid-template-columns:1fr;gap:26px}}
 @media (max-width:520px){.fcard{padding:20px;border-radius:22px}.row2{grid-template-columns:1fr;gap:0}}
+/* Plantillas de productos (/sitio/plantillas) */
+.tpl{padding-top:44px;padding-bottom:64px;max-width:1000px}
+.tpl section.tplhead{padding:0}
+.tplhead .tt{font-size:40px;line-height:1.1;letter-spacing:-.8px;color:var(--ink);margin:6px 0 8px}
+.tplhead .sub{margin:0 0 26px}
+.tgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.tcard{background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px 20px;display:flex;flex-direction:column}
+.th{display:flex;gap:14px;align-items:center}.th b{display:block;font-size:17px}.th small{color:var(--mut);font-size:13.5px}
+.ti{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:27px;flex:none}
+.tb{display:flex;gap:10px;margin-top:auto;padding-top:14px}
+.tb .btn{flex:1;background:var(--g2);box-shadow:none;border-radius:13px;font-size:14.5px}.tb .btn:hover{background:var(--g)}
+.tb .tx{display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--line);border-radius:13px;padding:10px 16px;font-weight:800;font-size:14.5px;color:var(--g2);text-decoration:none;white-space:nowrap}
+.tb .tx:hover{border-color:var(--g2)}
+.tnote{background:var(--gs);border:1px solid #bfe3d8;border-radius:18px;padding:16px 20px;margin-top:20px;font-size:15px}.tnote b:first-child{font-size:17px;margin-right:4px}
+.tfine{color:var(--mut);font-size:14px;margin:14px 2px 0}
+.links a.on{color:#fff}
+.tmsg{background:var(--gs);color:var(--g);border-radius:12px;padding:10px 13px;font-size:14px;margin:-6px 0 14px}
+@media (max-width:760px){.tgrid{grid-template-columns:1fr}.tplhead .tt{font-size:30px}.tb{flex-wrap:wrap}}

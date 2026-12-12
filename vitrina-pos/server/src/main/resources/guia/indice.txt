@@ -51,6 +51,8 @@ fecha = Diciembre 2026
 - 4.6-ajustes-mermas-y-conteo.md
 - 4.7-almacenes-y-transferencias.md
 - 4.8-proveedores-y-cuentas-por-pagar.md
+- 4.10-cargar-productos-de-ejemplo.md
+- 4.11-poner-precios.md
 
 5 | #b86e00 | Báscula y venta por peso | conectar, pesar, etiquetas
 - 5.1-productos-por-peso.md

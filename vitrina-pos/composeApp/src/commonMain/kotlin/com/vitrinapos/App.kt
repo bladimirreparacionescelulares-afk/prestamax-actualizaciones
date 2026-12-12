@@ -546,6 +546,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Activity -> com.vitrinapos.ui.screens.ActivityScreen()
         is Screen.MergeProducts -> com.vitrinapos.ui.screens.MergeProductsScreen(screen.productId)
         Screen.ImportProducts -> com.vitrinapos.ui.screens.ImportProductsScreen()
+        is Screen.LoadTemplate -> com.vitrinapos.ui.screens.LoadTemplateScreen(screen.preset)
+        Screen.SetPrices -> com.vitrinapos.ui.screens.SetPricesScreen()
         Screen.ExportProducts -> com.vitrinapos.ui.screens.ExportProductsScreen()
         Screen.Purchases -> com.vitrinapos.ui.screens.PurchasesScreen()
         is Screen.PurchaseDetail -> com.vitrinapos.ui.screens.PurchaseDetailScreen(screen.id)

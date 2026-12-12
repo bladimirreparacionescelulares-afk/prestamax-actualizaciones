@@ -28,6 +28,11 @@ object ImportPolicy {
     const val ADD_STOCK = "ADD_STOCK"
     const val SET_STOCK = "SET_STOCK"
     const val SKIP = "SKIP"
+    /** Plantillas de productos: lo que ya existe no se toca y lo nuevo puede entrar sin precio (se pone después en Poner precios). */
+    const val TEMPLATE = "TEMPLATE"
+
+    /** Lo que ya existe se deja como está. */
+    fun keepsExisting(policy: String) = policy == SKIP || policy == TEMPLATE
 }
 
 /** Una fila del archivo, ya leída. Los campos vacíos (null o "") no cambian lo que había. */
@@ -50,6 +55,8 @@ data class ImportItem(
     val taxRate: Double? = null,
     /** Áreas del negocio: el nombre del área ("" = no se cambia). */
     val area: String = "",
+    /** Un servicio (no lleva existencia). Lo usan las plantillas ("Cambio de pantalla"). */
+    val service: Boolean = false,
 )
 
 enum class ImportStatus { NEW, UPDATE, SAME, ERROR }
@@ -191,10 +198,10 @@ object ProductImport {
             val p = match(it, products, byCode, byName)
             if (p == null) {
                 if (it.name.isBlank()) return@mapIndexedNotNull bad("Falta el nombre")
-                if ((it.price ?: 0) <= 0) return@mapIndexedNotNull bad("Falta el precio")
+                if ((it.price ?: 0) <= 0 && policy != ImportPolicy.TEMPLATE) return@mapIndexedNotNull bad("Falta el precio")
                 return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.NEW, "Nuevo")
             }
-            if (policy == ImportPolicy.SKIP) return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.SAME, "Ya existe: no se toca")
+            if (ImportPolicy.keepsExisting(policy)) return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.SAME, "Ya existe: no se toca")
             if (p.serialized == 1L && it.stock != null && policy != ImportPolicy.PRICES) return@mapIndexedNotNull bad("${p.fullName} se controla por IMEI: su existencia no se importa")
             val changes = changes(p, it, policy, sym, business) +
                 (if (it.area.isNotBlank() && !it.area.trim().equals(areaOf(p), true)) listOf("Área ${areaOf(p).ifBlank { "sin área" }} → ${it.area.trim()}") else emptyList())

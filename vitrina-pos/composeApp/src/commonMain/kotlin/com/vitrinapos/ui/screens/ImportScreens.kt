@@ -154,8 +154,12 @@ fun ImportProductsScreen() {
                             }
                         }
                         Hint("Columnas que se reconocen: código, nombre o descripción, costo, precio, existencia o cantidad, categoría, mínimo, unidad, unidades por paquete, precio y código del paquete, ITBIS. Los nombres pueden variar (\"Descripción\", \"Cant.\", \"PVP\"…).")
-                        OutlinedButton(onClick = { exportTemplate(app, files) }, shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Bajar plantilla vacía (Excel)")
+                        ChipsRow {
+                            OutlinedButton(onClick = { exportTemplate(app, files) }, shape = RoundedCornerShape(12.dp)) {
+                                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Bajar plantilla vacía (Excel)")
+                            }
+                            // Plantillas: sin archivo, una lista de productos comunes de su tipo de negocio.
+                            OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.LoadTemplate()) }, shape = RoundedCornerShape(12.dp)) { Text("Cargar productos de ejemplo") }
                         }
                         if (recent.isNotEmpty()) {
                             Text("Importaciones de las últimas 24 horas", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
@@ -163,7 +167,8 @@ fun ImportProductsScreen() {
                                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
                                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text("${r.created ?: 0} nuevos · ${r.updated ?: 0} actualizados", fontWeight = FontWeight.SemiBold)
+                                            val tpl = com.vitrinapos.data.ProductTemplates.isTemplateImport(r.fileName.orEmpty())
+                                            Text((if (tpl) r.fileName.orEmpty() + " · " else "") + "${r.created ?: 0} nuevos" + if (tpl) "" else " · ${r.updated ?: 0} actualizados", fontWeight = FontWeight.SemiBold)
                                             Text("${Time.dateTime(r.createdAt ?: 0)} · ${r.userName.orEmpty()}" + if (r.status == "UNDONE") " · se deshizo" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
                                         }
                                         if (r.status == "OK") TextButton(onClick = { scope.launch { app.repo.undoImport(r.batch); app.toast("Importación deshecha") } }) { Text("Deshacer") }

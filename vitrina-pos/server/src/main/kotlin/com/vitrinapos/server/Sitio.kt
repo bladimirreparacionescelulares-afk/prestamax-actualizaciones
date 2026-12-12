@@ -41,7 +41,9 @@ object Sitio {
         "terminos" to ("terminos" to "Términos de uso y licencia · Vitrina POS"),
         "privacidad" to ("privacidad" to "Política de privacidad · Vitrina POS"),
         "reembolsos" to ("reembolsos" to "Reembolsos y cancelación · Vitrina POS"),
+        "plantillas" to ("plantillas" to "Plantillas de productos dominicanos por tipo de negocio · Vitrina POS"),
     )
+    private val legalPages = setOf("terminos", "privacidad", "reembolsos")
     private val assets = mapOf("sitio.css" to ContentType.Text.CSS, "sitio.js" to ContentType.Application.JavaScript)
 
     /**
@@ -111,13 +113,14 @@ object Sitio {
     /** [origin] = "https://dominio" de quien pide la página: WhatsApp y Facebook necesitan la imagen con la dirección completa. */
     fun page(name: String, origin: String = ""): String? {
         val (file, title) = pages[name] ?: return null
-        val body = res("$file.html")?.readText() ?: return null
+        val body = res("$file.html")?.readText()?.replace("<!--TARJETAS-->", Plantillas.cardsHtml()) ?: return null
         val v = vars()
-        val legal = name != ""
+        val legal = name in legalPages
+        val inner = name != ""
         val toc = if (!legal) "" else """<nav class="toc">""" + listOf("terminos" to "Términos de uso y licencia", "privacidad" to "Política de privacidad", "reembolsos" to "Reembolsos y cancelación")
             .joinToString("") { (k, t) -> """<a href="/sitio/$k"${if (k == name) " class=\"on\"" else ""}>$t</a>""" } + "{{#CONTACTO}}<a href=\"/sitio#contacto\">Contacto</a>{{/CONTACTO}}</nav>"
-        val main = if (legal) """<main class="in legal">$toc<article class="doc">$body</article></main>""" else "<main>$body</main>"
-        val cover = if (legal) "" else res("portada.html")?.readText().orEmpty()
+        val main = if (legal) """<main class="in legal">$toc<article class="doc">$body</article></main>""" else if (inner) """<main class="in tpl">$body</main>""" else "<main>$body</main>"
+        val cover = if (inner) "" else res("portada.html")?.readText().orEmpty()
         // La versión en las direcciones del diseño: al publicar una nueva, el navegador no usa la vieja que tenía guardada.
         val ver = com.vitrinapos.AppInfo.VERSION
         val ads = v["ADS"].orEmpty()
@@ -125,19 +128,19 @@ object Sitio {
 <title>$title</title><meta name="description" content="Vitrina POS: punto de venta con facturación electrónica e-CF de la DGII, inventario, empleados y contabilidad para negocios en República Dominicana. Funciona sin internet.">
 <meta name="theme-color" content="#0B5E4E"><link rel="icon" href="/sitio/a/logo.svg?v=$ver" type="image/svg+xml">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Vitrina POS"><meta property="og:locale" content="es_DO">
-<meta property="og:title" content="${if (legal) title else "Vitrina POS · Sistema de ventas y facturación"}"><meta property="og:description" content="Punto de venta con facturación electrónica de la DGII, inventario, caja y empleados para negocios en República Dominicana. Pruébalo gratis.">
-<meta property="og:url" content="$origin/sitio${if (legal) "/$name" else ""}"><meta property="og:image" content="$origin/sitio/a/compartir.jpg?v=$ver"><meta property="og:image:secure_url" content="$origin/sitio/a/compartir.jpg?v=$ver">
+<meta property="og:title" content="${if (inner) title else "Vitrina POS · Sistema de ventas y facturación"}"><meta property="og:description" content="Punto de venta con facturación electrónica de la DGII, inventario, caja y empleados para negocios en República Dominicana. Pruébalo gratis.">
+<meta property="og:url" content="$origin/sitio${if (inner) "/$name" else ""}"><meta property="og:image" content="$origin/sitio/a/compartir.jpg?v=$ver"><meta property="og:image:secure_url" content="$origin/sitio/a/compartir.jpg?v=$ver">
 <meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Vitrina POS en la computadora y el celular">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="$origin/sitio/a/compartir.jpg?v=$ver">
 <link rel="apple-touch-icon" href="/sitio/a/icono.png?v=$ver"><link rel="icon" href="/sitio/a/icono.png?v=$ver" type="image/png" sizes="512x512">
-<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="${adsScript(ads)}"></script>{{/ADS}}</head><body class="${if (legal) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
+<link rel="stylesheet" href="/sitio/a/sitio.css?v=$ver">{{#ADS}}<script async src="${adsScript(ads)}"></script>{{/ADS}}</head><body class="${if (inner) "page" else "home"}"{{#ADS}} data-ads="{{ADS}}"{{/ADS}}>
 <header class="top"><div class="in nav"><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="38" height="38">Vitrina POS</a>
-<nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
+<nav class="links" id="links"><a href="/sitio#funciones">Funciones</a><a href="/sitio#para-quien">Para quién</a><a href="/sitio#planes-precios">Planes</a><a href="/sitio/plantillas"${if (name == "plantillas") " class=\"on\"" else ""}>Plantillas</a><a href="/sitio#preguntas">Preguntas</a>{{#CONTACTO}}<a href="/sitio#contacto">Contacto</a>{{/CONTACTO}}</nav>
 <a class="btn sm" href="/sitio#empezar">Prueba gratis</a><button class="menu" id="menu" aria-label="Menú">☰</button></div>$cover</header>
 $main
 <footer><div class="in fgrid">
 <div><a class="logo" href="/sitio"><img src="/sitio/a/logo.svg?v=$ver" alt="" width="32" height="32">Vitrina POS</a>{{#LEGAL}}{{LEGAL}}{{/LEGAL}}{{#RNC}} · <span class="nw">RNC {{RNC}}</span>{{/RNC}}{{#LEGAL}}<br>{{/LEGAL}}{{#DIRECCION}}{{DIRECCION}}<br>{{/DIRECCION}}Hecho en República Dominicana</div>
-<div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#preguntas">Preguntas</a><a href="/guia">Guía de uso</a><a href="/sitio#descargar">Descargar</a></div>
+<div><b>Producto</b><a href="/sitio#funciones">Funciones</a><a href="/sitio#planes-precios">Planes y precios</a><a href="/sitio#preguntas">Preguntas</a><a href="/sitio/plantillas">Plantillas de productos</a><a href="/guia">Guía de uso</a><a href="/sitio#descargar">Descargar</a></div>
 <div><b>Legal</b><a href="/sitio/terminos">Términos de uso</a><a href="/sitio/privacidad">Privacidad</a><a href="/sitio/reembolsos">Reembolsos y cancelación</a></div>
 {{#CONTACTO}}<div><b>Contacto</b>{{#WHATSAPP}}<a href="https://wa.me/{{WA}}">WhatsApp {{WHATSAPP}}</a>{{/WHATSAPP}}{{#CORREO}}<a href="mailto:{{CORREO}}">{{CORREO}}</a>{{/CORREO}}{{#HORARIO}}<span>{{HORARIO}}</span>{{/HORARIO}}</div>{{/CONTACTO}}
 </div><div class="copy">© 2026 {{NOMBRE}}. Todos los derechos reservados.</div></footer>
@@ -267,7 +270,7 @@ fun Route.sitioRoutes(s: VitrinaServer, loginLimit: RateLimiter) {
         val url = Sitio.downloadUrl(call.parameters["tipo"].orEmpty())
         call.respondRedirect(url ?: "https://github.com/bladimirreparacionescelulares-afk/prestamax-actualizaciones/releases")
     }
-    get("/sitio/{pagina}") { call.sitioPage(call.parameters["pagina"].orEmpty().takeIf { it in setOf("terminos", "privacidad", "reembolsos") } ?: "?") }
+    get("/sitio/{pagina}") { call.sitioPage(call.parameters["pagina"].orEmpty().takeIf { it in setOf("terminos", "privacidad", "reembolsos", "plantillas") } ?: "?") }
 }
 
 private fun assets(name: String): ContentType? = when {

@@ -154,6 +154,10 @@ fun CatalogScreen() {
         }
     }
     val catNames = categories.associate { it.id to it.name }
+    // Poner precios: los de plantillas que aún no tienen el precio del dueño y los que están en 0.
+    val toPrice by androidx.compose.runtime.produceState(0, allProducts) {
+        this.value = com.vitrinapos.ui.screens.pendingPriceProducts(app, allProducts).count { !com.vitrinapos.data.ProductTemplates.hasOwnPrice(it) }
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -170,6 +174,9 @@ fun CatalogScreen() {
                     androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
                         androidx.compose.material3.DropdownMenuItem({ Text("Importar productos (Excel, CSV, TXT)") }, { menu = false; app.open(Screen.ImportProducts) })
                         androidx.compose.material3.DropdownMenuItem({ Text("Exportar productos") }, { menu = false; app.open(Screen.ExportProducts) })
+                        // Plantillas: una lista de productos comunes de su tipo de negocio, y luego ponerles precio.
+                        androidx.compose.material3.DropdownMenuItem({ Text("Cargar productos de ejemplo") }, { menu = false; app.open(Screen.LoadTemplate()) })
+                        if (toPrice > 0) androidx.compose.material3.DropdownMenuItem({ Text("Poner precios · $toPrice por revisar") }, { menu = false; app.open(Screen.SetPrices) })
                     }
                 }
             }
@@ -191,7 +198,9 @@ fun CatalogScreen() {
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
-                products.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Tu catálogo está vacío", "Agrega productos con foto, nombre y precio.")
+                products.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Tu catálogo está vacío", "Agrega productos con foto, nombre y precio, o empieza con una lista de productos de tu tipo de negocio.") {
+                    if (canEdit) androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) { Text("Cargar productos de ejemplo") }
+                }
                 list.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Sin resultados", "Prueba con otra búsqueda o quita los filtros.")
                 grid && !selecting -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(150.dp),

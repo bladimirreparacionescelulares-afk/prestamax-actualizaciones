@@ -59,6 +59,10 @@ sealed interface Screen {
     data class MergeProducts(val productId: Long) : Screen
     data object ImportProducts : Screen
     data object ExportProducts : Screen
+    /** Plantillas: cargar productos de ejemplo según el negocio ([preset] = el tipo de plantilla ya elegido). */
+    data class LoadTemplate(val preset: String? = null) : Screen
+    /** Poner precios a lo que se cargó de una plantilla (y a lo que está en 0). */
+    data object SetPrices : Screen
     data object Purchases : Screen
     data class PurchaseDetail(val id: Long) : Screen
     data object StockCount : Screen
@@ -1262,7 +1266,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> listOf(Permission.PURCHASES)
         Screen.Inventory -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.Activity -> listOf(Permission.AUDIT)
-        is Screen.MergeProducts, Screen.ImportProducts, Screen.ExportProducts -> listOf(Permission.CATALOG_EDIT)
+        is Screen.MergeProducts, Screen.ImportProducts, Screen.ExportProducts, is Screen.LoadTemplate, Screen.SetPrices -> listOf(Permission.CATALOG_EDIT)
         Screen.ImeiSearch -> listOf(Permission.ADJUST_STOCK, Permission.SALES_HISTORY)
         is Screen.SaleReturn -> listOf(Permission.RETURNS)
         Screen.Clients, is Screen.ClientForm, is Screen.ClientDetail -> listOf(Permission.CLIENTS)

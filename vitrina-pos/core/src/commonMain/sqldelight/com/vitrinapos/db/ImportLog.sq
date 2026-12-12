@@ -23,3 +23,6 @@ UPDATE importLog SET status = ? WHERE batch = ?;
 recent:
 SELECT batch, MAX(fileName) AS fileName, SUM(created) AS created, SUM(updated) AS updated, MIN(status) AS status, MAX(userName) AS userName, MIN(createdAt) AS createdAt
 FROM importLog WHERE createdAt >= ? GROUP BY batch ORDER BY MIN(createdAt) DESC;
+
+templates:
+SELECT * FROM importLog WHERE fileName LIKE 'Plantilla: %' AND status = 'OK' ORDER BY id;
