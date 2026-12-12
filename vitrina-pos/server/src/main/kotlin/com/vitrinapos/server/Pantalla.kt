@@ -142,8 +142,8 @@ class PantallaTv(private val s: VitrinaServer) {
 
     private fun codeKey(code: String) = "tv-codigo:$code"
 
-    /** Dirección corta donde se escribe el código (el dominio de la página, sin "api."). */
-    fun address(host: String) = host.lowercase().removePrefix("api.").removePrefix("reservas.").removePrefix("www.") + "/tv"
+    /** Dirección donde se escribe el código: la misma del servidor (api.…/tv). El dominio sin "api." es otra página y ahí /tv no abre. */
+    fun address(host: String) = host.lowercase().removePrefix("www.") + "/tv"
 
     fun link(call: ApplicationCall, biz: Long, st: AppSettings): CustomerTv.Link {
         val code = st.tvCode.takeIf { it.isNotBlank() && s.control.setting(codeKey(it)) == biz.toString() && st.tvKey.isNotBlank() } ?: return CustomerTv.Link()
