@@ -110,4 +110,26 @@ class PantallaClientesShots {
         shot(dir, "app-precios-celular", 412, 1300, screen(false))
         g.repo.close()
     }
+
+    /** El turno en Vender y en Por cobrar ("Turno 12 · Repetir · Llamar siguiente"), en celular y computadora. */
+    @Test
+    fun turnoEnVender() {
+        val dir = System.getProperty("screenshots")?.let(::File)?.also { it.mkdirs() } ?: return
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("pantalla-turno").toString())
+        val g = AppGraph(DesktopPlatform())
+        runBlocking {
+            listOf("Acetaminofén 500 mg" to 18500L, "Vitamina C 1000 mg" to 45000L, "Suero oral 500 ml" to 9500L, "Losartán 50 mg" to 65000L)
+                .forEach { (n, p) -> g.repo.saveProduct(com.vitrinapos.data.ProductDraft(null, n, "", null, null, p / 2, p, 20.0, 1.0, "und", false, true, null, "")) }
+            g.repo.saveSettings(g.repo.settings.value.copy(businessName = "Farmacia Los Ángeles", onboarded = true, currencySymbol = "RD$", businessType = "PHARMACY",
+                modPharma = true, tvTurns = true, tvTemplate = 1, tvCode = "4821", tvKey = "x"))
+            g.repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
+            g.repo.metaPut("tv.turn", "12")
+        }
+        fun app(tab: Screen): @Composable () -> Unit = {
+            App(g) { a -> a.repo.currentUser.value = a.repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }; a.selectTab(tab) }
+        }
+        shot(dir, "turno-vender-celular", 412, 560, app(Screen.Pos))
+        shot(dir, "turno-vender-computadora", 1280, 560, app(Screen.Pos))
+        g.repo.close()
+    }
 }

@@ -27,12 +27,13 @@ object CustomerTv {
     const val PHOTO = "PHOTO"
 
     /**
-     * Plantillas: 1 = columna a la derecha (claro), 2 = video con información a la izquierda y abajo (oscuro),
-     * 3 = video con ofertas a la derecha e información abajo (claro), 4 = solo los videos y fotos a pantalla completa,
-     * 5 = "Precios a la vista": los productos que elige el dueño con su precio en grande (como el menú de una cafetería).
+     * Plantillas: 1 = la columna con la marca, la hora y las ofertas a la izquierda, el video y tres tarjetas abajo (oscura),
+     * 2 = barra arriba, el video grande y la columna de tarjetas a la derecha (clara), 3 = el video con la marca y las
+     * ofertas a la derecha y una fila de 4 tarjetas abajo (clara), 4 = solo los videos y fotos a pantalla completa,
+     * 5 = "Precios a la vista": el menú de precios por categoría, en columnas (oscuro).
      */
-    val templates = listOf(1 to "Columna a la derecha", 2 to "Video con tarjetas (oscuro)", 3 to "Video con ofertas (claro)", 4 to "Pantalla completa: solo videos y fotos",
-        5 to "Precios a la vista")
+    val templates = listOf(1 to "Columna y video (oscura)", 2 to "Video y columna (clara)", 3 to "Video, ofertas y fila de abajo (clara)",
+        4 to "Solo video", 5 to "Precios a la vista (menú de precios)")
 
     /** Plantilla de solo videos y fotos: sin tarjetas, sin letrero y sin la compra en vivo. */
     const val FULL = 4
@@ -137,13 +138,31 @@ object CustomerTv {
         val late = list.firstOrNull { prev.toString() in it.days && it.close < it.open && minute < it.close }
         return when {
             now?.allDay == true -> true to "Abierto las 24 horas"
-            now != null -> true to "Abierto · hasta ${timeText(now.close)}"
-            late != null -> true to "Abierto · hasta ${timeText(late.close)}"
+            now != null -> true to "Abierto · cierra ${timeText(now.close)}"
+            late != null -> true to "Abierto · cierra ${timeText(late.close)}"
             else -> {
                 val next = today.filter { it.open > minute }.minByOrNull { it.open }
-                false to (next?.let { "Cerrado · abre a las ${timeText(it.open)}" } ?: "Cerrado ahora")
+                if (next != null) return false to "Cerrado · abre a las ${timeText(next.open)}"
+                // El próximo día que abre: "mañana" o "el lunes".
+                for (k in 1..7) {
+                    val d = (day - 1 + k) % 7 + 1
+                    val h = list.filter { d.toString() in it.days }.minByOrNull { it.open } ?: continue
+                    val cuando = if (k == 1) "mañana" else "el " + dayNames[d - 1]
+                    return false to "Cerrado · abre $cuando ${timeText(h.open)}"
+                }
+                false to "Cerrado ahora"
             }
         }
+    }
+
+    private val dayNames = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+    /** Los días que no abre ("7" = domingo), juntos si tienen nombre ("Sábado y domingo") o uno por uno. */
+    fun closedDays(list: List<Hours>): List<Hours> {
+        if (list.isEmpty()) return emptyList()
+        val off = (1..7).map { it.toString() }.filter { d -> list.none { d in it.days } }.joinToString("")
+        if (off.isEmpty()) return emptyList()
+        return if (dayGroups.any { it.first == off }) listOf(Hours(off, 0, 0)) else off.map { Hours(it.toString(), 0, 0) }
     }
 
     // ---------- Servicios ----------
@@ -238,6 +257,7 @@ object CustomerTv {
         REPAIR_STATUS("¿Cómo va tu equipo?", "cf", 0xFF0B7F95, "QR para ver el estado de su reparación"),
         WARRANTY("Garantía", "cg", 0xFF2E7D32, "Texto corto"),
         TICKER("Letrero de abajo", "ck", 0xFF1D2A27, "Mensajes que pasan abajo, uno por línea"),
+        TURNS("Turnos", "cf", 0xFF0B7F95, "\"Ahora atendemos: Turno 12\". Se llama desde Vender"),
         ;
         companion object { fun of(key: String) = entries.firstOrNull { it.name == key } }
     }
@@ -280,6 +300,17 @@ object CustomerTv {
 
     /** Las tarjetas encendidas, en orden. */
     fun cardsOn(s: AppSettings): List<Card> = if (kindOf(s) == PHARMACY) emptyList() else cards(s).filter { it.second }.map { it.first }
+
+    /** Si la TV muestra el turno ("Ahora atendemos: Turno 12"): la farmacia con su opción de siempre; los demás, con la tarjeta Turnos. */
+    fun turnsOn(s: AppSettings): Boolean = if (kindOf(s) == PHARMACY) s.tvTurns else Card.TURNS in cardsOn(s)
+
+    /** Cómo se ve la tarjeta del turno: farmacia (cruz verde), masajes (lavanda), lavadero (azul, carro) o la de siempre. */
+    fun turnStyle(s: AppSettings): String = when {
+        s.businessType == "SPA" -> "SPA"
+        s.businessType == "CARWASH" -> "CARWASH"
+        kindOf(s) == PHARMACY -> PHARMACY
+        else -> ""
+    }
 
     /** Cuántos productos en "Precios a la vista" y en "Productos destacados". */
     const val MAX_PRICES = 16

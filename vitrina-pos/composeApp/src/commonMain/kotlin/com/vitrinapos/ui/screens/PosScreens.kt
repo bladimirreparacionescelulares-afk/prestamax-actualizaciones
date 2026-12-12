@@ -215,6 +215,10 @@ fun PosScreen(wide: Boolean) {
                 PesablesSection(wide, products)
                 if (wide) Text("Todos los productos", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.padding(top = 12.dp))
             }
+            // Turnos en la TV: "Turno 12 · Llamar siguiente" (solo si la TV del negocio tiene turnos).
+            if (app.turnCallOn(s)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = if (wide) Arrangement.End else Arrangement.Start) {
+                TurnCallChip()
+            }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 // En el celular, el texto corto: así caben el escáner, la vista y la ayuda (?) sin apretar el buscador.
                 SearchBox(

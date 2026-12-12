@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,6 +66,8 @@ private data class TvDraft(
     val pharmacist: String,
     val kind: String = CustomerTv.PHARMACY, val cards: List<Pair<CustomerTv.Card, Boolean>> = emptyList(), val extra: CustomerTv.Extra = CustomerTv.Extra(),
     val priced: List<CustomerTv.Priced> = emptyList(),
+    /** Solo video: el logo y la hora pequeños en la esquina. */
+    val corner: Boolean = false,
 ) {
     val pharmacy: Boolean get() = kind == CustomerTv.PHARMACY
     fun on(c: CustomerTv.Card) = cards.any { it.first == c && it.second }
@@ -77,13 +80,14 @@ private data class TvDraft(
             s.tvTemplate, s.tvSound, s.tvLiveCart, s.tvOffers, s.tvOfferIds.split(',').mapNotNull { it.trim().toLongOrNull() }, s.tvInsurers,
             s.tvWhatsapp, s.tvTurns, s.tvTicker, CustomerTv.parseHours(s.tvHours), CustomerTv.parseServices(s.tvServices), s.tvPharmacist,
             CustomerTv.kindOf(s), CustomerTv.cards(s), CustomerTv.parseExtra(s.tvExtra), CustomerTv.parsePriced(s.tvServices),
+            s.tvCorner,
         )
     }
     fun apply(s: com.vitrinapos.data.AppSettings): com.vitrinapos.data.AppSettings {
         val base = CustomerTv.kindFor(s.businessType, s.modPharma)
         val suggested = CustomerTv.cards(s.copy(tvCards = ""), kind)
         return s.copy(
-            tvTemplate = template, tvSound = sound, tvOfferIds = offerIds.joinToString(","),
+            tvTemplate = template, tvSound = sound, tvCorner = corner, tvOfferIds = offerIds.joinToString(","),
             tvTicker = ticker.lines().joinToString("\n") { it.trimEnd() }.trim(), tvHours = CustomerTv.formatHours(hours),
             tvKind = if (kind == base) "" else kind,
             tvExtra = CustomerTv.formatExtra(extra),
@@ -199,10 +203,19 @@ fun PharmaTvScreen(preview: CustomerTv.Link? = null, previewDesktop: Boolean? = 
             val design: @Composable ColumnScope.() -> Unit = {
                 Title("Diseño")
                 TemplatePicker(draft.template) { draft = draft.copy(template = it) }
-                if (draft.template == CustomerTv.FULL) Text(
-                    "La TV muestra solo los videos y fotos, a pantalla completa: sin tarjetas, sin letrero y sin la compra en vivo. " +
-                        "Lo demás queda guardado para cuando elijas otro diseño.",
-                    fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                if (draft.template == CustomerTv.FULL) {
+                    Text(
+                        "La TV muestra solo los videos y fotos, a pantalla completa: sin tarjetas, sin letrero y sin la compra en vivo. " +
+                            "Lo demás queda guardado para cuando elijas otro diseño.",
+                        fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Logo y hora en la esquina", fontWeight = FontWeight.SemiBold)
+                            Text("Pequeños, arriba a la derecha.", fontSize = 12.sp, color = ex.muted)
+                        }
+                        Switch(draft.corner, { draft = draft.copy(corner = it) })
+                    }
+                }
                 if (draft.template == CustomerTv.PRICES) PricesEditor(draft.extra, onChange = { draft = draft.copy(extra = it) }, onPick = { picking = Pick.PRICES })
             }
             val open: @Composable ColumnScope.() -> Unit = {
@@ -350,6 +363,7 @@ private fun cardSub(c: CustomerTv.Card, d: TvDraft, phone: String): String {
         CustomerTv.Card.STAR -> c.hint
         CustomerTv.Card.HOURS -> if (d.hours.isEmpty()) c.hint else d.hours.joinToString(" · ") { "${it.short} ${CustomerTv.rangeText(it, short = true)}" }
         CustomerTv.Card.TICKER -> CustomerTv.tickerLines(d.ticker).firstOrNull() ?: c.hint
+        CustomerTv.Card.TURNS -> c.hint
         else -> c.hint
     }
 }
@@ -481,6 +495,7 @@ private fun CardEditor(c: CustomerTv.Card, d: TvDraft, onChange: (TvDraft) -> Un
         CustomerTv.Card.REPAIR_STATUS -> note("Tus clientes escanean el QR de la TV y escriben (o escanean) el código de su ticket de reparación, por ejemplo REP-0012. " +
             "Solo ven el estado y la fecha: ni su nombre, ni su teléfono, ni el equipo.")
         CustomerTv.Card.WARRANTY -> TextInput(e.warranty, { extra(e.copy(warranty = it.take(120))) }, "Texto corto", placeholder = "90 días en reparaciones · 30 días en accesorios")
+        CustomerTv.Card.TURNS -> TurnSettings()
         CustomerTv.Card.TICKER -> TextInput(d.ticker, { onChange(d.copy(ticker = it.take(2_000))) }, "Un mensaje por línea", singleLine = false, minLines = 3,
             placeholder = "🛵 Llevamos a tu casa en 20 minutos")
     }
@@ -613,7 +628,7 @@ private fun Color.luminanceLike(): Float = 0.299f * red + 0.587f * green + 0.114
 /** Los 5 diseños en una fila, con su miniatura y un nombre corto; debajo, el nombre completo del elegido. */
 @Composable
 private fun TemplatePicker(selected: Int, onPick: (Int) -> Unit) {
-    val short = mapOf(1 to "1", 2 to "2", 3 to "3", 4 to "Completa", 5 to "Precios")
+    val short = mapOf(1 to "Oscura", 2 to "Clara", 3 to "Fila", 4 to "Solo video", 5 to "Precios")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             CustomerTv.templates.forEach { (n, _) ->
@@ -636,66 +651,88 @@ private fun TemplatePicker(selected: Int, onPick: (Int) -> Unit) {
     }
 }
 
-/** Miniatura de una plantilla: el video (16:9) en gris oscuro y las tarjetas con sus colores. */
+/** Miniatura de una plantilla: el video en azul, las tarjetas, las ofertas y el letrero con los colores de la TV. */
 @Composable
 private fun TemplateThumb(n: Int, modifier: Modifier) {
-    val green = Color(0xFF0E7C66); val blue = Color(0xFF2563C9); val violet = Color(0xFF7A4FD1); val orange = Color(0xFFD9702A)
-    val teal = Color(0xFF0B7F95); val pink = Color(0xFFC0336B)
-    val light = n != 2 && n != 4 && n != 5
-    val tint: (Color) -> Color = { c -> if (light) c.copy(alpha = 0.18f) else c.copy(alpha = 0.32f) }
-    val video = Color(0xFF2B3134)
-    val ticker = if (light) Color(0xFF1D2A27) else Color(0xFF0B0F11)
-    Box(modifier.clip(RoundedCornerShape(8.dp)).background(if (n == 4) Color.Black else if (n == 5) Color(0xFF0F1A17) else if (light) Color(0xFFF1F3F2) else Color(0xFF15191B)).padding(if (n == 4) 0.dp else 3.dp)) {
-        @Composable fun card(c: Color, m: Modifier) = Box(m.clip(RoundedCornerShape(3.dp)).background(tint(c)).border(0.6.dp, c.copy(alpha = 0.6f), RoundedCornerShape(3.dp)))
-        @Composable fun screen(m: Modifier) = Box(m.clip(RoundedCornerShape(3.dp)).background(video))
+    val dark = n == 1 || n == 5
+    val bg = when (n) { 1 -> Color(0xFF0F2027); 4 -> Color.Black; 5 -> Color(0xFF0D1416); else -> Color(0xFFF1F5F4) }
+    val cardC = if (dark) Color(0xFF1C343B) else Color.White
+    val line = if (dark) Color(0x33FFFFFF) else Color(0x1A000000)
+    val amber = Color(0xFFFFD166); val green = Color(0xFF0E7C66); val orange = Color(0xFFFF6B35)
+    val video = Brush.linearGradient(listOf(Color(0xFF0B1A3A), Color(0xFF1F3B8A), Color(0xFF6B2FA3)))
+    Box(modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(if (n == 4) 0.dp else 3.dp)) {
+        @Composable fun card(m: Modifier) = Box(m.clip(RoundedCornerShape(3.dp)).background(cardC).border(0.5.dp, line, RoundedCornerShape(3.dp)))
+        /** La tarjeta de ofertas: rayitas de colores (los cuadritos) y el precio. */
+        @Composable fun offers(m: Modifier) = Column(m.clip(RoundedCornerShape(3.dp)).background(cardC).padding(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf(Color(0xFFC0393B), Color(0xFF3B4CC0), Color(0xFF556677), Color(0xFF1C8F6A)).forEach { c ->
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.fillMaxHeight().aspectRatio(1f).clip(RoundedCornerShape(1.dp)).background(c))
+                    Box(Modifier.weight(1f).height(2.dp).background(line))
+                    Box(Modifier.width(5.dp).height(2.dp).background(if (dark) amber else green))
+                }
+            }
+        }
+        @Composable fun screen(m: Modifier) = Box(m.clip(RoundedCornerShape(3.dp)).background(video), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.fillMaxSize(0.4f))
+        }
+        @Composable fun ticker(c: Color, m: Modifier) = Box(m.clip(RoundedCornerShape(2.dp)).background(c))
         when (n) {
+            // Marca, hora y ofertas a la izquierda; el video y debajo tres tarjetas; letrero amarillo.
             1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(Modifier.fillMaxWidth().weight(0.13f).clip(RoundedCornerShape(2.dp)).background(Color.White))
-                Row(Modifier.fillMaxWidth().weight(0.75f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    screen(Modifier.weight(0.7f).fillMaxHeight())
-                    Column(Modifier.weight(0.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) { listOf(green, blue, violet, orange).forEach { card(it, Modifier.fillMaxWidth().weight(1f)) } }
-                }
-                Box(Modifier.fillMaxWidth().weight(0.08f).clip(RoundedCornerShape(2.dp)).background(ticker))
-            }
-            // Marca, hora, horario, farmacéutico y ofertas a la izquierda; el video y debajo tres tarjetas.
-            2 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth().weight(0.92f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Column(Modifier.weight(0.25f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        listOf(teal to 0.8f, teal to 1f, green to 1.1f, teal to 0.8f, pink to 1.9f).forEach { (c, w) -> card(c, Modifier.fillMaxWidth().weight(w)) }
+                    Column(Modifier.weight(0.29f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        card(Modifier.fillMaxWidth().weight(0.16f)); card(Modifier.fillMaxWidth().weight(0.16f)); offers(Modifier.fillMaxWidth().weight(0.68f))
                     }
-                    Column(Modifier.weight(0.75f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        screen(Modifier.fillMaxWidth().weight(0.78f))
-                        Row(Modifier.fillMaxWidth().weight(0.22f), horizontalArrangement = Arrangement.spacedBy(2.dp)) { listOf(blue, violet, orange).forEach { card(it, Modifier.weight(1f).fillMaxHeight()) } }
+                    Column(Modifier.weight(0.71f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        screen(Modifier.fillMaxWidth().weight(0.77f))
+                        Row(Modifier.fillMaxWidth().weight(0.23f), horizontalArrangement = Arrangement.spacedBy(2.dp)) { repeat(3) { card(Modifier.weight(1f).fillMaxHeight()) } }
                     }
                 }
-                Box(Modifier.fillMaxWidth().weight(0.07f).clip(RoundedCornerShape(2.dp)).background(ticker))
+                ticker(amber, Modifier.fillMaxWidth().weight(0.07f))
             }
-            // El video con la marca y las ofertas a la derecha; abajo cuatro tarjetas.
-            3 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(Modifier.fillMaxWidth().weight(0.68f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Barra blanca arriba, el video grande y la columna a la derecha; letrero verde.
+            2 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                card(Modifier.fillMaxWidth().weight(0.11f))
+                Row(Modifier.fillMaxWidth().weight(0.81f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     screen(Modifier.weight(0.67f).fillMaxHeight())
                     Column(Modifier.weight(0.33f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        card(teal, Modifier.fillMaxWidth().weight(0.28f)); card(pink, Modifier.fillMaxWidth().weight(0.72f))
+                        offers(Modifier.fillMaxWidth().weight(0.55f)); card(Modifier.fillMaxWidth().weight(0.22f)); card(Modifier.fillMaxWidth().weight(0.23f))
                     }
                 }
-                Row(Modifier.fillMaxWidth().weight(0.24f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    listOf(green, blue, violet, orange).forEach { card(it, Modifier.weight(1f).fillMaxHeight()) }
-                }
-                Box(Modifier.fillMaxWidth().weight(0.07f).clip(RoundedCornerShape(2.dp)).background(ticker))
+                ticker(green, Modifier.fillMaxWidth().weight(0.07f))
             }
-            // Precios a la vista: los productos en cuadritos de colores y el letrero naranja.
+            // El video con la marca y las ofertas a la derecha; abajo cuatro tarjetas; letrero amarillo.
+            3 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth().weight(0.66f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    screen(Modifier.weight(0.67f).fillMaxHeight())
+                    Column(Modifier.weight(0.33f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        card(Modifier.fillMaxWidth().weight(0.2f)); offers(Modifier.fillMaxWidth().weight(0.8f))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().weight(0.25f), horizontalArrangement = Arrangement.spacedBy(2.dp)) { repeat(4) { card(Modifier.weight(1f).fillMaxHeight()) } }
+                ticker(amber, Modifier.fillMaxWidth().weight(0.07f))
+            }
+            // Precios a la vista: tres columnas por categoría, con su barra de color; letrero naranja.
             5 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Box(Modifier.fillMaxWidth().weight(0.12f))
-                val tiles = listOf(Color(0xFFEA580C), Color(0xFFCA8A04), Color(0xFFEAB308), Color(0xFFDC2626), Color(0xFF92400E), Color(0xFF2563EB), Color(0xFF0891B2), Color(0xFF16A34A))
-                tiles.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth().weight(0.38f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        row.forEach { c -> Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(c)) }
+                Row(Modifier.fillMaxWidth().weight(0.8f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(Color(0xFF2563C9), Color(0xFF7A4FD1), green).forEach { c ->
+                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box(Modifier.fillMaxWidth().weight(0.16f).clip(RoundedCornerShape(2.dp)).background(c))
+                            repeat(5) {
+                                Row(Modifier.fillMaxWidth().weight(0.12f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.fillMaxHeight().aspectRatio(1f).clip(RoundedCornerShape(1.dp)).background(c.copy(alpha = 0.45f)))
+                                    Box(Modifier.weight(1f).height(2.dp).background(line))
+                                    Box(Modifier.width(5.dp).height(3.dp).background(if (it == 0) amber else Color.White))
+                                }
+                            }
+                        }
                     }
                 }
-                Box(Modifier.fillMaxWidth().weight(0.08f).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE0612F)))
+                ticker(orange, Modifier.fillMaxWidth().weight(0.08f))
             }
             // Solo el video, de borde a borde.
-            else -> Box(Modifier.fillMaxSize().background(Color(0xFF30383C)), contentAlignment = Alignment.Center) {
+            else -> Box(Modifier.fillMaxSize().background(video), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.PlayArrow, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.fillMaxSize(0.38f))
             }
         }

@@ -212,17 +212,18 @@ class PantallaTest {
         // El turno.
         c.live(s, CustomerTv.LiveReq(turn = 23))
         assertEquals(23, c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().turn)
-        // Pantalla completa (solo videos y fotos): llega a la TV, que no pide ni muestra la compra en vivo ni el turno.
+        // Solo video: llega a la TV, que no pide ni muestra la compra en vivo; el turno sí (en la esquina, siempre en el mismo lugar).
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvTemplate" to "4"))).status)
         val full: TvData = c.get("/v1/tv/${s.biz}/datos?k=$key").body()
         assertEquals(4, full.template)
-        assertFalse(full.cart || full.turns)
+        assertFalse(full.cart)
+        assertTrue(full.turns)
         assertEquals(listOf(CustomerTv.PHOTO, CustomerTv.VIDEO), full.media.map { it.kind })
         assertFalse(CustomerTv.showsLive(server.tenants.repo(s.biz).currentSettings().tvTemplate))
         c.live(s, CustomerTv.LiveReq(cart))
         val lv4 = c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>()
         assertNull(lv4.cart)
-        assertEquals(0, lv4.turn)
+        assertEquals(23, lv4.turn)
         // Al volver a una plantilla con tarjetas, la compra y el turno vuelven a salir.
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("tvTemplate" to "3"))).status)
         assertEquals(23, c.get("/v1/tv/${s.biz}/vivo?k=$key").body<TvLiveOut>().turn)
@@ -277,9 +278,16 @@ class PantallaTest {
     fun horarioYPrecios() {
         val h = CustomerTv.parseHours("123456=08:00-22:00;7=09:00-18:00;=1-2")
         assertEquals(2, h.size)
-        assertEquals(true to "Abierto · hasta 10:00 p. m.", CustomerTv.openNow(h, 1, 16 * 60 + 32))
+        assertEquals(true to "Abierto · cierra 10:00 p. m.", CustomerTv.openNow(h, 1, 16 * 60 + 32))
         assertEquals(false to "Cerrado · abre a las 9:00 a. m.", CustomerTv.openNow(h, 7, 7 * 60))
-        assertEquals(false to "Cerrado ahora", CustomerTv.openNow(h, 7, 19 * 60))
+        assertEquals(false to "Cerrado · abre mañana 8:00 a. m.", CustomerTv.openNow(h, 7, 19 * 60))
+        // Sin domingo: el sábado en la noche abre el lunes; el domingo sale "Cerrado" en el horario.
+        val sinDomingo = CustomerTv.parseHours("123456=08:00-18:00")
+        assertEquals(false to "Cerrado · abre el lunes 8:00 a. m.", CustomerTv.openNow(sinDomingo, 6, 20 * 60))
+        assertEquals(listOf("Domingo"), CustomerTv.closedDays(sinDomingo).map { it.label })
+        assertEquals(listOf("Sábado y domingo"), CustomerTv.closedDays(CustomerTv.parseHours("12345=08:00-18:00")).map { it.label })
+        assertEquals(listOf("Miércoles", "Domingo"), CustomerTv.closedDays(CustomerTv.parseHours("1245=08:00-18:00;6=08:00-12:00")).map { it.label })
+        assertTrue(CustomerTv.closedDays(h).isEmpty())
         assertEquals(true to "Abierto las 24 horas", CustomerTv.openNow(CustomerTv.parseHours("1234567=00:00-24:00"), 3, 3 * 60))
         assertEquals("RD$ 1,221.50", CustomerTv.priceText(122150, "RD$"))
         assertEquals("Gratis", CustomerTv.priceText(0, "RD$"))
