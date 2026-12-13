@@ -97,11 +97,22 @@ object Rongta {
         return r
     }
 
-    /** Las teclas rápidas en el orden de los productos: 85 por página (3 bytes BCD del código LF cada una), 3 páginas. */
-    fun hotkeyPages(items: List<ScaleItem>): List<ByteArray> = (0 until 3).map { p ->
-        val body = ByteArray(BODY)
-        items.drop(p * 85).take(85).forEachIndexed { i, it -> bcd(it.lf.toLong(), 3).copyInto(body, i * 3) }
-        body
+    /** Cuántas teclas rápidas caben: 85 por página, 3 páginas. */
+    const val HOTKEY_SLOTS = 255
+
+    /**
+     * Las teclas rápidas: **la tecla es el número del producto** (el 7 va en la tecla 7), igual que en el archivo para MKPLU.
+     * Así agregar o quitar un producto no le corre la tecla a los demás; un número sin producto deja su tecla vacía y uno
+     * mayor que [HOTKEY_SLOTS] no lleva tecla (se llama por su número). 85 por página (3 bytes BCD del código LF cada una).
+     */
+    fun hotkeyPages(items: List<ScaleItem>): List<ByteArray> {
+        val pages = List(3) { ByteArray(BODY) }
+        for (it in items) {
+            val slot = it.code - 1
+            if (slot !in 0 until HOTKEY_SLOTS) continue
+            bcd(it.lf.toLong(), 3).copyInto(pages[slot / 85], (slot % 85) * 3)
+        }
+        return pages
     }
 
     /** Lo que va entre abrir y cerrar al descargar, igual que MKPLU. */

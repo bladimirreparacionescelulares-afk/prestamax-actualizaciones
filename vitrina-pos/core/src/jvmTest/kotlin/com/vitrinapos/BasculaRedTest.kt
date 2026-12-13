@@ -169,4 +169,15 @@ class BasculaRedTest {
         assertTrue(ScaleSend.ipProblem("bascula") != null)
         assertNull(ScaleSend.ipProblem(""), "vacía: sin báscula en la red (se usa el archivo)")
     }
+
+    @Test
+    fun laTeclaEsElNumeroDelProducto() {
+        // El 7 va en la tecla 7 aunque no existan del 1 al 6; el 90 cae en la segunda página; el 300 no lleva tecla.
+        val items = listOf(ScaleItem(7, "Queso", 31000, 15), ScaleItem(90, "Salami", 17500, 10), ScaleItem(300, "Jamón", 12345, 7))
+        val pages = Rongta.hotkeyPages(items)
+        assertEquals("000007", pages[0].copyOfRange(18, 21).joinToString("") { "%02x".format(it) })
+        assertTrue(pages[0].copyOfRange(0, 18).all { it == 0.toByte() }, "las teclas 1 a 6 quedan vacías")
+        assertEquals("000090", pages[1].copyOfRange((89 - 85) * 3, (89 - 85) * 3 + 3).joinToString("") { "%02x".format(it) })
+        assertTrue(pages[2].all { it == 0.toByte() })
+    }
 }
