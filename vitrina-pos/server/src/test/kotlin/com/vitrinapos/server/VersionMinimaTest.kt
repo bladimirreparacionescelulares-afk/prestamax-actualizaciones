@@ -211,6 +211,33 @@ class VersionMinimaTest {
         assertTrue(admin("/versiones").body<VersionsView>().groups.all { it.upToDate })
     }
 
+    /** Los negocios sin nube preguntan la versión mínima a /v1/version-minima: sin sesión, liviana y se puede guardar un rato. */
+    @Test
+    fun versionMinimaPublicaParaLosNegociosSinNube() = testApplication {
+        val c = api()
+        // Sin requisito: responde vacío (la app trabaja normal).
+        val none = c.get("/v1/version-minima")
+        assertEquals(HttpStatusCode.OK, none.status)
+        assertNull(none.body<MinVersionInfo>().minVersion)
+        // Lo que pone el panel es lo que reciben, sin ninguna sesión ni clave.
+        val today = LocalDate.now(RD_ZONE)
+        val saved = c.post("/admin/v1/version-minima") {
+            header("Authorization", "Bearer $adminToken"); contentType(ContentType.Application.Json)
+            setBody(MinVersionSave("1.80.0", today.plusDays(7).toString(), "Arreglo del ITBIS"))
+        }.body<MinVersionAdmin>()
+        val r = c.get("/v1/version-minima") { header("User-Agent", "VitrinaPOS/1.43.0") }
+        assertEquals(HttpStatusCode.OK, r.status)
+        assertEquals("public, max-age=300", r.headers["Cache-Control"])
+        val info = r.body<MinVersionInfo>()
+        assertEquals("1.80.0", info.minVersion)
+        assertEquals(saved.deadline, info.deadline)
+        assertEquals("Arreglo del ITBIS", info.message)
+        assertEquals("1.80.0", info.latest)
+        assertEquals(MinVersion.Gate.WARN, MinVersion.gate(info, "1.43.0", System.currentTimeMillis()))
+        // Lo mismo que lee la app con su propio cliente.
+        assertEquals(info, server.minVersionInfo())
+    }
+
     // ---------- La app de verdad (núcleo + CloudClient) ----------
 
     @Test

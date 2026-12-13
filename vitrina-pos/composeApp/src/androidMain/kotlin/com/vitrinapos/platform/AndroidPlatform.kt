@@ -61,6 +61,21 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     override fun createDriver(): SqlDriver = AndroidSqliteDriver(VitrinaDb.Schema, context, DB_NAME)
 
+    override val guardsAppVersion = true
+
+    /** Solo lectura: no pone al día nada (Android, al abrir con el esquema, fallaría con una base más nueva). */
+    override fun peekDatabase(file: File): com.vitrinapos.data.DbPeek? {
+        if (!file.isFile || file.length() == 0L) return null
+        return runCatching {
+            android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+                val max = runCatching {
+                    db.rawQuery("SELECT content FROM meta WHERE key = ?", arrayOf(com.vitrinapos.data.DataGuard.MAX)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull()
+                com.vitrinapos.data.DbPeek(db.version.toLong(), max)
+            }
+        }.getOrElse { com.vitrinapos.data.DataGuard.headerUserVersion(file)?.let { com.vitrinapos.data.DbPeek(it, null) } }
+    }
+
     override fun decodeImage(file: File, maxSide: Int): ImageBitmap? = runCatching {
         decodeSampled(file, maxSide)?.asImageBitmap()
     }.getOrNull()

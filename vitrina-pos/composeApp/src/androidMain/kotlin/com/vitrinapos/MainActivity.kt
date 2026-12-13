@@ -47,7 +47,11 @@ class VitrinaApp : Application() {
      */
     var graph by mutableStateOf<AppGraph?>(null)
         private set
+    /** Los datos los abrió una versión más nueva (instalaron una vieja encima): no se abren y se muestra el aviso. */
+    var newer by mutableStateOf<com.vitrinapos.data.NewerDataException?>(null)
+        private set
     private var started = false
+    val platform: AndroidPlatform by lazy { AndroidPlatform(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -60,10 +64,11 @@ class VitrinaApp : Application() {
         started = true
         val main = Handler(Looper.getMainLooper())
         thread(name = "vitrina-arranque") {
-            runCatching { AppGraph(AndroidPlatform(this)) }
+            runCatching { AppGraph(platform) }
                 .onSuccess { g -> main.post { graph = g } }
-                // Igual que antes: si no se puede abrir, la app se cierra con el error (queda anotado).
-                .onFailure { e -> main.post { throw e } }
+                // Igual que antes: si no se puede abrir, la app se cierra con el error (queda anotado). Si los abrió una
+                // versión más nueva, no se abren y se muestra el aviso para instalarla.
+                .onFailure { e -> main.post { if (e is com.vitrinapos.data.NewerDataException) newer = e else throw e } }
         }
     }
 }
@@ -102,7 +107,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Mientras se abren los datos se ve el logo; después, la app de siempre.
             val graph = vitrina.graph
-            if (graph == null) Splash() else App(graph)
+            val newer = vitrina.newer
+            when {
+                newer != null -> com.vitrinapos.ui.screens.NewerDataApp(vitrina.platform, newer, onExit = { finishAndRemoveTask() })
+                graph == null -> Splash()
+                else -> App(graph)
+            }
             // La barra de estado (hora, batería) sigue el tema de la app, también si se eligió a mano (2.5).
             val dark = com.vitrinapos.ui.theme.ThemeState.dark
             androidx.compose.runtime.LaunchedEffect(dark) {

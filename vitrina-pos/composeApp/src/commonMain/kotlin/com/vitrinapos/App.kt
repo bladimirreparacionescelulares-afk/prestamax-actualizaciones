@@ -258,6 +258,9 @@ private fun MainShell(app: AppState) {
         launch { c.required.collect { app.minVersion = it; app.applyVersionGate() } }
         launch { c.mustUpdate.collect { app.cloudBlocked = it; app.applyVersionGate() } }
     }
+    // Sin nube (datos solo en este equipo o en la red local): la misma versión mínima, preguntada a la página pública.
+    val inCloudNow = app.graph.inCloud
+    LaunchedEffect(inCloudNow, app.repo) { if (!inCloudNow) app.watchLocalMinVersion() }
     LaunchedEffect(Unit) {
         while (true) { app.versionClock = com.vitrinapos.data.Time.now(); app.applyVersionGate(); kotlinx.coroutines.delay(60_000) }
     }

@@ -38,7 +38,8 @@ fun main() {
     val platform = DesktopPlatform()
     // Una sola copia abierta: si ya hay una, esa se pone delante y esta se cierra.
     if (!SingleInstance.acquire(platform.dataDir) { SingleInstance.bringToFront(platform.mainWindow) }) kotlin.system.exitProcess(0)
-    val graph = AppGraph(platform)
+    // Si alguien instaló una versión más vieja encima, los datos no se abren: solo la pantalla para bajar la más nueva.
+    val graph = try { AppGraph(platform) } catch (e: com.vitrinapos.data.NewerDataException) { newerDataWindow(platform, e); return }
     // Antes de cerrar para instalar una versión nueva, la base se cierra en orden.
     platform.beforeUpdateExit = { graph.repo.close() }
     application {
@@ -131,6 +132,19 @@ fun main() {
         }
         }
         }
+    }
+}
+
+/** "Esta computadora ya usaba una versión más nueva": una ventana sola con la pantalla para bajar la versión nueva. */
+private fun newerDataWindow(platform: DesktopPlatform, problem: com.vitrinapos.data.NewerDataException) = application {
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "Vitrina POS",
+        icon = remember { BitmapPainter(Thread.currentThread().contextClassLoader.getResourceAsStream("icono.png")!!.use { it.readAllBytes() }.decodeToImageBitmap()) },
+        state = rememberWindowState(width = 900.dp, height = 720.dp),
+    ) {
+        platform.mainWindow = window
+        com.vitrinapos.ui.screens.NewerDataApp(platform, problem, onExit = ::exitApplication)
     }
 }
 

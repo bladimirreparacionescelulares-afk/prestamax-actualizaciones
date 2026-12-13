@@ -69,6 +69,10 @@ class DesktopPlatform : Platform {
             VitrinaDb.Schema,
         )
 
+    override val guardsAppVersion = true
+
+    override fun peekDatabase(file: File) = com.vitrinapos.data.peekSqliteFile(file)
+
     override fun decodeImage(file: File, maxSide: Int): ImageBitmap? = runCatching {
         val img = ImageIO.read(file) ?: return null
         scale(img, maxSide).toComposeImageBitmap()

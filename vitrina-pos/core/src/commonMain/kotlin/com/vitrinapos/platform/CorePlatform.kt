@@ -21,6 +21,15 @@ interface CorePlatform {
 
     fun createDriver(): SqlDriver
 
+    /**
+     * La app protege sus datos de una versión vieja instalada encima (ver DataGuard): antes de abrir la base revisa qué
+     * versión la abrió y después anota la suya. El servidor no (false).
+     */
+    val guardsAppVersion: Boolean get() = false
+
+    /** Lee de [file], sin escribir nada, la versión de su esquema y la más nueva de la app que la abrió; null si no hay base. */
+    fun peekDatabase(file: java.io.File): com.vitrinapos.data.DbPeek? = null
+
     /** Reduce y comprime una foto a JPEG. Devuelve false si no se pudo leer. */
     fun saveCompressedJpeg(src: File, dest: File, maxSide: Int = 1080, quality: Int = 82): Boolean
 

@@ -476,7 +476,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     private fun <T> screenList(make: () -> StateFlow<List<T>>): StateFlow<List<T>> = if (keepLists) make() else MutableStateFlow(emptyList())
 
     private val scope = CoroutineScope(SupervisorJob() + platform.io)
-    val driver: SqlDriver = platform.createDriver()
+    /**
+     * Antes de abrir la base (y de poner al día su esquema) se revisa que no la haya abierto una versión más nueva de la
+     * app: si fue así, no se toca y la app muestra "Esta computadora ya usaba una versión más nueva" (ver DataGuard).
+     */
+    val driver: SqlDriver = run { DataGuard.check(platform); platform.createDriver() }
     val db = VitrinaDb(driver)
 
     init {
@@ -529,6 +533,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun metaPut(key: String, value: String) { if (!closed) synchronized(writeLock) { db.syncQueries.metaPut(key, value) } }
 
     val deviceId: String = metaGet("deviceId") ?: UUID.randomUUID().toString().also { metaPut("deviceId", it) }
+
+    init {
+        // Esta versión abrió la base: queda anotado para que una versión más vieja instalada encima no la abra.
+        if (platform.guardsAppVersion) DataGuard.stamp(this)
+    }
 
     val role: String get() = meta.value["role"] ?: metaGet("role") ?: NetRole.SOLO
 

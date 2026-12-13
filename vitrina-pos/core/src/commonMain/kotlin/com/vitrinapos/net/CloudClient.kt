@@ -798,6 +798,10 @@ class CloudClient(
         fun plans(base: String): PublicPlans =
             json.decodeFromString(PublicPlans.serializer(), String(http(base, "GET", "/v1/planes", null, null, null, null, 15_000)))
 
+        /** Versión mínima obligatoria (pedido público y liviano): la usan los equipos sin nube. */
+        fun minVersion(base: String): MinVersionInfo =
+            json.decodeFromString(MinVersionInfo.serializer(), String(http(base, "GET", "/v1/version-minima", null, null, null, null, 10_000)))
+
         fun signup(base: String, r: SignupRequest): DeviceCredentials =
             post(base, "/v1/cuentas", json.encodeToString(SignupRequest.serializer(), r), DeviceCredentials.serializer())
 

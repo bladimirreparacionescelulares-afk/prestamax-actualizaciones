@@ -37,6 +37,22 @@ object Updater {
     const val TAG_PREFIX = "vitrina-v"
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * La descarga de la página de Vitrina POS para este sistema ([extension]: la de [AppUpdate], "apk", "msi" o los .dmg
+     * de Mac). Siempre se baja de ahí, nunca de un instalador guardado: así es la versión más nueva.
+     */
+    fun downloadPage(extension: String, base: String = com.vitrinapos.net.Cloud.DEFAULT_URL): String {
+        val e = extension.lowercase()
+        val kind = when {
+            e == "msi" -> "windows"
+            e == "apk" -> "android"
+            "mac-apple" in e -> "mac-apple"
+            "mac-intel" in e -> "mac-intel"
+            else -> null
+        }
+        return base.trimEnd('/') + (kind?.let { "/sitio/descargar/$it" } ?: "/sitio#descargar")
+    }
+
     /** Compara versiones "1.10.2" > "1.9.0" (por partes numéricas). */
     fun isNewer(candidate: String, current: String = AppInfo.VERSION): Boolean {
         val a = candidate.split('.', '-').map { it.toIntOrNull() ?: 0 }

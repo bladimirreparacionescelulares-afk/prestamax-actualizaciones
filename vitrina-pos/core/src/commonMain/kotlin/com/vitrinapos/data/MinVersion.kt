@@ -53,3 +53,42 @@ object MinVersion {
         return (b.toEpochDays() - a.toEpochDays()).coerceAtLeast(0)
     }
 }
+
+/**
+ * Versión mínima en los equipos sin nube (los que guardan los datos solo en el equipo, o en la red local). Con internet
+ * le preguntan a la página pública de Vitrina POS al abrir y cada pocas horas, y guardan la respuesta en el equipo: sin
+ * internet se usa la guardada. Un equipo que nunca tuvo internet no tiene nada guardado y trabaja normal.
+ * Las reglas y las pantallas son las mismas de los equipos en la nube (MinVersion.gate).
+ */
+object LocalMinVersion {
+    /** Lo último que respondió la página (JSON de MinVersionInfo; vacío = no se pide ninguna versión). */
+    const val META = "minver.local"
+    /** Cuándo se preguntó con éxito por última vez. */
+    const val META_AT = "minver.localAt"
+    /** Cada cuánto se vuelve a preguntar con la app abierta. */
+    const val EVERY_MS = 4 * 3_600_000L
+
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    /** Lo guardado en el equipo (null = nada guardado o no se pide ninguna versión). */
+    fun cached(repo: Repository): MinVersionInfo? =
+        repo.metaGet(META)?.takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString(MinVersionInfo.serializer(), it) }.getOrNull() }
+            ?.takeIf { MinVersion.valid(it.minVersion) }
+
+    /** Ya toca volver a preguntar. */
+    fun due(repo: Repository, now: Long = Time.now()): Boolean {
+        val last = repo.metaGet(META_AT)?.toLongOrNull() ?: return true
+        return now - last >= EVERY_MS || now < last
+    }
+
+    /**
+     * Pregunta con [fetch] y guarda la respuesta. Sin internet (o si falla) queda lo guardado. Devuelve lo que vale ahora.
+     */
+    fun refresh(repo: Repository, now: Long = Time.now(), fetch: () -> MinVersionInfo): MinVersionInfo? {
+        val got = runCatching(fetch).getOrNull() ?: return cached(repo)
+        val keep = got.takeIf { MinVersion.valid(it.minVersion) }
+        repo.metaPut(META, keep?.let { json.encodeToString(MinVersionInfo.serializer(), it) }.orEmpty())
+        repo.metaPut(META_AT, now.toString())
+        return keep
+    }
+}

@@ -798,8 +798,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             // ---------- Cuenta ----------
             // Planes para elegir al crear la cuenta (público: no lleva datos de nadie).
             get("/planes") { call.respond(s.publicPlans()) }
-            // Versión mínima obligatoria (también va con los cambios): pedido liviano, sin sesión.
-            get("/version-minima") { call.respond(s.minVersionInfo() ?: MinVersionInfo()) }
+            // Versión mínima obligatoria (también va con los cambios): pedido liviano, sin sesión. Lo piden también los
+            // equipos sin nube (al abrir y cada pocas horas): se puede guardar unos minutos en el camino, así no pesa.
+            get("/version-minima") {
+                call.response.headers.append("Cache-Control", "public, max-age=300")
+                call.respond(s.minVersionInfo() ?: MinVersionInfo())
+            }
             post("/cuentas") {
                 if (!loginLimit.allow("alta:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un minuto.")
                 val creds = s.signup(call.receive())

@@ -1277,6 +1277,7 @@ async function renderVersions() {
       <div class="${req.minVersion ? "acts" : ""}" style="margin-top:12px">${req.minVersion ? `<button class="btn2" type="button" id="v-clear">Quitar requisito</button>` : ""}<button class="btn ${req.minVersion ? "" : "wide"}" type="button" id="v-save">Guardar</button></div>
       <p class="note">${req.latest ? `Última publicada: <b>${esc(req.latest)}</b>. No se puede pedir una versión que todavía no está publicada.` : "⚠ No se pudo saber cuál es la última versión publicada. Revisa que la que pidas ya esté publicada."}</p>
       <p class="note">Antes de la fecha la app avisa una vez al día. Desde la fecha, la versión vieja puede ver todo pero no cobrar; las ventas hechas sin internet entran igual.</p>
+      <p class="note">También aplica a los negocios sin nube que tengan internet.</p>
     </div>
   </div><div>
     <div class="h">Equipos por versión</div>

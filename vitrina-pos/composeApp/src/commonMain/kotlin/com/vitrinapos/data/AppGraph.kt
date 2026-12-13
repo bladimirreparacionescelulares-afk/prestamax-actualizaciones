@@ -411,6 +411,13 @@ class AppGraph(val platform: Platform) {
         require(hasDb) { "El archivo no es un respaldo de Vitrina POS." }
         val header = File(tmp, DB_ENTRY).inputStream().use { s -> ByteArray(16).also { s.read(it) } }
         require(String(header, Charsets.US_ASCII).startsWith("SQLite format 3")) { "El respaldo está dañado." }
+        // Un respaldo hecho con una versión más nueva no se restaura en una más vieja: no lo entendería y lo dañaría.
+        // Se revisa antes de tocar los datos de este equipo.
+        if (platform.guardsAppVersion) DataGuard.verdict(platform.peekDatabase(File(tmp, DB_ENTRY)))?.let { e ->
+            tmp.deleteRecursively()
+            throw IllegalStateException("Este respaldo se hizo con Vitrina POS ${e.newer ?: "más nueva"} y esta es la ${e.running}, más vieja. " +
+                "Instala la versión más nueva desde la página de Vitrina POS y vuelve a restaurarlo.")
+        }
 
         val keepMeta = repo.db.syncQueries.metaAll().executeAsList()
         val wasServer = repo.role == NetRole.SERVER

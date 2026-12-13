@@ -144,11 +144,13 @@ fun UpdateRequiredScreen(app: AppState) {
                     "Esta versión (${AppInfo.VERSION}) ya no puede cobrar ni guardar cambios. Puedes ver tus ventas, clientes y reportes.",
                     fontSize = 14.sp, lineHeight = 20.sp, color = ex.muted, textAlign = TextAlign.Center,
                 )
+                // En la nube, lo que se vendió sin internet se envía igual; sin nube, los datos siguen en el equipo.
+                val inCloud = app.graph.inCloud
                 Text(
                     buildAnnotatedString {
-                        append("Las ventas que hiciste sin internet ")
+                        append(if (inCloud) "Las ventas que hiciste sin internet " else "Tus ventas y tus datos ")
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)) { append("no se pierden") }
-                        append(": se envían igual.")
+                        append(if (inCloud) ": se envían igual." else ": siguen guardados en este equipo.")
                     },
                     fontSize = 14.sp, lineHeight = 20.sp, color = ex.muted, textAlign = TextAlign.Center,
                 )

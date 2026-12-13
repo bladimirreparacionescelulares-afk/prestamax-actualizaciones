@@ -351,7 +351,39 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         when {
             update != null -> { updateMessage = null; showUpdate = true }
             canSelfUpdate -> checkForUpdates(manual = true)
-            !platform.openUrl(graph.cloudUrl.trimEnd('/') + "/sitio#descargar") -> toast("Descarga la versión nueva desde la página de Vitrina POS")
+            !platform.openUrl(com.vitrinapos.data.Updater.downloadPage(platform.updateExtension)) -> toast("Descarga la versión nueva desde la página de Vitrina POS")
+        }
+    }
+
+    /**
+     * Dónde preguntan la versión mínima los equipos sin nube (la página pública de Vitrina POS). null = no se pregunta
+     * (en las pruebas, salvo que la prueba ponga la suya).
+     */
+    var publicMinVersionBase: String? = if (System.getProperty("vitrina.noUpdates") != null) null else graph.cloudUrl
+
+    /**
+     * Versión mínima sin nube: el equipo no está en la nube (solo, principal o conectado a un principal). Usa lo guardado
+     * enseguida y, con internet, pregunta al abrir y cada pocas horas. Las reglas son las mismas que en la nube: aviso
+     * antes de la fecha y, desde la fecha, se puede ver pero no cobrar ni guardar. Sin internet queda lo guardado; un
+     * equipo que nunca preguntó trabaja normal.
+     */
+    suspend fun watchLocalMinVersion() {
+        if (graph.inCloud) return
+        // Lo guardado vale enseguida; si no hay nada guardado no se borra lo que ya se sabía (solo una respuesta de la página lo cambia).
+        com.vitrinapos.data.LocalMinVersion.cached(repo)?.let { minVersion = it }
+        applyVersionGate()
+        while (true) {
+            val base = publicMinVersionBase
+            val r = repo
+            if (base != null && com.vitrinapos.data.LocalMinVersion.due(r)) {
+                val now = kotlinx.coroutines.withContext(platform.io) {
+                    com.vitrinapos.data.LocalMinVersion.refresh(r) { com.vitrinapos.net.CloudClient.minVersion(base) }
+                }
+                if (graph.inCloud || r !== repo) return
+                minVersion = now
+                applyVersionGate()
+            }
+            kotlinx.coroutines.delay(15 * 60_000L)
         }
     }
 
