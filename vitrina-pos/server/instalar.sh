@@ -167,7 +167,10 @@ if [ -z "$SUMA" ]; then
   exit 1
 fi
 revisar_firma "$TMP/vitrina-server.tar" "$DESCARGA/vitrina-server.tar" || { falla "No se cambió nada."; exit 1; }
-tar -tf "$TMP/vitrina-server.tar" | grep -q '^vitrina-server/bin/vitrina-server$' || { falla "El archivo del servidor no trae el programa. No se cambió nada."; exit 1; }
+# La lista va a un archivo: con "tar | grep -q" y pipefail, grep termina en cuanto lo encuentra, tar recibe SIGPIPE y la
+# revisión fallaba aunque el programa sí venía (pasó con el servidor de la 1.89.0).
+tar -tf "$TMP/vitrina-server.tar" > "$TMP/contenido.txt" || { falla "El archivo del servidor está dañado. No se cambió nada."; exit 1; }
+grep -qx 'vitrina-server/bin/vitrina-server' "$TMP/contenido.txt" || { falla "El archivo del servidor no trae el programa. No se cambió nada."; exit 1; }
 
 paso "6/8 Comandos del servidor y HTTPS con candado para $DOMINIO"
 cat > /etc/caddy/Caddyfile <<EOF
