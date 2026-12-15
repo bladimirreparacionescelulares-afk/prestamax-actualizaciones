@@ -1,0 +1,797 @@
+﻿# Plantilla de productos: Belleza y salón (Vitrina POS)
+# precios de referencia, revisar
+# Columnas: nombre / categoria / unidad (und, libra, galón, pie, yarda, metro, servicio) / itbis (18, 16 o exento) /
+# precio: precio sugerido en RD$ (vacío si no se sabe); codigo: código de barras (vacío si no se sabe: nunca inventarlo).
+# marca: la marca del producto (vacío si es genérico o de varias marcas).
+# Productos de salón, uñas, pestañas, maquillaje, barbería y desechables; los servicios del salón van con unidad servicio (sin existencia).
+# Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
+nombre,categoria,unidad,itbis,precio,codigo,marca
+Tinte Igora Royal 1-0 negro 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 1-1 negro azulado 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 3-0 castaño oscuro 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 4-0 castaño medio 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 5-0 castaño claro 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 6-0 rubio oscuro 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 7-0 rubio medio 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 8-0 rubio claro 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 9-0 rubio muy claro 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 10-0 rubio extra claro 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 5-5 castaño claro dorado 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 6-88 rubio oscuro rojo intenso 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 7-77 rubio medio cobrizo intenso 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 7-1 rubio medio ceniza 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Igora Royal 12-11 superaclarante ceniza 60 ml,Tintes y coloración,und,18,450,,Schwarzkopf
+Tinte Koleston Perfect 2/0 negro 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 3/0 castaño oscuro 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 4/0 castaño medio 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 5/0 castaño claro 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 6/0 rubio oscuro 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 7/0 rubio medio 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 8/0 rubio claro 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 9/0 rubio muy claro 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 10/0 rubio claro clarísimo 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 5/5 castaño claro caoba 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 66/46 rubio oscuro rojo violeta intenso 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 7/1 rubio medio ceniza 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Koleston Perfect 12/11 especial rubio ceniza 60 ml,Tintes y coloración,und,18,500,,Wella
+Tinte Majirel 1 negro 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 3 castaño oscuro 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 4 castaño 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 5 castaño claro 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 6 rubio oscuro 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 7 rubio 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 8 rubio claro 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 9 rubio muy claro 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 10 rubio muy muy claro 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 4.15 castaño ceniza caoba 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 5.5 castaño claro caoba 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 6.66 rubio oscuro rojo intenso 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 7.1 rubio ceniza 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Majirel 8.3 rubio claro dorado 50 ml,Tintes y coloración,und,18,600,,L'Oréal Professionnel
+Tinte Garnier Nutrisse 10 negro (caja),Tintes y coloración,und,18,450,,Garnier
+Tinte Garnier Nutrisse 30 castaño oscuro (caja),Tintes y coloración,und,18,450,,Garnier
+Tinte Garnier Nutrisse 50 castaño claro (caja),Tintes y coloración,und,18,450,,Garnier
+Tinte Garnier Nutrisse 60 rubio oscuro (caja),Tintes y coloración,und,18,450,,Garnier
+Tinte Garnier Nutrisse 66 rojo granada (caja),Tintes y coloración,und,18,450,,Garnier
+Tinte L'Oréal Excellence 1 negro (caja),Tintes y coloración,und,18,550,,L'Oréal
+Tinte L'Oréal Excellence 3 castaño oscuro (caja),Tintes y coloración,und,18,550,,L'Oréal
+Tinte L'Oréal Excellence 4 castaño (caja),Tintes y coloración,und,18,550,,L'Oréal
+Tinte L'Oréal Excellence 5 castaño claro (caja),Tintes y coloración,und,18,550,,L'Oréal
+Tinte L'Oréal Excellence 6 rubio oscuro (caja),Tintes y coloración,und,18,550,,L'Oréal
+Tinte Revlon Colorsilk 10 negro (caja),Tintes y coloración,und,18,400,,Revlon
+Tinte Revlon Colorsilk 20 negro castaño (caja),Tintes y coloración,und,18,400,,Revlon
+Tinte Revlon Colorsilk 30 castaño oscuro (caja),Tintes y coloración,und,18,400,,Revlon
+Tinte Revlon Colorsilk 41 castaño medio (caja),Tintes y coloración,und,18,400,,Revlon
+Tinte Revlon Colorsilk 47 castaño rojizo (caja),Tintes y coloración,und,18,400,,Revlon
+Tonalizador Wella Color Touch 7/0 60 ml,Tintes y coloración,und,18,550,,Wella
+Tonalizador Wella Color Touch 9/16 60 ml,Tintes y coloración,und,18,550,,Wella
+Tonalizador Wella Color Touch 10/6 60 ml,Tintes y coloración,und,18,550,,Wella
+Tinte Pravana ChromaSilk Vivids rojo,Tintes y coloración,und,18,650,,Pravana
+Tinte Pravana ChromaSilk Vivids azul,Tintes y coloración,und,18,650,,Pravana
+Tinte Pravana ChromaSilk Vivids rosado,Tintes y coloración,und,18,650,,Pravana
+Tinte Pravana ChromaSilk Vivids violeta,Tintes y coloración,und,18,650,,Pravana
+Tinte semipermanente sin amoníaco (tubo),Tintes y coloración,und,18,450,,
+Henna para el cabello (sobre),Tintes y coloración,und,18,150,,
+Retocador de raíz en spray,Tintes y coloración,und,18,550,,
+Tinte para cejas y barba (kit),Tintes y coloración,und,18,450,,
+Protector de piel para tinte (crema barrera),Tintes y coloración,und,18,350,,
+Removedor de manchas de tinte en la piel,Tintes y coloración,und,18,350,,
+Polvo decolorante Wella Blondor 800 g,Decolorantes y oxidantes,und,18,3500,,Wella
+Polvo decolorante Igora Vario Blond 450 g,Decolorantes y oxidantes,und,18,2500,,Schwarzkopf
+Polvo decolorante L'Oréal Blond Studio 500 g,Decolorantes y oxidantes,und,18,2800,,L'Oréal Professionnel
+Polvo decolorante (sobre),Decolorantes y oxidantes,und,18,100,,
+Polvo decolorante azul 1 lb,Decolorantes y oxidantes,und,18,900,,
+Oxidante Igora Royal 3 % 1 L,Decolorantes y oxidantes,und,18,650,,Schwarzkopf
+Oxidante Igora Royal 6 % 1 L,Decolorantes y oxidantes,und,18,650,,Schwarzkopf
+Oxidante Igora Royal 9 % 1 L,Decolorantes y oxidantes,und,18,650,,Schwarzkopf
+Oxidante Igora Royal 12 % 1 L,Decolorantes y oxidantes,und,18,650,,Schwarzkopf
+Oxidante Welloxon Perfect 20 vol 1 L,Decolorantes y oxidantes,und,18,700,,Wella
+Oxidante Welloxon Perfect 30 vol 1 L,Decolorantes y oxidantes,und,18,700,,Wella
+Oxidante Welloxon Perfect 40 vol 1 L,Decolorantes y oxidantes,und,18,700,,Wella
+Oxidante L'Oréal Oxydant Crème 20 vol 1 L,Decolorantes y oxidantes,und,18,750,,L'Oréal Professionnel
+Oxidante L'Oréal Oxydant Crème 30 vol 1 L,Decolorantes y oxidantes,und,18,750,,L'Oréal Professionnel
+Oxidante L'Oréal Oxydant Crème 40 vol 1 L,Decolorantes y oxidantes,und,18,750,,L'Oréal Professionnel
+Agua oxigenada en crema 10 vol 90 ml,Decolorantes y oxidantes,und,18,60,,
+Agua oxigenada en crema 20 vol 90 ml,Decolorantes y oxidantes,und,18,60,,
+Agua oxigenada en crema 30 vol 90 ml,Decolorantes y oxidantes,und,18,60,,
+Agua oxigenada en crema 40 vol 90 ml,Decolorantes y oxidantes,und,18,60,,
+Agua oxigenada en crema 20 vol 1 galón,Decolorantes y oxidantes,und,18,1200,,
+Olaplex No. 1 Bond Multiplier 100 ml,Decolorantes y oxidantes,und,18,3500,,Olaplex
+Olaplex No. 2 Bond Perfector 100 ml,Decolorantes y oxidantes,und,18,3000,,Olaplex
+Protector de enlaces para decoloración (sobre),Decolorantes y oxidantes,und,18,150,,
+Removedor de color artificial (kit),Decolorantes y oxidantes,und,18,1200,,
+Champú Pantene Restauración 400 ml,Champús,und,18,350,,Pantene
+Champú Pantene Liso Extremo 400 ml,Champús,und,18,350,,Pantene
+Champú Pantene Rizos Definidos 400 ml,Champús,und,18,350,,Pantene
+Champú Sedal Ceramidas 340 ml,Champús,und,18,250,,Sedal
+Champú Sedal Rizos Obedientes 340 ml,Champús,und,18,250,,Sedal
+Champú Head & Shoulders Limpieza Renovadora 375 ml,Champús,und,18,400,,Head & Shoulders
+Champú Head & Shoulders Manzana Fresca 375 ml,Champús,und,18,400,,Head & Shoulders
+Champú Elvive Reparación Total 5 400 ml,Champús,und,18,400,,L'Oréal
+Champú Elvive Hialurónico 400 ml,Champús,und,18,400,,L'Oréal
+Champú TRESemmé Keratina Smooth 900 ml,Champús,und,18,550,,TRESemmé
+Champú TRESemmé Hidratación Profunda 900 ml,Champús,und,18,550,,TRESemmé
+Champú Garnier Fructis Hair Food Plátano 350 ml,Champús,und,18,350,,Garnier
+Champú Garnier Fructis Aloe 350 ml,Champús,und,18,350,,Garnier
+Champú Dove Reconstrucción Completa 400 ml,Champús,und,18,350,,Dove
+Champú Herbal Essences 400 ml,Champús,und,18,350,,Herbal Essences
+Champú Suave 650 ml,Champús,und,18,250,,Suave
+Champú Kérastase Bain Nutritive 250 ml,Champús,und,18,2500,,Kérastase
+Champú Kérastase Bain Force Architecte 250 ml,Champús,und,18,2500,,Kérastase
+Champú Redken All Soft 300 ml,Champús,und,18,1500,,Redken
+Champú Redken Extreme 300 ml,Champús,und,18,1500,,Redken
+Champú L'Oréal Professionnel Absolut Repair 300 ml,Champús,und,18,1400,,L'Oréal Professionnel
+Champú Schwarzkopf BC Bonacure Repair Rescue 250 ml,Champús,und,18,1300,,Schwarzkopf
+Champú Joico K-PAK 300 ml,Champús,und,18,1300,,Joico
+Champú Olaplex No. 4 250 ml,Champús,und,18,2200,,Olaplex
+Champú matizador Fanola No Yellow 350 ml,Champús,und,18,1000,,Fanola
+Champú Mielle Rosemary Mint 355 ml,Champús,und,18,1100,,Mielle
+Champú Cantu Shea Butter 400 ml,Champús,und,18,650,,Cantu
+Champú Shea Moisture Coconut & Hibiscus 384 ml,Champús,und,18,900,,Shea Moisture
+Champú Silicon Mix 16 oz,Champús,und,18,550,,Silicon Mix
+Champú de romero 16 oz,Champús,und,18,350,,
+Champú de cebolla 16 oz,Champús,und,18,300,,
+Champú de sábila 16 oz,Champús,und,18,300,,
+Champú de aguacate 16 oz,Champús,und,18,300,,
+Champú de keratina 1 galón,Champús,und,18,1200,,
+Champú de salón 1 galón,Champús,und,18,900,,
+Champú anticaída 16 oz,Champús,und,18,450,,
+Champú matizador violeta 16 oz,Champús,und,18,450,,
+Champú clarificante 16 oz,Champús,und,18,500,,
+Champú sin sulfato 16 oz,Champús,und,18,500,,
+Champú para niños 16 oz,Champús,und,18,250,,
+Champú anticaspa de salón 16 oz,Champús,und,18,450,,
+Champú Pantene Pro-V Colágeno 400 ml,Champús,und,18,350,,Pantene
+Champú Head & Shoulders Men 375 ml,Champús,und,18,400,,Head & Shoulders
+Champú Sedal Bomba de Brillo 340 ml,Champús,und,18,250,,Sedal
+Champú Herbal Essences Argán 400 ml,Champús,und,18,350,,Herbal Essences
+Champú neutralizante (post relajante) 16 oz,Champús,und,18,550,,
+Acondicionador Pantene Restauración 400 ml,Acondicionadores y mascarillas,und,18,350,,Pantene
+Acondicionador Sedal Ceramidas 340 ml,Acondicionadores y mascarillas,und,18,250,,Sedal
+Acondicionador Elvive Reparación Total 5 400 ml,Acondicionadores y mascarillas,und,18,400,,L'Oréal
+Acondicionador TRESemmé Keratina Smooth 900 ml,Acondicionadores y mascarillas,und,18,550,,TRESemmé
+Acondicionador Garnier Fructis Hair Food 350 ml,Acondicionadores y mascarillas,und,18,350,,Garnier
+Acondicionador Dove Reconstrucción Completa 400 ml,Acondicionadores y mascarillas,und,18,350,,Dove
+Acondicionador Aussie 3 Minute Miracle,Acondicionadores y mascarillas,und,18,550,,Aussie
+Acondicionador Redken All Soft 300 ml,Acondicionadores y mascarillas,und,18,1500,,Redken
+Acondicionador Olaplex No. 5 250 ml,Acondicionadores y mascarillas,und,18,2200,,Olaplex
+Acondicionador Shea Moisture Curl & Shine 384 ml,Acondicionadores y mascarillas,und,18,900,,Shea Moisture
+Acondicionador sin enjuague (leave-in) 16 oz,Acondicionadores y mascarillas,und,18,450,,
+Acondicionador de salón 1 galón,Acondicionadores y mascarillas,und,18,900,,
+Acondicionador de romero 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Cantu Leave-In Conditioning Repair Cream 453 g,Acondicionadores y mascarillas,und,18,650,,Cantu
+Mascarilla Kérastase Masquintense,Acondicionadores y mascarillas,und,18,2800,,Kérastase
+Mascarilla Kérastase Résistance Masque Force Architecte,Acondicionadores y mascarillas,und,18,2800,,Kérastase
+Mascarilla Redken Extreme 250 ml,Acondicionadores y mascarillas,und,18,1700,,Redken
+Mascarilla L'Oréal Professionnel Absolut Repair 250 ml,Acondicionadores y mascarillas,und,18,1700,,L'Oréal Professionnel
+Mascarilla Elvive Reparación Total 5 300 ml,Acondicionadores y mascarillas,und,18,450,,L'Oréal
+Mascarilla Mielle Rosemary Mint 340 g,Acondicionadores y mascarillas,und,18,1100,,Mielle
+Mascarilla Garnier Fructis Hair Food 390 ml,Acondicionadores y mascarillas,und,18,450,,Garnier
+Mascarilla de aguacate 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Mascarilla de cebolla 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Mascarilla de romero 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Mascarilla de coco 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Mascarilla de keratina 16 oz,Acondicionadores y mascarillas,und,18,400,,
+Mascarilla de colágeno 16 oz,Acondicionadores y mascarillas,und,18,400,,
+Mascarilla de sábila 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Mascarilla de chocolate 16 oz,Acondicionadores y mascarillas,und,18,400,,
+Mascarilla de miel 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Mascarilla capilar de salón 1 kg,Acondicionadores y mascarillas,und,18,900,,
+Mascarilla capilar (sobre),Acondicionadores y mascarillas,und,18,60,,
+Mascarilla matizadora violeta 16 oz,Acondicionadores y mascarillas,und,18,500,,
+Acondicionador matizador violeta 16 oz,Acondicionadores y mascarillas,und,18,450,,
+Tratamiento de cebolla 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Tratamiento de aguacate 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Tratamiento de romero 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Tratamiento de jengibre 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Tratamiento de ajo 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Tratamiento de leche y miel 16 oz,Acondicionadores y mascarillas,und,18,350,,
+Acondicionador Head & Shoulders 375 ml,Acondicionadores y mascarillas,und,18,400,,Head & Shoulders
+Acondicionador Herbal Essences 400 ml,Acondicionadores y mascarillas,und,18,350,,Herbal Essences
+Crema de tratamiento capilar 1 lb,Acondicionadores y mascarillas,und,18,400,,
+Silicon Mix tratamiento intensivo 16 oz,Tratamientos y aceites,und,18,550,,Silicon Mix
+Silicon Mix tratamiento intensivo 36 oz,Tratamientos y aceites,und,18,950,,Silicon Mix
+Silicon Mix Bambú 16 oz,Tratamientos y aceites,und,18,600,,Silicon Mix
+Silicon Mix gotas de brillo 2 oz,Tratamientos y aceites,und,18,350,,Silicon Mix
+Olaplex No. 0 155 ml,Tratamientos y aceites,und,18,2600,,Olaplex
+Olaplex No. 3 Hair Perfector 100 ml,Tratamientos y aceites,und,18,1900,,Olaplex
+Olaplex No. 6 Bond Smoother 100 ml,Tratamientos y aceites,und,18,2000,,Olaplex
+Olaplex No. 7 aceite 30 ml,Tratamientos y aceites,und,18,2000,,Olaplex
+Olaplex No. 9 sérum 90 ml,Tratamientos y aceites,und,18,2200,,Olaplex
+Moroccanoil Treatment 100 ml,Tratamientos y aceites,und,18,3200,,Moroccanoil
+Kérastase Elixir Ultime aceite 100 ml,Tratamientos y aceites,und,18,3500,,Kérastase
+Mielle Rosemary Mint aceite 59 ml,Tratamientos y aceites,und,18,950,,Mielle
+Aceite de argán 120 ml,Tratamientos y aceites,und,18,350,,
+Aceite de romero 60 ml,Tratamientos y aceites,und,18,350,,
+Aceite de ricino (castor) 4 oz,Tratamientos y aceites,und,18,200,,
+Aceite de coco 8 oz,Tratamientos y aceites,und,18,250,,
+Aceite de jojoba 4 oz,Tratamientos y aceites,und,18,350,,
+Aceite de cebolla 4 oz,Tratamientos y aceites,und,18,250,,
+Ampolla de keratina,Tratamientos y aceites,und,18,80,,
+Ampolla de colágeno,Tratamientos y aceites,und,18,80,,
+Ampolla de biotina anticaída,Tratamientos y aceites,und,18,90,,
+Ampollas capilares (caja de 12),Tratamientos y aceites,und,18,900,,
+Protector térmico en spray 8 oz,Tratamientos y aceites,und,18,450,,
+Sérum antifrizz 4 oz,Tratamientos y aceites,und,18,350,,
+Gotas de brillo (silicona) 2 oz,Tratamientos y aceites,und,18,250,,
+Tónico capilar anticaída 4 oz,Tratamientos y aceites,und,18,450,,
+Loción de crecimiento capilar,Tratamientos y aceites,und,18,550,,
+Vitaminas para el cabello (frasco),Tratamientos y aceites,und,18,750,,
+Spray desenredante 8 oz,Tratamientos y aceites,und,18,350,,
+Bruma hidratante para el cabello,Tratamientos y aceites,und,18,350,,
+Spray de brillo,Tratamientos y aceites,und,18,350,,
+Botox capilar en ampolla,Tratamientos y aceites,und,18,150,,
+Keratina brasileña (kit 2 pasos) 1 L,Keratina y alisado,und,18,3500,,
+Keratina 100 ml,Keratina y alisado,und,18,800,,
+Keratina sin formol 1 L,Keratina y alisado,und,18,4000,,
+Keratina Inoar G-Hair 1 L,Keratina y alisado,und,18,4500,,Inoar
+Keratina Inoar G-Hair 250 ml,Keratina y alisado,und,18,1600,,Inoar
+Cadiveu Brasil Cacau (kit 3 pasos) 1 L,Keratina y alisado,und,18,6000,,Cadiveu
+Botox capilar 1 kg,Keratina y alisado,und,18,3500,,
+Botox capilar 250 g,Keratina y alisado,und,18,1200,,
+Alisado orgánico (progresiva) 1 L,Keratina y alisado,und,18,3800,,
+Nanoplastia 1 L,Keratina y alisado,und,18,4500,,
+Cirugía capilar (tratamiento) 1 kg,Keratina y alisado,und,18,3500,,
+Champú clarificante para keratina 1 L,Keratina y alisado,und,18,1200,,
+Champú post-keratina sin sal 16 oz,Keratina y alisado,und,18,550,,
+Mascarilla post-keratina 16 oz,Keratina y alisado,und,18,550,,
+Selladora térmica (cuidado en casa) 16 oz,Keratina y alisado,und,18,500,,
+Relajante ORS Olive Oil (kit) normal,Relajantes y permanentes,und,18,650,,ORS
+Relajante ORS Olive Oil (kit) súper,Relajantes y permanentes,und,18,650,,ORS
+Relajante Dark and Lovely (kit),Relajantes y permanentes,und,18,650,,Dark and Lovely
+Relajante Just for Me para niñas (kit),Relajantes y permanentes,und,18,700,,Just for Me
+Relajante Affirm 1 lb (salón),Relajantes y permanentes,und,18,2200,,Affirm
+Relajante de salón 4 lb,Relajantes y permanentes,und,18,3500,,
+Relajante sin lejía (no lye) 1 lb,Relajantes y permanentes,und,18,1200,,
+Texturizador (kit),Relajantes y permanentes,und,18,650,,
+Champú neutralizante 1 L,Relajantes y permanentes,und,18,850,,
+Crema protectora de cuero cabelludo (base),Relajantes y permanentes,und,18,350,,
+Permanente (kit),Relajantes y permanentes,und,18,450,,
+Líquido de permanente 1 L,Relajantes y permanentes,und,18,900,,
+Neutralizante de permanente 1 L,Relajantes y permanentes,und,18,900,,
+Crema alisadora para hombre,Relajantes y permanentes,und,18,450,,
+Gel Eco Style Olive Oil 16 oz,Peinado y fijación,und,18,300,,Eco Style
+Gel Eco Style Olive Oil 32 oz,Peinado y fijación,und,18,450,,Eco Style
+Gel Eco Style Krystal 16 oz,Peinado y fijación,und,18,300,,Eco Style
+Gel Moco de Gorila 200 g,Peinado y fijación,und,18,350,,Moco de Gorila
+Gel fijador extrafuerte 16 oz,Peinado y fijación,und,18,200,,
+Gel fijador 1 galón,Peinado y fijación,und,18,900,,
+Gel Got2b Glued 170 g,Peinado y fijación,und,18,450,,Got2b
+Spray Got2b Glued Blasting Freeze,Peinado y fijación,und,18,650,,Got2b
+Spray fijador Aqua Net,Peinado y fijación,und,18,550,,Aqua Net
+Spray fijador (laca) 8 oz,Peinado y fijación,und,18,300,,
+Mousse para el cabello,Peinado y fijación,und,18,350,,
+Cera para peinar,Peinado y fijación,und,18,250,,
+Edge control 3.5 oz,Peinado y fijación,und,18,350,,
+Brillantina,Peinado y fijación,und,18,150,,
+Crema para peinar Sedal Rizos Obedientes,Peinado y fijación,und,18,300,,Sedal
+Crema para peinar Pantene Liso Extremo,Peinado y fijación,und,18,350,,Pantene
+Crema para peinar Elvive Reparación Total 5,Peinado y fijación,und,18,350,,L'Oréal
+Crema para peinar Garnier Fructis Hair Food,Peinado y fijación,und,18,350,,Garnier
+Crema para peinar Dove,Peinado y fijación,und,18,300,,Dove
+Crema para peinar de salón 1 kg,Peinado y fijación,und,18,900,,
+Crema para peinar para niños,Peinado y fijación,und,18,250,,
+Crema de peinar de cebolla 16 oz,Peinado y fijación,und,18,350,,
+Spray texturizador (sal marina),Peinado y fijación,und,18,450,,
+Champú en seco,Peinado y fijación,und,18,450,,
+Polvo texturizante,Peinado y fijación,und,18,400,,
+Mielle Pomegranate & Honey Curl Smoothie,Productos para rizos,und,18,950,,Mielle
+Mielle Pomegranate & Honey Leave-In,Productos para rizos,und,18,950,,Mielle
+Mielle Rosemary Mint Strengthening Leave-In,Productos para rizos,und,18,950,,Mielle
+Cantu Coconut Curling Cream 340 g,Productos para rizos,und,18,650,,Cantu
+Cantu Curl Activator Cream 355 ml,Productos para rizos,und,18,650,,Cantu
+Cantu Moisturizing Curl Activator para niños,Productos para rizos,und,18,650,,Cantu
+Shea Moisture Curl Enhancing Smoothie 340 g,Productos para rizos,und,18,900,,Shea Moisture
+As I Am Coconut CoWash 454 g,Productos para rizos,und,18,900,,As I Am
+As I Am Curling Jelly,Productos para rizos,und,18,900,,As I Am
+Kinky-Curly Curling Custard 8 oz,Productos para rizos,und,18,1100,,Kinky-Curly
+Aunt Jackie's Curl La La,Productos para rizos,und,18,650,,Aunt Jackie's
+Gel para rizos sin alcohol 16 oz,Productos para rizos,und,18,350,,
+Crema definidora de rizos 16 oz,Productos para rizos,und,18,350,,
+Activador de rizos 16 oz,Productos para rizos,und,18,300,,
+Mousse para rizos,Productos para rizos,und,18,400,,
+Aceite para rizos,Productos para rizos,und,18,350,,
+Co-wash (lavado con acondicionador) 16 oz,Productos para rizos,und,18,400,,
+Gelatina de linaza para rizos 16 oz,Productos para rizos,und,18,350,,
+Polvo acrílico transparente 1 oz,Uñas: acrílico y gel,und,18,450,,
+Polvo acrílico transparente 4 oz,Uñas: acrílico y gel,und,18,1200,,
+Polvo acrílico rosado 1 oz,Uñas: acrílico y gel,und,18,450,,
+Polvo acrílico rosado 4 oz,Uñas: acrílico y gel,und,18,1200,,
+Polvo acrílico blanco 1 oz,Uñas: acrílico y gel,und,18,450,,
+Polvo acrílico blanco 4 oz,Uñas: acrílico y gel,und,18,1200,,
+Polvo acrílico nude (cover) 1 oz,Uñas: acrílico y gel,und,18,450,,
+Polvo acrílico nude (cover) 4 oz,Uñas: acrílico y gel,und,18,1200,,
+Esmalte en gel rojo 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel negro 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel blanco 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel nude 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel rosado 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel vino 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel fucsia 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel morado 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel azul 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel verde 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel dorado escarchado 15 ml,Uñas: acrílico y gel,und,18,250,,
+Esmalte en gel plateado escarchado 15 ml,Uñas: acrílico y gel,und,18,250,,
+Monómero (líquido acrílico) 4 oz,Uñas: acrílico y gel,und,18,650,,
+Monómero (líquido acrílico) 8 oz,Uñas: acrílico y gel,und,18,1100,,
+Monómero (líquido acrílico) 16 oz,Uñas: acrílico y gel,und,18,1900,,
+Primer sin ácido,Uñas: acrílico y gel,und,18,350,,
+Deshidratador (prep),Uñas: acrílico y gel,und,18,300,,
+Base coat gel 15 ml,Uñas: acrílico y gel,und,18,350,,
+Top coat gel 15 ml,Uñas: acrílico y gel,und,18,350,,
+Top mate gel 15 ml,Uñas: acrílico y gel,und,18,350,,
+Gel constructor (builder) 30 ml,Uñas: acrílico y gel,und,18,650,,
+Polygel 30 ml,Uñas: acrílico y gel,und,18,650,,
+Líquido para polygel (slip solution),Uñas: acrílico y gel,und,18,350,,
+Rubber base 15 ml,Uñas: acrílico y gel,und,18,400,,
+Gel de uñas francés blanco 15 ml,Uñas: acrílico y gel,und,18,300,,
+Tips naturales (caja de 500),Uñas: acrílico y gel,und,18,450,,
+Tips transparentes (caja de 500),Uñas: acrílico y gel,und,18,450,,
+Tips coffin (caja de 500),Uñas: acrílico y gel,und,18,500,,
+Tips almendra (caja de 500),Uñas: acrílico y gel,und,18,500,,
+Moldes para esculpir (rollo de 500),Uñas: acrílico y gel,und,18,350,,
+Pegamento para uñas,Uñas: acrílico y gel,und,18,100,,
+Acetona pura 16 oz,Uñas: acrílico y gel,und,18,250,,
+Acetona pura 1 galón,Uñas: acrílico y gel,und,18,900,,
+Removedor de gel,Uñas: acrílico y gel,und,18,350,,
+Envolturas de aluminio para retirar gel (paquete),Uñas: acrílico y gel,und,18,150,,
+Cleanser (limpiador de residuo),Uñas: acrílico y gel,und,18,350,,
+Stickers para uñas (hoja),Uñas: acrílico y gel,und,18,60,,
+Piedras (strass) para uñas (caja),Uñas: acrílico y gel,und,18,250,,
+Foil para uñas (caja),Uñas: acrílico y gel,und,18,150,,
+Polvo de efecto espejo (cromo),Uñas: acrílico y gel,und,18,200,,
+Glitter para uñas (frasco),Uñas: acrílico y gel,und,18,100,,
+Encapsulado: flores secas para uñas,Uñas: acrílico y gel,und,18,200,,
+Esmalte OPI Big Apple Red 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Malaga Wine 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Bubble Bath 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Funny Bunny 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Lincoln Park After Dark 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Cajun Shrimp 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI I'm Not Really a Waitress 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Alpine Snow 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Black Onyx 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Russian Navy 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte OPI Dulce de Leche 15 ml,Esmaltes,und,18,650,,OPI
+Esmalte Essie Ballet Slippers 13.5 ml,Esmaltes,und,18,550,,Essie
+Esmalte Essie Mademoiselle 13.5 ml,Esmaltes,und,18,550,,Essie
+Esmalte Essie Wicked 13.5 ml,Esmaltes,und,18,550,,Essie
+Esmalte Essie Licorice 13.5 ml,Esmaltes,und,18,550,,Essie
+Esmalte Essie Blanc 13.5 ml,Esmaltes,und,18,550,,Essie
+Esmalte Essie Fiji 13.5 ml,Esmaltes,und,18,550,,Essie
+Esmalte de uñas rojo 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas negro 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas blanco 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas nude 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas rosado 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas vino 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas coral 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas transparente 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas fucsia 15 ml,Esmaltes,und,18,150,,
+Esmalte de uñas morado 15 ml,Esmaltes,und,18,150,,
+Sally Hansen Insta-Dri (varios tonos),Esmaltes,und,18,450,,Sally Hansen
+Sally Hansen Hard as Nails,Esmaltes,und,18,400,,Sally Hansen
+Sally Hansen Miracle Gel (varios tonos),Esmaltes,und,18,550,,Sally Hansen
+OPI Nail Envy fortalecedor,Esmaltes,und,18,1200,,OPI
+OPI Top Coat,Esmaltes,und,18,650,,OPI
+Base fortalecedora,Esmaltes,und,18,200,,
+Top coat secado rápido,Esmaltes,und,18,200,,
+Base de ajo para uñas,Esmaltes,und,18,200,,
+Secante de esmalte en gotas,Esmaltes,und,18,250,,
+Aceite para cutículas,Esmaltes,und,18,150,,
+Removedor de cutículas,Esmaltes,und,18,200,,
+Quitaesmalte con acetona 4 oz,Esmaltes,und,18,80,,
+Quitaesmalte sin acetona 4 oz,Esmaltes,und,18,100,,
+Diluyente de esmalte,Esmaltes,und,18,200,,
+Limas 100/180 (paquete de 10),Herramientas de uñas y pedicure,und,18,300,,
+Limas 80/80 (paquete de 10),Herramientas de uñas y pedicure,und,18,300,,
+Bloque pulidor,Herramientas de uñas y pedicure,und,18,30,,
+Pulidor de 4 caras,Herramientas de uñas y pedicure,und,18,60,,
+Empujador de cutículas de metal,Herramientas de uñas y pedicure,und,18,150,,
+Alicate de cutículas,Herramientas de uñas y pedicure,und,18,350,,
+Cortaúñas profesional,Herramientas de uñas y pedicure,und,18,250,,
+Cortador de tips,Herramientas de uñas y pedicure,und,18,250,,
+Torno eléctrico para uñas 20000 rpm,Herramientas de uñas y pedicure,und,18,2500,,
+Torno profesional para uñas 35000 rpm,Herramientas de uñas y pedicure,und,18,6000,,
+Fresas para torno (juego),Herramientas de uñas y pedicure,und,18,650,,
+Fresa de diamante (unidad),Herramientas de uñas y pedicure,und,18,150,,
+Lámpara UV/LED 48 W,Herramientas de uñas y pedicure,und,18,1500,,
+Lámpara UV/LED 80 W,Herramientas de uñas y pedicure,und,18,2800,,
+Lámpara UV/LED recargable,Herramientas de uñas y pedicure,und,18,3500,,
+Aspiradora de polvo para uñas,Herramientas de uñas y pedicure,und,18,3500,,
+Cojín para manicure,Herramientas de uñas y pedicure,und,18,450,,
+Separadores de dedos (par),Herramientas de uñas y pedicure,und,18,30,,
+Cepillo para polvo de uñas,Herramientas de uñas y pedicure,und,18,100,,
+Pinceles para uñas (juego),Herramientas de uñas y pedicure,und,18,600,,
+Pincel para acrílico #8,Herramientas de uñas y pedicure,und,18,450,,
+Vaso dappen,Herramientas de uñas y pedicure,und,18,100,,
+Esterilizador de herramientas,Herramientas de uñas y pedicure,und,18,2500,,
+Palangana para pedicure,Herramientas de uñas y pedicure,und,18,900,,
+Lima para pies,Herramientas de uñas y pedicure,und,18,200,,
+Piedra pómez,Herramientas de uñas y pedicure,und,18,80,,
+Removedor eléctrico de callos,Herramientas de uñas y pedicure,und,18,1500,,
+Removedor de callos (gel),Herramientas de uñas y pedicure,und,18,350,,
+Sales para pedicure 1 lb,Herramientas de uñas y pedicure,und,18,300,,
+Exfoliante para pies 16 oz,Herramientas de uñas y pedicure,und,18,450,,
+Crema para pies 16 oz,Herramientas de uñas y pedicure,und,18,450,,
+Crema de manos y cuerpo de salón 1 galón,Herramientas de uñas y pedicure,und,18,1100,,
+Pestañas postizas en tira naturales (par),Pestañas y cejas,und,18,150,,
+Pestañas postizas en tira efecto 3D (par),Pestañas y cejas,und,18,250,,
+Pestañas postizas de visón (mink) (par),Pestañas y cejas,und,18,450,,
+Pestañas Ardell Demi Wispies (par),Pestañas y cejas,und,18,450,,Ardell
+Pestañas Ardell Wispies (par),Pestañas y cejas,und,18,450,,Ardell
+Pestañas pelo a pelo (clusters) (caja),Pestañas y cejas,und,18,250,,
+Pestañas por grupos (DIY) con pegamento,Pestañas y cejas,und,18,650,,
+Extensiones de pestañas 0.07 C mixtas 8-14 mm,Pestañas y cejas,und,18,650,,
+Extensiones de pestañas 0.07 D mixtas 8-14 mm,Pestañas y cejas,und,18,650,,
+Extensiones de pestañas 0.15 C mixtas 8-14 mm,Pestañas y cejas,und,18,650,,
+Extensiones de pestañas volumen ruso 0.05 D,Pestañas y cejas,und,18,750,,
+Abanicos prehechos 3D (premade fans),Pestañas y cejas,und,18,750,,
+Abanicos prehechos 5D (premade fans),Pestañas y cejas,und,18,750,,
+Pegamento para extensiones de pestañas 5 ml,Pestañas y cejas,und,18,650,,
+Pegamento para pestañas en tira,Pestañas y cejas,und,18,150,,
+Removedor de pegamento de pestañas,Pestañas y cejas,und,18,450,,
+Primer para pestañas,Pestañas y cejas,und,18,350,,
+Parches de gel para extensiones (50 pares),Pestañas y cejas,und,18,350,,
+Cepillitos para pestañas (paquete),Pestañas y cejas,und,18,100,,
+Microbrush (paquete),Pestañas y cejas,und,18,150,,
+Pinza recta para extensiones,Pestañas y cejas,und,18,450,,
+Pinza curva para extensiones,Pestañas y cejas,und,18,450,,
+Kit de lifting de pestañas,Pestañas y cejas,und,18,1800,,
+Tinte para pestañas y cejas (kit),Pestañas y cejas,und,18,650,,
+Henna para cejas,Pestañas y cejas,und,18,650,,
+Kit de laminado de cejas,Pestañas y cejas,und,18,1800,,
+Jabón fijador para cejas,Pestañas y cejas,und,18,350,,
+Pinza de cejas profesional,Pestañas y cejas,und,18,350,,
+Hilo para depilar cejas (rollo),Pestañas y cejas,und,18,150,,
+Navajitas para cejas (paquete),Pestañas y cejas,und,18,100,,
+Plantillas para cejas,Pestañas y cejas,und,18,150,,
+Sérum para crecimiento de pestañas,Pestañas y cejas,und,18,650,,
+Base Maybelline Fit Me tono 120,Maquillaje: rostro,und,18,650,,Maybelline
+Base Maybelline Fit Me tono 220,Maquillaje: rostro,und,18,650,,Maybelline
+Base Maybelline Fit Me tono 230,Maquillaje: rostro,und,18,650,,Maybelline
+Base Maybelline Fit Me tono 310,Maquillaje: rostro,und,18,650,,Maybelline
+Base Maybelline Fit Me tono 330,Maquillaje: rostro,und,18,650,,Maybelline
+Base Maybelline Fit Me tono 355,Maquillaje: rostro,und,18,650,,Maybelline
+Base L'Oréal Infallible 24H tono 130,Maquillaje: rostro,und,18,950,,L'Oréal
+Base L'Oréal Infallible 24H tono 220,Maquillaje: rostro,und,18,950,,L'Oréal
+Base L'Oréal Infallible 24H tono 330,Maquillaje: rostro,und,18,950,,L'Oréal
+Base Revlon ColorStay tono 150,Maquillaje: rostro,und,18,950,,Revlon
+Base Revlon ColorStay tono 220,Maquillaje: rostro,und,18,950,,Revlon
+Base Revlon ColorStay tono 330,Maquillaje: rostro,und,18,950,,Revlon
+Base NYX Can't Stop Won't Stop tono medio,Maquillaje: rostro,und,18,900,,NYX
+Base NYX Can't Stop Won't Stop tono oscuro,Maquillaje: rostro,und,18,900,,NYX
+Corrector Maybelline Instant Age Rewind claro,Maquillaje: rostro,und,18,600,,Maybelline
+Corrector Maybelline Instant Age Rewind medio,Maquillaje: rostro,und,18,600,,Maybelline
+Corrector Maybelline Instant Age Rewind oscuro,Maquillaje: rostro,und,18,600,,Maybelline
+Corrector L.A. Girl Pro Conceal (varios tonos),Maquillaje: rostro,und,18,300,,L.A. Girl
+Corrector NYX HD (varios tonos),Maquillaje: rostro,und,18,450,,NYX
+Corrector de color (paleta),Maquillaje: rostro,und,18,450,,
+Polvo compacto Maybelline Fit Me,Maquillaje: rostro,und,18,550,,Maybelline
+Polvo traslúcido suelto,Maquillaje: rostro,und,18,450,,
+Polvo compacto,Maquillaje: rostro,und,18,350,,
+Rubor,Maquillaje: rostro,und,18,350,,
+Bronceador en polvo,Maquillaje: rostro,und,18,450,,
+Iluminador,Maquillaje: rostro,und,18,450,,
+Paleta de contorno,Maquillaje: rostro,und,18,550,,
+Primer facial,Maquillaje: rostro,und,18,550,,
+Fijador de maquillaje en spray,Maquillaje: rostro,und,18,550,,
+Fijador NYX Matte Finish,Maquillaje: rostro,und,18,750,,NYX
+Esponja de maquillaje,Maquillaje: rostro,und,18,150,,
+Esponjas de maquillaje (paquete de 4),Maquillaje: rostro,und,18,350,,
+Brochas de maquillaje (juego de 12),Maquillaje: rostro,und,18,900,,
+Brocha para base,Maquillaje: rostro,und,18,250,,
+Brocha kabuki,Maquillaje: rostro,und,18,250,,
+Brocha para polvo,Maquillaje: rostro,und,18,250,,
+Limpiador de brochas,Maquillaje: rostro,und,18,350,,
+Desmaquillante bifásico,Maquillaje: rostro,und,18,450,,
+Toallitas desmaquillantes,Maquillaje: rostro,und,18,200,,
+Agua micelar 400 ml,Maquillaje: rostro,und,18,450,,
+BB cream,Maquillaje: rostro,und,18,550,,
+Base de maquillaje en barra,Maquillaje: rostro,und,18,650,,
+Paleta de iluminadores,Maquillaje: rostro,und,18,650,,
+Paleta de rubores,Maquillaje: rostro,und,18,650,,
+Polvo para sellar ojeras,Maquillaje: rostro,und,18,400,,
+Corrector líquido (genérico),Maquillaje: rostro,und,18,200,,
+Base líquida (genérica),Maquillaje: rostro,und,18,350,,
+Brocha para contorno,Maquillaje: rostro,und,18,250,,
+Kit de maquillaje (estuche completo),Maquillaje: rostro,und,18,1800,,
+Neceser (cosmetiquera),Maquillaje: rostro,und,18,450,,
+Máscara de pestañas Maybelline Lash Sensational,Maquillaje: ojos y labios,und,18,650,,Maybelline
+Máscara de pestañas Maybelline Sky High,Maquillaje: ojos y labios,und,18,750,,Maybelline
+Máscara de pestañas Maybelline Colossal,Maquillaje: ojos y labios,und,18,550,,Maybelline
+Máscara de pestañas Maybelline Great Lash,Maquillaje: ojos y labios,und,18,450,,Maybelline
+Máscara de pestañas L'Oréal Voluminous,Maquillaje: ojos y labios,und,18,600,,L'Oréal
+Máscara de pestañas a prueba de agua,Maquillaje: ojos y labios,und,18,350,,
+Delineador líquido negro,Maquillaje: ojos y labios,und,18,350,,
+Delineador Maybelline Hyper Easy,Maquillaje: ojos y labios,und,18,450,,Maybelline
+Delineador en lápiz negro,Maquillaje: ojos y labios,und,18,150,,
+Delineador en gel,Maquillaje: ojos y labios,und,18,400,,
+Paleta de sombras 12 tonos,Maquillaje: ojos y labios,und,18,650,,
+Paleta de sombras 35 tonos,Maquillaje: ojos y labios,und,18,1200,,
+Sombra individual,Maquillaje: ojos y labios,und,18,200,,
+Glitter para ojos,Maquillaje: ojos y labios,und,18,200,,
+Lápiz de cejas,Maquillaje: ojos y labios,und,18,150,,
+Gel para cejas,Maquillaje: ojos y labios,und,18,350,,
+Pomada para cejas,Maquillaje: ojos y labios,und,18,450,,
+Labial Maybelline SuperStay Matte Ink (varios tonos),Maquillaje: ojos y labios,und,18,650,,Maybelline
+Labial Revlon Super Lustrous (varios tonos),Maquillaje: ojos y labios,und,18,550,,Revlon
+Labial NYX Lip Lingerie (varios tonos),Maquillaje: ojos y labios,und,18,550,,NYX
+Labial mate líquido,Maquillaje: ojos y labios,und,18,250,,
+Labial en barra,Maquillaje: ojos y labios,und,18,300,,
+Brillo labial,Maquillaje: ojos y labios,und,18,200,,
+Lápiz labial (delineador de labios),Maquillaje: ojos y labios,und,18,150,,
+Bálsamo labial,Maquillaje: ojos y labios,und,18,150,,
+Tinta de labios,Maquillaje: ojos y labios,und,18,250,,
+Aceite labial,Maquillaje: ojos y labios,und,18,300,,
+Exfoliante de labios,Maquillaje: ojos y labios,und,18,250,,
+Kit de labios (delineador y labial),Maquillaje: ojos y labios,und,18,450,,
+Pestañina transparente,Maquillaje: ojos y labios,und,18,200,,
+Lápiz de cejas automático,Maquillaje: ojos y labios,und,18,250,,
+Tinta para cejas (efecto microblading),Maquillaje: ojos y labios,und,18,350,,
+Sombra en barra,Maquillaje: ojos y labios,und,18,300,,
+Primer de ojos,Maquillaje: ojos y labios,und,18,350,,
+Delineador de color (lápiz),Maquillaje: ojos y labios,und,18,150,,
+Curvador de pestañas,Maquillaje: ojos y labios,und,18,200,,
+Sacapuntas para lápices de maquillaje,Maquillaje: ojos y labios,und,18,60,,
+Limpiador facial espumoso,Cuidado de la piel,und,18,450,,
+Tónico facial,Cuidado de la piel,und,18,350,,
+Sérum de vitamina C,Cuidado de la piel,und,18,750,,
+Sérum de ácido hialurónico,Cuidado de la piel,und,18,750,,
+Sérum de niacinamida,Cuidado de la piel,und,18,750,,
+Sérum de retinol,Cuidado de la piel,und,18,850,,
+Crema hidratante facial,Cuidado de la piel,und,18,650,,
+Contorno de ojos,Cuidado de la piel,und,18,600,,
+Protector solar facial FPS 50,Cuidado de la piel,und,18,900,,
+Mascarilla de arcilla,Cuidado de la piel,und,18,350,,
+Mascarillas faciales en tela (paquete de 5),Cuidado de la piel,und,18,450,,
+Mascarilla peel-off negra,Cuidado de la piel,und,18,300,,
+Exfoliante facial,Cuidado de la piel,und,18,350,,
+Parches para ojeras (paquete),Cuidado de la piel,und,18,350,,
+Aceite de rosa mosqueta 30 ml,Cuidado de la piel,und,18,450,,
+Jabón de arroz,Cuidado de la piel,und,18,200,,
+Jabón de cúrcuma,Cuidado de la piel,und,18,200,,
+Jabón de carbón,Cuidado de la piel,und,18,200,,
+Crema corporal 16 oz,Cuidado de la piel,und,18,450,,
+Aceite corporal,Cuidado de la piel,und,18,450,,
+Exfoliante corporal de azúcar,Cuidado de la piel,und,18,450,,
+Crema para manos,Cuidado de la piel,und,18,250,,
+Navajas para dermaplaning (paquete),Cuidado de la piel,und,18,150,,
+Rodillo facial de jade,Cuidado de la piel,und,18,450,,
+Gua sha,Cuidado de la piel,und,18,350,,
+Crema aclarante para axilas,Cuidado de la piel,und,18,450,,
+Desodorante en crema,Cuidado de la piel,und,18,200,,
+Cera en perlas 1 lb,Depilación,und,18,650,,
+Cera roll-on (cartucho),Depilación,und,18,150,,
+Cera tibia (lata) 400 g,Depilación,und,18,450,,
+Bandas de cera fría Veet (caja),Depilación,und,18,450,,Veet
+Crema depilatoria Veet,Depilación,und,18,450,,Veet
+Bandas para depilar (paquete de 100),Depilación,und,18,200,,
+Calentador de cera (olla),Depilación,und,18,1500,,
+Calentador de cera roll-on,Depilación,und,18,900,,
+Espátulas de madera (paquete de 100),Depilación,und,18,150,,
+Aceite post-depilación,Depilación,und,18,350,,
+Talco pre-depilación,Depilación,und,18,200,,
+Loción calmante post-depilación,Depilación,und,18,350,,
+Cera de azúcar,Depilación,und,18,450,,
+Depiladora eléctrica,Depilación,und,18,2500,,
+Rasuradora facial para dama (paquete),Depilación,und,18,300,,
+Plancha BaBylissPRO Nano Titanium 1 pulgada,"Planchas, secadoras y máquinas",und,18,6500,,BaBylissPRO
+Plancha BaBylissPRO Nano Titanium 1 1/4 pulgada,"Planchas, secadoras y máquinas",und,18,6800,,BaBylissPRO
+Plancha de titanio 1 pulgada,"Planchas, secadoras y máquinas",und,18,1500,,
+Plancha de cerámica 1 pulgada,"Planchas, secadoras y máquinas",und,18,1200,,
+Plancha mini,"Planchas, secadoras y máquinas",und,18,700,,
+Plancha de vapor,"Planchas, secadoras y máquinas",und,18,3500,,
+Plancha Remington,"Planchas, secadoras y máquinas",und,18,2000,,Remington
+Secadora profesional 2000 W,"Planchas, secadoras y máquinas",und,18,2500,,
+Secadora BaBylissPRO Nano Titanium,"Planchas, secadoras y máquinas",und,18,6500,,BaBylissPRO
+Secadora Conair 1875 W,"Planchas, secadoras y máquinas",und,18,1500,,Conair
+Cepillo secador Revlon One-Step,"Planchas, secadoras y máquinas",und,18,3800,,Revlon
+Secadora de casco con pie,"Planchas, secadoras y máquinas",und,18,8500,,
+Difusor para secadora,"Planchas, secadoras y máquinas",und,18,350,,
+Tenaza rizadora 3/4 pulgada,"Planchas, secadoras y máquinas",und,18,1500,,
+Tenaza rizadora 1 pulgada,"Planchas, secadoras y máquinas",und,18,1500,,
+Tenaza rizadora 1 1/4 pulgada,"Planchas, secadoras y máquinas",und,18,1600,,
+Tenaza cónica,"Planchas, secadoras y máquinas",und,18,1800,,
+Ondulador (waver),"Planchas, secadoras y máquinas",und,18,2000,,
+Rizador automático,"Planchas, secadoras y máquinas",und,18,2500,,
+Cepillo alisador eléctrico,"Planchas, secadoras y máquinas",und,18,1800,,
+Rolos eléctricos (juego),"Planchas, secadoras y máquinas",und,18,2500,,
+Máquina Wahl Magic Clip inalámbrica,"Planchas, secadoras y máquinas",und,18,6500,,Wahl
+Máquina Wahl Senior,"Planchas, secadoras y máquinas",und,18,7000,,Wahl
+Máquina Wahl Super Taper,"Planchas, secadoras y máquinas",und,18,3500,,Wahl
+Trimmer Wahl Detailer,"Planchas, secadoras y máquinas",und,18,5500,,Wahl
+Afeitadora Wahl Finale,"Planchas, secadoras y máquinas",und,18,5500,,Wahl
+Máquina Andis Master,"Planchas, secadoras y máquinas",und,18,6500,,Andis
+Trimmer Andis T-Outliner,"Planchas, secadoras y máquinas",und,18,5000,,Andis
+Máquina BaBylissPRO FX870,"Planchas, secadoras y máquinas",und,18,8500,,BaBylissPRO
+Trimmer BaBylissPRO FX787,"Planchas, secadoras y máquinas",und,18,7000,,BaBylissPRO
+Máquina de cortar pelo (económica),"Planchas, secadoras y máquinas",und,18,1200,,
+Trimmer (económico),"Planchas, secadoras y máquinas",und,18,900,,
+Peines guía para máquina (juego),"Planchas, secadoras y máquinas",und,18,450,,
+Cuchilla de repuesto para máquina,"Planchas, secadoras y máquinas",und,18,1500,,
+Aceite para máquinas,"Planchas, secadoras y máquinas",und,18,150,,
+Spray refrigerante y desinfectante Andis Cool Care,"Planchas, secadoras y máquinas",und,18,600,,Andis
+Esterilizador UV,"Planchas, secadoras y máquinas",und,18,3500,,
+Vaporizador facial,"Planchas, secadoras y máquinas",und,18,2500,,
+Navaja barbera,Barbería,und,18,350,,
+Hojas de afeitar Derby (paquete de 100),Barbería,und,18,450,,Derby
+Hojas de afeitar (paquete de 5),Barbería,und,18,50,,
+Gel de afeitar transparente 1 L,Barbería,und,18,450,,
+Crema de afeitar,Barbería,und,18,350,,
+Loción para después de afeitar,Barbería,und,18,350,,
+Piedra de alumbre,Barbería,und,18,200,,
+Talco barbero,Barbería,und,18,200,,
+Brocha de cuello,Barbería,und,18,250,,
+Capa de barbero,Barbería,und,18,450,,
+Cepillo de cuello,Barbería,und,18,150,,
+Cepillo para fade,Barbería,und,18,250,,
+Peine barbero,Barbería,und,18,60,,
+Pomada para el cabello (barbería),Barbería,und,18,400,,
+Cera mate,Barbería,und,18,400,,
+Aceite para barba,Barbería,und,18,450,,
+Bálsamo para barba,Barbería,und,18,450,,
+Champú para barba,Barbería,und,18,350,,
+Kit de cuidado de barba,Barbería,und,18,1200,,
+Tinte para barba,Barbería,und,18,350,,
+Lápiz para barba,Barbería,und,18,250,,
+Colonia de barbería en spray,Barbería,und,18,350,,
+Desinfectante Barbicide 1 L,Barbería,und,18,1200,,Barbicide
+Spray para cerrar poros,Barbería,und,18,350,,
+Toallas de barbería (paquete de 12),Barbería,und,18,900,,
+Gel para diseño (líneas) de barbería,Barbería,und,18,300,,
+Peine de cola,Accesorios de salón,und,18,50,,
+Peine de dientes anchos,Accesorios de salón,und,18,60,,
+Peine de corte,Accesorios de salón,und,18,60,,
+Juego de peines profesionales,Accesorios de salón,und,18,350,,
+Cepillo redondo térmico 25 mm,Accesorios de salón,und,18,350,,
+Cepillo redondo térmico 33 mm,Accesorios de salón,und,18,400,,
+Cepillo redondo térmico 43 mm,Accesorios de salón,und,18,450,,
+Cepillo redondo térmico 53 mm,Accesorios de salón,und,18,500,,
+Cepillo plano (paleta),Accesorios de salón,und,18,350,,
+Cepillo desenredante,Accesorios de salón,und,18,300,,
+Cepillo de cerdas de jabalí,Accesorios de salón,und,18,450,,
+Cepillo para edges,Accesorios de salón,und,18,100,,
+Rolos de velcro (paquete),Accesorios de salón,und,18,250,,
+Rolos plásticos (paquete),Accesorios de salón,und,18,200,,
+Rolos de espuma (paquete),Accesorios de salón,und,18,150,,
+Rolos de permanente (paquete),Accesorios de salón,und,18,150,,
+Ganchos de pelo (caja),Accesorios de salón,und,18,100,,
+Ganchos pato (paquete de 12),Accesorios de salón,und,18,150,,
+Pinzas para seccionar (paquete),Accesorios de salón,und,18,150,,
+Horquillas (paquete),Accesorios de salón,und,18,60,,
+Ligas de pelo (paquete),Accesorios de salón,und,18,60,,
+Ligas de goma (paquete),Accesorios de salón,und,18,50,,
+Gorro de satén,Accesorios de salón,und,18,200,,
+Gorro térmico para tratamientos,Accesorios de salón,und,18,450,,
+Gorro para mechas con aguja,Accesorios de salón,und,18,150,,
+Capa de corte,Accesorios de salón,und,18,450,,
+Capa para tinte (impermeable),Accesorios de salón,und,18,450,,
+Delantal de estilista,Accesorios de salón,und,18,450,,
+Tazón para tinte,Accesorios de salón,und,18,100,,
+Brocha para tinte,Accesorios de salón,und,18,60,,
+Kit de tazón y brochas para tinte,Accesorios de salón,und,18,200,,
+Papel aluminio para mechas (rollo),Accesorios de salón,und,18,350,,
+Papel aluminio precortado (caja),Accesorios de salón,und,18,350,,
+Balanza digital para tinte,Accesorios de salón,und,18,900,,
+Atomizador (rociador),Accesorios de salón,und,18,150,,
+Tijera de corte,Accesorios de salón,und,18,1200,,
+Tijera de entresacar,Accesorios de salón,und,18,1200,,
+Navaja desfiladora,Accesorios de salón,und,18,350,,
+Espejo de mano,Accesorios de salón,und,18,350,,
+Cabeza de maniquí para práctica,Accesorios de salón,und,18,1500,,
+Rizadores sin calor,Accesorios de salón,und,18,300,,
+Diadema (balaca),Accesorios de salón,und,18,100,,
+Turbante de microfibra,Accesorios de salón,und,18,300,,
+Toalla de salón,Accesorios de salón,und,18,300,,
+Guantes de nitrilo (caja de 100),Desechables,und,18,750,,
+Guantes de látex (caja de 100),Desechables,und,18,650,,
+Papel de cuello (rollo),Desechables,und,18,150,,
+Papel de cuello (caja de 5 rollos),Desechables,und,18,650,,
+Toallas desechables (paquete de 50),Desechables,und,18,450,,
+Capas desechables (paquete de 50),Desechables,und,18,650,,
+Algodón 1 lb,Desechables,und,18,350,,
+Discos de algodón (paquete),Desechables,und,18,120,,
+Gorros desechables (paquete de 100),Desechables,und,18,300,,
+Mascarillas desechables (caja de 50),Desechables,und,18,300,,
+Palitos de naranjo (paquete),Desechables,und,18,60,,
+Sábana desechable para camilla (rollo),Desechables,und,18,650,,
+Medias desechables para pedicure (paquete),Desechables,und,18,300,,
+Bolsas desechables para palangana de pedicure (paquete),Desechables,und,18,450,,
+Limas desechables (paquete de 50),Desechables,und,18,350,,
+Toallitas sin pelusa (paquete),Desechables,und,18,150,,
+Hisopos (paquete),Desechables,und,18,80,,
+Batas desechables (paquete de 10),Desechables,und,18,600,,
+Extensiones de clip (cabello sintético),Extensiones y pelucas,und,18,1500,,
+Extensiones de clip (cabello natural) 18 pulgadas,Extensiones y pelucas,und,18,5500,,
+Cabello natural brasileño liso 18 pulgadas (paquete),Extensiones y pelucas,und,18,3500,,
+Cabello natural brasileño liso 22 pulgadas (paquete),Extensiones y pelucas,und,18,4500,,
+Cabello natural rizado 18 pulgadas (paquete),Extensiones y pelucas,und,18,3800,,
+Peluca sintética,Extensiones y pelucas,und,18,2500,,
+Peluca lace front sintética,Extensiones y pelucas,und,18,3500,,
+Peluca lace front de cabello natural,Extensiones y pelucas,und,18,,,
+Malla para pelucas (wig cap),Extensiones y pelucas,und,18,60,,
+Pegamento para pelucas,Extensiones y pelucas,und,18,650,,
+Cinta adhesiva para pelucas,Extensiones y pelucas,und,18,350,,
+Hilo y aguja para coser extensiones,Extensiones y pelucas,und,18,150,,
+Pelo para trenzas (kanekalon) (paquete),Extensiones y pelucas,und,18,250,,
+Moño postizo,Extensiones y pelucas,und,18,450,,
+Cola de caballo postiza,Extensiones y pelucas,und,18,650,,
+Cerquillo (flequillo) de clip,Extensiones y pelucas,und,18,450,,
+Corte de dama,Servicios de salón,servicio,18,500,,
+Corte de caballero,Servicios de salón,servicio,18,300,,
+Corte de niño,Servicios de salón,servicio,18,250,,
+Corte y barba,Servicios de salón,servicio,18,450,,
+Perfilado de barba,Servicios de salón,servicio,18,200,,
+Afeitado con navaja,Servicios de salón,servicio,18,250,,
+Diseño (líneas) en el corte,Servicios de salón,servicio,18,100,,
+Lavado,Servicios de salón,servicio,18,200,,
+Lavado y blower (pelo corto),Servicios de salón,servicio,18,500,,
+Lavado y blower (pelo mediano),Servicios de salón,servicio,18,600,,
+Lavado y blower (pelo largo),Servicios de salón,servicio,18,800,,
+Planchado,Servicios de salón,servicio,18,500,,
+Lavado y rolos,Servicios de salón,servicio,18,600,,
+Peinado,Servicios de salón,servicio,18,800,,
+Recogido,Servicios de salón,servicio,18,1200,,
+Peinado de novia,Servicios de salón,servicio,18,,,
+Tinte (retoque de raíz),Servicios de salón,servicio,18,1200,,
+Tinte completo,Servicios de salón,servicio,18,1800,,
+Mechas (pelo corto),Servicios de salón,servicio,18,2500,,
+Mechas (pelo largo),Servicios de salón,servicio,18,3500,,
+Balayage,Servicios de salón,servicio,18,5000,,
+Decoloración,Servicios de salón,servicio,18,,,
+Matizado,Servicios de salón,servicio,18,800,,
+Tratamiento capilar,Servicios de salón,servicio,18,800,,
+Hidratación profunda,Servicios de salón,servicio,18,1000,,
+Keratina (pelo corto),Servicios de salón,servicio,18,3000,,
+Keratina (pelo largo),Servicios de salón,servicio,18,5000,,
+Botox capilar,Servicios de salón,servicio,18,3000,,
+Alisado orgánico,Servicios de salón,servicio,18,4500,,
+Relajante (retoque),Servicios de salón,servicio,18,1200,,
+Trenzas,Servicios de salón,servicio,18,,,
+Colocación de extensiones,Servicios de salón,servicio,18,,,
+Colocación de peluca,Servicios de salón,servicio,18,1500,,
+Manicure,Servicios de salón,servicio,18,400,,
+Manicure en gel,Servicios de salón,servicio,18,800,,
+Pedicure,Servicios de salón,servicio,18,600,,
+Pedicure spa,Servicios de salón,servicio,18,900,,
+Manicure y pedicure,Servicios de salón,servicio,18,900,,
+Uñas acrílicas (set completo),Servicios de salón,servicio,18,1500,,
+Relleno de uñas acrílicas,Servicios de salón,servicio,18,1000,,
+Uñas en polygel (set completo),Servicios de salón,servicio,18,1500,,
+Uñas esculpidas,Servicios de salón,servicio,18,1800,,
+Retirado de acrílico o gel,Servicios de salón,servicio,18,300,,
+Decoración de uñas (por uña),Servicios de salón,servicio,18,50,,
+Esmaltado sencillo,Servicios de salón,servicio,18,150,,
+Pestañas pelo a pelo,Servicios de salón,servicio,18,800,,
+Extensiones de pestañas (clásicas),Servicios de salón,servicio,18,1800,,
+Extensiones de pestañas (volumen),Servicios de salón,servicio,18,2500,,
+Relleno de extensiones de pestañas,Servicios de salón,servicio,18,1200,,
+Lifting de pestañas,Servicios de salón,servicio,18,1500,,
+Laminado de cejas,Servicios de salón,servicio,18,1500,,
+Diseño de cejas,Servicios de salón,servicio,18,300,,
+Depilación de cejas con hilo,Servicios de salón,servicio,18,250,,
+Depilación de cejas con cera,Servicios de salón,servicio,18,200,,
+Depilación de bigote,Servicios de salón,servicio,18,150,,
+Depilación de axilas,Servicios de salón,servicio,18,300,,
+Depilación de piernas completas,Servicios de salón,servicio,18,1200,,
+Depilación de bikini,Servicios de salón,servicio,18,800,,
+Maquillaje social,Servicios de salón,servicio,18,1500,,
+Maquillaje de novia,Servicios de salón,servicio,18,,,
+Limpieza facial,Servicios de salón,servicio,18,1500,,
+Limpieza facial profunda,Servicios de salón,servicio,18,2500,,
+Mascarilla facial,Servicios de salón,servicio,18,600,,
+Corte de puntas,Servicios de salón,servicio,18,300,,
+Definición de rizos,Servicios de salón,servicio,18,900,,
+Lavado y difusor (rizos),Servicios de salón,servicio,18,800,,
+Blower y plancha,Servicios de salón,servicio,18,900,,
+Ondas (tenaza),Servicios de salón,servicio,18,800,,
+Tinte de cejas,Servicios de salón,servicio,18,300,,
+Depilación de cara completa,Servicios de salón,servicio,18,600,,
+Depilación de brazos,Servicios de salón,servicio,18,700,,
+Depilación de espalda,Servicios de salón,servicio,18,900,,
+Manicure de caballero,Servicios de salón,servicio,18,350,,
+Pedicure de caballero,Servicios de salón,servicio,18,600,,
+Parafina de manos,Servicios de salón,servicio,18,400,,
+Masaje relajante de pies,Servicios de salón,servicio,18,500,,

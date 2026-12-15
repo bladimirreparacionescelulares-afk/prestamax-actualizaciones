@@ -1,0 +1,668 @@
+﻿# Plantilla de productos: Licorería y drink (Vitrina POS)
+# precios de referencia, revisar
+# Columnas: nombre / categoria / unidad (und, libra, galón, pie, yarda, metro, servicio) / itbis (18, 16 o exento) /
+# precio: precio sugerido en RD$ (vacío si no se sabe); codigo: código de barras (vacío si no se sabe: nunca inventarlo).
+# marca: la marca del producto (vacío si es genérico o de varias marcas).
+# Rones dominicanos, whisky, vodka, vinos, cervezas, mamajuana, mixers, hielo, picaderas y desechables. Las bebidas alcohólicas pagan ITBIS 18 %.
+# Las bebidas alcohólicas se venden solo a mayores de 18 años.
+# Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
+nombre,categoria,unidad,itbis,precio,codigo,marca
+Brugal Añejo 200 ml,Ron,und,18,250,,Brugal
+Brugal Añejo 375 ml,Ron,und,18,360,,Brugal
+Brugal Añejo 700 ml,Ron,und,18,650,,Brugal
+Brugal Añejo 1 L,Ron,und,18,840,,Brugal
+Brugal Añejo 1.75 L,Ron,und,18,1350,,Brugal
+Brugal Extra Viejo 200 ml,Ron,und,18,460,,Brugal
+Brugal Extra Viejo 375 ml,Ron,und,18,660,,Brugal
+Brugal Extra Viejo 700 ml,Ron,und,18,1200,,Brugal
+Brugal Extra Viejo 1 L,Ron,und,18,1550,,Brugal
+Brugal Extra Viejo 1.75 L,Ron,und,18,2500,,Brugal
+Brugal Blanco Supremo 375 ml,Ron,und,18,410,,Brugal
+Brugal Blanco Supremo 700 ml,Ron,und,18,750,,Brugal
+Brugal Blanco Supremo 1 L,Ron,und,18,980,,Brugal
+Brugal Especial Extra Seco 375 ml,Ron,und,18,300,,Brugal
+Brugal Especial Extra Seco 700 ml,Ron,und,18,550,,Brugal
+Brugal Especial Extra Seco 1 L,Ron,und,18,720,,Brugal
+Brugal Especial Extra Seco 1.75 L,Ron,und,18,1150,,Brugal
+Brugal Leyenda 700 ml,Ron,und,18,2200,,Brugal
+Brugal 1888 700 ml,Ron,und,18,3500,,Brugal
+Barceló Dorado 200 ml,Ron,und,18,240,,Barceló
+Barceló Dorado 375 ml,Ron,und,18,340,,Barceló
+Barceló Dorado 700 ml,Ron,und,18,620,,Barceló
+Barceló Dorado 1 L,Ron,und,18,810,,Barceló
+Barceló Dorado 1.75 L,Ron,und,18,1300,,Barceló
+Barceló Añejo 375 ml,Ron,und,18,390,,Barceló
+Barceló Añejo 700 ml,Ron,und,18,700,,Barceló
+Barceló Añejo 1 L,Ron,und,18,910,,Barceló
+Barceló Añejo 1.75 L,Ron,und,18,1450,,Barceló
+Barceló Blanco 375 ml,Ron,und,18,300,,Barceló
+Barceló Blanco 700 ml,Ron,und,18,550,,Barceló
+Barceló Blanco 1 L,Ron,und,18,720,,Barceló
+Barceló Blanco 1.75 L,Ron,und,18,1150,,Barceló
+Barceló Gran Añejo 700 ml,Ron,und,18,900,,Barceló
+Barceló Gran Añejo 1 L,Ron,und,18,1150,,Barceló
+Barceló Imperial 700 ml,Ron,und,18,1600,,Barceló
+Barceló Imperial 1 L,Ron,und,18,2100,,Barceló
+Barceló Imperial Onyx 700 ml,Ron,und,18,2200,,Barceló
+Barceló Gran Platinum 700 ml,Ron,und,18,1300,,Barceló
+Bermúdez Añejo 200 ml,Ron,und,18,210,,Bermúdez
+Bermúdez Añejo 375 ml,Ron,und,18,300,,Bermúdez
+Bermúdez Añejo 700 ml,Ron,und,18,550,,Bermúdez
+Bermúdez Añejo 1 L,Ron,und,18,720,,Bermúdez
+Bermúdez Añejo 1.75 L,Ron,und,18,1150,,Bermúdez
+Bermúdez Blanco Especial 375 ml,Ron,und,18,280,,Bermúdez
+Bermúdez Blanco Especial 700 ml,Ron,und,18,500,,Bermúdez
+Bermúdez Blanco Especial 1 L,Ron,und,18,650,,Bermúdez
+Bermúdez Aniversario 375 ml,Ron,und,18,600,,Bermúdez
+Bermúdez Aniversario 700 ml,Ron,und,18,1100,,Bermúdez
+Bermúdez Aniversario 1 L,Ron,und,18,1450,,Bermúdez
+Bermúdez Don Armando 700 ml,Ron,und,18,1500,,Bermúdez
+Bermúdez 1852 700 ml,Ron,und,18,2500,,Bermúdez
+Siboney Añejo 375 ml,Ron,und,18,280,,Siboney
+Siboney Añejo 700 ml,Ron,und,18,500,,Siboney
+Siboney Añejo 1 L,Ron,und,18,650,,Siboney
+Siboney Blanco 700 ml,Ron,und,18,450,,Siboney
+Siboney Blanco 1 L,Ron,und,18,580,,Siboney
+Macorix Añejo 375 ml,Ron,und,18,250,,Macorix
+Macorix Añejo 700 ml,Ron,und,18,450,,Macorix
+Macorix Añejo 1 L,Ron,und,18,580,,Macorix
+Macorix Blanco 700 ml,Ron,und,18,420,,Macorix
+Macorix Blanco 1 L,Ron,und,18,550,,Macorix
+Matusalem Platino 375 ml,Ron,und,18,360,,Matusalem
+Matusalem Platino 700 ml,Ron,und,18,650,,Matusalem
+Matusalem Platino 1 L,Ron,und,18,840,,Matusalem
+Matusalem Clásico 700 ml,Ron,und,18,750,,Matusalem
+Matusalem Clásico 1 L,Ron,und,18,980,,Matusalem
+Matusalem Gran Reserva 15 700 ml,Ron,und,18,1500,,Matusalem
+Matusalem Gran Reserva 23 700 ml,Ron,und,18,2800,,Matusalem
+Kirk and Sweeney 12 años 750 ml,Ron,und,18,2200,,Kirk and Sweeney
+Kirk and Sweeney 23 años 750 ml,Ron,und,18,3800,,Kirk and Sweeney
+Ron Atlántico Reserva 750 ml,Ron,und,18,2600,,Atlántico
+Opthimus 15 años 700 ml,Ron,und,18,1800,,Oliver & Oliver
+Opthimus 18 años 700 ml,Ron,und,18,2200,,Oliver & Oliver
+Opthimus 25 años 700 ml,Ron,und,18,3200,,Oliver & Oliver
+Quorhum 12 años 700 ml,Ron,und,18,1800,,Oliver & Oliver
+Quorhum 23 años 700 ml,Ron,und,18,3500,,Oliver & Oliver
+Vizcaya VXOP Cask 21 700 ml,Ron,und,18,2400,,Vizcaya
+Ron Zacapa 23 750 ml,Ron,und,18,4500,,Zacapa
+Bacardí Superior 375 ml,Ron,und,18,410,,Bacardí
+Bacardí Superior 750 ml,Ron,und,18,750,,Bacardí
+Bacardí Superior 1 L,Ron,und,18,980,,Bacardí
+Bacardí Superior 1.75 L,Ron,und,18,1600,,Bacardí
+Bacardí Añejo Cuatro 750 ml,Ron,und,18,1300,,Bacardí
+Bacardí Carta Oro 750 ml,Ron,und,18,800,,Bacardí
+Bacardí Carta Oro 1 L,Ron,und,18,1050,,Bacardí
+Captain Morgan Spiced 375 ml,Ron,und,18,500,,Captain Morgan
+Captain Morgan Spiced 750 ml,Ron,und,18,900,,Captain Morgan
+Captain Morgan Spiced 1 L,Ron,und,18,1150,,Captain Morgan
+Flor de Caña 7 años 750 ml,Ron,und,18,1100,,Flor de Caña
+Flor de Caña 12 años 750 ml,Ron,und,18,1900,,Flor de Caña
+Diplomático Reserva Exclusiva 750 ml,Ron,und,18,3200,,Diplomático
+Havana Club Añejo 7 años 700 ml,Ron,und,18,1600,,Havana Club
+Don Q Cristal 750 ml,Ron,und,18,700,,Don Q
+Malibu 750 ml,Licores y cremas,und,18,1100,,Malibu
+Malibu 1 L,Licores y cremas,und,18,1450,,Malibu
+Ron (pote),Ron,und,18,250,,
+Ron en funda (trago),Ron,und,18,50,,
+Ron añejo genérico 700 ml,Ron,und,18,400,,
+Ron blanco genérico 700 ml,Ron,und,18,350,,
+Johnnie Walker Red Label 200 ml,Whisky,und,18,570,,Johnnie Walker
+Johnnie Walker Red Label 375 ml,Whisky,und,18,830,,Johnnie Walker
+Johnnie Walker Red Label 750 ml,Whisky,und,18,1500,,Johnnie Walker
+Johnnie Walker Red Label 1 L,Whisky,und,18,1950,,Johnnie Walker
+Johnnie Walker Red Label 1.75 L,Whisky,und,18,3150,,Johnnie Walker
+Johnnie Walker Black Label 200 ml,Whisky,und,18,1150,,Johnnie Walker
+Johnnie Walker Black Label 375 ml,Whisky,und,18,1650,,Johnnie Walker
+Johnnie Walker Black Label 750 ml,Whisky,und,18,3000,,Johnnie Walker
+Johnnie Walker Black Label 1 L,Whisky,und,18,3900,,Johnnie Walker
+Johnnie Walker Black Label 1.75 L,Whisky,und,18,6300,,Johnnie Walker
+Johnnie Walker Double Black 750 ml,Whisky,und,18,3800,,Johnnie Walker
+Johnnie Walker Green Label 15 años 750 ml,Whisky,und,18,5000,,Johnnie Walker
+Johnnie Walker Gold Label Reserve 750 ml,Whisky,und,18,5500,,Johnnie Walker
+Johnnie Walker 18 años 750 ml,Whisky,und,18,7500,,Johnnie Walker
+Johnnie Walker Blue Label 750 ml,Whisky,und,18,18000,,Johnnie Walker
+Chivas Regal 12 años 375 ml,Whisky,und,18,1550,,Chivas Regal
+Chivas Regal 12 años 750 ml,Whisky,und,18,2800,,Chivas Regal
+Chivas Regal 12 años 1 L,Whisky,und,18,3650,,Chivas Regal
+Chivas Regal 12 años 1.75 L,Whisky,und,18,5900,,Chivas Regal
+Chivas Regal 18 años 750 ml,Whisky,und,18,6500,,Chivas Regal
+Chivas Regal Extra 13 años 750 ml,Whisky,und,18,3500,,Chivas Regal
+Buchanan's 12 años 200 ml,Whisky,und,18,1150,,Buchanan's
+Buchanan's 12 años 375 ml,Whisky,und,18,1650,,Buchanan's
+Buchanan's 12 años 750 ml,Whisky,und,18,3000,,Buchanan's
+Buchanan's 12 años 1 L,Whisky,und,18,3900,,Buchanan's
+Buchanan's 12 años 1.75 L,Whisky,und,18,6300,,Buchanan's
+Buchanan's 18 años 750 ml,Whisky,und,18,6500,,Buchanan's
+Buchanan's Master 750 ml,Whisky,und,18,4000,,Buchanan's
+Buchanan's Two Souls 750 ml,Whisky,und,18,3800,,Buchanan's
+Old Parr 12 años 375 ml,Whisky,und,18,1600,,Old Parr
+Old Parr 12 años 750 ml,Whisky,und,18,2900,,Old Parr
+Old Parr 12 años 1 L,Whisky,und,18,3750,,Old Parr
+Old Parr 18 años 750 ml,Whisky,und,18,6500,,Old Parr
+Dewar's White Label 750 ml,Whisky,und,18,1300,,Dewar's
+Dewar's White Label 1 L,Whisky,und,18,1700,,Dewar's
+Dewar's 12 años 750 ml,Whisky,und,18,2200,,Dewar's
+Grant's 750 ml,Whisky,und,18,1100,,Grant's
+Grant's 1 L,Whisky,und,18,1450,,Grant's
+J&B Rare 750 ml,Whisky,und,18,1300,,J&B
+J&B Rare 1 L,Whisky,und,18,1700,,J&B
+Ballantine's Finest 750 ml,Whisky,und,18,1200,,Ballantine's
+Ballantine's Finest 1 L,Whisky,und,18,1550,,Ballantine's
+Black & White 750 ml,Whisky,und,18,900,,Black & White
+Black & White 1 L,Whisky,und,18,1150,,Black & White
+Passport 750 ml,Whisky,und,18,950,,Passport
+Something Special 750 ml,Whisky,und,18,1500,,Something Special
+Something Special 1 L,Whisky,und,18,1950,,Something Special
+William Lawson's 750 ml,Whisky,und,18,900,,William Lawson's
+William Lawson's 1 L,Whisky,und,18,1150,,William Lawson's
+Cutty Sark 750 ml,Whisky,und,18,1100,,Cutty Sark
+White Horse 750 ml,Whisky,und,18,1000,,White Horse
+Ballantine's 12 años 750 ml,Whisky,und,18,2200,,Ballantine's
+Jack Daniel's Old No. 7 200 ml,Whisky,und,18,840,,Jack Daniel's
+Jack Daniel's Old No. 7 375 ml,Whisky,und,18,1200,,Jack Daniel's
+Jack Daniel's Old No. 7 750 ml,Whisky,und,18,2200,,Jack Daniel's
+Jack Daniel's Old No. 7 1 L,Whisky,und,18,2850,,Jack Daniel's
+Jack Daniel's Old No. 7 1.75 L,Whisky,und,18,4600,,Jack Daniel's
+Jack Daniel's Honey 750 ml,Whisky,und,18,2300,,Jack Daniel's
+Jack Daniel's Fire 750 ml,Whisky,und,18,2300,,Jack Daniel's
+Gentleman Jack 750 ml,Whisky,und,18,3200,,Jack Daniel's
+Jim Beam 750 ml,Whisky,und,18,1500,,Jim Beam
+Jim Beam 1 L,Whisky,und,18,1950,,Jim Beam
+Jim Beam Honey 750 ml,Whisky,und,18,1600,,Jim Beam
+Jameson Black Barrel 750 ml,Whisky,und,18,2800,,Jameson
+Evan Williams 750 ml,Whisky,und,18,1400,,Evan Williams
+Jameson 750 ml,Whisky,und,18,1800,,Jameson
+Jameson 1 L,Whisky,und,18,2350,,Jameson
+Crown Royal 750 ml,Whisky,und,18,2300,,Crown Royal
+Bulleit Bourbon 750 ml,Whisky,und,18,2600,,Bulleit
+Maker's Mark 750 ml,Whisky,und,18,3000,,Maker's Mark
+Monkey Shoulder 750 ml,Whisky,und,18,3000,,Monkey Shoulder
+Glenfiddich 12 años 750 ml,Whisky,und,18,3800,,Glenfiddich
+Glenfiddich 15 años 750 ml,Whisky,und,18,5500,,Glenfiddich
+The Glenlivet 12 años 750 ml,Whisky,und,18,3800,,The Glenlivet
+The Macallan 12 años Double Cask 750 ml,Whisky,und,18,7500,,The Macallan
+Absolut 200 ml,Vodka,und,18,490,,Absolut
+Absolut 375 ml,Vodka,und,18,720,,Absolut
+Absolut 750 ml,Vodka,und,18,1300,,Absolut
+Absolut 1 L,Vodka,und,18,1700,,Absolut
+Absolut 1.75 L,Vodka,und,18,2750,,Absolut
+Absolut Citron 750 ml,Vodka,und,18,1400,,Absolut
+Absolut Raspberri 750 ml,Vodka,und,18,1400,,Absolut
+Absolut Mango 750 ml,Vodka,und,18,1400,,Absolut
+Absolut Vanilia 750 ml,Vodka,und,18,1400,,Absolut
+Smirnoff No. 21 200 ml,Vodka,und,18,360,,Smirnoff
+Smirnoff No. 21 375 ml,Vodka,und,18,520,,Smirnoff
+Smirnoff No. 21 750 ml,Vodka,und,18,950,,Smirnoff
+Smirnoff No. 21 1 L,Vodka,und,18,1250,,Smirnoff
+Smirnoff No. 21 1.75 L,Vodka,und,18,2000,,Smirnoff
+Smirnoff Green Apple 750 ml,Vodka,und,18,1000,,Smirnoff
+Smirnoff Raspberry 750 ml,Vodka,und,18,1000,,Smirnoff
+Smirnoff Citrus 750 ml,Vodka,und,18,1000,,Smirnoff
+Grey Goose 750 ml,Vodka,und,18,3000,,Grey Goose
+Grey Goose 1 L,Vodka,und,18,3900,,Grey Goose
+Ketel One 750 ml,Vodka,und,18,2400,,Ketel One
+Ketel One 1 L,Vodka,und,18,3100,,Ketel One
+Svedka 750 ml,Vodka,und,18,900,,Svedka
+Svedka 1 L,Vodka,und,18,1150,,Svedka
+Pinnacle Whipped 750 ml,Vodka,und,18,1000,,Pinnacle
+Cîroc 750 ml,Vodka,und,18,3000,,Cîroc
+Cîroc Red Berry 750 ml,Vodka,und,18,3200,,Cîroc
+Cîroc Pineapple 750 ml,Vodka,und,18,3200,,Cîroc
+Cîroc Peach 750 ml,Vodka,und,18,3200,,Cîroc
+Tito's 750 ml,Vodka,und,18,1900,,Tito's
+Tito's 1 L,Vodka,und,18,2450,,Tito's
+Stolichnaya 750 ml,Vodka,und,18,1200,,Stolichnaya
+Belvedere 750 ml,Vodka,und,18,3200,,Belvedere
+Skyy 750 ml,Vodka,und,18,1100,,Skyy
+Skyy 1 L,Vodka,und,18,1450,,Skyy
+Tanqueray London Dry 750 ml,Ginebra,und,18,1800,,Tanqueray
+Tanqueray No. Ten 750 ml,Ginebra,und,18,3200,,Tanqueray
+Bombay Sapphire 750 ml,Ginebra,und,18,1900,,Bombay Sapphire
+Bombay Sapphire 1 L,Ginebra,und,18,2450,,Bombay Sapphire
+Beefeater 750 ml,Ginebra,und,18,1500,,Beefeater
+Hendrick's 750 ml,Ginebra,und,18,3500,,Hendrick's
+Gordon's 750 ml,Ginebra,und,18,1100,,Gordon's
+Gin Mare 700 ml,Ginebra,und,18,3800,,Gin Mare
+Bulldog 750 ml,Ginebra,und,18,2200,,Bulldog
+Roku 700 ml,Ginebra,und,18,2800,,Roku
+Larios 700 ml,Ginebra,und,18,900,,Larios
+Larios 1 L,Ginebra,und,18,1150,,Larios
+José Cuervo Especial Reposado 200 ml,Tequila y mezcal,und,18,490,,José Cuervo
+José Cuervo Especial Reposado 375 ml,Tequila y mezcal,und,18,720,,José Cuervo
+José Cuervo Especial Reposado 750 ml,Tequila y mezcal,und,18,1300,,José Cuervo
+José Cuervo Especial Reposado 1 L,Tequila y mezcal,und,18,1700,,José Cuervo
+José Cuervo Especial Reposado 1.75 L,Tequila y mezcal,und,18,2750,,José Cuervo
+José Cuervo Especial Silver 750 ml,Tequila y mezcal,und,18,1300,,José Cuervo
+José Cuervo Especial Silver 1 L,Tequila y mezcal,und,18,1700,,José Cuervo
+José Cuervo Tradicional Reposado 750 ml,Tequila y mezcal,und,18,1900,,José Cuervo
+1800 Blanco 750 ml,Tequila y mezcal,und,18,2200,,1800
+1800 Reposado 750 ml,Tequila y mezcal,und,18,2400,,1800
+1800 Añejo 750 ml,Tequila y mezcal,und,18,2800,,1800
+Don Julio Blanco 750 ml,Tequila y mezcal,und,18,3200,,Don Julio
+Don Julio Reposado 750 ml,Tequila y mezcal,und,18,3500,,Don Julio
+Don Julio Añejo 750 ml,Tequila y mezcal,und,18,4000,,Don Julio
+Don Julio 70 750 ml,Tequila y mezcal,und,18,4500,,Don Julio
+Don Julio 1942 750 ml,Tequila y mezcal,und,18,12000,,Don Julio
+Patrón Silver 750 ml,Tequila y mezcal,und,18,3500,,Patrón
+Patrón Reposado 750 ml,Tequila y mezcal,und,18,3800,,Patrón
+Patrón Añejo 750 ml,Tequila y mezcal,und,18,4200,,Patrón
+Herradura Reposado 750 ml,Tequila y mezcal,und,18,2800,,Herradura
+Casamigos Blanco 750 ml,Tequila y mezcal,und,18,4000,,Casamigos
+Casamigos Reposado 750 ml,Tequila y mezcal,und,18,4500,,Casamigos
+Olmeca Blanco 750 ml,Tequila y mezcal,und,18,1100,,Olmeca
+Olmeca Reposado 750 ml,Tequila y mezcal,und,18,1200,,Olmeca
+El Jimador Reposado 750 ml,Tequila y mezcal,und,18,1300,,El Jimador
+El Jimador Blanco 750 ml,Tequila y mezcal,und,18,1200,,El Jimador
+Mezcal 400 Conejos 750 ml,Tequila y mezcal,und,18,2500,,400 Conejos
+Espolòn Blanco 750 ml,Tequila y mezcal,und,18,1800,,Espolòn
+Espolòn Reposado 750 ml,Tequila y mezcal,und,18,1900,,Espolòn
+Clase Azul Reposado 750 ml,Tequila y mezcal,und,18,12000,,Clase Azul
+Hennessy VS 375 ml,Brandy y coñac,und,18,1750,,Hennessy
+Hennessy VS 750 ml,Brandy y coñac,und,18,3200,,Hennessy
+Hennessy VSOP 750 ml,Brandy y coñac,und,18,5500,,Hennessy
+Hennessy XO 700 ml,Brandy y coñac,und,18,16000,,Hennessy
+Rémy Martin VSOP 700 ml,Brandy y coñac,und,18,5000,,Rémy Martin
+Martell VS 700 ml,Brandy y coñac,und,18,3000,,Martell
+Martell VSOP 700 ml,Brandy y coñac,und,18,4800,,Martell
+Courvoisier VS 700 ml,Brandy y coñac,und,18,2800,,Courvoisier
+Torres 10 700 ml,Brandy y coñac,und,18,1600,,Torres
+Don Pedro 700 ml,Brandy y coñac,und,18,900,,Pedro Domecq
+Don Pedro 1 L,Brandy y coñac,und,18,1150,,Pedro Domecq
+Fundador 700 ml,Brandy y coñac,und,18,1000,,Fundador
+Fundador 1 L,Brandy y coñac,und,18,1300,,Fundador
+Brandy Presidente 700 ml,Brandy y coñac,und,18,800,,Presidente
+Carlos I 700 ml,Brandy y coñac,und,18,3500,,Osborne
+Terry Centenario 700 ml,Brandy y coñac,und,18,900,,Terry
+Terry Centenario 1 L,Brandy y coñac,und,18,1150,,Terry
+Magno 700 ml,Brandy y coñac,und,18,1500,,Osborne
+Baileys Original 375 ml,Licores y cremas,und,18,880,,Baileys
+Baileys Original 750 ml,Licores y cremas,und,18,1600,,Baileys
+Baileys Original 1 L,Licores y cremas,und,18,2100,,Baileys
+Kahlúa 700 ml,Licores y cremas,und,18,1300,,Kahlúa
+Disaronno Amaretto 700 ml,Licores y cremas,und,18,1900,,Disaronno
+Jägermeister 700 ml,Licores y cremas,und,18,1700,,Jägermeister
+Jägermeister 1 L,Licores y cremas,und,18,2200,,Jägermeister
+Licor 43 700 ml,Licores y cremas,und,18,1900,,Licor 43
+Cointreau 700 ml,Licores y cremas,und,18,2300,,Cointreau
+Frangelico 700 ml,Licores y cremas,und,18,1800,,Frangelico
+Sambuca Romana 750 ml,Licores y cremas,und,18,1800,,Romana
+Campari 750 ml,Licores y cremas,und,18,1400,,Campari
+Aperol 700 ml,Licores y cremas,und,18,1500,,Aperol
+Martini Bianco 750 ml,Licores y cremas,und,18,900,,Martini
+Martini Bianco 1 L,Licores y cremas,und,18,1150,,Martini
+Martini Rosso 750 ml,Licores y cremas,und,18,900,,Martini
+Martini Rosso 1 L,Licores y cremas,und,18,1150,,Martini
+Martini Extra Dry 750 ml,Licores y cremas,und,18,900,,Martini
+Fireball 375 ml,Licores y cremas,und,18,600,,Fireball
+Fireball 750 ml,Licores y cremas,und,18,1100,,Fireball
+Southern Comfort 750 ml,Licores y cremas,und,18,1300,,Southern Comfort
+Amarula 750 ml,Licores y cremas,und,18,1500,,Amarula
+Grand Marnier 700 ml,Licores y cremas,und,18,2800,,Grand Marnier
+Midori 750 ml,Licores y cremas,und,18,1500,,Midori
+Tía María 700 ml,Licores y cremas,und,18,1300,,Tía María
+Anís del Mono 700 ml,Licores y cremas,und,18,1100,,Anís del Mono
+Ponche Crema 750 ml,Licores y cremas,und,18,700,,Ponche Crema
+Barceló Cream 700 ml,Licores y cremas,und,18,700,,Barceló
+Hpnotiq 750 ml,Licores y cremas,und,18,1800,,Hpnotiq
+Goldschläger 750 ml,Licores y cremas,und,18,2000,,Goldschläger
+Triple sec 750 ml,Licores y cremas,und,18,600,,
+Licor de menta 750 ml,Licores y cremas,und,18,600,,
+Licor de café 750 ml,Licores y cremas,und,18,550,,
+Crema de ron 750 ml,Licores y cremas,und,18,600,,
+Licor de melocotón (peach schnapps) 750 ml,Licores y cremas,und,18,800,,
+Blue curaçao 750 ml,Licores y cremas,und,18,700,,
+Granadina sin alcohol 750 ml,Refrescos y mixers,und,18,300,,
+Casillero del Diablo Cabernet Sauvignon 750 ml,Vinos tintos,und,18,750,,Concha y Toro
+Casillero del Diablo Merlot 750 ml,Vinos tintos,und,18,750,,Concha y Toro
+Casillero del Diablo Carmenere 750 ml,Vinos tintos,und,18,750,,Concha y Toro
+Casillero del Diablo Malbec 750 ml,Vinos tintos,und,18,750,,Concha y Toro
+Casillero del Diablo Pinot Noir 750 ml,Vinos tintos,und,18,750,,Concha y Toro
+Casillero del Diablo Red Blend 750 ml,Vinos tintos,und,18,750,,Concha y Toro
+Gato Negro Cabernet Sauvignon 750 ml,Vinos tintos,und,18,450,,Gato Negro
+Gato Negro Merlot 750 ml,Vinos tintos,und,18,450,,Gato Negro
+Gato Negro Malbec 750 ml,Vinos tintos,und,18,450,,Gato Negro
+Frontera Cabernet Sauvignon 750 ml,Vinos tintos,und,18,450,,Concha y Toro
+Frontera Merlot 750 ml,Vinos tintos,und,18,450,,Concha y Toro
+Frontera Carmenere 750 ml,Vinos tintos,und,18,450,,Concha y Toro
+Santa Rita 120 Cabernet Sauvignon 750 ml,Vinos tintos,und,18,550,,Santa Rita
+Santa Rita 120 Merlot 750 ml,Vinos tintos,und,18,550,,Santa Rita
+Santa Rita 120 Carmenere 750 ml,Vinos tintos,und,18,550,,Santa Rita
+Santa Carolina Reservado Cabernet Sauvignon 750 ml,Vinos tintos,und,18,500,,Santa Carolina
+Santa Carolina Reservado Merlot 750 ml,Vinos tintos,und,18,500,,Santa Carolina
+Trapiche Malbec 750 ml,Vinos tintos,und,18,600,,Trapiche
+Trapiche Cabernet Sauvignon 750 ml,Vinos tintos,und,18,600,,Trapiche
+Alamos Malbec 750 ml,Vinos tintos,und,18,850,,Alamos
+Alamos Cabernet Sauvignon 750 ml,Vinos tintos,und,18,850,,Alamos
+Yellow Tail Shiraz 750 ml,Vinos tintos,und,18,800,,Yellow Tail
+Yellow Tail Merlot 750 ml,Vinos tintos,und,18,800,,Yellow Tail
+Yellow Tail Cabernet Sauvignon 750 ml,Vinos tintos,und,18,800,,Yellow Tail
+Barefoot Cabernet Sauvignon 750 ml,Vinos tintos,und,18,750,,Barefoot
+Barefoot Merlot 750 ml,Vinos tintos,und,18,750,,Barefoot
+Barefoot Sweet Red 750 ml,Vinos tintos,und,18,750,,Barefoot
+Casillero del Diablo Reserva Especial Cabernet Sauvignon 750 ml,Vinos tintos,und,18,1100,,Concha y Toro
+Diablo Dark Red 750 ml,Vinos tintos,und,18,900,,Concha y Toro
+Concha y Toro Reservado Cabernet Sauvignon 750 ml,Vinos tintos,und,18,500,,Concha y Toro
+Concha y Toro Reservado Merlot 750 ml,Vinos tintos,und,18,500,,Concha y Toro
+Clos de Pirque Tinto 1 L (caja),Vinos tintos,und,18,350,,Clos de Pirque
+Cono Sur Bicicleta Pinot Noir 750 ml,Vinos tintos,und,18,750,,Cono Sur
+Finca Las Moras Malbec 750 ml,Vinos tintos,und,18,650,,Finca Las Moras
+Luigi Bosca Malbec 750 ml,Vinos tintos,und,18,1600,,Luigi Bosca
+Gato Negro Cabernet Sauvignon 1.5 L,Vinos tintos,und,18,850,,Gato Negro
+Torres Gran Coronas 750 ml,Vinos tintos,und,18,1500,,Torres
+Marqués de Casa Concha Cabernet Sauvignon 750 ml,Vinos tintos,und,18,1800,,Concha y Toro
+Catena Malbec 750 ml,Vinos tintos,und,18,1400,,Catena
+Norton Malbec Reserva 750 ml,Vinos tintos,und,18,1200,,Norton
+Rutini Malbec 750 ml,Vinos tintos,und,18,1900,,Rutini
+Marqués de Riscal Reserva 750 ml,Vinos tintos,und,18,1800,,Marqués de Riscal
+Campo Viejo Tempranillo 750 ml,Vinos tintos,und,18,900,,Campo Viejo
+Campo Viejo Reserva 750 ml,Vinos tintos,und,18,1300,,Campo Viejo
+Faustino VII Tinto 750 ml,Vinos tintos,und,18,800,,Faustino
+Faustino I Gran Reserva 750 ml,Vinos tintos,und,18,2500,,Faustino
+Sangre de Toro 750 ml,Vinos tintos,und,18,750,,Torres
+Ramón Bilbao Crianza 750 ml,Vinos tintos,und,18,1300,,Ramón Bilbao
+Protos Roble 750 ml,Vinos tintos,und,18,1500,,Protos
+Ruffino Chianti 750 ml,Vinos tintos,und,18,1100,,Ruffino
+Riunite Lambrusco 750 ml,Vinos tintos,und,18,650,,Riunite
+Manischewitz Concord 750 ml,Vinos tintos,und,18,650,,Manischewitz
+Carlo Rossi Paisano 4 L,Vinos tintos,und,18,1600,,Carlo Rossi
+Carlo Rossi Sangría 4 L,Vinos tintos,und,18,1600,,Carlo Rossi
+Sangría 1.5 L,Vinos tintos,und,18,450,,
+Vino tinto de la casa 750 ml,Vinos tintos,und,18,400,,
+Vino tinto en caja 3 L,Vinos tintos,und,18,1200,,
+Casillero del Diablo Chardonnay 750 ml,Vinos blancos y rosados,und,18,750,,Concha y Toro
+Casillero del Diablo Sauvignon Blanc 750 ml,Vinos blancos y rosados,und,18,750,,Concha y Toro
+Casillero del Diablo Rosé 750 ml,Vinos blancos y rosados,und,18,750,,Concha y Toro
+Gato Negro Sauvignon Blanc 750 ml,Vinos blancos y rosados,und,18,450,,Gato Negro
+Gato Negro Chardonnay 750 ml,Vinos blancos y rosados,und,18,450,,Gato Negro
+Frontera Chardonnay 750 ml,Vinos blancos y rosados,und,18,450,,Concha y Toro
+Santa Rita 120 Sauvignon Blanc 750 ml,Vinos blancos y rosados,und,18,550,,Santa Rita
+Yellow Tail Moscato 750 ml,Vinos blancos y rosados,und,18,800,,Yellow Tail
+Yellow Tail Chardonnay 750 ml,Vinos blancos y rosados,und,18,800,,Yellow Tail
+Barefoot Moscato 750 ml,Vinos blancos y rosados,und,18,750,,Barefoot
+Barefoot Pink Moscato 750 ml,Vinos blancos y rosados,und,18,750,,Barefoot
+Barefoot Pinot Grigio 750 ml,Vinos blancos y rosados,und,18,750,,Barefoot
+Sutter Home White Zinfandel 750 ml,Vinos blancos y rosados,und,18,650,,Sutter Home
+Beringer White Zinfandel 750 ml,Vinos blancos y rosados,und,18,700,,Beringer
+Santa Margherita Pinot Grigio 750 ml,Vinos blancos y rosados,und,18,1900,,Santa Margherita
+Cavit Pinot Grigio 750 ml,Vinos blancos y rosados,und,18,800,,Cavit
+Viña Sol 750 ml,Vinos blancos y rosados,und,18,700,,Torres
+Marqués de Riscal Rueda Verdejo 750 ml,Vinos blancos y rosados,und,18,1000,,Marqués de Riscal
+Mateus Rosé 750 ml,Vinos blancos y rosados,und,18,750,,Mateus
+Riunite Bianco 750 ml,Vinos blancos y rosados,und,18,650,,Riunite
+Carlo Rossi Blanco 4 L,Vinos blancos y rosados,und,18,1600,,Carlo Rossi
+Vino blanco de la casa 750 ml,Vinos blancos y rosados,und,18,400,,
+Vino blanco en caja 3 L,Vinos blancos y rosados,und,18,1200,,
+Moët & Chandon Brut Impérial 750 ml,Champán y espumantes,und,18,4800,,Moët & Chandon
+Moët & Chandon Rosé Impérial 750 ml,Champán y espumantes,und,18,6000,,Moët & Chandon
+Moët & Chandon Ice Impérial 750 ml,Champán y espumantes,und,18,6000,,Moët & Chandon
+Moët & Chandon Nectar Impérial 750 ml,Champán y espumantes,und,18,5500,,Moët & Chandon
+Veuve Clicquot Brut 750 ml,Champán y espumantes,und,18,5500,,Veuve Clicquot
+Dom Pérignon 750 ml,Champán y espumantes,und,18,18000,,Dom Pérignon
+Freixenet Cordon Negro Brut 750 ml,Champán y espumantes,und,18,1200,,Freixenet
+Freixenet Ice 750 ml,Champán y espumantes,und,18,1400,,Freixenet
+Freixenet Carta Nevada 750 ml,Champán y espumantes,und,18,1000,,Freixenet
+Martini Asti 750 ml,Champán y espumantes,und,18,1100,,Martini
+Martini Prosecco 750 ml,Champán y espumantes,und,18,1100,,Martini
+Mionetto Prosecco 750 ml,Champán y espumantes,und,18,1100,,Mionetto
+Chandon Brut 750 ml,Champán y espumantes,und,18,1700,,Chandon
+Chandon Rosé 750 ml,Champán y espumantes,und,18,1800,,Chandon
+Andre Brut 750 ml,Champán y espumantes,und,18,650,,Andre
+Cook's Brut 750 ml,Champán y espumantes,und,18,700,,Cook's
+Sidra El Gaitero 700 ml,Champán y espumantes,und,18,450,,El Gaitero
+Sidra Mundet 750 ml,Champán y espumantes,und,18,350,,
+Champaña sin alcohol 750 ml,Champán y espumantes,und,18,350,,
+Moët & Chandon Brut Impérial 375 ml,Champán y espumantes,und,18,2600,,Moët & Chandon
+Presidente grande 650 ml,Cervezas,und,18,250,,Presidente
+Presidente pequeña 355 ml,Cervezas,und,18,150,,Presidente
+Presidente lata 12 oz,Cervezas,und,18,150,,Presidente
+Presidente jumbo,Cervezas,und,18,350,,Presidente
+Presidente Light grande 650 ml,Cervezas,und,18,250,,Presidente
+Presidente Light pequeña 355 ml,Cervezas,und,18,150,,Presidente
+Presidente Light lata 12 oz,Cervezas,und,18,150,,Presidente
+Presidente grande 650 ml (caja de 12),Cervezas,und,18,2900,,Presidente
+Presidente pequeña 355 ml (caja de 24),Cervezas,und,18,3400,,Presidente
+Presidente lata 12 oz (paquete de 6),Cervezas,und,18,850,,Presidente
+Presidente lata 12 oz (caja de 24),Cervezas,und,18,3300,,Presidente
+Presidente Light grande 650 ml (caja de 12),Cervezas,und,18,2900,,Presidente
+Presidente Light lata 12 oz (paquete de 6),Cervezas,und,18,850,,Presidente
+Presidente Light lata 12 oz (caja de 24),Cervezas,und,18,3300,,Presidente
+Bohemia lata 12 oz,Cervezas,und,18,120,,Bohemia
+Bohemia botella 355 ml,Cervezas,und,18,130,,Bohemia
+Bohemia lata 12 oz (caja de 24),Cervezas,und,18,2700,,Bohemia
+Brahma Light lata 12 oz,Cervezas,und,18,120,,Brahma
+Brahma Light lata 12 oz (paquete de 6),Cervezas,und,18,680,,Brahma
+Brahma Light lata 12 oz (caja de 24),Cervezas,und,18,2650,,Brahma
+Corona Extra botella 355 ml,Cervezas,und,18,175,,Corona
+Corona Extra lata 355 ml,Cervezas,und,18,170,,Corona
+Corona Extra botella (paquete de 6),Cervezas,und,18,1000,,Corona
+Corona Extra botella (caja de 24),Cervezas,und,18,3800,,Corona
+Corona Light botella 355 ml,Cervezas,und,18,175,,Corona
+Corona Extra lata (paquete de 6),Cervezas,und,18,950,,Corona
+Presidente Light pequeña 355 ml (caja de 24),Cervezas,und,18,3400,,Presidente
+Bohemia lata 12 oz (paquete de 6),Cervezas,und,18,700,,Bohemia
+Modelo Especial lata (paquete de 6),Cervezas,und,18,950,,Modelo
+Modelo Especial lata (paquete de 12),Cervezas,und,18,1850,,Modelo
+Budweiser lata (paquete de 6),Cervezas,und,18,850,,Budweiser
+Michelob Ultra lata (caja de 24),Cervezas,und,18,3500,,Michelob
+Heineken botella (paquete de 6),Cervezas,und,18,1000,,Heineken
+Guinness botella 330 ml,Cervezas,und,18,250,,Guinness
+Coors Light lata (paquete de 6),Cervezas,und,18,850,,Coors
+Heineken lata 12 oz,Cervezas,und,18,150,,Heineken
+Heineken botella 330 ml,Cervezas,und,18,175,,Heineken
+Heineken lata (paquete de 6),Cervezas,und,18,850,,Heineken
+Heineken botella (caja de 24),Cervezas,und,18,3800,,Heineken
+Heineken 0.0 sin alcohol lata,Cervezas,und,18,150,,Heineken
+Stella Artois botella 330 ml,Cervezas,und,18,180,,Stella Artois
+Stella Artois botella (paquete de 6),Cervezas,und,18,1000,,Stella Artois
+Modelo Especial lata 12 oz,Cervezas,und,18,170,,Modelo
+Modelo Negra botella 355 ml,Cervezas,und,18,190,,Modelo
+Michelob Ultra lata 12 oz,Cervezas,und,18,160,,Michelob
+Michelob Ultra lata (paquete de 6),Cervezas,und,18,900,,Michelob
+Budweiser lata 12 oz,Cervezas,und,18,150,,Budweiser
+Bud Light lata 12 oz,Cervezas,und,18,150,,Bud Light
+Coors Light lata 12 oz,Cervezas,und,18,150,,Coors
+Miller Lite lata 12 oz,Cervezas,und,18,150,,Miller
+Beck's botella 330 ml,Cervezas,und,18,160,,Beck's
+Guinness lata 440 ml,Cervezas,und,18,250,,Guinness
+Blue Moon botella 355 ml,Cervezas,und,18,220,,Blue Moon
+Polar Pilsen lata 355 ml,Cervezas,und,18,140,,Polar
+Cerveza artesanal (botella),Cervezas,und,18,250,,
+Cerveza sin alcohol (lata),Cervezas,und,18,130,,
+"Caja de cerveza vacía (envases, depósito)",Cervezas,und,18,,,
+Envase de cerveza grande (depósito),Cervezas,und,18,10,,
+Mamajuana preparada 750 ml,Mamajuana y típicos,und,18,450,,
+Mamajuana preparada 375 ml,Mamajuana y típicos,und,18,250,,
+Mamajuana preparada 1 L,Mamajuana y típicos,und,18,600,,
+Mamajuana con miel 750 ml,Mamajuana y típicos,und,18,550,,
+Mamajuana de mariscos 750 ml,Mamajuana y típicos,und,18,900,,
+Mamajuana en raíces (botella para curar),Mamajuana y típicos,und,18,300,,
+Mamajuana en raíces (funda),Mamajuana y típicos,und,18,200,,
+Mamajuana en botella decorada (souvenir),Mamajuana y típicos,und,18,650,,
+Miel de abeja para mamajuana 16 oz,Mamajuana y típicos,und,exento,300,,
+Vino tinto para mamajuana 750 ml,Mamajuana y típicos,und,18,350,,
+Ron con pasas 750 ml,Mamajuana y típicos,und,18,450,,
+Guavaberry 750 ml,Mamajuana y típicos,und,18,900,,
+Ponche de frutas 750 ml,Mamajuana y típicos,und,18,450,,
+Clerén 750 ml,Mamajuana y típicos,und,18,300,,
+Smirnoff Ice 355 ml,Bebidas listas para tomar,und,18,200,,Smirnoff
+Smirnoff Ice (paquete de 6),Bebidas listas para tomar,und,18,1100,,Smirnoff
+Mike's Hard Lemonade lata,Bebidas listas para tomar,und,18,220,,Mike's
+White Claw lata 355 ml,Bebidas listas para tomar,und,18,220,,White Claw
+Twisted Tea lata,Bebidas listas para tomar,und,18,220,,Twisted Tea
+Four Loko lata 695 ml,Bebidas listas para tomar,und,18,280,,Four Loko
+Jack Daniel's & Coca-Cola lata,Bebidas listas para tomar,und,18,250,,Jack Daniel's
+Brugal & Cola lata,Bebidas listas para tomar,und,18,180,,Brugal
+Bacardí Mojito lata,Bebidas listas para tomar,und,18,220,,Bacardí
+Cuba libre preparada (vaso),Bebidas listas para tomar,und,18,200,,
+Piña colada preparada (vaso),Bebidas listas para tomar,und,18,250,,
+Vodka con jugo preparado (vaso),Bebidas listas para tomar,und,18,200,,
+Trago de ron (vaso),Bebidas listas para tomar,und,18,150,,
+Michelada (vaso),Bebidas listas para tomar,und,18,300,,
+Seltzer con alcohol lata,Bebidas listas para tomar,und,18,200,,
+Coca-Cola 12 oz lata,Refrescos y mixers,und,18,50,,Coca-Cola
+Coca-Cola 20 oz,Refrescos y mixers,und,18,50,,Coca-Cola
+Coca-Cola 1 L,Refrescos y mixers,und,18,70,,Coca-Cola
+Coca-Cola 2 L,Refrescos y mixers,und,18,125,,Coca-Cola
+Coca-Cola Sin Azúcar 2 L,Refrescos y mixers,und,18,125,,Coca-Cola
+Coca-Cola 12 oz lata (paquete de 12),Refrescos y mixers,und,18,550,,Coca-Cola
+Pepsi 2 L,Refrescos y mixers,und,18,110,,Pepsi
+Pepsi 12 oz lata,Refrescos y mixers,und,18,45,,Pepsi
+Sprite 2 L,Refrescos y mixers,und,18,115,,Sprite
+Sprite 12 oz lata,Refrescos y mixers,und,18,50,,Sprite
+Seven Up 2 L,Refrescos y mixers,und,18,110,,Seven Up
+Country Club merengue 2 L,Refrescos y mixers,und,18,90,,Country Club
+Country Club frambuesa 2 L,Refrescos y mixers,und,18,90,,Country Club
+Country Club naranja 2 L,Refrescos y mixers,und,18,90,,Country Club
+Country Club uva 2 L,Refrescos y mixers,und,18,90,,Country Club
+Red Rock ginger ale 2 L,Refrescos y mixers,und,18,90,,Red Rock
+Red Rock ginger ale 20 oz,Refrescos y mixers,und,18,40,,Red Rock
+Canada Dry ginger ale 12 oz lata,Refrescos y mixers,und,18,60,,Canada Dry
+Canada Dry ginger ale 2 L,Refrescos y mixers,und,18,130,,Canada Dry
+Schweppes agua tónica 12 oz lata,Refrescos y mixers,und,18,70,,Schweppes
+Schweppes agua tónica 1 L,Refrescos y mixers,und,18,120,,Schweppes
+Schweppes club soda 12 oz lata,Refrescos y mixers,und,18,70,,Schweppes
+Schweppes ginger ale 12 oz lata,Refrescos y mixers,und,18,70,,Schweppes
+Club soda 1 L,Refrescos y mixers,und,18,90,,
+Agua tónica Canada Dry 1 L,Refrescos y mixers,und,18,120,,Canada Dry
+Granadina Rose's 12 oz,Refrescos y mixers,und,18,350,,Rose's
+Jugo de lima Rose's 12 oz,Refrescos y mixers,und,18,350,,Rose's
+Jugo de limón (botella) 32 oz,Refrescos y mixers,und,18,150,,
+Jugo Rica naranja 1 L,Refrescos y mixers,und,18,110,,Rica
+Jugo Rica piña 1 L,Refrescos y mixers,und,18,110,,Rica
+Jugo de arándano Ocean Spray 64 oz,Refrescos y mixers,und,18,450,,Ocean Spray
+Jugo de chinola 1 L,Refrescos y mixers,und,18,150,,
+Jugo de tomate (lata),Refrescos y mixers,und,18,120,,
+Mezcla para piña colada 1 L,Refrescos y mixers,und,18,350,,
+Mezcla para margarita 1 L,Refrescos y mixers,und,18,350,,
+Mezcla para daiquiri de fresa 1 L,Refrescos y mixers,und,18,350,,
+Mezcla para mojito 1 L,Refrescos y mixers,und,18,350,,
+Sirope simple 750 ml,Refrescos y mixers,und,18,250,,
+Angostura bitters 4 oz,Refrescos y mixers,und,18,650,,Angostura
+Crema de coco Coco López 15 oz,Refrescos y mixers,und,18,250,,Coco López
+Sal para margarita,Refrescos y mixers,und,18,200,,
+Limones (unidad),Refrescos y mixers,und,exento,10,,
+Limones (funda de 10),Refrescos y mixers,und,exento,80,,
+Naranja agria (unidad),Refrescos y mixers,und,exento,15,,
+Malta Morena lata,Refrescos y mixers,und,18,50,,Malta Morena
+Malta Morena 12 oz,Refrescos y mixers,und,18,50,,Malta Morena
+Malta India 12 oz,Refrescos y mixers,und,18,60,,Malta India
+Agua Planeta Azul 20 oz,Agua y energizantes,und,18,25,,Planeta Azul
+Agua Planeta Azul 1 L,Agua y energizantes,und,18,35,,Planeta Azul
+Agua Planeta Azul 1 galón,Agua y energizantes,und,18,70,,Planeta Azul
+Agua Planeta Azul 20 oz (paquete de 24),Agua y energizantes,und,18,500,,Planeta Azul
+Agua Crystal 16.9 oz,Agua y energizantes,und,18,20,,Crystal
+Agua Crystal 16.9 oz (paquete de 24),Agua y energizantes,und,18,420,,Crystal
+Agua Dasani 20 oz,Agua y energizantes,und,18,35,,Dasani
+Agua mineral Perrier 330 ml,Agua y energizantes,und,18,120,,Perrier
+Agua mineral San Pellegrino 500 ml,Agua y energizantes,und,18,150,,San Pellegrino
+Agua de coco (botella),Agua y energizantes,und,18,80,,
+Red Bull 8.4 oz,Agua y energizantes,und,18,150,,Red Bull
+Red Bull 12 oz,Agua y energizantes,und,18,200,,Red Bull
+Red Bull Sugarfree 8.4 oz,Agua y energizantes,und,18,150,,Red Bull
+Monster Energy 16 oz,Agua y energizantes,und,18,150,,Monster
+Monster Ultra 16 oz,Agua y energizantes,und,18,150,,Monster
+Bebida energizante (lata),Agua y energizantes,und,18,100,,
+Gatorade 20 oz,Agua y energizantes,und,18,85,,Gatorade
+Powerade 20 oz,Agua y energizantes,und,18,80,,Powerade
+Electrolit 625 ml,Agua y energizantes,und,18,120,,Electrolit
+Té frío (botella),Agua y energizantes,und,18,60,,
+Hielo (funda pequeña),Hielo,und,18,40,,
+Hielo (funda grande),Hielo,und,18,80,,
+Hielo en cubos funda 10 lb,Hielo,und,18,100,,
+Hielo en cubos funda 20 lb,Hielo,und,18,180,,
+Hielo picado (funda),Hielo,und,18,60,,
+Hielo en barra,Hielo,und,18,150,,
+Hielo seco (libra),Hielo,libra,18,150,,
+Maní salado (funda),Picaderas,und,18,30,,
+Maní tostado (funda),Picaderas,und,18,25,,
+Maní japonés (funda),Picaderas,und,18,50,,
+Maní con pasas (funda),Picaderas,und,18,60,,
+Maní Planters lata,Picaderas,und,18,350,,Planters
+Mezcla de nueces Planters lata,Picaderas,und,18,450,,Planters
+Almendras tostadas (funda),Picaderas,und,18,350,,
+Pistachos (funda),Picaderas,und,18,450,,
+Semillas de cajuil (funda),Picaderas,und,18,300,,
+Lay's clásicas pequeña,Picaderas,und,18,50,,Lay's
+Lay's clásicas grande,Picaderas,und,18,180,,Lay's
+Lay's limón grande,Picaderas,und,18,180,,Lay's
+Doritos Nacho pequeña,Picaderas,und,18,60,,Doritos
+Doritos Nacho grande,Picaderas,und,18,200,,Doritos
+Doritos Flamin' Hot pequeña,Picaderas,und,18,60,,Doritos
+Cheetos pequeña,Picaderas,und,18,50,,Cheetos
+Cheetos Flamin' Hot pequeña,Picaderas,und,18,60,,Cheetos
+Ruffles pequeña,Picaderas,und,18,60,,Ruffles
+Ruffles queso grande,Picaderas,und,18,200,,Ruffles
+Takis Fuego,Picaderas,und,18,90,,Takis
+Pringles original,Picaderas,und,18,180,,Pringles
+Pringles crema agria y cebolla,Picaderas,und,18,180,,Pringles
+Pringles barbacoa,Picaderas,und,18,180,,Pringles
+Tostitos grande,Picaderas,und,18,250,,Tostitos
+Salsa de queso Tostitos,Picaderas,und,18,300,,Tostitos
+Salsa picante para nachos,Picaderas,und,18,250,,
+Platanitos (funda),Picaderas,und,18,40,,
+Platanitos grandes (funda),Picaderas,und,18,100,,
+Chicharrones de cerdo (funda),Picaderas,und,18,60,,
+Chicharrones de harina (funda),Picaderas,und,18,30,,
+Yuca frita (funda),Picaderas,und,18,50,,
+Palomitas de maíz (funda),Picaderas,und,18,50,,
+Galletas de soda (paquete),Picaderas,und,18,60,,
+Galletas de queso (paquete),Picaderas,und,18,60,,
+"Salami (rebanadas, funda)",Picaderas,und,18,150,,
+Queso en cubitos (funda),Picaderas,und,18,200,,
+Aceitunas rellenas (frasco),Picaderas,und,18,150,,
+Pepinillos (frasco),Picaderas,und,18,180,,
+Chocolate Snickers,Picaderas,und,18,60,,Snickers
+Chocolate M&M's,Picaderas,und,18,70,,M&M's
+Chicle Trident,Picaderas,und,18,40,,Trident
+Caramelos de menta (paquete),Picaderas,und,18,25,,
+Gomitas (funda),Picaderas,und,18,50,,
+Maní con chocolate (funda),Picaderas,und,18,80,,
+Habas fritas (funda),Picaderas,und,18,60,,
+Barra de chocolate Hershey's,Picaderas,und,18,80,,Hershey's
+Encendedor,Picaderas,und,18,40,,
+Fósforos (caja),Picaderas,und,18,10,,
+Vasos plásticos 7 oz (paquete de 50),Vasos y desechables,und,18,100,,
+Vasos plásticos 9 oz (paquete de 50),Vasos y desechables,und,18,120,,
+Vasos plásticos 12 oz (paquete de 50),Vasos y desechables,und,18,160,,
+Vasos plásticos 16 oz (paquete de 50),Vasos y desechables,und,18,220,,
+Vasos rojos 16 oz (paquete de 20),Vasos y desechables,und,18,200,,
+Vasos rojos 16 oz (paquete de 50),Vasos y desechables,und,18,450,,
+Vasos de foam 8 oz (paquete de 25),Vasos y desechables,und,18,80,,
+Vasos de foam 12 oz (paquete de 25),Vasos y desechables,und,18,110,,
+Vasos de foam 16 oz (paquete de 25),Vasos y desechables,und,18,140,,
+Vasos para chupitos (paquete de 50),Vasos y desechables,und,18,120,,
+Copas plásticas para vino (paquete de 10),Vasos y desechables,und,18,250,,
+Copas plásticas para champán (paquete de 10),Vasos y desechables,und,18,250,,
+Vaso plástico (unidad),Vasos y desechables,und,18,5,,
+Vaso de foam (unidad),Vasos y desechables,und,18,5,,
+Platos desechables (paquete de 25),Vasos y desechables,und,18,120,,
+Platos de foam (paquete de 25),Vasos y desechables,und,18,100,,
+Servilletas (paquete),Vasos y desechables,und,18,60,,
+Sorbetes (paquete),Vasos y desechables,und,18,60,,
+Palillos para picadera (paquete),Vasos y desechables,und,18,40,,
+Tenedores plásticos (paquete),Vasos y desechables,und,18,60,,
+Fundas plásticas (paquete),Vasos y desechables,und,18,60,,
+Fundas para botellas (papel),Vasos y desechables,und,18,10,,
+Bolsa de regalo para botella,Vasos y desechables,und,18,150,,
+Hielera de foam pequeña,Vasos y desechables,und,18,150,,
+Hielera de foam grande,Vasos y desechables,und,18,300,,
+Papel de aluminio,Vasos y desechables,und,18,120,,
+Toallas de papel,Vasos y desechables,und,18,90,,
+Destapador,Accesorios de bar,und,18,60,,
+Sacacorchos,Accesorios de bar,und,18,150,,
+Sacacorchos de mariposa,Accesorios de bar,und,18,300,,
+Coctelera,Accesorios de bar,und,18,650,,
+Medidor de tragos (jigger),Accesorios de bar,und,18,250,,
+Colador de coctelería,Accesorios de bar,und,18,250,,
+Cuchara de bar,Accesorios de bar,und,18,200,,
+Tapón para botella de vino,Accesorios de bar,und,18,150,,
+Tapón vertedor para botella,Accesorios de bar,und,18,100,,
+Cubeta para hielo,Accesorios de bar,und,18,450,,
+Pinzas para hielo,Accesorios de bar,und,18,100,,
+Hielera plástica 48 qt,Accesorios de bar,und,18,3500,,
+Vasos de cristal rocks (juego de 6),Accesorios de bar,und,18,900,,
+Copas de vino de cristal (juego de 6),Accesorios de bar,und,18,1200,,
+Vaso térmico con tapa 20 oz,Accesorios de bar,und,18,650,,
+Petaca de acero inoxidable,Accesorios de bar,und,18,450,,
+Moldes para hielo de silicona,Accesorios de bar,und,18,250,,
+Bolsa de hielo térmica,Accesorios de bar,und,18,350,,
