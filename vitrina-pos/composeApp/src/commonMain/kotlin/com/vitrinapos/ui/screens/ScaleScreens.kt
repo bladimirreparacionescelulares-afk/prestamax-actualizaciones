@@ -416,19 +416,21 @@ fun ProductScaleSection(
         RowLine("Tara del envase") { InlineNumber(weigh.tare, { onWeigh(weigh.copy(tare = it)) }, u) }
         RowLine("Peso mínimo para vender") { InlineNumber(weigh.min, { onWeigh(weigh.copy(min = it)) }, u) }
         RowLine("Mostrar en \"Pesables\"") { Switch(weigh.quick, { onWeigh(weigh.copy(quick = it)) }) }
-        RowLine("Código de báscula (etiquetas)") {
+        RowLine("Número en la báscula (PLU y tecla)") {
             InlineDigits(scaleCode, { onScaleCode(it.filter(Char::isDigit).take(6)) }, "Opcional")
         }
         RowLine("Días que dura (etiqueta)", last = true) { InlineDigits(days, { onDays(it.filter(Char::isDigit).take(3)) }, "—") }
     }
-    taken?.let { Text("El código de báscula ${scaleCode} ya lo tiene ${it.name}", fontSize = 12.sp, color = AppTheme.extra.danger) }
+    taken?.let { Text("El número ${scaleCode.trimStart('0').ifEmpty { scaleCode }} ya lo tiene ${it.name}", fontSize = 12.sp, color = AppTheme.extra.danger) }
     val other = if (u == "kg") "libras" else "kilos"
     val mine = when (u) { "kg" -> "kilos"; "oz" -> "onzas"; else -> "libras" }
-    Text(
-        "Si la báscula pesa en $other, la caja lo convierte sola a $mine." +
-            (if (s.scaleOn) " Para las etiquetas, escribe este mismo código y precio en tu báscula." else ""),
-        fontSize = 12.5.sp, color = AppTheme.extra.muted,
-    )
+    Text("Si la báscula pesa en $other, la caja lo convierte sola a $mine.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+    // Con la báscula de etiquetas puesta (IP o etiquetas encendidas): lo que hay que hacer después de guardar.
+    if (s.scaleOn || com.vitrinapos.data.ScaleSend.hasIp(s)) {
+        val (fg, bg) = com.vitrinapos.ui.components.infoColors()
+        Text("Al guardar, envíalo a la báscula desde Inventario → Báscula.", fontSize = 12.5.sp, color = fg,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(bg).padding(horizontal = 12.dp, vertical = 8.dp))
+    }
 }
 
 /** Un número corto que se escribe en el sitio (código de báscula, días). */

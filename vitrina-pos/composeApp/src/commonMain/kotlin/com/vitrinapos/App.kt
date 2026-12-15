@@ -365,6 +365,7 @@ private fun MainShell(app: AppState) {
             else WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
             Row(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
                 app.labelPrompt?.let { LabelPromptDialog(it) }
+                com.vitrinapos.ui.screens.ScaleSendAskHost()
                 if (app.showUpdate) UpdateDialog(app)
                 if (app.confirmLeave) {
                     // A dónde se iba (una pestaña del menú) o null (volver atrás); se lee antes de que "Cancelar" lo borre.
@@ -500,7 +501,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.EcfGoods -> com.vitrinapos.ui.screens.EcfGoodsScreen(screen.id)
         is Screen.UserDetail -> UserDetailScreen(screen.id)
         is Screen.RepairDetail -> RepairDetailScreen(screen.id)
-        is Screen.ProductForm -> ProductFormScreen(screen.id, screen.presetCode, screen.copyOf)
+        is Screen.ProductForm -> ProductFormScreen(screen.id, screen.presetCode, screen.copyOf, screen.weighed)
         Screen.Checkout -> CheckoutScreen()
         Screen.OrderNew -> OrderNewScreen()
         is Screen.OrderSent -> OrderSentScreen(screen.uid)

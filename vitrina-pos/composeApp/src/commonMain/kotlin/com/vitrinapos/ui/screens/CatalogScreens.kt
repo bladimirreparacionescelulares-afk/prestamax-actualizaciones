@@ -400,7 +400,7 @@ private val units = listOf("und", "kg", "lb", "m", "caja", "par", "paquete", "se
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
+fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weighed: Boolean = false) {
     val app = LocalAppState.current
     val s = app.settings
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
@@ -420,11 +420,13 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
     var price by remember { mutableStateOf<Long?>(null) }
     var stock by remember { mutableStateOf<Double?>(null) }
     var minStock by remember { mutableStateOf<Double?>(null) }
-    var unit by remember { mutableStateOf("und") }
-    var scaleCode by remember { mutableStateOf("") }
+    // "+ Nuevo producto para la báscula": ya viene por peso (en la unidad de la báscula) con el siguiente número libre.
+    val preWeighed = weighed && id == null && copyOf == null
+    var unit by remember { mutableStateOf(if (preWeighed) com.vitrinapos.data.Scale.norm(s.scaleUnit).takeIf { com.vitrinapos.data.Scale.isWeight(it) } ?: "lb" else "und") }
+    var scaleCode by remember { mutableStateOf(if (preWeighed) com.vitrinapos.data.Scale.nextCode(products.filter { it.active == 1L }, s.scaleCodeLen) else "") }
     var shelfDays by remember { mutableStateOf("") }
     // Venta por peso con la báscula conectada: tara del envase, peso mínimo y "Pesables".
-    var weigh by remember { mutableStateOf(com.vitrinapos.data.WeighInfo()) }
+    var weigh by remember { mutableStateOf(com.vitrinapos.data.WeighInfo(quick = preWeighed)) }
     // ITBIS del producto: 18 % (normal), 16 % (tasa reducida) o exento.
     var taxChoice by remember { mutableStateOf(com.vitrinapos.data.Itbis.Choice.NORMAL) }
     var trackStock by remember { mutableStateOf(true) }
@@ -538,11 +540,26 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null) {
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
+            // Por peso y con algo nuevo para la báscula: "¿Enviarlo a la báscula ahora?" (con IP) o el recordatorio. Se lee
+            // antes de salir de la pantalla (al salir, esto se detiene).
+            val scaleNext = runCatching { app.repo.productById(newId) }.getOrNull()?.let { app.scaleAfterSave(original, it) }
+                ?: com.vitrinapos.data.ScaleSend.AfterSave.NONE
             saved = true
             app.unsaved = null
             app.toast(if (id == null) (if (isService) "Servicio guardado" else "Producto guardado") else "Cambios guardados")
-            if (another) app.replace(Screen.ProductForm(key = newId)) else app.back()
-            if (id == null && !another && app.settingsNow.labelAskOnSave) app.labelPrompt = newId
+            if (another) app.replace(Screen.ProductForm(key = newId, weighed = weighed)) else app.back()
+            val askLabels = id == null && !another && app.settingsNow.labelAskOnSave
+            // "Guardar y crear otro" (entrando varios): sin la pregunta, solo el recordatorio.
+            if (another && scaleNext != com.vitrinapos.data.ScaleSend.AfterSave.NONE) app.toast(REMIND_SCALE_TEXT)
+            else when (scaleNext) {
+                com.vitrinapos.data.ScaleSend.AfterSave.ASK -> app.scaleAsk = com.vitrinapos.AppState.ScaleAsk(newId, thenLabels = askLabels)
+                com.vitrinapos.data.ScaleSend.AfterSave.REMIND -> {
+                    if (askLabels) app.labelPrompt = newId
+                    if (app.current == Screen.ScaleSend) app.toast(REMIND_SCALE_TEXT)
+                    else app.toast(REMIND_SCALE_TEXT, "Abrir") { if (app.current != Screen.ScaleSend) app.open(Screen.ScaleSend) }
+                }
+                else -> if (askLabels) app.labelPrompt = newId
+            }
         }
     }
 

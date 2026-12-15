@@ -55,7 +55,8 @@ sealed interface Screen {
     data class RepairDetail(val id: Long) : Screen
 
     // Pantallas secundarias
-    data class ProductForm(val id: Long? = null, val presetCode: String? = null, val key: Long = 0, val copyOf: Long? = null) : Screen
+    /** [weighed]: uno nuevo que ya viene "Se vende por peso" con el siguiente número de báscula (desde "Enviar a la báscula"). */
+    data class ProductForm(val id: Long? = null, val presetCode: String? = null, val key: Long = 0, val copyOf: Long? = null, val weighed: Boolean = false) : Screen
     data object Inventory : Screen
     data object Activity : Screen
     data class MergeProducts(val productId: Long) : Screen
@@ -1309,6 +1310,13 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Producto recién creado: se pregunta si imprimir sus etiquetas. */
     var labelPrompt by mutableStateOf<Long?>(null)
 
+    /**
+     * Producto por peso recién guardado (nuevo o con otro nombre, precio, días o número) y la báscula tiene IP: se pregunta
+     * "¿Enviarlo a la báscula ahora?". [thenLabels]: después se pregunta lo de las etiquetas (producto nuevo).
+     */
+    data class ScaleAsk(val productId: Long, val thenLabels: Boolean = false)
+    var scaleAsk by mutableStateOf<ScaleAsk?>(null)
+
     fun openLabelsFor(items: List<LabelItem>) {
         labelJob.clear()
         labelJob.addAll(items.filter { it.copies > 0 })
@@ -1339,6 +1347,15 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(msg)
+        }
+    }
+
+    /** Un aviso con un botón ("Abrir"); [onAction] corre si se toca. */
+    fun toast(msg: String, action: String, onAction: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar(msg, actionLabel = action, duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
         }
     }
 

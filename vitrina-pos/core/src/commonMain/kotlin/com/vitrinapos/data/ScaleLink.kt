@@ -268,6 +268,72 @@ object ScaleSend {
     fun sentItems(items: List<Pair<Row, ScaleItem>>): List<ScaleSentItem> =
         items.map { (r, i) -> ScaleSentItem(r.product.id, r.code, i.name, i.price, i.shelfDays) }
 
+    /**
+     * Todo lo que la pantalla manda con todo marcado (los que se pesan y se pueden enviar), con número para los que no
+     * tienen. Es lo que manda "Enviar ahora" al guardar un producto: un envío reemplaza todo lo de la báscula.
+     */
+    fun allItems(products: List<Product>, len: Int): List<Pair<Row, ScaleItem>> {
+        val rows = rows(products, emptyMap())
+        val picked = defaultPicked(rows)
+        return items(rows, picked, assignCodes(rows, picked, products, len))
+    }
+
+    /** Lo marcado de la lista: todos los que se pueden enviar menos los que se desmarcaron ([off]). */
+    fun picked(rows: List<Row>, off: Set<Long>): Set<Long> = defaultPicked(rows) - off
+
+    /** Los que se pueden enviar y no están marcados: como un envío reemplaza todo, se borran de la báscula. */
+    fun unpicked(rows: List<Row>, picked: Set<Long>): List<Row> = rows.filter { it.problem == null && it.product.id !in picked }
+
+    /**
+     * Antes de enviar con algunos desmarcados: "Vas a enviar 14 de 18. Los 4 que no están marcados se borrarán de la
+     * báscula: …". Null si van todos.
+     */
+    fun dropWarning(rows: List<Row>, picked: Set<Long>): String? {
+        val off = unpicked(rows, picked)
+        if (off.isEmpty()) return null
+        val total = rows.count { it.problem == null }
+        val names = namesText(off.map { it.name }, 5)
+        return "Vas a enviar ${total - off.size} de $total. " +
+            (if (off.size == 1) "El que no está marcado se borrará de la báscula: $names."
+            else "Los ${off.size} que no están marcados se borrarán de la báscula: $names.")
+    }
+
+    /** La tecla directa de la báscula: la del mismo número ("tecla 4"); un número mayor que 255 no lleva tecla. */
+    fun hotkeyText(code: Int?): String? = code?.let { if (it in 1..Rongta.HOTKEY_SLOTS) "tecla $it" else "sin tecla" }
+
+    /** Qué hacer al guardar un producto por peso: nada, preguntar "¿Enviarlo a la báscula ahora?" o recordarlo. */
+    enum class AfterSave { NONE, ASK, REMIND }
+
+    /**
+     * Al guardar un producto: si es por peso y es nuevo para la báscula o le cambió lo que ella imprime (nombre, precio,
+     * días o número), con la IP de la báscula se pregunta si enviarlo ahora; sin IP, pero con las etiquetas encendidas,
+     * se recuerda enviarlo. [before]: como estaba antes de guardar (null si es nuevo).
+     */
+    fun afterSave(before: Product?, after: Product, s: AppSettings): AfterSave {
+        if (after.active != 1L || after.isService == 1L || !Scale.isWeight(after.unit)) return AfterSave.NONE
+        val changed = before == null || !Scale.isWeight(before.unit) || before.isService == 1L || scaleName(before) != scaleName(after) ||
+            lbPrice(before) != lbPrice(after) || before.shelfDays != after.shelfDays ||
+            before.scaleCode.trim().toIntOrNull() != after.scaleCode.trim().toIntOrNull() || before.scaleCode.isBlank() != after.scaleCode.isBlank()
+        return when {
+            !changed -> AfterSave.NONE
+            hasIp(s) -> AfterSave.ASK
+            s.scaleOn -> AfterSave.REMIND
+            else -> AfterSave.NONE
+        }
+    }
+
+    /**
+     * Manda [items] a la báscula por [link] y anota lo enviado ("Último envío"). Devuelve cuántos. Lo usan la pantalla
+     * ("Enviar a la báscula") y "Enviar ahora" al guardar un producto.
+     */
+    suspend fun sendAndMark(repo: Repository, link: ScaleLink, items: List<Pair<Row, ScaleItem>>, prefix: String,
+                            progress: (Int, Int) -> Unit = { _, _ -> }): ScaleOutput {
+        require(items.isNotEmpty()) { "No hay productos por peso para enviar" }
+        val out = link.send(items.map { it.second }, prefix, progress)
+        repo.markScaleSent(sentItems(items))
+        return out
+    }
+
     /** Productos por peso cuyo precio cambió desde el último envío (los que la báscula todavía imprime con el precio viejo). */
     fun priceChanged(products: List<Product>, sent: Map<Long, ScaleSent>): List<Product> =
         products.filter { p -> p.active == 1L && Scale.isWeight(p.unit) && sent[p.id]?.let { it.price != lbPrice(p) } == true }

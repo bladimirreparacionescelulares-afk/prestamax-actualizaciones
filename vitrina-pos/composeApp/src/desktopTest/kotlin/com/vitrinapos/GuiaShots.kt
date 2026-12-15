@@ -191,10 +191,19 @@ class GuiaShots {
             BasculaEnvioShots.withIp(g)
             shoot(g, "bascula-directo-pc", 1440, 900, frames = 60) { a -> send(a) }
             com.vitrinapos.ui.screens.ScaleSendPreview.ipResult = true to "✓ Báscula conectada"
-            shoot(g, "bascula-ip-pc", 1440, 900, 0..560, frames = 60) { a -> send(a) }
+            shoot(g, "bascula-ip-pc", 1440, 900, 0..700, frames = 60) { a -> send(a) }
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             com.vitrinapos.ui.screens.ScaleSendPreview.job = com.vitrinapos.ui.screens.ScaleJob("Enviando 14 productos…", 6, 14)
             shoot(g, "bascula-enviando-celular", 412, 900, 160..700, frames = 60) { a -> send(a) }
+            // Con dos desmarcados: antes de enviar, cuáles se borran de la báscula.
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            val ids = g.repo.db.productQueries.selectActive().executeAsList().associate { it.name to it.id }
+            com.vitrinapos.ui.screens.ScaleSendPreview.off = setOf(ids.getValue("Cebolla"), ids.getValue("Tomate"))
+            com.vitrinapos.ui.screens.ScaleSendPreview.confirm = true
+            shoot(g, "bascula-desmarcados-celular", 412, 900, 260..640, frames = 60) { a -> send(a) }
+            // Al guardar un producto por peso: "¿Enviarlo a la báscula ahora?".
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            shoot(g, "bascula-enviarlo-ahora-celular", 412, 900, 220..680, frames = 60) { a -> send(a); a.scaleAsk = AppState.ScaleAsk(ids.getValue("Queso de freir")) }
         } finally {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             g.repo.close()

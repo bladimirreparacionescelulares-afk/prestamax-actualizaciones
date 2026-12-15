@@ -1,6 +1,10 @@
 package com.vitrinapos
 
+import com.vitrinapos.data.ProductDraft
+import com.vitrinapos.data.Repository
+import com.vitrinapos.data.Roles
 import com.vitrinapos.data.Rongta
+import com.vitrinapos.data.ScaleInfo
 import com.vitrinapos.data.RongtaNet
 import com.vitrinapos.data.ScaleItem
 import com.vitrinapos.data.ScaleNetException
@@ -15,6 +19,7 @@ import java.util.Collections
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -179,5 +184,100 @@ class BasculaRedTest {
         assertTrue(pages[0].copyOfRange(0, 18).all { it == 0.toByte() }, "las teclas 1 a 6 quedan vacías")
         assertEquals("000090", pages[1].copyOfRange((89 - 85) * 3, (89 - 85) * 3 + 3).joinToString("") { "%02x".format(it) })
         assertTrue(pages[2].all { it == 0.toByte() })
+    }
+
+    /** Los nombres de los productos que le llegaron a la báscula (las tramas de productos, leídas como una página). */
+    private fun FakeScale.sentNames(): List<String> = got.toList().filter { it.size > 7 && it[0] == 0xd2.toByte() && it[1] == Rongta.PLU.toByte() }.flatMap { f ->
+        val index = (f[3].toInt() and 0xFF) or ((f[4].toInt() and 0xFF) shl 8)
+        Rongta.parsePage(f.copyOf().also { it[1] = Rongta.READ_PLU.toByte() }, index).orEmpty().map { it.name }
+    }
+
+    private suspend fun repo(): Repository = Repository(ServerLikePlatform(java.nio.file.Files.createTempDirectory("bascula-enviar-ahora").toFile())).also { r ->
+        r.saveSettings(r.currentSettings().copy(requireCash = false, scaleOn = true, scalePrefixes = "22", scaleCodeLen = 5, scaleDecimals = 2, scaleIp = "192.168.1.150"))
+        r.saveUser(null, "Juan Pérez", "2468", Roles.ADMIN, true)
+        r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
+    }
+
+    private suspend fun Repository.weighed(name: String, price: Long, code: String, days: Int = 0, unit: String = "lb"): Long =
+        saveProduct(ProductDraft(null, name, "", null, null, 0, price, 10.0, 0.0, unit, true, true, null, "", scale = ScaleInfo(code, days)))
+
+    /**
+     * "Enviar ahora" al guardar un producto: manda TODOS los productos por peso que se pueden enviar (un envío reemplaza
+     * todo lo de la báscula), con número para el que no tenía, y lo anota como enviado.
+     */
+    @Test
+    fun enviarAhoraMandaTodosLosQueSePuedenEnviar(): Unit = runBlocking {
+        val r = repo()
+        r.weighed("Queso de freir", 26_500, "00001", 15)
+        r.weighed("Salami", 17_500, "00002", 10)
+        val nuevo = r.weighed("Longaniza", 22_000, "", 10)
+        r.weighed("No cabe", 9_000, "123456")
+        r.saveProduct(ProductDraft(null, "Arroz", "746", null, null, 0, 2_500, 10.0, 0.0, "und", true, true, null, ""))
+        val ps = r.db.productQueries.selectActive().executeAsList()
+        val items = ScaleSend.allItems(ps, 5)
+        assertEquals(listOf("Queso de freir", "Salami", "Longaniza"), items.map { it.first.product.name })
+        assertEquals("00003", items.last().first.code, "el que no tenía número toma el siguiente libre")
+        FakeScale().use { scale ->
+            val out = ScaleSend.sendAndMark(r, net(scale.port), items, "22")
+            assertIs<ScaleOutput.Sent>(out); assertEquals(3, out.count)
+            assertEquals(listOf("Queso de freir", "Salami", "Longaniza"), scale.sentNames())
+        }
+        val sent = r.db.scaleSentQueries.all().executeAsList()
+        assertEquals(3, sent.size)
+        assertEquals("00003", sent.first { it.productId == nuevo }.code)
+        assertEquals("00003", r.productById(nuevo)!!.scaleCode, "el número queda en el producto")
+        r.close()
+    }
+
+    /** Al guardar: se pregunta solo si es nuevo o cambió lo que imprime la báscula, y solo con la IP puesta. */
+    @Test
+    fun alGuardarSePreguntaSoloSiCambioYHayIp(): Unit = runBlocking {
+        val r = repo()
+        val id = r.weighed("Queso de freir", 26_500, "00001", 15)
+        val p = r.productById(id)!!
+        val s = r.currentSettings()
+        assertEquals(ScaleSend.AfterSave.ASK, ScaleSend.afterSave(null, p, s), "nuevo")
+        assertEquals(ScaleSend.AfterSave.NONE, ScaleSend.afterSave(p, p, s), "nada cambió")
+        assertEquals(ScaleSend.AfterSave.NONE, ScaleSend.afterSave(p, p.copy(stock = 3.0, cost = 100), s), "la existencia y el costo no van a la báscula")
+        assertEquals(ScaleSend.AfterSave.ASK, ScaleSend.afterSave(p, p.copy(price = 27_000), s), "precio")
+        assertEquals(ScaleSend.AfterSave.ASK, ScaleSend.afterSave(p, p.copy(name = "Queso blanco"), s), "nombre")
+        assertEquals(ScaleSend.AfterSave.ASK, ScaleSend.afterSave(p, p.copy(shelfDays = 10), s), "días")
+        assertEquals(ScaleSend.AfterSave.ASK, ScaleSend.afterSave(p, p.copy(scaleCode = "00009"), s), "número")
+        assertEquals(ScaleSend.AfterSave.NONE, ScaleSend.afterSave(p, p.copy(scaleCode = "1"), s), "el mismo número con otros ceros")
+        assertEquals(ScaleSend.AfterSave.ASK, ScaleSend.afterSave(p.copy(unit = "und"), p, s), "ahora se vende por peso")
+        assertEquals(ScaleSend.AfterSave.NONE, ScaleSend.afterSave(p, p.copy(unit = "und", price = 1), s), "ya no se pesa")
+        // Sin IP: con las etiquetas encendidas, el recordatorio; sin báscula de etiquetas, nada.
+        assertEquals(ScaleSend.AfterSave.REMIND, ScaleSend.afterSave(p, p.copy(price = 27_000), s.copy(scaleIp = "")))
+        assertEquals(ScaleSend.AfterSave.NONE, ScaleSend.afterSave(p, p.copy(price = 27_000), s.copy(scaleIp = "", scaleOn = false)))
+        assertEquals(ScaleSend.AfterSave.ASK, ScaleSend.afterSave(p, p.copy(price = 27_000), s.copy(scaleOn = false)), "con IP aunque la caja no lea etiquetas")
+        r.close()
+    }
+
+    /** La lista abre con todo marcado; al desmarcar, antes de enviar se dice cuáles se borran de la báscula. */
+    @Test
+    fun losDesmarcadosSeBorranYSeAvisa(): Unit = runBlocking {
+        val r = repo()
+        val names = listOf("Queso de freir", "Salami", "Jamon", "Tocineta", "Mortadela", "Longaniza", "Chuleta", "Pollo")
+        val ids = names.mapIndexed { i, n -> r.weighed(n, 10_000L + i, (i + 1).toString().padStart(5, '0')) }
+        val rows = ScaleSend.rows(r.db.productQueries.selectActive().executeAsList(), emptyMap())
+        // Abre (y vuelve a quedar después de enviar) con todo lo que se puede enviar marcado.
+        assertEquals(ids.toSet(), ScaleSend.picked(rows, emptySet()))
+        assertNull(ScaleSend.dropWarning(rows, ScaleSend.picked(rows, emptySet())))
+        val one = ScaleSend.dropWarning(rows, ScaleSend.picked(rows, setOf(ids[1])))
+        assertEquals("Vas a enviar 7 de 8. El que no está marcado se borrará de la báscula: Salami.", one)
+        val off = ids.drop(1).toSet()
+        val w = ScaleSend.dropWarning(rows, ScaleSend.picked(rows, off))!!
+        assertTrue(w.startsWith("Vas a enviar 1 de 8. Los 7 que no están marcados se borrarán de la báscula: "), w)
+        assertTrue(w.endsWith("Salami, Jamon, Tocineta, Mortadela, Longaniza y 2 más."), w)
+        assertFalse(w.contains("Queso de freir"))
+        r.close()
+    }
+
+    @Test
+    fun laTeclaDeCadaFila() {
+        assertEquals("tecla 4", ScaleSend.hotkeyText(4))
+        assertEquals("tecla 255", ScaleSend.hotkeyText(255))
+        assertEquals("sin tecla", ScaleSend.hotkeyText(256))
+        assertNull(ScaleSend.hotkeyText(null))
     }
 }
