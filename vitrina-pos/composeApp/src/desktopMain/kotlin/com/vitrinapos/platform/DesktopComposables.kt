@@ -12,20 +12,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.remember
-import java.awt.FileDialog
-import java.awt.Frame
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
-private fun chooseFile(title: String, mode: Int, suggested: String? = null, filter: ((String) -> Boolean)? = null): File? {
-    val dialog = FileDialog(null as Frame?, title, mode)
-    if (suggested != null) dialog.file = suggested
-    if (filter != null) dialog.setFilenameFilter { _, name -> filter(name.lowercase()) }
-    dialog.isVisible = true
-    val name = dialog.file ?: return null
-    return File(dialog.directory, name)
-}
+/**
+ * Cuadro de abrir o guardar del sistema (en Windows, el moderno del Explorador; en la Mac, el panel nativo). Abre en la
+ * última carpeta usada o en Descargas. Null si se canceló.
+ */
+private fun chooseFile(title: String, save: Boolean, extensions: Collection<String>, suggested: String? = null): File? =
+    FileDialogs.show(title, save, extensions, suggested)
 
 @Composable
 actual fun rememberImagePicker(onResult: (File?) -> Unit): ImagePicker = remember(onResult) {
@@ -33,9 +29,7 @@ actual fun rememberImagePicker(onResult: (File?) -> Unit): ImagePicker = remembe
         override val canTakePhoto = false
         override fun takePhoto() = pickFromGallery()
         override fun pickFromGallery() {
-            val f = chooseFile("Elegir foto", FileDialog.LOAD) { n ->
-                n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".bmp") || n.endsWith(".gif")
-            }
+            val f = chooseFile("Elegir foto", save = false, listOf("jpg", "jpeg", "png", "bmp", "gif"))
             if (f == null) { onResult(null); return }
             val tmp = File.createTempFile("foto", "." + f.extension.ifBlank { "jpg" })
             f.copyTo(tmp, overwrite = true)
@@ -55,10 +49,9 @@ actual fun rememberPrinterPermission(): (onGranted: () -> Unit) -> Unit = rememb
 actual fun rememberFileExchange(): FileExchange = remember {
     object : FileExchange {
         override fun saveAs(suggestedName: String, mime: String, write: (OutputStream) -> Unit, onDone: (Boolean) -> Unit) {
-            val f = chooseFile("Guardar", FileDialog.SAVE, suggestedName) ?: return onDone(false)
-            // Sin extensión: la del nombre sugerido o la de su tipo (antes siempre quedaba ".zip").
+            // Sin extensión se le pone la del nombre sugerido o la de su tipo (antes siempre quedaba ".zip").
             val ext = File(suggestedName).extension.ifBlank { extensionsOf(mime).firstOrNull().orEmpty() }
-            val target = if (f.extension.isBlank() && ext.isNotBlank()) File(f.path + "." + ext) else f
+            val target = chooseFile("Guardar", save = true, listOfNotNull(ext.lowercase().ifBlank { null }), suggestedName) ?: return onDone(false)
             inBackground({ target.outputStream().use(write) }, onDone)
         }
 
@@ -70,13 +63,13 @@ actual fun rememberFileExchange(): FileExchange = remember {
                 "p12" in exts -> "Abrir certificado"
                 else -> "Abrir archivo"
             }
-            val f = chooseFile(title, FileDialog.LOAD) { name -> exts.isEmpty() || name.substringAfterLast('.', "").lowercase() in exts } ?: return onDone(false)
+            val f = chooseFile(title, save = false, exts) ?: return onDone(false)
             inBackground({ f.inputStream().use(read) }, onDone)
         }
 
         override fun openNamed(mimes: Array<String>, read: (String, InputStream) -> Unit, onDone: (Boolean) -> Unit) {
             val exts = mimes.flatMap { extensionsOf(it) }.toSet()
-            val f = chooseFile(if ("mp4" in exts) "Elegir video o foto" else "Abrir archivo", FileDialog.LOAD) { name -> exts.isEmpty() || name.substringAfterLast('.', "").lowercase() in exts } ?: return onDone(false)
+            val f = chooseFile(if ("mp4" in exts) "Elegir video o foto" else "Abrir archivo", save = false, exts) ?: return onDone(false)
             inBackground({ f.inputStream().use { read(f.name, it) } }, onDone)
         }
     }
