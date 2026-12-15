@@ -1,0 +1,552 @@
+﻿# Plantilla de productos: Electrodomésticos (Vitrina POS)
+# precios de referencia, revisar
+# Columnas: nombre / categoria / unidad (und, libra, galón, pie, yarda, metro, servicio) / itbis (18, 16 o exento) /
+# precio: precio sugerido en RD$ (vacío si no se sabe); codigo: código de barras (vacío si no se sabe: nunca inventarlo); marca: opcional.
+# Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
+# Precios de referencia por modelo típico; cada tienda ajusta según su suplidor. La marca va en la columna marca.
+nombre,categoria,unidad,itbis,precio,codigo,marca
+Nevera top mount 11 pies inverter con dispensador,Neveras,und,18,36500,,Samsung
+Nevera top mount 14 pies inverter Twin Cooling,Neveras,und,18,44500,,Samsung
+Nevera top mount 16 pies inverter Twin Cooling,Neveras,und,18,52500,,Samsung
+Nevera bottom freezer 11 pies inverter,Neveras,und,18,42000,,Samsung
+Nevera side by side 23 pies con dispensador,Neveras,und,18,98000,,Samsung
+Nevera side by side 27 pies con dispensador,Neveras,und,18,125000,,Samsung
+Nevera French door 28 pies Family Hub,Neveras,und,18,235000,,Samsung
+Nevera top mount 9 pies Smart Inverter,Neveras,und,18,30500,,LG
+Nevera top mount 12 pies Smart Inverter,Neveras,und,18,38500,,LG
+Nevera top mount 14 pies Smart Inverter,Neveras,und,18,45500,,LG
+Nevera top mount 18 pies Smart Inverter,Neveras,und,18,59500,,LG
+Nevera bottom freezer 12 pies Door Cooling,Neveras,und,18,48500,,LG
+Nevera side by side 26 pies InstaView,Neveras,und,18,165000,,LG
+Nevera side by side 22 pies Linear Cooling,Neveras,und,18,108000,,LG
+Nevera French door 22 pies,Neveras,und,18,135000,,LG
+Nevera top mount 10 pies sin escarcha,Neveras,und,18,31500,,Mabe
+Nevera top mount 12 pies sin escarcha con despachador,Neveras,und,18,37500,,Mabe
+Nevera top mount 14 pies sin escarcha,Neveras,und,18,42500,,Mabe
+Nevera top mount 19 pies acero inoxidable,Neveras,und,18,58500,,Mabe
+Nevera side by side 25 pies grafito,Neveras,und,18,115000,,Mabe
+Nevera top mount 13 pies Xpert Energy Saver,Neveras,und,18,43500,,Whirlpool
+Nevera top mount 18 pies Xpert Energy Saver,Neveras,und,18,56000,,Whirlpool
+Nevera side by side 25 pies acero inoxidable,Neveras,und,18,118000,,Whirlpool
+Nevera top mount 7 pies,Neveras,und,18,23500,,Midea
+Nevera top mount 12 pies inverter,Neveras,und,18,36000,,Midea
+Nevera top mount 16 pies inverter,Neveras,und,18,47000,,Midea
+Nevera side by side 20 pies,Neveras,und,18,82000,,Midea
+Nevera top mount 4.5 pies dos puertas,Neveras,und,18,17500,,Tecnomaster
+Nevera top mount 8 pies con escarcha,Neveras,und,18,22500,,Tecnomaster
+Nevera top mount 10 pies frost free,Neveras,und,18,28500,,Tecnomaster
+Nevera top mount 9 pies,Neveras,und,18,27500,,TCL
+Nevera top mount 14 pies inverter,Neveras,und,18,39500,,TCL
+Nevera top mount 12 pies No Frost,Neveras,und,18,35500,,Frigidaire
+Nevera top mount 18 pies No Frost,Neveras,und,18,52000,,Frigidaire
+Neverita ejecutiva 1.7 pies,Neveras,und,18,9500,,Tecnomaster
+Neverita ejecutiva 3.3 pies,Neveras,und,18,12500,,Midea
+Neverita ejecutiva 3.1 pies con congelador,Neveras,und,18,13500,,Frigidaire
+Neverita ejecutiva 4.4 pies,Neveras,und,18,15500,,Mabe
+Nevera exhibidora 1 puerta 10 pies,Neveras,und,18,48000,,
+Nevera exhibidora 1 puerta 14 pies,Neveras,und,18,62000,,
+Nevera exhibidora 2 puertas 28 pies,Neveras,und,18,115000,,
+Nevera exhibidora de mostrador,Neveras,und,18,28000,,
+Vitrina refrigerada para dulces,Neveras,und,18,75000,,
+Enfriador de vino 12 botellas,Neveras,und,18,16500,,
+Congelador horizontal 5 pies,Congeladores,und,18,18500,,Midea
+Congelador horizontal 7 pies,Congeladores,und,18,22500,,Midea
+Congelador horizontal 10 pies,Congeladores,und,18,28500,,Midea
+Congelador horizontal 15 pies,Congeladores,und,18,38500,,Midea
+Congelador horizontal 7 pies dual,Congeladores,und,18,23500,,Frigidaire
+Congelador horizontal 9 pies,Congeladores,und,18,27500,,Frigidaire
+Congelador horizontal 5 pies dual,Congeladores,und,18,17500,,Tecnomaster
+Congelador horizontal 11 pies dual,Congeladores,und,18,29500,,Tecnomaster
+Congelador horizontal 14 pies,Congeladores,und,18,36500,,Mabe
+Congelador horizontal 20 pies,Congeladores,und,18,48500,,
+Congelador horizontal 25 pies comercial,Congeladores,und,18,62000,,
+Congelador vertical 7 pies,Congeladores,und,18,29500,,Frigidaire
+Congelador vertical 13 pies,Congeladores,und,18,45000,,Frigidaire
+Congelador de tapa de vidrio para helados,Congeladores,und,18,42000,,
+Máquina de hielo de mostrador,Congeladores,und,18,13500,,
+Estufa de gas 20 pulgadas 4 hornillas,Estufas y hornos,und,18,19500,,Mabe
+Estufa de gas 24 pulgadas 4 hornillas,Estufas y hornos,und,18,23500,,Mabe
+Estufa de gas 30 pulgadas 6 hornillas acero inoxidable,Estufas y hornos,und,18,42000,,Mabe
+Estufa de gas 30 pulgadas 5 hornillas con encendido,Estufas y hornos,und,18,36500,,Mabe
+Estufa de gas 20 pulgadas 4 hornillas blanca,Estufas y hornos,und,18,17500,,Tecnomaster
+Estufa de gas 24 pulgadas 4 hornillas negra,Estufas y hornos,und,18,21000,,Tecnomaster
+Estufa de gas 30 pulgadas 6 hornillas negra,Estufas y hornos,und,18,33500,,Tecnomaster
+Estufa de gas 20 pulgadas encendido eléctrico,Estufas y hornos,und,18,19000,,Frigidaire
+Estufa de gas 30 pulgadas 5 hornillas acero inoxidable,Estufas y hornos,und,18,45000,,Frigidaire
+Estufa de gas 30 pulgadas 6 hornillas con grill,Estufas y hornos,und,18,48000,,Whirlpool
+Estufa de gas 24 pulgadas 4 hornillas acero,Estufas y hornos,und,18,24500,,Whirlpool
+Estufa de gas 20 pulgadas,Estufas y hornos,und,18,16500,,Midea
+Estufa de gas 30 pulgadas convección,Estufas y hornos,und,18,52000,,Samsung
+Estufa de mesa 2 hornillas,Estufas y hornos,und,18,2500,,
+Estufa de mesa 3 hornillas,Estufas y hornos,und,18,3800,,
+Estufa de mesa 4 hornillas,Estufas y hornos,und,18,5200,,
+Estufa de mesa 2 hornillas de acero inoxidable,Estufas y hornos,und,18,3500,,Tecnomaster
+Estufa de mesa 4 hornillas de vidrio templado,Estufas y hornos,und,18,7500,,Tecnomaster
+Estufa eléctrica de mesa 1 hornilla,Estufas y hornos,und,18,1500,,
+Estufa eléctrica de mesa 2 hornillas,Estufas y hornos,und,18,2500,,
+Estufa de inducción 1 hornilla,Estufas y hornos,und,18,3500,,
+Tope de cocina a gas 4 hornillas empotrable,Estufas y hornos,und,18,14500,,
+Tope de cocina eléctrico vitrocerámico,Estufas y hornos,und,18,22000,,
+Horno de empotrar a gas,Estufas y hornos,und,18,38000,,
+Campana extractora 30 pulgadas,Estufas y hornos,und,18,9500,,
+Campana extractora 24 pulgadas,Estufas y hornos,und,18,7500,,
+Estufa industrial 2 hornillas,Estufas y hornos,und,18,8500,,
+Estufa industrial 4 hornillas con horno,Estufas y hornos,und,18,38500,,
+Plancha industrial a gas (grill),Estufas y hornos,und,18,12500,,
+Freidora industrial a gas,Estufas y hornos,und,18,14500,,
+Lavadora semiautomática doble tina 12 kg,Lavadoras y secadoras,und,18,13500,,Tecnomaster
+Lavadora semiautomática doble tina 15 kg,Lavadoras y secadoras,und,18,15500,,Tecnomaster
+Lavadora semiautomática doble tina 18 kg,Lavadoras y secadoras,und,18,18500,,Tecnomaster
+Lavadora semiautomática doble tina 10 kg,Lavadoras y secadoras,und,18,11500,,Midea
+Lavadora semiautomática doble tina 13 kg,Lavadoras y secadoras,und,18,14500,,Midea
+Lavadora semiautomática doble tina 16 kg,Lavadoras y secadoras,und,18,17500,,Mabe
+Lavadora semiautomática doble tina 20 kg,Lavadoras y secadoras,und,18,21000,,Mabe
+Lavadora automática carga superior 16 kg inverter,Lavadoras y secadoras,und,18,31500,,Samsung
+Lavadora automática carga superior 19 kg Wobble,Lavadoras y secadoras,und,18,38500,,Samsung
+Lavadora automática carga superior 22 kg inverter,Lavadoras y secadoras,und,18,45500,,Samsung
+Lavadora automática carga superior 17 kg Smart Inverter,Lavadoras y secadoras,und,18,33500,,LG
+Lavadora automática carga superior 21 kg TurboDrum,Lavadoras y secadoras,und,18,43500,,LG
+Lavadora automática carga superior 24 kg AI DD,Lavadoras y secadoras,und,18,52500,,LG
+Lavadora automática carga superior 18 kg Xpert System,Lavadoras y secadoras,und,18,37500,,Whirlpool
+Lavadora automática carga superior 20 kg Xpert System,Lavadoras y secadoras,und,18,41500,,Whirlpool
+Lavadora automática carga superior 17 kg,Lavadoras y secadoras,und,18,30500,,Mabe
+Lavadora automática carga superior 20 kg Aqua Saver,Lavadoras y secadoras,und,18,38500,,Mabe
+Lavadora automática carga superior 15 kg,Lavadoras y secadoras,und,18,27500,,Midea
+Lavadora automática carga superior 18 kg,Lavadoras y secadoras,und,18,32500,,Midea
+Lavadora automática carga frontal 20 kg,Lavadoras y secadoras,und,18,55000,,LG
+Lavadora automática carga frontal 22 kg EcoBubble,Lavadoras y secadoras,und,18,62000,,Samsung
+Secadora a gas 18 kg,Lavadoras y secadoras,und,18,36500,,Whirlpool
+Secadora eléctrica 20 kg,Lavadoras y secadoras,und,18,42500,,LG
+Secadora a gas 20 kg,Lavadoras y secadoras,und,18,44500,,Samsung
+Secadora a gas 19 kg,Lavadoras y secadoras,und,18,38500,,Mabe
+Centro de lavado (lavadora y secadora) 20 kg,Lavadoras y secadoras,und,18,85000,,Whirlpool
+Lavaseca carga frontal 22 kg,Lavadoras y secadoras,und,18,95000,,LG
+Lavaseca carga frontal 21 kg,Lavadoras y secadoras,und,18,92000,,Samsung
+Secadora centrífuga portátil,Lavadoras y secadoras,und,18,6500,,
+Lavadora portátil mini 5 kg,Lavadoras y secadoras,und,18,6500,,
+Televisor 32 pulgadas HD Smart Tizen,Televisores,und,18,13500,,Samsung
+Televisor 43 pulgadas 4K Crystal UHD,Televisores,und,18,22500,,Samsung
+Televisor 50 pulgadas 4K Crystal UHD,Televisores,und,18,27500,,Samsung
+Televisor 55 pulgadas 4K Crystal UHD,Televisores,und,18,32500,,Samsung
+Televisor 65 pulgadas 4K Crystal UHD,Televisores,und,18,46500,,Samsung
+Televisor 75 pulgadas 4K Crystal UHD,Televisores,und,18,72000,,Samsung
+Televisor 55 pulgadas QLED 4K,Televisores,und,18,45000,,Samsung
+Televisor 65 pulgadas QLED 4K,Televisores,und,18,65000,,Samsung
+Televisor 65 pulgadas Neo QLED 4K,Televisores,und,18,95000,,Samsung
+Televisor 85 pulgadas 4K Crystal UHD,Televisores,und,18,125000,,Samsung
+Televisor 32 pulgadas HD Smart webOS,Televisores,und,18,13000,,LG
+Televisor 43 pulgadas 4K UHD webOS,Televisores,und,18,21500,,LG
+Televisor 50 pulgadas 4K UHD webOS,Televisores,und,18,26500,,LG
+Televisor 55 pulgadas 4K UHD webOS,Televisores,und,18,31500,,LG
+Televisor 65 pulgadas 4K UHD webOS,Televisores,und,18,45500,,LG
+Televisor 75 pulgadas 4K UHD webOS,Televisores,und,18,70000,,LG
+Televisor 55 pulgadas OLED evo 4K,Televisores,und,18,85000,,LG
+Televisor 65 pulgadas OLED evo 4K,Televisores,und,18,120000,,LG
+Televisor 55 pulgadas NanoCell 4K,Televisores,und,18,39000,,LG
+Televisor 32 pulgadas HD Android TV,Televisores,und,18,10500,,TCL
+Televisor 40 pulgadas Full HD Android TV,Televisores,und,18,14500,,TCL
+Televisor 43 pulgadas 4K Google TV,Televisores,und,18,18500,,TCL
+Televisor 50 pulgadas 4K Google TV,Televisores,und,18,22500,,TCL
+Televisor 55 pulgadas 4K Google TV,Televisores,und,18,26500,,TCL
+Televisor 65 pulgadas 4K Google TV,Televisores,und,18,38500,,TCL
+Televisor 75 pulgadas 4K Google TV,Televisores,und,18,58000,,TCL
+Televisor 55 pulgadas QLED 4K Google TV,Televisores,und,18,32500,,TCL
+Televisor 65 pulgadas QLED 4K Google TV,Televisores,und,18,45500,,TCL
+Televisor 85 pulgadas QLED 4K Google TV,Televisores,und,18,95000,,TCL
+Televisor 32 pulgadas HD VIDAA,Televisores,und,18,9800,,Hisense
+Televisor 43 pulgadas 4K VIDAA,Televisores,und,18,17500,,Hisense
+Televisor 50 pulgadas 4K VIDAA,Televisores,und,18,21500,,Hisense
+Televisor 58 pulgadas 4K VIDAA,Televisores,und,18,27500,,Hisense
+Televisor 65 pulgadas 4K VIDAA,Televisores,und,18,36500,,Hisense
+Televisor 24 pulgadas HD,Televisores,und,18,7500,,Tecnomaster
+Televisor 32 pulgadas HD Smart,Televisores,und,18,9500,,Tecnomaster
+Televisor 40 pulgadas Full HD Smart,Televisores,und,18,13500,,Tecnomaster
+Televisor 50 pulgadas 4K Smart,Televisores,und,18,20500,,Tecnomaster
+Televisor 55 pulgadas 4K Bravia Google TV,Televisores,und,18,48000,,Sony
+Televisor 65 pulgadas 4K Bravia Google TV,Televisores,und,18,68000,,Sony
+Televisor 32 pulgadas HD Smart Android,Televisores,und,18,9900,,Midea
+Televisor 43 pulgadas Full HD Smart Android,Televisores,und,18,15500,,Midea
+Soporte de pared fijo para TV 32-55 pulgadas,Televisores,und,18,950,,
+Soporte de pared articulado para TV 32-55 pulgadas,Televisores,und,18,2200,,
+Soporte de pared fijo para TV 55-85 pulgadas,Televisores,und,18,1600,,
+Soporte de techo para TV,Televisores,und,18,2500,,
+Mesa para TV,Televisores,und,18,6500,,
+Control remoto universal,Televisores,und,18,450,,
+Control remoto para Smart TV,Televisores,und,18,650,,
+Antena digital interior,Televisores,und,18,950,,
+Convertidor de TV a Smart (streaming),Televisores,und,18,3500,,Roku
+Dispositivo de streaming Fire TV Stick 4K,Televisores,und,18,4500,,Amazon
+Dispositivo de streaming Chromecast HD,Televisores,und,18,4800,,Google
+Bocina Bluetooth portátil pequeña,Audio y bocinas,und,18,2500,,JBL
+Bocina Bluetooth portátil resistente al agua,Audio y bocinas,und,18,6500,,JBL
+Bocina Bluetooth de fiesta con luces,Audio y bocinas,und,18,22500,,JBL
+Bocina de fiesta con torre,Audio y bocinas,und,18,38000,,JBL
+Bocina Bluetooth portátil,Audio y bocinas,und,18,1500,,
+Bocina recargable con micrófono 12 pulgadas,Audio y bocinas,und,18,4500,,
+Bocina recargable con micrófono 15 pulgadas,Audio y bocinas,und,18,6500,,
+Bocina de torre doble 15 pulgadas,Audio y bocinas,und,18,12500,,
+Bocina de fiesta XBOOM,Audio y bocinas,und,18,18500,,LG
+Sistema de sonido para fiesta,Audio y bocinas,und,18,28000,,Samsung
+Barra de sonido 2.1 canales,Audio y bocinas,und,18,12500,,Samsung
+Barra de sonido 2.1 canales con subwoofer,Audio y bocinas,und,18,13500,,LG
+Barra de sonido básica,Audio y bocinas,und,18,5500,,TCL
+Minicomponente Bluetooth,Audio y bocinas,und,18,15500,,LG
+Teatro en casa 5.1,Audio y bocinas,und,18,22000,,Samsung
+Radio portátil AM/FM,Audio y bocinas,und,18,950,,
+Radio recargable con linterna,Audio y bocinas,und,18,1200,,
+Reproductor de DVD,Audio y bocinas,und,18,2500,,
+Micrófono inalámbrico doble,Audio y bocinas,und,18,2800,,
+Audífonos inalámbricos,Audio y bocinas,und,18,1500,,
+Audífonos inalámbricos con cancelación de ruido,Audio y bocinas,und,18,6500,,Sony
+Aire acondicionado 9.000 BTU inverter Dual Cool,Aires acondicionados,und,18,27500,,LG
+Aire acondicionado 12.000 BTU inverter Dual Cool,Aires acondicionados,und,18,31500,,LG
+Aire acondicionado 18.000 BTU inverter Dual Cool,Aires acondicionados,und,18,43500,,LG
+Aire acondicionado 24.000 BTU inverter Dual Cool,Aires acondicionados,und,18,57500,,LG
+Aire acondicionado 12.000 BTU inverter WindFree,Aires acondicionados,und,18,33500,,Samsung
+Aire acondicionado 18.000 BTU inverter WindFree,Aires acondicionados,und,18,45500,,Samsung
+Aire acondicionado 24.000 BTU inverter WindFree,Aires acondicionados,und,18,59500,,Samsung
+Aire acondicionado 12.000 BTU inverter Digital,Aires acondicionados,und,18,30500,,Samsung
+Aire acondicionado 9.000 BTU inverter Xtreme,Aires acondicionados,und,18,24500,,Midea
+Aire acondicionado 12.000 BTU inverter Xtreme,Aires acondicionados,und,18,28500,,Midea
+Aire acondicionado 18.000 BTU inverter Xtreme,Aires acondicionados,und,18,39500,,Midea
+Aire acondicionado 24.000 BTU inverter Xtreme,Aires acondicionados,und,18,52500,,Midea
+Aire acondicionado 36.000 BTU inverter,Aires acondicionados,und,18,78500,,Midea
+Aire acondicionado 12.000 BTU convencional,Aires acondicionados,und,18,23500,,Midea
+Aire acondicionado 12.000 BTU inverter Elite,Aires acondicionados,und,18,27000,,TCL
+Aire acondicionado 18.000 BTU inverter Elite,Aires acondicionados,und,18,37500,,TCL
+Aire acondicionado 24.000 BTU inverter Elite,Aires acondicionados,und,18,49500,,TCL
+Aire acondicionado 12.000 BTU inverter split,Aires acondicionados,und,18,26500,,Tecnomaster
+Aire acondicionado 18.000 BTU inverter split,Aires acondicionados,und,18,36500,,Tecnomaster
+Aire acondicionado 24.000 BTU inverter split,Aires acondicionados,und,18,48500,,Tecnomaster
+Aire acondicionado 12.000 BTU split convencional,Aires acondicionados,und,18,21500,,Tecnomaster
+Aire acondicionado 12.000 BTU inverter,Aires acondicionados,und,18,28000,,Mabe
+Aire acondicionado 18.000 BTU inverter,Aires acondicionados,und,18,38500,,Mabe
+Aire acondicionado 12.000 BTU inverter Fit,Aires acondicionados,und,18,34500,,Daikin
+Aire acondicionado 18.000 BTU inverter Fit,Aires acondicionados,und,18,48500,,Daikin
+Aire acondicionado 24.000 BTU inverter Fit,Aires acondicionados,und,18,62500,,Daikin
+Aire acondicionado 5.000 BTU de ventana,Aires acondicionados,und,18,15500,,Frigidaire
+Aire acondicionado 8.000 BTU de ventana,Aires acondicionados,und,18,19500,,Frigidaire
+Aire acondicionado 10.000 BTU de ventana,Aires acondicionados,und,18,22500,,Frigidaire
+Aire acondicionado portátil 12.000 BTU,Aires acondicionados,und,18,28500,,
+Aire acondicionado piso techo 36.000 BTU,Aires acondicionados,und,18,95000,,
+Aire acondicionado piso techo 60.000 BTU,Aires acondicionados,und,18,145000,,
+Enfriador evaporativo portátil,Aires acondicionados,und,18,7500,,
+Kit de instalación para aire split (tubería 3 m),Aires acondicionados,und,18,3500,,
+Tubería de cobre para aire (pie),Aires acondicionados,und,18,180,,
+Base para condensador de aire,Aires acondicionados,und,18,1500,,
+Protector de voltaje para aire acondicionado,Aires acondicionados,und,18,1800,,
+Control remoto universal para aire acondicionado,Aires acondicionados,und,18,650,,
+Gas refrigerante R410A (libra),Aires acondicionados,und,18,450,,
+Abanico de pedestal 16 pulgadas,Abanicos,und,18,2200,,Tecnomaster
+Abanico de pedestal 18 pulgadas,Abanicos,und,18,2800,,Tecnomaster
+Abanico de pedestal 18 pulgadas con control remoto,Abanicos,und,18,3500,,Tecnomaster
+Abanico de pedestal 16 pulgadas 3 velocidades,Abanicos,und,18,2300,,Midea
+Abanico de pedestal 16 pulgadas con control,Abanicos,und,18,2900,,Midea
+Abanico de pedestal 18 pulgadas metálico,Abanicos,und,18,3800,,Black+Decker
+Abanico de pedestal 16 pulgadas oscilante,Abanicos,und,18,2500,,Oster
+Abanico de mesa 12 pulgadas,Abanicos,und,18,1500,,Tecnomaster
+Abanico de mesa 16 pulgadas,Abanicos,und,18,1900,,Tecnomaster
+Abanico de mesa 9 pulgadas,Abanicos,und,18,1100,,
+Abanico de pared 16 pulgadas,Abanicos,und,18,2100,,Tecnomaster
+Abanico de pared 18 pulgadas con control,Abanicos,und,18,2900,,Midea
+Abanico de piso 20 pulgadas,Abanicos,und,18,3800,,Lasko
+Abanico de piso industrial 20 pulgadas,Abanicos,und,18,4500,,
+Abanico industrial de pedestal 26 pulgadas,Abanicos,und,18,7500,,
+Abanico industrial de pared 26 pulgadas,Abanicos,und,18,6800,,
+Abanico de torre 40 pulgadas,Abanicos,und,18,4800,,Black+Decker
+Abanico de torre con control,Abanicos,und,18,5500,,Lasko
+Abanico de techo 52 pulgadas con luz,Abanicos,und,18,5800,,Hunter
+Abanico de techo 52 pulgadas 5 aspas,Abanicos,und,18,4200,,
+Abanico de techo 42 pulgadas,Abanicos,und,18,3500,,
+Abanico de techo 56 pulgadas con control,Abanicos,und,18,6800,,
+Abanico recargable 12 pulgadas,Abanicos,und,18,3500,,
+Abanico recargable 16 pulgadas con luz,Abanicos,und,18,4800,,
+Abanico recargable de mano,Abanicos,und,18,450,,
+Abanico de clip USB,Abanicos,und,18,450,,
+Abanico de cajón 20 pulgadas,Abanicos,und,18,2800,,Lasko
+Abanico de techo de 3 aspas industrial,Abanicos,und,18,4500,,
+Motor para abanico de pedestal,Abanicos,und,18,950,,
+Aspas para abanico 16 pulgadas,Abanicos,und,18,250,,
+Aspas para abanico 18 pulgadas,Abanicos,und,18,280,,
+Microondas 0.7 pies,Microondas y hornos,und,18,5200,,Tecnomaster
+Microondas 1.1 pies mecánico,Microondas y hornos,und,18,6800,,Tecnomaster
+Microondas 0.7 pies digital,Microondas y hornos,und,18,5500,,Midea
+Microondas 1.1 pies digital,Microondas y hornos,und,18,6900,,Midea
+Microondas 0.9 pies,Microondas y hornos,und,18,6500,,Oster
+Microondas 1.1 pies acero inoxidable,Microondas y hornos,und,18,8500,,Oster
+Microondas 1.1 pies Smart Inverter,Microondas y hornos,und,18,9500,,LG
+Microondas 1.4 pies NeoChef,Microondas y hornos,und,18,12500,,LG
+Microondas 1.1 pies con grill,Microondas y hornos,und,18,9200,,Samsung
+Microondas 1.4 pies,Microondas y hornos,und,18,10500,,Samsung
+Microondas 1.1 pies con descongelado rápido,Microondas y hornos,und,18,7200,,Black+Decker
+Microondas 1.2 pies,Microondas y hornos,und,18,7800,,Mabe
+Microondas de empotrar 1.6 pies,Microondas y hornos,und,18,22000,,Whirlpool
+Microondas 0.7 pies compacto,Microondas y hornos,und,18,5200,,Hamilton Beach
+Horno tostador 4 rebanadas,Microondas y hornos,und,18,3500,,Black+Decker
+Horno tostador 6 rebanadas,Microondas y hornos,und,18,4800,,Oster
+Horno tostador digital con convección,Microondas y hornos,und,18,7500,,Oster
+Horno tostador 4 rebanadas con bandeja para hornear,Microondas y hornos,und,18,3300,,Hamilton Beach
+Horno eléctrico de mesa 30 L,Microondas y hornos,und,18,6500,,Tecnomaster
+Horno eléctrico de mesa 45 L,Microondas y hornos,und,18,8500,,
+Horno freidora de aire 25 L,Microondas y hornos,und,18,9500,,Oster
+Tostadora de pan 2 rebanadas,Microondas y hornos,und,18,1500,,Black+Decker
+Tostadora de pan 4 rebanadas,Microondas y hornos,und,18,2500,,Oster
+Tostadora de pan 2 rebanadas ranura ancha,Microondas y hornos,und,18,1400,,Hamilton Beach
+Tostadora de pan acero inoxidable,Microondas y hornos,und,18,1800,,Tecnomaster
+Licuadora clásica 10 velocidades vaso de vidrio,Licuadoras y procesadores,und,18,4500,,Oster
+Licuadora clásica 3 velocidades vaso de vidrio,Licuadoras y procesadores,und,18,3800,,Oster
+Licuadora Xpert Series 1400 W,Licuadoras y procesadores,und,18,8500,,Oster
+Licuadora de alto rendimiento Pro 1200,Licuadoras y procesadores,und,18,6500,,Oster
+Licuadora 12 velocidades,Licuadoras y procesadores,und,18,3200,,Black+Decker
+Licuadora 10 velocidades vaso plástico,Licuadoras y procesadores,und,18,2600,,Black+Decker
+Licuadora con vaso para llevar,Licuadoras y procesadores,und,18,2900,,Black+Decker
+Licuadora Wave Station,Licuadoras y procesadores,und,18,3500,,Hamilton Beach
+Licuadora 5 velocidades,Licuadoras y procesadores,und,18,2500,,Tecnomaster
+Licuadora 8 velocidades vaso de vidrio,Licuadoras y procesadores,und,18,3000,,Tecnomaster
+Licuadora 600 W,Licuadoras y procesadores,und,18,2400,,Midea
+Licuadora personal,Licuadoras y procesadores,und,18,1800,,NutriBullet
+Licuadora personal 900 W,Licuadoras y procesadores,und,18,4800,,NutriBullet
+Licuadora personal con 2 vasos,Licuadoras y procesadores,und,18,1600,,
+Licuadora industrial 2 litros,Licuadoras y procesadores,und,18,14500,,
+Licuadora recargable portátil,Licuadoras y procesadores,und,18,950,,
+Procesador de alimentos 10 tazas,Licuadoras y procesadores,und,18,5500,,Oster
+Procesador de alimentos 8 tazas,Licuadoras y procesadores,und,18,4500,,Black+Decker
+Mini picador de alimentos,Licuadoras y procesadores,und,18,1500,,Black+Decker
+Picador de alimentos 3 tazas,Licuadoras y procesadores,und,18,1800,,Hamilton Beach
+Batidora de mano 5 velocidades,Licuadoras y procesadores,und,18,1600,,Oster
+Batidora de mano 6 velocidades,Licuadoras y procesadores,und,18,1500,,Black+Decker
+Batidora de pedestal 4.5 L,Licuadoras y procesadores,und,18,9500,,Oster
+Batidora de pedestal 5 L,Licuadoras y procesadores,und,18,13500,,KitchenAid
+Batidora de inmersión,Licuadoras y procesadores,und,18,2200,,Oster
+Batidora de inmersión 2 velocidades,Licuadoras y procesadores,und,18,1800,,Black+Decker
+Exprimidor de cítricos eléctrico,Licuadoras y procesadores,und,18,1500,,Black+Decker
+Extractor de jugos,Licuadoras y procesadores,und,18,4800,,Oster
+Extractor de jugos centrífugo,Licuadoras y procesadores,und,18,3800,,Hamilton Beach
+Vaso de licuadora de repuesto (vidrio),Licuadoras y procesadores,und,18,950,,Oster
+Cuchilla de licuadora de repuesto,Licuadoras y procesadores,und,18,350,,Oster
+Molino de café eléctrico,Licuadoras y procesadores,und,18,1500,,Black+Decker
+Olla arrocera 6 tazas,Ollas y cocción,und,18,1900,,Oster
+Olla arrocera 10 tazas,Ollas y cocción,und,18,2800,,Oster
+Olla arrocera 20 tazas,Ollas y cocción,und,18,3800,,Oster
+Olla arrocera 6 tazas con vaporera,Ollas y cocción,und,18,2100,,Black+Decker
+Olla arrocera 16 tazas,Ollas y cocción,und,18,3200,,Black+Decker
+Olla arrocera 10 tazas antiadherente,Ollas y cocción,und,18,2500,,Tecnomaster
+Olla arrocera 20 tazas antiadherente,Ollas y cocción,und,18,3400,,Tecnomaster
+Olla arrocera 8 tazas,Ollas y cocción,und,18,2200,,Hamilton Beach
+Olla arrocera 10 tazas digital,Ollas y cocción,und,18,3800,,Midea
+Olla arrocera industrial 50 tazas,Ollas y cocción,und,18,9500,,
+Olla de presión eléctrica 6 L,Ollas y cocción,und,18,6500,,Oster
+Olla multifunción 6 qt,Ollas y cocción,und,18,7500,,Instant Pot
+Olla de cocción lenta 6 qt,Ollas y cocción,und,18,3800,,Hamilton Beach
+Olla de cocción lenta 7 qt,Ollas y cocción,und,18,4500,,Oster
+Freidora de aire 3.5 L,Ollas y cocción,und,18,4500,,Black+Decker
+Freidora de aire 5 L,Ollas y cocción,und,18,5900,,Oster
+Freidora de aire 4.2 L digital,Ollas y cocción,und,18,5200,,Tecnomaster
+Freidora de aire 6 L,Ollas y cocción,und,18,6500,,Midea
+Freidora de aire doble canasta 8 L,Ollas y cocción,und,18,9500,,Ninja
+Freidora de aire con ventana 5 L,Ollas y cocción,und,18,6200,,Hamilton Beach
+Freidora de aceite 3 L,Ollas y cocción,und,18,3500,,Oster
+Sandwichera 2 panes,Ollas y cocción,und,18,1500,,Black+Decker
+Sandwichera 4 panes,Ollas y cocción,und,18,2200,,Oster
+Sandwichera tipo panini,Ollas y cocción,und,18,2800,,Hamilton Beach
+Wafflera,Ollas y cocción,und,18,2200,,Oster
+Grill eléctrico,Ollas y cocción,und,18,2900,,George Foreman
+Plancha eléctrica de mesa (griddle),Ollas y cocción,und,18,2800,,Black+Decker
+Hervidor eléctrico 1.7 L,Ollas y cocción,und,18,1500,,Oster
+Hervidor eléctrico de acero,Ollas y cocción,und,18,1600,,Black+Decker
+Hervidor eléctrico de vidrio,Ollas y cocción,und,18,1900,,Hamilton Beach
+Vaporera eléctrica,Ollas y cocción,und,18,2800,,Hamilton Beach
+Máquina para hacer palomitas,Ollas y cocción,und,18,2500,,
+Cafetera de goteo 12 tazas,Cafeteras,und,18,2500,,Black+Decker
+Cafetera de goteo 12 tazas programable,Cafeteras,und,18,3800,,Oster
+Cafetera de goteo 5 tazas,Cafeteras,und,18,1500,,Black+Decker
+Cafetera de goteo 12 tazas con jarra de vidrio,Cafeteras,und,18,2400,,Hamilton Beach
+Cafetera de goteo 10 tazas,Cafeteras,und,18,2000,,Tecnomaster
+Cafetera de cápsulas Genio S,Cafeteras,und,18,6500,,Nescafé Dolce Gusto
+Cafetera de cápsulas Vertuo,Cafeteras,und,18,11500,,Nespresso
+Cafetera K-Mini de cápsulas,Cafeteras,und,18,6500,,Keurig
+Cafetera de espresso 15 bar,Cafeteras,und,18,7500,,Oster
+Cafetera de espresso con espumador,Cafeteras,und,18,9500,,Black+Decker
+Cafetera de greca eléctrica 6 tazas,Cafeteras,und,18,1800,,
+Greca de aluminio 6 tazas,Cafeteras,und,18,650,,
+Greca de aluminio 12 tazas,Cafeteras,und,18,950,,
+Greca de aluminio 3 tazas,Cafeteras,und,18,450,,
+Cafetera industrial 40 tazas,Cafeteras,und,18,6500,,Hamilton Beach
+Espumador de leche eléctrico,Cafeteras,und,18,1800,,
+Molino de café de muelas,Cafeteras,und,18,4500,,
+Plancha de vapor,Planchas y cuidado de ropa,und,18,1500,,Black+Decker
+Plancha de vapor con suela antiadherente,Planchas y cuidado de ropa,und,18,1300,,Black+Decker
+Plancha de vapor digital,Planchas y cuidado de ropa,und,18,2800,,Black+Decker
+Plancha de vapor con suela de cerámica,Planchas y cuidado de ropa,und,18,1900,,Oster
+Plancha de vapor clásica,Planchas y cuidado de ropa,und,18,1400,,Oster
+Plancha de vapor con apagado automático,Planchas y cuidado de ropa,und,18,1200,,Hamilton Beach
+Plancha de vapor y rocío,Planchas y cuidado de ropa,und,18,1100,,Tecnomaster
+Plancha seca,Planchas y cuidado de ropa,und,18,850,,
+Plancha de viaje,Planchas y cuidado de ropa,und,18,950,,
+Vaporizador de ropa vertical,Planchas y cuidado de ropa,und,18,3800,,Black+Decker
+Vaporizador de ropa de mano,Planchas y cuidado de ropa,und,18,2200,,Oster
+Mesa de planchar,Planchas y cuidado de ropa,und,18,1500,,
+Mesa de planchar de mesa,Planchas y cuidado de ropa,und,18,650,,
+Forro para mesa de planchar,Planchas y cuidado de ropa,und,18,350,,
+Máquina de coser,Planchas y cuidado de ropa,und,18,9500,,Singer
+Máquina de coser portátil,Planchas y cuidado de ropa,und,18,3500,,
+Máquina de coser industrial recta,Planchas y cuidado de ropa,und,18,28000,,
+Removedor de pelusas eléctrico,Planchas y cuidado de ropa,und,18,450,,
+Secador de pelo 1875 W,Cuidado personal,und,18,1800,,Conair
+Secador de pelo profesional 2000 W,Cuidado personal,und,18,3500,,Revlon
+Secador de pelo con difusor,Cuidado personal,und,18,1600,,Remington
+Cepillo secador voluminizador,Cuidado personal,und,18,3900,,Revlon
+Plancha de pelo de cerámica,Cuidado personal,und,18,1900,,Conair
+Plancha de pelo de titanio 1 pulgada,Cuidado personal,und,18,3800,,Remington
+Plancha de pelo profesional 1 1/4 pulgada,Cuidado personal,und,18,4500,,BaByliss
+Rizador de pelo 1 pulgada,Cuidado personal,und,18,1600,,Conair
+Cepillo alisador eléctrico,Cuidado personal,und,18,2200,,
+Secador de pelo de pedestal (casco),Cuidado personal,und,18,6500,,
+Máquina de cortar pelo,Cuidado personal,und,18,2800,,Wahl
+Máquina de cortar pelo profesional inalámbrica,Cuidado personal,und,18,6500,,Wahl
+Máquina de cortar pelo inalámbrica,Cuidado personal,und,18,3200,,Remington
+Patillera (trimmer),Cuidado personal,und,18,1800,,Wahl
+Afeitadora eléctrica,Cuidado personal,und,18,3500,,Philips
+Afeitadora eléctrica de láminas,Cuidado personal,und,18,4200,,Remington
+Recortadora de nariz y orejas,Cuidado personal,und,18,850,,Wahl
+Depiladora eléctrica,Cuidado personal,und,18,2800,,Philips
+Cepillo dental eléctrico,Cuidado personal,und,18,2200,,Oral-B
+Báscula de baño digital,Cuidado personal,und,18,1200,,
+Masajeador eléctrico,Cuidado personal,und,18,2500,,
+Tensiómetro digital de brazo,Cuidado personal,und,18,2800,,Omron
+Aspiradora de arrastre 1400 W,Limpieza del hogar,und,18,5500,,Black+Decker
+Aspiradora vertical,Limpieza del hogar,und,18,4500,,Black+Decker
+Aspiradora de mano recargable,Limpieza del hogar,und,18,3200,,Black+Decker
+Aspiradora de polvo y agua 4 galones,Limpieza del hogar,und,18,5200,,Black+Decker
+Aspiradora de polvo y agua 6 galones,Limpieza del hogar,und,18,6500,,Truper
+Aspiradora robot,Limpieza del hogar,und,18,9500,,Xiaomi
+Aspiradora robot con trapeador,Limpieza del hogar,und,18,18500,,Samsung
+Aspiradora inalámbrica,Limpieza del hogar,und,18,19500,,Samsung
+Aspiradora vertical sin bolsa,Limpieza del hogar,und,18,6500,,Midea
+Lavadora de presión eléctrica 1600 PSI,Limpieza del hogar,und,18,7500,,Black+Decker
+Lavadora de presión eléctrica 2000 PSI,Limpieza del hogar,und,18,9500,,Truper
+Mopa a vapor,Limpieza del hogar,und,18,4500,,Black+Decker
+Purificador de aire,Limpieza del hogar,und,18,6500,,
+Deshumidificador,Limpieza del hogar,und,18,12500,,Midea
+Lámpara mata mosquitos,Limpieza del hogar,und,18,950,,
+Raqueta mata mosquitos recargable,Limpieza del hogar,und,18,450,,
+Dispensador de agua frío y caliente de pie,Agua y calentadores,und,18,7500,,Tecnomaster
+Dispensador de agua frío y caliente con nevera,Agua y calentadores,und,18,10500,,Midea
+Dispensador de agua carga inferior,Agua y calentadores,und,18,14500,,Whirlpool
+Dispensador de agua de mesa,Agua y calentadores,und,18,4800,,
+Bomba eléctrica para botellón,Agua y calentadores,und,18,650,,
+Bomba manual para botellón,Agua y calentadores,und,18,250,,
+Calentador de agua eléctrico 10 galones,Agua y calentadores,und,18,8500,,
+Calentador de agua eléctrico 20 galones,Agua y calentadores,und,18,11500,,
+Calentador de agua eléctrico 40 galones,Agua y calentadores,und,18,19500,,
+Calentador de agua a gas 40 galones,Agua y calentadores,und,18,24500,,
+Calentador de agua instantáneo eléctrico,Agua y calentadores,und,18,4500,,
+Calentador de paso a gas,Agua y calentadores,und,18,14500,,
+Ducha eléctrica,Agua y calentadores,und,18,1500,,Lorenzetti
+Filtro de agua para grifo,Agua y calentadores,und,18,1500,,
+Purificador de agua de 5 etapas (ósmosis),Agua y calentadores,und,18,14500,,
+Bomba de agua 1/2 HP,Agua y calentadores,und,18,4800,,Pedrollo
+Bomba de agua 1 HP,Agua y calentadores,und,18,7500,,Pedrollo
+Presurizador de agua,Agua y calentadores,und,18,6500,,
+Tanque hidroneumático 20 galones,Agua y calentadores,und,18,6500,,
+Inversor 1000 W 12 V con cargador,Inversores y baterías,und,18,16500,,
+Inversor 1500 W 12 V con cargador,Inversores y baterías,und,18,22500,,
+Inversor 2000 W 24 V con cargador,Inversores y baterías,und,18,29500,,
+Inversor 3000 W 24 V con cargador,Inversores y baterías,und,18,38500,,
+Inversor 5000 W 48 V,Inversores y baterías,und,18,62000,,
+Inversor de onda pura 1500 W,Inversores y baterías,und,18,26500,,Xantrex
+Inversor de onda pura 2500 W,Inversores y baterías,und,18,42000,,Xantrex
+Inversor de onda pura 3600 W,Inversores y baterías,und,18,58000,,Victron
+Inversor híbrido solar 3 kW,Inversores y baterías,und,18,42000,,Growatt
+Inversor híbrido solar 5 kW,Inversores y baterías,und,18,58000,,Growatt
+Inversor híbrido solar 6 kW,Inversores y baterías,und,18,68000,,Deye
+Batería de inversor 6 V 225 Ah,Inversores y baterías,und,18,15500,,Trojan
+Batería de inversor 6 V 225 Ah de plomo ácido,Inversores y baterías,und,18,11500,,Bosch
+Batería de inversor 12 V 100 Ah,Inversores y baterías,und,18,14500,,
+Batería de inversor 12 V 200 Ah,Inversores y baterías,und,18,24500,,
+Batería de ciclo profundo 6 V 220 Ah,Inversores y baterías,und,18,11800,,
+Batería de litio 12 V 100 Ah,Inversores y baterías,und,18,28500,,
+Batería de litio 48 V 100 Ah,Inversores y baterías,und,18,115000,,
+Batería de gel 12 V 100 Ah,Inversores y baterías,und,18,16500,,
+Combo inversor 1500 W con 2 baterías,Inversores y baterías,und,18,48000,,
+Combo inversor 2000 W con 4 baterías,Inversores y baterías,und,18,78000,,
+Combo inversor 3000 W con 4 baterías,Inversores y baterías,und,18,88000,,
+Panel solar 450 W,Inversores y baterías,und,18,9500,,
+Panel solar 550 W,Inversores y baterías,und,18,11500,,
+Panel solar 100 W,Inversores y baterías,und,18,3500,,
+Controlador de carga solar 40 A,Inversores y baterías,und,18,3500,,
+Cable para baterías (par),Inversores y baterías,und,18,950,,
+Terminales para batería (par),Inversores y baterías,und,18,250,,
+Agua desmineralizada para baterías 1 galón,Inversores y baterías,und,18,150,,
+Planta eléctrica de gasolina 3500 W,Inversores y baterías,und,18,32000,,
+Planta eléctrica de gasolina 8000 W,Inversores y baterías,und,18,65000,,
+Planta eléctrica inverter 2000 W,Inversores y baterías,und,18,28000,,
+UPS 750 VA,Inversores y baterías,und,18,4500,,APC
+UPS 1500 VA,Inversores y baterías,und,18,9500,,APC
+Lámpara recargable LED,Inversores y baterías,und,18,650,,
+Bombillo recargable LED,Inversores y baterías,und,18,350,,
+Estación de energía portátil 500 Wh,Inversores y baterías,und,18,29000,,
+Extensión eléctrica 6 pies,"Extensiones, regletas y protectores",und,18,250,,
+Extensión eléctrica 9 pies,"Extensiones, regletas y protectores",und,18,300,,
+Extensión eléctrica 15 pies,"Extensiones, regletas y protectores",und,18,450,,
+Extensión eléctrica 25 pies,"Extensiones, regletas y protectores",und,18,650,,
+Extensión eléctrica 50 pies,"Extensiones, regletas y protectores",und,18,1100,,
+Extensión eléctrica gruesa 25 pies calibre 14,"Extensiones, regletas y protectores",und,18,1200,,
+Extensión eléctrica gruesa 50 pies calibre 12,"Extensiones, regletas y protectores",und,18,2400,,
+Extensión eléctrica de carrete 25 m,"Extensiones, regletas y protectores",und,18,2800,,
+Regleta 6 tomas,"Extensiones, regletas y protectores",und,18,350,,
+Regleta 6 tomas con protector,"Extensiones, regletas y protectores",und,18,650,,
+Regleta 8 tomas con USB,"Extensiones, regletas y protectores",und,18,950,,
+Regleta 12 tomas con protector,"Extensiones, regletas y protectores",und,18,1500,,
+Regleta de torre con USB,"Extensiones, regletas y protectores",und,18,1800,,
+Protector de voltaje para nevera,"Extensiones, regletas y protectores",und,18,1200,,
+Protector de voltaje para TV y equipos,"Extensiones, regletas y protectores",und,18,950,,
+Protector de voltaje para lavadora,"Extensiones, regletas y protectores",und,18,1200,,
+Protector de voltaje 220 V,"Extensiones, regletas y protectores",und,18,1800,,
+Protector de voltaje de tablero,"Extensiones, regletas y protectores",und,18,4500,,
+Regulador de voltaje 1000 VA,"Extensiones, regletas y protectores",und,18,2800,,
+Regulador de voltaje 2000 VA,"Extensiones, regletas y protectores",und,18,4500,,
+Adaptador de 3 a 2 patas,"Extensiones, regletas y protectores",und,18,40,,
+Adaptador múltiple de 3 tomas,"Extensiones, regletas y protectores",und,18,80,,
+Adaptador de viaje universal,"Extensiones, regletas y protectores",und,18,450,,
+Temporizador de enchufe,"Extensiones, regletas y protectores",und,18,450,,
+Enchufe inteligente WiFi,"Extensiones, regletas y protectores",und,18,850,,
+Cable de corriente para equipos,"Extensiones, regletas y protectores",und,18,250,,
+Cargador USB de pared doble,"Extensiones, regletas y protectores",und,18,450,,
+Tomacorriente doble,"Extensiones, regletas y protectores",und,18,150,,
+Filtro de agua para nevera,Repuestos y accesorios,und,18,2200,,Samsung
+Filtro de agua para nevera side by side,Repuestos y accesorios,und,18,2100,,LG
+Filtro de agua para nevera universal,Repuestos y accesorios,und,18,1200,,
+Manguera de entrada para lavadora,Repuestos y accesorios,und,18,450,,
+Manguera de desagüe para lavadora,Repuestos y accesorios,und,18,350,,
+Base para lavadora con ruedas,Repuestos y accesorios,und,18,1500,,
+Base para nevera con ruedas,Repuestos y accesorios,und,18,1500,,
+Forro para lavadora,Repuestos y accesorios,und,18,650,,
+Forro para microondas,Repuestos y accesorios,und,18,350,,
+Manguera de gas con regulador,Repuestos y accesorios,und,18,650,,
+Regulador de gas para estufa,Repuestos y accesorios,und,18,450,,
+Tanque de gas 25 lb,Repuestos y accesorios,und,18,3500,,
+Tanque de gas 50 lb,Repuestos y accesorios,und,18,5500,,
+Tanque de gas 100 lb,Repuestos y accesorios,und,18,9500,,
+Quemador para estufa,Repuestos y accesorios,und,18,450,,
+Termostato para nevera,Repuestos y accesorios,und,18,950,,
+Capacitor para aire acondicionado,Repuestos y accesorios,und,18,650,,
+Motor de lavadora semiautomática,Repuestos y accesorios,und,18,3500,,
+Correa para lavadora,Repuestos y accesorios,und,18,350,,
+Bomba de desagüe para lavadora,Repuestos y accesorios,und,18,1500,,
+Platillo de microondas,Repuestos y accesorios,und,18,650,,
+Limpiador de acero inoxidable,Repuestos y accesorios,und,18,350,,
+Descalcificador para cafetera,Repuestos y accesorios,und,18,350,,
+Desodorizante para nevera,Repuestos y accesorios,und,18,250,,
+Instalación de aire acondicionado split hasta 12.000 BTU,Servicios,servicio,18,4500,,
+Instalación de aire acondicionado split 18.000-24.000 BTU,Servicios,servicio,18,6500,,
+Mantenimiento de aire acondicionado,Servicios,servicio,18,2500,,
+Instalación de inversor,Servicios,servicio,18,3500,,
+Instalación de televisor en pared,Servicios,servicio,18,1500,,
+Instalación de lavadora,Servicios,servicio,18,800,,
+Instalación de calentador de agua,Servicios,servicio,18,2500,,
+Entrega a domicilio en la ciudad,Servicios,servicio,18,500,,
+Entrega a domicilio fuera de la ciudad,Servicios,servicio,18,1500,,
+Garantía extendida 1 año,Servicios,servicio,18,,,
+Revisión técnica de electrodoméstico,Servicios,servicio,18,800,,
+Recarga de gas de aire acondicionado,Servicios,servicio,18,3500,,
