@@ -112,6 +112,8 @@ fun main() {
             window.minimumSize = java.awt.Dimension(420, 640)
             awtWindow = window
             platform.mainWindow = window
+            // Que la ventana nunca pase por debajo de la barra de tareas (tapaba el "+" del Catálogo y otros botones).
+            LaunchedEffect(Unit) { com.vitrinapos.platform.WorkArea.keepInside(window) { full } }
             // En pantalla completa la ventana ocupa toda la pantalla donde está (con la barra de tareas y los bordes).
             LaunchedEffect(full) {
                 if (!full || native) return@LaunchedEffect
