@@ -138,10 +138,48 @@ object Condition {
     fun format(m: Map<String, String>): String = m.filterValues { it != UNKNOWN }.entries.joinToString(";") { "${it.key}=${it.value}" }
 
     fun summary(text: String): String = parse(text).entries.joinToString(" · ") { (k, v) -> if (v == OK) "✓ $k" else "✕ $k" }
+
+    /** Lo que llega con daño y lo que funciona (en el orden en que se marcó). */
+    fun damaged(text: String): List<String> = parse(text).filterValues { it == BAD }.keys.toList()
+    fun working(text: String): List<String> = parse(text).filterValues { it == OK }.keys.toList()
 }
 
 object Accessories {
     val all = listOf("SIM", "Memoria", "Funda", "Cargador", "Cable", "Caja", "Lápiz", "Batería")
+
+    fun parse(text: String): List<String> = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    fun format(list: Collection<String>): String = list.joinToString(",")
+}
+
+/**
+ * "+ Otro" en Recibir equipo: lo que el taller escribe a mano (un punto de cómo llega o un accesorio).
+ * Se guarda igual que los de siempre (en conditionText y accessories), así que lo ven también las versiones de antes.
+ * Los que se recuerdan van en la configuración del negocio, uno por línea.
+ */
+object RepairExtras {
+    const val MAX_LEN = 30
+    const val MAX_REMEMBERED = 30
+
+    /** El nombre limpio: sin los signos con que se guarda la lista (; = , |) ni saltos de línea. Vacío = no sirve. */
+    fun clean(text: String): String =
+        text.replace(Regex("[;=,|\\n\\r\\t]+"), " ").replace(Regex("\\s+"), " ").trim().take(MAX_LEN).trim()
+
+    fun parse(text: String): List<String> = text.lines().map { clean(it) }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+
+    fun format(list: List<String>): String = list.map { clean(it) }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(MAX_REMEMBERED).joinToString("\n")
+
+    /** Agrega a la lista recordada (si no estaba, sin fijarse en mayúsculas). */
+    fun remember(stored: String, item: String): String {
+        val list = parse(stored)
+        val c = clean(item)
+        if (c.isEmpty() || list.any { it.equals(c, true) }) return format(list)
+        return format(list + c)
+    }
+
+    fun forget(stored: String, item: String): String = format(parse(stored).filterNot { it.equals(item, true) })
+
+    /** Si ya está entre los de siempre o los recordados (sin fijarse en mayúsculas), el nombre que ya existe. */
+    fun existing(item: String, vararg lists: List<String>): String? = lists.asSequence().flatten().firstOrNull { it.equals(clean(item), true) }
 }
 
 object UnlockTypes {
@@ -185,8 +223,74 @@ val RepairOrder.code: String get() = repairCode(number)
 val RepairOrder.deviceName: String get() = listOf(brand, model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { DeviceTypes.label(deviceType) }
 val RepairOrder.photoList: List<String> get() = photos.split(',').filter { it.isNotBlank() }
 
-/** Lee el número de una orden desde el QR o el texto "REP-0042". */
+/** Lee el número de una orden desde el QR o el texto "REP-0042", o desde el enlace del QR del recibo (ver [RepairLink]). */
 fun parseRepairCode(text: String): Long? = Regex("""(?i)^\s*REP-?(\d{1,8})\s*$""").find(text)?.groupValues?.get(1)?.toLongOrNull()
+    ?: RepairLink.parse(text)?.number
+
+/**
+ * Enlace de cada orden para que el cliente vea cómo va su reparación sin escribir nada:
+ * <dirección>/equipo/<negocio>.<firma del negocio>/<REP-0003>.<firma de la orden>.
+ * Las firmas salen de la llave del taller ([AppSettings.repairKey], que crea la nube): con un enlace no se puede
+ * armar el de otra orden ni el de otro negocio. Solo en la nube (un negocio sin nube no tiene página pública).
+ */
+object RepairLink {
+    private fun hmac(key: String, text: String): String {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(key.toByteArray(), "HmacSHA256"))
+        return mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Una llave que sirve: la crea la nube con 32 letras y números. */
+    fun usable(key: String) = key.length >= 16
+
+    fun bizSig(key: String) = hmac(key, "equipo-negocio").take(10)
+    fun orderSig(key: String, number: Long) = hmac(key, "equipo-orden:" + repairCode(number)).take(12)
+
+    fun path(biz: Long, key: String, number: Long): String = "/equipo/$biz.${bizSig(key)}/${repairCode(number)}.${orderSig(key, number)}"
+    fun url(base: String, biz: Long, key: String, number: Long): String = base.trimEnd('/') + path(biz, key, number)
+
+    data class Parsed(val biz: Long, val bizSig: String, val number: Long, val orderSig: String)
+
+    /**
+     * Lee un enlace de orden (completo o solo la parte de /equipo/…). Acepta los signos cambiados por un lector
+     * con el teclado en otro idioma (/ por -, : por Ñ…): solo se fija en las letras y números.
+     */
+    fun parse(text: String): Parsed? {
+        val m = Regex("""(?i)equipo[^0-9a-z]+(\d{1,12})[^0-9a-z]([0-9a-f]{10})[^0-9a-z]+REP[^0-9a-z]?(\d{1,8})[^0-9a-z]([0-9a-f]{12})(?![0-9a-z])""").find(text) ?: return null
+        val (biz, bs, n, os) = m.destructured
+        return Parsed(biz.toLongOrNull() ?: return null, bs.lowercase(), n.toLongOrNull() ?: return null, os.lowercase())
+    }
+
+    /** El enlace es de verdad de ese negocio y de esa orden. */
+    fun valid(key: String, p: Parsed): Boolean = usable(key) &&
+        java.security.MessageDigest.isEqual(bizSig(key).toByteArray(), p.bizSig.toByteArray()) &&
+        java.security.MessageDigest.isEqual(orderSig(key, p.number).toByteArray(), p.orderSig.toByteArray())
+
+    /** Los 4 pasos que ve el cliente: Recibido → En proceso → Listo → Entregado (0 a 3), según el tipo del estado. */
+    val steps = listOf("Recibido", "En proceso", "Listo", "Entregado")
+
+    fun step(status: String, kind: StatusKind): Int = when (kind) {
+        StatusKind.WORK, StatusKind.WAIT -> if (status == RepairStatus.RECEIVED) 0 else 1
+        StatusKind.READY, StatusKind.NOT_REPAIRED -> 2
+        StatusKind.DELIVERED -> 3
+    }
+}
+
+/**
+ * Lo que ve el cliente en la página de su orden: el negocio, el equipo, el código, el estado y las fechas.
+ * Nunca su nombre, su teléfono, los precios ni las notas.
+ */
+@Serializable
+data class RepairPublicOut(
+    val business: String,
+    val device: String,
+    val code: String,
+    val status: String,
+    val step: Int,
+    val kind: String,
+    val estimated: String = "",
+    val updated: String = "",
+)
 
 /** Días que lleva listo esperando que lo retiren (0 si no está listo). */
 fun RepairOrder.daysWaiting(now: Long = Time.now()): Int =

@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +46,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -53,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +68,7 @@ import com.vitrinapos.data.AppSettings
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PaymentMethods
+import com.vitrinapos.data.Permission
 import com.vitrinapos.data.RepairStatus
 import com.vitrinapos.data.StatusDef
 import com.vitrinapos.data.StatusKind
@@ -259,7 +266,22 @@ suspend fun printDelivery(app: AppState, saleId: Long, repairId: Long) {
 object RepairMessages {
     data class Option(val title: String, val text: String)
 
-    fun options(s: AppSettings, r: RepairOrder): List<Option> {
+    /** Línea con el enlace de la orden ("Mira cómo va tu reparación"), separada del texto por una línea en blanco. */
+    fun linkLine(link: String?): String = if (link == null) "" else "\n\n📲 Mira cómo va tu reparación: $link"
+
+    /**
+     * "Recibimos tu equipo". Con [link] (negocio en la nube): el enlace y que puede escanear el QR del recibo.
+     * Sin enlace, el texto de siempre.
+     */
+    fun received(name: String, shop: String, dev: String, code: String, eta: String?, link: String?): String =
+        if (link == null) "Hola $name, te saluda $shop. Recibimos tu $dev con la orden $code. Te avisaremos cuando esté listo." +
+            (eta?.let { " Entrega estimada: $it." } ?: "")
+        else "Hola $name, te saluda $shop. Recibimos tu $dev con la orden $code." + (eta?.let { " Entrega estimada: $it." } ?: "") +
+            "\n\n📲 Mira cómo va tu reparación en cualquier momento:\n$link" +
+            "\n\nTambién puedes escanear el código QR de tu recibo con la cámara del celular. Te avisaremos cuando esté listo."
+
+    /** [link]: el enlace público de la orden (null si el negocio no está en la nube o tiene la consulta apagada). */
+    fun options(s: AppSettings, r: RepairOrder, link: String? = null): List<Option> {
         val name = r.clientName.split(' ').first()
         val shop = s.businessName.ifBlank { "el taller" }
         val sym = s.currencySymbol
@@ -267,10 +289,11 @@ object RepairMessages {
         val balance = (r.estimate - r.deposit).coerceAtLeast(0)
         val list = mutableListOf<Option>()
         val k = RepairStatus.kind(r.status)
+        val more = linkLine(link)
         if (k == StatusKind.READY) list += Option(
             "Ya está listo",
             "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) ya está listo para retirar." +
-                (if (balance > 0) " Saldo pendiente: ${Money.format(balance, sym)}." else "") + " ¡Te esperamos!",
+                (if (balance > 0) " Saldo pendiente: ${Money.format(balance, sym)}." else "") + " ¡Te esperamos!" + more,
         )
         if (k == StatusKind.NOT_REPAIRED) list += Option(
             "No se pudo reparar",
@@ -280,11 +303,16 @@ object RepairMessages {
         if (r.status == RepairStatus.APPROVAL || k == StatusKind.WAIT || r.status == RepairStatus.DIAGNOSIS) list += Option(
             "Presupuesto para aprobar",
             "Hola $name, te saluda $shop. Ya revisamos tu $dev (orden ${r.code})." +
-                (if (r.estimate > 0) " La reparación cuesta ${Money.format(r.estimate, sym)}." else "") + " ¿Nos confirmas si la hacemos?",
+                (if (r.estimate > 0) " La reparación cuesta ${Money.format(r.estimate, sym)}." else "") + " ¿Nos confirmas si la hacemos?" + more,
         )
         if (r.status == RepairStatus.PARTS) list += Option(
             "Esperando repuesto",
-            "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) está esperando un repuesto. Te avisamos en cuanto llegue.",
+            "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) está esperando un repuesto. Te avisamos en cuanto llegue." + more,
+        )
+        // Va avanzando (diagnóstico, reparación o un estado propio del taller): cómo va, con el enlace.
+        if (RepairStatus.isPending(r.status) && r.status != RepairStatus.RECEIVED && r.status != RepairStatus.PARTS && r.status != RepairStatus.APPROVAL) list += Option(
+            "Cómo va",
+            "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) está: ${RepairStatus.label(r.status).lowercase()}. Te avisaremos cuando esté listo." + more,
         )
         if (RepairStatus.isReady(r.status) && r.daysWaiting() >= 7) list += Option(
             "Recordatorio para retirar",
@@ -293,8 +321,7 @@ object RepairMessages {
         )
         if (RepairStatus.isPending(r.status)) list += Option(
             "Recibimos tu equipo",
-            "Hola $name, te saluda $shop. Recibimos tu $dev con la orden ${r.code}. Te avisaremos cuando esté listo." +
-                (r.estimatedAt?.let { " Entrega estimada: ${Time.date(it)}." } ?: ""),
+            received(name, shop, dev, r.code, r.estimatedAt?.let { Time.date(it) }, link),
         )
         if (RepairStatus.isClosed(r.status)) list += Option(
             "Gracias",
@@ -304,35 +331,76 @@ object RepairMessages {
     }
 }
 
+/**
+ * Teléfono para el aviso: el del cliente registrado; si no tiene, el que se escribió en la orden.
+ * [askSave]: el cliente registrado no tiene teléfono y se escribió uno válido: se ofrece guardarlo.
+ */
+object RepairPhone {
+    fun initial(clientPhone: String?, orderPhone: String): String = clientPhone?.takeIf { it.isNotBlank() } ?: orderPhone
+    fun askSave(hasClient: Boolean, clientPhone: String?, typed: String, country: String): Boolean =
+        hasClient && clientPhone.isNullOrBlank() && whatsappNumber(typed, country) != null
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WhatsAppDialog(r: RepairOrder, onDismiss: () -> Unit) {
     val app = LocalAppState.current
     val s = app.settings
     val scope = rememberSafeScope()
-    val options = remember(r) { RepairMessages.options(s, r) }
+    // Sin la llave de los enlaces todavía, se pide a la nube: el mensaje se completa solo cuando llega.
+    LaunchedEffect(Unit) { app.ensureRepairKey() }
+    val link = app.repairStatusLink(r.number)
+    val options = remember(r, link, s.businessName) { RepairMessages.options(s, r, link) }
     var choice by remember { mutableStateOf(0) }
+    var edited by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(options.firstOrNull()?.text ?: "") }
+    LaunchedEffect(options) { if (!edited) text = options.getOrNull(choice)?.text ?: options.firstOrNull()?.text.orEmpty() }
+    // El teléfono del cliente registrado (o el de la orden).
+    val client by produceState<com.vitrinapos.db.Client?>(null, r.clientId) { value = r.clientId?.let { app.repo.clientById(it) } }
     var phone by remember { mutableStateOf(r.clientPhone) }
+    var phoneTouched by remember { mutableStateOf(false) }
+    LaunchedEffect(client) { if (!phoneTouched) phone = RepairPhone.initial(client?.phone, r.clientPhone) }
+    val canEditClient = listOf(Permission.CLIENTS, Permission.SELL, Permission.WORKSHOP).any { app.can(it) }
+    val offerSave = canEditClient && RepairPhone.askSave(client != null, client?.phone, phone, s.whatsappCountry)
+    var saveIt by remember { mutableStateOf(true) }
     val number = whatsappNumber(phone, s.whatsappCountry)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Avisar por WhatsApp") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextInput(phone, { phone = it }, "Teléfono", error = if (number == null) "Escribe el número del cliente" else null)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        options.forEachIndexed { i, o ->
-                            com.vitrinapos.ui.components.FlatFilterChip(selected = choice == i, onClick = { choice = i; text = o.text }, label = { Text(o.title) }, shape = RoundedCornerShape(10.dp))
-                        }
+                TextInput(phone, { phone = it; phoneTouched = true }, "Teléfono", keyboard = KeyboardType.Phone,
+                    error = if (number == null) "Escribe el número del cliente" else null)
+                if (offerSave) client?.let { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { saveIt = !saveIt }.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(saveIt, { saveIt = it })
+                        Text("Guardar este número en ${c.name}", fontSize = 14.sp, modifier = Modifier.weight(1f))
                     }
                 }
-                TextInput(text, { text = it }, "Mensaje", singleLine = false, minLines = 4)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    options.forEachIndexed { i, o ->
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = choice == i, onClick = { choice = i; text = o.text; edited = false },
+                            label = { Text(o.title) }, shape = RoundedCornerShape(10.dp))
+                    }
+                }
+                TextInput(text, { text = it; edited = true }, "Mensaje", singleLine = false, minLines = 6)
+                if (link == null && app.graph.inCloud && s.repairOnline) Text(
+                    "El enlace para ver cómo va la reparación se agrega solo cuando hay conexión con la nube.", fontSize = 12.sp, color = AppTheme.extra.muted,
+                )
             }
         },
         confirmButton = {
             TextButton(enabled = number != null && text.isNotBlank(), onClick = {
                 val url = "https://wa.me/$number?text=" + URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+                val c = client
+                if (offerSave && saveIt && c != null) scope.launch {
+                    runCatching { app.repo.saveClient(c.id, c.name, phone.trim(), c.email, c.docId, c.address, c.notes) }
+                        .onSuccess { app.toast("Número guardado en ${c.name}") }
+                        .onFailure { app.toast("No se pudo guardar el número: ${it.message}") }
+                }
                 if (app.platform.openUrl(url)) {
                     scope.launch { app.repo.setRepairStatus(r.id, r.status, "Aviso por WhatsApp: ${options.getOrNull(choice)?.title ?: "mensaje"}") }
                     onDismiss()

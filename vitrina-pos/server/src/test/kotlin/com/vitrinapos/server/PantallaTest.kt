@@ -3,6 +3,8 @@ package com.vitrinapos.server
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.CustomerTv
 import com.vitrinapos.data.Op
+import com.vitrinapos.data.RepairLink
+import com.vitrinapos.data.RepairPublicOut
 import com.vitrinapos.data.SaleInsurance
 import com.vitrinapos.net.DeviceCredentials
 import com.vitrinapos.net.OpRequest
@@ -523,5 +525,96 @@ class PantallaTest {
         val id2 = PantallaTv(server).repairPath(s.biz, repo.currentSettings().tvKey).substringAfterLast('/')
         repeat(PantallaTv.REPAIR_TRIES) { c.get("/v1/equipo/$id2/REP-0001") { header("X-Forwarded-For", "10.2.2.2") } }
         assertEquals(HttpStatusCode.TooManyRequests, c.get("/v1/equipo/$id2/REP-0001") { header("X-Forwarded-For", "10.2.2.2") }.status)
+    }
+
+    @Test
+    fun enlaceDeCadaOrden() = testApplication {
+        val c = api()
+        val s = c.business("orden@celulares.com", "Bladi Tech Celular", "PHONES")
+        val repo = server.tenants.repo(s.biz)
+        val rid = repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Juan Pérez", clientPhone = "8095551234", brand = "Apple", model = "XS Max",
+            serial = "IMEI-998877", problem = "Pantalla rota", unlockCode = "1379", notes = "Cliente difícil", estimate = 450000,
+            estimatedAt = System.currentTimeMillis() + 2 * 86_400_000L), "Efectivo", "Caja 1", null, "Dueño")).toString().toLong()
+        repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Ana Gómez", brand = "Samsung", model = "A54", problem = "No carga"), "Efectivo", "Caja 1", null, "Dueño"))
+
+        // La llave la crea la nube (con la TV apagada y sin la pantalla en el plan) y no cambia al pedirla otra vez.
+        assertTrue(Modules.TV !in server.entitlements(s.biz).modules)
+        assertEquals("", repo.currentSettings().repairKey)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/taller/enlace", mapOf<String, String>(), s.token, s.user).status)
+        val key = repo.currentSettings().repairKey
+        assertTrue(RepairLink.usable(key), key)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/taller/enlace", mapOf<String, String>(), s.token, s.user).status)
+        assertEquals(key, repo.currentSettings().repairKey)
+        // Un equipo no la puede cambiar ni borrar (los recibos impresos dejarían de servir).
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("repairKey" to "otra-llave-de-mentira-123456"))).status)
+        assertEquals(key, repo.currentSettings().repairKey)
+
+        val path = RepairLink.path(s.biz, key, 1)
+        val (id, order) = path.removePrefix("/equipo/").split('/')
+        suspend fun get(i: String = id, o: String = order, ip: String = "10.3.3.3") = c.get("/v1/equipo-orden/$i/$o") { header("X-Forwarded-For", ip) }
+        // La página y su programa.
+        val page = c.get(path)
+        assertEquals(HttpStatusCode.OK, page.status)
+        assertTrue("orden.js" in page.bodyAsText())
+        assertEquals(HttpStatusCode.OK, c.get("/tv-app/orden.js").status)
+        // El estado: el negocio, el equipo, el código, el paso y las fechas, sin datos personales.
+        val r = get()
+        assertEquals(HttpStatusCode.OK, r.status, r.bodyAsText())
+        val text = r.bodyAsText()
+        val out = json.decodeFromString(RepairPublicOut.serializer(), text)
+        assertEquals("Bladi Tech Celular", out.business)
+        assertEquals("Apple XS Max", out.device)
+        assertEquals("REP-0001", out.code)
+        assertEquals(0, out.step)
+        assertTrue(out.estimated.isNotBlank() && out.updated.isNotBlank(), text)
+        listOf("Juan", "Pérez", "8095551234", "IMEI", "Pantalla rota", "1379", "Cliente difícil", "4500", "Ana").forEach { assertFalse(it in text, "no debe salir: $it") }
+        System.getenv("TALLER_SHOTS")?.let { java.io.File(it).apply { mkdirs() }.resolve("orden.json").writeText(text) }
+        // Pasos: en proceso, listo y entregado.
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.REPAIRING, "Cambio de pantalla", "Dueño"))
+        get().body<RepairPublicOut>().let { assertEquals(1, it.step); assertEquals("En reparación", it.status) }
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.READY, "", "Dueño"))
+        get().body<RepairPublicOut>().let { assertEquals(2, it.step); assertEquals("", it.estimated) }
+
+        // Otra firma, otra orden con la misma firma u otro negocio: nada (y el mismo mensaje, sin decir qué falló).
+        val bad = order.dropLast(1) + (if (order.last() == '0') '1' else '0')
+        assertEquals(HttpStatusCode.NotFound, get(o = bad).status)
+        assertEquals(HttpStatusCode.NotFound, get(o = "REP-0002." + order.substringAfter('.')).status)
+        assertEquals(HttpStatusCode.NotFound, get(i = "${s.biz}.0000000000").status)
+        assertEquals(HttpStatusCode.NotFound, get(i = "999.${id.substringAfter('.')}").status)
+        assertEquals(HttpStatusCode.NotFound, get(o = "REP-0001").status)
+        // La segunda orden, con su propio enlace.
+        val second = RepairLink.path(s.biz, key, 2).substringAfterLast('/')
+        assertEquals("Samsung A54", get(o = second).body<RepairPublicOut>().device)
+
+        // Apagada en Configuración → Taller.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("repairOnline" to "false"))).status)
+        val off = get()
+        assertEquals(HttpStatusCode.Gone, off.status)
+        assertTrue("apagó" in off.bodyAsText())
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("repairOnline" to "true"))).status)
+        // Un plan sin el taller.
+        val plan = server.entitlements(s.biz).plan
+        server.control.setPlanModule(plan, Modules.WORKSHOP, false)
+        val noPlan = get()
+        assertEquals(HttpStatusCode.Gone, noPlan.status)
+        assertTrue("plan" in noPlan.bodyAsText())
+        server.control.setPlanModule(plan, Modules.WORKSHOP, true)
+        assertEquals(HttpStatusCode.OK, get().status)
+
+        // El enlace de la TV sigue sirviendo (con la TV encendida).
+        server.control.addExtraModule(s.biz, Modules.TV, 0)
+        c.link(s)
+        val tvId = PantallaTv(server).repairPath(s.biz, repo.currentSettings().tvKey).substringAfterLast('/')
+        assertEquals(HttpStatusCode.OK, c.get("/v1/equipo/$tvId/REP-0001") { header("X-Forwarded-For", "10.4.4.4") }.status)
+        assertEquals(HttpStatusCode.OK, c.get("/equipo/$tvId").status)
+        // Y el de la orden no depende de la TV: al apagarla sigue igual.
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/tv/enlace/apagar", mapOf<String, String>(), s.token, s.user).status)
+        assertEquals("", repo.currentSettings().tvKey)
+        assertEquals(HttpStatusCode.OK, get().status)
+
+        // Pocos intentos por dirección.
+        repeat(PantallaTv.REPAIR_TRIES) { get(ip = "10.5.5.5") }
+        assertEquals(HttpStatusCode.TooManyRequests, get(ip = "10.5.5.5").status)
+        assertEquals(HttpStatusCode.OK, get(ip = "10.6.6.6").status)
     }
 }

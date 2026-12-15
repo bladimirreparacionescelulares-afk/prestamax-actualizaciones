@@ -10,7 +10,9 @@ import com.vitrinapos.db.AppUser
 object OpRules {
     /** Permiso que necesita el usuario para la operación (null = cualquiera que haya entrado). */
     fun permissionFor(op: Op): List<Permission>? = when (op) {
-        is Op.SaveSettings -> listOf(Permission.SETTINGS)
+        // Los "+ Otro" que se recuerdan en Recibir equipo los guarda también quien trabaja en el taller.
+        is Op.SaveSettings -> if (op.values.isNotEmpty() && op.values.keys.all { it in AppSettings.WORKSHOP_KEYS }) listOf(Permission.SETTINGS, Permission.WORKSHOP)
+            else listOf(Permission.SETTINGS)
         is Op.SaveInsurer -> listOf(Permission.SETTINGS)
         is Op.SaveLot -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Op.RemoveLot -> listOf(Permission.ADJUST_STOCK)
@@ -269,7 +271,9 @@ object OpRules {
             is Op.PrintCarnet -> op.copy(by = name)
             is Op.VoidPunch -> op.copy(by = name)
             // El certificado de la nube y sus copias los anota solo la nube (un equipo solo puede vaciar la lista de copias).
-            is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && k != "punchKey" && k != "ponchadores" && (k != "fiscalCertCopies" || v.isEmpty()) })
+            // La llave de los enlaces del taller también: si un equipo la cambiara, los recibos ya impresos dejarían de servir.
+            is Op.SaveSettings -> op.copy(values = op.values.filter { (k, v) -> k != "fiscalCloudCert" && k != "payAccounts" && k != "punchKey" && k != "ponchadores" &&
+                k != "repairKey" && (k != "fiscalCertCopies" || v.isEmpty()) })
             else -> op
         }
     }

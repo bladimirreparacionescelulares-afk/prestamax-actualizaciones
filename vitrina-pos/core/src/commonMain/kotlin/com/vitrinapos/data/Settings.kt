@@ -280,6 +280,13 @@ data class AppSettings(
     val fiscalCertCopies: String = "",
     val whatsappCountry: String = "1",
     val repairTerms: String = "Presente este comprobante para retirar su equipo. No nos hacemos responsables por la información guardada en el equipo.",
+    /** Consulta en línea del estado de cada orden (enlace del WhatsApp y QR del recibo). Solo en la nube. */
+    val repairOnline: Boolean = true,
+    /** Llave con que se firman los enlaces de las órdenes (la crea solo la nube; ver RepairLink). */
+    val repairKey: String = "",
+    /** Puntos de "Cómo llega el equipo" y accesorios que el taller agregó con "+ Otro" para los próximos equipos (uno por línea). */
+    val repairCustomChecks: String = "",
+    val repairCustomAccessories: String = "",
     // Etiquetas (propias de cada equipo, según su etiquetadora)
     val labelTemplate: String = "PRICE_QR",
     val labelW: Float = 50f,
@@ -487,6 +494,10 @@ data class AppSettings(
         "repairWarrantyDays" to repairWarrantyDays.toString(),
         "repairAbandonDays" to repairAbandonDays.toString(),
         "repairTerms" to repairTerms,
+        "repairOnline" to repairOnline.toString(),
+        "repairKey" to repairKey,
+        "repairCustomChecks" to repairCustomChecks,
+        "repairCustomAccessories" to repairCustomAccessories,
         "repairStatuses" to repairStatuses,
         "requireCash" to requireCash.toString(),
         "maxDiscountPct" to maxDiscountPct.toString(),
@@ -531,6 +542,9 @@ data class AppSettings(
     )
 
     companion object {
+        /** Lo que guarda quien recibe equipos en el taller sin permiso de Configuración: los "+ Otro" que se recuerdan. */
+        val WORKSHOP_KEYS = setOf("repairCustomChecks", "repairCustomAccessories")
+
         /** Ajustes propios de cada equipo: no se comparten por la red. */
         val LOCAL_KEYS = setOf(
             "printerId", "printerName", "printerLink", "paperWidthMm", "ticketAscii", "autoPrint", "openDrawer",
@@ -590,6 +604,10 @@ data class AppSettings(
                 repairWarrantyDays = i("repairWarrantyDays", d.repairWarrantyDays),
                 repairAbandonDays = i("repairAbandonDays", d.repairAbandonDays),
                 repairTerms = s("repairTerms", d.repairTerms),
+                repairOnline = b("repairOnline", d.repairOnline),
+                repairKey = s("repairKey", d.repairKey),
+                repairCustomChecks = s("repairCustomChecks", d.repairCustomChecks),
+                repairCustomAccessories = s("repairCustomAccessories", d.repairCustomAccessories),
                 repairStatuses = m["repairStatuses"] ?: d.repairStatuses,
                 requireCash = b("requireCash", d.requireCash),
                 maxDiscountPct = i("maxDiscountPct", d.maxDiscountPct),

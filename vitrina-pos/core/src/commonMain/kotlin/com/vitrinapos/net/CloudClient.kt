@@ -524,6 +524,9 @@ class CloudClient(
     suspend fun bookingBase(): String = get("/v1/reservas-base", kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer()))["url"].orEmpty()
         .ifBlank { baseUrl.trimEnd('/') + "/reservas" }
 
+    /** Pide a la nube la llave de los enlaces del taller (la crea una sola vez; llega a los equipos con la configuración). */
+    suspend fun ensureRepairKey() { send("POST", "/v1/taller/enlace", "{}", timeoutMs = 8_000, watch = false) }
+
     // ---------- Pantalla para clientes (todos los negocios que venden productos) ----------
 
     /** El código de la TV: [create] lo da si no hay (y [renew] lo cambia: el anterior deja de servir). */

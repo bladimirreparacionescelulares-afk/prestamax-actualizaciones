@@ -491,6 +491,13 @@ fun SettingsScreen(section: String? = null) {
                 TextInput(d.repairAbandonDays.toString(), { d = d.copy(repairAbandonDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) }, "Días para considerar un equipo abandonado", keyboard = KeyboardType.Number)
                 TextInput(d.repairTerms, { d = d.copy(repairTerms = it) }, "Condiciones del comprobante de recepción", singleLine = false, minLines = 3)
                 TextInput(d.whatsappCountry, { d = d.copy(whatsappCountry = it.filter(Char::isDigit).take(4)) }, "Código de país para WhatsApp (1 = Rep. Dominicana)", keyboard = KeyboardType.Number)
+                SwitchRow(
+                    "Consulta en línea del estado",
+                    if (app.graph.inCloud) "Tus clientes ven cómo va su equipo con el enlace del WhatsApp o el QR del recibo (sin sus datos ni precios)"
+                    else "Necesita la nube: sin nube, el recibo lleva solo el código de la orden",
+                    d.repairOnline,
+                ) { d = d.copy(repairOnline = it) }
+                RememberedExtras(d.repairCustomChecks, d.repairCustomAccessories, { d = d.copy(repairCustomChecks = it) }, { d = d.copy(repairCustomAccessories = it) })
                 AppCard(onClick = { app.open(Screen.RepairStatuses) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

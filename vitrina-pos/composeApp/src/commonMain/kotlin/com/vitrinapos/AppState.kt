@@ -1231,6 +1231,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val tvLive by lazy { TvLive(this) }
 
     var bookingBaseUrl by mutableStateOf("")
+    /** Ya se pidió a la nube la llave de los enlaces del taller en esta apertura (ver ensureRepairKey). */
+    var repairKeyAsked = false
     suspend fun loadBookingBase() { graph.cloud?.let { c -> runCatching { c.bookingBase() }.getOrNull()?.let { bookingBaseUrl = it } } }
 
     /** Enlace del seguimiento en vivo de un ticket del lavadero (para el QR del ticket y el aviso por WhatsApp). */

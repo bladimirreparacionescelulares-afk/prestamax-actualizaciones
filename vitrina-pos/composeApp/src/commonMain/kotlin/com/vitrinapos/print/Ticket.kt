@@ -162,7 +162,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             }
             // La franja negra se imprime en blanco sobre negro y ocupa todo el ancho (alineada a la izquierda, ya con espacios).
             val body = if (line.inverse) { cmd(0x1B, 0x61, 0); cmd(0x1D, 0x42, 1); aligned(line) } else line.text
-            val text = if (cp850 != null) body else stripAccents(body)
+            val text = if (cp850 != null) printable(body) else stripAccents(printable(body))
             out.write(text.toByteArray(cp850 ?: Charsets.US_ASCII))
             if (line.inverse) cmd(0x1D, 0x42, 0)
             out.write(0x0A)
@@ -175,6 +175,24 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
     }
 
     companion object {
+        /**
+         * Cómo llegó el equipo, como sale en el comprobante: "Llega: ✗ Pantalla · ✗ Tapa trasera rayada",
+         * "Funciona: Enciende, Táctil, Face ID" y "Deja: SIM, Funda, Protector". Incluye lo agregado con "+ Otro".
+         */
+        fun repairConditionLines(conditionText: String, accessories: String): List<String> = buildList {
+            val bad = com.vitrinapos.data.Condition.damaged(conditionText)
+            val ok = com.vitrinapos.data.Condition.working(conditionText)
+            if (bad.isNotEmpty()) add("Llega: " + bad.joinToString(" · ") { "✗ $it" })
+            if (ok.isNotEmpty()) add("Funciona: ${ok.joinToString(", ")}")
+            val acc = com.vitrinapos.data.Accessories.parse(accessories)
+            if (acc.isNotEmpty()) add("Deja: ${acc.joinToString(", ")}")
+        }
+
+        /** Signos que la impresora no tiene en su tabla de letras: se cambian por uno parecido. */
+        fun printable(s: String): String = s.map { c ->
+            when (c) { '✗', '✕', '✘' -> 'x'; '✓', '✔' -> '+'; '–', '—' -> '-'; '“', '”' -> '"'; '‘', '’' -> '\''; else -> c }
+        }.joinToString("")
+
         fun stripAccents(s: String): String {
             val n = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
             return n.map { c ->
@@ -547,7 +565,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
-        fun forRepair(s: AppSettings, r: com.vitrinapos.db.RepairOrder, branch: com.vitrinapos.db.Branch? = null): Ticket {
+        /**
+         * Comprobante de recepción del taller. [statusLink]: el enlace de la orden (negocio en la nube con la consulta en
+         * línea encendida): va en el QR para que el cliente vea cómo va su equipo con la cámara. Sin enlace, el QR lleva
+         * solo el código (REP-0042) para abrir la orden con el lector. El personal puede escanear cualquiera de los dos.
+         */
+        fun forRepair(s: AppSettings, r: com.vitrinapos.db.RepairOrder, branch: com.vitrinapos.db.Branch? = null, statusLink: String? = null): Ticket {
             val t = of(s)
             val sym = s.currencySymbol
             header(t, s, branch = branch)
@@ -562,14 +585,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (r.serial.isNotBlank()) t.left("${if (r.deviceType == com.vitrinapos.data.DeviceTypes.PHONE) "IMEI" else "Serie"}: ${r.serial}")
             if (r.color.isNotBlank()) t.left("Color: ${r.color}")
             if (r.problem.isNotBlank()) t.left("Falla: ${r.problem}")
-            val cond = com.vitrinapos.data.Condition.parse(r.conditionText)
-            if (cond.isNotEmpty()) {
-                val ok = cond.filterValues { it == com.vitrinapos.data.Condition.OK }.keys
-                val bad = cond.filterValues { it == com.vitrinapos.data.Condition.BAD }.keys
-                if (ok.isNotEmpty()) t.left("Funciona: ${ok.joinToString(", ")}")
-                if (bad.isNotEmpty()) t.left("Con daño: ${bad.joinToString(", ")}")
-            }
-            if (r.accessories.isNotBlank()) t.left("Deja: ${r.accessories.replace(",", ", ")}")
+            repairConditionLines(r.conditionText, r.accessories).forEach { t.left(it) }
             t.separator()
             if (r.estimate > 0) t.pair("Presupuesto", Money.format(r.estimate, sym))
             if (r.diagnosisFee > 0) t.pair("Diagnóstico", Money.format(r.diagnosisFee, sym))
@@ -579,7 +595,11 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (r.technician.isNotBlank()) t.pair("Técnico", r.technician)
             if (r.receivedBy.isNotBlank()) t.pair("Recibió", r.receivedBy)
             t.separator()
-            t.qr(com.vitrinapos.data.repairCode(r.number))
+            if (statusLink != null) {
+                t.qr(statusLink)
+                t.center("Escanea para ver cómo va tu equipo")
+                t.blank()
+            } else t.qr(com.vitrinapos.data.repairCode(r.number))
             if (s.repairTerms.isNotBlank()) t.center(s.repairTerms)
             if (r.diagnosisFee > 0) t.center("Si no aprueba la reparación, se cobra el diagnóstico.")
             t.center("Equipos no retirados en ${s.repairAbandonDays} días se consideran abandonados.")

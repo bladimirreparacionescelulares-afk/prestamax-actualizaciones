@@ -15,6 +15,7 @@
     $("estado").hidden = false;
   }
   function buscar(codigo) {
+    if (irAlEnlace(codigo)) return;
     var c = (codigo || "").trim().toUpperCase().replace(/\s+/g, "");
     if (!c) { $("error").textContent = "Escribe el código del ticket."; return; }
     if (pidiendo) return;
@@ -24,6 +25,13 @@
       .then(function (x) { if (!x.ok) throw new Error(x.j && x.j.error || "No se pudo"); mostrar(x.j); })
       .catch(function (e) { $("estado").hidden = true; $("error").textContent = e.message === "Failed to fetch" ? "Sin internet. Revisa la conexión." : e.message; })
       .then(function () { pidiendo = false; $("ver").disabled = false; });
+  }
+  /** El QR nuevo del recibo es el enlace de la orden: se abre directo. */
+  function irAlEnlace(t) {
+    var m = /\/equipo\/[0-9]+\.[0-9a-f]+\/REP-?[0-9]+\.[0-9a-f]+/i.exec(t || "");
+    if (!m) return false;
+    location.href = m[0];
+    return true;
   }
   function parar() {
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
@@ -37,6 +45,7 @@
         if (!stream) return;
         detector.detect(v).then(function (codes) {
           var t = codes && codes[0] && codes[0].rawValue;
+          if (t && irAlEnlace(t)) { parar(); return; }
           if (t) { parar(); $("codigo").value = t.trim().toUpperCase().slice(0, 12); buscar(t); } else setTimeout(mirar, 300);
         }).catch(function () { setTimeout(mirar, 500); });
       })();

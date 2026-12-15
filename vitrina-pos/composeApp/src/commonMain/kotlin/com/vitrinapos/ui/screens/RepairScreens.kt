@@ -68,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -90,6 +91,7 @@ import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Accessories
 import com.vitrinapos.data.Condition
+import com.vitrinapos.data.RepairExtras
 import com.vitrinapos.data.DeviceTypes
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PaymentMethods
@@ -185,15 +187,44 @@ suspend fun AppState.printRepairLabel(r: RepairOrder, measurer: TextMeasurer, co
     }
 }
 
-fun AppState.printRepairReceipt(r: RepairOrder) = print(Ticket.forRepair(settingsNow, r, repo.branchById(r.branchId))) { open(Screen.Settings) }
+fun AppState.printRepairReceipt(r: RepairOrder) = print(repairReceipt(r)) { open(Screen.Settings) }
 
-/** Abre la orden si el texto es un código REP-0042. Devuelve true si lo era. */
+/** El comprobante de recepción: con el enlace de la orden en el QR si el negocio está en la nube. */
+fun AppState.repairReceipt(r: RepairOrder): Ticket = Ticket.forRepair(settingsNow, r, repo.branchById(r.branchId), repairStatusLink(r.number))
+
+/** Abre la orden si el texto es un código REP-0042 o el enlace del QR del recibo. Devuelve true si lo era. */
 suspend fun AppState.openRepairByCode(text: String): Boolean {
     if (!settingsNow.modTaller) return false
     val n = parseRepairCode(text) ?: return false
+    // El enlace dice de qué negocio es: el recibo de otro taller no abre una orden de este con el mismo número.
+    val link = com.vitrinapos.data.RepairLink.parse(text)
+    val mine = graph.cloudBusinessId
+    if (link != null && mine != null && link.biz != mine) { toast("Ese recibo es de otro negocio"); return true }
     val r = repo.repairByNumber(n)
-    if (r == null) toast("No existe la orden ${text.trim()}") else open(Screen.RepairDetail(r.id))
+    if (r == null) toast("No existe la orden ${com.vitrinapos.data.repairCode(n)}") else open(Screen.RepairDetail(r.id))
     return true
+}
+
+/**
+ * Enlace público para que el cliente vea cómo va su orden (WhatsApp y QR del recibo). Null si el negocio no está en la
+ * nube (sin nube no hay página pública), si apagó "Consulta en línea del estado", si el plan no trae el taller o si
+ * todavía no llegó la llave de los enlaces.
+ */
+fun AppState.repairStatusLink(number: Long): String? {
+    val s = settingsNow
+    if (!graph.inCloud || !s.modTaller || !s.repairOnline || !com.vitrinapos.data.RepairLink.usable(s.repairKey)) return null
+    val biz = graph.cloudBusinessId ?: return null
+    graph.cloud?.plan?.value?.modules?.let { if ("taller" !in it) return null }
+    return com.vitrinapos.data.RepairLink.url(graph.cloudUrl, biz, s.repairKey, number)
+}
+
+/** En la nube, si falta la llave de los enlaces del taller, se pide (la crea la nube; una vez por apertura de la app). */
+suspend fun AppState.ensureRepairKey() {
+    val s = settingsNow
+    val cloud = graph.cloud ?: return
+    if (!s.modTaller || !s.repairOnline || com.vitrinapos.data.RepairLink.usable(s.repairKey) || repairKeyAsked) return
+    repairKeyAsked = true
+    runCatching { cloud.ensureRepairKey() }.onFailure { repairKeyAsked = false }
 }
 
 /** Abre la venta si el texto es el código de barras de un ticket (V0123). Devuelve true si lo era. */
@@ -348,6 +379,15 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
     var pickClient by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // "+ Otro": lo escrito en esta orden (se ve aunque siga sin revisar) y si se recuerda para los próximos equipos.
+    val addedChecks = remember { mutableStateListOf<String>() }
+    val addedAccessories = remember { mutableStateListOf<String>() }
+    var rememberNew by remember { mutableStateOf(true) }
+    fun saveExtras(change: (com.vitrinapos.data.AppSettings) -> com.vitrinapos.data.AppSettings) {
+        scope.launch {
+            runCatching { app.repo.updateSettings(change) }.onFailure { app.toast("Se agregó a este equipo, pero no se pudo recordar: ${it.message}") }
+        }
+    }
 
     LaunchedEffect(editId) {
         if (editId != null) app.repo.repairById(editId)?.let { r ->
@@ -514,35 +554,20 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                         error = if (showErrors && d.problem.isBlank()) "Describe la falla" else null,
                     )
                     SectionTitle("Cómo llega el equipo")
-                    Text("Toca cada punto: ✓ funciona, ✕ con daño, ? sin revisar.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    val cond = Condition.parse(d.conditionText)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Condition.items.forEach { item ->
-                            val v = cond[item] ?: Condition.UNKNOWN
-                            val (fg, bg) = when (v) {
-                                Condition.OK -> AppTheme.extra.ok to AppTheme.extra.okSoft
-                                Condition.BAD -> AppTheme.extra.danger to AppTheme.extra.dangerSoft
-                                else -> AppTheme.extra.muted to MaterialTheme.colorScheme.surfaceContainer
-                            }
-                            Text(
-                                "${when (v) { Condition.OK -> "✓"; Condition.BAD -> "✕"; else -> "?" }} $item",
-                                color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(bg).clickable {
-                                    val nextV = when (v) { Condition.UNKNOWN -> Condition.OK; Condition.OK -> Condition.BAD; else -> Condition.UNKNOWN }
-                                    d = d.copy(conditionText = Condition.format(cond + (item to nextV)))
-                                }.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
+                    Text("Toca cada punto: ✓ funciona, ✗ con daño, ? sin revisar.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    ArrivalChecks(
+                        d.conditionText, { d = d.copy(conditionText = it) }, RepairExtras.parse(s.repairCustomChecks), addedChecks,
+                        rememberNew, { rememberNew = it },
+                        onRemember = { t -> saveExtras { it.copy(repairCustomChecks = RepairExtras.remember(it.repairCustomChecks, t)) } },
+                        onForget = { t -> saveExtras { it.copy(repairCustomChecks = RepairExtras.forget(it.repairCustomChecks, t)) } },
+                    )
                     SectionTitle("Accesorios que deja")
-                    val acc = d.accessories.split(',').filter { it.isNotBlank() }.toSet()
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Accessories.all.forEach { a ->
-                            com.vitrinapos.ui.components.FlatFilterChip(selected = a in acc, onClick = {
-                                d = d.copy(accessories = (if (a in acc) acc - a else acc + a).joinToString(","))
-                            }, label = { Text(a) }, shape = RoundedCornerShape(10.dp))
-                        }
-                    }
+                    AccessoryChips(
+                        d.accessories, { d = d.copy(accessories = it) }, RepairExtras.parse(s.repairCustomAccessories), addedAccessories,
+                        rememberNew, { rememberNew = it },
+                        onRemember = { t -> saveExtras { it.copy(repairCustomAccessories = RepairExtras.remember(it.repairCustomAccessories, t)) } },
+                        onForget = { t -> saveExtras { it.copy(repairCustomAccessories = RepairExtras.forget(it.repairCustomAccessories, t)) } },
+                    )
                     SectionTitle("Fotos del equipo al recibirlo")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         d.photos.split(',').filter { it.isNotBlank() }.forEach { ph ->
@@ -788,14 +813,13 @@ fun RepairDetailScreen(id: Long) {
             AppCard(Modifier.fillMaxWidth()) {
                 Text("Falla", fontSize = 12.sp, color = AppTheme.extra.muted)
                 Text(r.problem, fontWeight = FontWeight.SemiBold)
-                if (r.conditionText.isNotBlank()) {
+                val arrival = Ticket.repairConditionLines(r.conditionText, r.accessories)
+                if (arrival.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Text("Cómo llegó", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    Text(Condition.summary(r.conditionText), fontSize = 14.sp)
-                }
-                if (r.accessories.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Dejó: ${r.accessories.replace(",", ", ")}", fontSize = 14.sp)
+                    arrival.forEach { line ->
+                        Text(line, fontSize = 14.sp, color = if (line.startsWith("Llega:")) AppTheme.extra.danger else Color.Unspecified)
+                    }
                 }
                 if (r.unlockType != UnlockTypes.NONE && r.unlockCode.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
@@ -849,7 +873,7 @@ fun RepairDetailScreen(id: Long) {
                     Icon(Icons.Rounded.Receipt, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Recibo")
                 }
                 OutlinedButton(
-                    onClick = { app.platform.shareText((deliveryTicket ?: Ticket.forRepair(s, r, app.repo.branchById(r.branchId))).preview(), "${r.code} · ${r.clientName}") },
+                    onClick = { app.platform.shareText((deliveryTicket ?: app.repairReceipt(r)).preview(), "${r.code} · ${r.clientName}") },
                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 8.dp),
                 ) { Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Compartir") }
             }
@@ -884,7 +908,7 @@ fun RepairDetailScreen(id: Long) {
             title = { Text(if (deliveryTicket != null) "Entrega ${r.code}" else "Comprobante ${r.code}") },
             text = {
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.White).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
-                    TicketPreview(deliveryTicket ?: Ticket.forRepair(s, r, app.repo.branchById(r.branchId)), Modifier.padding(12.dp), rememberTicketLogo(s))
+                    TicketPreview(deliveryTicket ?: app.repairReceipt(r), Modifier.padding(12.dp), rememberTicketLogo(s))
                 }
             },
             confirmButton = { TextButton(onClick = { receipt = false; deliveryTicket?.let { app.print(it) } ?: app.printRepairReceipt(r) }) { Icon(Icons.Rounded.Print, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Imprimir") } },

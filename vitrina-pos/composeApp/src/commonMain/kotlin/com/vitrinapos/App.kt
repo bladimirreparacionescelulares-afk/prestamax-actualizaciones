@@ -273,6 +273,8 @@ private fun MainShell(app: AppState) {
         if (!app.moduleOn(app.tab)) app.selectTab(Screen.Home)
         if (app.stack.any { !app.moduleOn(it) }) app.selectTab(Screen.Home)
     }
+    // Taller en la nube: la llave de los enlaces de las órdenes (WhatsApp y QR del recibo) se pide una vez si falta.
+    LaunchedEffect(app.graph.cloud, mods.modTaller, mods.repairOnline) { app.ensureRepairKey() }
     if (app.workspace == com.vitrinapos.ui.Workspace.CARWASH) {
         LaunchedEffect(Unit) { app.watchWashOpen() }
         LaunchedEffect(app.graph.cloud) { app.loadBookingBase() }

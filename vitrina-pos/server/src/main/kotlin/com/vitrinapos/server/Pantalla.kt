@@ -7,7 +7,10 @@ import com.vitrinapos.data.LineInput
 import com.vitrinapos.data.Op
 import com.vitrinapos.data.Packs
 import com.vitrinapos.data.PaymentMethods
+import com.vitrinapos.data.RepairLink
+import com.vitrinapos.data.RepairPublicOut
 import com.vitrinapos.data.RepairStatus
+import com.vitrinapos.data.repairCode
 import com.vitrinapos.data.StatusKind
 import com.vitrinapos.data.parseRepairCode
 import com.vitrinapos.data.Permission
@@ -451,6 +454,61 @@ class PantallaTv(private val s: VitrinaServer) {
         return CustomerTv.RepairOut(name, com.vitrinapos.data.repairCode(r.number), label, step, kindOf.name, when_)
     }
 
+    // ---------- El enlace de cada orden (WhatsApp y QR del recibo) ----------
+    // dirección/equipo/<negocio>.<firma>/<REP-0003>.<firma de la orden> abre esa orden sin escribir nada. Las firmas
+    // salen de la llave del taller (repairKey), no de la TV: sirve con la TV apagada o sin la pantalla en el plan.
+    // Muestra el negocio, el equipo (marca y modelo), el código, el estado y las fechas; nunca el nombre del cliente,
+    // su teléfono, los precios ni las notas.
+
+    /** Consultas de las órdenes por enlace cada 10 minutos por dirección (como el de la TV). */
+    val orderLimit = RateLimiter(REPAIR_TRIES, 10 * 60_000L)
+
+    /** Crea la llave del taller la primera vez (solo aquí, en la nube: así todos los equipos firman con la misma). */
+    fun ensureRepairKey(repo: Repository): String = synchronized(this) {
+        repo.currentSettings().repairKey.takeIf { RepairLink.usable(it) }?.let { return it }
+        val k = Secure.code(32).lowercase()
+        repo.applyLocal(Op.SaveSettings(mapOf("repairKey" to k)), "Sistema", "Nube", com.vitrinapos.data.MAIN_BRANCH)
+        k
+    }
+
+    fun repairOrder(call: ApplicationCall, id: String, order: String): RepairPublicOut {
+        if (!orderLimit.allow("eqo:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiadas consultas. Espera unos minutos y vuelve a probar.")
+        val bad = ApiError(HttpStatusCode.NotFound, "Este enlace no es válido. Revisa que esté completo o escanea otra vez el QR de tu recibo.")
+        val parsed = RepairLink.parse("equipo/$id/$order") ?: throw bad
+        if (!s.tenants.exists(parsed.biz)) throw bad
+        val repo = s.tenants.repo(parsed.biz)
+        val st = repo.currentSettings()
+        if (!RepairLink.valid(st.repairKey, parsed)) throw bad
+        val ent = s.entitlements(parsed.biz)
+        val state = PlanState.valueOf(ent.state)
+        if (Modules.WORKSHOP !in ent.modules)
+            throw ApiError(HttpStatusCode.Gone, "El plan de este negocio no incluye el taller, así que la consulta en línea no está disponible. Pregunta por tu equipo directamente en el negocio.")
+        if (state == PlanState.SUSPENDED || s.control.business(parsed.biz)?.suspended == true || !st.modTaller || !st.repairOnline)
+            throw ApiError(HttpStatusCode.Gone, "Este negocio apagó la consulta en línea. Pregunta por tu equipo directamente en el negocio.")
+        val name = st.businessName.ifBlank { s.control.business(parsed.biz)?.name.orEmpty() }
+        val r = repo.db.repairQueries.selectByNumber(parsed.number).executeAsList().firstOrNull()
+            ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos esta orden. Pregunta en el negocio.")
+        val def = RepairStatus.decode(st.repairStatuses).firstOrNull { it.key == r.status }
+        val kind = def?.kind ?: StatusKind.WORK
+        val step = RepairLink.step(r.status, kind)
+        val label = when (kind) {
+            StatusKind.READY -> "¡Listo! Ya puedes pasar a buscarlo"
+            StatusKind.NOT_REPAIRED -> "No se pudo reparar: pasa a buscarlo"
+            StatusKind.DELIVERED -> "Entregado"
+            else -> if (step == 0) "Recibido: pronto empezamos a revisarlo" else def?.label ?: "En proceso"
+        }
+        val device = listOf(r.brand, r.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { com.vitrinapos.data.DeviceTypes.label(r.deviceType) }
+        val eta = r.estimatedAt?.takeIf { kind == StatusKind.WORK || kind == StatusKind.WAIT }?.let { dayText(it) }.orEmpty()
+        return RepairPublicOut(name, device.take(60), repairCode(r.number), label, step, kind.name, eta, "${dayText(r.updatedAt)}, ${Time.time(r.updatedAt)}")
+    }
+
+    private fun dayText(ms: Long): String {
+        val d = Time.local(ms)
+        return "${DAYS[d.dayOfWeek.ordinal]} ${d.dayOfMonth} de ${MONTHS[d.monthNumber - 1]}"
+    }
+
+    fun orderPage(): String = javaClass.getResource("/pantalla/orden.html")?.readText() ?: "<h1>¿Cómo va tu equipo?</h1>"
+
     // ---------- Videos y fotos que sube la app ----------
 
     /** Guarda lo que se sube (por partes, sin cargarlo en memoria) si es un video MP4 o una foto JPG, PNG o WebP. */
@@ -511,6 +569,7 @@ class PantallaTv(private val s: VitrinaServer) {
         "tv.js" -> javaClass.getResource("/pantalla/tv.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         "tv.css" -> javaClass.getResource("/pantalla/tv.css")?.readText()?.let { it to ContentType.Text.CSS }
         "equipo.js" -> javaClass.getResource("/pantalla/equipo.js")?.readText()?.let { it to ContentType.Application.JavaScript }
+        "orden.js" -> javaClass.getResource("/pantalla/orden.js")?.readText()?.let { it to ContentType.Application.JavaScript }
         else -> null
     }
     fun page(): String = javaClass.getResource("/pantalla/index.html")?.readText() ?: "<h1>Pantalla</h1>"
@@ -528,6 +587,7 @@ class PantallaTv(private val s: VitrinaServer) {
         const val CALL_MS = 20_000L
         /** Consultas del estado de una reparación cada 10 minutos por dirección. */
         const val REPAIR_TRIES = 30
+        private val DAYS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
         private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
     }
 }
@@ -547,6 +607,8 @@ fun Route.pantallaRoutes(tv: PantallaTv) {
     get("/tv/ver") { call.tvPage(tv.page(), ContentType.Text.Html) }
     // ¿Cómo va tu equipo? (el QR de la TV de las tiendas de celulares y talleres).
     get("/equipo/{id}") { call.tvPage(tv.repairPage(), ContentType.Text.Html) }
+    // El enlace de una orden (WhatsApp y QR del recibo): abre esa orden directo.
+    get("/equipo/{id}/{orden}") { call.tvPage(tv.orderPage(), ContentType.Text.Html) }
     get("/tv-app/{archivo}") {
         val name = call.parameters["archivo"].orEmpty()
         // La letra de la TV (Nunito Sans, licencia libre OFL): va con el programa, sin pedir nada afuera.
@@ -587,6 +649,10 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
         call.response.headers.append("Cache-Control", "no-store")
         call.respond(tv.repairStatus(call, call.parameters["id"].orEmpty(), call.parameters["codigo"].orEmpty().take(20)))
     }
+    get("/equipo-orden/{id}/{orden}") {
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(tv.repairOrder(call, call.parameters["id"].orEmpty().take(40), call.parameters["orden"].orEmpty().take(40)))
+    }
     get("/tv/{negocio}/datos") {
         call.response.headers.append("Cache-Control", "no-store")
         call.respond(tv.data(call, call.parameters["negocio"]!!, call.request.queryParameters["k"].orEmpty()))
@@ -610,6 +676,14 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
     }
 
     // ---------- La app ----------
+    // La llave de los enlaces de las órdenes del taller: la pide cualquier equipo del negocio (la crea la nube una sola vez
+    // y llega a todos los equipos con la configuración).
+    post("/taller/enlace") {
+        val ctx = s.device(call)
+        val repo = s.tenants.repo(ctx.claims.business)
+        tv.ensureRepairKey(repo)
+        call.respond(Message(message = "Listo"))
+    }
     get("/tv/enlace") {
         val (biz, _, _) = call.manager()
         call.respond(tv.link(call, biz, s.tenants.repo(biz).currentSettings()))

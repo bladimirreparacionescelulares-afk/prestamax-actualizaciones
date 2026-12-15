@@ -50,7 +50,7 @@ video{width:100%;border-radius:14px;margin-top:12px;background:#000}
   <p>Escribe el código de tu ticket de reparación (empieza con <b>REP</b>) o escanéalo con la cámara.</p>
   <form id="forma" autocomplete="off">
     <label for="codigo">Código del ticket</label>
-    <input id="codigo" maxlength="12" placeholder="REP-0012" aria-label="Código del ticket" autocapitalize="characters">
+    <input id="codigo" maxlength="200" placeholder="REP-0012" aria-label="Código del ticket" autocapitalize="characters">
     <button id="ver" type="submit">Ver el estado</button>
     <button id="escanear" class="otro" type="button" hidden>📷 Escanear el ticket</button>
     <video id="camara" playsinline muted hidden></video>
