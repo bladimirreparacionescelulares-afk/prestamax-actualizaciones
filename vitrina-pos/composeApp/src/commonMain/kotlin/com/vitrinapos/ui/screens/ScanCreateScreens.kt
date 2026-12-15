@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -42,6 +43,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.SpanStyle
@@ -300,13 +303,33 @@ fun ScanCreateScreen() {
     }
 
     fun save() { scope.launch { if (saveForm() != null && editingNew) { editingNew = false } } }
-    fun open(e: ScanEntry) {
+    /** [focusForm]: el cursor va al precio (o al nombre). En la lista de la computadora se queda en la fila (Supr la quita). */
+    fun open(e: ScanEntry, focusForm: Boolean = true) {
         scope.launch {
             if (form.dirty()) saveForm()
             current = e.code; item = null; gap = LookupGap.NONE
             form.load(e)
             editingNew = e.productId == null && e.origin == ScanCreate.NEW
-            focusTick = (focusTick.first + 1) to (if (editingNew || e.name.isBlank()) "name" else "price")
+            if (focusForm || editingNew || e.name.isBlank()) focusTick = (focusTick.first + 1) to (if (editingNew || e.name.isBlank()) "name" else "price")
+        }
+    }
+    /** El zafacón: quita el código de la lista y deshace lo que la sesión hizo con él; "Deshacer" lo devuelve. */
+    fun remove(e: ScanEntry) {
+        scope.launch {
+            // Lo que se estaba escribiendo de otro código se guarda; lo del que se quita, no.
+            if (form.dirty() && current != e.code) saveForm()
+            val r = try {
+                sc.removeEntry(e.code) { app.can(it) }
+            } catch (t: kotlinx.coroutines.CancellationException) { throw t } catch (t: Throwable) {
+                app.toast(t.message ?: "No se pudo quitar"); return@launch
+            }
+            if (current == e.code) { current = null; form.load(null); editingNew = false; item = null; gap = LookupGap.NONE }
+            app.toastAction(r.message, "Deshacer") {
+                try {
+                    val back = sc.undo(r)
+                    app.toast("«${back.name.ifBlank { back.code }}» volvió a la lista")
+                } catch (t: kotlinx.coroutines.CancellationException) { throw t } catch (t: Throwable) { app.toast(t.message ?: "No se pudo deshacer") }
+            }
         }
     }
     fun finish() {
@@ -325,12 +348,12 @@ fun ScanCreateScreen() {
     val askFinish = { if (ScanCreate.counts(entries).noPrice > 0) finishAsk = true else finish() }
 
     val state = ScanUi(entries, quick, current?.let { c -> entries.firstOrNull { it.code == c } }, item, gap, editingNew, busy, app.wedgeSeen, wedgeCode,
-        categories.map { it.name }, form, priceFocus, nameFocus)
-    LaunchedEffect(Unit) { app.scanOpen?.let { c -> sc.entry(c)?.let(::open) }; app.scanOpen = null }
+        categories.map { it.name }, form, priceFocus, nameFocus, onRemove = { remove(it) })
+    LaunchedEffect(Unit) { app.scanOpen?.let { c -> sc.entry(c)?.let { open(it) } }; app.scanOpen = null }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth >= 840.dp) ScanDesktop(state, onQuick = { sc.setQuick(it) }, onSave = ::save, onOpen = ::open, onFinish = askFinish, onCode = { handle(it) },
+        if (maxWidth >= 840.dp) ScanDesktop(state, onQuick = { sc.setQuick(it) }, onSave = ::save, onOpen = { e, f -> open(e, f) }, onFinish = askFinish, onCode = { handle(it) },
             onGrid = { e -> scope.launch { runCatching { sc.save(e) }.onSuccess { s -> if (s.code == current) form.load(s) }.onFailure { app.toast(it.message ?: "No se pudo guardar") } } })
-        else ScanPhone(state, onQuick = { sc.setQuick(it) }, onSave = ::save, onOpen = ::open, onFinish = askFinish, onCamera = ::onCamera)
+        else ScanPhone(state, onQuick = { sc.setQuick(it) }, onSave = ::save, onOpen = { open(it) }, onFinish = askFinish, onCamera = ::onCamera)
     }
 }
 
@@ -339,6 +362,8 @@ private class ScanUi(
     val entries: List<ScanEntry>, val quick: Boolean, val current: ScanEntry?, val item: CatalogItem?, val gap: LookupGap, val editingNew: Boolean,
     val busy: String?, val wedgeSeen: Boolean, val wedgeCode: Pair<String, Long>?, val categories: List<String>, val form: ScanForm,
     val priceFocus: FocusRequester, val nameFocus: FocusRequester,
+    /** Quitar de la lista (el zafacón). */
+    val onRemove: (ScanEntry) -> Unit = {},
 )
 
 // ---------------- Celular ----------------
@@ -368,7 +393,7 @@ private fun ScanPhone(u: ScanUi, onQuick: (Boolean) -> Unit, onSave: () -> Unit,
                 }
                 val shown = u.entries.filter { it.code != u.current?.code || u.entries.size == 1 }.let { if (all) it else it.take(3) }
                 shown.forEachIndexed { i, e ->
-                    SessionRow(e, onClick = { onOpen(e) })
+                    SessionRow(e, onClick = { onOpen(e) }, onRemove = { u.onRemove(e) })
                     if (i < shown.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
                 }
                 if (all) TextButton(onClick = onFinish, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp)) { Text("Terminar la sesión") }
@@ -417,7 +442,7 @@ private fun MiniToggle(on: Boolean) {
 
 /** Una fila de "En esta sesión" (celular). */
 @Composable
-private fun SessionRow(e: ScanEntry, onClick: () -> Unit) {
+private fun SessionRow(e: ScanEntry, onClick: () -> Unit, onRemove: () -> Unit) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -436,6 +461,9 @@ private fun SessionRow(e: ScanEntry, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(8.dp))
         StatusChip(e)
+        IconButton(onClick = onRemove, modifier = Modifier.padding(start = 2.dp).size(38.dp)) {
+            Icon(Icons.Outlined.Delete, "Quitar de la lista", tint = AppTheme.extra.muted, modifier = Modifier.size(21.dp))
+        }
     }
 }
 
@@ -477,6 +505,7 @@ private fun CurrentCard(u: ScanUi, onSave: () -> Unit, desktop: Boolean) {
                 Text(detailOf(u.form.toEntry() ?: e, app.settings.taxRate), fontSize = 12.5.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (e.origin == ScanCreate.OFF) Text(VitrinaCatalog.OFF_CREDIT, fontSize = 10.5.sp, color = ex.muted)
             }
+            RemoveButton(Modifier.align(Alignment.Top)) { u.onRemove(e) }
         }
         Spacer(Modifier.height(12.dp))
         PriceFields(u, onSave)
@@ -488,6 +517,17 @@ private fun CurrentCard(u: ScanUi, onSave: () -> Unit, desktop: Boolean) {
     if (desktop) Column { content() }
     else Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)) {
         Column(Modifier.padding(14.dp)) { content() }
+    }
+}
+
+/** "🗑 Quitar": saca el código de la lista y deshace lo que la sesión hizo con él. */
+@Composable
+private fun RemoveButton(modifier: Modifier = Modifier, label: String = "Quitar", onClick: () -> Unit) {
+    val ex = AppTheme.extra
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 34.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+        Icon(Icons.Outlined.Delete, null, tint = ex.muted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = ex.muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -697,6 +737,9 @@ private fun NewProductForm(u: ScanUi, onSave: () -> Unit, compact: Boolean) {
     Text(if (app.settings.shareCatalog) "Al catálogo Vitrina solo va el código, el nombre y la foto. Nunca tus precios."
         else "No compartes tus productos con el catálogo Vitrina (Configuración → Productos y catálogo).",
         fontSize = 12.sp, lineHeight = 16.sp, color = ex.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+        RemoveButton(label = "Quitar de la lista") { u.onRemove(e) }
+    }
 }
 
 private fun unitWord(u: String) = com.vitrinapos.data.Scale.unitName(u)
@@ -732,7 +775,7 @@ private fun PickField(label: String, value: String, options: List<Pair<String, S
 
 @Composable
 private fun ScanDesktop(
-    u: ScanUi, onQuick: (Boolean) -> Unit, onSave: () -> Unit, onOpen: (ScanEntry) -> Unit, onFinish: () -> Unit, onCode: (String) -> Unit,
+    u: ScanUi, onQuick: (Boolean) -> Unit, onSave: () -> Unit, onOpen: (ScanEntry, Boolean) -> Unit, onFinish: () -> Unit, onCode: (String) -> Unit,
     onGrid: (ScanEntry) -> Unit,
 ) {
     val ex = AppTheme.extra
@@ -821,9 +864,12 @@ private fun StatCard(label: String, value: String, sub: String, modifier: Modifi
     }
 }
 
-/** "Esta sesión" en la computadora: como Excel, con Costo, Precio y Tengo que se escriben ahí mismo y se guardan solos. */
+/**
+ * "Esta sesión" en la computadora: como Excel, con Costo, Precio y Tengo que se escriben ahí mismo y se guardan solos. Al
+ * final de cada fila, el zafacón; con la fila elegida (un clic), la tecla Supr (o delete en la Mac) hace lo mismo.
+ */
 @Composable
-private fun SessionGrid(u: ScanUi, onOpen: (ScanEntry) -> Unit, onSave: (ScanEntry) -> Unit, modifier: Modifier) {
+private fun SessionGrid(u: ScanUi, onOpen: (ScanEntry, Boolean) -> Unit, onSave: (ScanEntry) -> Unit, modifier: Modifier) {
     val ex = AppTheme.extra
     var filter by remember { mutableStateOf(0) }
     val counts = ScanCreate.counts(u.entries)
@@ -861,6 +907,7 @@ private fun SessionGrid(u: ScanUi, onOpen: (ScanEntry) -> Unit, onSave: (ScanEnt
                 GridHead("Costo", Modifier.width(100.dp).padding(start = 6.dp))
                 GridHead("Precio", Modifier.width(100.dp).padding(start = 6.dp))
                 GridHead("Tengo", Modifier.width(74.dp).padding(start = 6.dp))
+                Spacer(Modifier.width(42.dp))
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(ex.line))
             if (rows.isEmpty()) Text(if (u.entries.isEmpty()) "Lo que escanees sale aquí. Los precios se ponen aquí mismo." else "Nada en este filtro.",
@@ -868,8 +915,23 @@ private fun SessionGrid(u: ScanUi, onOpen: (ScanEntry) -> Unit, onSave: (ScanEnt
             LazyColumn(Modifier.weight(1f), state = list) {
                 itemsIndexed(rows, key = { _, e -> e.code }) { i, e ->
                     val cur = e.code == u.current?.code
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (cur) ex.okSoft else Color.Transparent)
-                        .clickable { onOpen(e) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val rowFocus = requester(e.code, -1)
+                    var picked by remember { mutableStateOf(false) }
+                    val rowShape = RoundedCornerShape(10.dp)
+                    Row(Modifier.fillMaxWidth().clip(rowShape).background(if (cur) ex.okSoft else Color.Transparent)
+                        .then(if (picked) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, rowShape) else Modifier)
+                        .focusRequester(rowFocus).onFocusChanged { picked = it.isFocused }
+                        .onKeyEvent { k ->
+                            // Supr (o "delete" en la Mac) con la fila elegida: la quita, igual que el zafacón.
+                            // Solo con la fila misma elegida: en una celda, Supr y borrar son de la celda.
+                            if (picked && k.type == KeyEventType.KeyDown && (k.key == Key.Delete || k.key == Key.Backspace)) { u.onRemove(e); true } else false
+                        }
+                        .clickable {
+                            // Uno al que le falta el nombre se escribe a la izquierda; los demás se quedan elegidos en la lista.
+                            val form = e.productId == null && (e.origin == ScanCreate.NEW || e.name.isBlank())
+                            onOpen(e, form)
+                            if (!form) runCatching { rowFocus.requestFocus() }
+                        }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) {
                             ProductImage(e.photo, e.name.ifBlank { "?" }, Modifier.size(26.dp), shape = RoundedCornerShape(7.dp), textSize = 10)
                         }
@@ -889,12 +951,17 @@ private fun SessionGrid(u: ScanUi, onOpen: (ScanEntry) -> Unit, onSave: (ScanEnt
                         }
                         GridCell(e.stock.fmtQty(), Modifier.width(74.dp).padding(start = 6.dp), requester(e.code, 2), u.wedgeCode,
                             onMove = { dr, dc -> move(e.code, 2, dr, dc) }) { t -> parseQty(t)?.takeIf { it >= 0 && it != e.stock }?.let { onSave(e.copy(stock = it)) } }
+                        Box(Modifier.width(42.dp), contentAlignment = Alignment.CenterEnd) {
+                            IconButton(onClick = { u.onRemove(e) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Outlined.Delete, "Quitar de la lista", tint = ex.muted, modifier = Modifier.size(19.dp))
+                            }
+                        }
                     }
                     if (i < rows.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(ex.line))
                 }
             }
             val offRows = rows.any { it.origin == ScanCreate.OFF }
-            Text("Muévete con las flechas como en Excel · se guarda solo" + if (offRows) " · ${VitrinaCatalog.OFF_CREDIT}" else "",
+            Text("Muévete con las flechas como en Excel · se guarda solo · el zafacón (o Supr) quita de la lista" + if (offRows) " · ${VitrinaCatalog.OFF_CREDIT}" else "",
                 fontSize = 12.5.sp, color = ex.muted, modifier = Modifier.padding(top = 8.dp))
         }
     }

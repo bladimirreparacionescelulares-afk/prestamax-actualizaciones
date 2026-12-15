@@ -698,7 +698,8 @@ fun Product.matches(q: String): Boolean {
     val words = q.trim().plain().split(' ').filter { it.isNotBlank() }
     if (words.isEmpty()) return true
     val hay = "$name $variantName $code $altCodes $description $activeIngredient $lab".plain()
-    return words.all { hay.contains(it) }
+    // Un código leído con el lector en otro idioma de teclado ("'" en vez de "-") también lo encuentra.
+    return words.all { w -> hay.contains(w) || com.vitrinapos.data.ScanCodes.layoutVariants(w).any { hay.contains(it) } }
 }
 
 @Composable

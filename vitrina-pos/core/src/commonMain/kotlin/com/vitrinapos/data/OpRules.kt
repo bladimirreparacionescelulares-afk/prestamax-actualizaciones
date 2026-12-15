@@ -167,6 +167,7 @@ object OpRules {
             is Op.SaveRepair -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.DeliverRepair -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.SaveProduct -> op.copy(user = name)
+            is Op.DeleteProduct -> op.copy(user = name)
             is Op.SetProductsTax -> op.copy(user = name)
             is Op.EditProductsBatch -> op.copy(user = name)
             is Op.SetProductPrices -> op.copy(user = name)

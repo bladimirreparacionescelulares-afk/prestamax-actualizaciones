@@ -127,6 +127,21 @@ object VitrinaCatalog {
     }
 }
 
+// ================= Lector con otro idioma de teclado =================
+
+/**
+ * Un lector de códigos que escribe como teclado en inglés (EE. UU.), en una computadora con el teclado en español, pone
+ * "'" donde el código tiene "-" (JACL-P210 sale JACL'P210): es la misma tecla en los dos teclados. Al buscar un código que
+ * no aparece tal cual, se prueba también con ese cambio (y al revés, por si se guardó así). Lo que se guarda nunca se
+ * cambia. Si dos productos solo se diferencian en eso, gana el que coincide tal cual.
+ */
+object ScanCodes {
+    fun layoutVariants(code: String): List<String> = buildList {
+        if ('\'' in code) add(code.replace('\'', '-'))
+        if ('-' in code) add(code.replace('-', '\''))
+    }.filter { it != code }.distinct()
+}
+
 // ================= Escanear y crear =================
 
 /** Un código escaneado en la sesión: un producto que ya existe ([productId]) o uno que todavía no entra al catálogo. */
@@ -148,7 +163,45 @@ data class ScanEntry(
     val photo: String? = null,
     val brand: String = "",
     val at: Long = 0,
+    /** Un producto que ya tenías: cómo estaba antes de esta sesión (para dejarlo igual si se quita de la lista). */
+    val before: ScanBefore? = null,
+    /** Lo que esta sesión le sumó (o restó) a la existencia: es lo que se devuelve si se quita de la lista. */
+    val added: Double = 0.0,
 )
+
+/** Un producto que ya tenías, como estaba al escanearlo por primera vez en la sesión. */
+@Serializable
+data class ScanBefore(
+    val name: String,
+    val categoryId: Long? = null,
+    val unit: String = "und",
+    val itbis: Double = Itbis.NORMAL,
+    val cost: Long = 0,
+    val price: Long = 0,
+    val photo: String? = null,
+)
+
+/** Lo que pasó al quitar un código de la sesión, con lo necesario para deshacerlo. */
+data class ScanRemoval(
+    val entry: ScanEntry,
+    /** Dónde estaba en la lista (al deshacer vuelve ahí). */
+    val index: Int,
+    val kind: Kind,
+    val message: String,
+    /** Lo que salió de la existencia al quitarlo (un producto que ya tenías): al deshacer vuelve a entrar. */
+    val stockBack: Double = 0.0,
+) {
+    enum class Kind {
+        /** Todavía no era producto (le faltaba el precio o el nombre): solo sale de la lista. */
+        LIST,
+        /** Se creó en esta sesión y no se usó: se borró del catálogo. */
+        DELETED,
+        /** Se creó en esta sesión, pero ya se vendió o se usó: sale de la lista y sigue en el catálogo. */
+        KEPT,
+        /** Ya lo tenías: volvió a como estaba (precio, costo… y la existencia, con un ajuste). */
+        REVERTED,
+    }
+}
 
 enum class ScanStatus(val label: String) { READY("Listo"), NEW("Nuevo"), NO_PRICE("Falta precio"), NO_NAME("Falta nombre") }
 
@@ -194,11 +247,14 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
 
     fun entry(code: String): ScanEntry? = _entries.value.firstOrNull { it.code == code.trim() }
 
+    /** Como [entry]; si no está tal cual, con el cambio del idioma del teclado del lector ([ScanCodes]). */
+    private fun entryLike(code: String): ScanEntry? = entry(code) ?: ScanCodes.layoutVariants(code.trim()).firstNotNullOfOrNull { entry(it) }
+
     /** Un código leído (cámara, lector o escrito). */
     suspend fun scan(raw: String): ScanResult = lock.withLock {
         val code = raw.trim()
         if (code.isEmpty()) throw RuleException("El código está vacío")
-        entry(code)?.let { return@withLock ScanResult.Again(bumpLocked(it)) }
+        entryLike(code)?.let { return@withLock ScanResult.Again(bumpLocked(it)) }
         // Una etiqueta de la báscula cambia con cada peso: no se guarda como código de un producto.
         if (Scale.looksLikeLabel(code)) {
             val owner = withContext(repo.io) { Scale.labelOwner(code, repo.db.productQueries.selectActive().executeAsList()) }
@@ -209,7 +265,8 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
         val defaultItbis = if (business > 0) Itbis.NORMAL else 0.0
         findProduct(code)?.let { p ->
             val e = ScanEntry(code, p.id, p.name, categoryName(p.categoryId), p.unit, p.itbisRate(business), p.cost, p.price,
-                withContext(repo.io) { repo.stockAt(p.id) }, MINE, p.imagePath, at = now)
+                withContext(repo.io) { repo.stockAt(p.id) }, MINE, p.imagePath, at = now,
+                before = ScanBefore(p.name, p.categoryId, p.unit, p.itbisRate(business), p.cost, p.price, p.imagePath))
             put(e)
             return@withLock ScanResult.Mine(e)
         }
@@ -240,8 +297,9 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
         val id = e.productId
         val p = id?.let { repo.productById(it) }
         val updated = if (p != null) {
-            if (p.trackStock == 1L) repo.registerEntry(listOf(EntryLine(p.id, 1.0, null)), null, NOTE)
-            e.copy(stock = withContext(repo.io) { repo.stockAt(p.id) })
+            val tracked = p.trackStock == 1L
+            if (tracked) repo.registerEntry(listOf(EntryLine(p.id, 1.0, null)), null, NOTE)
+            e.copy(stock = withContext(repo.io) { repo.stockAt(p.id) }, added = e.added + if (tracked) 1.0 else 0.0)
         } else e.copy(productId = null, stock = e.stock + 1)
         put(updated, top = false)
         return updated
@@ -254,7 +312,8 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
     suspend fun save(desired: ScanEntry): ScanEntry = lock.withLock {
         val old = entry(desired.code) ?: desired
         val e = desired.copy(name = desired.name.replace(Regex("\\s+"), " ").trim(), category = desired.category.trim(),
-            productId = old.productId, origin = old.origin, at = old.at.takeIf { it > 0 } ?: Time.now(), stock = desired.stock.coerceAtLeast(0.0))
+            productId = old.productId, origin = old.origin, at = old.at.takeIf { it > 0 } ?: Time.now(), stock = desired.stock.coerceAtLeast(0.0),
+            before = old.before, added = old.added)
         val p = e.productId?.let { repo.productById(it) }
         val updated = if (p != null) updateProduct(p, e) else if (e.name.isNotBlank() && (e.price ?: 0) > 0) createProduct(e) else e.copy(productId = null)
         put(updated, top = false)
@@ -274,15 +333,17 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
             repo.saveProduct(p.asDraft().copy(name = name, price = price, cost = cost, categoryId = catId, unit = e.unit.ifBlank { p.unit },
                 imagePath = photo, taxable = if (taxChanged) rate > 0 else p.taxable == 1L, taxRate = if (taxChanged) rate.takeIf { it > 0 } else null))
         }
+        var delta = 0.0
         if (p.trackStock == 1L && p.serialized != 1L) {
             val here = withContext(repo.io) { repo.stockAt(p.id) }
-            val delta = e.stock - here
+            delta = e.stock - here
             if (delta > 1e-9) repo.registerEntry(listOf(EntryLine(p.id, delta, null)), null, NOTE)
             else if (delta < -1e-9) repo.adjustStock(p.id, e.stock, NOTE, seen = here)
+            else delta = 0.0
         }
         val now = repo.productById(p.id) ?: p
         return e.copy(name = now.name, price = now.price, cost = now.cost, photo = now.imagePath,
-            stock = if (now.trackStock == 1L) withContext(repo.io) { repo.stockAt(p.id) } else e.stock)
+            stock = if (now.trackStock == 1L) withContext(repo.io) { repo.stockAt(p.id) } else e.stock, added = e.added + delta)
     }
 
     private suspend fun createProduct(e: ScanEntry): ScanEntry {
@@ -290,11 +351,110 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
             null, e.name, e.code, categoryFor(e.category), null, e.cost ?: 0, e.price!!, e.stock, 0.0, e.unit.ifBlank { "und" },
             e.itbis > 0, true, e.photo, "", taxRate = e.itbis.takeIf { it > 0 },
         ))
-        return e.copy(productId = id)
+        return e.copy(productId = id, added = e.stock)
     }
 
-    /** Quita un código de la sesión (el producto, si ya se creó, se queda). */
-    fun remove(code: String) { _entries.value = _entries.value.filterNot { it.code == code }; persist() }
+    /**
+     * Quitar de la lista (el zafacón): deshace lo que esta sesión hizo con ese código.
+     *  - Todavía no era producto: solo sale de la lista.
+     *  - Se creó en esta sesión y no se ha usado: se borra del catálogo (pide "Borrar registros") y lo que entró sale con un ajuste.
+     *  - Se creó en esta sesión y ya se vendió (o está en una compra…): sale de la lista y sigue en el catálogo.
+     *  - Ya lo tenías: vuelve a como estaba (lo que la sesión le cambió) y lo que le sumó a "Tengo" sale con un ajuste.
+     * [can]: si quien usa la app tiene ese permiso. Sin permiso no cambia nada (lanza el motivo). Se deshace con [undo].
+     */
+    suspend fun removeEntry(code: String, can: (Permission) -> Boolean = { true }): ScanRemoval = lock.withLock {
+        val e = entry(code) ?: throw RuleException("Ese código ya no está en la lista")
+        val index = _entries.value.indexOfFirst { it.code == e.code }
+        val label = e.name.ifBlank { e.code }
+        val p = e.productId?.let { repo.productById(it) }?.takeIf { it.active == 1L }
+        val r = when {
+            p == null -> ScanRemoval(e, index, ScanRemoval.Kind.LIST, "Se quitó «$label»")
+            e.origin != MINE -> deleteCreated(p, e, index, label, can)
+            else -> revert(p, e, index, label, can)
+        }
+        _entries.value = _entries.value.filterNot { it.code == e.code }
+        persist()
+        r
+    }
+
+    /** Uno creado en esta sesión: se borra si no se ha usado; si ya se usó, sigue en el catálogo. */
+    private suspend fun deleteCreated(p: Product, e: ScanEntry, index: Int, label: String, can: (Permission) -> Boolean): ScanRemoval {
+        fun kept(why: String) = ScanRemoval(e, index, ScanRemoval.Kind.KEPT, "$why: se quitó de la lista pero sigue en el catálogo")
+        withContext(repo.io) { repo.productUse(p.id) }?.let { return kept(it) }
+        if (!can(Permission.DELETE_RECORDS)) throw RuleException(
+            "No tienes permiso para borrar productos (${Permission.DELETE_RECORDS.title}): «$label» ya está en tu catálogo. Pídele al administrador que lo quite.")
+        try {
+            repo.deleteProduct(p.id, unusedOnly = true)
+        } catch (x: Exception) {
+            // En la nube (o en el principal) ya tenía ventas de otra caja que no habían llegado aquí: se queda en el catálogo.
+            val why = x.message.orEmpty().trim()
+            if (x is RuleException || x is HttpStatusException) if (why.endsWith(IN_USE)) return kept(why.removeSuffix(IN_USE))
+            throw x
+        }
+        return ScanRemoval(e, index, ScanRemoval.Kind.DELETED, "Se quitó «$label»")
+    }
+
+    /** Uno que ya tenías: lo que la sesión le cambió vuelve a como estaba (si nadie lo cambió después) y la existencia, con un ajuste. */
+    private suspend fun revert(p: Product, e: ScanEntry, index: Int, label: String, can: (Permission) -> Boolean): ScanRemoval {
+        val business = repo.currentSettings().taxRate
+        val b = e.before
+        var draft: ProductDraft? = null
+        var costBack = false
+        if (b != null) {
+            // Vuelve lo que sigue como lo dejó la sesión; lo que otro cambió después se respeta.
+            fun <T> back(now: T, session: T?, was: T): T = if (session != null && now != was && now == session) was else now
+            val name = back(p.name, e.name.ifBlank { null }, b.name)
+            val price = back(p.price, e.price, b.price)
+            val cost = back(p.cost, e.cost, b.cost)
+            val unit = back(p.unit, e.unit, b.unit)
+            val photo = back(p.imagePath, e.photo, b.photo)
+            val catNow = categoryName(p.categoryId)
+            val catId = if (p.categoryId != b.categoryId && catNow.equals(e.category.trim(), true)) b.categoryId else p.categoryId
+            val rateNow = p.itbisRate(business)
+            val rateBack = rateNow != b.itbis && rateNow == e.itbis
+            if (name != p.name || price != p.price || cost != p.cost || unit != p.unit || photo != p.imagePath || catId != p.categoryId || rateBack) {
+                costBack = cost != p.cost
+                draft = p.asDraft().copy(name = name, price = price, cost = cost, unit = unit, imagePath = photo, categoryId = catId,
+                    taxable = if (rateBack) b.itbis > 0 else p.taxable == 1L, taxRate = if (rateBack) b.itbis.takeIf { it > 0 } else null)
+            }
+        }
+        val stock = p.trackStock == 1L && p.serialized != 1L && kotlin.math.abs(e.added) > 1e-9
+        // Los permisos antes de cambiar nada: o vuelve todo, o nada.
+        if (draft != null && !can(Permission.CATALOG_EDIT)) throw RuleException("No tienes permiso para cambiar productos (${Permission.CATALOG_EDIT.title})")
+        if (costBack && !can(Permission.COST_EDIT)) throw RuleException("No tienes permiso para cambiar el costo (${Permission.COST_EDIT.title})")
+        if (stock && !can(Permission.ADJUST_STOCK)) throw RuleException("No tienes permiso para ajustar existencias (${Permission.ADJUST_STOCK.title})")
+        draft?.let { repo.saveProduct(it) }
+        var stockBack = 0.0
+        if (stock) {
+            val here = withContext(repo.io) { repo.stockAt(p.id) }
+            val target = (here - e.added).coerceAtLeast(0.0)
+            if (kotlin.math.abs(target - here) > 1e-9) { repo.adjustStock(p.id, target, REMOVED, seen = here); stockBack = here - target }
+        }
+        val changed = draft != null || stockBack != 0.0
+        return ScanRemoval(e, index, if (changed) ScanRemoval.Kind.REVERTED else ScanRemoval.Kind.LIST,
+            if (changed) "Se quitó «$label» y quedó como estaba" else "Se quitó «$label»", stockBack)
+    }
+
+    /**
+     * Deshacer "Quitar": vuelve a la lista donde estaba y se rehace lo que se deshizo (el producto borrado se crea otra vez;
+     * al que ya tenías se le vuelven a poner los cambios y la existencia que se le quitó).
+     */
+    suspend fun undo(r: ScanRemoval): ScanEntry = lock.withLock {
+        if (entry(r.entry.code) != null) throw RuleException("«${r.entry.name.ifBlank { r.entry.code }}» ya está en la lista")
+        val e = r.entry
+        val back = when (r.kind) {
+            ScanRemoval.Kind.LIST, ScanRemoval.Kind.KEPT -> e
+            ScanRemoval.Kind.DELETED -> createProduct(e.copy(productId = null))
+            ScanRemoval.Kind.REVERTED -> {
+                val p = e.productId?.let { repo.productById(it) }?.takeIf { it.active == 1L } ?: throw RuleException("Ese producto ya no existe")
+                val here = if (p.trackStock == 1L) withContext(repo.io) { repo.stockAt(p.id) } else e.stock
+                updateProduct(p, e.copy(stock = (here + r.stockBack).coerceAtLeast(0.0), added = e.added - r.stockBack))
+            }
+        }
+        _entries.value = _entries.value.toMutableList().apply { add(r.index.coerceIn(0, size), back) }
+        persist()
+        back
+    }
 
     /** Terminar: la sesión empieza de nuevo. */
     fun finish() { _entries.value = emptyList(); persist() }
@@ -336,6 +496,10 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
         const val OFF = "OFF"
         const val NEW = "NEW"
         const val NOTE = "Escanear y crear"
+        /** La nota del ajuste al quitar un código de la lista (empieza con [NOTE]: no cuenta como uso del producto). */
+        const val REMOVED = "$NOTE · se quitó de la lista"
+        /** Cómo termina el motivo cuando la nube no deja borrar un producto que ya se usó (Repository.deleteUnusedLocal). */
+        const val IN_USE = ": no se puede borrar"
         private const val KEY = "scan.session"
 
         fun status(e: ScanEntry): ScanStatus = when {
@@ -367,7 +531,8 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
     private fun persist() = runCatching { repo.metaPut(KEY, Op.json.encodeToString(ScanSaved.serializer(), ScanSaved(_entries.value.take(2_000), _quick.value))) }
 
     private suspend fun findProduct(code: String): Product? = withContext(repo.io) {
-        (repo.db.productQueries.selectByCode(code).executeAsList() + repo.db.productQueries.selectByAltCode(code).executeAsList()).firstOrNull { it.active == 1L }
+        fun exact(c: String) = (repo.db.productQueries.selectByCode(c).executeAsList() + repo.db.productQueries.selectByAltCode(c).executeAsList()).firstOrNull { it.active == 1L }
+        exact(code) ?: ScanCodes.layoutVariants(code).firstNotNullOfOrNull { exact(it) }
     }?.let { repo.productById(it.id) }
 
     private suspend fun categoryName(id: Long?): String = id?.let { c -> withContext(repo.io) { repo.db.categoryQueries.selectAll().executeAsList().firstOrNull { it.id == c }?.name } }.orEmpty()

@@ -26,8 +26,12 @@ sealed class Op {
     @Serializable @SerialName("ensureCodes")
     data class EnsureCodes(val ids: List<Long>) : Op()
 
+    /**
+     * Borra un producto. [unusedOnly] (Escanear y crear, al quitar uno recién creado): solo si no se ha usado (ventas,
+     * compras, cotizaciones…; ver Repository.productUse); lo que entró al crearlo sale con un ajuste en el kardex.
+     */
     @Serializable @SerialName("productDel")
-    data class DeleteProduct(val id: Long) : Op()
+    data class DeleteProduct(val id: Long, val unusedOnly: Boolean = false, val user: String = "") : Op()
 
     /** Cambia el ITBIS de varios productos a la vez: exento ([taxable] = false) o la tasa [rate] (18 o 16). Las ventas ya hechas no cambian. */
     /** Poner precios: el precio de venta de varios productos a la vez (los que se cargaron de una plantilla o están en 0). */

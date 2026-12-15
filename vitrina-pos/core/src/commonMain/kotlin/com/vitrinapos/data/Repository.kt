@@ -1001,7 +1001,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     )
                     is Op.DeleteCategory -> { db.categoryQueries.clearFromProducts(op.id); db.categoryQueries.delete(op.id); JsonNull }
                     is Op.SaveProduct -> JsonPrimitive(saveProductLocal(op, now))
-                    is Op.DeleteProduct -> { db.productQueries.deactivate(now, op.id); JsonNull }
+                    is Op.DeleteProduct -> { if (op.unusedOnly) deleteUnusedLocal(op, now) else db.productQueries.deactivate(now, op.id); JsonNull }
                     is Op.SetProductPrices -> {
                         // Poner precios: solo el precio. La hora del cambio queda después de la de creación (así se sabe que ya tiene el precio del dueño).
                         var n = 0
@@ -3450,6 +3450,33 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
     }
 
+    /**
+     * Para qué se usó ya un producto: ventas, compras, cotizaciones, traslados, conteos, IMEI, lotes o movimientos del
+     * kardex (null = para nada). La existencia inicial y lo que entró o se ajustó en Escanear y crear no cuentan.
+     */
+    fun productUse(id: Long): String? {
+        fun any(sql: String): Boolean = driver.executeQuery(null, sql, { c -> QueryResult.Value(c.next().value) }, 1) { bindLong(0, id) }.value
+        if (any("SELECT 1 FROM saleItem WHERE productId = ? LIMIT 1")) return "Ya tiene ventas"
+        if (any("SELECT 1 FROM purchaseItem WHERE productId = ? LIMIT 1")) return "Ya está en una compra"
+        if (any("SELECT 1 FROM quoteItem WHERE productId = ? LIMIT 1")) return "Ya está en una cotización"
+        for (t in listOf("saleReturnItem", "transferItem", "stockCountItem", "productUnit", "productLot"))
+            if (any("SELECT 1 FROM $t WHERE productId = ? LIMIT 1")) return "Ya tiene movimientos"
+        if (any("SELECT 1 FROM stockMove WHERE productId = ? AND type <> '${MoveType.INITIAL}' AND note NOT LIKE '${ScanCreate.NOTE}%' LIMIT 1")) return "Ya tiene movimientos"
+        return null
+    }
+
+    /** Quita un producto recién creado que no se usó: su existencia sale con un ajuste (el kardex cuadra) y se borra. */
+    private fun deleteUnusedLocal(op: Op.DeleteProduct, now: Long) {
+        val p = db.productQueries.selectById(op.id).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: return
+        productUse(p.id)?.let { throw RuleException("$it: no se puede borrar") }
+        if (p.trackStock == 1L) {
+            val rows = db.branchQueries.rowsOfProduct(p.id).executeAsList()
+            val here = if (rows.isEmpty()) listOf(MAIN_BRANCH to p.stock) else rows.map { it.branchId to it.qty }
+            for ((b, q) in here) if (q != 0.0) { addStockAt(p.id, -q, now, b); logMove(p.id, MoveType.ADJUST, -q, ScanCreate.REMOVED, now, op.user, branch = b) }
+        }
+        db.productQueries.deactivate(now, p.id)
+    }
+
     /** Deshace una importación: los productos nuevos se quitan y los cambiados vuelven a como estaban (la existencia, restando lo que se sumó). */
     private fun undoImportLocal(op: Op.UndoImport, now: Long) {
         val parts = db.importLogQueries.byBatch(op.batch).executeAsList()
@@ -5538,7 +5565,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun saveProduct(d: ProductDraft): Long = run(Op.SaveProduct(d, userName)).asId()
 
-    suspend fun deleteProduct(id: Long) { run(Op.DeleteProduct(id)) }
+    /** [unusedOnly]: solo si no se ha usado, y lo que entró sale con un ajuste (Escanear y crear, ver [productUse]). */
+    suspend fun deleteProduct(id: Long, unusedOnly: Boolean = false) { run(Op.DeleteProduct(id, unusedOnly, userName)) }
 
     /** Poner precios: guarda los precios en envíos de [ProductTemplates.PRICES_CHUNK] (cada envío espera en la cola si no hay internet). */
     suspend fun setPrices(prices: List<PriceChange>): Int {
@@ -5727,7 +5755,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     fun productForCode(code: String, list: List<Product> = products.value): Product? {
         val c = code.trim()
         if (c.isEmpty()) return null
-        return list.firstOrNull { it.code.equals(c, true) } ?: list.firstOrNull { p -> p.altCodes.split(',').any { it.trim().equals(c, true) } }
+        fun exact(x: String) = list.firstOrNull { it.code.equals(x, true) } ?: list.firstOrNull { p -> p.altCodes.split(',').any { it.trim().equals(x, true) } }
+        // El lector con otro idioma de teclado ("'" en vez de "-"): solo si no está tal cual.
+        return exact(c) ?: ScanCodes.layoutVariants(c).firstNotNullOfOrNull { exact(it) }
     }
 
     /** Presentación con ese código de barras (la funda de mentas), con su producto. */

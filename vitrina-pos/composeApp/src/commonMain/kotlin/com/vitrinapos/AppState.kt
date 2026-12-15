@@ -1317,6 +1317,20 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     val snackbar = SnackbarHostState()
 
+    /**
+     * Un mensaje con un botón ("Se quitó «Arroz» · Deshacer") que se ve [ms] milisegundos. Si tocan el botón, [onAction]
+     * corre aquí (aunque ya se haya salido de la pantalla).
+     */
+    fun toastAction(msg: String, action: String, ms: Long = 6_000, onAction: suspend () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = kotlinx.coroutines.withTimeoutOrNull(ms) {
+                snackbar.showSnackbar(msg, actionLabel = action, duration = androidx.compose.material3.SnackbarDuration.Indefinite)
+            }
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
+        }
+    }
+
     fun toast(msg: String) {
         // Un toque repetido se detiene sin mensaje (queda vacío o solo con el comienzo "No se pudo…:").
         if (msg.isBlank() || msg.trimEnd().endsWith(":")) return
