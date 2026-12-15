@@ -54,7 +54,7 @@ import com.vitrinapos.labels.LabelContent
 import com.vitrinapos.labels.LabelLanguage
 import com.vitrinapos.labels.LabelOptions
 import com.vitrinapos.labels.LabelTemplate
-import com.vitrinapos.labels.NetworkPrinter
+import com.vitrinapos.print.NetworkPrinter
 import com.vitrinapos.platform.PrinterDevice
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.ScreenHeader
@@ -72,24 +72,10 @@ fun LabelPrinterScreen() {
     val scope = rememberSafeScope()
     val saved = app.settings
     var d by remember { mutableStateOf(saved) }
-    var printers by remember { mutableStateOf<List<PrinterDevice>?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var netHost by remember { mutableStateOf(NetworkPrinter.parse(saved.labelPrinterId)?.first ?: "") }
     var testing by remember { mutableStateOf(false) }
     val measurer = rememberTextMeasurer()
 
     fun save() = scope.launch { app.repo.saveSettings(d); app.toast("Etiquetadora guardada") }
-
-    fun search() {
-        searching = true
-        app.requestPrinterPermission {
-            scope.launch {
-                printers = runCatching { withContext(app.platform.io) { app.platform.listPrinters() } }
-                    .getOrElse { app.toast("No se pudo buscar: ${it.message}"); emptyList() }
-                searching = false
-            }
-        }
-    }
 
     fun test() {
         val o = LabelOptions(LabelTemplate.PRICE_QR, d.labelW, d.labelH)
@@ -116,55 +102,12 @@ fun LabelPrinterScreen() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SectionTitle("Impresora")
-            AppCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        when {
-                            d.labelPrinterId.startsWith(NetworkPrinter.PREFIX) -> Icons.Rounded.Wifi
-                            app.platform.isDesktop -> Icons.Rounded.Print
-                            else -> Icons.Rounded.Bluetooth
-                        }, null, tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(d.labelPrinterName.ifBlank { "Ninguna etiquetadora elegida" }, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (app.platform.isDesktop) "Impresoras instaladas en Windows (USB) o de red"
-                            else "Vincula la etiquetadora en el Bluetooth del teléfono, o usa una de red",
-                            fontSize = 12.sp, color = AppTheme.extra.muted,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = ::search, enabled = !searching, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Text(if (searching) "Buscando…" else if (app.platform.isDesktop) "Ver impresoras instaladas" else "Ver impresoras Bluetooth")
-                }
-                printers?.let { list ->
-                    if (list.isEmpty()) Text("No se encontraron impresoras.", color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
-                    list.forEach { p ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { d = d.copy(labelPrinterId = p.id, labelPrinterName = p.name) }
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(if (d.labelPrinterId == p.id) MaterialTheme.colorScheme.primary else AppTheme.extra.line))
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(p.name, fontWeight = if (d.labelPrinterId == p.id) FontWeight.Bold else FontWeight.Normal)
-                                if (p.detail.isNotBlank()) Text(p.detail, fontSize = 12.sp, color = AppTheme.extra.muted)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextInput(netHost, { netHost = it.trim() }, "O impresora de red (IP)", Modifier.weight(1f), keyboard = KeyboardType.Uri, placeholder = "192.168.1.50")
-                    Button(
-                        onClick = { d = d.copy(labelPrinterId = NetworkPrinter.id(netHost), labelPrinterName = "Red · $netHost") },
-                        enabled = netHost.isNotBlank(), shape = RoundedCornerShape(12.dp),
-                    ) { Text("Usar") }
-                }
-            }
+            PrinterPicker(
+                d.labelPrinterId, d.labelPrinterName, d.labelPrinterLink,
+                onLink = { d = d.copy(labelPrinterLink = it) },
+                onPick = { id, name, link -> d = d.copy(labelPrinterId = id, labelPrinterName = name, labelPrinterLink = link) },
+                what = "etiquetadora",
+            )
 
             SectionTitle("Lenguaje de la impresora")
             AppCard(padding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {

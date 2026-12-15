@@ -10,8 +10,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.vitrinapos.ui.components.ComposeLabelPainter
 import java.io.ByteArrayOutputStream
-import java.net.InetSocketAddress
-import java.net.Socket
 import kotlin.math.roundToInt
 
 /** Imagen en blanco y negro, un punto por punto de la impresora. */
@@ -108,35 +106,5 @@ object LabelEncoder {
             }
         }
         return out.toByteArray()
-    }
-}
-
-/** Impresoras de red (puerto 9100): sirve para tickets y etiquetas en cualquier equipo. */
-object NetworkPrinter {
-    const val PREFIX = "net:"
-
-    fun id(host: String, port: Int = 9100) = "$PREFIX$host:$port"
-
-    fun parse(id: String): Pair<String, Int>? {
-        if (!id.startsWith(PREFIX)) return null
-        val rest = id.removePrefix(PREFIX)
-        val host = rest.substringBeforeLast(':')
-        val port = rest.substringAfterLast(':', "9100").toIntOrNull() ?: 9100
-        return host to port
-    }
-
-    fun send(host: String, port: Int, bytes: ByteArray) {
-        try {
-            Socket().use { s ->
-                s.connect(InetSocketAddress(host, port), 4000)
-                s.soTimeout = 10_000
-                val out = s.getOutputStream()
-                bytes.toList().chunked(4096).forEach { out.write(it.toByteArray()) }
-                out.flush()
-                Thread.sleep(300)
-            }
-        } catch (e: Exception) {
-            throw java.io.IOException("No se pudo conectar con la impresora $host. Revisa que esté encendida y en la misma red.")
-        }
     }
 }

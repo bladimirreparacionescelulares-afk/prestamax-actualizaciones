@@ -78,6 +78,11 @@ kotlin {
             implementation("org.hid4java:hid4java:0.8.0") { exclude(group = "net.java.dev.jna", module = "jna") }
             // Modo ponchador (60): la webcam de la computadora (foto de cada marca y lectura del carnet con QR).
             implementation("com.github.sarxos:webcam-capture:0.3.12")
+            // Impresora de tickets por USB directo en la Mac (sin instalarla en el sistema). usb4java (licencia MIT) trae
+            // libusb (LGPL 2.1) dentro de su librería nativa, que va aparte y se puede cambiar. Solo las de la Mac: en
+            // Windows se imprime por la impresora instalada (el USB directo ahí pide cambiar el controlador).
+            implementation("org.usb4java:usb4java:1.3.0") { exclude(group = "org.usb4java", module = "libusb4java") }
+            runtimeOnly("org.usb4java:libusb4java:1.3.0:darwin-x86-64")
         }
         val desktopTest by getting {
             dependencies {
@@ -87,6 +92,21 @@ kotlin {
         }
     }
 }
+
+// La librería USB para las Mac con Apple (M1 en adelante): usb4java no la publica, así que se toma la de
+// usb4java-native-libraries (licencia Apache 2.0, la misma librería con libusb adentro, para macOS 12 o más nuevo) y se
+// pone donde usb4java la busca (org/usb4java/darwin-aarch64).
+val usbNativesArm: Configuration by configurations.creating { isTransitive = false }
+dependencies { usbNativesArm("io.github.dsheirer:usb4java-native-libraries:1.3.3") }
+val extractUsbNatives by tasks.registering(Sync::class) {
+    from({ zipTree(usbNativesArm.singleFile) }) {
+        include("org/usb4java/darwin-legacy-aarch64/libusb4java.dylib")
+        eachFile { path = "org/usb4java/darwin-aarch64/libusb4java.dylib" }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("generated/usbNatives"))
+}
+kotlin.sourceSets.getByName("desktopMain").resources.srcDir(extractUsbNatives)
 
 android {
     namespace = "com.vitrinapos"

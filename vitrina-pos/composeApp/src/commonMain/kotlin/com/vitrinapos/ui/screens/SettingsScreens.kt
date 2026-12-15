@@ -282,8 +282,6 @@ fun SettingsScreen(section: String? = null) {
     val saved = app.settings
     var d by remember { mutableStateOf(saved) }
     var taxText by remember { mutableStateOf(saved.taxRate.toString().removeSuffix(".0")) }
-    var printers by remember { mutableStateOf<List<PrinterDevice>?>(null) }
-    var searching by remember { mutableStateOf(false) }
     var pinDialog by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var backupDialog by remember { mutableStateOf(false) }
@@ -308,17 +306,6 @@ fun SettingsScreen(section: String? = null) {
             app.repo.saveSettings(newSettings)
             d = newSettings
             app.toast("Configuración guardada")
-        }
-    }
-
-    fun searchPrinters() {
-        searching = true
-        app.requestPrinterPermission {
-            scope.launch {
-                printers = runCatching { withContext(app.platform.io) { app.platform.listPrinters() } }
-                    .getOrElse { app.toast("No se pudo buscar: ${it.message}"); emptyList() }
-                searching = false
-            }
         }
     }
 
@@ -377,42 +364,14 @@ fun SettingsScreen(section: String? = null) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (app.platform.isDesktop) Icons.Rounded.Print else Icons.Rounded.Bluetooth, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(d.printerName.ifBlank { "Ninguna impresora elegida" }, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (app.platform.isDesktop) "Impresoras instaladas en Windows" else "Primero vincula la impresora en el Bluetooth del teléfono",
-                                fontSize = 12.sp, color = AppTheme.extra.muted,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = ::searchPrinters, enabled = !searching, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Text(if (searching) "Buscando…" else "Buscar impresoras")
-                    }
-                    printers?.let { list ->
-                        if (list.isEmpty()) Text("No se encontraron impresoras.", color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
-                        list.forEach { p ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { d = d.copy(printerId = p.id, printerName = p.name) }.padding(vertical = 10.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.size(10.dp).clip(CircleShape).background(if (d.printerId == p.id) MaterialTheme.colorScheme.primary else AppTheme.extra.line))
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(p.name, fontWeight = if (d.printerId == p.id) FontWeight.Bold else FontWeight.Normal)
-                                    if (p.detail.isNotBlank()) Text(p.detail, fontSize = 12.sp, color = AppTheme.extra.muted)
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Button(onClick = { app.print(Ticket.test(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate)), d) }, enabled = d.printerId.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Imprimir ticket de prueba") }
                 }
+                // Cómo está conectada (USB o de la computadora, red o Bluetooth), buscarla y la prueba.
+                PrinterPicker(
+                    d.printerId, d.printerName, d.printerLink,
+                    onLink = { d = d.copy(printerLink = it) },
+                    onPick = { id, name, link -> d = d.copy(printerId = id, printerName = name, printerLink = link) },
+                    onTest = { app.printTest(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate)) },
+                )
                 // ---- Diseño del ticket (2.6) ----
                 AppCard {
                     Text("Diseño del ticket", fontWeight = FontWeight.SemiBold)
@@ -433,6 +392,8 @@ fun SettingsScreen(section: String? = null) {
                             TicketPreview(sample, Modifier.padding(horizontal = 8.dp, vertical = 12.dp), rememberTicketLogo(d))
                         }
                     }
+                    OutlinedButton(onClick = { app.print(sample, d) }, enabled = d.printerId.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(12.dp)) { Text("Imprimir esta muestra") }
                 }
                 SwitchRow("Logo en el ticket", if (d.logoPath == null) "Sube el logo en Datos del negocio" else "Se imprime en blanco y negro, con sombreado", d.ticketLogo) { d = d.copy(ticketLogo = it) }
                 SwitchRow("Código de barras de la venta", "Al final del ticket: escanéalo en Ventas para encontrar la venta al devolver", d.ticketBarcode) { d = d.copy(ticketBarcode = it) }

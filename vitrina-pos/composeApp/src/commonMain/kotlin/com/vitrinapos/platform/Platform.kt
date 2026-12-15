@@ -31,8 +31,24 @@ interface Platform : CorePlatform {
     /** Decodifica una imagen reduciéndola a [maxSide] píxeles como máximo. */
     fun decodeImage(file: File, maxSide: Int): ImageBitmap?
 
-    suspend fun listPrinters(): List<PrinterDevice>
+    /** Formas de conectar una impresora en este equipo ([com.vitrinapos.data.PrinterLink]), en el orden en que salen. */
+    val printerLinks: List<String> get() = com.vitrinapos.data.PrinterLink.choices(isDesktop)
+
+    /**
+     * Impresoras que se ven por esa forma de conexión: [com.vitrinapos.data.PrinterLink.USB] (en la computadora, las
+     * instaladas en el sistema y las USB directas; en Android, las USB con cable OTG) o BT (las vinculadas por Bluetooth).
+     * Las de red se buscan con [scanNetworkPrinters].
+     */
+    suspend fun listPrinters(link: String): List<PrinterDevice>
+
+    /** Manda bytes a una impresora de [listPrinters] (las de red van directo por [com.vitrinapos.print.NetworkPrinter]). */
     suspend fun printRaw(printer: PrinterDevice, bytes: ByteArray)
+
+    /** "Buscar en la red": las impresoras que contestan en el puerto 9100 de las redes de este equipo. */
+    suspend fun scanNetworkPrinters(): com.vitrinapos.print.NetScan = com.vitrinapos.print.NetworkPrinter.scanLocal()
+
+    /** Las IP de este equipo en la red del local (para decir "este equipo está en 192.168.1.x"). */
+    suspend fun localAddresses(): List<String> = com.vitrinapos.print.NetworkPrinter.localIpv4()
 
     /** Dibuja un PDF. Por omisión, A4 (595 x 842 puntos). */
     fun writePdf(file: File, widthPt: Float = 595f, heightPt: Float = 842f, draw: (PdfCanvas) -> Unit)

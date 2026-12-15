@@ -1332,11 +1332,11 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var requestPrinterPermission: (onGranted: () -> Unit) -> Unit = { it() }
 
     /**
-     * El permiso de Bluetooth solo hace falta para una impresora Bluetooth: con una de red (IP) se imprime
+     * El permiso de Bluetooth solo hace falta para una impresora Bluetooth: con una de red (IP) o USB se imprime
      * directo, aunque la persona haya negado el Bluetooth.
      */
     fun withPrinterPermission(printerId: String, onGranted: () -> Unit) {
-        if (com.vitrinapos.labels.NetworkPrinter.parse(printerId) != null) onGranted() else requestPrinterPermission(onGranted)
+        if (com.vitrinapos.data.PrinterLink.needsBluetooth(printerId, platform.isDesktop)) requestPrinterPermission(onGranted) else onGranted()
     }
 
     fun print(ticket: Ticket, settings: AppSettings = settingsNow, onNoPrinter: (() -> Unit)? = null) {
@@ -1379,11 +1379,34 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return logo
     }
 
-    /** Envía bytes a una impresora: de red (IP), Bluetooth o instalada en Windows. */
+    /** Envía bytes a una impresora: de red (IP), USB directa, Bluetooth o instalada en la computadora. */
     suspend fun sendToPrinter(device: PrinterDevice, bytes: ByteArray) = withContext(platform.io) {
-        val net = com.vitrinapos.labels.NetworkPrinter.parse(device.id)
-        if (net != null) com.vitrinapos.labels.NetworkPrinter.send(net.first, net.second, bytes)
+        val net = com.vitrinapos.print.NetworkPrinter.parse(device.id)
+        if (net != null) com.vitrinapos.print.NetworkPrinter.send(net.first, net.second, bytes)
         else platform.printRaw(device, bytes)
+    }
+
+    /**
+     * "Imprimir prueba" de Configuración: un ticket corto con el nombre del negocio, por dónde está conectada y
+     * "Si lees esto, la impresora quedó lista". Devuelve el motivo si no se pudo (null si salió).
+     */
+    suspend fun printTest(s: AppSettings): String? {
+        if (s.printerId.isBlank()) return "Primero elige la impresora."
+        return runCatching {
+            sendToPrinter(PrinterDevice(s.printerId, s.printerName), Ticket.connectionTest(s, printerWhere(s.printerId, s.printerName)).escPos(s.ticketAscii, s.openDrawer))
+        }.fold({ null }, {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            it.message ?: "No se pudo imprimir. Revisa la impresora."
+        })
+    }
+
+    /** Por dónde está conectada la impresora, como sale en la prueba: "Red · 192.168.1.50:9100", "USB directo"… */
+    fun printerWhere(id: String, name: String): String {
+        com.vitrinapos.print.NetworkPrinter.parse(id)?.let { (h, p) -> return "Red · $h:$p" }
+        return when (com.vitrinapos.data.PrinterLink.of(id, platform.isDesktop)) {
+            com.vitrinapos.data.PrinterLink.USB -> if (id.startsWith(com.vitrinapos.data.PrinterLink.USB_PREFIX)) "USB directo · $name" else "Impresora de la computadora · $name"
+            else -> "Bluetooth · $name"
+        }
     }
 
     /**

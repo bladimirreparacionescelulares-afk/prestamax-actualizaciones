@@ -15,6 +15,8 @@ data class AppSettings(
     val paperWidthMm: Int = 80,
     val printerId: String = "",
     val printerName: String = "",
+    /** Cómo se conecta la impresora de tickets ([PrinterLink]: usb, net o bt). Vacío: lo dice [printerId] (las de antes). */
+    val printerLink: String = "",
     val ticketFooter: String = "¡Gracias por su compra!",
     val ticketAscii: Boolean = false,
     /** Diseño del ticket (2.6): CLASSIC = "Ordenado" (columnas) o MODERN = "Moderno" (franjas). */
@@ -292,6 +294,8 @@ data class AppSettings(
     // Etiquetadora de este equipo
     val labelPrinterId: String = "",
     val labelPrinterName: String = "",
+    /** Cómo se conecta la etiquetadora ([PrinterLink]). Vacío: lo dice [labelPrinterId]. */
+    val labelPrinterLink: String = "",
     val labelLanguage: String = "TSPL",
     val labelDpi: Int = 203,
     val labelGap: Float = 2f,
@@ -338,6 +342,7 @@ data class AppSettings(
         "paperWidthMm" to paperWidthMm.toString(),
         "printerId" to printerId,
         "printerName" to printerName,
+        "printerLink" to printerLink,
         "ticketFooter" to ticketFooter,
         "ticketAscii" to ticketAscii.toString(),
         "ticketDesign" to ticketDesign,
@@ -514,6 +519,7 @@ data class AppSettings(
         "labelAskOnSave" to labelAskOnSave.toString(),
         "labelPrinterId" to labelPrinterId,
         "labelPrinterName" to labelPrinterName,
+        "labelPrinterLink" to labelPrinterLink,
         "labelLanguage" to labelLanguage,
         "labelDpi" to labelDpi.toString(),
         "labelGap" to labelGap.toString(),
@@ -527,16 +533,24 @@ data class AppSettings(
     companion object {
         /** Ajustes propios de cada equipo: no se comparten por la red. */
         val LOCAL_KEYS = setOf(
-            "printerId", "printerName", "paperWidthMm", "ticketAscii", "autoPrint", "openDrawer",
+            "printerId", "printerName", "printerLink", "paperWidthMm", "ticketAscii", "autoPrint", "openDrawer",
             "labelTemplate", "labelW", "labelH", "labelShowName", "labelShowPrice", "labelShowCode", "labelShowStore",
             "labelOutput", "labelSheet", "labelAskOnSave",
-            "labelPrinterId", "labelPrinterName", "labelLanguage", "labelDpi", "labelGap", "labelDarkness", "labelOffX", "labelOffY",
+            "labelPrinterId", "labelPrinterName", "labelPrinterLink", "labelLanguage", "labelDpi", "labelGap", "labelDarkness", "labelOffX", "labelOffY",
             "themeMode", "posView",
             "liveScaleOn", "liveScalePort", "liveScalePortName", "liveScaleProto", "liveScaleBaud", "liveScaleFormat", "liveScaleUnit", "liveScaleDecimals",
             "liveScaleLink", "liveScaleNet", "liveScaleTare", "liveScaleBar", "liveScaleTv",
             // Modo ponchador (60): si este equipo está de ponchador y si muestra quién está trabajando.
             "kioskOn", "kioskShowWorking",
         )
+
+        /**
+         * La conexión guardada; en una configuración de antes (sin ella), la que dice el id si la dice (red o USB).
+         * Una impresora de antes sin prefijo queda en "": es la instalada en la computadora o la Bluetooth del celular.
+         */
+        private fun linkOf(stored: String?, printerId: String): String =
+            stored?.takeIf { it.isNotBlank() }
+                ?: if (printerId.startsWith(PrinterLink.NET_PREFIX) || printerId.startsWith(PrinterLink.USB_PREFIX)) PrinterLink.of(printerId, true) else ""
 
         fun fromMap(m: Map<String, String>): AppSettings {
             val d = AppSettings()
@@ -558,6 +572,7 @@ data class AppSettings(
                 paperWidthMm = i("paperWidthMm", d.paperWidthMm),
                 printerId = s("printerId", d.printerId),
                 printerName = s("printerName", d.printerName),
+                printerLink = linkOf(m["printerLink"], m["printerId"].orEmpty()),
                 ticketFooter = s("ticketFooter", d.ticketFooter),
                 ticketAscii = b("ticketAscii", d.ticketAscii),
                 ticketDesign = m["ticketDesign"]?.takeIf { it in setOf("CLASSIC", "MODERN") } ?: d.ticketDesign,
@@ -734,6 +749,7 @@ data class AppSettings(
                 labelAskOnSave = b("labelAskOnSave", d.labelAskOnSave),
                 labelPrinterId = s("labelPrinterId", d.labelPrinterId),
                 labelPrinterName = s("labelPrinterName", d.labelPrinterName),
+                labelPrinterLink = linkOf(m["labelPrinterLink"], m["labelPrinterId"].orEmpty()),
                 labelLanguage = s("labelLanguage", d.labelLanguage),
                 labelDpi = i("labelDpi", d.labelDpi),
                 labelGap = m["labelGap"]?.toFloatOrNull() ?: d.labelGap,

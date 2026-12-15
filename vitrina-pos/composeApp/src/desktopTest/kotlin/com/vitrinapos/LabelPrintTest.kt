@@ -16,7 +16,7 @@ import com.vitrinapos.labels.LabelOptions
 import com.vitrinapos.labels.LabelPrinterConfig
 import com.vitrinapos.labels.LabelRaster
 import com.vitrinapos.labels.LabelTemplate
-import com.vitrinapos.labels.NetworkPrinter
+import com.vitrinapos.print.NetworkPrinter
 import java.awt.image.BufferedImage
 import java.io.File
 import java.net.ServerSocket

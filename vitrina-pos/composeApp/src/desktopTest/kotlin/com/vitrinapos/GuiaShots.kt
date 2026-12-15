@@ -996,7 +996,7 @@ class GuiaShots {
         shoot(g, "usuarios-pc", 1280, 760) { it.selectTab(Screen.More); it.open(Screen.Users) }
         shoot(g, "permisos-celular", 412, 3200, 1870..2460) { it.selectTab(Screen.More); it.open(Screen.Users); it.open(Screen.UserDetail(ana)) }
         shoot(g, "config-impuestos-celular", 412, 620, 0..250) { it.selectTab(Screen.More); it.open(Screen.Settings); it.open(Screen.SettingsSection("impuestos")) }
-        shoot(g, "config-impresora-celular", 412, 1150, 0..880) { it.selectTab(Screen.More); it.open(Screen.Settings); it.open(Screen.SettingsSection("impresora")) }
+        // config-impresora-celular e impresora-red-celular las hace ImpresoraShots (con un celular Android de mentira).
         // ---- 2 · Vender y cobrar ----
         shoot(g, "vender-pc", 1280, 760) { cart(it); it.selectTab(Screen.Pos) }
         shoot(g, "vender-celular", 412, 860) { cart(it); it.selectTab(Screen.Pos) }

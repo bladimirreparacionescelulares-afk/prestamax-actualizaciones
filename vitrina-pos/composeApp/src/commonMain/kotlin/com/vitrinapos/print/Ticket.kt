@@ -752,6 +752,24 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /**
+         * Prueba de la impresora (Configuración → Impresora → Imprimir prueba): corta, con el nombre del negocio,
+         * por dónde está conectada ([where], por ejemplo "Red · 192.168.1.50:9100") y el aviso de que quedó lista.
+         */
+        fun connectionTest(s: AppSettings, where: String): Ticket {
+            val t = of(s)
+            t.center(s.businessName.ifBlank { "Mi Tienda" }, Style.Big)
+            t.blank()
+            t.title("PRUEBA DE IMPRESORA")
+            t.blank()
+            t.left("Conectada por: $where")
+            t.left("Papel: ${s.paperWidthMm} mm (${s.ticketChars} letras por línea)")
+            t.left("Acentos: á é í ó ú ñ Ñ ¿? ¡!")
+            t.separator()
+            t.center("Si lees esto, la impresora quedó lista.", Style.Bold)
+            return t
+        }
+
         /** Encabezado: logo, nombre en letra grande y los datos del negocio. Con [branch], los de esa sucursal. */
         private fun header(t: Ticket, s: AppSettings, fiscal: Boolean = false, branch: com.vitrinapos.db.Branch? = null) {
             if (s.ticketLogo && !s.logoPath.isNullOrBlank()) t.logo()

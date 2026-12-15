@@ -118,14 +118,62 @@ class DesktopPlatform : Platform {
         return out
     }
 
-    override suspend fun listPrinters(): List<PrinterDevice> =
-        PrintServiceLookup.lookupPrintServices(null, null).map { PrinterDevice(it.name, it.name, "Impresora de Windows") }
+    private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows")
 
-    override suspend fun printRaw(printer: PrinterDevice, bytes: ByteArray) {
+    /**
+     * Impresoras de esta computadora: las instaladas en el sistema (Windows o la Mac) y, en la Mac, también las USB
+     * directas (sin instalarlas). Las de red se buscan aparte ("Buscar en la red").
+     */
+    override suspend fun listPrinters(link: String): List<PrinterDevice> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        if (link != com.vitrinapos.data.PrinterLink.USB) return@withContext emptyList()
+        val uris = if (isWindows) emptyMap() else cupsDeviceUris()
+        val system = PrintServiceLookup.lookupPrintServices(null, null).map { ps ->
+            val how = uris[ps.name].orEmpty().let { u ->
+                when {
+                    u.startsWith("usb:") -> " · por USB"
+                    u.startsWith("socket:") || u.startsWith("ipp") || u.startsWith("lpd:") || u.startsWith("dnssd:") -> " · por red"
+                    else -> ""
+                }
+            }
+            PrinterDevice(ps.name, ps.name, (if (isWindows) "Impresora de Windows" else "Impresora de la computadora") + how)
+        }
+        UsbDirectPrinters.list() + system
+    }
+
+    /** "cola → dirección" de las impresoras de la Mac o Linux (lpstat -v), para decir si van por USB o por red. */
+    private fun cupsDeviceUris(): Map<String, String> = runCatching {
+        val p = ProcessBuilder("lpstat", "-v").redirectErrorStream(true).apply { environment()["LANG"] = "C"; environment()["LC_ALL"] = "C" }.start()
+        val text = p.inputStream.bufferedReader().readText()
+        p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+        // "device for POS_80: usb://Printer/POS-80?serial=…"
+        text.lines().mapNotNull { line ->
+            val m = Regex("""^device for (\S+):\s+(\S+)""").find(line.trim()) ?: return@mapNotNull null
+            m.groupValues[1] to m.groupValues[2]
+        }.toMap()
+    }.getOrDefault(emptyMap())
+
+    override suspend fun printRaw(printer: PrinterDevice, bytes: ByteArray) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        if (printer.id.startsWith(com.vitrinapos.data.PrinterLink.USB_PREFIX)) return@withContext UsbDirectPrinters.print(printer.id, bytes)
         val service = PrintServiceLookup.lookupPrintServices(null, null).firstOrNull { it.name == printer.id }
-            ?: error("La impresora \"${printer.name}\" no está disponible")
+            ?: throw com.vitrinapos.print.PrinterException("La impresora \"${printer.name}\" no está disponible. Revisa que esté encendida y conectada, y búscala otra vez.")
+        // En la Mac (y Linux) se manda "en crudo" (lp -o raw): así el sistema no la pasa por su controlador, que
+        // convertiría los comandos de la impresora de tickets en texto o en una hoja en blanco.
+        if (!isWindows && printViaLp(service.name, bytes)) return@withContext
         service.createPrintJob().print(SimpleDoc(bytes, DocFlavor.BYTE_ARRAY.AUTOSENSE, null), null)
     }
+
+    /** Imprime los bytes tal cual con "lp -d cola -o raw". False si no hay lp o no aceptó el trabajo. */
+    private fun printViaLp(queue: String, bytes: ByteArray): Boolean = runCatching {
+        val f = File.createTempFile("vitrina-ticket", ".bin")
+        try {
+            f.writeBytes(bytes)
+            val p = ProcessBuilder("lp", "-d", queue, "-o", "raw", "-t", "Vitrina POS", f.absolutePath).redirectErrorStream(true).start()
+            p.inputStream.readBytes()
+            p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0
+        } finally {
+            f.delete()
+        }
+    }.getOrDefault(false)
 
     override fun writePdf(file: File, widthPt: Float, heightPt: Float, draw: (PdfCanvas) -> Unit) {
         file.parentFile?.mkdirs()

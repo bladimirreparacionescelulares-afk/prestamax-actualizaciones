@@ -119,7 +119,9 @@ class AndroidPlatform(private val context: Context) : Platform {
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
 
     @SuppressLint("MissingPermission")
-    override suspend fun listPrinters(): List<PrinterDevice> {
+    override suspend fun listPrinters(link: String): List<PrinterDevice> {
+        if (link == com.vitrinapos.data.PrinterLink.USB) return kotlinx.coroutines.withContext(Dispatchers.IO) { usbPrinters() }
+        if (link != com.vitrinapos.data.PrinterLink.BT) return emptyList()
         val a = adapter ?: error("Este teléfono no tiene Bluetooth")
         if (!a.isEnabled) error("Enciende el Bluetooth del teléfono")
         return a.bondedDevices.orEmpty()
@@ -133,6 +135,7 @@ class AndroidPlatform(private val context: Context) : Platform {
 
     @SuppressLint("MissingPermission")
     override suspend fun printRaw(printer: PrinterDevice, bytes: ByteArray) {
+        if (printer.id.startsWith(com.vitrinapos.data.PrinterLink.USB_PREFIX)) return printUsb(printer, bytes)
         val a = adapter ?: error("Este teléfono no tiene Bluetooth")
         if (!a.isEnabled) error("Enciende el Bluetooth")
         val device = a.getRemoteDevice(printer.id)
@@ -165,6 +168,55 @@ class AndroidPlatform(private val context: Context) : Platform {
             error("No se pudo conectar con ${printer.name}. ¿Está encendida y cerca?")
         } finally {
             runCatching { socket?.close() }
+        }
+    }
+
+    // ---------- Impresora USB (tabletas de punto de venta y celulares con cable OTG) ----------
+
+    /** Dónde escribirle a un equipo USB que es impresora: su interfaz y la salida de datos. Null si no es impresora. */
+    private fun usbPrinterTarget(dev: android.hardware.usb.UsbDevice): Pair<android.hardware.usb.UsbInterface, android.hardware.usb.UsbEndpoint>? {
+        for (i in 0 until dev.interfaceCount) {
+            val itf = dev.getInterface(i)
+            val out = (0 until itf.endpointCount).map { itf.getEndpoint(it) }.firstOrNull {
+                it.direction == android.hardware.usb.UsbConstants.USB_DIR_OUT && it.type == android.hardware.usb.UsbConstants.USB_ENDPOINT_XFER_BULK
+            } ?: continue
+            if (com.vitrinapos.data.PrinterLink.isPrinterInterface(dev.vendorId, itf.interfaceClass, true)) return itf to out
+        }
+        return null
+    }
+
+    private fun usbPrinters(): List<PrinterDevice> = runCatching {
+        usb.deviceList.values.filter { usbPrinterTarget(it) != null }.map { d ->
+            val name = listOfNotNull(d.manufacturerName?.trim()?.ifBlank { null }, d.productName?.trim()?.ifBlank { null })
+                .distinct().joinToString(" ").ifBlank { "Impresora USB" }
+            PrinterDevice(com.vitrinapos.data.PrinterLink.usbId(d.vendorId, d.productId), "$name · USB", "USB · %04X:%04X".format(d.vendorId, d.productId))
+        }.distinctBy { it.id }
+    }.getOrDefault(emptyList())
+
+    /** Imprime por USB: pide permiso la primera vez (Android pregunta "¿Permitir…?") y manda los bytes en pedazos. */
+    private suspend fun printUsb(printer: PrinterDevice, bytes: ByteArray) {
+        val (vid, pid) = com.vitrinapos.data.PrinterLink.parseUsb(printer.id) ?: error("Esa impresora no es USB.")
+        val dev = usb.deviceList.values.firstOrNull { it.vendorId == vid && it.productId == pid && usbPrinterTarget(it) != null }
+            ?: throw com.vitrinapos.print.PrinterException("No se ve la impresora USB. Revisa que esté encendida y con el cable puesto (en un celular, con el cable OTG).")
+        if (!usb.hasPermission(dev) && !askUsb(dev))
+            throw com.vitrinapos.print.PrinterException("Android no dio permiso para usar la impresora USB. Vuelve a probar y toca Aceptar.")
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val (itf, ep) = usbPrinterTarget(dev) ?: throw com.vitrinapos.print.PrinterException("Ese equipo USB no recibe tickets.")
+            val conn = usb.openDevice(dev) ?: throw com.vitrinapos.print.PrinterException("No se pudo abrir la impresora USB. Desconéctala, vuelve a conectarla y prueba otra vez.")
+            try {
+                if (!conn.claimInterface(itf, true)) throw com.vitrinapos.print.PrinterException("Otra app está usando la impresora USB. Ciérrala y vuelve a probar.")
+                var from = 0
+                while (from < bytes.size) {
+                    val n = min(4096, bytes.size - from)
+                    val chunk = bytes.copyOfRange(from, from + n)
+                    val sent = conn.bulkTransfer(ep, chunk, n, 10_000)
+                    if (sent < 0) throw com.vitrinapos.print.PrinterException("La impresora USB dejó de recibir el ticket. Revisa que tenga papel y la tapa bien cerrada.")
+                    from += sent.coerceAtLeast(1)
+                }
+                runCatching { conn.releaseInterface(itf) }
+            } finally {
+                conn.close()
+            }
         }
     }
 
