@@ -1,406 +1,1909 @@
 ﻿# Plantilla de productos: Ferretería (Vitrina POS)
 # precios de referencia, revisar
 # Columnas: nombre / categoria / unidad (und, libra, galón, pie, yarda, metro, servicio) / itbis (18, 16 o exento) /
-# precio: precio sugerido en RD$ (vacío si no se sabe); codigo: código de barras (vacío si no se sabe: nunca inventarlo).
+# precio: precio sugerido en RD$ (vacío si no se sabe); codigo: código de barras (vacío si no se sabe: nunca inventarlo);
+# marca: opcional (vacía = sin marca o genérico).
+# Herramientas, tornillería, plomería, electricidad, pinturas, construcción, cerrajería, jardinería, seguridad, tanques y bombas.
+# Cable, manguera, soga y cadena por pie; clavos y electrodos por libra; arena y grava por metro; pintura por galón o cubeta.
 # Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
-nombre,categoria,unidad,itbis,precio,codigo
-Cemento gris (funda 42.5 kg),Construcción,und,18,520,
-Cemento Cibao (funda 42.5 kg),Construcción,und,18,530,
-Cemento Cemex (funda 42.5 kg),Construcción,und,18,530,
-Cemento Domicem (funda 42.5 kg),Construcción,und,18,520,
-Cemento blanco (funda),Construcción,und,18,1100,
-Cemento blanco (libra),Construcción,libra,18,35,
-Cal (funda),Construcción,und,18,250,
-Pegamento para cerámica (funda),Construcción,und,18,450,
-Pegamento para porcelanato (funda),Construcción,und,18,650,
-Derretido/porcelana para juntas (libra),Construcción,libra,18,60,
-Masilla para pared (galón),Construcción,und,18,450,
-Yeso (funda),Construcción,und,18,350,
-Arena lavada (metro),Construcción,metro,18,1800,
-Arena gruesa (metro),Construcción,metro,18,1700,
-Grava (metro),Construcción,metro,18,2000,
-Arena (funda),Construcción,und,18,120,
-Grava (funda),Construcción,und,18,130,
-Block de 4 pulgadas,Construcción,und,18,40,
-Block de 6 pulgadas,Construcción,und,18,50,
-Block de 8 pulgadas,Construcción,und,18,65,
-Ladrillo (unidad),Construcción,und,18,30,
-Varilla 3/8 x 20 pies,Construcción,und,18,260,
-Varilla 1/2 x 20 pies,Construcción,und,18,430,
-Varilla 3/4 x 20 pies,Construcción,und,18,980,
-Varilla 1 x 20 pies,Construcción,und,18,1700,
-Varilla de 1/4 (libra),Construcción,libra,18,45,
-Alambre dulce (libra),Construcción,libra,18,80,
-Malla electrosoldada (plancha),Construcción,und,18,,
-Malla ciclónica (pie),Construcción,pie,18,,
-Alambre de púas (rollo),Construcción,und,18,2500,
-Zinc acanalado 6 pies,Construcción,und,18,650,
-Zinc acanalado 8 pies,Construcción,und,18,850,
-Zinc acanalado 10 pies,Construcción,und,18,1050,
-Zinc acanalado 12 pies,Construcción,und,18,1250,
-Aluzinc (pie),Construcción,pie,18,,
-Caballete de zinc,Construcción,und,18,350,
-Plywood 1/2 4x8,Construcción,und,18,1600,
-Plywood 3/4 4x8,Construcción,und,18,2300,
-Plywood 1/4 4x8,Construcción,und,18,950,
-Madera de pino 2x4 (pie),Construcción,pie,18,45,
-Madera de pino 1x4 (pie),Construcción,pie,18,30,
-Madera de pino 2x6 (pie),Construcción,pie,18,65,
-Cuartón (pie),Construcción,pie,18,40,
-Lámina de yeso (sheetrock) 4x8,Construcción,und,18,750,
-Impermeabilizante para techos (galón),Construcción,und,18,1200,
-Impermeabilizante para techos (cubeta 5 galones),Construcción,und,18,5000,
-Manto asfáltico (rollo),Construcción,und,18,,
-Aditivo para concreto (galón),Construcción,und,18,600,
-Tubo galvanizado 1/2 x 20 pies,Construcción,und,18,1100,
-Tubo PVC 1/2 x 19 pies,Plomería,und,18,220,
-Tubo PVC 3/4 x 19 pies,Plomería,und,18,300,
-Tubo PVC 1 x 19 pies,Plomería,und,18,450,
-Tubo PVC 2 x 19 pies,Plomería,und,18,700,
-Tubo PVC 3 x 19 pies,Plomería,und,18,1100,
-Tubo PVC 4 x 19 pies,Plomería,und,18,1500,
-Codo PVC 1/2,Plomería,und,18,15,
-Codo PVC 3/4,Plomería,und,18,20,
-Codo PVC 1,Plomería,und,18,35,
-Codo PVC 2,Plomería,und,18,60,
-Codo PVC 3,Plomería,und,18,120,
-Codo PVC 4,Plomería,und,18,180,
-Tee PVC 1/2,Plomería,und,18,20,
-Tee PVC 3/4,Plomería,und,18,25,
-Tee PVC 1,Plomería,und,18,40,
-Tee PVC 2,Plomería,und,18,75,
-Tee PVC 3,Plomería,und,18,140,
-Tee PVC 4,Plomería,und,18,220,
-Unión PVC 1/2,Plomería,und,18,15,
-Unión PVC 3/4,Plomería,und,18,20,
-Unión PVC 1,Plomería,und,18,30,
-Unión PVC 2,Plomería,und,18,50,
-Adaptador macho PVC 1/2,Plomería,und,18,15,
-Adaptador macho PVC 3/4,Plomería,und,18,20,
-Adaptador macho PVC 1,Plomería,und,18,30,
-Adaptador hembra PVC 1/2,Plomería,und,18,15,
-Adaptador hembra PVC 3/4,Plomería,und,18,20,
-Adaptador hembra PVC 1,Plomería,und,18,30,
-Tapón PVC 1/2,Plomería,und,18,12,
-Tapón PVC 3/4,Plomería,und,18,15,
-Tapón PVC 2,Plomería,und,18,40,
-Tapón PVC 4,Plomería,und,18,90,
-Reducción PVC 3/4 a 1/2,Plomería,und,18,20,
-Reducción PVC 1 a 3/4,Plomería,und,18,30,
-Reducción PVC 4 a 2,Plomería,und,18,120,
-Llave de paso 1/2,Plomería,und,18,250,
-Llave de paso 3/4,Plomería,und,18,350,
-Llave de chorro 1/2,Plomería,und,18,250,
-Llave de chorro 3/4,Plomería,und,18,300,
-Pegamento PVC 1/4 galón,Plomería,und,18,450,
-Pegamento PVC (pote pequeño),Plomería,und,18,150,
-Limpiador PVC (pote),Plomería,und,18,200,
-Cinta teflón,Plomería,und,18,25,
-Flota para tinaco,Plomería,und,18,450,
-Llave de fregadero,Plomería,und,18,1200,
-Llave de lavamanos,Plomería,und,18,900,
-Mezcladora de ducha,Plomería,und,18,2500,
-Ducha (cabezal),Plomería,und,18,450,
-Manguera de abasto 1/2 x 16 pulgadas,Plomería,und,18,150,
-Sifón para fregadero,Plomería,und,18,350,
-Sifón para lavamanos,Plomería,und,18,300,
-Desagüe de piso 2 pulgadas,Plomería,und,18,250,
-Kit de inodoro (herrajes),Plomería,und,18,650,
-Asiento de inodoro,Plomería,und,18,900,
-Válvula de tanque de inodoro,Plomería,und,18,400,
-Sapito/flapper de inodoro,Plomería,und,18,150,
-Cera para inodoro,Plomería,und,18,150,
-Inodoro completo,Plomería,und,18,,
-Lavamanos,Plomería,und,18,,
-Fregadero de acero 1 hoyo,Plomería,und,18,,
-Tinaco 250 galones,Plomería,und,18,,
-Tinaco 500 galones,Plomería,und,18,,
-Bomba de agua 1/2 HP,Plomería,und,18,,
-Bomba de agua 1 HP,Plomería,und,18,,
-Manguera de jardín (pie),Plomería,pie,18,25,
-Manguera de jardín 50 pies,Plomería,und,18,900,
-Destapador de goma (bomba),Plomería,und,18,200,
-Destapa cañerías (frasco),Plomería,und,18,250,
-Cable THHN #14 (pie),Electricidad,und,18,15,
-Cable THHN #12 (pie),Electricidad,und,18,22,
-Cable THHN #10 (pie),Electricidad,und,18,35,
-Cable THHN #8 (pie),Electricidad,und,18,55,
-Cable THHN #6 (pie),Electricidad,und,18,85,
-Cable THHN #14 (rollo 500 pies),Electricidad,und,18,5500,
-Cable THHN #12 (rollo 500 pies),Electricidad,und,18,8500,
-Cable duplex #16 (pie),Electricidad,pie,18,15,
-Cable duplex #14 (pie),Electricidad,pie,18,20,
-Cable dúplex #12 (pie),Electricidad,pie,18,30,
-Cable de teléfono (pie),Electricidad,pie,18,8,
-Cable coaxial (pie),Electricidad,pie,18,12,
-Cable UTP Cat 6 (pie),Electricidad,pie,18,15,
-Tomacorriente doble,Electricidad,und,18,90,
-Tomacorriente doble con placa,Electricidad,und,18,150,
-Tomacorriente 220 V,Electricidad,und,18,300,
-Interruptor sencillo,Electricidad,und,18,90,
-Interruptor doble,Electricidad,und,18,150,
-Interruptor triple,Electricidad,und,18,200,
-Placa ciega,Electricidad,und,18,40,
-Caja eléctrica rectangular,Electricidad,und,18,35,
-Caja eléctrica octagonal,Electricidad,und,18,40,
-Tubo conduit EMT 1/2 x 10 pies,Electricidad,und,18,250,
-Tubo PVC eléctrico 1/2 x 10 pies,Electricidad,und,18,120,
-Tubo flexible eléctrico (pie),Electricidad,pie,18,15,
-Breaker 15 amperios,Electricidad,und,18,350,
-Breaker 20 amperios,Electricidad,und,18,350,
-Breaker 30 amperios,Electricidad,und,18,400,
-Breaker 40 amperios,Electricidad,und,18,450,
-Breaker 50 amperios,Electricidad,und,18,600,
-Breaker doble 60 amperios,Electricidad,und,18,900,
-Panel eléctrico 4 breakers,Electricidad,und,18,1200,
-Panel eléctrico 8 breakers,Electricidad,und,18,1900,
-Bombillo LED 9 W,Electricidad,und,18,90,
-Bombillo LED 12 W,Electricidad,und,18,120,
-Bombillo LED 15 W,Electricidad,und,18,150,
-Bombillo LED 20 W,Electricidad,und,18,200,
-Bombillo recargable,Electricidad,und,18,350,
-Tubo LED 18 W,Electricidad,und,18,300,
-Lámpara LED de techo,Electricidad,und,18,600,
-Reflector LED 50 W,Electricidad,und,18,1200,
-Reflector LED 100 W,Electricidad,und,18,2000,
-Reflector solar,Electricidad,und,18,,
-Socket de porcelana,Electricidad,und,18,60,
-Socket colgante,Electricidad,und,18,60,
-Extensión eléctrica 6 pies,Electricidad,und,18,250,
-Extensión eléctrica 12 pies,Electricidad,und,18,400,
-Regleta con protector,Electricidad,und,18,600,
-Enchufe macho,Electricidad,und,18,50,
-Enchufe hembra,Electricidad,und,18,50,
-Adaptador de 3 a 2 patas,Electricidad,und,18,40,
-Cinta aislante,Electricidad,und,18,50,
-Cinta aislante 3M,Electricidad,und,18,110,
-Conectores de cable (wirenut) (bolsa),Electricidad,und,18,80,
-Grapas para cable (caja),Electricidad,und,18,80,
-Timbre inalámbrico,Electricidad,und,18,800,
-Protector de voltaje para nevera,Electricidad,und,18,1100,
-Protector de voltaje para aire acondicionado,Electricidad,und,18,1600,
-Linterna LED,Electricidad,und,18,350,
-Pilas AA (par),Electricidad,und,18,100,
-Pilas AAA (par),Electricidad,und,18,100,
-Pila 9 V,Electricidad,und,18,150,
-Pila D (par),Electricidad,und,18,200,
-Clavos de 1 pulgadas (libra),Tornillería y clavos,und,18,70,
-Clavos de 1 1/2 pulgadas (libra),Tornillería y clavos,und,18,65,
-Clavos de 2 pulgadas (libra),Tornillería y clavos,und,18,60,
-Clavos de 2 1/2 pulgadas (libra),Tornillería y clavos,und,18,60,
-Clavos de 3 pulgadas (libra),Tornillería y clavos,und,18,60,
-Clavos de 4 pulgadas (libra),Tornillería y clavos,und,18,60,
-Clavos de acero 1 pulgada (caja),Tornillería y clavos,und,18,120,
-Clavos de acero 2 pulgadas (caja),Tornillería y clavos,und,18,150,
-Clavos de zinc (libra),Tornillería y clavos,libra,18,90,
-Tornillo para madera 1 pulgada (unidad),Tornillería y clavos,und,18,3,
-Tornillo para madera 1 1/2 pulgada (unidad),Tornillería y clavos,und,18,4,
-Tornillo para madera 2 pulgadas (unidad),Tornillería y clavos,und,18,5,
-Tornillo para madera 3 pulgadas (unidad),Tornillería y clavos,und,18,7,
-Tornillo drywall 1 pulgada (libra),Tornillería y clavos,und,18,180,
-Tornillo drywall 1 1/4 pulgada (libra),Tornillería y clavos,und,18,180,
-Tornillo drywall 2 pulgadas (libra),Tornillería y clavos,und,18,200,
-Tornillo autorroscante 1/2 pulgada (unidad),Tornillería y clavos,und,18,3,
-Tornillo autorroscante 3/4 pulgada (unidad),Tornillería y clavos,und,18,3,
-Tornillo autorroscante 1 pulgada (unidad),Tornillería y clavos,und,18,4,
-Tornillo para zinc con arandela (unidad),Tornillería y clavos,und,18,8,
-Tornillo con tuerca 1/4 x 1 (unidad),Tornillería y clavos,und,18,10,
-Tornillo con tuerca 1/4 x 2 (unidad),Tornillería y clavos,und,18,12,
-Tornillo con tuerca 5/16 x 2 (unidad),Tornillería y clavos,und,18,15,
-Tornillo con tuerca 3/8 x 2 (unidad),Tornillería y clavos,und,18,20,
-Tornillo con tuerca 3/8 x 3 (unidad),Tornillería y clavos,und,18,25,
-Tornillo con tuerca 1/2 x 3 (unidad),Tornillería y clavos,und,18,40,
-Tuerca 1/4 (unidad),Tornillería y clavos,und,18,3,
-Tuerca 5/16 (unidad),Tornillería y clavos,und,18,4,
-Tuerca 3/8 (unidad),Tornillería y clavos,und,18,5,
-Tuerca 1/2 (unidad),Tornillería y clavos,und,18,8,
-Arandela 1/4 (unidad),Tornillería y clavos,und,18,2,
-Arandela 5/16 (unidad),Tornillería y clavos,und,18,2,
-Arandela 3/8 (unidad),Tornillería y clavos,und,18,3,
-Arandela 1/2 (unidad),Tornillería y clavos,und,18,4,
-Tarugo plástico 1/4 (unidad),Tornillería y clavos,und,18,2,
-Tarugo plástico 5/16 (unidad),Tornillería y clavos,und,18,3,
-Tarugo plástico 3/8 (unidad),Tornillería y clavos,und,18,4,
-Tarugos plásticos (bolsa de 100),Tornillería y clavos,und,18,150,
-Taco de expansión 3/8 (unidad),Tornillería y clavos,und,18,25,
-Remache (caja),Tornillería y clavos,und,18,150,
-Grapas para grapadora industrial (caja),Tornillería y clavos,und,18,120,
-Alcayata (unidad),Tornillería y clavos,und,18,10,
-Gancho para hamaca,Tornillería y clavos,und,18,60,
-Armella (unidad),Tornillería y clavos,und,18,10,
-Escuadra de metal,Tornillería y clavos,und,18,30,
-Varilla roscada 3/8 x 3 pies,Tornillería y clavos,und,18,150,
-Martillo de uña,Herramientas manuales,und,18,450,
-Martillo de goma,Herramientas manuales,und,18,300,
-Mandarria 4 lb,Herramientas manuales,und,18,700,
-Destornillador plano,Herramientas manuales,und,18,120,
-Destornillador de estría,Herramientas manuales,und,18,120,
-Juego de destornilladores,Herramientas manuales,und,18,650,
-Alicate universal,Herramientas manuales,und,18,350,
-Alicate de punta,Herramientas manuales,und,18,350,
-Alicate de presión,Herramientas manuales,und,18,450,
-Pinza de corte,Herramientas manuales,und,18,350,
-Pelacables,Herramientas manuales,und,18,400,
-Llave ajustable 8 pulgadas,Herramientas manuales,und,18,450,
-Llave ajustable 12 pulgadas,Herramientas manuales,und,18,700,
-Llave Stilson 14 pulgadas,Herramientas manuales,und,18,900,
-Juego de llaves combinadas,Herramientas manuales,und,18,1500,
-Juego de llaves Allen,Herramientas manuales,und,18,350,
-Juego de dados (cubos),Herramientas manuales,und,18,2500,
-Cinta métrica 5 m,Herramientas manuales,und,18,300,
-Cinta métrica 8 m,Herramientas manuales,und,18,450,
-Nivel de 24 pulgadas,Herramientas manuales,und,18,600,
-Escuadra de carpintero,Herramientas manuales,und,18,350,
-Serrucho,Herramientas manuales,und,18,500,
-Segueta (marco),Herramientas manuales,und,18,350,
-Hoja de segueta,Herramientas manuales,und,18,60,
-Cuchilla (cutter),Herramientas manuales,und,18,100,
-Repuesto de cuchilla (paquete),Herramientas manuales,und,18,80,
-Tijera para metal,Herramientas manuales,und,18,500,
-Cincel,Herramientas manuales,und,18,250,
-Formón,Herramientas manuales,und,18,250,
-Lima plana,Herramientas manuales,und,18,250,
-Espátula 3 pulgadas,Herramientas manuales,und,18,120,
-Llana metálica,Herramientas manuales,und,18,300,
-Llana de madera,Herramientas manuales,und,18,200,
-Cuchara de albañil,Herramientas manuales,und,18,300,
-Plomada,Herramientas manuales,und,18,250,
-Hilo de albañil (rollo),Herramientas manuales,und,18,80,
-Pala,Herramientas manuales,und,18,550,
-Pico,Herramientas manuales,und,18,650,
-Barra (coa),Herramientas manuales,und,18,700,
-Carretilla,Herramientas manuales,und,18,4500,
-Cubeta de albañil,Herramientas manuales,und,18,150,
-Machete,Herramientas manuales,und,18,350,
-Lima para machete,Herramientas manuales,und,18,150,
-Rastrillo,Herramientas manuales,und,18,350,
-Azada,Herramientas manuales,und,18,450,
-Tijera de podar,Herramientas manuales,und,18,450,
-Escalera de aluminio 6 pies,Herramientas manuales,und,18,4500,
-Grapadora industrial,Herramientas manuales,und,18,900,
-Pistola de silicón,Herramientas manuales,und,18,300,
-Prensa en C,Herramientas manuales,und,18,350,
-Tenaza,Herramientas manuales,und,18,300,
-Candado 30 mm,Herramientas manuales,und,18,200,
-Candado 40 mm,Herramientas manuales,und,18,300,
-Candado 50 mm,Herramientas manuales,und,18,450,
-Cerradura de puerta (pomo),Herramientas manuales,und,18,900,
-Cerradura de seguridad (cilindro),Herramientas manuales,und,18,1200,
-Cerrojo de puerta,Herramientas manuales,und,18,250,
-Bisagra 3 pulgadas (par),Herramientas manuales,und,18,100,
-Bisagra 4 pulgadas (par),Herramientas manuales,und,18,150,
-Picaporte,Herramientas manuales,und,18,100,
-Haladera (manigueta),Herramientas manuales,und,18,80,
-Cadena (pie),Herramientas manuales,pie,18,60,
-Copia de llave,Herramientas manuales,und,18,60,
-Taladro percutor 1/2,Herramientas eléctricas,und,18,,
-Taladro inalámbrico,Herramientas eléctricas,und,18,,
-Esmeriladora angular 4 1/2,Herramientas eléctricas,und,18,,
-Sierra circular 7 1/4,Herramientas eléctricas,und,18,,
-Caladora,Herramientas eléctricas,und,18,,
-Lijadora orbital,Herramientas eléctricas,und,18,,
-Rotomartillo,Herramientas eléctricas,und,18,,
-Pistola de calor,Herramientas eléctricas,und,18,,
-Soldadora eléctrica,Herramientas eléctricas,und,18,,
-Compresor de aire,Herramientas eléctricas,und,18,,
-Hidrolavadora,Herramientas eléctricas,und,18,,
-Juego de brocas para metal,Herramientas eléctricas,und,18,450,
-Juego de brocas para concreto,Herramientas eléctricas,und,18,450,
-Broca para concreto 1/4,Herramientas eléctricas,und,18,90,
-Broca para concreto 5/16,Herramientas eléctricas,und,18,110,
-Broca para concreto 3/8,Herramientas eléctricas,und,18,140,
-Broca para metal 1/8,Herramientas eléctricas,und,18,60,
-Broca para metal 1/4,Herramientas eléctricas,und,18,90,
-Broca para metal 3/8,Herramientas eléctricas,und,18,150,
-Disco de corte para metal 4 1/2,Herramientas eléctricas,und,18,60,
-Disco de corte para concreto 4 1/2,Herramientas eléctricas,und,18,350,
-Disco de desbaste 4 1/2,Herramientas eléctricas,und,18,120,
-Disco de sierra para madera 7 1/4,Herramientas eléctricas,und,18,550,
-Electrodo 6013 (libra),Herramientas eléctricas,libra,18,150,
-Careta para soldar,Herramientas eléctricas,und,18,600,
-Pintura acrílica blanca (galón),Pinturas y accesorios,galón,18,1100,
-Pintura acrílica de color (galón),Pinturas y accesorios,galón,18,1200,
-Pintura acrílica blanca (cubeta 5 galones),Pinturas y accesorios,und,18,5000,
-Pintura acrílica (1/4 de galón),Pinturas y accesorios,und,18,400,
-Pintura Tropical acrílica (galón),Pinturas y accesorios,galón,18,1300,
-Pintura Popular acrílica (galón),Pinturas y accesorios,galón,18,1300,
-Pintura Lanco acrílica (galón),Pinturas y accesorios,galón,18,1300,
-Pintura de aceite (galón),Pinturas y accesorios,galón,18,1600,
-Pintura de aceite (1/4 de galón),Pinturas y accesorios,und,18,500,
-Pintura de esmalte (galón),Pinturas y accesorios,galón,18,1500,
-Pintura anticorrosiva (galón),Pinturas y accesorios,galón,18,1500,
-Pintura para piso (galón),Pinturas y accesorios,galón,18,1700,
-Pintura para techo (galón),Pinturas y accesorios,galón,18,,
-Pintura en aerosol,Pinturas y accesorios,und,18,250,
-Sellador de pared (galón),Pinturas y accesorios,galón,18,900,
-Primer (galón),Pinturas y accesorios,galón,18,1100,
-Thinner (galón),Pinturas y accesorios,galón,18,450,
-Thinner (litro),Pinturas y accesorios,und,18,150,
-Aguarrás (litro),Pinturas y accesorios,und,18,150,
-Barniz (1/4 de galón),Pinturas y accesorios,und,18,450,
-Laca (galón),Pinturas y accesorios,galón,18,,
-Tinte para madera (1/4 de galón),Pinturas y accesorios,und,18,400,
-Masilla para madera,Pinturas y accesorios,und,18,200,
-Rolo de 9 pulgadas,Pinturas y accesorios,und,18,250,
-Rolo de 4 pulgadas,Pinturas y accesorios,und,18,120,
-Repuesto de rolo 9 pulgadas,Pinturas y accesorios,und,18,150,
-Bandeja para pintar,Pinturas y accesorios,und,18,150,
-Extensión para rolo,Pinturas y accesorios,und,18,300,
-Brocha 1 pulgada,Pinturas y accesorios,und,18,60,
-Brocha 2 pulgadas,Pinturas y accesorios,und,18,90,
-Brocha 3 pulgadas,Pinturas y accesorios,und,18,130,
-Brocha 4 pulgadas,Pinturas y accesorios,und,18,180,
-Lija para madera (pliego),Pinturas y accesorios,und,18,30,
-Lija de agua (pliego),Pinturas y accesorios,und,18,35,
-Cinta de enmascarar (masking tape),Pinturas y accesorios,und,18,90,
-Espátula plástica,Pinturas y accesorios,und,18,50,
-Plástico para cubrir (rollo),Pinturas y accesorios,und,18,300,
-Silicón transparente (tubo),Adhesivos y selladores,und,18,250,
-Silicón blanco (tubo),Adhesivos y selladores,und,18,250,
-Silicón en barra (unidad),Adhesivos y selladores,und,18,10,
-Sellador de poliuretano (tubo),Adhesivos y selladores,und,18,400,
-Pega blanca (1/4 de galón),Adhesivos y selladores,und,18,300,
-Pega blanca (galón),Adhesivos y selladores,und,18,900,
-Pegamento de contacto (1/4 de galón),Adhesivos y selladores,und,18,450,
-Pegamento instantáneo,Adhesivos y selladores,und,18,60,
-Epoxi de dos componentes,Adhesivos y selladores,und,18,250,
-Espuma expansiva,Adhesivos y selladores,und,18,450,
-Cinta adhesiva transparente,Adhesivos y selladores,und,18,50,
-Cinta gris (duct tape),Adhesivos y selladores,und,18,200,
-Cinta doble cara,Adhesivos y selladores,und,18,150,
-WD-40 (lata),Adhesivos y selladores,und,18,450,
-Aceite 3 en 1,Adhesivos y selladores,und,18,120,
-Grasa (pote),Adhesivos y selladores,und,18,200,
-Guantes de trabajo (par),Seguridad y limpieza,und,18,150,
-Guantes de cuero (par),Seguridad y limpieza,und,18,300,
-Guantes de goma industriales (par),Seguridad y limpieza,und,18,150,
-Lentes de seguridad,Seguridad y limpieza,und,18,150,
-Mascarilla para polvo,Seguridad y limpieza,und,18,40,
-Casco de seguridad,Seguridad y limpieza,und,18,450,
-Botas de goma (par),Seguridad y limpieza,und,18,800,
-Chaleco reflectivo,Seguridad y limpieza,und,18,300,
-Tapones para oídos,Seguridad y limpieza,und,18,60,
-Faja de carga,Seguridad y limpieza,und,18,600,
-Extintor 5 lb,Seguridad y limpieza,und,18,1500,
-Escoba de calle,Seguridad y limpieza,und,18,250,
-Rastrillo plástico,Seguridad y limpieza,und,18,200,
-Saco de nylon,Seguridad y limpieza,und,18,25,
-Soga de nylon (pie),Seguridad y limpieza,pie,18,10,
-Soga de nylon (rollo),Seguridad y limpieza,und,18,400,
-Lona plástica (yarda),Seguridad y limpieza,yarda,18,120,
-Malla de sombra (yarda),Seguridad y limpieza,yarda,18,150,
-Tela metálica mosquitero (yarda),Seguridad y limpieza,yarda,18,120,
-Cubeta plástica 5 galones,Seguridad y limpieza,und,18,250,
-Fumigadora de mochila,Seguridad y limpieza,und,18,2500,
-Aspersor de jardín,Jardinería,und,18,350,
-Pistola para manguera,Jardinería,und,18,300,
-Conector rápido para manguera,Jardinería,und,18,100,
-Carrete para manguera,Jardinería,und,18,1500,
-Tierra negra (funda),Jardinería,und,18,250,
-Abono orgánico (funda),Jardinería,und,exento,300,
-Maceta plástica,Jardinería,und,18,150,
-Regadera plástica,Jardinería,und,18,250,
-Pala de jardín pequeña,Jardinería,und,18,200,
-Guantes de jardín (par),Jardinería,und,18,150,
-Cortadora de grama (hilo nylon),Jardinería,und,18,250,
-Herbicida (litro),Jardinería,und,exento,,
+nombre,categoria,unidad,itbis,precio,codigo,marca
+Martillo de uña 8 oz,Herramientas manuales,und,18,300,,Pretul
+Martillo de uña 16 oz mango de fibra,Herramientas manuales,und,18,450,,Truper
+Martillo de uña 16 oz mango de madera,Herramientas manuales,und,18,380,,Truper
+Martillo de uña 20 oz mango de acero,Herramientas manuales,und,18,850,,Stanley
+Martillo de uña 13 oz mango de fibra,Herramientas manuales,und,18,380,,Pretul
+Martillo de bola 16 oz,Herramientas manuales,und,18,550,,Truper
+Martillo de goma,Herramientas manuales,und,18,300,,Truper
+Martillo de goma blanco 24 oz,Herramientas manuales,und,18,380,,Truper
+Mazo de goma 2 lb,Herramientas manuales,und,18,420,,Truper
+Mandarria 2 lb,Herramientas manuales,und,18,550,,Truper
+Mandarria 4 lb,Herramientas manuales,und,18,700,,Truper
+Mandarria 8 lb,Herramientas manuales,und,18,1250,,Truper
+Destornillador plano 1/4 x 4,Herramientas manuales,und,18,120,,Truper
+Destornillador plano 1/4 x 6,Herramientas manuales,und,18,140,,Truper
+Destornillador de estría #1 x 3,Herramientas manuales,und,18,110,,Truper
+Destornillador de estría #2 x 4,Herramientas manuales,und,18,120,,Truper
+Destornillador de estría #2 x 6,Herramientas manuales,und,18,140,,Truper
+Destornillador de cruz corto (tipo botón),Herramientas manuales,und,18,110,,Truper
+Destornillador probador de corriente,Herramientas manuales,und,18,120,,Truper
+Destornillador de precisión (juego de 6),Herramientas manuales,und,18,330,,Truper
+Juego de destornilladores 6 piezas,Herramientas manuales,und,18,650,,Truper
+Juego de destornilladores 10 piezas,Herramientas manuales,und,18,950,,Stanley
+Destornillador de puntas intercambiables,Herramientas manuales,und,18,450,,Stanley
+Alicate universal 6 pulgadas,Herramientas manuales,und,18,300,,Pretul
+Alicate universal 8 pulgadas,Herramientas manuales,und,18,420,,Truper
+Alicate universal de electricista 9 pulgadas,Herramientas manuales,und,18,850,,Klein Tools
+Alicate de punta 6 pulgadas,Herramientas manuales,und,18,300,,Truper
+Alicate de punta 8 pulgadas,Herramientas manuales,und,18,380,,Truper
+Alicate de corte diagonal 6 pulgadas,Herramientas manuales,und,18,350,,Truper
+Alicate de presión 7 pulgadas,Herramientas manuales,und,18,420,,Truper
+Alicate de presión 10 pulgadas,Herramientas manuales,und,18,520,,Truper
+Alicate de presión 10 pulgadas Vise-Grip,Herramientas manuales,und,18,950,,Irwin
+Alicate de extensión (pico de loro) 10 pulgadas,Herramientas manuales,und,18,480,,Truper
+Alicate de extensión (pico de loro) 12 pulgadas,Herramientas manuales,und,18,580,,Truper
+Pinza pelacables automática,Herramientas manuales,und,18,650,,Truper
+Pelacables y ponchador,Herramientas manuales,und,18,400,,Truper
+Ponchadora para terminales,Herramientas manuales,und,18,550,,Truper
+Ponchadora para RJ45,Herramientas manuales,und,18,650,,Truper
+Cortafrío / tenaza 8 pulgadas,Herramientas manuales,und,18,330,,Truper
+Tenaza para armador 10 pulgadas,Herramientas manuales,und,18,380,,Truper
+Cizalla cortapernos 14 pulgadas,Herramientas manuales,und,18,900,,Truper
+Cizalla cortapernos 24 pulgadas,Herramientas manuales,und,18,1650,,Truper
+Llave ajustable 6 pulgadas,Herramientas manuales,und,18,330,,Truper
+Llave ajustable 8 pulgadas,Herramientas manuales,und,18,450,,Truper
+Llave ajustable 10 pulgadas,Herramientas manuales,und,18,550,,Truper
+Llave ajustable 12 pulgadas,Herramientas manuales,und,18,700,,Truper
+Llave ajustable 15 pulgadas,Herramientas manuales,und,18,1100,,Truper
+Llave Stilson 10 pulgadas,Herramientas manuales,und,18,650,,Truper
+Llave Stilson 14 pulgadas,Herramientas manuales,und,18,900,,Truper
+Llave Stilson 18 pulgadas,Herramientas manuales,und,18,1350,,Truper
+Llave de cadena 12 pulgadas,Herramientas manuales,und,18,1200,,Truper
+Llave para lavamanos (de canilla),Herramientas manuales,und,18,550,,Truper
+Llave de tubo en cruz para gomas,Herramientas manuales,und,18,450,,Truper
+Juego de llaves combinadas 8 piezas (mm),Herramientas manuales,und,18,1100,,Truper
+Juego de llaves combinadas 11 piezas (pulgadas),Herramientas manuales,und,18,1500,,Truper
+Juego de llaves combinadas 14 piezas,Herramientas manuales,und,18,2200,,Stanley
+Juego de llaves Allen (pulgadas),Herramientas manuales,und,18,350,,Truper
+Juego de llaves Allen (mm),Herramientas manuales,und,18,350,,Truper
+Juego de llaves Torx,Herramientas manuales,und,18,450,,Truper
+Juego de dados 1/2 pulgada 25 piezas,Herramientas manuales,und,18,2500,,Truper
+Juego de dados 3/8 pulgada 40 piezas,Herramientas manuales,und,18,3200,,Stanley
+Juego de dados y puntas 108 piezas,Herramientas manuales,und,18,5500,,Stanley
+Matraca 1/2 pulgada,Herramientas manuales,und,18,850,,Truper
+Extensión para matraca 1/2 x 5,Herramientas manuales,und,18,250,,Truper
+Serrucho 20 pulgadas,Herramientas manuales,und,18,500,,Truper
+Serrucho 22 pulgadas,Herramientas manuales,und,18,650,,Stanley
+Serrucho de costilla 12 pulgadas,Herramientas manuales,und,18,550,,Truper
+Serrucho para drywall,Herramientas manuales,und,18,380,,Truper
+Serrucho de poda curvo,Herramientas manuales,und,18,550,,Truper
+Segueta (marco) 12 pulgadas,Herramientas manuales,und,18,350,,Truper
+Segueta (marco) profesional,Herramientas manuales,und,18,650,,Stanley
+Mini segueta,Herramientas manuales,und,18,200,,Truper
+Tijera para metal 10 pulgadas,Herramientas manuales,und,18,500,,Truper
+Tijera de aviación recta,Herramientas manuales,und,18,650,,Stanley
+Tijera multiusos,Herramientas manuales,und,18,250,,Truper
+Cuchilla (cutter) 18 mm,Herramientas manuales,und,18,100,,Pretul
+Cuchilla (cutter) retráctil de metal,Herramientas manuales,und,18,300,,Stanley
+Cuchilla (cutter) 9 mm,Herramientas manuales,und,18,60,,Pretul
+Cincel plano 3/4 x 8,Herramientas manuales,und,18,250,,Truper
+Cincel plano 1 x 10,Herramientas manuales,und,18,330,,Truper
+Punzón,Herramientas manuales,und,18,150,,Truper
+Botador,Herramientas manuales,und,18,150,,Truper
+Formón 1/2 pulgada,Herramientas manuales,und,18,250,,Truper
+Formón 1 pulgada,Herramientas manuales,und,18,300,,Truper
+Juego de formones 4 piezas,Herramientas manuales,und,18,900,,Truper
+Cepillo de carpintero 9 pulgadas,Herramientas manuales,und,18,1200,,Truper
+Lima plana 8 pulgadas,Herramientas manuales,und,18,250,,Truper
+Lima redonda 8 pulgadas,Herramientas manuales,und,18,250,,Truper
+Escofina para madera 8 pulgadas,Herramientas manuales,und,18,300,,Truper
+Juego de limas 5 piezas,Herramientas manuales,und,18,650,,Truper
+Prensa en C 6 pulgadas,Herramientas manuales,und,18,420,,Truper
+Prensa rápida (sargento) 12 pulgadas,Herramientas manuales,und,18,550,,Truper
+Prensa de banco (tornillo de banco) 4 pulgadas,Herramientas manuales,und,18,2500,,Truper
+Prensa de banco (tornillo de banco) 6 pulgadas,Herramientas manuales,und,18,4500,,Truper
+Grapadora industrial,Herramientas manuales,und,18,900,,Truper
+Remachadora pop,Herramientas manuales,und,18,550,,Truper
+Pistola de silicón pequeña,Herramientas manuales,und,18,300,,Truper
+Pistola de silicón grande,Herramientas manuales,und,18,550,,Truper
+Pistola para sellador (calafateo),Herramientas manuales,und,18,300,,Truper
+Pistola para sellador reforzada,Herramientas manuales,und,18,550,,Truper
+Barra pata de cabra 18 pulgadas,Herramientas manuales,und,18,450,,Truper
+Barra pata de cabra 30 pulgadas,Herramientas manuales,und,18,750,,Truper
+Espátula 3 pulgadas,Herramientas manuales,und,18,120,,Truper
+Espátula 4 pulgadas,Herramientas manuales,und,18,160,,Truper
+Espátula para drywall 6 pulgadas,Herramientas manuales,und,18,250,,Truper
+Espátula para drywall 12 pulgadas,Herramientas manuales,und,18,420,,Truper
+Raspador de pintura,Herramientas manuales,und,18,180,,Truper
+Caja de herramientas plástica 16 pulgadas,Herramientas manuales,und,18,650,,Truper
+Caja de herramientas plástica 22 pulgadas,Herramientas manuales,und,18,1100,,Truper
+Caja de herramientas metálica,Herramientas manuales,und,18,1500,,Truper
+Bolso para herramientas,Herramientas manuales,und,18,950,,Truper
+Cinturón portaherramientas,Herramientas manuales,und,18,650,,Truper
+Juego de herramientas para el hogar 40 piezas,Herramientas manuales,und,18,2200,,Truper
+Cuchara de albañil 6 pulgadas,Herramientas de albañilería,und,18,250,,Truper
+Cuchara de albañil 8 pulgadas,Herramientas de albañilería,und,18,300,,Truper
+Cuchara de albañil 10 pulgadas,Herramientas de albañilería,und,18,380,,Truper
+Cuchara de punta para juntas,Herramientas de albañilería,und,18,180,,Truper
+Llana metálica lisa 11 pulgadas,Herramientas de albañilería,und,18,300,,Truper
+Llana metálica dentada 1/4,Herramientas de albañilería,und,18,330,,Truper
+Llana metálica dentada 1/2,Herramientas de albañilería,und,18,350,,Truper
+Llana de madera,Herramientas de albañilería,und,18,200,,
+Llana de plástico,Herramientas de albañilería,und,18,180,,Truper
+Llana de esponja,Herramientas de albañilería,und,18,230,,Truper
+Llana para porcelanato (goma),Herramientas de albañilería,und,18,250,,Truper
+Fratacho de madera,Herramientas de albañilería,und,18,180,,
+Plomada 8 oz,Herramientas de albañilería,und,18,200,,Truper
+Plomada 16 oz,Herramientas de albañilería,und,18,250,,Truper
+Hilo de albañil (rollo),Herramientas de albañilería,und,18,80,,
+Hilo de albañil de nylon 100 m,Herramientas de albañilería,und,18,150,,Truper
+Tiralíneas con tiza,Herramientas de albañilería,und,18,250,,Truper
+Tiza azul para tiralíneas,Herramientas de albañilería,und,18,120,,Truper
+Cubeta de albañil,Herramientas de albañilería,und,18,150,,
+Cubeta de albañil reforzada,Herramientas de albañilería,und,18,250,,Truper
+Batea / bandeja para mezcla,Herramientas de albañilería,und,18,900,,
+Pala cuadrada,Herramientas de albañilería,und,18,550,,Truper
+Pala redonda (cuchara),Herramientas de albañilería,und,18,550,,Truper
+Pala ancha para arena,Herramientas de albañilería,und,18,650,,Truper
+Pico con mango,Herramientas de albañilería,und,18,650,,Truper
+Piqueta,Herramientas de albañilería,und,18,550,,Truper
+Barra (coa) 5 pies,Herramientas de albañilería,und,18,700,,
+Barra de hierro 6 pies,Herramientas de albañilería,und,18,950,,
+Cava hoyos (posteadora),Herramientas de albañilería,und,18,1100,,Truper
+Rastrillo de hierro,Herramientas de albañilería,und,18,350,,Truper
+Azadón,Herramientas de albañilería,und,18,450,,Truper
+Zaranda / colador de arena,Herramientas de albañilería,und,18,900,,
+Cortadora de cerámica manual 24 pulgadas,Herramientas de albañilería,und,18,2500,,Truper
+Cortadora de cerámica manual 35 pulgadas,Herramientas de albañilería,und,18,4200,,Truper
+Tenaza para cortar cerámica,Herramientas de albañilería,und,18,330,,Truper
+Separadores para cerámica 1/8 (bolsa),Herramientas de albañilería,und,18,90,,
+Niveladores para porcelanato (bolsa 100),Herramientas de albañilería,und,18,450,,
+Regla de aluminio 6 pies,Herramientas de albañilería,und,18,650,,
+Rodillo para texturizar,Herramientas de albañilería,und,18,380,,Truper
+Mezclador de pintura y mezcla (para taladro),Herramientas de albañilería,und,18,350,,Truper
+Cinta métrica 3 m,Medición y trazado,und,18,200,,Truper
+Cinta métrica 5 m,Medición y trazado,und,18,300,,Truper
+Cinta métrica 5 m profesional,Medición y trazado,und,18,550,,Stanley
+Cinta métrica 8 m,Medición y trazado,und,18,450,,Truper
+Cinta métrica 8 m profesional,Medición y trazado,und,18,750,,Stanley
+Cinta métrica 10 m,Medición y trazado,und,18,650,,Truper
+Cinta métrica de fibra 30 m,Medición y trazado,und,18,650,,Truper
+Cinta métrica de fibra 50 m,Medición y trazado,und,18,900,,Truper
+Nivel de 9 pulgadas (torpedo),Medición y trazado,und,18,250,,Truper
+Nivel de 12 pulgadas,Medición y trazado,und,18,350,,Truper
+Nivel de 24 pulgadas,Medición y trazado,und,18,600,,Truper
+Nivel de 48 pulgadas,Medición y trazado,und,18,1100,,Truper
+Nivel de 48 pulgadas profesional,Medición y trazado,und,18,1900,,Stanley
+Nivel de manguera (manguera transparente),Medición y trazado,pie,18,15,,
+Nivel láser de líneas,Medición y trazado,und,18,3500,,Truper
+Medidor láser de distancia,Medición y trazado,und,18,2800,,Truper
+Escuadra de carpintero 12 pulgadas,Medición y trazado,und,18,350,,Truper
+Escuadra de carpintero 24 pulgadas,Medición y trazado,und,18,550,,Truper
+Escuadra combinada 12 pulgadas,Medición y trazado,und,18,450,,Truper
+Escuadra de aluminio para drywall 48 pulgadas,Medición y trazado,und,18,900,,
+Falsa escuadra,Medición y trazado,und,18,350,,Truper
+Transportador de ángulos,Medición y trazado,und,18,200,,
+Compás de puntas,Medición y trazado,und,18,250,,Truper
+Lápiz de carpintero,Medición y trazado,und,18,25,,
+Marcador permanente negro,Medición y trazado,und,18,50,,
+Marcador de pintura (paint marker),Medición y trazado,und,18,90,,
+Crayón de cera para marcar,Medición y trazado,und,18,30,,
+Calibrador vernier 6 pulgadas,Medición y trazado,und,18,650,,Truper
+Calibrador digital 6 pulgadas,Medición y trazado,und,18,1300,,Truper
+Detector de metales y cables en pared,Medición y trazado,und,18,1500,,
+Multímetro digital,Medición y trazado,und,18,650,,Truper
+Multímetro digital de gancho (amperímetro),Medición y trazado,und,18,1600,,Truper
+Probador de voltaje sin contacto,Medición y trazado,und,18,450,,Truper
+Probador de tomacorriente,Medición y trazado,und,18,250,,
+Taladro percutor 1/2 pulgada 550 W,Herramientas eléctricas,und,18,2600,,Black+Decker
+Taladro percutor 1/2 pulgada 650 W,Herramientas eléctricas,und,18,3200,,Truper
+Taladro percutor 1/2 pulgada 850 W,Herramientas eléctricas,und,18,5200,,DeWalt
+Taladro percutor 1/2 pulgada 750 W,Herramientas eléctricas,und,18,4800,,Bosch
+Taladro 3/8 pulgada 400 W,Herramientas eléctricas,und,18,1900,,Pretul
+Taladro inalámbrico 12 V con batería,Herramientas eléctricas,und,18,3500,,Black+Decker
+Taladro inalámbrico 20 V con batería y cargador,Herramientas eléctricas,und,18,6500,,DeWalt
+Taladro percutor inalámbrico 20 V (solo herramienta),Herramientas eléctricas,und,18,5500,,DeWalt
+Taladro inalámbrico 18 V con 2 baterías,Herramientas eléctricas,und,18,7500,,Makita
+Atornillador de impacto inalámbrico 20 V,Herramientas eléctricas,und,18,7200,,DeWalt
+Rotomartillo SDS Plus 800 W,Herramientas eléctricas,und,18,7500,,Bosch
+Rotomartillo SDS Plus 1 pulgada,Herramientas eléctricas,und,18,8500,,DeWalt
+Rotomartillo SDS Plus 26 mm,Herramientas eléctricas,und,18,6500,,Truper
+Demoledor 15 kg,Herramientas eléctricas,und,18,22000,,Truper
+Esmeriladora angular 4 1/2 pulgadas 700 W,Herramientas eléctricas,und,18,2800,,Black+Decker
+Esmeriladora angular 4 1/2 pulgadas 850 W,Herramientas eléctricas,und,18,3900,,DeWalt
+Esmeriladora angular 4 1/2 pulgadas 720 W,Herramientas eléctricas,und,18,3500,,Makita
+Esmeriladora angular 4 1/2 pulgadas 600 W,Herramientas eléctricas,und,18,1900,,Pretul
+Esmeriladora angular 7 pulgadas 2200 W,Herramientas eléctricas,und,18,7500,,DeWalt
+Esmeriladora angular 9 pulgadas 2400 W,Herramientas eléctricas,und,18,8500,,Makita
+Esmeriladora inalámbrica 20 V (solo herramienta),Herramientas eléctricas,und,18,6500,,DeWalt
+Esmeril de banco 6 pulgadas,Herramientas eléctricas,und,18,3800,,Truper
+Esmeril de banco 8 pulgadas,Herramientas eléctricas,und,18,5500,,Truper
+Sierra circular 7 1/4 pulgadas 1400 W,Herramientas eléctricas,und,18,5200,,Black+Decker
+Sierra circular 7 1/4 pulgadas 1800 W,Herramientas eléctricas,und,18,8500,,DeWalt
+Sierra circular 7 1/4 pulgadas 1500 W,Herramientas eléctricas,und,18,6800,,Makita
+Sierra caladora 450 W,Herramientas eléctricas,und,18,2600,,Black+Decker
+Sierra caladora 650 W,Herramientas eléctricas,und,18,5200,,DeWalt
+Sierra sable 1100 W,Herramientas eléctricas,und,18,7500,,DeWalt
+Sierra ingleteadora 10 pulgadas,Herramientas eléctricas,und,18,16500,,DeWalt
+Sierra de mesa 10 pulgadas,Herramientas eléctricas,und,18,22000,,DeWalt
+Tronzadora de metal 14 pulgadas,Herramientas eléctricas,und,18,9500,,DeWalt
+Tronzadora de metal 14 pulgadas económica,Herramientas eléctricas,und,18,6500,,Truper
+Cortadora de cerámica eléctrica 7 pulgadas,Herramientas eléctricas,und,18,4500,,Truper
+Lijadora orbital 1/4 de hoja,Herramientas eléctricas,und,18,2200,,Black+Decker
+Lijadora orbital aleatoria 5 pulgadas,Herramientas eléctricas,und,18,3800,,DeWalt
+Lijadora de banda 3 x 21,Herramientas eléctricas,und,18,6500,,Makita
+Pulidora 7 pulgadas,Herramientas eléctricas,und,18,7800,,Makita
+Cepillo eléctrico 3 1/4 pulgadas,Herramientas eléctricas,und,18,5500,,Makita
+Router / rebajadora 1/4,Herramientas eléctricas,und,18,5200,,Makita
+Pistola de calor 1500 W,Herramientas eléctricas,und,18,1800,,Truper
+Pistola de calor 2000 W,Herramientas eléctricas,und,18,3200,,DeWalt
+Pistola de pegamento caliente,Herramientas eléctricas,und,18,450,,
+Multiherramienta oscilante,Herramientas eléctricas,und,18,4500,,Black+Decker
+Mini taladro rotativo (tipo Dremel) con accesorios,Herramientas eléctricas,und,18,3500,,Dremel
+Atornillador eléctrico para drywall,Herramientas eléctricas,und,18,5500,,DeWalt
+Engrapadora eléctrica,Herramientas eléctricas,und,18,1900,,Truper
+Soplador eléctrico,Herramientas eléctricas,und,18,2800,,Black+Decker
+Aspiradora de taller 6 galones,Herramientas eléctricas,und,18,4500,,Truper
+Aspiradora de taller 12 galones,Herramientas eléctricas,und,18,7500,,Truper
+Hidrolavadora 1600 psi,Herramientas eléctricas,und,18,7500,,Truper
+Hidrolavadora 2000 psi,Herramientas eléctricas,und,18,12500,,Karcher
+Compresor de aire 25 litros,Herramientas eléctricas,und,18,9500,,Truper
+Compresor de aire 50 litros,Herramientas eléctricas,und,18,16500,,Truper
+Compresor de aire portátil 12 V para gomas,Herramientas eléctricas,und,18,1900,,
+Pistola de pintar de gravedad,Herramientas eléctricas,und,18,1600,,Truper
+Equipo para pintar eléctrico (airless pequeño),Herramientas eléctricas,und,18,6500,,Wagner
+Mezcladora de concreto 1 saco,Herramientas eléctricas,und,18,48000,,
+Vibrador de concreto,Herramientas eléctricas,und,18,18000,,
+Generador eléctrico 3500 W,Herramientas eléctricas,und,18,28000,,Truper
+Generador eléctrico 7500 W,Herramientas eléctricas,und,18,62000,,
+Inversor de corriente 1000 W,Herramientas eléctricas,und,18,8500,,
+Batería 20 V 2 Ah de repuesto,Herramientas eléctricas,und,18,3800,,DeWalt
+Batería 20 V 5 Ah de repuesto,Herramientas eléctricas,und,18,6500,,DeWalt
+Batería 18 V 3 Ah de repuesto,Herramientas eléctricas,und,18,4500,,Makita
+Cargador de baterías 20 V,Herramientas eléctricas,und,18,3200,,DeWalt
+Kit de taladro y atornillador inalámbrico 20 V,Herramientas eléctricas,und,18,11500,,DeWalt
+Broca para metal 1/8,"Brocas, discos y accesorios",und,18,60,,Truper
+Broca para metal 5/32,"Brocas, discos y accesorios",und,18,70,,Truper
+Broca para metal 3/16,"Brocas, discos y accesorios",und,18,80,,Truper
+Broca para metal 1/4,"Brocas, discos y accesorios",und,18,90,,Truper
+Broca para metal 5/16,"Brocas, discos y accesorios",und,18,120,,Truper
+Broca para metal 3/8,"Brocas, discos y accesorios",und,18,150,,Truper
+Broca para metal 1/2,"Brocas, discos y accesorios",und,18,240,,Truper
+Broca para concreto 3/16,"Brocas, discos y accesorios",und,18,80,,Truper
+Broca para concreto 1/4,"Brocas, discos y accesorios",und,18,90,,Truper
+Broca para concreto 5/16,"Brocas, discos y accesorios",und,18,110,,Truper
+Broca para concreto 3/8,"Brocas, discos y accesorios",und,18,140,,Truper
+Broca para concreto 1/2,"Brocas, discos y accesorios",und,18,220,,Truper
+Broca para concreto 5/8,"Brocas, discos y accesorios",und,18,320,,Truper
+Broca SDS Plus 1/4 x 6,"Brocas, discos y accesorios",und,18,220,,Bosch
+Broca SDS Plus 5/16 x 6,"Brocas, discos y accesorios",und,18,250,,Bosch
+Broca SDS Plus 3/8 x 6,"Brocas, discos y accesorios",und,18,280,,Bosch
+Broca SDS Plus 1/2 x 10,"Brocas, discos y accesorios",und,18,450,,Bosch
+Broca SDS Plus 5/8 x 12,"Brocas, discos y accesorios",und,18,650,,Bosch
+Broca de paleta para madera 1/2,"Brocas, discos y accesorios",und,18,180,,Truper
+Broca de paleta para madera 3/4,"Brocas, discos y accesorios",und,18,210,,Truper
+Broca de paleta para madera 1,"Brocas, discos y accesorios",und,18,260,,Truper
+Sierra de copa bimetálica 1 pulgada,"Brocas, discos y accesorios",und,18,330,,Truper
+Sierra de copa bimetálica 1 1/2 pulgadas,"Brocas, discos y accesorios",und,18,420,,Truper
+Sierra de copa bimetálica 2 pulgadas,"Brocas, discos y accesorios",und,18,520,,Truper
+Sierra de copa bimetálica 3 pulgadas,"Brocas, discos y accesorios",und,18,750,,Truper
+Juego de brocas para metal 13 piezas,"Brocas, discos y accesorios",und,18,650,,Truper
+Juego de brocas para metal 29 piezas,"Brocas, discos y accesorios",und,18,2200,,DeWalt
+Juego de brocas para concreto 5 piezas,"Brocas, discos y accesorios",und,18,450,,Truper
+Juego de brocas para madera 8 piezas,"Brocas, discos y accesorios",und,18,550,,Truper
+Juego de brocas mixtas 100 piezas,"Brocas, discos y accesorios",und,18,2500,,Black+Decker
+Kit de sierras de copa para madera,"Brocas, discos y accesorios",und,18,650,,Truper
+Cincel SDS Plus plano,"Brocas, discos y accesorios",und,18,380,,Bosch
+Cincel SDS Plus punta,"Brocas, discos y accesorios",und,18,380,,Bosch
+Broca para vidrio y cerámica 1/4,"Brocas, discos y accesorios",und,18,230,,Truper
+Mandril de llave 1/2 pulgada,"Brocas, discos y accesorios",und,18,450,,Truper
+Llave para mandril,"Brocas, discos y accesorios",und,18,90,,Truper
+Disco de corte para metal 4 1/2 x 1/16,"Brocas, discos y accesorios",und,18,60,,Truper
+Disco de corte para metal 4 1/2 x 1/8,"Brocas, discos y accesorios",und,18,75,,Truper
+Disco de corte para metal 7 x 1/8,"Brocas, discos y accesorios",und,18,160,,Truper
+Disco de corte para metal 9 x 1/8,"Brocas, discos y accesorios",und,18,220,,Truper
+Disco de corte para metal 14 pulgadas (tronzadora),"Brocas, discos y accesorios",und,18,450,,Truper
+Disco de corte de diamante para concreto 4 1/2,"Brocas, discos y accesorios",und,18,350,,
+Disco de corte de diamante para concreto 7,"Brocas, discos y accesorios",und,18,900,,
+Disco de corte de diamante para porcelanato 4 1/2,"Brocas, discos y accesorios",und,18,550,,
+Disco de corte de diamante para concreto 9,"Brocas, discos y accesorios",und,18,1300,,
+Disco de corte para metal 4 1/2 (caja 25),"Brocas, discos y accesorios",und,18,1350,,Truper
+Disco de desbaste 4 1/2,"Brocas, discos y accesorios",und,18,120,,Truper
+Disco de desbaste 7,"Brocas, discos y accesorios",und,18,260,,Truper
+Disco flap grano 60 4 1/2,"Brocas, discos y accesorios",und,18,160,,Truper
+Disco flap grano 80 4 1/2,"Brocas, discos y accesorios",und,18,160,,Truper
+Disco flap grano 120 4 1/2,"Brocas, discos y accesorios",und,18,160,,Truper
+Disco de sierra para madera 7 1/4 x 24 dientes,"Brocas, discos y accesorios",und,18,550,,Truper
+Disco de sierra para madera 7 1/4 x 40 dientes,"Brocas, discos y accesorios",und,18,750,,DeWalt
+Disco de sierra para madera 10 x 60 dientes,"Brocas, discos y accesorios",und,18,1500,,DeWalt
+Disco de lija con velcro 5 pulgadas (paquete 5),"Brocas, discos y accesorios",und,18,200,,
+Cepillo de copa de alambre 3 pulgadas,"Brocas, discos y accesorios",und,18,330,,Truper
+Cepillo circular de alambre 4 pulgadas,"Brocas, discos y accesorios",und,18,280,,Truper
+Piedra para esmeril 6 pulgadas,"Brocas, discos y accesorios",und,18,450,,Truper
+Hoja de segueta bimetálica 12 pulgadas,"Brocas, discos y accesorios",und,18,60,,Truper
+Hojas de segueta (paquete 10),"Brocas, discos y accesorios",und,18,450,,Truper
+Hoja para sierra caladora madera (paquete 5),"Brocas, discos y accesorios",und,18,230,,Truper
+Hoja para sierra caladora metal (paquete 5),"Brocas, discos y accesorios",und,18,250,,Truper
+Hoja para sierra sable madera,"Brocas, discos y accesorios",und,18,230,,DeWalt
+Hoja para sierra sable metal,"Brocas, discos y accesorios",und,18,230,,DeWalt
+Repuesto de cuchilla 18 mm (paquete 10),"Brocas, discos y accesorios",und,18,80,,Truper
+Repuesto de cuchilla trapezoidal (paquete 5),"Brocas, discos y accesorios",und,18,150,,Stanley
+Puntas de destornillador #2 (paquete 10),"Brocas, discos y accesorios",und,18,230,,Truper
+Juego de puntas para atornillar 32 piezas,"Brocas, discos y accesorios",und,18,650,,Truper
+Juego de puntas de impacto 45 piezas,"Brocas, discos y accesorios",und,18,1500,,DeWalt
+Punta magnética para tornillo de techo 5/16,"Brocas, discos y accesorios",und,18,90,,
+Punta magnética para tornillo de techo 3/8,"Brocas, discos y accesorios",und,18,100,,
+Adaptador de dados para taladro,"Brocas, discos y accesorios",und,18,180,,
+Extensión magnética para puntas,"Brocas, discos y accesorios",und,18,120,,
+Tornillo drywall 6 x 1 (caja 100),Tornillería,und,18,140,,
+Tornillo drywall 6 x 1 1/4 (caja 100),Tornillería,und,18,160,,
+Tornillo drywall 6 x 1 5/8 (caja 100),Tornillería,und,18,190,,
+Tornillo drywall 6 x 2 (caja 100),Tornillería,und,18,220,,
+Tornillo drywall 8 x 2 1/2 (caja 100),Tornillería,und,18,300,,
+Tornillo drywall 8 x 3 (caja 100),Tornillería,und,18,360,,
+Tornillo drywall 10 x 3 1/2 (caja 100),Tornillería,und,18,450,,
+Tornillo drywall 1 pulgadas (libra),Tornillería,libra,18,180,,
+Tornillo drywall 1 1/4 pulgadas (libra),Tornillería,libra,18,180,,
+Tornillo drywall 1 5/8 pulgadas (libra),Tornillería,libra,18,190,,
+Tornillo drywall 2 pulgadas (libra),Tornillería,libra,18,200,,
+Tornillo drywall 2 1/2 pulgadas (libra),Tornillería,libra,18,220,,
+Tornillo drywall 3 pulgadas (libra),Tornillería,libra,18,230,,
+Tornillo para madera 6 x 1 (unidad),Tornillería,und,18,3,,
+Tornillo para madera 8 x 1 (unidad),Tornillería,und,18,3,,
+Tornillo para madera 8 x 1 1/2 (unidad),Tornillería,und,18,4,,
+Tornillo para madera 8 x 2 (unidad),Tornillería,und,18,5,,
+Tornillo para madera 10 x 2 (unidad),Tornillería,und,18,6,,
+Tornillo para madera 10 x 3 (unidad),Tornillería,und,18,8,,
+Tornillo para madera 8 x 1 (caja 100),Tornillería,und,18,160,,
+Tornillo para madera 8 x 1 1/2 (caja 100),Tornillería,und,18,210,,
+Tornillo para madera 8 x 2 (caja 100),Tornillería,und,18,260,,
+Tornillo para madera 10 x 2 1/2 (caja 100),Tornillería,und,18,380,,
+Tornillo para madera 10 x 3 (caja 100),Tornillería,und,18,450,,
+Tornillo autorroscante punta broca 8 x 1/2 (unidad),Tornillería,und,18,3,,
+Tornillo autorroscante punta broca 8 x 3/4 (unidad),Tornillería,und,18,3,,
+Tornillo autorroscante punta broca 8 x 1 (unidad),Tornillería,und,18,4,,
+Tornillo autorroscante punta broca 10 x 1 (unidad),Tornillería,und,18,5,,
+Tornillo autorroscante punta broca 10 x 1 1/2 (unidad),Tornillería,und,18,6,,
+Tornillo autorroscante punta broca 10 x 2 (unidad),Tornillería,und,18,7,,
+Tornillo autorroscante punta broca 12 x 1 (unidad),Tornillería,und,18,7,,
+Tornillo autorroscante punta broca 14 x 1 (unidad),Tornillería,und,18,8,,
+Tornillo autorroscante punta broca 8 x 1/2 (caja 100),Tornillería,und,18,220,,
+Tornillo autorroscante punta broca 8 x 3/4 (caja 100),Tornillería,und,18,250,,
+Tornillo autorroscante punta broca 10 x 1 (caja 100),Tornillería,und,18,330,,
+Tornillo autorroscante punta broca 12 x 1 (caja 100),Tornillería,und,18,420,,
+Tornillo para techo de zinc con arandela 1 1/2 pulgadas (unidad),Tornillería,und,18,7,,
+Tornillo para techo de zinc con arandela 2 pulgadas (unidad),Tornillería,und,18,8,,
+Tornillo para techo de zinc con arandela 2 1/2 pulgadas (unidad),Tornillería,und,18,9,,
+Tornillo para techo de zinc con arandela 3 pulgadas (unidad),Tornillería,und,18,11,,
+Tornillo para techo de zinc con arandela 4 pulgadas (unidad),Tornillería,und,18,14,,
+Tornillo para techo de zinc con arandela 2 1/2 pulgadas (caja 100),Tornillería,und,18,750,,
+Tornillo para techo de aluzinc con arandela 1 pulgada (caja 100),Tornillería,und,18,650,,
+Tornillo hexagonal galvanizado 1/4 x 1 (unidad),Tornillería,und,18,8,,
+Tornillo hexagonal galvanizado 1/4 x 1 1/2 (unidad),Tornillería,und,18,9,,
+Tornillo hexagonal galvanizado 1/4 x 2 (unidad),Tornillería,und,18,10,,
+Tornillo hexagonal galvanizado 1/4 x 3 (unidad),Tornillería,und,18,12,,
+Tornillo hexagonal galvanizado 1/4 x 4 (unidad),Tornillería,und,18,14,,
+Tornillo hexagonal galvanizado 5/16 x 1 (unidad),Tornillería,und,18,13,,
+Tornillo hexagonal galvanizado 5/16 x 2 (unidad),Tornillería,und,18,16,,
+Tornillo hexagonal galvanizado 5/16 x 3 (unidad),Tornillería,und,18,19,,
+Tornillo hexagonal galvanizado 5/16 x 4 (unidad),Tornillería,und,18,20,,
+Tornillo hexagonal galvanizado 3/8 x 1 (unidad),Tornillería,und,18,17,,
+Tornillo hexagonal galvanizado 3/8 x 2 (unidad),Tornillería,und,18,20,,
+Tornillo hexagonal galvanizado 3/8 x 3 (unidad),Tornillería,und,18,25,,
+Tornillo hexagonal galvanizado 3/8 x 4 (unidad),Tornillería,und,18,30,,
+Tornillo hexagonal galvanizado 3/8 x 6 (unidad),Tornillería,und,18,35,,
+Tornillo hexagonal galvanizado 1/2 x 2 (unidad),Tornillería,und,18,40,,
+Tornillo hexagonal galvanizado 1/2 x 3 (unidad),Tornillería,und,18,45,,
+Tornillo hexagonal galvanizado 1/2 x 4 (unidad),Tornillería,und,18,55,,
+Tornillo hexagonal galvanizado 1/2 x 6 (unidad),Tornillería,und,18,70,,
+Tornillo hexagonal galvanizado 1/2 x 8 (unidad),Tornillería,und,18,85,,
+Tornillo hexagonal galvanizado 5/8 x 3 (unidad),Tornillería,und,18,80,,
+Tornillo hexagonal galvanizado 5/8 x 4 (unidad),Tornillería,und,18,90,,
+Tornillo hexagonal galvanizado 5/8 x 6 (unidad),Tornillería,und,18,115,,
+Tornillo hexagonal galvanizado 3/4 x 4 (unidad),Tornillería,und,18,145,,
+Tornillo hexagonal galvanizado 3/4 x 6 (unidad),Tornillería,und,18,185,,
+Tirafondo 1/4 x 2 (unidad),Tornillería,und,18,12,,
+Tirafondo 1/4 x 3 (unidad),Tornillería,und,18,14,,
+Tirafondo 5/16 x 3 (unidad),Tornillería,und,18,20,,
+Tirafondo 5/16 x 4 (unidad),Tornillería,und,18,20,,
+Tirafondo 3/8 x 3 (unidad),Tornillería,und,18,25,,
+Tirafondo 3/8 x 4 (unidad),Tornillería,und,18,30,,
+Tirafondo 3/8 x 6 (unidad),Tornillería,und,18,35,,
+Tuerca hexagonal 1/4 (unidad),Tornillería,und,18,3,,
+Arandela plana 1/4 (unidad),Tornillería,und,18,2,,
+Tuerca hexagonal 5/16 (unidad),Tornillería,und,18,4,,
+Arandela plana 5/16 (unidad),Tornillería,und,18,2,,
+Tuerca hexagonal 3/8 (unidad),Tornillería,und,18,5,,
+Arandela plana 3/8 (unidad),Tornillería,und,18,3,,
+Tuerca hexagonal 1/2 (unidad),Tornillería,und,18,8,,
+Arandela plana 1/2 (unidad),Tornillería,und,18,6,,
+Tuerca hexagonal 5/8 (unidad),Tornillería,und,18,15,,
+Arandela plana 5/8 (unidad),Tornillería,und,18,13,,
+Tuerca hexagonal 3/4 (unidad),Tornillería,und,18,25,,
+Arandela plana 3/4 (unidad),Tornillería,und,18,23,,
+Varilla roscada 1/4 x 3 pies,Tornillería,und,18,90,,
+Varilla roscada 5/16 x 3 pies,Tornillería,und,18,120,,
+Varilla roscada 3/8 x 3 pies,Tornillería,und,18,150,,
+Varilla roscada 1/2 x 3 pies,Tornillería,und,18,260,,
+Varilla roscada 5/8 x 3 pies,Tornillería,und,18,380,,
+Tornillo de máquina 1/8 x 1 con tuerca (unidad),Tornillería,und,18,5,,
+Tornillo de máquina 3/16 x 2 con tuerca (unidad),Tornillería,und,18,7,,
+Tornillo Allen 1/4 x 1 (unidad),Tornillería,und,18,15,,
+Tornillo Allen 3/8 x 2 (unidad),Tornillería,und,18,30,,
+Tornillo para cerradura (bolsa),Tornillería,und,18,60,,
+Tornillos surtidos (caja organizadora),Tornillería,und,18,450,,
+Tornillo de anclaje para concreto (Tapcon) 3/16 x 1 3/4 (unidad),Tornillería,und,18,15,,
+Tornillo de anclaje para concreto (Tapcon) 1/4 x 2 3/4 (unidad),Tornillería,und,18,20,,
+Tornillo de anclaje para concreto (Tapcon) 1/4 x 2 3/4 (caja 100),Tornillería,und,18,1500,,
+Tornillo para tablayeso con taco (paquete 10),Tornillería,und,18,60,,
+Tornillos en libra surtidos (libra),Tornillería,libra,18,180,,
+Clavos corrientes 1 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,75,,
+Clavos corrientes 1 1/2 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,70,,
+Clavos corrientes 2 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,65,,
+Clavos corrientes 2 1/2 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,60,,
+Clavos corrientes 3 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,60,,
+Clavos corrientes 4 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,60,,
+Clavos corrientes 5 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,65,,
+Clavos corrientes 3 pulgadas (caja 25 lb),"Clavos, anclajes y fijaciones",und,18,1150,,
+Clavos de acero para concreto 1 pulgadas (caja),"Clavos, anclajes y fijaciones",und,18,120,,
+Clavos de acero para concreto 1 1/2 pulgadas (caja),"Clavos, anclajes y fijaciones",und,18,140,,
+Clavos de acero para concreto 2 pulgadas (caja),"Clavos, anclajes y fijaciones",und,18,150,,
+Clavos de acero para concreto 2 1/2 pulgadas (caja),"Clavos, anclajes y fijaciones",und,18,170,,
+Clavos de acero para concreto 3 pulgadas (caja),"Clavos, anclajes y fijaciones",und,18,190,,
+Clavo de acero para concreto 1 pulgadas (unidad),"Clavos, anclajes y fijaciones",und,18,3,,
+Clavo de acero para concreto 2 pulgadas (unidad),"Clavos, anclajes y fijaciones",und,18,4,,
+Clavo de acero para concreto 3 pulgadas (unidad),"Clavos, anclajes y fijaciones",und,18,5,,
+Clavos sin cabeza (de acabado) 1 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,90,,
+Clavos sin cabeza (de acabado) 1 1/2 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,85,,
+Clavos sin cabeza (de acabado) 2 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,80,,
+Clavos de techo (zinc) con arandela 2 1/2 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,90,,
+Clavos galvanizados 2 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,110,,
+Clavos galvanizados 3 pulgadas (libra),"Clavos, anclajes y fijaciones",libra,18,110,,
+Clavos para cerca en U / grapas para alambre (libra),"Clavos, anclajes y fijaciones",libra,18,90,,
+Tachuelas para tapicería (caja),"Clavos, anclajes y fijaciones",und,18,60,,
+Clavos de herradura (libra),"Clavos, anclajes y fijaciones",libra,18,120,,
+Puntillas 1 pulgada (caja),"Clavos, anclajes y fijaciones",und,18,60,,
+Taco plástico (tarugo) 3/16 (unidad),"Clavos, anclajes y fijaciones",und,18,2,,
+Taco plástico (tarugo) 1/4 (unidad),"Clavos, anclajes y fijaciones",und,18,2,,
+Taco plástico (tarugo) 5/16 (unidad),"Clavos, anclajes y fijaciones",und,18,3,,
+Taco plástico (tarugo) 3/8 (unidad),"Clavos, anclajes y fijaciones",und,18,4,,
+Taco plástico (tarugo) 1/2 (unidad),"Clavos, anclajes y fijaciones",und,18,6,,
+Tacos plásticos (tarugos) 1/4 (bolsa 100),"Clavos, anclajes y fijaciones",und,18,150,,
+Tacos plásticos (tarugos) 5/16 (bolsa 100),"Clavos, anclajes y fijaciones",und,18,190,,
+Tacos plásticos (tarugos) 3/8 (bolsa 100),"Clavos, anclajes y fijaciones",und,18,250,,
+Anclaje de expansión (cuña) 1/4 x 2 1/4 (unidad),"Clavos, anclajes y fijaciones",und,18,25,,
+Anclaje de expansión (cuña) 3/8 x 3 (unidad),"Clavos, anclajes y fijaciones",und,18,40,,
+Anclaje de expansión (cuña) 3/8 x 5 (unidad),"Clavos, anclajes y fijaciones",und,18,55,,
+Anclaje de expansión (cuña) 1/2 x 4 1/4 (unidad),"Clavos, anclajes y fijaciones",und,18,70,,
+Anclaje de expansión (cuña) 1/2 x 6 (unidad),"Clavos, anclajes y fijaciones",und,18,90,,
+Anclaje de expansión (cuña) 5/8 x 6 (unidad),"Clavos, anclajes y fijaciones",und,18,140,,
+Anclaje de camisa 1/4 x 1 3/8 (unidad),"Clavos, anclajes y fijaciones",und,18,20,,
+Anclaje de camisa 5/16 x 1 1/2 (unidad),"Clavos, anclajes y fijaciones",und,18,25,,
+Anclaje de camisa 3/8 x 1 7/8 (unidad),"Clavos, anclajes y fijaciones",und,18,30,,
+Taco de expansión para hierro 1/4 (unidad),"Clavos, anclajes y fijaciones",und,18,15,,
+Taco de expansión para hierro 3/8 (unidad),"Clavos, anclajes y fijaciones",und,18,25,,
+Ancla para drywall tipo mariposa 1/8 (unidad),"Clavos, anclajes y fijaciones",und,18,20,,
+Ancla para drywall tipo mariposa 3/16 (unidad),"Clavos, anclajes y fijaciones",und,18,25,,
+Ancla tipo molly para drywall (paquete 10),"Clavos, anclajes y fijaciones",und,18,180,,
+Ancla plástica para drywall autoperforante (paquete 10),"Clavos, anclajes y fijaciones",und,18,150,,
+Remache pop 1/8 x 1/2 (caja 100),"Clavos, anclajes y fijaciones",und,18,150,,
+Remache pop 5/32 x 1/2 (caja 100),"Clavos, anclajes y fijaciones",und,18,190,,
+Remache pop 3/16 x 3/4 (caja 100),"Clavos, anclajes y fijaciones",und,18,260,,
+Grapas para grapadora 1/4 (caja 1000),"Clavos, anclajes y fijaciones",und,18,90,,Truper
+Grapas para grapadora 3/8 (caja 1000),"Clavos, anclajes y fijaciones",und,18,110,,Truper
+Grapas para grapadora 1/2 (caja 1000),"Clavos, anclajes y fijaciones",und,18,120,,Truper
+Grapas para cable plano (caja 100),"Clavos, anclajes y fijaciones",und,18,80,,
+Abrazadera para cable de 1/2 (bolsa 50),"Clavos, anclajes y fijaciones",und,18,90,,
+Alcayata 2 pulgadas (unidad),"Clavos, anclajes y fijaciones",und,18,10,,
+Alcayata 4 pulgadas (unidad),"Clavos, anclajes y fijaciones",und,18,15,,
+Armella cerrada pequeña (unidad),"Clavos, anclajes y fijaciones",und,18,8,,
+Armella cerrada grande (unidad),"Clavos, anclajes y fijaciones",und,18,20,,
+Gancho en S (unidad),"Clavos, anclajes y fijaciones",und,18,20,,
+Gancho para hamaca,"Clavos, anclajes y fijaciones",und,18,60,,
+Gancho de techo para abanico,"Clavos, anclajes y fijaciones",und,18,60,,
+Escuadra de metal 2 pulgadas,"Clavos, anclajes y fijaciones",und,18,30,,
+Escuadra de metal 4 pulgadas,"Clavos, anclajes y fijaciones",und,18,50,,
+Escuadra reforzada 6 pulgadas,"Clavos, anclajes y fijaciones",und,18,90,,
+Placa de unión plana,"Clavos, anclajes y fijaciones",und,18,40,,
+Platina perforada (pie),"Clavos, anclajes y fijaciones",pie,18,30,,
+Fleje perforado galvanizado (rollo),"Clavos, anclajes y fijaciones",und,18,380,,
+Abrazadera tipo omega 1/2 (unidad),"Clavos, anclajes y fijaciones",und,18,8,,
+Abrazadera tipo omega 3/4 (unidad),"Clavos, anclajes y fijaciones",und,18,10,,
+Abrazadera tipo omega 1 (unidad),"Clavos, anclajes y fijaciones",und,18,12,,
+Abrazadera sin fin 1/2 (unidad),"Clavos, anclajes y fijaciones",und,18,25,,
+Abrazadera sin fin 1 (unidad),"Clavos, anclajes y fijaciones",und,18,30,,
+Abrazadera sin fin 2 (unidad),"Clavos, anclajes y fijaciones",und,18,40,,
+Abrazadera sin fin 4 (unidad),"Clavos, anclajes y fijaciones",und,18,60,,
+Precintos plásticos 8 pulgadas (bolsa 100),"Clavos, anclajes y fijaciones",und,18,90,,
+Precintos plásticos 12 pulgadas (bolsa 100),"Clavos, anclajes y fijaciones",und,18,150,,
+Precintos plásticos 16 pulgadas (bolsa 100),"Clavos, anclajes y fijaciones",und,18,230,,
+Soporte para repisa 8 pulgadas,"Clavos, anclajes y fijaciones",und,18,60,,
+Soporte para repisa 12 pulgadas,"Clavos, anclajes y fijaciones",und,18,90,,
+Riel para repisa 1 metro,"Clavos, anclajes y fijaciones",und,18,180,,
+Soporte para TV fijo 32 a 55 pulgadas,"Clavos, anclajes y fijaciones",und,18,900,,
+Soporte para TV articulado 32 a 65 pulgadas,"Clavos, anclajes y fijaciones",und,18,1900,,
+Soporte para microondas,"Clavos, anclajes y fijaciones",und,18,950,,
+Soporte para aire acondicionado de ventana,"Clavos, anclajes y fijaciones",und,18,1500,,
+Soporte para aire acondicionado split,"Clavos, anclajes y fijaciones",und,18,1800,,
+Tubo PVC presión SCH 40 1/2 x 19 pies,Plomería PVC y CPVC,und,18,220,,
+Tubo PVC presión SCH 40 3/4 x 19 pies,Plomería PVC y CPVC,und,18,300,,
+Tubo PVC presión SCH 40 1 x 19 pies,Plomería PVC y CPVC,und,18,450,,
+Tubo PVC presión SCH 40 1 1/4 x 19 pies,Plomería PVC y CPVC,und,18,600,,
+Tubo PVC presión SCH 40 1 1/2 x 19 pies,Plomería PVC y CPVC,und,18,750,,
+Tubo PVC presión SCH 40 2 x 19 pies,Plomería PVC y CPVC,und,18,950,,
+Tubo PVC presión SCH 40 3 x 19 pies,Plomería PVC y CPVC,und,18,1700,,
+Tubo PVC presión SCH 40 4 x 19 pies,Plomería PVC y CPVC,und,18,2600,,
+Tubo PVC presión SDR-26 1/2 x 19 pies,Plomería PVC y CPVC,und,18,170,,
+Tubo PVC presión SDR-26 3/4 x 19 pies,Plomería PVC y CPVC,und,18,230,,
+Tubo PVC presión SDR-26 1 x 19 pies,Plomería PVC y CPVC,und,18,340,,
+Tubo PVC presión SDR-26 2 x 19 pies,Plomería PVC y CPVC,und,18,650,,
+Tubo PVC sanitario (drenaje) 1 1/2 x 19 pies,Plomería PVC y CPVC,und,18,420,,
+Tubo PVC sanitario (drenaje) 2 x 19 pies,Plomería PVC y CPVC,und,18,520,,
+Tubo PVC sanitario (drenaje) 3 x 19 pies,Plomería PVC y CPVC,und,18,850,,
+Tubo PVC sanitario (drenaje) 4 x 19 pies,Plomería PVC y CPVC,und,18,1250,,
+Tubo PVC sanitario (drenaje) 6 x 19 pies,Plomería PVC y CPVC,und,18,2600,,
+Tubo CPVC agua caliente 1/2 x 10 pies,Plomería PVC y CPVC,und,18,450,,
+Tubo CPVC agua caliente 3/4 x 10 pies,Plomería PVC y CPVC,und,18,650,,
+Tubo PVC presión 1/2 (pie),Plomería PVC y CPVC,pie,18,25,,
+Tubo PVC presión 3/4 (pie),Plomería PVC y CPVC,pie,18,35,,
+Tubo PVC presión 1 (pie),Plomería PVC y CPVC,pie,18,50,,
+Codo 90° PVC 1/2,Plomería PVC y CPVC,und,18,15,,
+Codo 90° PVC 3/4,Plomería PVC y CPVC,und,18,20,,
+Codo 90° PVC 1,Plomería PVC y CPVC,und,18,35,,
+Codo 90° PVC 1 1/4,Plomería PVC y CPVC,und,18,50,,
+Codo 90° PVC 1 1/2,Plomería PVC y CPVC,und,18,60,,
+Codo 90° PVC 2,Plomería PVC y CPVC,und,18,80,,
+Codo 90° PVC 3,Plomería PVC y CPVC,und,18,160,,
+Codo 90° PVC 4,Plomería PVC y CPVC,und,18,240,,
+Codo 45° PVC 1/2,Plomería PVC y CPVC,und,18,15,,
+Codo 45° PVC 3/4,Plomería PVC y CPVC,und,18,20,,
+Codo 45° PVC 1,Plomería PVC y CPVC,und,18,35,,
+Codo 45° PVC 2,Plomería PVC y CPVC,und,18,80,,
+Tee PVC 1/2,Plomería PVC y CPVC,und,18,20,,
+Tee PVC 3/4,Plomería PVC y CPVC,und,18,25,,
+Tee PVC 1,Plomería PVC y CPVC,und,18,45,,
+Tee PVC 1 1/2,Plomería PVC y CPVC,und,18,80,,
+Tee PVC 2,Plomería PVC y CPVC,und,18,105,,
+Tee PVC 3,Plomería PVC y CPVC,und,18,210,,
+Tee PVC 4,Plomería PVC y CPVC,und,18,310,,
+Unión PVC 1/2,Plomería PVC y CPVC,und,18,12,,
+Unión PVC 3/4,Plomería PVC y CPVC,und,18,16,,
+Unión PVC 1,Plomería PVC y CPVC,und,18,30,,
+Unión PVC 1 1/2,Plomería PVC y CPVC,und,18,50,,
+Unión PVC 2,Plomería PVC y CPVC,und,18,65,,
+Unión PVC 3,Plomería PVC y CPVC,und,18,130,,
+Unión PVC 4,Plomería PVC y CPVC,und,18,190,,
+Adaptador macho PVC 1/2,Plomería PVC y CPVC,und,18,14,,
+Adaptador macho PVC 3/4,Plomería PVC y CPVC,und,18,18,,
+Adaptador macho PVC 1,Plomería PVC y CPVC,und,18,30,,
+Adaptador macho PVC 1 1/4,Plomería PVC y CPVC,und,18,45,,
+Adaptador macho PVC 1 1/2,Plomería PVC y CPVC,und,18,55,,
+Adaptador macho PVC 2,Plomería PVC y CPVC,und,18,70,,
+Adaptador hembra PVC 1/2,Plomería PVC y CPVC,und,18,14,,
+Adaptador hembra PVC 3/4,Plomería PVC y CPVC,und,18,18,,
+Adaptador hembra PVC 1,Plomería PVC y CPVC,und,18,30,,
+Adaptador hembra PVC 1 1/4,Plomería PVC y CPVC,und,18,45,,
+Adaptador hembra PVC 1 1/2,Plomería PVC y CPVC,und,18,55,,
+Adaptador hembra PVC 2,Plomería PVC y CPVC,und,18,70,,
+Tapón PVC 1/2,Plomería PVC y CPVC,und,18,12,,
+Tapón PVC 3/4,Plomería PVC y CPVC,und,18,16,,
+Tapón PVC 1,Plomería PVC y CPVC,und,18,30,,
+Tapón PVC 1 1/2,Plomería PVC y CPVC,und,18,50,,
+Tapón PVC 2,Plomería PVC y CPVC,und,18,65,,
+Tapón PVC 3,Plomería PVC y CPVC,und,18,130,,
+Tapón PVC 4,Plomería PVC y CPVC,und,18,190,,
+Reducción bushing PVC 3/4 a 1/2,Plomería PVC y CPVC,und,18,20,,
+Reducción bushing PVC 1 a 1/2,Plomería PVC y CPVC,und,18,30,,
+Reducción bushing PVC 1 a 3/4,Plomería PVC y CPVC,und,18,30,,
+Reducción bushing PVC 1 1/2 a 1,Plomería PVC y CPVC,und,18,45,,
+Reducción bushing PVC 2 a 1,Plomería PVC y CPVC,und,18,60,,
+Reducción bushing PVC 2 a 1 1/2,Plomería PVC y CPVC,und,18,60,,
+Reducción bushing PVC 3 a 2,Plomería PVC y CPVC,und,18,110,,
+Reducción bushing PVC 4 a 2,Plomería PVC y CPVC,und,18,140,,
+Reducción bushing PVC 4 a 3,Plomería PVC y CPVC,und,18,160,,
+Unión universal PVC 1/2,Plomería PVC y CPVC,und,18,120,,
+Unión universal PVC 3/4,Plomería PVC y CPVC,und,18,160,,
+Unión universal PVC 1,Plomería PVC y CPVC,und,18,230,,
+Unión universal PVC 2,Plomería PVC y CPVC,und,18,450,,
+Llave de bola PVC 1/2,Plomería PVC y CPVC,und,18,150,,
+Llave de bola PVC 3/4,Plomería PVC y CPVC,und,18,190,,
+Llave de bola PVC 1,Plomería PVC y CPVC,und,18,280,,
+Llave de bola PVC 1 1/2,Plomería PVC y CPVC,und,18,450,,
+Llave de bola PVC 2,Plomería PVC y CPVC,und,18,650,,
+Codo sanitario 90° PVC 1 1/2,Plomería PVC y CPVC,und,18,60,,
+Codo sanitario 90° PVC 2,Plomería PVC y CPVC,und,18,70,,
+Codo sanitario 90° PVC 3,Plomería PVC y CPVC,und,18,140,,
+Codo sanitario 90° PVC 4,Plomería PVC y CPVC,und,18,200,,
+Codo sanitario 45° PVC 1 1/2,Plomería PVC y CPVC,und,18,60,,
+Codo sanitario 45° PVC 2,Plomería PVC y CPVC,und,18,70,,
+Codo sanitario 45° PVC 3,Plomería PVC y CPVC,und,18,140,,
+Codo sanitario 45° PVC 4,Plomería PVC y CPVC,und,18,200,,
+Yee sanitaria PVC 1 1/2,Plomería PVC y CPVC,und,18,95,,
+Yee sanitaria PVC 2,Plomería PVC y CPVC,und,18,110,,
+Yee sanitaria PVC 3,Plomería PVC y CPVC,und,18,225,,
+Yee sanitaria PVC 4,Plomería PVC y CPVC,und,18,320,,
+Tee sanitaria PVC 1 1/2,Plomería PVC y CPVC,und,18,85,,
+Tee sanitaria PVC 2,Plomería PVC y CPVC,und,18,100,,
+Tee sanitaria PVC 3,Plomería PVC y CPVC,und,18,195,,
+Tee sanitaria PVC 4,Plomería PVC y CPVC,und,18,280,,
+Unión sanitaria PVC 2,Plomería PVC y CPVC,und,18,50,,
+Unión sanitaria PVC 3,Plomería PVC y CPVC,und,18,100,,
+Unión sanitaria PVC 4,Plomería PVC y CPVC,und,18,140,,
+Tapón de registro PVC 2,Plomería PVC y CPVC,und,18,65,,
+Tapón de registro PVC 3,Plomería PVC y CPVC,und,18,125,,
+Tapón de registro PVC 4,Plomería PVC y CPVC,und,18,180,,
+Reducción sanitaria PVC 4 a 2,Plomería PVC y CPVC,und,18,150,,
+Reducción sanitaria PVC 3 a 2,Plomería PVC y CPVC,und,18,120,,
+Brida de inodoro PVC 4 x 3,Plomería PVC y CPVC,und,18,230,,
+Desagüe de piso 2 pulgadas,Plomería PVC y CPVC,und,18,250,,
+Desagüe de piso 3 pulgadas con rejilla de acero,Plomería PVC y CPVC,und,18,450,,
+Rejilla de piso 4 x 4 de acero inoxidable,Plomería PVC y CPVC,und,18,350,,
+Trampa P PVC 1 1/2,Plomería PVC y CPVC,und,18,180,,
+Trampa P PVC 2,Plomería PVC y CPVC,und,18,230,,
+Sombrerete de ventilación PVC 2,Plomería PVC y CPVC,und,18,150,,
+Codo 90° CPVC 1/2,Plomería PVC y CPVC,und,18,25,,
+Codo 90° CPVC 3/4,Plomería PVC y CPVC,und,18,35,,
+Tee CPVC 1/2,Plomería PVC y CPVC,und,18,30,,
+Tee CPVC 3/4,Plomería PVC y CPVC,und,18,45,,
+Unión CPVC 1/2,Plomería PVC y CPVC,und,18,20,,
+Unión CPVC 3/4,Plomería PVC y CPVC,und,18,30,,
+Adaptador macho CPVC 1/2,Plomería PVC y CPVC,und,18,30,,
+Adaptador hembra CPVC 1/2,Plomería PVC y CPVC,und,18,30,,
+Tapón CPVC 1/2,Plomería PVC y CPVC,und,18,20,,
+Tapón CPVC 3/4,Plomería PVC y CPVC,und,18,30,,
+Pegamento PVC (pote pequeño 4 oz),Plomería PVC y CPVC,und,18,150,,Weld-On
+Pegamento PVC 8 oz,Plomería PVC y CPVC,und,18,250,,Weld-On
+Pegamento PVC 1/4 galón,Plomería PVC y CPVC,und,18,450,,Weld-On
+Pegamento PVC 1 galón,Plomería PVC y CPVC,und,18,1500,,Weld-On
+Pegamento PVC azul de secado rápido 8 oz,Plomería PVC y CPVC,und,18,330,,Oatey
+Pegamento CPVC 4 oz,Plomería PVC y CPVC,und,18,230,,Oatey
+Limpiador PVC 8 oz,Plomería PVC y CPVC,und,18,200,,Oatey
+Limpiador PVC 1/4 galón,Plomería PVC y CPVC,und,18,380,,Oatey
+Cinta teflón 1/2 pulgada,Plomería PVC y CPVC,und,18,25,,
+Cinta teflón 3/4 pulgada profesional,Plomería PVC y CPVC,und,18,60,,
+Sellador de roscas en pasta,Plomería PVC y CPVC,und,18,230,,Oatey
+Cortatubos PVC (tijera),Plomería PVC y CPVC,und,18,450,,Truper
+Cortatubos de cobre,Plomería PVC y CPVC,und,18,450,,Truper
+Tubo de cobre 1/2 tipo M (pie),Plomería PVC y CPVC,pie,18,120,,
+Codo de cobre 1/2,Plomería PVC y CPVC,und,18,60,,
+Tee de cobre 1/2,Plomería PVC y CPVC,und,18,80,,
+Soldadura de estaño para cobre (libra),Plomería PVC y CPVC,libra,18,1200,,
+Pasta para soldar cobre,Plomería PVC y CPVC,und,18,180,,
+Tubo galvanizado 1/2 x 20 pies,Plomería PVC y CPVC,und,18,1100,,
+Tubo galvanizado 3/4 x 20 pies,Plomería PVC y CPVC,und,18,1450,,
+Tubo galvanizado 1 x 20 pies,Plomería PVC y CPVC,und,18,2100,,
+Codo galvanizado 1/2,Plomería PVC y CPVC,und,18,60,,
+Codo galvanizado 3/4,Plomería PVC y CPVC,und,18,80,,
+Tee galvanizada 1/2,Plomería PVC y CPVC,und,18,70,,
+Tee galvanizada 3/4,Plomería PVC y CPVC,und,18,90,,
+Niple galvanizado 1/2 x 2,Plomería PVC y CPVC,und,18,45,,
+Niple galvanizado 1/2 x 4,Plomería PVC y CPVC,und,18,60,,
+Niple galvanizado 3/4 x 4,Plomería PVC y CPVC,und,18,80,,
+Unión galvanizada 1/2,Plomería PVC y CPVC,und,18,50,,
+Unión universal galvanizada 1/2,Plomería PVC y CPVC,und,18,180,,
+Tapón galvanizado 1/2,Plomería PVC y CPVC,und,18,40,,
+Manguera de polietileno negra 1/2 (pie),Plomería PVC y CPVC,pie,18,15,,
+Manguera de polietileno negra 3/4 (pie),Plomería PVC y CPVC,pie,18,22,,
+Manguera de polietileno negra 1 (pie),Plomería PVC y CPVC,pie,18,30,,
+Manguera de polietileno negra 1/2 (rollo 100 pies),Plomería PVC y CPVC,und,18,1300,,
+Conector de inserción para polietileno 1/2,Plomería PVC y CPVC,und,18,25,,
+Conector de inserción para polietileno 3/4,Plomería PVC y CPVC,und,18,30,,
+Llave de paso de bola 1/2 bronce,Grifería y sanitarios,und,18,250,,Foset
+Llave de paso de bola 3/4 bronce,Grifería y sanitarios,und,18,350,,Foset
+Llave de paso de bola 1 bronce,Grifería y sanitarios,und,18,550,,Foset
+Llave de paso de bola 2 bronce,Grifería y sanitarios,und,18,1650,,Foset
+Llave de compuerta 1/2,Grifería y sanitarios,und,18,380,,Foset
+Llave de compuerta 3/4,Grifería y sanitarios,und,18,480,,Foset
+Llave angular (de abasto) 1/2 x 3/8,Grifería y sanitarios,und,18,180,,Foset
+Llave de chorro 1/2,Grifería y sanitarios,und,18,250,,Foset
+Llave de chorro 3/4,Grifería y sanitarios,und,18,300,,Foset
+Llave de chorro con rosca para manguera,Grifería y sanitarios,und,18,280,,Foset
+Llave de chorro plástica 1/2,Grifería y sanitarios,und,18,90,,
+Válvula check 1/2,Grifería y sanitarios,und,18,380,,Foset
+Válvula check 3/4,Grifería y sanitarios,und,18,450,,Foset
+Válvula check 1,Grifería y sanitarios,und,18,650,,Foset
+Válvula de pie (pichancha) 1,Grifería y sanitarios,und,18,550,,Foset
+Válvula de pie (pichancha) 1 1/4,Grifería y sanitarios,und,18,750,,Foset
+Flota para tinaco 1/2,Grifería y sanitarios,und,18,450,,Foset
+Flota para tinaco 3/4,Grifería y sanitarios,und,18,550,,Foset
+Flota para cisterna 1,Grifería y sanitarios,und,18,950,,Foset
+Flotante eléctrico para bomba,Grifería y sanitarios,und,18,950,,
+Llave de fregadero cuello de ganso,Grifería y sanitarios,und,18,1200,,Foset
+Llave de fregadero monomando,Grifería y sanitarios,und,18,2200,,Coflex
+Llave de fregadero de pared,Grifería y sanitarios,und,18,950,,Foset
+Llave de fregadero con rociador extraíble,Grifería y sanitarios,und,18,3800,,Moen
+Llave de lavamanos sencilla,Grifería y sanitarios,und,18,900,,Foset
+Llave de lavamanos monomando,Grifería y sanitarios,und,18,1800,,Coflex
+Llave de lavamanos de 4 pulgadas dos manijas,Grifería y sanitarios,und,18,1500,,Foset
+Llave de lavamanos de lujo,Grifería y sanitarios,und,18,3200,,Moen
+Mezcladora de ducha,Grifería y sanitarios,und,18,2500,,Foset
+Mezcladora de ducha monomando,Grifería y sanitarios,und,18,3500,,Coflex
+Llave de ducha sencilla,Grifería y sanitarios,und,18,650,,Foset
+Ducha (cabezal) sencilla,Grifería y sanitarios,und,18,450,,Foset
+Ducha (cabezal) de lluvia 8 pulgadas,Grifería y sanitarios,und,18,1500,,
+Ducha de mano con manguera,Grifería y sanitarios,und,18,950,,Coflex
+Ducha eléctrica,Grifería y sanitarios,und,18,1800,,Lorenzetti
+Brazo de ducha 8 pulgadas,Grifería y sanitarios,und,18,250,,
+Manguera de abasto 1/2 x 12 pulgadas,Grifería y sanitarios,und,18,130,,Coflex
+Manguera de abasto 1/2 x 16 pulgadas,Grifería y sanitarios,und,18,150,,Coflex
+Manguera de abasto 1/2 x 20 pulgadas,Grifería y sanitarios,und,18,180,,Coflex
+Manguera de abasto para inodoro 7/8 x 16,Grifería y sanitarios,und,18,180,,Coflex
+Sifón para fregadero 1 1/2,Grifería y sanitarios,und,18,350,,Coflex
+Sifón para lavamanos 1 1/4,Grifería y sanitarios,und,18,300,,Coflex
+Sifón flexible universal,Grifería y sanitarios,und,18,250,,
+Desagüe para fregadero (canasta),Grifería y sanitarios,und,18,380,,Foset
+Desagüe para lavamanos con tapón,Grifería y sanitarios,und,18,330,,Foset
+Desagüe push para lavamanos,Grifería y sanitarios,und,18,450,,
+Kit de inodoro (herrajes completos),Grifería y sanitarios,und,18,650,,Coflex
+Válvula de llenado de tanque de inodoro,Grifería y sanitarios,und,18,400,,Fluidmaster
+Válvula de descarga de inodoro,Grifería y sanitarios,und,18,450,,Fluidmaster
+Sapito/flapper de inodoro,Grifería y sanitarios,und,18,150,,Fluidmaster
+Manija para tanque de inodoro,Grifería y sanitarios,und,18,150,,
+Cera para inodoro con brida,Grifería y sanitarios,und,18,150,,Oatey
+Tornillos para fijar inodoro (juego),Grifería y sanitarios,und,18,90,,
+Asiento de inodoro plástico,Grifería y sanitarios,und,18,900,,
+Asiento de inodoro de cierre lento,Grifería y sanitarios,und,18,1600,,
+Inodoro completo económico,Grifería y sanitarios,und,18,5500,,
+Inodoro completo una pieza,Grifería y sanitarios,und,18,11500,,
+Inodoro completo alargado,Grifería y sanitarios,und,18,8500,,American Standard
+Lavamanos de pedestal,Grifería y sanitarios,und,18,4200,,
+Lavamanos de sobreponer,Grifería y sanitarios,und,18,2800,,
+Lavamanos de colgar pequeño,Grifería y sanitarios,und,18,1900,,
+Fregadero de acero 1 hoyo,Grifería y sanitarios,und,18,3200,,
+Fregadero de acero 2 hoyos,Grifería y sanitarios,und,18,5500,,
+Fregadero de lavadero (de cemento) plástico,Grifería y sanitarios,und,18,3500,,
+Calentador de agua eléctrico 10 galones,Grifería y sanitarios,und,18,8500,,
+Calentador de agua eléctrico 20 galones,Grifería y sanitarios,und,18,11500,,
+Calentador de agua a gas 6 litros,Grifería y sanitarios,und,18,9500,,
+Calentador de paso eléctrico,Grifería y sanitarios,und,18,4500,,
+Destapador de goma (bomba),Grifería y sanitarios,und,18,200,,
+Destapador de acordeón,Grifería y sanitarios,und,18,450,,
+Sonda / culebra destapa cañerías 25 pies,Grifería y sanitarios,und,18,950,,Truper
+Destapa cañerías granulado 1 lb,Grifería y sanitarios,und,18,250,,
+Accesorios de baño (juego 4 piezas),Grifería y sanitarios,und,18,1500,,
+Toallero de barra 24 pulgadas,Grifería y sanitarios,und,18,650,,
+Portarrollos de papel,Grifería y sanitarios,und,18,350,,
+Jabonera de pared,Grifería y sanitarios,und,18,300,,
+Espejo de baño 18 x 24,Grifería y sanitarios,und,18,950,,
+Botiquín de baño con espejo,Grifería y sanitarios,und,18,2200,,
+Cortinero de baño extensible,Grifería y sanitarios,und,18,450,,
+Barra de seguridad para baño,Grifería y sanitarios,und,18,950,,
+Cable THHN #14 (pie),Cables y canalización,pie,18,15,,
+Cable THHN #14 (rollo 500 pies),Cables y canalización,und,18,5500,,
+Cable THHN #12 (pie),Cables y canalización,pie,18,22,,
+Cable THHN #12 (rollo 500 pies),Cables y canalización,und,18,8500,,
+Cable THHN #10 (pie),Cables y canalización,pie,18,35,,
+Cable THHN #10 (rollo 500 pies),Cables y canalización,und,18,13500,,
+Cable THHN #8 (pie),Cables y canalización,pie,18,55,,
+Cable THHN #8 (rollo 500 pies),Cables y canalización,und,18,21000,,
+Cable THHN #6 (pie),Cables y canalización,pie,18,85,,
+Cable THHN #6 (rollo 500 pies),Cables y canalización,und,18,33000,,
+Cable THHN #4 (pie),Cables y canalización,pie,18,135,,
+Cable THHN #2 (pie),Cables y canalización,pie,18,210,,
+Cable THHN 1/0 (pie),Cables y canalización,pie,18,330,,
+Cable dúplex #16 (pie),Cables y canalización,pie,18,15,,
+Cable dúplex #14 (pie),Cables y canalización,pie,18,20,,
+Cable dúplex #12 (pie),Cables y canalización,pie,18,30,,
+Cable dúplex #10 (pie),Cables y canalización,pie,18,45,,
+Cable de uso rudo (tsj) 14/2 (pie),Cables y canalización,pie,18,30,,
+Cable de uso rudo (tsj) 12/2 (pie),Cables y canalización,pie,18,40,,
+Cable de uso rudo (tsj) 10/2 (pie),Cables y canalización,pie,18,60,,
+Cable de uso rudo (tsj) 12/3 (pie),Cables y canalización,pie,18,60,,
+Cable de uso rudo (tsj) 10/3 (pie),Cables y canalización,pie,18,85,,
+Cable de uso rudo (tsj) 8/3 (pie),Cables y canalización,pie,18,140,,
+Cable Romex 14/2 con tierra (pie),Cables y canalización,pie,18,35,,
+Cable Romex 12/2 con tierra (pie),Cables y canalización,pie,18,50,,
+Cable de aluminio triplex #6 (pie),Cables y canalización,pie,18,45,,
+Cable de aluminio triplex #4 (pie),Cables y canalización,pie,18,65,,
+Cable de aluminio triplex #2 (pie),Cables y canalización,pie,18,95,,
+Cable de acometida concéntrico #8 (pie),Cables y canalización,pie,18,60,,
+Cable de teléfono 2 pares (pie),Cables y canalización,pie,18,8,,
+Cable coaxial RG6 (pie),Cables y canalización,pie,18,12,,
+Cable coaxial RG6 (rollo 500 pies),Cables y canalización,und,18,4200,,
+Cable UTP Cat 6 (pie),Cables y canalización,pie,18,15,,
+Cable UTP Cat 6 (caja 1000 pies),Cables y canalización,und,18,9500,,
+Cable UTP Cat 5e (pie),Cables y canalización,pie,18,10,,
+Cable para bocina #18 (pie),Cables y canalización,pie,18,10,,
+Cable desnudo de cobre #8 para tierra (pie),Cables y canalización,pie,18,50,,
+Varilla de tierra (polo a tierra) 5/8 x 8 pies,Cables y canalización,und,18,850,,
+Conector para varilla de tierra,Cables y canalización,und,18,90,,
+Tubo PVC eléctrico 1/2 x 10 pies,Cables y canalización,und,18,120,,
+Tubo PVC eléctrico 3/4 x 10 pies,Cables y canalización,und,18,160,,
+Tubo PVC eléctrico 1 x 10 pies,Cables y canalización,und,18,230,,
+Tubo PVC eléctrico 1 1/4 x 10 pies,Cables y canalización,und,18,320,,
+Tubo PVC eléctrico 2 x 10 pies,Cables y canalización,und,18,550,,
+Tubo conduit EMT 1/2 x 10 pies,Cables y canalización,und,18,250,,
+Tubo conduit EMT 3/4 x 10 pies,Cables y canalización,und,18,380,,
+Tubo conduit EMT 1 x 10 pies,Cables y canalización,und,18,550,,
+Tubo flexible eléctrico 1/2 (pie),Cables y canalización,pie,18,15,,
+Tubo flexible eléctrico 3/4 (pie),Cables y canalización,pie,18,20,,
+Tubo flexible eléctrico 1 (pie),Cables y canalización,pie,18,30,,
+Codo PVC eléctrico 1/2,Cables y canalización,und,18,15,,
+Conector EMT 1/2,Cables y canalización,und,18,20,,
+Unión EMT 1/2,Cables y canalización,und,18,20,,
+Adaptador hembra PVC eléctrico 1/2,Cables y canalización,und,18,12,,
+Codo PVC eléctrico 3/4,Cables y canalización,und,18,20,,
+Conector EMT 3/4,Cables y canalización,und,18,25,,
+Unión EMT 3/4,Cables y canalización,und,18,25,,
+Adaptador hembra PVC eléctrico 3/4,Cables y canalización,und,18,17,,
+Codo PVC eléctrico 1,Cables y canalización,und,18,30,,
+Conector EMT 1,Cables y canalización,und,18,35,,
+Unión EMT 1,Cables y canalización,und,18,35,,
+Adaptador hembra PVC eléctrico 1,Cables y canalización,und,18,27,,
+Caja eléctrica rectangular PVC,Cables y canalización,und,18,35,,
+Caja eléctrica rectangular metálica,Cables y canalización,und,18,60,,
+Caja eléctrica octagonal PVC,Cables y canalización,und,18,40,,
+Caja eléctrica octagonal metálica,Cables y canalización,und,18,70,,
+Caja eléctrica cuadrada 4 x 4,Cables y canalización,und,18,90,,
+Caja de paso 6 x 6,Cables y canalización,und,18,250,,
+Caja de paso a prueba de agua,Cables y canalización,und,18,350,,
+Canaleta plástica 20 x 10 mm (tramo 2 m),Cables y canalización,und,18,120,,
+Canaleta plástica 40 x 25 mm (tramo 2 m),Cables y canalización,und,18,260,,
+Conectores de cable (wirenut) amarillos (bolsa 100),Cables y canalización,und,18,180,,
+Conectores de cable (wirenut) rojos (bolsa 100),Cables y canalización,und,18,200,,
+Conectores de cable (wirenut) (bolsa 25),Cables y canalización,und,18,80,,
+Conectores de palanca (paquete 10),Cables y canalización,und,18,380,,Wago
+Terminales de ojo surtidos (caja),Cables y canalización,und,18,250,,
+Terminal de presión para cable #6,Cables y canalización,und,18,60,,
+Grapas para cable (caja),Cables y canalización,und,18,80,,
+Cinta aislante,Cables y canalización,und,18,50,,
+Cinta aislante profesional de vinil,Cables y canalización,und,18,190,,3M
+Cinta aislante de colores (paquete 10),Cables y canalización,und,18,330,,
+Cinta de goma autofundente,Cables y canalización,und,18,380,,3M
+Tubo termoencogible surtido,Cables y canalización,und,18,230,,
+Alambre guía (sonda) 50 pies,Cables y canalización,und,18,650,,Truper
+Breaker sencillo 15 amperios enchufable,"Breakers, tomas e interruptores",und,18,350,,Square D
+Breaker sencillo 20 amperios enchufable,"Breakers, tomas e interruptores",und,18,350,,Square D
+Breaker sencillo 30 amperios enchufable,"Breakers, tomas e interruptores",und,18,400,,Square D
+Breaker sencillo 40 amperios enchufable,"Breakers, tomas e interruptores",und,18,450,,Square D
+Breaker sencillo 50 amperios enchufable,"Breakers, tomas e interruptores",und,18,600,,Square D
+Breaker sencillo 60 amperios enchufable,"Breakers, tomas e interruptores",und,18,650,,Square D
+Breaker doble 20 amperios enchufable,"Breakers, tomas e interruptores",und,18,850,,Square D
+Breaker doble 30 amperios enchufable,"Breakers, tomas e interruptores",und,18,900,,Square D
+Breaker doble 40 amperios enchufable,"Breakers, tomas e interruptores",und,18,950,,Square D
+Breaker doble 50 amperios enchufable,"Breakers, tomas e interruptores",und,18,1050,,Square D
+Breaker doble 60 amperios enchufable,"Breakers, tomas e interruptores",und,18,1100,,Square D
+Breaker doble 70 amperios enchufable,"Breakers, tomas e interruptores",und,18,1300,,Square D
+Breaker doble 100 amperios enchufable,"Breakers, tomas e interruptores",und,18,2200,,Square D
+Breaker sencillo 15 amperios atornillable,"Breakers, tomas e interruptores",und,18,380,,Cutler-Hammer
+Breaker sencillo 20 amperios atornillable,"Breakers, tomas e interruptores",und,18,380,,Cutler-Hammer
+Breaker riel DIN 20 amperios,"Breakers, tomas e interruptores",und,18,450,,Schneider
+Breaker riel DIN 63 amperios,"Breakers, tomas e interruptores",und,18,950,,Schneider
+Breaker GFCI 20 amperios,"Breakers, tomas e interruptores",und,18,3200,,Square D
+Panel eléctrico 2 breakers,"Breakers, tomas e interruptores",und,18,650,,Square D
+Panel eléctrico 4 breakers,"Breakers, tomas e interruptores",und,18,1200,,Square D
+Panel eléctrico 8 breakers,"Breakers, tomas e interruptores",und,18,1900,,Square D
+Panel eléctrico 12 breakers,"Breakers, tomas e interruptores",und,18,3200,,Square D
+Panel eléctrico 24 breakers con principal,"Breakers, tomas e interruptores",und,18,7500,,Square D
+Caja para breakers de riel DIN 6 polos,"Breakers, tomas e interruptores",und,18,750,,
+Interruptor de cuchilla (switch de seguridad) 30 A,"Breakers, tomas e interruptores",und,18,1600,,
+Base para contador (metro),"Breakers, tomas e interruptores",und,18,2500,,
+Transferencia manual doble tiro 60 A,"Breakers, tomas e interruptores",und,18,5500,,
+Protector de voltaje para nevera,"Breakers, tomas e interruptores",und,18,1100,,
+Protector de voltaje para aire acondicionado,"Breakers, tomas e interruptores",und,18,1600,,
+Protector de voltaje para TV y equipos,"Breakers, tomas e interruptores",und,18,950,,
+Protector de voltaje 220 V para aire,"Breakers, tomas e interruptores",und,18,1900,,
+Supresor de picos para panel,"Breakers, tomas e interruptores",und,18,3500,,
+Temporizador mecánico de enchufe,"Breakers, tomas e interruptores",und,18,450,,
+Fotocelda 120 V,"Breakers, tomas e interruptores",und,18,380,,
+Fotocelda 220 V,"Breakers, tomas e interruptores",und,18,420,,
+Contactor 30 A,"Breakers, tomas e interruptores",und,18,1800,,
+Relé de tiempo (timer) digital para riel DIN,"Breakers, tomas e interruptores",und,18,1500,,
+Tomacorriente doble 15 A estándar,"Breakers, tomas e interruptores",und,18,90,,Leviton
+Tomacorriente doble 20 A estándar,"Breakers, tomas e interruptores",und,18,150,,Leviton
+Interruptor sencillo estándar,"Breakers, tomas e interruptores",und,18,90,,Leviton
+Interruptor doble estándar,"Breakers, tomas e interruptores",und,18,150,,Leviton
+Interruptor de tres vías estándar,"Breakers, tomas e interruptores",und,18,160,,Leviton
+Tomacorriente doble 15 A línea Matix,"Breakers, tomas e interruptores",und,18,125,,Bticino
+Tomacorriente doble 20 A línea Matix,"Breakers, tomas e interruptores",und,18,210,,Bticino
+Interruptor sencillo línea Matix,"Breakers, tomas e interruptores",und,18,125,,Bticino
+Interruptor doble línea Matix,"Breakers, tomas e interruptores",und,18,210,,Bticino
+Interruptor de tres vías línea Matix,"Breakers, tomas e interruptores",und,18,225,,Bticino
+Tomacorriente doble con placa,"Breakers, tomas e interruptores",und,18,150,,Leviton
+Tomacorriente GFCI 15 A,"Breakers, tomas e interruptores",und,18,900,,Leviton
+Tomacorriente GFCI 20 A,"Breakers, tomas e interruptores",und,18,1100,,Leviton
+Tomacorriente con puertos USB,"Breakers, tomas e interruptores",und,18,950,,Leviton
+Tomacorriente 220 V 30 A,"Breakers, tomas e interruptores",und,18,300,,Leviton
+Tomacorriente 220 V 50 A para estufa,"Breakers, tomas e interruptores",und,18,550,,Leviton
+Tomacorriente a prueba de agua con tapa,"Breakers, tomas e interruptores",und,18,450,,Leviton
+Tomacorriente sencillo de sobreponer,"Breakers, tomas e interruptores",und,18,90,,
+Interruptor triple,"Breakers, tomas e interruptores",und,18,200,,Leviton
+Interruptor con luz piloto,"Breakers, tomas e interruptores",und,18,230,,Leviton
+Interruptor dimmer,"Breakers, tomas e interruptores",und,18,650,,Leviton
+Interruptor con tomacorriente (combinado),"Breakers, tomas e interruptores",und,18,250,,Leviton
+Interruptor de sobreponer,"Breakers, tomas e interruptores",und,18,80,,
+Interruptor de cordón (de pera),"Breakers, tomas e interruptores",und,18,90,,
+Interruptor de pared inteligente Wi-Fi,"Breakers, tomas e interruptores",und,18,1500,,
+Placa ciega,"Breakers, tomas e interruptores",und,18,40,,
+Placa para tomacorriente doble,"Breakers, tomas e interruptores",und,18,40,,
+Placa para interruptor sencillo,"Breakers, tomas e interruptores",und,18,40,,
+Placa para interruptor doble,"Breakers, tomas e interruptores",und,18,50,,
+Placa de 2 salidas combinadas,"Breakers, tomas e interruptores",und,18,60,,
+Placa de acero inoxidable doble,"Breakers, tomas e interruptores",und,18,150,,
+Toma de teléfono con placa,"Breakers, tomas e interruptores",und,18,120,,
+Toma de cable coaxial con placa,"Breakers, tomas e interruptores",und,18,130,,
+Toma de datos RJ45 con placa,"Breakers, tomas e interruptores",und,18,250,,
+Enchufe macho 15 A,"Breakers, tomas e interruptores",und,18,50,,
+Enchufe macho reforzado 15 A,"Breakers, tomas e interruptores",und,18,90,,
+Enchufe hembra 15 A,"Breakers, tomas e interruptores",und,18,50,,
+Enchufe macho 220 V,"Breakers, tomas e interruptores",und,18,230,,
+Enchufe hembra 220 V,"Breakers, tomas e interruptores",und,18,230,,
+Adaptador de 3 a 2 patas,"Breakers, tomas e interruptores",und,18,40,,
+Adaptador múltiple (cuatro salidas),"Breakers, tomas e interruptores",und,18,150,,
+Socket de porcelana,"Breakers, tomas e interruptores",und,18,60,,
+Socket colgante,"Breakers, tomas e interruptores",und,18,60,,
+Socket de pared con interruptor,"Breakers, tomas e interruptores",und,18,90,,
+Timbre alámbrico con pulsador,"Breakers, tomas e interruptores",und,18,450,,
+Timbre inalámbrico,"Breakers, tomas e interruptores",und,18,800,,
+Bombillo LED 9 W luz blanca,Iluminación,und,18,90,,Sylvania
+Bombillo LED 12 W luz blanca,Iluminación,und,18,120,,Sylvania
+Bombillo LED 15 W luz blanca,Iluminación,und,18,150,,Sylvania
+Bombillo LED 18 W luz blanca,Iluminación,und,18,180,,
+Bombillo LED 20 W luz blanca,Iluminación,und,18,200,,
+Bombillo LED 30 W luz blanca,Iluminación,und,18,330,,
+Bombillo LED 40 W luz blanca,Iluminación,und,18,450,,
+Bombillo LED 9 W luz cálida,Iluminación,und,18,100,,Philips
+Bombillo LED 12 W luz cálida,Iluminación,und,18,130,,Philips
+Bombillo LED 9 W (paquete de 4),Iluminación,und,18,330,,Philips
+Bombillo LED tipo vela E12,Iluminación,und,18,120,,
+Bombillo LED para abanico E12,Iluminación,und,18,110,,
+Bombillo LED tipo reflector PAR38,Iluminación,und,18,380,,
+Bombillo LED tipo dicroico GU10,Iluminación,und,18,150,,
+Bombillo LED de colores con control remoto,Iluminación,und,18,450,,
+Bombillo LED inteligente Wi-Fi,Iluminación,und,18,650,,
+Bombillo LED con sensor de movimiento,Iluminación,und,18,450,,
+Bombillo recargable,Iluminación,und,18,350,,
+Tubo LED T8 18 W 4 pies,Iluminación,und,18,300,,Sylvania
+Tubo LED T8 9 W 2 pies,Iluminación,und,18,200,,Sylvania
+Lámpara LED de techo 18 W,Iluminación,und,18,600,,
+Lámpara LED de techo 24 W,Iluminación,und,18,800,,
+Lámpara LED empotrable 6 pulgadas,Iluminación,und,18,330,,
+Lámpara LED empotrable 4 pulgadas,Iluminación,und,18,250,,
+Panel LED 2 x 2 pies 40 W,Iluminación,und,18,1500,,
+Lámpara de tubo LED 4 pies completa,Iluminación,und,18,900,,
+Lámpara colgante de cocina,Iluminación,und,18,1500,,
+Plafón de porcelana,Iluminación,und,18,90,,
+Aplique de pared exterior,Iluminación,und,18,950,,
+Lámpara de techo con abanico,Iluminación,und,18,5500,,
+Reflector LED 20 W,Iluminación,und,18,650,,
+Reflector LED 30 W,Iluminación,und,18,850,,
+Reflector LED 50 W,Iluminación,und,18,1200,,
+Reflector LED 100 W,Iluminación,und,18,2000,,
+Reflector LED 200 W,Iluminación,und,18,3800,,
+Reflector LED con sensor de movimiento 30 W,Iluminación,und,18,1400,,
+Reflector solar 100 W con panel,Iluminación,und,18,1900,,
+Reflector solar 300 W con panel,Iluminación,und,18,3800,,
+Lámpara solar de jardín (estaca),Iluminación,und,18,250,,
+Luminaria de calle LED 100 W,Iluminación,und,18,4500,,
+Lámpara de emergencia LED recargable,Iluminación,und,18,900,,
+Linterna LED,Iluminación,und,18,350,,
+Linterna LED recargable,Iluminación,und,18,550,,
+Linterna de cabeza (minero),Iluminación,und,18,380,,
+Linterna táctica recargable,Iluminación,und,18,950,,
+Lámpara de trabajo portátil LED,Iluminación,und,18,1100,,
+Cinta LED 5 metros con fuente,Iluminación,und,18,650,,
+Cinta LED 5 metros RGB con control,Iluminación,und,18,950,,
+Sensor de movimiento para luz,Iluminación,und,18,750,,
+Pintura acrílica mate premium blanco (galón),Pinturas,galón,18,1350,,Tropical
+Pintura acrílica mate premium blanco (cubeta 5 galones),Pinturas,und,18,5805,,Tropical
+Pintura acrílica mate premium blanco hueso (galón),Pinturas,galón,18,1350,,Tropical
+Pintura acrílica mate premium blanco hueso (cubeta 5 galones),Pinturas,und,18,5805,,Tropical
+Pintura acrílica mate premium gris perla (galón),Pinturas,galón,18,1350,,Tropical
+Pintura acrílica mate premium gris perla (cubeta 5 galones),Pinturas,und,18,5805,,Tropical
+Pintura acrílica mate premium beige (galón),Pinturas,galón,18,1350,,Tropical
+Pintura acrílica mate premium beige (cubeta 5 galones),Pinturas,und,18,5805,,Tropical
+Pintura acrílica mate premium verde menta (galón),Pinturas,galón,18,1350,,Tropical
+Pintura acrílica mate premium azul cielo (galón),Pinturas,galón,18,1350,,Tropical
+Pintura acrílica mate premium melón (galón),Pinturas,galón,18,1350,,Tropical
+Pintura acrílica mate premium blanco (1/4 de galón),Pinturas,und,18,430,,Tropical
+Pintura acrílica satinada blanco (galón),Pinturas,galón,18,1450,,Popular
+Pintura acrílica satinada blanco (cubeta 5 galones),Pinturas,und,18,6235,,Popular
+Pintura acrílica satinada blanco hueso (galón),Pinturas,galón,18,1450,,Popular
+Pintura acrílica satinada blanco hueso (cubeta 5 galones),Pinturas,und,18,6235,,Popular
+Pintura acrílica satinada gris (galón),Pinturas,galón,18,1450,,Popular
+Pintura acrílica satinada gris (cubeta 5 galones),Pinturas,und,18,6235,,Popular
+Pintura acrílica satinada beige (galón),Pinturas,galón,18,1450,,Popular
+Pintura acrílica satinada beige (cubeta 5 galones),Pinturas,und,18,6235,,Popular
+Pintura acrílica satinada blanco (1/4 de galón),Pinturas,und,18,465,,Popular
+Pintura semigloss lavable blanco (galón),Pinturas,galón,18,1800,,Sherwin-Williams
+Pintura semigloss lavable blanco hueso (galón),Pinturas,galón,18,1800,,Sherwin-Williams
+Pintura semigloss lavable gris (galón),Pinturas,galón,18,1800,,Sherwin-Williams
+Pintura semigloss lavable beige (galón),Pinturas,galón,18,1800,,Sherwin-Williams
+Pintura semigloss lavable blanco (1/4 de galón),Pinturas,und,18,575,,Sherwin-Williams
+Pintura acrílica económica blanco (galón),Pinturas,galón,18,950,,Lanco
+Pintura acrílica económica blanco (cubeta 5 galones),Pinturas,und,18,4085,,Lanco
+Pintura acrílica económica blanco hueso (galón),Pinturas,galón,18,950,,Lanco
+Pintura acrílica económica blanco hueso (cubeta 5 galones),Pinturas,und,18,4085,,Lanco
+Pintura acrílica económica gris (galón),Pinturas,galón,18,950,,Lanco
+Pintura acrílica económica gris (cubeta 5 galones),Pinturas,und,18,4085,,Lanco
+Pintura acrílica económica blanco (1/4 de galón),Pinturas,und,18,305,,Lanco
+Pintura acrílica blanca (galón),Pinturas,galón,18,1100,,
+Pintura acrílica de color (galón),Pinturas,galón,18,1200,,
+Pintura acrílica blanca (cubeta 5 galones),Pinturas,und,18,5000,,
+Pintura acrílica (1/4 de galón),Pinturas,und,18,400,,
+Pintura base para entonar (galón),Pinturas,galón,18,1400,,Tropical
+Pintura para exteriores elastomérica blanca (galón),Pinturas,galón,18,1950,,Popular
+Pintura para exteriores elastomérica blanca (cubeta 5 galones),Pinturas,und,18,8900,,Popular
+Pintura para techo blanca térmica (galón),Pinturas,galón,18,1500,,Lanco
+Pintura para techo blanca térmica (cubeta 5 galones),Pinturas,und,18,6900,,Lanco
+Pintura para piso gris (galón),Pinturas,galón,18,1700,,Tropical
+Pintura para piso rojo óxido (galón),Pinturas,galón,18,1700,,Tropical
+Pintura para piscina azul (galón),Pinturas,galón,18,2600,,Sherwin-Williams
+Pintura de tráfico amarilla (galón),Pinturas,galón,18,1900,,Popular
+Pintura de tráfico blanca (galón),Pinturas,galón,18,1900,,Popular
+Pintura para cancha verde (galón),Pinturas,galón,18,1900,,
+Esmalte de aceite blanco (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite blanco (1/4 de galón),Pinturas,und,18,500,,Tropical
+Esmalte de aceite negro (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite negro (1/4 de galón),Pinturas,und,18,500,,Tropical
+Esmalte de aceite rojo (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite rojo (1/4 de galón),Pinturas,und,18,500,,Tropical
+Esmalte de aceite verde (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite verde (1/4 de galón),Pinturas,und,18,500,,Tropical
+Esmalte de aceite azul (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite azul (1/4 de galón),Pinturas,und,18,500,,Tropical
+Esmalte de aceite gris (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite gris (1/4 de galón),Pinturas,und,18,500,,Tropical
+Esmalte de aceite marrón (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite marrón (1/4 de galón),Pinturas,und,18,500,,Tropical
+Esmalte de aceite amarillo (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite naranja (galón),Pinturas,galón,18,1600,,Tropical
+Esmalte de aceite aluminio (galón),Pinturas,galón,18,1600,,Tropical
+Pintura anticorrosiva rojo óxido (galón),Pinturas,galón,18,1500,,Popular
+Pintura anticorrosiva rojo óxido (1/4 de galón),Pinturas,und,18,480,,Popular
+Pintura anticorrosiva gris (galón),Pinturas,galón,18,1500,,Popular
+Pintura anticorrosiva gris (1/4 de galón),Pinturas,und,18,480,,Popular
+Pintura anticorrosiva negro (galón),Pinturas,galón,18,1500,,Popular
+Pintura anticorrosiva negro (1/4 de galón),Pinturas,und,18,480,,Popular
+Pintura anticorrosiva blanco (galón),Pinturas,galón,18,1500,,Popular
+Pintura anticorrosiva verde (galón),Pinturas,galón,18,1500,,Popular
+Esmalte sintético de secado rápido blanco (galón),Pinturas,galón,18,1750,,Sherwin-Williams
+Esmalte epóxico para piso gris (kit galón),Pinturas,und,18,4800,,Sherwin-Williams
+Pintura de aceite (galón),Pinturas,galón,18,1600,,
+Pintura de aceite (1/4 de galón),Pinturas,und,18,500,,
+Pintura de esmalte (galón),Pinturas,galón,18,1500,,
+Convertidor de óxido (1/4 de galón),Pinturas,und,18,650,,
+Pintura en aerosol blanco brillante,Pinturas,und,18,250,,
+Pintura en aerosol blanco mate,Pinturas,und,18,250,,
+Pintura en aerosol negro brillante,Pinturas,und,18,250,,
+Pintura en aerosol negro mate,Pinturas,und,18,250,,
+Pintura en aerosol rojo,Pinturas,und,18,250,,
+Pintura en aerosol azul,Pinturas,und,18,250,,
+Pintura en aerosol gris primer,Pinturas,und,18,250,,
+Pintura en aerosol aluminio,Pinturas,und,18,250,,Rust-Oleum
+Pintura en aerosol dorado,Pinturas,und,18,330,,Rust-Oleum
+Pintura en aerosol plateado,Pinturas,und,18,330,,Rust-Oleum
+Pintura en aerosol transparente,Pinturas,und,18,250,,
+Pintura en aerosol anticorrosivo rojo óxido,Pinturas,und,18,250,,
+Pintura en aerosol para alta temperatura negro,Pinturas,und,18,450,,Rust-Oleum
+Sellador de pared acrílico (galón),Pinturas,galón,18,900,,Tropical
+Sellador de pared acrílico (cubeta 5 galones),Pinturas,und,18,3900,,Tropical
+Sellador para concreto (galón),Pinturas,galón,18,1300,,Popular
+Primer para metal gris (galón),Pinturas,galón,18,1100,,Popular
+Primer para madera (galón),Pinturas,galón,18,1200,,
+Primer bloqueador de manchas (galón),Pinturas,galón,18,1800,,Kilz
+Masilla para pared (galón),Pinturas,und,18,450,,
+Masilla para pared (cubeta 5 galones),Pinturas,und,18,1650,,
+Masilla para drywall (cubeta 4.5 galones),Pinturas,und,18,1100,,USG
+Masilla para drywall (galón),Pinturas,und,18,380,,USG
+Masilla para madera,Pinturas,und,18,200,,
+Masilla plástica automotriz (galón),Pinturas,und,18,950,,
+Empaste en polvo (funda 20 kg),Pinturas,und,18,650,,
+Barniz transparente brillante (1/4 de galón),Pinturas,und,18,450,,
+Barniz transparente brillante (galón),Pinturas,galón,18,1600,,
+Barniz marino (1/4 de galón),Pinturas,und,18,650,,
+Laca transparente (galón),Pinturas,galón,18,1700,,
+Laca transparente (1/4 de galón),Pinturas,und,18,500,,
+Sellador para madera (galón),Pinturas,galón,18,1400,,
+Tinte para madera caoba (1/4 de galón),Pinturas,und,18,400,,
+Tinte para madera nogal (1/4 de galón),Pinturas,und,18,400,,
+Tinte para madera roble (1/4 de galón),Pinturas,und,18,400,,
+Tinte para madera ébano (1/4 de galón),Pinturas,und,18,400,,
+Aceite de teca para madera (1/4 de galón),Pinturas,und,18,550,,
+Thinner (galón),Pinturas,galón,18,450,,
+Thinner (litro),Pinturas,und,18,150,,
+Thinner (botella pequeña),Pinturas,und,18,60,,
+Aguarrás (litro),Pinturas,und,18,150,,
+Aguarrás (galón),Pinturas,galón,18,450,,
+Removedor de pintura (1/4 de galón),Pinturas,und,18,550,,
+Colorante universal para pintura (tubo),Pinturas,und,18,150,,
+Colorante universal para pintura (1/4 de galón),Pinturas,und,18,650,,
+Cal hidratada (funda),Pinturas,und,18,250,,
+Brocha 1 pulgadas,"Brochas, rolos y lijas",und,18,60,,Truper
+Brocha 1 1/2 pulgadas,"Brochas, rolos y lijas",und,18,75,,Truper
+Brocha 2 pulgadas,"Brochas, rolos y lijas",und,18,90,,Truper
+Brocha 3 pulgadas,"Brochas, rolos y lijas",und,18,130,,Truper
+Brocha 4 pulgadas,"Brochas, rolos y lijas",und,18,180,,Truper
+Brocha 5 pulgadas,"Brochas, rolos y lijas",und,18,230,,Truper
+Brocha 6 pulgadas,"Brochas, rolos y lijas",und,18,280,,Truper
+Brocha profesional 2 pulgadas,"Brochas, rolos y lijas",und,18,230,,Purdy
+Brocha profesional 3 pulgadas,"Brochas, rolos y lijas",und,18,330,,Purdy
+Brocha profesional 4 pulgadas,"Brochas, rolos y lijas",und,18,450,,Purdy
+Brocha de esponja 2 pulgadas,"Brochas, rolos y lijas",und,18,40,,
+Brocha para cal (escobillón),"Brochas, rolos y lijas",und,18,150,,
+Brocha angular para bordes 2 pulgadas,"Brochas, rolos y lijas",und,18,180,,
+Rolo de 9 pulgadas felpa media,"Brochas, rolos y lijas",und,18,250,,Truper
+Rolo de 9 pulgadas felpa gruesa,"Brochas, rolos y lijas",und,18,280,,Truper
+Rolo de 9 pulgadas antigota profesional,"Brochas, rolos y lijas",und,18,450,,Purdy
+Rolo de 4 pulgadas,"Brochas, rolos y lijas",und,18,120,,Truper
+Rolo de 6 pulgadas,"Brochas, rolos y lijas",und,18,180,,Truper
+Rolo de espuma 4 pulgadas,"Brochas, rolos y lijas",und,18,100,,
+Rolo para texturizar,"Brochas, rolos y lijas",und,18,380,,
+Repuesto de rolo 9 pulgadas,"Brochas, rolos y lijas",und,18,150,,Truper
+Repuesto de rolo 4 pulgadas,"Brochas, rolos y lijas",und,18,60,,Truper
+Repuesto de rolo 9 pulgadas profesional,"Brochas, rolos y lijas",und,18,280,,Purdy
+Bandeja para pintar 9 pulgadas,"Brochas, rolos y lijas",und,18,150,,
+Bandeja para pintar 4 pulgadas,"Brochas, rolos y lijas",und,18,90,,
+Bandeja metálica para pintar,"Brochas, rolos y lijas",und,18,250,,
+Cubeta para pintura con rejilla 5 galones,"Brochas, rolos y lijas",und,18,330,,
+Extensión para rolo 4 pies,"Brochas, rolos y lijas",und,18,300,,Truper
+Extensión para rolo telescópica 8 pies,"Brochas, rolos y lijas",und,18,650,,Truper
+Extensión de madera para rolo,"Brochas, rolos y lijas",und,18,120,,
+"Juego de pintura (bandeja, rolo y brocha)","Brochas, rolos y lijas",und,18,450,,Truper
+Lija para madera grano 60 (pliego),"Brochas, rolos y lijas",und,18,30,,
+Lija para madera grano 80 (pliego),"Brochas, rolos y lijas",und,18,30,,
+Lija para madera grano 100 (pliego),"Brochas, rolos y lijas",und,18,30,,
+Lija para madera grano 150 (pliego),"Brochas, rolos y lijas",und,18,30,,
+Lija para madera grano 220 (pliego),"Brochas, rolos y lijas",und,18,30,,
+Lija de agua grano 220 (pliego),"Brochas, rolos y lijas",und,18,35,,
+Lija de agua grano 400 (pliego),"Brochas, rolos y lijas",und,18,35,,
+Lija de agua grano 600 (pliego),"Brochas, rolos y lijas",und,18,35,,
+Lija de agua grano 1000 (pliego),"Brochas, rolos y lijas",und,18,40,,
+Lija de esmeril grano 80 (pliego),"Brochas, rolos y lijas",und,18,45,,
+Lija en rollo grano 80 (yarda),"Brochas, rolos y lijas",yarda,18,90,,
+Esponja de lija,"Brochas, rolos y lijas",und,18,90,,
+Taco para lijar,"Brochas, rolos y lijas",und,18,120,,
+Lija para lijadora orbital (paquete 5),"Brochas, rolos y lijas",und,18,150,,
+Cinta de enmascarar (masking tape) 3/4 pulgada,"Brochas, rolos y lijas",und,18,70,,
+Cinta de enmascarar (masking tape) 1 pulgada,"Brochas, rolos y lijas",und,18,90,,
+Cinta de enmascarar (masking tape) 2 pulgadas,"Brochas, rolos y lijas",und,18,160,,
+Cinta azul de pintor 2 pulgadas,"Brochas, rolos y lijas",und,18,330,,3M
+Plástico para cubrir (rollo),"Brochas, rolos y lijas",und,18,300,,
+Plástico para cubrir 9 x 12 pies,"Brochas, rolos y lijas",und,18,150,,
+Lona de pintor de tela 9 x 12 pies,"Brochas, rolos y lijas",und,18,950,,
+Papel para enmascarar (rollo),"Brochas, rolos y lijas",und,18,230,,
+Espátula plástica,"Brochas, rolos y lijas",und,18,50,,
+Mezclador de pintura de madera,"Brochas, rolos y lijas",und,18,10,,
+Abrelatas para pintura,"Brochas, rolos y lijas",und,18,60,,
+Colador de pintura (paquete),"Brochas, rolos y lijas",und,18,90,,
+Pistola de pintar de succión,"Brochas, rolos y lijas",und,18,1100,,Truper
+Impermeabilizante acrílico para techos blanco (galón),Impermeabilizantes,galón,18,1200,,Lanco
+Impermeabilizante acrílico para techos blanco (cubeta 5 galones),Impermeabilizantes,und,18,5000,,Lanco
+Impermeabilizante acrílico para techos rojo (cubeta 5 galones),Impermeabilizantes,und,18,5000,,Lanco
+Impermeabilizante elastomérico 5 años (cubeta 5 galones),Impermeabilizantes,und,18,6500,,Tropical
+Impermeabilizante elastomérico 10 años (cubeta 5 galones),Impermeabilizantes,und,18,9500,,Sherwin-Williams
+Impermeabilizante con fibra (cubeta 5 galones),Impermeabilizantes,und,18,6900,,Popular
+Impermeabilizante asfáltico (galón),Impermeabilizantes,galón,18,650,,
+Impermeabilizante asfáltico (cubeta 5 galones),Impermeabilizantes,und,18,2900,,
+Impermeabilizante cementicio flexible (kit),Impermeabilizantes,und,18,3800,,Sika
+Impermeabilizante en polvo para mezcla (funda),Impermeabilizantes,und,18,650,,Sika
+Aditivo impermeabilizante para concreto (galón),Impermeabilizantes,galón,18,650,,Sika
+Aditivo impermeabilizante Sika 1 (galón),Impermeabilizantes,galón,18,750,,Sika
+Primer asfáltico (galón),Impermeabilizantes,galón,18,650,,
+Primer asfáltico (cubeta 5 galones),Impermeabilizantes,und,18,2900,,
+Manto asfáltico 3 mm (rollo),Impermeabilizantes,und,18,4500,,
+Manto asfáltico 4 mm con aluminio (rollo),Impermeabilizantes,und,18,5800,,
+Manto asfáltico autoadhesivo (rollo),Impermeabilizantes,und,18,3900,,
+Malla de refuerzo para impermeabilizar (yarda),Impermeabilizantes,yarda,18,90,,
+Malla de refuerzo para impermeabilizar (rollo),Impermeabilizantes,und,18,1900,,
+Cemento plástico asfáltico (galón),Impermeabilizantes,galón,18,750,,
+Sellador de techos (cartucho),Impermeabilizantes,und,18,380,,
+Cinta asfáltica para techos 4 pulgadas (rollo),Impermeabilizantes,und,18,950,,
+Cinta de aluminio para goteras,Impermeabilizantes,und,18,650,,
+Sellador de grietas elastomérico (galón),Impermeabilizantes,galón,18,1500,,
+Hidrofugante para fachadas (galón),Impermeabilizantes,galón,18,1300,,Sika
+Silicón para techos transparente (cartucho),Impermeabilizantes,und,18,450,,
+Repelente de agua para bloques (galón),Impermeabilizantes,galón,18,1100,,
+Pintura impermeable para muros (galón),Impermeabilizantes,galón,18,1600,,Tropical
+Cemento gris (funda 42.5 kg),"Cemento, agregados y bloques",und,18,520,,
+Cemento gris Cibao (funda 42.5 kg),"Cemento, agregados y bloques",und,18,530,,Cementos Cibao
+Cemento gris Cemex (funda 42.5 kg),"Cemento, agregados y bloques",und,18,530,,Cemex
+Cemento gris Domicem (funda 42.5 kg),"Cemento, agregados y bloques",und,18,520,,Domicem
+Cemento gris Argos (funda 42.5 kg),"Cemento, agregados y bloques",und,18,525,,Argos
+Cemento gris Santo Domingo (funda 42.5 kg),"Cemento, agregados y bloques",und,18,520,,Cementos Santo Domingo
+Cemento gris Panam (funda 42.5 kg),"Cemento, agregados y bloques",und,18,520,,Cementos Panam
+Cemento gris (libra),"Cemento, agregados y bloques",libra,18,15,,
+Cemento blanco (funda 40 kg),"Cemento, agregados y bloques",und,18,1100,,
+Cemento blanco (libra),"Cemento, agregados y bloques",libra,18,35,,
+Cal (funda),"Cemento, agregados y bloques",und,18,250,,
+Arena lavada (metro),"Cemento, agregados y bloques",metro,18,1800,,
+Arena gruesa (metro),"Cemento, agregados y bloques",metro,18,1700,,
+Arena fina (metro),"Cemento, agregados y bloques",metro,18,1900,,
+Arena (funda),"Cemento, agregados y bloques",und,18,120,,
+Gravilla 3/8 (metro),"Cemento, agregados y bloques",metro,18,2100,,
+Grava 3/4 (metro),"Cemento, agregados y bloques",metro,18,2000,,
+Grava (funda),"Cemento, agregados y bloques",und,18,130,,
+Caliche (metro),"Cemento, agregados y bloques",metro,18,1200,,
+Relleno / material de base (metro),"Cemento, agregados y bloques",metro,18,900,,
+Hormigón premezclado (metro),"Cemento, agregados y bloques",metro,18,,,
+Mortero premezclado (funda),"Cemento, agregados y bloques",und,18,450,,
+Concreto premezclado en funda 80 lb,"Cemento, agregados y bloques",und,18,450,,
+Pegamento para cerámica (funda),"Cemento, agregados y bloques",und,18,450,,
+Pegamento para cerámica blanco (funda),"Cemento, agregados y bloques",und,18,550,,
+Pegamento para porcelanato (funda),"Cemento, agregados y bloques",und,18,650,,
+Pegamento para porcelanato flexible (funda),"Cemento, agregados y bloques",und,18,850,,
+Derretido / porcelana para juntas (libra),"Cemento, agregados y bloques",libra,18,60,,
+Porcelana para juntas de color (funda 5 lb),"Cemento, agregados y bloques",und,18,280,,
+Porcelana para juntas epóxica (kit),"Cemento, agregados y bloques",und,18,1500,,
+Yeso (funda),"Cemento, agregados y bloques",und,18,350,,
+Yeso calcinado (libra),"Cemento, agregados y bloques",libra,18,25,,
+Block de 4 pulgadas,"Cemento, agregados y bloques",und,18,40,,
+Block de 6 pulgadas,"Cemento, agregados y bloques",und,18,50,,
+Block de 8 pulgadas,"Cemento, agregados y bloques",und,18,65,,
+Block de 10 pulgadas,"Cemento, agregados y bloques",und,18,80,,
+Block de 12 pulgadas,"Cemento, agregados y bloques",und,18,95,,
+Block calado decorativo,"Cemento, agregados y bloques",und,18,120,,
+Medio block de 6 pulgadas,"Cemento, agregados y bloques",und,18,30,,
+Ladrillo (unidad),"Cemento, agregados y bloques",und,18,30,,
+Ladrillo refractario,"Cemento, agregados y bloques",und,18,90,,
+Adoquín (unidad),"Cemento, agregados y bloques",und,18,45,,
+Bordillo de concreto,"Cemento, agregados y bloques",und,18,350,,
+Tubo de concreto 12 pulgadas,"Cemento, agregados y bloques",und,18,1100,,
+Tapa de registro de concreto,"Cemento, agregados y bloques",und,18,650,,
+Losetas de concreto 40 x 40,"Cemento, agregados y bloques",und,18,180,,
+Aditivo acelerante para concreto (galón),"Cemento, agregados y bloques",galón,18,600,,
+Aditivo plastificante para concreto (galón),"Cemento, agregados y bloques",galón,18,650,,
+Adhesivo epóxico para concreto (kit),"Cemento, agregados y bloques",und,18,1600,,Sika
+Desmoldante para encofrado (galón),"Cemento, agregados y bloques",galón,18,450,,
+Curador de concreto (galón),"Cemento, agregados y bloques",galón,18,550,,
+Varilla corrugada 3/8 x 20 pies,"Acero, varilla y techado",und,18,260,,Gerdau Metaldom
+Varilla corrugada 1/2 x 20 pies,"Acero, varilla y techado",und,18,430,,Gerdau Metaldom
+Varilla corrugada 5/8 x 20 pies,"Acero, varilla y techado",und,18,680,,Gerdau Metaldom
+Varilla corrugada 3/4 x 20 pies,"Acero, varilla y techado",und,18,980,,Gerdau Metaldom
+Varilla corrugada 1 x 20 pies,"Acero, varilla y techado",und,18,1700,,Gerdau Metaldom
+Varilla corrugada 3/8 x 30 pies,"Acero, varilla y techado",und,18,405,,Gerdau Metaldom
+Varilla corrugada 1/2 x 30 pies,"Acero, varilla y techado",und,18,670,,Gerdau Metaldom
+Varilla de 1/4 (libra),"Acero, varilla y techado",libra,18,45,,
+Varilla lisa 1/4 x 20 pies,"Acero, varilla y techado",und,18,120,,
+Varilla corrugada 3/8 (quintal),"Acero, varilla y techado",und,18,7200,,Gerdau Metaldom
+Alambre dulce (libra),"Acero, varilla y techado",libra,18,80,,
+Alambre dulce (rollo 50 lb),"Acero, varilla y techado",und,18,3600,,
+Alambre galvanizado #14 (libra),"Acero, varilla y techado",libra,18,110,,
+Alambre galvanizado #12 (libra),"Acero, varilla y techado",libra,18,110,,
+Alambre de púas (rollo 400 m),"Acero, varilla y techado",und,18,2500,,
+Alambre de púas (rollo 200 m),"Acero, varilla y techado",und,18,1400,,
+Concertina de seguridad (rollo),"Acero, varilla y techado",und,18,3800,,
+Malla electrosoldada 6 x 6 (plancha 6 x 12 pies),"Acero, varilla y techado",und,18,1100,,
+Malla electrosoldada (rollo),"Acero, varilla y techado",und,18,8500,,
+Malla ciclónica 4 pies (pie),"Acero, varilla y techado",pie,18,90,,
+Malla ciclónica 6 pies (pie),"Acero, varilla y techado",pie,18,130,,
+Malla ciclónica 6 pies (rollo 50 pies),"Acero, varilla y techado",und,18,6200,,
+Malla de gallinero 3 pies (pie),"Acero, varilla y techado",pie,18,25,,
+Malla de gallinero 3 pies (rollo 150 pies),"Acero, varilla y techado",und,18,3200,,
+Malla metálica para repello (yarda),"Acero, varilla y techado",yarda,18,90,,
+Tela metálica mosquitero (yarda),"Acero, varilla y techado",yarda,18,120,,
+Tela mosquitero de fibra de vidrio (yarda),"Acero, varilla y techado",yarda,18,90,,
+Estribos 6 x 6 para columna (unidad),"Acero, varilla y techado",und,18,25,,
+Estribos 4 x 8 para viga (unidad),"Acero, varilla y techado",und,18,30,,
+Zinc acanalado calibre 26 x 6 pies,"Acero, varilla y techado",und,18,650,,
+Zinc acanalado calibre 26 x 8 pies,"Acero, varilla y techado",und,18,850,,
+Zinc acanalado calibre 26 x 10 pies,"Acero, varilla y techado",und,18,1050,,
+Zinc acanalado calibre 26 x 12 pies,"Acero, varilla y techado",und,18,1250,,
+Zinc acanalado calibre 28 x 8 pies,"Acero, varilla y techado",und,18,700,,
+Zinc acanalado calibre 28 x 12 pies,"Acero, varilla y techado",und,18,1050,,
+Aluzinc calibre 26 (pie),"Acero, varilla y techado",pie,18,120,,
+Aluzinc calibre 28 (pie),"Acero, varilla y techado",pie,18,95,,
+Aluzinc esmaltado rojo calibre 26 (pie),"Acero, varilla y techado",pie,18,150,,
+Aluzinc esmaltado blanco calibre 26 (pie),"Acero, varilla y techado",pie,18,150,,
+Teja termoacústica (pie),"Acero, varilla y techado",pie,18,380,,
+Lámina traslúcida de policarbonato 8 pies,"Acero, varilla y techado",und,18,1500,,
+Lámina traslúcida de fibra 10 pies,"Acero, varilla y techado",und,18,1200,,
+Caballete de zinc,"Acero, varilla y techado",und,18,350,,
+Caballete de aluzinc (pie),"Acero, varilla y techado",pie,18,90,,
+Canaleta (canal) de aluzinc (pie),"Acero, varilla y techado",pie,18,150,,
+Bajante PVC para canaleta 3 pulgadas x 10 pies,"Acero, varilla y techado",und,18,550,,
+Tubo galvanizado para cerca 1 1/2 x 20 pies,"Acero, varilla y techado",und,18,1800,,
+Tubo cuadrado 1 x 1 calibre 18 x 20 pies,"Acero, varilla y techado",und,18,750,,
+Tubo cuadrado 1 1/2 x 1 1/2 calibre 16 x 20 pies,"Acero, varilla y techado",und,18,1250,,
+Tubo cuadrado 2 x 2 calibre 16 x 20 pies,"Acero, varilla y techado",und,18,1650,,
+Tubo rectangular 2 x 4 calibre 14 x 20 pies,"Acero, varilla y techado",und,18,3200,,
+Tubo redondo negro 1 pulgada x 20 pies,"Acero, varilla y techado",und,18,950,,
+Angular 1 x 1 x 1/8 x 20 pies,"Acero, varilla y techado",und,18,750,,
+Angular 1 1/2 x 1 1/2 x 1/8 x 20 pies,"Acero, varilla y techado",und,18,1150,,
+Angular 2 x 2 x 3/16 x 20 pies,"Acero, varilla y techado",und,18,2200,,
+Platina 1 x 1/8 x 20 pies,"Acero, varilla y techado",und,18,450,,
+Platina 2 x 1/4 x 20 pies,"Acero, varilla y techado",und,18,1500,,
+Barra cuadrada 1/2 x 20 pies,"Acero, varilla y techado",und,18,650,,
+Barra redonda lisa 5/8 x 20 pies,"Acero, varilla y techado",und,18,900,,
+Viga H 6 pulgadas (pie),"Acero, varilla y techado",pie,18,650,,
+Viga I 8 pulgadas (pie),"Acero, varilla y techado",pie,18,850,,
+Perfil C (correa) 2 x 4 calibre 14 x 20 pies,"Acero, varilla y techado",und,18,2600,,
+Perfil C (correa) 2 x 6 calibre 14 x 20 pies,"Acero, varilla y techado",und,18,3400,,
+Plancha de hierro 4 x 8 calibre 16,"Acero, varilla y techado",und,18,4500,,
+Plancha de hierro 4 x 8 1/8,"Acero, varilla y techado",und,18,7500,,
+Plancha de acero inoxidable 4 x 8 calibre 20,"Acero, varilla y techado",und,18,9500,,
+Lámina expandida (deployé) 4 x 8,"Acero, varilla y techado",und,18,2800,,
+Madera de pino 1 x 4 (pie),Madera y paneles,pie,18,30,,
+Madera de pino 1 x 6 (pie),Madera y paneles,pie,18,45,,
+Madera de pino 1 x 8 (pie),Madera y paneles,pie,18,60,,
+Madera de pino 1 x 10 (pie),Madera y paneles,pie,18,80,,
+Madera de pino 1 x 12 (pie),Madera y paneles,pie,18,95,,
+Madera de pino 2 x 2 (pie),Madera y paneles,pie,18,30,,
+Madera de pino 2 x 3 (pie),Madera y paneles,pie,18,40,,
+Madera de pino 2 x 4 (pie),Madera y paneles,pie,18,45,,
+Madera de pino 2 x 6 (pie),Madera y paneles,pie,18,65,,
+Madera de pino 2 x 8 (pie),Madera y paneles,pie,18,90,,
+Madera de pino 2 x 10 (pie),Madera y paneles,pie,18,115,,
+Madera de pino 4 x 4 (pie),Madera y paneles,pie,18,110,,
+Madera tratada 2 x 4 (pie),Madera y paneles,pie,18,75,,
+Madera tratada 4 x 4 (pie),Madera y paneles,pie,18,160,,
+Madera tratada 2 x 6 (pie),Madera y paneles,pie,18,105,,
+Cuartón (pie),Madera y paneles,pie,18,40,,
+Regla de madera 1 x 2 (pie),Madera y paneles,pie,18,20,,
+Listón de madera 1/2 x 2 (pie),Madera y paneles,pie,18,15,,
+Madera de caoba 1 x 6 (pie),Madera y paneles,pie,18,180,,
+Madera de cedro 1 x 6 (pie),Madera y paneles,pie,18,160,,
+Palo de escoba de madera,Madera y paneles,und,18,60,,
+Mango de madera para pico,Madera y paneles,und,18,250,,
+Mango de madera para pala,Madera y paneles,und,18,180,,
+Mango de madera para mandarria,Madera y paneles,und,18,150,,
+Plywood 1/4 4 x 8,Madera y paneles,und,18,950,,
+Plywood 3/8 4 x 8,Madera y paneles,und,18,1250,,
+Plywood 1/2 4 x 8,Madera y paneles,und,18,1600,,
+Plywood 5/8 4 x 8,Madera y paneles,und,18,1950,,
+Plywood 3/4 4 x 8,Madera y paneles,und,18,2300,,
+Plywood marino 3/4 4 x 8,Madera y paneles,und,18,3800,,
+Plywood fenólico para encofrado 3/4 4 x 8,Madera y paneles,und,18,2900,,
+MDF 3 mm 4 x 8,Madera y paneles,und,18,650,,
+MDF 9 mm 4 x 8,Madera y paneles,und,18,1250,,
+MDF 15 mm 4 x 8,Madera y paneles,und,18,1800,,
+MDF 18 mm 4 x 8,Madera y paneles,und,18,2100,,
+Melamina blanca 15 mm 4 x 8,Madera y paneles,und,18,2800,,
+Melamina color madera 15 mm 4 x 8,Madera y paneles,und,18,3200,,
+Tablero OSB 7/16 4 x 8,Madera y paneles,und,18,1350,,
+Lámina de yeso (sheetrock) 1/2 4 x 8,Madera y paneles,und,18,750,,USG
+Lámina de yeso resistente a humedad 1/2 4 x 8,Madera y paneles,und,18,950,,USG
+Lámina de yeso 5/8 contra fuego 4 x 8,Madera y paneles,und,18,1050,,USG
+Lámina de fibrocemento 8 mm 4 x 8,Madera y paneles,und,18,1500,,
+Lámina de fibrocemento 12 mm 4 x 8,Madera y paneles,und,18,2100,,
+Plancha de cielo raso 2 x 2 (unidad),Madera y paneles,und,18,180,,
+Plancha de cielo raso 2 x 4 (unidad),Madera y paneles,und,18,280,,
+Perfil T principal para cielo raso 12 pies,Madera y paneles,und,18,180,,
+Perfil T secundario para cielo raso 4 pies,Madera y paneles,und,18,60,,
+Ángulo perimetral para cielo raso 10 pies,Madera y paneles,und,18,90,,
+Alambre para cielo raso (libra),Madera y paneles,libra,18,90,,
+Parales (studs) metálicos 3 5/8 x 10 pies,Madera y paneles,und,18,330,,
+Canal (track) metálico 3 5/8 x 10 pies,Madera y paneles,und,18,300,,
+Esquinero metálico para drywall 8 pies,Madera y paneles,und,18,90,,
+Cinta de papel para drywall (rollo 250 pies),Madera y paneles,und,18,250,,
+Cinta de malla para drywall (rollo),Madera y paneles,und,18,230,,
+Moldura de madera (pie),Madera y paneles,pie,18,45,,
+Moldura de PVC para techo (pie),Madera y paneles,pie,18,35,,
+Zócalo de PVC (pie),Madera y paneles,pie,18,40,,
+Puerta de pino 32 pulgadas (lisa),Madera y paneles,und,18,3500,,
+Puerta de pino 36 pulgadas (lisa),Madera y paneles,und,18,3800,,
+Puerta de caoba tallada 36 pulgadas,Madera y paneles,und,18,16500,,
+Puerta plegable de PVC,Madera y paneles,und,18,3200,,
+Puerta de metal 36 pulgadas con marco,Madera y paneles,und,18,9500,,
+Marco de puerta de pino (juego),Madera y paneles,und,18,1500,,
+Candado de latón 30 mm,Cerrajería,und,18,200,,Hermex
+Candado de latón 40 mm,Cerrajería,und,18,300,,Hermex
+Candado de latón 50 mm,Cerrajería,und,18,450,,Hermex
+Candado de latón 60 mm,Cerrajería,und,18,650,,Hermex
+Candado laminado 40 mm,Cerrajería,und,18,650,,Master Lock
+Candado laminado 50 mm,Cerrajería,und,18,900,,Master Lock
+Candado laminado 65 mm,Cerrajería,und,18,1400,,Master Lock
+Candado de combinación,Cerrajería,und,18,450,,Master Lock
+Candado de arco largo 40 mm,Cerrajería,und,18,380,,Hermex
+Candado para intemperie 50 mm,Cerrajería,und,18,1200,,Master Lock
+Cerradura de pomo para puerta de entrada,Cerrajería,und,18,900,,Kwikset
+Cerradura de pomo para baño,Cerrajería,und,18,750,,Kwikset
+Cerradura de pomo para pasillo (sin llave),Cerrajería,und,18,600,,Kwikset
+Cerradura de pomo económica,Cerrajería,und,18,450,,Hermex
+Cerradura de manija (palanca) de entrada,Cerrajería,und,18,1500,,Schlage
+Cerradura de manija (palanca) de baño,Cerrajería,und,18,1200,,Schlage
+Cerradura de manija de entrada satinada,Cerrajería,und,18,1100,,Yale
+Cerradura de seguridad (cilindro) sencilla,Cerrajería,und,18,1200,,Yale
+Cerradura de seguridad (cilindro) doble,Cerrajería,und,18,1600,,Yale
+Cerradura de seguridad (deadbolt) sencilla,Cerrajería,und,18,1300,,Kwikset
+Cerradura de seguridad (deadbolt) doble,Cerrajería,und,18,1700,,Kwikset
+Juego de cerradura y deadbolt,Cerrajería,und,18,2500,,Kwikset
+Cerradura de sobreponer (portón),Cerrajería,und,18,1200,,Cisa
+Cerradura de embutir para puerta de metal,Cerrajería,und,18,1500,,Cisa
+Cerradura para portón corredizo,Cerrajería,und,18,1500,,
+Cerradura para puerta de aluminio,Cerrajería,und,18,650,,
+Cerradura para gaveta,Cerrajería,und,18,250,,
+Cerradura para buzón,Cerrajería,und,18,230,,
+Cerradura digital con teclado,Cerrajería,und,18,6500,,Yale
+Cerradura inteligente con huella,Cerrajería,und,18,9500,,
+Cerradura eléctrica para portón,Cerrajería,und,18,2800,,
+Cilindro de repuesto,Cerrajería,und,18,650,,Yale
+Cerrojo de puerta 3 pulgadas,Cerrajería,und,18,250,,
+Cerrojo de puerta 6 pulgadas,Cerrajería,und,18,380,,
+Pasador de barril 4 pulgadas,Cerrajería,und,18,150,,
+Pasador de piso,Cerrajería,und,18,250,,
+Picaporte,Cerrajería,und,18,100,,
+Picaporte de cadena,Cerrajería,und,18,180,,
+Ojo mágico (mirilla),Cerrajería,und,18,250,,
+Cadena de seguridad para puerta,Cerrajería,und,18,230,,
+Llave virgen (unidad),Cerrajería,und,18,40,,
+Llave virgen de seguridad,Cerrajería,und,18,120,,
+Caja fuerte pequeña digital,Cerrajería,und,18,4500,,
+Caja fuerte mediana digital,Cerrajería,und,18,8500,,
+Caja de llaves con cerradura,Cerrajería,und,18,1500,,
+Cierrapuertas hidráulico,Cerrajería,und,18,1800,,
+Tope de puerta de piso,Cerrajería,und,18,90,,
+Tope de puerta de pared,Cerrajería,und,18,90,,
+Alarma de puerta inalámbrica,Cerrajería,und,18,650,,
+Cámara de seguridad Wi-Fi,Cerrajería,und,18,1900,,
+Copia de llave,Cerrajería,servicio,18,,,
+Copia de llave de seguridad,Cerrajería,servicio,18,,,
+Bisagra de acero 2 pulgadas (par),Herrajes,und,18,60,,Hermex
+Bisagra de acero 2 1/2 pulgadas (par),Herrajes,und,18,80,,Hermex
+Bisagra de acero 3 pulgadas (par),Herrajes,und,18,100,,Hermex
+Bisagra de acero 3 1/2 pulgadas (par),Herrajes,und,18,130,,Hermex
+Bisagra de acero 4 pulgadas (par),Herrajes,und,18,150,,Hermex
+Bisagra de acero inoxidable 3 pulgadas (par),Herrajes,und,18,160,,
+Bisagra de acero inoxidable 3 1/2 pulgadas (par),Herrajes,und,18,220,,
+Bisagra de acero inoxidable 4 pulgadas (par),Herrajes,und,18,280,,
+Bisagra de cazoleta para gabinete (par),Herrajes,und,18,150,,
+Bisagra de cazoleta cierre suave (par),Herrajes,und,18,280,,
+Bisagra de piano (pie),Herrajes,pie,18,80,,
+Bisagra tipo T 6 pulgadas,Herrajes,und,18,150,,
+Bisagra de soldar (bala) 1/2,Herrajes,und,18,60,,
+Bisagra de soldar (bala) 5/8,Herrajes,und,18,80,,
+Bisagra de soldar (bala) 3/4,Herrajes,und,18,100,,
+Bisagra para portón pesada,Herrajes,und,18,450,,
+Haladera (manigueta) 3 pulgadas,Herrajes,und,18,80,,
+Haladera (manigueta) 4 pulgadas de acero inoxidable,Herrajes,und,18,150,,
+Haladera para gabinete 96 mm,Herrajes,und,18,90,,
+Haladera para gabinete 128 mm,Herrajes,und,18,120,,
+Pomo para gabinete,Herrajes,und,18,50,,
+Tirador de puerta de vidrio,Herrajes,und,18,650,,
+Corredera telescópica 14 pulgadas (par),Herrajes,und,18,450,,
+Corredera telescópica 18 pulgadas (par),Herrajes,und,18,550,,
+Corredera telescópica 22 pulgadas (par),Herrajes,und,18,650,,
+Corredera de gaveta económica 16 pulgadas (par),Herrajes,und,18,250,,
+Riel para puerta corrediza (6 pies),Herrajes,und,18,1500,,
+Kit para puerta de granero (riel y ruedas),Herrajes,und,18,4500,,
+Rueda para portón corredizo en V,Herrajes,und,18,450,,
+Rueda para portón corredizo en U,Herrajes,und,18,450,,
+Guía superior para portón corredizo,Herrajes,und,18,350,,
+Ruedas giratorias 3 pulgadas con freno (unidad),Herrajes,und,18,180,,
+Ruedas giratorias 4 pulgadas industrial (unidad),Herrajes,und,18,330,,
+Pata niveladora para muebles,Herrajes,und,18,60,,
+Bracket para tope de cocina,Herrajes,und,18,150,,
+Gancho para ropa de pared,Herrajes,und,18,60,,
+Gancho doble para closet,Herrajes,und,18,50,,
+Tubo para closet 1 pulgada (6 pies),Herrajes,und,18,330,,
+Soporte para tubo de closet (par),Herrajes,und,18,90,,
+Barra de cortina extensible,Herrajes,und,18,450,,
+Soporte para cortina (par),Herrajes,und,18,90,,
+Riel de cortina de aluminio (6 pies),Herrajes,und,18,550,,
+Amortiguador de gabinete (pistón) 100 N,Herrajes,und,18,180,,
+Imán para puerta de gabinete,Herrajes,und,18,40,,
+Pestillo de gabinete,Herrajes,und,18,50,,
+Aldaba para candado,Herrajes,und,18,90,,
+Aldaba de seguridad pesada,Herrajes,und,18,250,,
+Portacandado para portón,Herrajes,und,18,330,,
+Cadena galvanizada 3/16 (pie),Herrajes,pie,18,60,,
+Cadena galvanizada 1/4 (pie),Herrajes,pie,18,80,,
+Cadena galvanizada 3/8 (pie),Herrajes,pie,18,130,,
+Grillete 1/4,Herrajes,und,18,60,,
+Grillete 3/8,Herrajes,und,18,90,,
+Grapa para cable de acero 1/4,Herrajes,und,18,40,,
+Tensor (templador) 3/8,Herrajes,und,18,120,,
+Cable de acero galvanizado 1/8 (pie),Herrajes,pie,18,20,,
+Cable de acero galvanizado 1/4 (pie),Herrajes,pie,18,40,,
+Gancho mosquetón 3 pulgadas,Herrajes,und,18,60,,
+Polea sencilla 2 pulgadas,Herrajes,und,18,150,,
+Resorte para puerta,Herrajes,und,18,120,,
+Número de casa de metal,Herrajes,und,18,90,,
+Letras y números adhesivos (juego),Herrajes,und,18,150,,
+Buzón de correo de metal,Herrajes,und,18,1100,,
+Silicón transparente (cartucho),Adhesivos y selladores,und,18,250,,
+Silicón blanco (cartucho),Adhesivos y selladores,und,18,250,,
+Silicón negro (cartucho),Adhesivos y selladores,und,18,280,,
+Silicón gris (cartucho),Adhesivos y selladores,und,18,280,,
+Silicón 100% para baños y cocinas antihongos,Adhesivos y selladores,und,18,380,,DAP
+Silicón de alta temperatura rojo (tubo),Adhesivos y selladores,und,18,250,,Loctite
+Silicón en barra delgada (unidad),Adhesivos y selladores,und,18,10,,
+Silicón en barra gruesa (unidad),Adhesivos y selladores,und,18,20,,
+Silicón en barra gruesa (libra),Adhesivos y selladores,libra,18,380,,
+Sellador acrílico pintable blanco (cartucho),Adhesivos y selladores,und,18,220,,DAP
+Sellador de poliuretano gris (cartucho),Adhesivos y selladores,und,18,400,,Sika
+Sellador de poliuretano blanco (cartucho),Adhesivos y selladores,und,18,400,,Sika
+Sellador para vidrios y ventanas (cartucho),Adhesivos y selladores,und,18,330,,
+Sellador de juntas para concreto (cartucho),Adhesivos y selladores,und,18,450,,Sika
+Adhesivo de montaje (no más clavos) (cartucho),Adhesivos y selladores,und,18,350,,Loctite
+Adhesivo de construcción PL (cartucho),Adhesivos y selladores,und,18,380,,Loctite
+Pega blanca (1/4 de galón),Adhesivos y selladores,und,18,300,,
+Pega blanca (galón),Adhesivos y selladores,galón,18,900,,
+Pega blanca para madera profesional 16 oz,Adhesivos y selladores,und,18,330,,Titebond
+Pega blanca (frasco pequeño),Adhesivos y selladores,und,18,60,,
+Pegamento de contacto (1/4 de galón),Adhesivos y selladores,und,18,450,,
+Pegamento de contacto (galón),Adhesivos y selladores,galón,18,1500,,
+Pegamento de contacto (frasco pequeño),Adhesivos y selladores,und,18,130,,
+Pegamento instantáneo (tubo),Adhesivos y selladores,und,18,60,,
+Pegamento instantáneo Super Glue gel,Adhesivos y selladores,und,18,120,,Loctite
+Pegamento instantáneo Kola Loka,Adhesivos y selladores,und,18,90,,Kola Loka
+Epoxi de dos componentes (5 minutos),Adhesivos y selladores,und,18,250,,Devcon
+Epoxi para metal (tipo soldadura en frío),Adhesivos y selladores,und,18,330,,J-B Weld
+Masilla epóxica moldeable,Adhesivos y selladores,und,18,250,,
+Pegamento para vinil y alfombra (galón),Adhesivos y selladores,galón,18,950,,
+Pegamento para zapatos (tubo),Adhesivos y selladores,und,18,90,,
+Pegamento en spray,Adhesivos y selladores,und,18,450,,3M
+Espuma expansiva (lata),Adhesivos y selladores,und,18,450,,
+Espuma expansiva profesional (lata),Adhesivos y selladores,und,18,650,,DAP
+Cinta adhesiva transparente 2 pulgadas,Adhesivos y selladores,und,18,90,,
+Cinta adhesiva transparente pequeña,Adhesivos y selladores,und,18,50,,
+Cinta de empaque marrón 2 pulgadas,Adhesivos y selladores,und,18,90,,
+Cinta gris (duct tape),Adhesivos y selladores,und,18,200,,
+Cinta gris (duct tape) profesional,Adhesivos y selladores,und,18,380,,3M
+Cinta doble cara,Adhesivos y selladores,und,18,150,,
+Cinta doble cara de montaje extrafuerte,Adhesivos y selladores,und,18,330,,3M
+Cinta antideslizante para escaleras,Adhesivos y selladores,und,18,380,,
+Cinta reflectiva (rollo),Adhesivos y selladores,und,18,450,,
+Cinta de señalización amarilla (rollo),Adhesivos y selladores,und,18,330,,
+Cinta de aluminio,Adhesivos y selladores,und,18,350,,
+Cinta de sellado para ventanas (burlete),Adhesivos y selladores,und,18,230,,
+Burlete para puerta,Adhesivos y selladores,und,18,330,,
+Barredor (sello) inferior de puerta,Adhesivos y selladores,und,18,380,,
+WD-40 (lata 11 oz),Lubricantes y químicos,und,18,450,,WD-40
+WD-40 (lata 3 oz),Lubricantes y químicos,und,18,200,,WD-40
+WD-40 (galón),Lubricantes y químicos,galón,18,1900,,WD-40
+Aceite 3 en 1,Lubricantes y químicos,und,18,120,,3-EN-UNO
+Aceite para máquinas de coser,Lubricantes y químicos,und,18,90,,
+Grasa multiuso (pote 1 lb),Lubricantes y químicos,und,18,200,,
+Grasa para chasis (cartucho),Lubricantes y químicos,und,18,250,,
+Pistola de engrase,Lubricantes y químicos,und,18,950,,Truper
+Aceite para motor 2 tiempos (litro),Lubricantes y químicos,und,18,330,,
+Aceite para motor 4 tiempos (cuarto),Lubricantes y químicos,und,18,330,,
+Aceite para compresor (cuarto),Lubricantes y químicos,und,18,380,,
+Aceite hidráulico (galón),Lubricantes y químicos,galón,18,950,,
+Aceite de cadena para motosierra (galón),Lubricantes y químicos,galón,18,850,,
+Lubricante de silicón en spray,Lubricantes y químicos,und,18,380,,
+Lubricante de grafito en polvo,Lubricantes y químicos,und,18,150,,
+Desengrasante industrial (galón),Lubricantes y químicos,galón,18,450,,
+Limpiador de contactos eléctricos (spray),Lubricantes y químicos,und,18,380,,CRC
+Afloja todo / penetrante (spray),Lubricantes y químicos,und,18,350,,
+Removedor de óxido (galón),Lubricantes y químicos,galón,18,650,,
+Ácido muriático (galón),Lubricantes y químicos,galón,18,260,,
+Soda cáustica (libra),Lubricantes y químicos,libra,18,120,,
+Cloro granulado para piscina 1 lb,Lubricantes y químicos,und,18,350,,
+Pastillas de cloro para piscina (cubeta),Lubricantes y químicos,und,18,4500,,
+Alguicida para piscina (galón),Lubricantes y químicos,galón,18,950,,
+Bencina / gasolina blanca (litro),Lubricantes y químicos,und,18,200,,
+Acetona (litro),Lubricantes y químicos,und,18,230,,
+Alcohol industrial (galón),Lubricantes y químicos,galón,18,550,,
+Kerosén (galón),Lubricantes y químicos,galón,18,450,,
+Gas propano para soplete (lata),Lubricantes y químicos,und,18,450,,
+Refrigerante R-410A (cilindro),Lubricantes y químicos,und,18,9500,,
+Anticongelante / refrigerante para motor (galón),Lubricantes y químicos,galón,18,650,,
+Electrodo 6013 1/8 (libra),Soldadura,libra,18,150,,Lincoln Electric
+Electrodo 6013 3/32 (libra),Soldadura,libra,18,160,,Lincoln Electric
+Electrodo 6011 1/8 (libra),Soldadura,libra,18,160,,Lincoln Electric
+Electrodo 7018 1/8 (libra),Soldadura,libra,18,190,,Lincoln Electric
+Electrodo 6013 5/32 (libra),Soldadura,libra,18,150,,Lincoln Electric
+Electrodo 6013 1/8 (caja 10 lb),Soldadura,und,18,1400,,Lincoln Electric
+Electrodo 7018 1/8 (caja 10 lb),Soldadura,und,18,1750,,Lincoln Electric
+Electrodo para hierro fundido (libra),Soldadura,libra,18,650,,
+Electrodo de acero inoxidable 308 (libra),Soldadura,libra,18,750,,
+Soldadora eléctrica 160 A (inversora),Soldadura,und,18,6500,,Truper
+Soldadora eléctrica 200 A (inversora),Soldadura,und,18,9500,,Lincoln Electric
+Soldadora de transformador 225 A,Soldadura,und,18,14500,,Lincoln Electric
+Soldadora MIG sin gas,Soldadura,und,18,14500,,Truper
+Alambre MIG fundente 0.030 (rollo 2 lb),Soldadura,und,18,1100,,Lincoln Electric
+Careta para soldar,Soldadura,und,18,600,,Truper
+Careta para soldar fotosensible,Soldadura,und,18,1900,,Truper
+Vidrio para careta #11,Soldadura,und,18,60,,
+Guantes para soldar (par),Soldadura,und,18,380,,Truper
+Delantal de cuero para soldar,Soldadura,und,18,850,,Truper
+Mangas de cuero para soldar (par),Soldadura,und,18,650,,
+Pinza portaelectrodo 300 A,Soldadura,und,18,450,,Truper
+Pinza de tierra 300 A,Soldadura,und,18,300,,Truper
+Cable para soldar #2 (pie),Soldadura,pie,18,180,,
+Martillo para escoria,Soldadura,und,18,250,,Truper
+Cepillo de alambre de mano,Soldadura,und,18,120,,Truper
+Imán para soldar (escuadra magnética),Soldadura,und,18,330,,Truper
+Prensa de soldador (sargento),Soldadura,und,18,550,,Truper
+Soplete de propano,Soldadura,und,18,1500,,Bernzomatic
+Encendedor de chispa para soplete,Soldadura,und,18,150,,
+Varilla de bronce para soldar (libra),Soldadura,libra,18,1100,,
+Fundente para soldar bronce,Soldadura,und,18,380,,
+Cautín 40 W,Soldadura,und,18,330,,Truper
+Cautín tipo pistola 100 W,Soldadura,und,18,1100,,Weller
+Soldadura de estaño para electrónica (rollo),Soldadura,und,18,330,,
+Manguera de jardín 1/2 x 25 pies,Jardinería,und,18,550,,
+Manguera de jardín 1/2 x 50 pies,Jardinería,und,18,900,,
+Manguera de jardín 1/2 x 100 pies,Jardinería,und,18,1700,,
+Manguera de jardín 5/8 x 100 pies,Jardinería,und,18,2400,,Truper
+Manguera de jardín 3/4 x 100 pies,Jardinería,und,18,3200,,Truper
+Manguera de jardín (pie),Jardinería,pie,18,25,,
+Manguera reforzada 3/4 (pie),Jardinería,pie,18,45,,
+Manguera de jardín extensible 50 pies,Jardinería,und,18,1500,,
+Aspersor de jardín,Jardinería,und,18,350,,Truper
+Aspersor de impulso con estaca,Jardinería,und,18,650,,Rain Bird
+Aspersor oscilante,Jardinería,und,18,550,,
+Pistola para manguera,Jardinería,und,18,300,,Truper
+Pistola para manguera de 8 funciones,Jardinería,und,18,550,,Truper
+Conector rápido para manguera,Jardinería,und,18,100,,
+Unión para manguera 1/2,Jardinería,und,18,60,,
+Reparador de manguera,Jardinería,und,18,60,,
+Carrete para manguera,Jardinería,und,18,1500,,Truper
+Temporizador de riego,Jardinería,und,18,1900,,
+Manguera de goteo (pie),Jardinería,pie,18,15,,
+Gotero para riego (bolsa 25),Jardinería,und,18,150,,
+Tierra negra (funda),Jardinería,und,18,250,,
+Tierra preparada para macetas (funda),Jardinería,und,18,330,,
+Abono orgánico (funda),Jardinería,und,exento,300,,
+Abono 15-15-15 (libra),Jardinería,libra,exento,60,,
+Abono 15-15-15 (saco 100 lb),Jardinería,und,exento,4200,,
+Urea (libra),Jardinería,libra,exento,60,,
+Fertilizante foliar (litro),Jardinería,und,exento,380,,
+Herbicida (litro),Jardinería,und,exento,550,,
+Herbicida glifosato (galón),Jardinería,und,exento,1600,,
+Insecticida agrícola (litro),Jardinería,und,exento,650,,
+Fungicida (sobre),Jardinería,und,exento,150,,
+Semillas de grama (libra),Jardinería,libra,exento,450,,
+Semillas de hortalizas (sobre),Jardinería,und,exento,60,,
+Grama en rollo (pie cuadrado),Jardinería,und,exento,35,,
+Maceta plástica 6 pulgadas,Jardinería,und,18,90,,
+Maceta plástica 10 pulgadas,Jardinería,und,18,150,,
+Maceta plástica 14 pulgadas,Jardinería,und,18,280,,
+Maceta de barro 8 pulgadas,Jardinería,und,18,180,,
+Plato para maceta,Jardinería,und,18,60,,
+Jardinera plástica rectangular,Jardinería,und,18,350,,
+Regadera plástica,Jardinería,und,18,250,,
+Pala de jardín pequeña,Jardinería,und,18,200,,Truper
+Rastrillo de jardín pequeño,Jardinería,und,18,200,,Truper
+Juego de herramientas de jardín 3 piezas,Jardinería,und,18,550,,Truper
+Tijera de podar,Jardinería,und,18,450,,Truper
+Tijera de podar de dos manos,Jardinería,und,18,950,,Truper
+Serrucho de poda con extensión,Jardinería,und,18,1500,,Truper
+Machete 18 pulgadas,Jardinería,und,18,350,,Truper
+Machete 22 pulgadas,Jardinería,und,18,420,,Truper
+Machete Collins,Jardinería,und,18,550,,Collins
+Lima para machete,Jardinería,und,18,150,,Truper
+Funda para machete,Jardinería,und,18,250,,
+Rastrillo plástico,Jardinería,und,18,200,,
+Rastrillo metálico de hojas,Jardinería,und,18,330,,Truper
+Azada,Jardinería,und,18,450,,Truper
+Coa (chuzo) de jardín,Jardinería,und,18,380,,
+Cortadora de grama de hilo eléctrica,Jardinería,und,18,3800,,Black+Decker
+Desbrozadora de gasolina 43 cc,Jardinería,und,18,14500,,Truper
+Cortadora de grama de gasolina 21 pulgadas,Jardinería,und,18,22000,,
+Motosierra de gasolina 18 pulgadas,Jardinería,und,18,16500,,Truper
+Hilo para desbrozadora (rollo),Jardinería,und,18,650,,
+Fumigadora de mochila 16 litros,Jardinería,und,18,2500,,Truper
+Fumigadora manual 2 litros,Jardinería,und,18,450,,Truper
+Guantes de jardín (par),Jardinería,und,18,150,,
+Malla de sombra 50% (yarda),Jardinería,yarda,18,150,,
+Malla de sombra 80% (yarda),Jardinería,yarda,18,190,,
+Plástico negro para vivero (yarda),Jardinería,yarda,18,60,,
+Estacas de madera (paquete),Jardinería,und,18,150,,
+Carretilla de jardín,Jardinería,und,18,3500,,Truper
+Guantes de trabajo de algodón (par),Seguridad industrial,und,18,90,,
+Guantes de trabajo con palma de goma (par),Seguridad industrial,und,18,150,,Truper
+Guantes de cuero (par),Seguridad industrial,und,18,300,,Truper
+Guantes de nitrilo para mecánico (par),Seguridad industrial,und,18,180,,
+Guantes de goma industriales (par),Seguridad industrial,und,18,150,,
+Guantes anticorte (par),Seguridad industrial,und,18,450,,
+Guantes dieléctricos (par),Seguridad industrial,und,18,2200,,
+Guantes desechables de nitrilo (caja 100),Seguridad industrial,und,18,550,,
+Lentes de seguridad claros,Seguridad industrial,und,18,150,,Truper
+Lentes de seguridad oscuros,Seguridad industrial,und,18,180,,Truper
+Gafas de seguridad tipo goggle,Seguridad industrial,und,18,250,,Truper
+Careta facial transparente,Seguridad industrial,und,18,450,,Truper
+Mascarilla para polvo (unidad),Seguridad industrial,und,18,40,,
+Mascarilla N95 (unidad),Seguridad industrial,und,18,90,,3M
+Mascarilla N95 (caja 20),Seguridad industrial,und,18,1500,,3M
+Respirador de media cara con filtros,Seguridad industrial,und,18,1500,,3M
+Filtros para respirador (par),Seguridad industrial,und,18,650,,3M
+Casco de seguridad blanco,Seguridad industrial,und,18,450,,Truper
+Casco de seguridad amarillo,Seguridad industrial,und,18,450,,Truper
+Casco de seguridad con ratchet,Seguridad industrial,und,18,650,,3M
+Barboquejo para casco,Seguridad industrial,und,18,90,,
+Botas de goma (par),Seguridad industrial,und,18,800,,
+Botas de goma con puntera (par),Seguridad industrial,und,18,1500,,
+Botas de seguridad con puntera de acero (par),Seguridad industrial,und,18,3200,,Caterpillar
+Zapatos de seguridad (par),Seguridad industrial,und,18,2500,,
+Chaleco reflectivo,Seguridad industrial,und,18,300,,
+Chaleco reflectivo con bolsillos,Seguridad industrial,und,18,450,,
+Capa impermeable (poncho),Seguridad industrial,und,18,350,,
+Traje impermeable (chaqueta y pantalón),Seguridad industrial,und,18,950,,
+Tapones para oídos (par),Seguridad industrial,und,18,60,,
+Orejeras protectoras,Seguridad industrial,und,18,650,,Truper
+Faja de carga,Seguridad industrial,und,18,600,,Truper
+Rodilleras para trabajo (par),Seguridad industrial,und,18,550,,Truper
+Arnés de seguridad de cuerpo completo,Seguridad industrial,und,18,3800,,Truper
+Línea de vida con amortiguador,Seguridad industrial,und,18,2900,,Truper
+Conos de seguridad 28 pulgadas,Seguridad industrial,und,18,650,,
+Cono de seguridad 18 pulgadas,Seguridad industrial,und,18,380,,
+Cinta de precaución (rollo),Seguridad industrial,und,18,330,,
+Letrero de seguridad (precaución / peligro),Seguridad industrial,und,18,150,,
+Extintor ABC 5 lb,Seguridad industrial,und,18,1500,,
+Extintor ABC 10 lb,Seguridad industrial,und,18,2600,,
+Extintor ABC 20 lb,Seguridad industrial,und,18,4200,,
+Recarga de extintor 10 lb,Seguridad industrial,servicio,18,,,
+Soporte para extintor,Seguridad industrial,und,18,250,,
+Botiquín de primeros auxilios industrial,Seguridad industrial,und,18,1500,,
+Detector de humo,Seguridad industrial,und,18,650,,
+Detector de monóxido de carbono,Seguridad industrial,und,18,1500,,
+Lámpara de emergencia con salida,Seguridad industrial,und,18,1500,,
+Señal de salida luminosa,Seguridad industrial,und,18,950,,
+Overol de trabajo,Seguridad industrial,und,18,1500,,
+Gorra con protector de cuello,Seguridad industrial,und,18,330,,
+Manguitos protectores (par),Seguridad industrial,und,18,250,,
+Escalera de aluminio de tijera 4 pies,"Escaleras, carretillas y carga",und,18,3200,,Werner
+Escalera de aluminio de tijera 6 pies,"Escaleras, carretillas y carga",und,18,4500,,Werner
+Escalera de aluminio de tijera 8 pies,"Escaleras, carretillas y carga",und,18,6500,,Werner
+Escalera de fibra de vidrio de tijera 6 pies,"Escaleras, carretillas y carga",und,18,7500,,Werner
+Escalera de fibra de vidrio de tijera 8 pies,"Escaleras, carretillas y carga",und,18,9500,,Werner
+Escalera de aluminio de extensión 16 pies,"Escaleras, carretillas y carga",und,18,8500,,Truper
+Escalera de aluminio de extensión 24 pies,"Escaleras, carretillas y carga",und,18,12500,,Truper
+Escalera de fibra de vidrio de extensión 24 pies,"Escaleras, carretillas y carga",und,18,19500,,Werner
+Escalera multiusos articulada 12 pies,"Escaleras, carretillas y carga",und,18,8500,,Truper
+Escalera de 2 peldaños (banquito),"Escaleras, carretillas y carga",und,18,1500,,Truper
+Escalera de 3 peldaños plegable,"Escaleras, carretillas y carga",und,18,2200,,
+Andamio tubular (sección),"Escaleras, carretillas y carga",und,18,6500,,
+Tablón para andamio de aluminio,"Escaleras, carretillas y carga",und,18,5500,,
+Carretilla de concreto 5 pies cúbicos,"Escaleras, carretillas y carga",und,18,4500,,Truper
+Carretilla de concreto 6 pies cúbicos llanta neumática,"Escaleras, carretillas y carga",und,18,5500,,Truper
+Carretilla de doble llanta,"Escaleras, carretillas y carga",und,18,7500,,Truper
+Llanta para carretilla completa,"Escaleras, carretillas y carga",und,18,1200,,Truper
+Cámara para llanta de carretilla,"Escaleras, carretillas y carga",und,18,330,,
+Carretilla de mano (diablito) 300 lb,"Escaleras, carretillas y carga",und,18,3200,,Truper
+Carretilla de mano convertible,"Escaleras, carretillas y carga",und,18,5500,,Truper
+Plataforma rodante (dolly),"Escaleras, carretillas y carga",und,18,950,,
+Carro de plataforma 600 lb,"Escaleras, carretillas y carga",und,18,6500,,Truper
+Gato hidráulico de botella 2 toneladas,"Escaleras, carretillas y carga",und,18,1500,,Truper
+Gato hidráulico de botella 6 toneladas,"Escaleras, carretillas y carga",und,18,2200,,Truper
+Gato hidráulico de patín 2 toneladas,"Escaleras, carretillas y carga",und,18,4500,,Truper
+Gata tipo tijera,"Escaleras, carretillas y carga",und,18,1200,,
+Polipasto manual (tecle) 1 tonelada,"Escaleras, carretillas y carga",und,18,5500,,Truper
+Malacate de palanca 1.5 toneladas,"Escaleras, carretillas y carga",und,18,3200,,Truper
+Correa de amarre con trinquete (paquete 4),"Escaleras, carretillas y carga",und,18,950,,Truper
+Pulpo elástico de amarre (unidad),"Escaleras, carretillas y carga",und,18,60,,
+Soga de nylon 1/4 (pie),"Escaleras, carretillas y carga",pie,18,10,,
+Soga de nylon 3/8 (pie),"Escaleras, carretillas y carga",pie,18,15,,
+Soga de nylon 1/2 (pie),"Escaleras, carretillas y carga",pie,18,25,,
+Soga de nylon (rollo 100 pies),"Escaleras, carretillas y carga",und,18,400,,
+Soga de polipropileno 3/8 (rollo 200 pies),"Escaleras, carretillas y carga",und,18,750,,
+Soga de manila 1/2 (pie),"Escaleras, carretillas y carga",pie,18,35,,
+Lona plástica 8 x 10 pies,"Escaleras, carretillas y carga",und,18,450,,
+Lona plástica 12 x 16 pies,"Escaleras, carretillas y carga",und,18,950,,
+Lona plástica (yarda),"Escaleras, carretillas y carga",yarda,18,120,,
+Saco de nylon,"Escaleras, carretillas y carga",und,18,25,,
+Saco de nylon (paquete 25),"Escaleras, carretillas y carga",und,18,550,,
+Tinaco 150 galones,Tanques y bombas de agua,und,18,5500,,Rotoplas
+Tinaco 250 galones,Tanques y bombas de agua,und,18,7500,,Rotoplas
+Tinaco 300 galones,Tanques y bombas de agua,und,18,8900,,Rotoplas
+Tinaco 500 galones,Tanques y bombas de agua,und,18,12500,,Rotoplas
+Tinaco 750 galones,Tanques y bombas de agua,und,18,17500,,Rotoplas
+Tinaco 1000 galones,Tanques y bombas de agua,und,18,23500,,Rotoplas
+Tinaco económico 250 galones,Tanques y bombas de agua,und,18,6200,,
+Tinaco económico 500 galones,Tanques y bombas de agua,und,18,10500,,
+Cisterna plástica 1300 galones,Tanques y bombas de agua,und,18,35000,,Rotoplas
+Tanque de presión 20 galones,Tanques y bombas de agua,und,18,6500,,
+Tanque de presión 40 galones,Tanques y bombas de agua,und,18,9500,,
+Tanque hidroneumático 80 litros,Tanques y bombas de agua,und,18,8500,,
+Bomba de agua periférica 1/2 HP,Tanques y bombas de agua,und,18,2900,,Truper
+Bomba de agua periférica 1 HP,Tanques y bombas de agua,und,18,4500,,Truper
+Bomba de agua centrífuga 1/2 HP,Tanques y bombas de agua,und,18,4200,,Pedrollo
+Bomba de agua centrífuga 1 HP,Tanques y bombas de agua,und,18,6500,,Pedrollo
+Bomba de agua centrífuga 1.5 HP,Tanques y bombas de agua,und,18,8900,,Pedrollo
+Bomba de agua centrífuga 2 HP,Tanques y bombas de agua,und,18,11500,,Pedrollo
+Bomba de agua jet 1 HP,Tanques y bombas de agua,und,18,7500,,Pedrollo
+Bomba sumergible para pozo 1 HP,Tanques y bombas de agua,und,18,16500,,Pedrollo
+Bomba sumergible para achique 1/2 HP,Tanques y bombas de agua,und,18,4500,,Truper
+Bomba presurizadora automática,Tanques y bombas de agua,und,18,7500,,
+Bomba de agua de gasolina 2 pulgadas,Tanques y bombas de agua,und,18,13500,,Truper
+Bomba de agua de gasolina 3 pulgadas,Tanques y bombas de agua,und,18,16500,,Truper
+Control de presión (presostato),Tanques y bombas de agua,und,18,1100,,
+Manómetro 0-100 psi,Tanques y bombas de agua,und,18,380,,
+Controlador automático de bomba (press control),Tanques y bombas de agua,und,18,3500,,
+Válvula de alivio de presión,Tanques y bombas de agua,und,18,650,,
+Flotante eléctrico de nivel,Tanques y bombas de agua,und,18,950,,
+Kit de conexión para tanque de presión,Tanques y bombas de agua,und,18,1500,,
+Filtro de agua de sedimentos completo,Tanques y bombas de agua,und,18,2500,,
+Cartucho para filtro de sedimentos,Tanques y bombas de agua,und,18,330,,
+Cartucho de carbón activado,Tanques y bombas de agua,und,18,450,,
+Filtro de agua para fregadero,Tanques y bombas de agua,und,18,1500,,
+Filtro para ducha,Tanques y bombas de agua,und,18,950,,
+Ablandador de agua pequeño,Tanques y bombas de agua,und,18,18500,,
+Sistema de ósmosis inversa 5 etapas,Tanques y bombas de agua,und,18,11500,,
+Lámpara UV para agua,Tanques y bombas de agua,und,18,6500,,
+Tapa para tinaco de repuesto,Tanques y bombas de agua,und,18,1500,,Rotoplas
+Adaptador multiconector para tinaco,Tanques y bombas de agua,und,18,380,,Rotoplas
+Tubería de succión flexible 1 pulgada (pie),Tanques y bombas de agua,pie,18,60,,
+Calentador solar de agua 40 galones,Tanques y bombas de agua,und,18,38500,,
+Panel solar 450 W,Tanques y bombas de agua,und,18,9500,,
+Controlador de carga solar 30 A,Tanques y bombas de agua,und,18,2500,,
+Batería de ciclo profundo 100 Ah,Tanques y bombas de agua,und,18,11500,,
+Inversor/cargador 3000 W,Tanques y bombas de agua,und,18,26500,,
+Abanico de mesa 12 pulgadas,"Abanicos, extensiones y pilas",und,18,1800,,
+Abanico de mesa 16 pulgadas,"Abanicos, extensiones y pilas",und,18,2300,,
+Abanico de pedestal 16 pulgadas,"Abanicos, extensiones y pilas",und,18,2600,,
+Abanico de pedestal 18 pulgadas,"Abanicos, extensiones y pilas",und,18,3200,,
+Abanico de pedestal industrial 26 pulgadas,"Abanicos, extensiones y pilas",und,18,6500,,
+Abanico de pared 16 pulgadas,"Abanicos, extensiones y pilas",und,18,2600,,
+Abanico de pared industrial 24 pulgadas,"Abanicos, extensiones y pilas",und,18,5500,,
+Abanico de piso tipo caja 20 pulgadas,"Abanicos, extensiones y pilas",und,18,2900,,Lasko
+Abanico de torre,"Abanicos, extensiones y pilas",und,18,3800,,Lasko
+Abanico de techo 52 pulgadas sin luz,"Abanicos, extensiones y pilas",und,18,4500,,Hunter
+Abanico de techo 52 pulgadas con luz,"Abanicos, extensiones y pilas",und,18,6500,,Hunter
+Abanico de techo industrial 56 pulgadas,"Abanicos, extensiones y pilas",und,18,5500,,
+Abanico recargable,"Abanicos, extensiones y pilas",und,18,2500,,
+Abanico de techo económico 42 pulgadas,"Abanicos, extensiones y pilas",und,18,3200,,
+Control de pared para abanico de techo,"Abanicos, extensiones y pilas",und,18,450,,
+Aspas de repuesto para abanico 16 pulgadas,"Abanicos, extensiones y pilas",und,18,330,,
+Capacitor para abanico,"Abanicos, extensiones y pilas",und,18,150,,
+Capacitor de arranque para motor,"Abanicos, extensiones y pilas",und,18,380,,
+Extensión eléctrica 6 pies,"Abanicos, extensiones y pilas",und,18,250,,
+Extensión eléctrica 9 pies,"Abanicos, extensiones y pilas",und,18,330,,
+Extensión eléctrica 12 pies,"Abanicos, extensiones y pilas",und,18,400,,
+Extensión eléctrica 15 pies,"Abanicos, extensiones y pilas",und,18,480,,
+Extensión eléctrica uso rudo 25 pies,"Abanicos, extensiones y pilas",und,18,950,,
+Extensión eléctrica uso rudo 50 pies,"Abanicos, extensiones y pilas",und,18,1650,,
+Extensión eléctrica uso rudo 100 pies,"Abanicos, extensiones y pilas",und,18,2900,,
+Extensión eléctrica con carrete 50 pies,"Abanicos, extensiones y pilas",und,18,2500,,Truper
+Regleta de 6 salidas,"Abanicos, extensiones y pilas",und,18,330,,
+Regleta con protector,"Abanicos, extensiones y pilas",und,18,600,,
+Regleta con protector y USB,"Abanicos, extensiones y pilas",und,18,900,,
+Pilas AA (par),"Abanicos, extensiones y pilas",und,18,100,,Eveready
+Pilas AAA (par),"Abanicos, extensiones y pilas",und,18,100,,Eveready
+Pilas AA (paquete de 4),"Abanicos, extensiones y pilas",und,18,300,,Duracell
+Pilas AAA (paquete de 4),"Abanicos, extensiones y pilas",und,18,300,,Duracell
+Pilas AA (paquete de 8),"Abanicos, extensiones y pilas",und,18,550,,Energizer
+Pila 9 V,"Abanicos, extensiones y pilas",und,18,150,,Duracell
+Pila C (par),"Abanicos, extensiones y pilas",und,18,200,,Duracell
+Pila D (par),"Abanicos, extensiones y pilas",und,18,200,,Duracell
+Pila de botón CR2032,"Abanicos, extensiones y pilas",und,18,60,,
+Pila de botón LR44 (paquete),"Abanicos, extensiones y pilas",und,18,90,,
+Pilas AA recargables (paquete de 4),"Abanicos, extensiones y pilas",und,18,850,,Energizer
+Cargador de pilas con 4 pilas AA,"Abanicos, extensiones y pilas",und,18,1500,,Energizer
+Batería para alarma 12 V 7 Ah,"Abanicos, extensiones y pilas",und,18,950,,
+Batería para inversor 12 V 100 Ah,"Abanicos, extensiones y pilas",und,18,9500,,
+Batería de carro 12 V,"Abanicos, extensiones y pilas",und,18,6500,,
+Cables para pasar corriente (carro),"Abanicos, extensiones y pilas",und,18,950,,Truper
+Escoba de calle,Limpieza y hogar,und,18,250,,
+Escoba de palma,Limpieza y hogar,und,18,150,,
+Escoba plástica,Limpieza y hogar,und,18,200,,
+Escobillón de cerdas duras,Limpieza y hogar,und,18,330,,
+Recogedor metálico,Limpieza y hogar,und,18,180,,
+Recogedor plástico con palo,Limpieza y hogar,und,18,220,,
+Suape,Limpieza y hogar,und,18,250,,
+Haragán / jalador de agua 24 pulgadas,Limpieza y hogar,und,18,330,,
+Cubeta plástica 5 galones,Limpieza y hogar,und,18,250,,
+Cubeta plástica con tapa 5 galones,Limpieza y hogar,und,18,330,,
+Cubeta de goma (caucho),Limpieza y hogar,und,18,250,,
+Tanque plástico de basura 32 galones,Limpieza y hogar,und,18,1500,,
+Tanque plástico de basura 55 galones,Limpieza y hogar,und,18,2500,,
+Zafacón con pedal,Limpieza y hogar,und,18,950,,
+Fundas de basura negras 55 galones (paquete 10),Limpieza y hogar,und,18,190,,
+Fundas de basura industriales 42 galones (paquete 20),Limpieza y hogar,und,18,450,,
+Cloro (galón),Limpieza y hogar,galón,18,110,,
+Desinfectante para pisos (galón),Limpieza y hogar,galón,18,200,,
+Jabón líquido industrial (galón),Limpieza y hogar,galón,18,330,,
+Limpiador para pisos de cerámica (galón),Limpieza y hogar,galón,18,330,,
+Ácido para limpiar cerámica (galón),Limpieza y hogar,galón,18,330,,
+Esponja de alambre,Limpieza y hogar,und,18,20,,
+Cepillo de alambre con mango,Limpieza y hogar,und,18,150,,Truper
+Cepillo para piso con palo,Limpieza y hogar,und,18,260,,
+Trapeador industrial con cubeta exprimidora,Limpieza y hogar,und,18,2500,,
+Paño de microfibra,Limpieza y hogar,und,18,60,,
+Estopa (libra),Limpieza y hogar,libra,18,90,,
+Trapos para limpieza (libra),Limpieza y hogar,libra,18,60,,
+Papel toalla industrial (rollo),Limpieza y hogar,und,18,350,,
+Papel higiénico jumbo (rollo),Limpieza y hogar,und,18,330,,
+Dispensador de papel toalla,Limpieza y hogar,und,18,950,,
+Dispensador de jabón de pared,Limpieza y hogar,und,18,650,,
+Repelente para ratas y cucarachas ultrasónico,Limpieza y hogar,und,18,650,,
+Trampa para ratones de pega,Limpieza y hogar,und,18,90,,
+Raticida en bloques (libra),Limpieza y hogar,libra,18,350,,
+Insecticida concentrado para fumigar (litro),Limpieza y hogar,und,18,650,,
+Matamalezas en polvo para grietas,Limpieza y hogar,und,18,330,,
+Velón (unidad),Limpieza y hogar,und,18,80,,
+Fósforos (paquete de 10),Limpieza y hogar,und,18,90,,
+Encendedor de cocina,Limpieza y hogar,und,18,120,,
+Termo para agua 1 galón,Limpieza y hogar,und,18,650,,
+Cooler (nevera portátil) 48 cuartos,Limpieza y hogar,und,18,2900,,Coleman
+Hielera plástica 25 litros,Limpieza y hogar,und,18,1300,,
+Mesa plástica plegable,Limpieza y hogar,und,18,2900,,
+Silla plástica,Limpieza y hogar,und,18,650,,
+Tendedero plegable de metal,Limpieza y hogar,und,18,1200,,
+Tabla de planchar,Limpieza y hogar,und,18,1800,,
+Cortina plástica para ducha,Limpieza y hogar,und,18,330,,
+Alfombra de goma para entrada,Limpieza y hogar,und,18,450,,
+Organizador plástico con gavetas,Limpieza y hogar,und,18,1500,,
+Estante metálico de 5 niveles,Limpieza y hogar,und,18,4500,,

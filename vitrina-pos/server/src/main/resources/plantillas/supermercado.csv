@@ -1,0 +1,3115 @@
+﻿# Plantilla de productos: Supermercado (Vitrina POS)
+# precios de referencia, revisar
+# Columnas: nombre / categoria / unidad (und, libra, galón, pie, yarda, metro, servicio) / itbis (18, 16 o exento) /
+# precio: precio sugerido en RD$ (vacío si no se sabe); codigo: código de barras (vacío si no se sabe: nunca inventarlo);
+# marca: opcional (vacía = sin marca o genérico).
+# Víveres, frescos, bebidas, limpieza, cuidado personal, bebés, mascotas, farmacia de venta libre, hogar y temporada.
+# ITBIS: canasta básica exenta (arroz, granos, harina, sal, leche, huevos, quesos, carnes, pollo, pescado, frutas, víveres, pan común);
+# 16 %: azúcar, aceites y grasas, café, chocolate, yogurt, mantequilla y margarina; lo demás 18 %. Medicinas de venta libre: exento.
+# Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
+nombre,categoria,unidad,itbis,precio,codigo,marca
+Arroz selecto (libra),Arroz y granos,libra,exento,40,,
+Arroz premium (libra),Arroz y granos,libra,exento,48,,
+Arroz de segunda (libra),Arroz y granos,libra,exento,35,,
+Arroz partido (libra),Arroz y granos,libra,exento,30,,
+Arroz integral (libra),Arroz y granos,libra,exento,60,,
+Arroz selecto 5 lb,Arroz y granos,und,exento,220,,
+Arroz selecto 10 lb,Arroz y granos,und,exento,430,,
+Arroz selecto 20 lb,Arroz y granos,und,exento,850,,
+Arroz selecto (saco 125 lb),Arroz y granos,und,exento,5100,,
+Arroz La Garza 5 lb,Arroz y granos,und,exento,245,,La Garza
+Arroz La Garza 10 lb,Arroz y granos,und,exento,480,,La Garza
+Arroz La Garza 20 lb,Arroz y granos,und,exento,945,,La Garza
+Arroz Campo 5 lb,Arroz y granos,und,exento,235,,Campo
+Arroz Campo 10 lb,Arroz y granos,und,exento,460,,Campo
+Arroz Campo 20 lb,Arroz y granos,und,exento,905,,Campo
+Arroz Pimco 5 lb,Arroz y granos,und,exento,230,,Pimco
+Arroz Pimco 10 lb,Arroz y granos,und,exento,450,,Pimco
+Arroz Pimco 20 lb,Arroz y granos,und,exento,885,,Pimco
+Arroz Bisonó 5 lb,Arroz y granos,und,exento,230,,Bisonó
+Arroz Bisonó 10 lb,Arroz y granos,und,exento,450,,Bisonó
+Arroz Bisonó 20 lb,Arroz y granos,und,exento,885,,Bisonó
+Arroz Líder 5 lb,Arroz y granos,und,exento,225,,Líder
+Arroz Líder 10 lb,Arroz y granos,und,exento,440,,Líder
+Arroz Líder 20 lb,Arroz y granos,und,exento,865,,Líder
+Arroz Mi Arroz 5 lb,Arroz y granos,und,exento,215,,Mi Arroz
+Arroz Mi Arroz 10 lb,Arroz y granos,und,exento,420,,Mi Arroz
+Arroz Mi Arroz 20 lb,Arroz y granos,und,exento,830,,Mi Arroz
+Arroz La Garza integral 2 lb,Arroz y granos,und,exento,170,,La Garza
+Arroz Campo integral 2 lb,Arroz y granos,und,exento,165,,Campo
+Arroz parboiled 2 lb,Arroz y granos,und,exento,210,,Ben's Original
+Arroz basmati 2 lb,Arroz y granos,und,exento,330,,
+Arroz jazmín 2 lb,Arroz y granos,und,exento,310,,
+Arroz arborio 1 kg,Arroz y granos,und,exento,450,,
+Arroz salvaje (mezcla) 1 lb,Arroz y granos,und,exento,380,,
+Habichuelas rojas (libra),Arroz y granos,libra,exento,95,,
+Habichuelas negras (libra),Arroz y granos,libra,exento,90,,
+Habichuelas blancas (libra),Arroz y granos,libra,exento,95,,
+Habichuelas pintas (libra),Arroz y granos,libra,exento,95,,
+Habichuelas coloradas moteadas (libra),Arroz y granos,libra,exento,100,,
+Guandules secos (libra),Arroz y granos,libra,exento,85,,
+Lentejas (libra),Arroz y granos,libra,exento,75,,
+Garbanzos (libra),Arroz y granos,libra,exento,95,,
+Arvejas secas (libra),Arroz y granos,libra,exento,70,,
+Habas secas (libra),Arroz y granos,libra,exento,90,,
+Maíz para mazamorra (libra),Arroz y granos,libra,exento,40,,
+Maíz de cotufa (libra),Arroz y granos,libra,exento,60,,
+Maíz amarillo en grano (libra),Arroz y granos,libra,exento,30,,
+Cebada (libra),Arroz y granos,libra,exento,60,,
+Trigo partido (libra),Arroz y granos,libra,exento,50,,
+Maní crudo (libra),Arroz y granos,libra,exento,120,,
+Ajonjolí (libra),Arroz y granos,libra,exento,180,,
+Quinoa 1 lb,Arroz y granos,und,exento,380,,
+Chía 1 lb,Arroz y granos,und,exento,350,,
+Linaza 1 lb,Arroz y granos,und,exento,220,,
+Habichuelas rojas secas Goya 1 lb,Arroz y granos,und,exento,140,,Goya
+Habichuelas negras secas Goya 1 lb,Arroz y granos,und,exento,135,,Goya
+Habichuelas blancas secas Goya 1 lb,Arroz y granos,und,exento,145,,Goya
+Habichuelas pintas secas Goya 1 lb,Arroz y granos,und,exento,140,,Goya
+Lentejas Goya 1 lb,Arroz y granos,und,exento,120,,Goya
+Garbanzos Goya 1 lb,Arroz y granos,und,exento,150,,Goya
+Guandules secos Goya 1 lb,Arroz y granos,und,exento,140,,Goya
+Habichuelas rojas La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
+Habichuelas rojas La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
+Habichuelas negras La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
+Habichuelas negras La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
+Habichuelas blancas La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
+Habichuelas blancas La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
+Habichuelas pintas La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
+Habichuelas pintas La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
+Guandules verdes La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
+Guandules con coco La Famosa 15 oz,Arroz y granos,und,exento,85,,La Famosa
+Garbanzos La Famosa 15 oz,Arroz y granos,und,exento,80,,La Famosa
+Lentejas La Famosa 15 oz,Arroz y granos,und,exento,80,,La Famosa
+Maíz para mazamorra La Famosa 15 oz,Arroz y granos,und,exento,70,,La Famosa
+Habichuelas rojas guisadas La Famosa 15 oz,Arroz y granos,und,exento,95,,La Famosa
+Habichuelas negras guisadas La Famosa 15 oz,Arroz y granos,und,exento,95,,La Famosa
+Habichuelas rojas Goya 15.5 oz,Arroz y granos,und,exento,95,,Goya
+Habichuelas negras Goya 15.5 oz,Arroz y granos,und,exento,95,,Goya
+Habichuelas blancas Goya 15.5 oz,Arroz y granos,und,exento,95,,Goya
+Habichuelas pintas Goya 15.5 oz,Arroz y granos,und,exento,95,,Goya
+Habichuelas rosadas Goya 15.5 oz,Arroz y granos,und,exento,95,,Goya
+Garbanzos Goya 15.5 oz,Arroz y granos,und,exento,100,,Goya
+Gandules verdes Goya 15 oz,Arroz y granos,und,exento,95,,Goya
+Gandules con coco Goya 15 oz,Arroz y granos,und,exento,105,,Goya
+Frijoles negros Goya 15.5 oz,Arroz y granos,und,exento,95,,Goya
+Habichuelas rojas Baldom 15 oz,Arroz y granos,und,exento,70,,Baldom
+Habichuelas negras Baldom 15 oz,Arroz y granos,und,exento,70,,Baldom
+Guandules verdes Baldom 15 oz,Arroz y granos,und,exento,70,,Baldom
+Habichuelas rojas (lata pequeña),Arroz y granos,und,exento,55,,
+Guandules verdes (lata pequeña),Arroz y granos,und,exento,55,,
+Harina de trigo (libra),"Harinas, azúcar y repostería",libra,exento,35,,
+Harina de trigo 2 lb,"Harinas, azúcar y repostería",und,exento,75,,
+Harina de trigo 5 lb,"Harinas, azúcar y repostería",und,exento,175,,
+Harina de trigo integral 2 lb,"Harinas, azúcar y repostería",und,exento,130,,
+Harina de trigo (saco 100 lb),"Harinas, azúcar y repostería",und,exento,3200,,
+Harina Pan amarilla 1 kg,"Harinas, azúcar y repostería",und,exento,180,,Harina P.A.N.
+Harina Pan blanca 1 kg,"Harinas, azúcar y repostería",und,exento,180,,Harina P.A.N.
+Harina de maíz 2 lb,"Harinas, azúcar y repostería",und,exento,85,,
+Harina de maíz fina (libra),"Harinas, azúcar y repostería",libra,exento,40,,
+Harina de arroz 1 lb,"Harinas, azúcar y repostería",und,exento,90,,
+Harina de negrito (libra),"Harinas, azúcar y repostería",libra,exento,45,,
+Harina para bizcocho 2 lb,"Harinas, azúcar y repostería",und,exento,150,,
+Harina con levadura 2 lb,"Harinas, azúcar y repostería",und,exento,120,,
+Sal (libra),"Harinas, azúcar y repostería",libra,exento,20,,
+Sal Refisal 1 lb,"Harinas, azúcar y repostería",und,exento,25,,Refisal
+Sal Refisal 2 lb,"Harinas, azúcar y repostería",und,exento,45,,Refisal
+Sal molida 3 lb,"Harinas, azúcar y repostería",und,exento,55,,
+Sal marina 1 lb,"Harinas, azúcar y repostería",und,exento,120,,
+Sal en grano (libra),"Harinas, azúcar y repostería",libra,exento,20,,
+Sal yodada con flúor 26 oz,"Harinas, azúcar y repostería",und,exento,60,,Morton
+Bicarbonato de sodio (sobre),"Harinas, azúcar y repostería",und,18,15,,
+Bicarbonato de sodio Arm & Hammer 1 lb,"Harinas, azúcar y repostería",und,18,150,,Arm & Hammer
+Polvo de hornear Royal 4 oz,"Harinas, azúcar y repostería",und,18,120,,Royal
+Polvo de hornear Royal 8 oz,"Harinas, azúcar y repostería",und,18,210,,Royal
+Polvo de hornear (sobre),"Harinas, azúcar y repostería",und,18,20,,
+Levadura seca (sobre),"Harinas, azúcar y repostería",und,18,30,,
+Levadura seca 1 lb,"Harinas, azúcar y repostería",und,18,350,,
+Maicena 14 oz,"Harinas, azúcar y repostería",und,18,95,,Maizena
+Maicena (sobre),"Harinas, azúcar y repostería",und,18,20,,Maizena
+Maicena de vainilla (sobre),"Harinas, azúcar y repostería",und,18,25,,Maizena
+Maicena de chocolate (sobre),"Harinas, azúcar y repostería",und,18,25,,Maizena
+Maicena de fresa (sobre),"Harinas, azúcar y repostería",und,18,25,,Maizena
+Fécula de maíz 1 lb,"Harinas, azúcar y repostería",und,18,85,,
+Esencia de vainilla 4 oz,"Harinas, azúcar y repostería",und,18,70,,
+Esencia de vainilla 8 oz,"Harinas, azúcar y repostería",und,18,120,,
+Vainilla blanca 4 oz,"Harinas, azúcar y repostería",und,18,70,,
+Esencia de almendra 4 oz,"Harinas, azúcar y repostería",und,18,80,,
+Colorante vegetal (frasco),"Harinas, azúcar y repostería",und,18,60,,
+Colorantes vegetales (set de 4),"Harinas, azúcar y repostería",und,18,180,,McCormick
+Azúcar glass 1 lb,"Harinas, azúcar y repostería",und,16,90,,
+Chispas de chocolate 12 oz,"Harinas, azúcar y repostería",und,18,320,,Nestlé
+Chispas de colores (frasco),"Harinas, azúcar y repostería",und,18,120,,
+Coco rallado 7 oz,"Harinas, azúcar y repostería",und,18,150,,
+Pasas 6 oz,"Harinas, azúcar y repostería",und,18,130,,
+Ciruelas pasas 8 oz,"Harinas, azúcar y repostería",und,18,180,,
+Nueces picadas 6 oz,"Harinas, azúcar y repostería",und,18,320,,
+Almendras fileteadas 6 oz,"Harinas, azúcar y repostería",und,18,330,,
+Cerezas marrasquino (frasco),"Harinas, azúcar y repostería",und,18,180,,
+Frutas confitadas 8 oz,"Harinas, azúcar y repostería",und,18,220,,
+Mezcla para bizcocho de vainilla,"Harinas, azúcar y repostería",und,18,190,,Betty Crocker
+Mezcla para bizcocho de chocolate,"Harinas, azúcar y repostería",und,18,190,,Betty Crocker
+Mezcla para bizcocho amarillo,"Harinas, azúcar y repostería",und,18,190,,Pillsbury
+Mezcla para brownies,"Harinas, azúcar y repostería",und,18,210,,Betty Crocker
+Mezcla para panqueques 32 oz,"Harinas, azúcar y repostería",und,18,260,,Aunt Jemima
+Mezcla para panqueques 16 oz,"Harinas, azúcar y repostería",und,18,160,,
+Suspiro listo (frasco),"Harinas, azúcar y repostería",und,18,220,,
+Betún de chocolate (frasco),"Harinas, azúcar y repostería",und,18,230,,Betty Crocker
+Betún de vainilla (frasco),"Harinas, azúcar y repostería",und,18,230,,Betty Crocker
+Gelatina de fresa (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
+Gelatina de uva (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
+Gelatina de limón (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
+Gelatina de cereza (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
+Gelatina de piña (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
+Gelatina sin sabor (sobre),"Harinas, azúcar y repostería",und,18,35,,Knox
+Gelatina en polvo (sobre),"Harinas, azúcar y repostería",und,18,25,,
+Flan de vainilla (caja),"Harinas, azúcar y repostería",und,18,60,,
+Flan de caramelo (caja),"Harinas, azúcar y repostería",und,18,60,,
+Pudín de chocolate (caja),"Harinas, azúcar y repostería",und,18,75,,Jell-O
+Pudín de vainilla (caja),"Harinas, azúcar y repostería",und,18,75,,Jell-O
+Leche de coco en polvo (sobre),"Harinas, azúcar y repostería",und,18,60,,
+Moldes de papel para cupcakes (paquete),"Harinas, azúcar y repostería",und,18,80,,
+Azúcar crema (libra),"Harinas, azúcar y repostería",libra,16,38,,
+Azúcar blanca (libra),"Harinas, azúcar y repostería",libra,16,45,,
+Azúcar morena (libra),"Harinas, azúcar y repostería",libra,16,40,,
+Azúcar crema 2 lb,"Harinas, azúcar y repostería",und,16,78,,
+Azúcar crema 5 lb,"Harinas, azúcar y repostería",und,16,185,,
+Azúcar blanca 2 lb,"Harinas, azúcar y repostería",und,16,92,,
+Azúcar blanca 5 lb,"Harinas, azúcar y repostería",und,16,215,,
+Azúcar crema (saco 125 lb),"Harinas, azúcar y repostería",und,16,4300,,
+Azúcar blanca refinada 4 lb,"Harinas, azúcar y repostería",und,16,185,,Domino
+Azúcar morena 2 lb,"Harinas, azúcar y repostería",und,16,80,,
+Azúcar crema 10 lb,"Harinas, azúcar y repostería",und,16,365,,
+Azúcar blanca 10 lb,"Harinas, azúcar y repostería",und,16,420,,
+Azúcar en cubitos 1 lb,"Harinas, azúcar y repostería",und,16,150,,
+Azúcar orgánica 2 lb,"Harinas, azúcar y repostería",und,16,180,,
+Azúcar dietética (sobres),"Harinas, azúcar y repostería",und,18,190,,Splenda
+Edulcorante Splenda 100 sobres,"Harinas, azúcar y repostería",und,18,320,,Splenda
+Edulcorante líquido,"Harinas, azúcar y repostería",und,18,230,,
+Stevia 80 sobres,"Harinas, azúcar y repostería",und,18,330,,
+Panela (unidad),"Harinas, azúcar y repostería",und,16,60,,
+Melao de caña (frasco),"Harinas, azúcar y repostería",und,18,130,,
+Miel de abeja 8 oz,"Harinas, azúcar y repostería",und,exento,180,,
+Miel de abeja 16 oz,"Harinas, azúcar y repostería",und,exento,300,,
+Miel de abeja 32 oz,"Harinas, azúcar y repostería",und,exento,550,,
+Miel de maple 12 oz,"Harinas, azúcar y repostería",und,18,380,,
+Sirope de chocolate Hershey's 24 oz,"Harinas, azúcar y repostería",und,18,330,,Hershey's
+Sirope para panqueques 24 oz,"Harinas, azúcar y repostería",und,18,230,,Aunt Jemima
+Espaguetis Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Coditos Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Plumas Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Tornillos Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Fideos Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Lazos Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Caracoles Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Macarrones Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Espaguetis finos Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Conchitas Princesa 1 lb,Pastas y sopas,und,18,45,,Princesa
+Espaguetis Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Coditos Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Plumas Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Tornillos Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Fideos Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Lazos Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Macarrones Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Letras Milano 1 lb,Pastas y sopas,und,18,45,,Milano
+Espaguetis Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Penne rigate Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Fusilli Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Farfalle Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Linguine Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Rigatoni Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Fettuccine Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Spaghettini Barilla 1 lb,Pastas y sopas,und,18,140,,Barilla
+Espaguetis Princesa 2 lb,Pastas y sopas,und,18,88,,Princesa
+Espaguetis Princesa 5 lb,Pastas y sopas,und,18,210,,Princesa
+Coditos Princesa 2 lb,Pastas y sopas,und,18,88,,Princesa
+Coditos Princesa 5 lb,Pastas y sopas,und,18,210,,Princesa
+Espaguetis integrales 1 lb,Pastas y sopas,und,18,110,,
+Pasta sin gluten 12 oz,Pastas y sopas,und,18,230,,
+Pasta corta (libra),Pastas y sopas,libra,18,40,,
+Espaguetis (libra),Pastas y sopas,libra,18,40,,
+Fideos finos (paquete),Pastas y sopas,und,18,35,,
+Lasaña Princesa 1 lb,Pastas y sopas,und,18,120,,Princesa
+Lasaña Barilla 1 lb,Pastas y sopas,und,18,240,,Barilla
+Canelones (caja),Pastas y sopas,und,18,180,,
+Tallarines de huevo 12 oz,Pastas y sopas,und,18,150,,
+Fideos de arroz 8 oz,Pastas y sopas,und,18,130,,
+Pasta para sopa (estrellitas) 7 oz,Pastas y sopas,und,18,40,,Princesa
+Fideos cabello de ángel 7 oz,Pastas y sopas,und,18,40,,
+Ravioles de queso (refrigerado),Pastas y sopas,und,18,330,,
+Tortellini de queso (refrigerado),Pastas y sopas,und,18,350,,
+Sopa instantánea Maruchan pollo,Pastas y sopas,und,18,45,,Maruchan
+Sopa instantánea Maruchan res,Pastas y sopas,und,18,45,,Maruchan
+Sopa instantánea Maruchan camarón,Pastas y sopas,und,18,45,,Maruchan
+Sopa instantánea Maruchan picante,Pastas y sopas,und,18,45,,Maruchan
+Sopa instantánea en vaso Maruchan,Pastas y sopas,und,18,65,,Maruchan
+Sopa instantánea Nissin pollo,Pastas y sopas,und,18,45,,Nissin
+Sopa instantánea Ramen (paquete de 6),Pastas y sopas,und,18,250,,
+Sopa Maggi de pollo con fideos (sobre),Pastas y sopas,und,18,45,,Maggi
+Sopa Maggi de res con vegetales (sobre),Pastas y sopas,und,18,45,,Maggi
+Sopa Maggi de costilla (sobre),Pastas y sopas,und,18,45,,Maggi
+Sopa Maggi de pollo con estrellitas (sobre),Pastas y sopas,und,18,45,,Maggi
+Sopa Maggi de crema de pollo (sobre),Pastas y sopas,und,18,50,,Maggi
+Sopa Knorr de pollo (sobre),Pastas y sopas,und,18,45,,Knorr
+Sopa Knorr de vegetales (sobre),Pastas y sopas,und,18,45,,Knorr
+Sopa Knorr crema de champiñones (sobre),Pastas y sopas,und,18,55,,Knorr
+Sopa Knorr crema de espárragos (sobre),Pastas y sopas,und,18,55,,Knorr
+Sopa de cebolla (sobre),Pastas y sopas,und,18,55,,
+Sopa Campbell's crema de pollo 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
+Sopa Campbell's crema de champiñones 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
+Sopa Campbell's de tomate 10.5 oz,Pastas y sopas,und,18,120,,Campbell's
+Sopa Campbell's de pollo con fideos 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
+Sopa Campbell's de vegetales 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
+Sopa Campbell's crema de apio 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
+Sopa Goya de habichuelas negras 15 oz,Pastas y sopas,und,18,130,,Goya
+Caldo de pollo 32 oz,Pastas y sopas,und,18,220,,Swanson
+Caldo de res 32 oz,Pastas y sopas,und,18,220,,Swanson
+Caldo de vegetales 32 oz,Pastas y sopas,und,18,220,,Swanson
+Sancocho instantáneo (sobre),Pastas y sopas,und,18,60,,
+Crema de auyama (sobre),Pastas y sopas,und,18,55,,
+Puré de papas instantáneo 4 oz,Pastas y sopas,und,18,120,,
+Puré de papas Maggi (sobre),Pastas y sopas,und,18,60,,Maggi
+Sardinas en salsa de tomate (lata),Enlatados y conservas,und,18,85,,
+Sardinas en aceite (lata),Enlatados y conservas,und,18,80,,
+Sardinas picantes (lata),Enlatados y conservas,und,18,85,,
+Sardinas en salsa de tomate 15 oz,Enlatados y conservas,und,18,150,,
+Sardinas Goya en salsa de tomate,Enlatados y conservas,und,18,95,,Goya
+Sardinas Portola en salsa de tomate,Enlatados y conservas,und,18,85,,Portola
+Atún en agua (lata),Enlatados y conservas,und,18,110,,
+Atún en aceite (lata),Enlatados y conservas,und,18,110,,
+Atún Bumble Bee en agua 5 oz,Enlatados y conservas,und,18,150,,Bumble Bee
+Atún Bumble Bee en aceite 5 oz,Enlatados y conservas,und,18,150,,Bumble Bee
+Atún StarKist en agua 5 oz,Enlatados y conservas,und,18,145,,StarKist
+Atún StarKist en aceite 5 oz,Enlatados y conservas,und,18,145,,StarKist
+Atún Isabel en aceite de oliva,Enlatados y conservas,und,18,190,,Isabel
+Atún Calvo en aceite 3 latas,Enlatados y conservas,und,18,420,,Calvo
+Atún con vegetales (lata),Enlatados y conservas,und,18,120,,
+Atún en sobre 2.6 oz,Enlatados y conservas,und,18,120,,StarKist
+Ensalada de atún (lata),Enlatados y conservas,und,18,130,,
+Arenque ahumado (lata),Enlatados y conservas,und,18,90,,
+Arenque en salsa de tomate (lata),Enlatados y conservas,und,18,90,,
+Mejillones en escabeche (lata),Enlatados y conservas,und,18,210,,
+Calamares en su tinta (lata),Enlatados y conservas,und,18,230,,
+Pulpo en aceite (lata),Enlatados y conservas,und,18,350,,
+Almejas (lata),Enlatados y conservas,und,18,230,,
+Anchoas en aceite (lata),Enlatados y conservas,und,18,190,,
+Salmón rosado (lata),Enlatados y conservas,und,18,260,,
+Salchichas vienesas (lata),Enlatados y conservas,und,18,60,,
+Salchichas vienesas Goya (lata),Enlatados y conservas,und,18,70,,Goya
+Salchichas vienesas Libby's (lata),Enlatados y conservas,und,18,75,,Libby's
+Salchichas de pollo (lata),Enlatados y conservas,und,18,55,,
+Carne de cerdo enlatada (lata),Enlatados y conservas,und,18,150,,
+Spam clásico 12 oz,Enlatados y conservas,und,18,260,,Spam
+Spam lite 12 oz,Enlatados y conservas,und,18,270,,Spam
+Jamonilla (lata),Enlatados y conservas,und,18,150,,
+Carne Bif 12 oz,Enlatados y conservas,und,18,230,,
+Carne de res desmechada (lata),Enlatados y conservas,und,18,220,,
+Corned beef (lata),Enlatados y conservas,und,18,240,,Libby's
+Pollo desmenuzado (lata),Enlatados y conservas,und,18,170,,
+Paté de hígado (lata),Enlatados y conservas,und,18,60,,
+Diablitos Underwood (lata),Enlatados y conservas,und,18,120,,Underwood
+Diablitos (lata),Enlatados y conservas,und,18,80,,
+Chili con carne (lata),Enlatados y conservas,und,18,190,,Hormel
+Maíz dulce (lata),Enlatados y conservas,und,18,75,,
+Maíz dulce Del Monte 15 oz,Enlatados y conservas,und,18,95,,Del Monte
+Maíz dulce Green Giant 15 oz,Enlatados y conservas,und,18,100,,Green Giant
+Maíz en crema (lata),Enlatados y conservas,und,18,85,,
+Petit pois (lata),Enlatados y conservas,und,18,65,,
+Petit pois Del Monte 15 oz,Enlatados y conservas,und,18,90,,Del Monte
+Vegetales mixtos (lata),Enlatados y conservas,und,18,75,,
+Vegetales mixtos Del Monte 15 oz,Enlatados y conservas,und,18,95,,Del Monte
+Zanahorias en lata,Enlatados y conservas,und,18,70,,
+Habichuelas tiernas (lata),Enlatados y conservas,und,18,80,,
+Habichuelas tiernas Del Monte 14.5 oz,Enlatados y conservas,und,18,95,,Del Monte
+Champiñones (lata),Enlatados y conservas,und,18,110,,
+Champiñones laminados (lata grande),Enlatados y conservas,und,18,210,,
+Espárragos (lata),Enlatados y conservas,und,18,240,,
+Palmitos (lata),Enlatados y conservas,und,18,260,,
+Corazones de alcachofa (frasco),Enlatados y conservas,und,18,330,,
+Remolacha en rodajas (lata),Enlatados y conservas,und,18,95,,
+Papas enteras (lata),Enlatados y conservas,und,18,95,,
+Tomates enteros pelados (lata),Enlatados y conservas,und,18,110,,
+Tomates picados (lata),Enlatados y conservas,und,18,110,,
+Pimientos morrones (lata),Enlatados y conservas,und,18,90,,
+Pimientos morrones Goya (frasco),Enlatados y conservas,und,18,150,,Goya
+Ají jalapeño en rodajas (lata),Enlatados y conservas,und,18,90,,
+Chiles jalapeños La Costeña,Enlatados y conservas,und,18,95,,La Costeña
+Frijoles refritos (lata),Enlatados y conservas,und,18,95,,
+Frijoles refritos La Costeña,Enlatados y conservas,und,18,110,,La Costeña
+Coctel de frutas (lata),Enlatados y conservas,und,18,150,,
+Coctel de frutas Del Monte 15 oz,Enlatados y conservas,und,18,175,,Del Monte
+Melocotones en almíbar (lata),Enlatados y conservas,und,18,150,,
+Melocotones en almíbar Del Monte 15 oz,Enlatados y conservas,und,18,175,,Del Monte
+Peras en almíbar (lata),Enlatados y conservas,und,18,160,,
+Piña en rodajas (lata),Enlatados y conservas,und,18,140,,
+Piña en trozos (lata),Enlatados y conservas,und,18,140,,
+Cerezas en almíbar (frasco),Enlatados y conservas,und,18,180,,
+Mandarinas en almíbar (lata),Enlatados y conservas,und,18,150,,
+Leche de coco (lata),Enlatados y conservas,und,18,110,,
+Leche de coco Goya 13.5 oz,Enlatados y conservas,und,18,120,,Goya
+Crema de coco (lata),Enlatados y conservas,und,18,150,,
+Crema de coco Coco López,Enlatados y conservas,und,18,190,,Coco López
+Habichuelas con dulce (lata),Enlatados y conservas,und,18,110,,
+Habichuelas con dulce La Famosa,Enlatados y conservas,und,18,130,,La Famosa
+Dulce de leche cortada (lata),Enlatados y conservas,und,18,130,,
+Dulce de coco (lata),Enlatados y conservas,und,18,120,,
+Dulce de guayaba en barra,Enlatados y conservas,und,18,120,,
+Pasta de guayaba Goya,Enlatados y conservas,und,18,130,,Goya
+Jalea de guayaba (frasco),Enlatados y conservas,und,18,150,,
+Aceitunas verdes (frasco),Enlatados y conservas,und,18,130,,
+Aceitunas rellenas (frasco),Enlatados y conservas,und,18,140,,
+Aceitunas negras (lata),Enlatados y conservas,und,18,150,,
+Aceitunas manzanilla Goya 5.75 oz,Enlatados y conservas,und,18,160,,Goya
+Aceitunas rellenas Goya 10 oz,Enlatados y conservas,und,18,260,,Goya
+Alcaparras (frasco),Enlatados y conservas,und,18,120,,
+Alcaparrado Goya (frasco),Enlatados y conservas,und,18,150,,Goya
+Pepinillos encurtidos (frasco),Enlatados y conservas,und,18,160,,
+Pepinillos dulces (frasco),Enlatados y conservas,und,18,160,,
+Relish (frasco),Enlatados y conservas,und,18,140,,
+Cebollitas encurtidas (frasco),Enlatados y conservas,und,18,170,,
+Encurtido de vegetales (frasco),Enlatados y conservas,und,18,150,,
+Ají picante encurtido (frasco),Enlatados y conservas,und,18,130,,
+Rabo encendido (lata),Enlatados y conservas,und,18,250,,
+Mondongo (lata),Enlatados y conservas,und,18,190,,
+Cocido español (lata),Enlatados y conservas,und,18,230,,
+Lentejas guisadas (lata),Enlatados y conservas,und,18,110,,
+Garbanzos guisados (lata),Enlatados y conservas,und,18,120,,
+Aceite Crisol de soya 16 oz,"Aceites, salsas y condimentos",und,16,150,,Crisol
+Aceite Crisol de soya 32 oz,"Aceites, salsas y condimentos",und,16,270,,Crisol
+Aceite Crisol de soya 48 oz,"Aceites, salsas y condimentos",und,16,390,,Crisol
+Aceite Crisol de soya 1 galón,"Aceites, salsas y condimentos",und,16,950,,Crisol
+Aceite Crisol de maíz 32 oz,"Aceites, salsas y condimentos",und,16,330,,Crisol
+Aceite Crisol de girasol 32 oz,"Aceites, salsas y condimentos",und,16,320,,Crisol
+Aceite Crisol de canola 32 oz,"Aceites, salsas y condimentos",und,16,330,,Crisol
+Aceite Mazola de maíz 16 oz,"Aceites, salsas y condimentos",und,16,190,,Mazola
+Aceite Mazola de maíz 32 oz,"Aceites, salsas y condimentos",und,16,330,,Mazola
+Aceite Mazola de maíz 1 galón,"Aceites, salsas y condimentos",und,16,1150,,Mazola
+Aceite Mazola de canola 32 oz,"Aceites, salsas y condimentos",und,16,320,,Mazola
+Aceite Wesson vegetal 48 oz,"Aceites, salsas y condimentos",und,16,420,,Wesson
+Aceite Wesson de canola 48 oz,"Aceites, salsas y condimentos",und,16,430,,Wesson
+Aceite vegetal 1/2 galón,"Aceites, salsas y condimentos",und,16,450,,
+Aceite vegetal 1 galón,"Aceites, salsas y condimentos",und,16,850,,
+Aceite (pote de libra),"Aceites, salsas y condimentos",libra,16,120,,
+Aceite de oliva extra virgen Goya 500 ml,"Aceites, salsas y condimentos",und,16,450,,Goya
+Aceite de oliva extra virgen Goya 1 L,"Aceites, salsas y condimentos",und,16,820,,Goya
+Aceite de oliva Carbonell 500 ml,"Aceites, salsas y condimentos",und,16,520,,Carbonell
+Aceite de oliva Carbonell 1 L,"Aceites, salsas y condimentos",und,16,950,,Carbonell
+Aceite de oliva Borges 500 ml,"Aceites, salsas y condimentos",und,16,490,,Borges
+Aceite de oliva Bertolli 500 ml,"Aceites, salsas y condimentos",und,16,540,,Bertolli
+Aceite de oliva extra virgen 250 ml,"Aceites, salsas y condimentos",und,16,260,,
+Aceite de oliva en aerosol,"Aceites, salsas y condimentos",und,16,420,,Pam
+Aceite de coco 14 oz,"Aceites, salsas y condimentos",und,16,480,,
+Aceite de ajonjolí 5 oz,"Aceites, salsas y condimentos",und,16,260,,
+Spray antiadherente Pam,"Aceites, salsas y condimentos",und,16,350,,Pam
+Manteca vegetal 1 lb,"Aceites, salsas y condimentos",und,16,110,,
+Manteca vegetal 3 lb,"Aceites, salsas y condimentos",und,16,310,,
+Manteca de cerdo 1 lb,"Aceites, salsas y condimentos",und,16,130,,
+Vinagre blanco 16 oz,"Aceites, salsas y condimentos",und,18,40,,
+Vinagre blanco 32 oz,"Aceites, salsas y condimentos",und,18,70,,
+Vinagre blanco 1 galón,"Aceites, salsas y condimentos",und,18,200,,
+Vinagre de manzana 16 oz,"Aceites, salsas y condimentos",und,18,110,,
+Vinagre balsámico 250 ml,"Aceites, salsas y condimentos",und,18,320,,
+Vinagre de vino tinto 16 oz,"Aceites, salsas y condimentos",und,18,150,,
+Salsa de tomate Victorina 8 oz,"Aceites, salsas y condimentos",und,18,40,,Victorina
+Salsa de tomate Victorina 15 oz,"Aceites, salsas y condimentos",und,18,70,,Victorina
+Pasta de tomate Victorina 4 oz,"Aceites, salsas y condimentos",und,18,30,,Victorina
+Pasta de tomate Victorina 8 oz,"Aceites, salsas y condimentos",und,18,55,,Victorina
+Salsa de tomate Linda 8 oz,"Aceites, salsas y condimentos",und,18,40,,Linda
+Pasta de tomate Linda 4 oz,"Aceites, salsas y condimentos",und,18,30,,Linda
+Salsa de tomate Goya 8 oz,"Aceites, salsas y condimentos",und,18,50,,Goya
+Salsa de tomate Hunt's 8 oz,"Aceites, salsas y condimentos",und,18,55,,Hunt's
+Pasta de tomate Hunt's 6 oz,"Aceites, salsas y condimentos",und,18,70,,Hunt's
+Salsa de tomate (sobre),"Aceites, salsas y condimentos",und,18,25,,
+Pasta de tomate (sobre),"Aceites, salsas y condimentos",und,18,20,,
+Salsa para pasta Ragú tradicional 24 oz,"Aceites, salsas y condimentos",und,18,280,,Ragú
+Salsa para pasta Ragú con champiñones 24 oz,"Aceites, salsas y condimentos",und,18,290,,Ragú
+Salsa para pasta Prego 24 oz,"Aceites, salsas y condimentos",und,18,290,,Prego
+Salsa para pasta Barilla marinara 24 oz,"Aceites, salsas y condimentos",und,18,330,,Barilla
+Salsa para pizza (frasco),"Aceites, salsas y condimentos",und,18,190,,
+Salsa Alfredo (frasco),"Aceites, salsas y condimentos",und,18,330,,
+Pesto (frasco),"Aceites, salsas y condimentos",und,18,350,,
+Ketchup (frasco),"Aceites, salsas y condimentos",und,18,110,,
+Ketchup Heinz 20 oz,"Aceites, salsas y condimentos",und,18,170,,Heinz
+Ketchup Heinz 32 oz,"Aceites, salsas y condimentos",und,18,260,,Heinz
+Ketchup Baldom 14 oz,"Aceites, salsas y condimentos",und,18,110,,Baldom
+Ketchup Hunt's 24 oz,"Aceites, salsas y condimentos",und,18,190,,Hunt's
+Ketchup (sobrecito),"Aceites, salsas y condimentos",und,18,5,,
+Mayonesa (frasco),"Aceites, salsas y condimentos",und,18,180,,
+Mayonesa Hellmann's 15 oz,"Aceites, salsas y condimentos",und,18,240,,Hellmann's
+Mayonesa Hellmann's 30 oz,"Aceites, salsas y condimentos",und,18,420,,Hellmann's
+Mayonesa Hellmann's light 15 oz,"Aceites, salsas y condimentos",und,18,250,,Hellmann's
+Mayonesa McCormick 14 oz,"Aceites, salsas y condimentos",und,18,230,,McCormick
+Mayonesa Baldom 16 oz,"Aceites, salsas y condimentos",und,18,190,,Baldom
+Mayonesa (sobrecito),"Aceites, salsas y condimentos",und,18,8,,
+Mostaza 8 oz,"Aceites, salsas y condimentos",und,18,75,,
+Mostaza French's 14 oz,"Aceites, salsas y condimentos",und,18,160,,French's
+Mostaza Dijon (frasco),"Aceites, salsas y condimentos",und,18,230,,
+Salsa BBQ 18 oz,"Aceites, salsas y condimentos",und,18,220,,Kraft
+Salsa BBQ con miel 18 oz,"Aceites, salsas y condimentos",und,18,220,,
+Aderezo ranch 16 oz,"Aceites, salsas y condimentos",und,18,250,,Kraft
+Aderezo César 16 oz,"Aceites, salsas y condimentos",und,18,260,,
+Aderezo mil islas 16 oz,"Aceites, salsas y condimentos",und,18,250,,
+Aderezo italiano 16 oz,"Aceites, salsas y condimentos",und,18,240,,
+Salsa rosada (frasco),"Aceites, salsas y condimentos",und,18,150,,
+Salsa china (frasco),"Aceites, salsas y condimentos",und,18,60,,
+Salsa china Baldom 5 oz,"Aceites, salsas y condimentos",und,18,65,,Baldom
+Salsa de soya Kikkoman 10 oz,"Aceites, salsas y condimentos",und,18,260,,Kikkoman
+Salsa teriyaki 10 oz,"Aceites, salsas y condimentos",und,18,250,,
+Salsa de ostión (frasco),"Aceites, salsas y condimentos",und,18,200,,
+Salsa inglesa (frasco),"Aceites, salsas y condimentos",und,18,70,,
+Salsa inglesa Lea & Perrins 10 oz,"Aceites, salsas y condimentos",und,18,280,,Lea & Perrins
+Salsa picante (frasco),"Aceites, salsas y condimentos",und,18,70,,
+Salsa picante Tabasco 2 oz,"Aceites, salsas y condimentos",und,18,200,,Tabasco
+Salsa picante Valentina 12 oz,"Aceites, salsas y condimentos",und,18,110,,Valentina
+Salsa picante Baldom,"Aceites, salsas y condimentos",und,18,70,,Baldom
+Salsa de ajo (frasco),"Aceites, salsas y condimentos",und,18,90,,
+Salsa de cilantro (frasco),"Aceites, salsas y condimentos",und,18,110,,
+Sriracha 17 oz,"Aceites, salsas y condimentos",und,18,330,,
+Sazón completo (sobre),"Aceites, salsas y condimentos",und,18,15,,
+Sazón Goya con culantro y achiote (caja),"Aceites, salsas y condimentos",und,18,110,,Goya
+Sazón Goya sin achiote (caja),"Aceites, salsas y condimentos",und,18,110,,Goya
+Sazón líquido Baldom 16 oz,"Aceites, salsas y condimentos",und,18,110,,Baldom
+Sazón líquido Baldom 32 oz,"Aceites, salsas y condimentos",und,18,190,,Baldom
+Sazón de ajo Baldom 16 oz,"Aceites, salsas y condimentos",und,18,110,,Baldom
+Sazón ranchero (frasco),"Aceites, salsas y condimentos",und,18,90,,
+Adobo Goya con pimienta 8 oz,"Aceites, salsas y condimentos",und,18,130,,Goya
+Adobo Goya sin pimienta 8 oz,"Aceites, salsas y condimentos",und,18,130,,Goya
+Adobo Baldom 8 oz,"Aceites, salsas y condimentos",und,18,90,,Baldom
+Adobo (frasco),"Aceites, salsas y condimentos",und,18,90,,
+Recaíto Goya 12 oz,"Aceites, salsas y condimentos",und,18,160,,Goya
+Sofrito Goya 12 oz,"Aceites, salsas y condimentos",und,18,160,,Goya
+Sofrito criollo (frasco),"Aceites, salsas y condimentos",und,18,110,,
+Sopita Doña Gallina (cubito),"Aceites, salsas y condimentos",und,18,10,,Doña Gallina
+Sopita Doña Gallina (caja),"Aceites, salsas y condimentos",und,18,75,,Doña Gallina
+Sopita Doña Gallina (pote 40 cubos),"Aceites, salsas y condimentos",und,18,330,,Doña Gallina
+Sopita Doña Gallina de res (caja),"Aceites, salsas y condimentos",und,18,75,,Doña Gallina
+Sopita Maggi (cubito),"Aceites, salsas y condimentos",und,18,10,,Maggi
+Sopita Maggi (caja),"Aceites, salsas y condimentos",und,18,75,,Maggi
+Sopita Maggi de res (caja),"Aceites, salsas y condimentos",und,18,75,,Maggi
+Sopita Maggi (pote 50 cubos),"Aceites, salsas y condimentos",und,18,380,,Maggi
+Caldo de pollo Knorr (caja),"Aceites, salsas y condimentos",und,18,75,,Knorr
+Caldo de pollo en polvo Knorr 7.9 oz,"Aceites, salsas y condimentos",und,18,190,,Knorr
+Cubitos de ajo (caja),"Aceites, salsas y condimentos",und,18,75,,
+Cubitos de cilantro (caja),"Aceites, salsas y condimentos",und,18,75,,
+Orégano (sobre),"Aceites, salsas y condimentos",und,18,15,,
+Orégano (libra),"Aceites, salsas y condimentos",libra,18,200,,
+Orégano molido Badia 1 oz,"Aceites, salsas y condimentos",und,18,90,,Badia
+Pimienta molida (sobre),"Aceites, salsas y condimentos",und,18,20,,
+Pimienta negra molida Badia 2 oz,"Aceites, salsas y condimentos",und,18,130,,Badia
+Pimienta negra entera Badia 2 oz,"Aceites, salsas y condimentos",und,18,150,,Badia
+Comino (sobre),"Aceites, salsas y condimentos",und,18,15,,
+Comino molido Badia 2 oz,"Aceites, salsas y condimentos",und,18,110,,Badia
+Canela en rama (sobre),"Aceites, salsas y condimentos",und,18,20,,
+Canela en rama Badia 1 oz,"Aceites, salsas y condimentos",und,18,120,,Badia
+Canela molida Badia 2 oz,"Aceites, salsas y condimentos",und,18,110,,Badia
+Nuez moscada (sobre),"Aceites, salsas y condimentos",und,18,25,,
+Clavo dulce (sobre),"Aceites, salsas y condimentos",und,18,20,,
+Anís estrellado (sobre),"Aceites, salsas y condimentos",und,18,25,,
+Jengibre en polvo (sobre),"Aceites, salsas y condimentos",und,18,25,,
+Bija/achiote (sobre),"Aceites, salsas y condimentos",und,18,15,,
+Achiote en grano (libra),"Aceites, salsas y condimentos",libra,18,150,,
+Ajo en polvo (frasco),"Aceites, salsas y condimentos",und,18,60,,
+Ajo en polvo Badia 3 oz,"Aceites, salsas y condimentos",und,18,120,,Badia
+Cebolla en polvo Badia 3 oz,"Aceites, salsas y condimentos",und,18,120,,Badia
+Paprika Badia 2 oz,"Aceites, salsas y condimentos",und,18,120,,Badia
+Curry en polvo (frasco),"Aceites, salsas y condimentos",und,18,130,,
+Laurel en hojas (sobre),"Aceites, salsas y condimentos",und,18,20,,
+Tomillo (sobre),"Aceites, salsas y condimentos",und,18,20,,
+Perejil seco (frasco),"Aceites, salsas y condimentos",und,18,90,,
+Sazonador para pollo (frasco),"Aceites, salsas y condimentos",und,18,110,,
+Sazonador para carnes (frasco),"Aceites, salsas y condimentos",und,18,110,,
+Sazonador para mariscos Old Bay,"Aceites, salsas y condimentos",und,18,260,,Old Bay
+Sazón Ranchero McCormick,"Aceites, salsas y condimentos",und,18,150,,McCormick
+Ajo molido (frasco),"Aceites, salsas y condimentos",und,18,130,,
+Ajo pelado (libra),"Aceites, salsas y condimentos",libra,18,180,,
+Pasta de ajo (frasco),"Aceites, salsas y condimentos",und,18,110,,
+Sal de ajo (frasco),"Aceites, salsas y condimentos",und,18,70,,
+Ablandador de carnes,"Aceites, salsas y condimentos",und,18,120,,
+Glutamato monosódico (frasco),"Aceites, salsas y condimentos",und,18,80,,
+Vinagre de cocina con especias,"Aceites, salsas y condimentos",und,18,60,,
+Salsa de mojo (frasco),"Aceites, salsas y condimentos",und,18,130,,
+Naranja agria embotellada,"Aceites, salsas y condimentos",und,18,90,,
+Huevos (unidad),Lácteos y huevos,und,exento,10,,
+Huevos (cartón de 30),Lácteos y huevos,und,exento,280,,
+Huevos (media docena),Lácteos y huevos,und,exento,65,,
+Huevos (docena),Lácteos y huevos,und,exento,125,,
+Huevos (cartón de 15),Lácteos y huevos,und,exento,145,,
+Huevos de color (docena),Lácteos y huevos,und,exento,150,,
+Huevos orgánicos (docena),Lácteos y huevos,und,exento,260,,
+Huevos de codorniz (paquete),Lácteos y huevos,und,exento,120,,
+Leche entera Rica 1 L,Lácteos y huevos,und,exento,95,,Rica
+Leche descremada Rica 1 L,Lácteos y huevos,und,exento,95,,Rica
+Leche semidescremada Rica 1 L,Lácteos y huevos,und,exento,95,,Rica
+Leche deslactosada Rica 1 L,Lácteos y huevos,und,exento,110,,Rica
+Leche deslactosada descremada Rica 1 L,Lácteos y huevos,und,exento,115,,Rica
+Leche con hierro Rica 1 L,Lácteos y huevos,und,exento,100,,Rica
+Leche entera Rica 1/2 L,Lácteos y huevos,und,exento,55,,Rica
+Leche descremada Rica 1/2 L,Lácteos y huevos,und,exento,55,,Rica
+Leche deslactosada Rica 1/2 L,Lácteos y huevos,und,exento,62,,Rica
+Leche entera Rica 1/2 galón,Lácteos y huevos,und,exento,340,,Rica
+Leche descremada Rica 1/2 galón,Lácteos y huevos,und,exento,340,,Rica
+Leche deslactosada Rica 1/2 galón,Lácteos y huevos,und,exento,380,,Rica
+Leche entera Parmalat 1 L,Lácteos y huevos,und,exento,99,,Parmalat
+Leche descremada Parmalat 1 L,Lácteos y huevos,und,exento,99,,Parmalat
+Leche deslactosada Parmalat 1 L,Lácteos y huevos,und,exento,112,,Parmalat
+Leche entera Pasteurizada Rica 1 galón,Lácteos y huevos,und,exento,600,,Rica
+Leche de cabra 1 L,Lácteos y huevos,und,exento,240,,
+Leche de almendra 32 oz,Lácteos y huevos,und,exento,280,,Silk
+Leche de soya 32 oz,Lácteos y huevos,und,exento,260,,Silk
+Leche de avena 32 oz,Lácteos y huevos,und,exento,290,,
+Leche de coco para beber 32 oz,Lácteos y huevos,und,exento,290,,
+Leche evaporada Carnation (lata),Lácteos y huevos,und,exento,75,,Carnation
+Leche evaporada Carnation light (lata),Lácteos y huevos,und,exento,80,,Carnation
+Leche evaporada Milnor (lata),Lácteos y huevos,und,exento,70,,
+Leche evaporada (lata),Lácteos y huevos,und,exento,70,,
+Leche condensada La Lechera (lata),Lácteos y huevos,und,exento,120,,Nestlé
+Leche condensada (lata),Lácteos y huevos,und,exento,100,,
+Leche condensada La Lechera (sobre),Lácteos y huevos,und,exento,40,,Nestlé
+Dulce de leche La Lechera (lata),Lácteos y huevos,und,exento,160,,Nestlé
+Leche en polvo Nido (funda 360 g),Lácteos y huevos,und,exento,450,,Nestlé
+Leche en polvo Nido (lata 800 g),Lácteos y huevos,und,exento,1100,,Nestlé
+Leche en polvo Nido (lata 1.6 kg),Lácteos y huevos,und,exento,2100,,Nestlé
+Leche en polvo Nido (sobre),Lácteos y huevos,und,exento,60,,Nestlé
+Leche en polvo Nido Fortificada 2 kg,Lácteos y huevos,und,exento,2500,,Nestlé
+Leche en polvo Milex (funda 360 g),Lácteos y huevos,und,exento,420,,Milex
+Leche en polvo Milex (lata 900 g),Lácteos y huevos,und,exento,1050,,Milex
+Leche en polvo Milex Kinder 1+ 900 g,Lácteos y huevos,und,exento,1250,,Milex
+Leche en polvo Milex (sobre),Lácteos y huevos,und,exento,55,,Milex
+Leche en polvo Anchor (funda 360 g),Lácteos y huevos,und,exento,420,,Anchor
+Leche en polvo Anchor (lata 900 g),Lácteos y huevos,und,exento,1050,,Anchor
+Leche en polvo Anchor (sobre),Lácteos y huevos,und,exento,55,,Anchor
+Leche en polvo descremada Anchor 400 g,Lácteos y huevos,und,exento,480,,Anchor
+Leche en polvo Carnation Klim 800 g,Lácteos y huevos,und,exento,1050,,Klim
+Leche en polvo (libra),Lácteos y huevos,libra,exento,300,,
+Crema de leche (caja),Lácteos y huevos,und,exento,85,,
+Crema de leche Nestlé 300 g,Lácteos y huevos,und,exento,120,,Nestlé
+Crema batida en aerosol,Lácteos y huevos,und,18,280,,
+Crema agria 8 oz,Lácteos y huevos,und,18,160,,
+Leche chocolatada Rica 1/2 L,Lácteos y huevos,und,18,60,,Rica
+Leche chocolatada Rica 1 L,Lácteos y huevos,und,18,110,,Rica
+Leche chocolatada Rica (cajita),Lácteos y huevos,und,18,35,,Rica
+Leche de fresa Rica (cajita),Lácteos y huevos,und,18,35,,Rica
+Leche malteada Rica (cajita),Lácteos y huevos,und,18,35,,Rica
+Leche chocolatada Nesquik (cajita),Lácteos y huevos,und,18,45,,Nestlé
+Batida de leche (botella),Lácteos y huevos,und,18,70,,
+Natilla (vaso),Lácteos y huevos,und,18,80,,
+Arroz con leche (vaso),Lácteos y huevos,und,18,80,,
+Majarete (vaso),Lácteos y huevos,und,18,80,,
+Yogurt Rica de fresa (vaso),Lácteos y huevos,und,16,50,,Rica
+Yogurt Rica de melocotón (vaso),Lácteos y huevos,und,16,50,,Rica
+Yogurt Rica de piña (vaso),Lácteos y huevos,und,16,50,,Rica
+Yogurt Rica de natural (vaso),Lácteos y huevos,und,16,50,,Rica
+Yogurt Rica de vainilla (vaso),Lácteos y huevos,und,16,50,,Rica
+Yogurt Rica de guanábana (vaso),Lácteos y huevos,und,16,50,,Rica
+Yogurt Rica de chinola (vaso),Lácteos y huevos,und,16,50,,Rica
+Yogurt Rica bebible de fresa 1/2 L,Lácteos y huevos,und,16,85,,Rica
+Yogurt Rica bebible de fresa 1 L,Lácteos y huevos,und,16,160,,Rica
+Yogurt Rica bebible de melocotón 1/2 L,Lácteos y huevos,und,16,85,,Rica
+Yogurt Rica bebible de melocotón 1 L,Lácteos y huevos,und,16,160,,Rica
+Yogurt Rica bebible de piña colada 1/2 L,Lácteos y huevos,und,16,85,,Rica
+Yogurt Rica bebible de piña colada 1 L,Lácteos y huevos,und,16,160,,Rica
+Yogurt Yoplait de fresa 6 oz,Lácteos y huevos,und,16,75,,Yoplait
+Yogurt Yoplait de vainilla 6 oz,Lácteos y huevos,und,16,75,,Yoplait
+Yogurt Yoplait de melocotón 6 oz,Lácteos y huevos,und,16,75,,Yoplait
+Yogurt Yoplait de mora 6 oz,Lácteos y huevos,und,16,75,,Yoplait
+Yogurt griego natural (vaso),Lácteos y huevos,und,16,90,,
+Yogurt griego de fresa (vaso),Lácteos y huevos,und,16,95,,
+Yogurt griego natural 32 oz,Lácteos y huevos,und,16,420,,
+Yogurt natural sin azúcar 32 oz,Lácteos y huevos,und,16,330,,
+Yogurt con cereal (vaso),Lácteos y huevos,und,16,90,,
+Mantequilla Rica 1 lb,Lácteos y huevos,und,16,260,,Rica
+Mantequilla Rica con sal (barra),Lácteos y huevos,und,16,90,,Rica
+Mantequilla Rica sin sal (barra),Lácteos y huevos,und,16,90,,Rica
+Mantequilla Anchor 1/2 lb,Lácteos y huevos,und,16,240,,Anchor
+Mantequilla Anchor con sal 1 lb,Lácteos y huevos,und,16,450,,Anchor
+Mantequilla Kerrygold 8 oz,Lácteos y huevos,und,16,380,,Kerrygold
+Mantequilla (barra),Lácteos y huevos,und,16,90,,
+Mantequilla de untar (pote),Lácteos y huevos,und,16,180,,
+Margarina 1 lb,Lácteos y huevos,und,16,120,,
+Margarina Manicera (barra),Lácteos y huevos,und,16,50,,
+Margarina Mazola (pote),Lácteos y huevos,und,16,160,,Mazola
+Margarina Country Crock 15 oz,Lácteos y huevos,und,16,280,,Country Crock
+Margarina Imperial (barras),Lácteos y huevos,und,16,180,,Imperial
+Queso de freír (libra),Quesos,libra,exento,220,,
+Queso blanco de hoja (libra),Quesos,libra,exento,200,,
+Queso amarillo (libra),Quesos,libra,exento,300,,
+Queso Geo (libra),Quesos,libra,exento,280,,Geo
+Queso Gouda (libra),Quesos,libra,exento,420,,
+Queso Edam (libra),Quesos,libra,exento,420,,
+Queso suizo (libra),Quesos,libra,exento,480,,
+Queso cheddar (libra),Quesos,libra,exento,400,,
+Queso provolone (libra),Quesos,libra,exento,450,,
+Queso mozzarella (libra),Quesos,libra,exento,320,,
+Queso Muenster (libra),Quesos,libra,exento,420,,
+Queso de bola holandés (libra),Quesos,libra,exento,500,,
+Queso de hoja Sosúa (libra),Quesos,libra,exento,230,,
+Queso de cabra (libra),Quesos,libra,exento,550,,
+Queso parmesano (libra),Quesos,libra,exento,750,,
+Queso manchego (libra),Quesos,libra,exento,900,,
+Queso americano en lascas (libra),Quesos,libra,exento,350,,
+Queso crema (paquete),Quesos,und,exento,180,,
+Queso crema Philadelphia 8 oz,Quesos,und,exento,280,,Philadelphia
+Queso crema Philadelphia light 8 oz,Quesos,und,exento,290,,Philadelphia
+Queso crema para untar 8 oz,Quesos,und,exento,230,,
+Queso crema Rica 8 oz,Quesos,und,exento,190,,Rica
+Queso amarillo en lascas (paquete),Quesos,und,exento,220,,
+Queso americano Kraft Singles 16 lascas,Quesos,und,exento,330,,Kraft
+Queso americano Kraft Singles 24 lascas,Quesos,und,exento,470,,Kraft
+Queso cheddar en lascas 8 oz,Quesos,und,exento,280,,
+Queso suizo en lascas 8 oz,Quesos,und,exento,320,,
+Queso provolone en lascas 8 oz,Quesos,und,exento,320,,
+Queso mozzarella rallado 8 oz,Quesos,und,exento,260,,
+Queso cheddar rallado 8 oz,Quesos,und,exento,260,,
+Queso mexicano rallado 8 oz,Quesos,und,exento,270,,
+Queso parmesano rallado (frasco),Quesos,und,exento,250,,
+Queso parmesano Kraft 8 oz,Quesos,und,exento,380,,Kraft
+Queso ricotta 15 oz,Quesos,und,exento,330,,
+Queso cottage 16 oz,Quesos,und,exento,300,,
+Queso feta 6 oz,Quesos,und,exento,330,,
+Queso brie 7 oz,Quesos,und,exento,450,,
+Queso de untar con jalapeño 8 oz,Quesos,und,exento,260,,
+Queso Cheez Whiz 15 oz,Quesos,und,exento,420,,Kraft
+Queso de freír Rica 1 lb,Quesos,und,exento,260,,Rica
+Queso de hoja (paquete),Quesos,und,exento,200,,
+Queso Geo en lascas 8 oz,Quesos,und,exento,180,,Geo
+Queso Gouda Geo (libra),Quesos,libra,exento,430,,Geo
+Queso Edam Geo (libra),Quesos,libra,exento,430,,Geo
+Queso mozzarella en bola 1 lb,Quesos,und,exento,330,,
+Queso de bola (unidad),Quesos,und,exento,950,,
+Queso para pizza 2 lb,Quesos,und,exento,560,,
+Requesón 1 lb,Quesos,und,exento,180,,
+Queso crema (barra 3 lb),Quesos,und,exento,850,,
+Queso de freír Sosúa (libra),Quesos,libra,exento,240,,
+Queso blanco de freír light (libra),Quesos,libra,exento,260,,
+Queso de hoja con orégano (libra),Quesos,libra,exento,240,,
+Queso Gouda ahumado (libra),Quesos,libra,exento,460,,
+Queso Havarti (libra),Quesos,libra,exento,480,,
+Queso pepper jack (libra),Quesos,libra,exento,450,,
+Queso colby jack (libra),Quesos,libra,exento,420,,
+Queso fontina (libra),Quesos,libra,exento,520,,
+Queso gruyère (libra),Quesos,libra,exento,850,,
+Queso azul (libra),Quesos,libra,exento,750,,
+Queso camembert 8 oz,Quesos,und,exento,450,,
+Queso Babybel (paquete de 6),Quesos,und,exento,330,,Babybel
+Queso de hebra (string cheese) 12 unidades,Quesos,und,exento,380,,
+Queso crema de cebollín 8 oz,Quesos,und,exento,290,,
+Queso crema de fresa 8 oz,Quesos,und,exento,290,,
+Queso amarillo para derretir 2 lb,Quesos,und,exento,650,,
+Queso americano en lascas (paquete 3 lb),Quesos,und,exento,900,,
+Queso mozzarella fresco 8 oz,Quesos,und,exento,300,,
+Queso parmesano en bloque 8 oz,Quesos,und,exento,420,,
+Queso pecorino rallado 4 oz,Quesos,und,exento,330,,
+Salami Induveca Súper Especial (libra),Embutidos y deli,libra,18,190,,Induveca
+Salami Induveca Clásico (libra),Embutidos y deli,libra,18,150,,Induveca
+Salami Induveca Súper Especial (unidad),Embutidos y deli,und,18,380,,Induveca
+Salami Induveca Clásico (unidad),Embutidos y deli,und,18,300,,Induveca
+Salami Induveca de pavo (unidad),Embutidos y deli,und,18,420,,Induveca
+Salami Don Pedro (libra),Embutidos y deli,libra,18,140,,Don Pedro
+Salami Don Pedro (unidad),Embutidos y deli,und,18,280,,Don Pedro
+Salami Higüeyano (libra),Embutidos y deli,libra,18,180,,Higüeyano
+Salami Higüeyano (unidad),Embutidos y deli,und,18,360,,Higüeyano
+Salami de pavo (libra),Embutidos y deli,libra,18,220,,
+Salami italiano (libra),Embutidos y deli,libra,18,380,,
+Salami genoa en lascas 8 oz,Embutidos y deli,und,18,330,,
+Jamón picnic (libra),Embutidos y deli,libra,18,200,,
+Jamón de pavo (libra),Embutidos y deli,libra,18,260,,
+Jamón de cerdo (libra),Embutidos y deli,libra,18,240,,
+Jamón ahumado (libra),Embutidos y deli,libra,18,280,,
+Jamón cocido Induveca (libra),Embutidos y deli,libra,18,250,,Induveca
+Jamón de pierna (libra),Embutidos y deli,libra,18,320,,
+Jamón con miel (libra),Embutidos y deli,libra,18,330,,
+Jamón serrano (libra),Embutidos y deli,libra,18,900,,
+Jamón de pavo en lascas 1 lb,Embutidos y deli,und,18,380,,
+Jamón de pavo Oscar Mayer 8 oz,Embutidos y deli,und,18,260,,Oscar Mayer
+Jamón de cerdo en lascas 1 lb,Embutidos y deli,und,18,340,,
+Mortadela (libra),Embutidos y deli,libra,18,140,,
+Mortadela Induveca (libra),Embutidos y deli,libra,18,150,,Induveca
+Bologna (libra),Embutidos y deli,libra,18,130,,
+Bologna Oscar Mayer 16 oz,Embutidos y deli,und,18,280,,Oscar Mayer
+Pechuga de pavo ahumada (libra),Embutidos y deli,libra,18,380,,
+Pechuga de pollo ahumada (libra),Embutidos y deli,libra,18,330,,
+Pastrami (libra),Embutidos y deli,libra,18,420,,
+Roast beef (libra),Embutidos y deli,libra,18,480,,
+Longaniza (libra),Embutidos y deli,libra,18,200,,
+Longaniza Induveca (libra),Embutidos y deli,libra,18,220,,Induveca
+Longaniza de pollo (libra),Embutidos y deli,libra,18,190,,
+Chorizo (libra),Embutidos y deli,libra,18,220,,
+Chorizo español (unidad),Embutidos y deli,und,18,260,,
+Chorizo Induveca (paquete),Embutidos y deli,und,18,180,,Induveca
+Chorizo de pavo (paquete),Embutidos y deli,und,18,190,,
+Chuleta ahumada (libra),Embutidos y deli,libra,18,200,,
+Chuleta ahumada Induveca (paquete),Embutidos y deli,und,18,330,,Induveca
+Costilla ahumada (libra),Embutidos y deli,libra,18,190,,
+Tocineta (libra),Embutidos y deli,libra,18,300,,
+Tocineta (paquete),Embutidos y deli,und,18,260,,
+Tocineta Oscar Mayer 12 oz,Embutidos y deli,und,18,380,,Oscar Mayer
+Tocineta de pavo 12 oz,Embutidos y deli,und,18,330,,
+Tocineta precocida 2.1 oz,Embutidos y deli,und,18,260,,
+Salchichas de pollo (paquete),Embutidos y deli,und,18,110,,
+Salchichas de res (paquete),Embutidos y deli,und,18,130,,
+Salchichas Induveca (paquete),Embutidos y deli,und,18,130,,Induveca
+Salchichas Induveca de pollo (paquete),Embutidos y deli,und,18,110,,Induveca
+Salchichas Don Pedro (paquete),Embutidos y deli,und,18,100,,Don Pedro
+Salchichas Oscar Mayer 16 oz,Embutidos y deli,und,18,290,,Oscar Mayer
+Salchichas Ball Park 15 oz,Embutidos y deli,und,18,330,,Ball Park
+Salchichas de pavo (paquete),Embutidos y deli,und,18,150,,
+Salchichas para hot dog jumbo (paquete),Embutidos y deli,und,18,190,,
+Salchichas cóctel (paquete),Embutidos y deli,und,18,120,,
+Hot dog (unidad),Embutidos y deli,und,18,20,,
+Salchichón (libra),Embutidos y deli,libra,18,180,,
+Pepperoni (libra),Embutidos y deli,libra,18,350,,
+Pepperoni en lascas 6 oz,Embutidos y deli,und,18,230,,
+Queso de cabeza (libra),Embutidos y deli,libra,18,150,,
+Morcilla (libra),Embutidos y deli,libra,18,160,,
+Butifarra (libra),Embutidos y deli,libra,18,200,,
+Paté de jamón (pote),Embutidos y deli,und,18,120,,
+Mortadela con aceitunas (libra),Embutidos y deli,libra,18,170,,
+Jamonada (libra),Embutidos y deli,libra,18,130,,
+Lascas de pavo y queso (combo),Embutidos y deli,und,18,330,,
+Salami Induveca Súper Especial de pavo (libra),Embutidos y deli,libra,18,240,,Induveca
+Salami Induveca Súper Especial (media),Embutidos y deli,und,18,190,,Induveca
+Salami Don Pedro (media),Embutidos y deli,und,18,140,,Don Pedro
+Jamón cocido Induveca en lascas 8 oz,Embutidos y deli,und,18,190,,Induveca
+Salchichas Induveca jumbo (paquete),Embutidos y deli,und,18,170,,Induveca
+Longaniza Induveca (paquete),Embutidos y deli,und,18,230,,Induveca
+Morcilla (unidad),Embutidos y deli,und,18,90,,
+Salchichas de pollo (paquete familiar),Embutidos y deli,und,18,260,,
+Chorizo para asar (paquete),Embutidos y deli,und,18,260,,
+Pasta de salami para untar,Embutidos y deli,und,18,150,,
+Jamón de pavo ahumado entero (libra),Embutidos y deli,libra,18,270,,
+Carne de res para guisar (libra),Carnes de res y cerdo,libra,exento,220,,
+Carne molida de res (libra),Carnes de res y cerdo,libra,exento,230,,
+Carne molida especial (libra),Carnes de res y cerdo,libra,exento,260,,
+Carne molida mixta (libra),Carnes de res y cerdo,libra,exento,200,,
+Bistec de res (libra),Carnes de res y cerdo,libra,exento,260,,
+Bistec de palomilla (libra),Carnes de res y cerdo,libra,exento,280,,
+Costilla de res (libra),Carnes de res y cerdo,libra,exento,200,,
+Falda de res (libra),Carnes de res y cerdo,libra,exento,230,,
+Pecho de res (libra),Carnes de res y cerdo,libra,exento,210,,
+Lomo de res (libra),Carnes de res y cerdo,libra,exento,450,,
+Filete de res (libra),Carnes de res y cerdo,libra,exento,550,,
+Churrasco (libra),Carnes de res y cerdo,libra,exento,520,,
+Ribeye (libra),Carnes de res y cerdo,libra,exento,580,,
+New York steak (libra),Carnes de res y cerdo,libra,exento,560,,
+T-bone (libra),Carnes de res y cerdo,libra,exento,480,,
+Picaña (libra),Carnes de res y cerdo,libra,exento,480,,
+Punta de solomillo (libra),Carnes de res y cerdo,libra,exento,420,,
+Masa de res (libra),Carnes de res y cerdo,libra,exento,260,,
+Cola de res/rabo (libra),Carnes de res y cerdo,libra,exento,260,,
+Hígado de res (libra),Carnes de res y cerdo,libra,exento,130,,
+Mondongo (libra),Carnes de res y cerdo,libra,exento,150,,
+Patas de res (libra),Carnes de res y cerdo,libra,exento,90,,
+Lengua de res (libra),Carnes de res y cerdo,libra,exento,260,,
+Hueso de res para sopa (libra),Carnes de res y cerdo,libra,exento,80,,
+Pata de vaca para sancocho (libra),Carnes de res y cerdo,libra,exento,100,,
+Masa de cerdo (libra),Carnes de res y cerdo,libra,exento,200,,
+Chuleta de cerdo (libra),Carnes de res y cerdo,libra,exento,200,,
+Chuleta de cerdo fina (libra),Carnes de res y cerdo,libra,exento,220,,
+Costilla de cerdo (libra),Carnes de res y cerdo,libra,exento,190,,
+Costilla de cerdo BBQ (libra),Carnes de res y cerdo,libra,18,240,,
+Pierna de cerdo (libra),Carnes de res y cerdo,libra,exento,180,,
+Pernil de cerdo entero (libra),Carnes de res y cerdo,libra,exento,170,,
+Lomo de cerdo (libra),Carnes de res y cerdo,libra,exento,260,,
+Masa de cerdo molida (libra),Carnes de res y cerdo,libra,exento,210,,
+Patas de cerdo (libra),Carnes de res y cerdo,libra,exento,90,,
+Cuero de cerdo (libra),Carnes de res y cerdo,libra,exento,100,,
+Tocino fresco (libra),Carnes de res y cerdo,libra,exento,160,,
+Chicharrón de cerdo (libra),Carnes de res y cerdo,libra,18,300,,
+Cerdo para asar (libra),Carnes de res y cerdo,libra,exento,180,,
+Chivo (libra),Carnes de res y cerdo,libra,exento,280,,
+Chivo picado (libra),Carnes de res y cerdo,libra,exento,290,,
+Cordero (libra),Carnes de res y cerdo,libra,exento,380,,
+Conejo (libra),Carnes de res y cerdo,libra,exento,260,,
+Carne de res marinada (libra),Carnes de res y cerdo,libra,18,270,,
+Hamburguesas de res (paquete de 4),Carnes de res y cerdo,und,18,330,,
+Hamburguesas de res (paquete de 8),Carnes de res y cerdo,und,18,600,,
+Carne para pinchos (libra),Carnes de res y cerdo,libra,18,280,,
+Bistec empanizado (libra),Carnes de res y cerdo,libra,18,290,,
+Carne de res en tiras (libra),Carnes de res y cerdo,libra,exento,260,,
+Albóndigas de res (libra),Carnes de res y cerdo,libra,18,260,,
+Carne de res para sopa con hueso (libra),Carnes de res y cerdo,libra,exento,170,,
+Carne de res para picadillo (libra),Carnes de res y cerdo,libra,exento,240,,
+Carne de res para asar (libra),Carnes de res y cerdo,libra,exento,300,,
+Bola de res (libra),Carnes de res y cerdo,libra,exento,260,,
+Cañada de res (libra),Carnes de res y cerdo,libra,exento,260,,
+Chuletón de res (libra),Carnes de res y cerdo,libra,exento,420,,
+Arrachera / entraña (libra),Carnes de res y cerdo,libra,exento,520,,
+Tasajo (libra),Carnes de res y cerdo,libra,exento,350,,
+Corazón de res (libra),Carnes de res y cerdo,libra,exento,140,,
+Riñón de res (libra),Carnes de res y cerdo,libra,exento,130,,
+Sesos de res (libra),Carnes de res y cerdo,libra,exento,180,,
+Tripa de cerdo (libra),Carnes de res y cerdo,libra,exento,120,,
+Hígado de cerdo (libra),Carnes de res y cerdo,libra,exento,110,,
+Oreja de cerdo (libra),Carnes de res y cerdo,libra,exento,110,,
+Cabeza de cerdo (libra),Carnes de res y cerdo,libra,exento,90,,
+Lechón asado (libra),Carnes de res y cerdo,libra,18,380,,
+Chuletas de cerdo ahumadas en bandeja,Carnes de res y cerdo,und,18,330,,
+Masa de cerdo para guisar (bandeja 3 lb),Carnes de res y cerdo,und,exento,580,,
+Carne molida de res (bandeja 3 lb),Carnes de res y cerdo,und,exento,660,,
+Carne molida 80/20 1 lb,Carnes de res y cerdo,und,exento,270,,
+Carne molida 90/10 1 lb,Carnes de res y cerdo,und,exento,320,,
+Chivo guisado listo (libra),Carnes de res y cerdo,libra,18,380,,
+Pollo entero (libra),Pollo y aves,libra,exento,85,,
+Pollo entero fresco Pollo Cibao (libra),Pollo y aves,libra,exento,90,,Pollo Cibao
+Pechuga de pollo (libra),Pollo y aves,libra,exento,130,,
+Pechuga de pollo deshuesada (libra),Pollo y aves,libra,exento,170,,
+Filete de pechuga de pollo (libra),Pollo y aves,libra,exento,180,,
+Muslos de pollo (libra),Pollo y aves,libra,exento,85,,
+Muslos de pollo deshuesados (libra),Pollo y aves,libra,exento,140,,
+Encuentros de pollo (libra),Pollo y aves,libra,exento,90,,
+Piernas de pollo (libra),Pollo y aves,libra,exento,90,,
+Alitas de pollo (libra),Pollo y aves,libra,exento,110,,
+Patas de pollo (libra),Pollo y aves,libra,exento,40,,
+Menudos de pollo (libra),Pollo y aves,libra,exento,60,,
+Hígado de pollo (libra),Pollo y aves,libra,exento,70,,
+Mollejas de pollo (libra),Pollo y aves,libra,exento,80,,
+Pescuezos de pollo (libra),Pollo y aves,libra,exento,40,,
+Carcasa de pollo (libra),Pollo y aves,libra,exento,35,,
+Pollo picado para guisar (libra),Pollo y aves,libra,exento,90,,
+Pollo molido (libra),Pollo y aves,libra,exento,150,,
+Pollo marinado (libra),Pollo y aves,libra,18,120,,
+Pechuga de pollo empanizada (libra),Pollo y aves,libra,18,220,,
+Pollo entero congelado (unidad),Pollo y aves,und,exento,520,,
+Muslos de pollo congelados 3 lb,Pollo y aves,und,exento,330,,
+Alitas de pollo congeladas 3 lb,Pollo y aves,und,exento,420,,
+Pechugas de pollo congeladas 3 lb,Pollo y aves,und,exento,520,,
+Gallina criolla (unidad),Pollo y aves,und,exento,650,,
+Pollo criollo (unidad),Pollo y aves,und,exento,550,,
+Pavo entero congelado (libra),Pollo y aves,libra,exento,160,,
+Pechuga de pavo (libra),Pollo y aves,libra,exento,220,,
+Muslos de pavo (libra),Pollo y aves,libra,exento,140,,
+Pavo molido 1 lb,Pollo y aves,und,exento,260,,
+Pato (libra),Pollo y aves,libra,exento,260,,
+Codornices (paquete),Pollo y aves,und,exento,380,,
+Gallina de Guinea (unidad),Pollo y aves,und,exento,650,,
+Pollo horneado (unidad),Pollo y aves,und,18,650,,
+Pollo asado (medio),Pollo y aves,und,18,350,,
+Pollo frito (pieza),Pollo y aves,und,18,110,,
+Pollo entero sin menudos (libra),Pollo y aves,libra,exento,90,,
+Pollo deshuesado entero (libra),Pollo y aves,libra,exento,160,,
+Cuartos traseros de pollo (libra),Pollo y aves,libra,exento,80,,
+Pechuga de pollo con hueso sin piel (libra),Pollo y aves,libra,exento,150,,
+Muslos de pollo sin piel (libra),Pollo y aves,libra,exento,110,,
+Alitas de pollo adobadas (libra),Pollo y aves,libra,18,130,,
+Pinchos de pollo (libra),Pollo y aves,libra,18,190,,
+Pollo para sopa (libra),Pollo y aves,libra,exento,70,,
+Pechuga de pollo en cubos (libra),Pollo y aves,libra,exento,180,,
+Pollo en piezas (bandeja familiar 5 lb),Pollo y aves,und,exento,480,,
+Muslos de pollo (bandeja familiar 5 lb),Pollo y aves,und,exento,430,,
+Alitas de pollo (bandeja 3 lb),Pollo y aves,und,exento,340,,
+Higaditos de pollo (bandeja 1 lb),Pollo y aves,und,exento,80,,
+Chicharrón de pollo (libra),Pollo y aves,libra,18,260,,
+Pollo guisado listo (libra),Pollo y aves,libra,18,250,,
+Gallina vieja para sopa (unidad),Pollo y aves,und,exento,550,,
+Pavo ahumado entero (libra),Pollo y aves,libra,18,220,,
+Jamón de pavo navideño (libra),Pollo y aves,libra,18,300,,
+Pescado fresco (libra),Pescados y mariscos,libra,exento,200,,
+Chillo (libra),Pescados y mariscos,libra,exento,380,,
+Mero (libra),Pescados y mariscos,libra,exento,360,,
+Dorado (libra),Pescados y mariscos,libra,exento,320,,
+Carite (libra),Pescados y mariscos,libra,exento,300,,
+Colirrubia (libra),Pescados y mariscos,libra,exento,300,,
+Tilapia entera (libra),Pescados y mariscos,libra,exento,160,,
+Filete de tilapia (libra),Pescados y mariscos,libra,exento,230,,
+Filete de merluza (libra),Pescados y mariscos,libra,exento,220,,
+Filete de basa (libra),Pescados y mariscos,libra,exento,190,,
+Filete de salmón (libra),Pescados y mariscos,libra,exento,650,,
+Salmón ahumado 4 oz,Pescados y mariscos,und,18,380,,
+Atún fresco (libra),Pescados y mariscos,libra,exento,380,,
+Pargo (libra),Pescados y mariscos,libra,exento,360,,
+Sardinas frescas (libra),Pescados y mariscos,libra,exento,120,,
+Jurel (libra),Pescados y mariscos,libra,exento,150,,
+Bacalao seco (libra),Pescados y mariscos,libra,exento,450,,
+Bacalao desalado (libra),Pescados y mariscos,libra,exento,480,,
+Arenque ahumado (libra),Pescados y mariscos,libra,18,300,,
+Arenque ahumado (paquete),Pescados y mariscos,und,18,150,,
+Camarones medianos (libra),Pescados y mariscos,libra,exento,420,,
+Camarones grandes (libra),Pescados y mariscos,libra,exento,550,,
+Camarones pelados congelados 1 lb,Pescados y mariscos,und,exento,480,,
+Camarones precocidos 1 lb,Pescados y mariscos,und,exento,520,,
+Langosta (libra),Pescados y mariscos,libra,exento,1100,,
+Langostinos (libra),Pescados y mariscos,libra,exento,650,,
+Lambí (libra),Pescados y mariscos,libra,exento,550,,
+Pulpo (libra),Pescados y mariscos,libra,exento,480,,
+Calamares (libra),Pescados y mariscos,libra,exento,330,,
+Anillos de calamar congelados 1 lb,Pescados y mariscos,und,exento,330,,
+Mejillones congelados 1 lb,Pescados y mariscos,und,exento,300,,
+Almejas (libra),Pescados y mariscos,libra,exento,300,,
+Cangrejos (libra),Pescados y mariscos,libra,exento,250,,
+Mariscos mixtos congelados 1 lb,Pescados y mariscos,und,exento,380,,
+Palitos de cangrejo (surimi) 1 lb,Pescados y mariscos,und,18,260,,
+Filete de pescado empanizado congelado,Pescados y mariscos,und,18,330,,
+Deditos de pescado congelados,Pescados y mariscos,und,18,300,,
+Croquetas de bacalao congeladas,Pescados y mariscos,und,18,280,,
+Filete de dorado (libra),Pescados y mariscos,libra,exento,380,,
+Filete de mero (libra),Pescados y mariscos,libra,exento,450,,
+Filete de chillo (libra),Pescados y mariscos,libra,exento,480,,
+Filete de bacalao fresco (libra),Pescados y mariscos,libra,exento,420,,
+Filete de pescado blanco congelado 2 lb,Pescados y mariscos,und,exento,420,,
+Filete de tilapia congelado 2 lb,Pescados y mariscos,und,exento,420,,
+Salmón entero (libra),Pescados y mariscos,libra,exento,550,,
+Lomitos de atún congelados 1 lb,Pescados y mariscos,und,exento,420,,
+Pescado salado (libra),Pescados y mariscos,libra,exento,280,,
+Bacalao en lascas sin espinas 1 lb,Pescados y mariscos,und,exento,560,,
+Tiburón seco / cazón (libra),Pescados y mariscos,libra,exento,300,,
+Camarones jumbo (libra),Pescados y mariscos,libra,exento,680,,
+Camarones con cabeza (libra),Pescados y mariscos,libra,exento,380,,
+Langosta en cola congelada (unidad),Pescados y mariscos,und,exento,950,,
+Cangrejo azul (unidad),Pescados y mariscos,und,exento,120,,
+Chicharrón de pescado (libra),Pescados y mariscos,libra,18,320,,
+Ceviche de camarones (envase),Pescados y mariscos,und,18,380,,
+Ensalada de pulpo (envase),Pescados y mariscos,und,18,420,,
+Papas fritas congeladas 2 lb,Congelados,und,18,260,,
+Papas fritas congeladas 5 lb,Congelados,und,18,560,,
+Papas fritas McCain 32 oz,Congelados,und,18,330,,McCain
+Papas fritas onduladas 32 oz,Congelados,und,18,330,,
+Papas hash brown congeladas,Congelados,und,18,280,,
+Papas en cascos congeladas 2 lb,Congelados,und,18,290,,
+Plátanos maduros fritos congelados,Congelados,und,18,230,,
+Tostones congelados 2 lb,Congelados,und,18,240,,
+Yuca congelada 2 lb,Congelados,und,exento,180,,
+Vegetales mixtos congelados 1 lb,Congelados,und,18,160,,
+Brócoli congelado 1 lb,Congelados,und,18,180,,
+Coliflor congelada 1 lb,Congelados,und,18,180,,
+Maíz en grano congelado 1 lb,Congelados,und,18,150,,
+Petit pois congelados 1 lb,Congelados,und,18,150,,
+Espinacas congeladas 1 lb,Congelados,und,18,170,,
+Habichuelas tiernas congeladas 1 lb,Congelados,und,18,160,,
+Vegetales para stir fry congelados,Congelados,und,18,220,,
+Frutas mixtas congeladas 1 lb,Congelados,und,18,260,,
+Fresas congeladas 1 lb,Congelados,und,18,260,,
+Pulpa de chinola congelada (paquete),Congelados,und,18,90,,
+Pulpa de guanábana congelada (paquete),Congelados,und,18,110,,
+Pulpa de mango congelada (paquete),Congelados,und,18,90,,
+Pulpa de tamarindo congelada (paquete),Congelados,und,18,80,,
+Pulpa de fresa congelada (paquete),Congelados,und,18,110,,
+Pulpa de piña congelada (paquete),Congelados,und,18,80,,
+Pulpa de zapote congelada (paquete),Congelados,und,18,110,,
+Nuggets de pollo congelados 2 lb,Congelados,und,18,420,,
+Nuggets de pollo Tyson 32 oz,Congelados,und,18,520,,Tyson
+Tenders de pollo empanizados 2 lb,Congelados,und,18,480,,
+Alitas búfalo congeladas 2 lb,Congelados,und,18,520,,
+Croquetas de pollo congeladas,Congelados,und,18,260,,
+Pastelitos de carne congelados (paquete 12),Congelados,und,18,280,,
+Pastelitos de pollo congelados (paquete 12),Congelados,und,18,280,,
+Pastelitos de queso congelados (paquete 12),Congelados,und,18,260,,
+Quipes congelados (paquete 12),Congelados,und,18,300,,
+Empanadas de carne congeladas (paquete),Congelados,und,18,300,,
+Pizza congelada de queso,Congelados,und,18,330,,
+Pizza congelada de pepperoni,Congelados,und,18,360,,
+Pizza congelada DiGiorno,Congelados,und,18,550,,DiGiorno
+Mini pizzas congeladas (caja),Congelados,und,18,280,,
+Lasaña congelada,Congelados,und,18,420,,
+Burritos congelados (paquete),Congelados,und,18,330,,
+Waffles congelados Eggo,Congelados,und,18,260,,Eggo
+Panqueques congelados,Congelados,und,18,260,,
+Pan de ajo congelado,Congelados,und,18,220,,
+Masa para pastelitos (discos),Congelados,und,18,130,,
+Masa para empanadas Goya (discos),Congelados,und,18,150,,Goya
+Masa de hojaldre congelada,Congelados,und,18,260,,
+Pasteles en hoja (unidad),Congelados,und,18,90,,
+Pasteles en hoja (paquete de 6),Congelados,und,18,500,,
+Bollitos de yuca congelados,Congelados,und,18,220,,
+Hamburguesas de pollo congeladas,Congelados,und,18,330,,
+Helado Bon (galón),Congelados,und,18,560,,Bon
+Helado Bon (1/2 galón),Congelados,und,18,330,,Bon
+Helado Bon (pinta),Congelados,und,18,170,,Bon
+Helado Bon (vaso),Congelados,und,18,50,,Bon
+Helado Bon (paleta),Congelados,und,18,50,,Bon
+Helado Bon (barquilla),Congelados,und,18,70,,Bon
+Helado Bon de ron con pasas (1/2 galón),Congelados,und,18,340,,Bon
+Helado Bon de chocolate (1/2 galón),Congelados,und,18,330,,Bon
+Helado Bon de vainilla (1/2 galón),Congelados,und,18,330,,Bon
+Helado Bon de fresa (1/2 galón),Congelados,und,18,330,,Bon
+Helado Bon de mantecado (1/2 galón),Congelados,und,18,330,,Bon
+Helado Bon de coco (1/2 galón),Congelados,und,18,340,,Bon
+Helado Bon de cookies and cream (1/2 galón),Congelados,und,18,350,,Bon
+Helado Nestlé (1/2 galón),Congelados,und,18,320,,Nestlé
+Helado Häagen-Dazs (pinta),Congelados,und,18,480,,Häagen-Dazs
+Helado Ben & Jerry's (pinta),Congelados,und,18,480,,Ben & Jerry's
+Helado (vaso),Congelados,und,18,50,,
+Helado (galón),Congelados,und,18,450,,
+Paletas de agua (unidad),Congelados,und,18,25,,
+Frío frío (unidad),Congelados,und,18,20,,
+Sándwich de helado (unidad),Congelados,und,18,70,,
+Conos de helado (caja),Congelados,und,18,130,,
+Hielo (funda pequeña),Congelados,und,18,40,,
+Hielo (funda grande),Congelados,und,18,80,,
+Hielo en cubos 10 lb,Congelados,und,18,120,,
+Aguacate (unidad),Frutas,und,exento,60,,
+Aguacate grande (unidad),Frutas,und,exento,90,,
+Aguacate hass (unidad),Frutas,und,exento,80,,
+Limón (unidad),Frutas,und,exento,8,,
+Limón (libra),Frutas,libra,exento,60,,
+Limón persa (libra),Frutas,libra,exento,70,,
+Naranja (unidad),Frutas,und,exento,15,,
+Naranja dulce (libra),Frutas,libra,exento,35,,
+Naranja agria (unidad),Frutas,und,exento,10,,
+Mandarina (unidad),Frutas,und,exento,15,,
+Toronja (unidad),Frutas,und,exento,30,,
+Chinola (unidad),Frutas,und,exento,20,,
+Chinola (libra),Frutas,libra,exento,50,,
+Lechosa (libra),Frutas,libra,exento,35,,
+Lechosa (unidad),Frutas,und,exento,120,,
+Piña (unidad),Frutas,und,exento,100,,
+Piña golden (unidad),Frutas,und,exento,180,,
+Guineo maduro (unidad),Frutas,und,exento,8,,
+Guineo maduro (mano),Frutas,und,exento,90,,
+Manzana roja (unidad),Frutas,und,exento,35,,
+Manzana verde (unidad),Frutas,und,exento,35,,
+Manzana roja (libra),Frutas,libra,exento,110,,
+Manzana verde (libra),Frutas,libra,exento,110,,
+Manzana gala (libra),Frutas,libra,exento,120,,
+Pera (unidad),Frutas,und,exento,40,,
+Pera (libra),Frutas,libra,exento,120,,
+Uvas (libra),Frutas,libra,exento,180,,
+Uvas verdes sin semilla (libra),Frutas,libra,exento,190,,
+Uvas rojas sin semilla (libra),Frutas,libra,exento,190,,
+Mango (unidad),Frutas,und,exento,40,,
+Mango banilejo (unidad),Frutas,und,exento,35,,
+Mango (libra),Frutas,libra,exento,50,,
+Sandía (libra),Frutas,libra,exento,25,,
+Sandía (unidad),Frutas,und,exento,280,,
+Melón (unidad),Frutas,und,exento,120,,
+Melón (libra),Frutas,libra,exento,40,,
+Coco seco (unidad),Frutas,und,exento,60,,
+Coco de agua (unidad),Frutas,und,exento,70,,
+Fresas (paquete),Frutas,und,exento,250,,
+Arándanos (paquete),Frutas,und,exento,330,,
+Frambuesas (paquete),Frutas,und,exento,380,,
+Kiwi (unidad),Frutas,und,exento,40,,
+Durazno (unidad),Frutas,und,exento,45,,
+Ciruela (unidad),Frutas,und,exento,40,,
+Guayaba (libra),Frutas,libra,exento,60,,
+Guanábana (libra),Frutas,libra,exento,90,,
+Zapote (unidad),Frutas,und,exento,80,,
+Níspero (libra),Frutas,libra,exento,60,,
+Tamarindo (libra),Frutas,libra,exento,70,,
+Cereza (libra),Frutas,libra,exento,450,,
+Granada (unidad),Frutas,und,exento,150,,
+Carambola (unidad),Frutas,und,exento,40,,
+Caimito (libra),Frutas,libra,exento,60,,
+Jagua (unidad),Frutas,und,exento,30,,
+Mamón (libra),Frutas,libra,exento,60,,
+Limoncillo (libra),Frutas,libra,exento,50,,
+Higo (paquete),Frutas,und,exento,330,,
+Dátiles 8 oz,Frutas,und,18,280,,
+Frutas picadas (vaso),Frutas,und,18,120,,
+Ensalada de frutas (envase),Frutas,und,18,220,,
+Bananas (libra),Frutas,libra,exento,35,,
+Guineíto niño (mano),Frutas,und,exento,90,,
+Acerola (libra),Frutas,libra,exento,70,,
+Uva de playa (libra),Frutas,libra,exento,60,,
+Pitahaya (unidad),Frutas,und,exento,120,,
+Maracuyá amarilla (libra),Frutas,libra,exento,60,,
+Tomate (libra),Vegetales y víveres,libra,exento,50,,
+Tomate de ensalada (libra),Vegetales y víveres,libra,exento,55,,
+Tomate barceló (libra),Vegetales y víveres,libra,exento,50,,
+Tomate cherry (paquete),Vegetales y víveres,und,exento,150,,
+Cebolla roja (libra),Vegetales y víveres,libra,exento,60,,
+Cebolla blanca (libra),Vegetales y víveres,libra,exento,60,,
+Cebolla amarilla (libra),Vegetales y víveres,libra,exento,55,,
+Cebollín (mazo),Vegetales y víveres,und,exento,20,,
+Puerro (unidad),Vegetales y víveres,und,exento,50,,
+Ajo (cabeza),Vegetales y víveres,und,exento,15,,
+Ajo (libra),Vegetales y víveres,libra,exento,150,,
+Ají cubanela (libra),Vegetales y víveres,libra,exento,60,,
+Ají morrón rojo (libra),Vegetales y víveres,libra,exento,90,,
+Ají morrón verde (libra),Vegetales y víveres,libra,exento,70,,
+Ají morrón amarillo (libra),Vegetales y víveres,libra,exento,110,,
+Ají gustoso (libra),Vegetales y víveres,libra,exento,60,,
+Ají picante (libra),Vegetales y víveres,libra,exento,80,,
+Cilantro (mazo),Vegetales y víveres,und,exento,15,,
+Cilantrico (mazo),Vegetales y víveres,und,exento,15,,
+Perejil (mazo),Vegetales y víveres,und,exento,20,,
+Apio (mazo),Vegetales y víveres,und,exento,30,,
+Albahaca (mazo),Vegetales y víveres,und,exento,40,,
+Hierbabuena (mazo),Vegetales y víveres,und,exento,25,,
+Orégano poleo (mazo),Vegetales y víveres,und,exento,20,,
+Lechuga (unidad),Vegetales y víveres,und,exento,50,,
+Lechuga romana (unidad),Vegetales y víveres,und,exento,70,,
+Lechuga repollada (unidad),Vegetales y víveres,und,exento,60,,
+Ensalada verde mixta (paquete),Vegetales y víveres,und,18,180,,
+Espinaca (mazo),Vegetales y víveres,und,exento,60,,
+Repollo (libra),Vegetales y víveres,libra,exento,30,,
+Repollo morado (libra),Vegetales y víveres,libra,exento,45,,
+Zanahoria (libra),Vegetales y víveres,libra,exento,40,,
+Pepino (unidad),Vegetales y víveres,und,exento,20,,
+Berenjena (libra),Vegetales y víveres,libra,exento,40,,
+Tayota (unidad),Vegetales y víveres,und,exento,20,,
+Remolacha (libra),Vegetales y víveres,libra,exento,45,,
+Brócoli (libra),Vegetales y víveres,libra,exento,90,,
+Coliflor (libra),Vegetales y víveres,libra,exento,80,,
+Molondrón (libra),Vegetales y víveres,libra,exento,60,,
+Habichuelas tiernas (libra),Vegetales y víveres,libra,exento,60,,
+Mazorca de maíz (unidad),Vegetales y víveres,und,exento,25,,
+Calabacín (libra),Vegetales y víveres,libra,exento,60,,
+Champiñones frescos (paquete),Vegetales y víveres,und,exento,180,,
+Rábano (mazo),Vegetales y víveres,und,exento,40,,
+Jengibre (libra),Vegetales y víveres,libra,exento,120,,
+Auyama (libra),Vegetales y víveres,libra,exento,30,,
+Papa (libra),Vegetales y víveres,libra,exento,40,,
+Papa roja (libra),Vegetales y víveres,libra,exento,45,,
+Papa (funda 5 lb),Vegetales y víveres,und,exento,190,,
+Plátano verde (unidad),Vegetales y víveres,und,exento,20,,
+Plátano maduro (unidad),Vegetales y víveres,und,exento,20,,
+Plátano verde (mano de 10),Vegetales y víveres,und,exento,190,,
+Guineo verde (unidad),Vegetales y víveres,und,exento,8,,
+Guineo verde (mano),Vegetales y víveres,und,exento,80,,
+Rulo (unidad),Vegetales y víveres,und,exento,10,,
+Yuca (libra),Vegetales y víveres,libra,exento,30,,
+Batata (libra),Vegetales y víveres,libra,exento,30,,
+Batata morada (libra),Vegetales y víveres,libra,exento,35,,
+Ñame (libra),Vegetales y víveres,libra,exento,50,,
+Yautía blanca (libra),Vegetales y víveres,libra,exento,45,,
+Yautía coco (libra),Vegetales y víveres,libra,exento,50,,
+Yautía amarilla (libra),Vegetales y víveres,libra,exento,50,,
+Mapuey (libra),Vegetales y víveres,libra,exento,50,,
+Malanga (libra),Vegetales y víveres,libra,exento,50,,
+Fruta de pan (unidad),Vegetales y víveres,und,exento,60,,
+Verduras para sancocho (paquete),Vegetales y víveres,und,exento,120,,
+Sazón verde para sancocho (paquete),Vegetales y víveres,und,exento,40,,
+Pan de agua (unidad),Panadería,und,exento,10,,
+Pan sobao (unidad),Panadería,und,exento,10,,
+Pan francés (unidad),Panadería,und,exento,25,,
+Pan de agua (funda de 10),Panadería,und,exento,90,,
+Pan sobao (funda de 10),Panadería,und,exento,90,,
+Pan de maíz (unidad),Panadería,und,exento,60,,
+Pan de coco (unidad),Panadería,und,exento,30,,
+Pan integral (funda),Panadería,und,exento,110,,
+Pan de molde blanco,Panadería,und,exento,120,,
+Pan de molde blanco grande,Panadería,und,exento,150,,
+Pan de molde integral,Panadería,und,exento,140,,
+Pan de molde Bimbo blanco,Panadería,und,exento,160,,Bimbo
+Pan de molde Bimbo integral,Panadería,und,exento,175,,Bimbo
+Pan de molde Holsum blanco,Panadería,und,exento,150,,Holsum
+Pan de molde Holsum integral,Panadería,und,exento,165,,Holsum
+Pan de molde multigrano,Panadería,und,exento,185,,
+Pan de molde sin corteza,Panadería,und,exento,180,,
+Pan de hamburguesa (paquete),Panadería,und,exento,110,,
+Pan de hot dog (paquete),Panadería,und,exento,110,,
+Pan de hamburguesa Bimbo (paquete),Panadería,und,exento,150,,Bimbo
+Pan de hot dog Bimbo (paquete),Panadería,und,exento,150,,Bimbo
+Pan pita (paquete),Panadería,und,exento,150,,
+Pan árabe (paquete),Panadería,und,exento,140,,
+Pan de ajo (unidad),Panadería,und,18,130,,
+Pan brioche (paquete),Panadería,und,exento,220,,
+Baguette (unidad),Panadería,und,exento,70,,
+Croissants (paquete de 4),Panadería,und,18,220,,
+Casabe (unidad),Panadería,und,exento,60,,
+Casabe con ajo (unidad),Panadería,und,exento,70,,
+Casabito (paquete),Panadería,und,18,90,,
+Tortillas de harina (paquete),Panadería,und,18,160,,
+Tortillas de harina grandes (paquete),Panadería,und,18,220,,
+Tortillas de maíz (paquete),Panadería,und,18,150,,
+Tostadas (paquete),Panadería,und,18,110,,
+Pan tostado (paquete),Panadería,und,18,130,,
+Pan rallado 15 oz,Panadería,und,18,110,,
+Pan rallado sazonado 15 oz,Panadería,und,18,120,,
+Galleta del país (unidad),Panadería,und,18,10,,
+Bizcocho dominicano (libra),Panadería,libra,18,500,,
+Bizcocho (pedazo),Panadería,und,18,60,,
+Bizcocho de chocolate (pedazo),Panadería,und,18,70,,
+Bizcocho entero (2 lb),Panadería,und,18,1100,,
+Panqué (unidad),Panadería,und,18,40,,
+Panqué de pasas (unidad),Panadería,und,18,45,,
+Panetela (paquete),Panadería,und,18,90,,
+Donas (unidad),Panadería,und,18,40,,
+Donas glaseadas (caja de 6),Panadería,und,18,280,,
+Muffin (unidad),Panadería,und,18,60,,
+Muffins de arándano (paquete de 4),Panadería,und,18,260,,
+Brownie (unidad),Panadería,und,18,60,,
+Pastelito de guayaba (unidad),Panadería,und,18,40,,
+Pastelito de queso (unidad),Panadería,und,18,40,,
+Pastelito de pollo (unidad),Panadería,und,18,45,,
+Pastelito de carne (unidad),Panadería,und,18,45,,
+Empanada de pollo (unidad),Panadería,und,18,60,,
+Quipe (unidad),Panadería,und,18,45,,
+Bollito de yuca (unidad),Panadería,und,18,30,,
+Croqueta de pollo (unidad),Panadería,und,18,30,,
+Sándwich de jamón y queso,Panadería,und,18,150,,
+Pan con salami,Panadería,und,18,80,,
+Cachitos de jamón (unidad),Panadería,und,18,40,,
+Pan de leche (paquete),Panadería,und,exento,120,,
+Pan de queso (unidad),Panadería,und,18,35,,
+Pan de batata (unidad),Panadería,und,18,60,,
+Pan de pasas (unidad),Panadería,und,18,60,,
+Roscas (paquete),Panadería,und,18,90,,
+Mantecaditos (paquete),Panadería,und,18,90,,
+Besitos de coco (paquete),Panadería,und,18,90,,
+Suspiros (paquete),Panadería,und,18,80,,
+Bizcocho de cumpleaños (encargo),Panadería,und,18,,,
+Avena en hojuelas (libra),Desayuno y cereales,libra,exento,60,,
+Avena Quaker (lata 18 oz),Desayuno y cereales,und,exento,180,,Quaker
+Avena Quaker (lata 42 oz),Desayuno y cereales,und,exento,380,,Quaker
+Avena Quaker instantánea (caja de sobres),Desayuno y cereales,und,18,280,,Quaker
+Avena Quaker (funda 400 g),Desayuno y cereales,und,exento,140,,Quaker
+Avena Quaker 1 minuto 18 oz,Desayuno y cereales,und,exento,190,,Quaker
+Avena Quaker en hojuelas 2 lb,Desayuno y cereales,und,exento,260,,Quaker
+Avena instantánea (sobre),Desayuno y cereales,und,18,25,,
+Avena molida (funda),Desayuno y cereales,und,exento,90,,
+Avena con canela lista (botella),Desayuno y cereales,und,18,60,,
+Harina de negrito (caja),Desayuno y cereales,und,18,75,,
+Crema de maíz (caja),Desayuno y cereales,und,18,75,,
+Crema de arroz (caja),Desayuno y cereales,und,18,85,,
+Cream of Wheat 14 oz,Desayuno y cereales,und,18,280,,Cream of Wheat
+Maizena para atol (caja),Desayuno y cereales,und,18,90,,Maizena
+Nestum de trigo 300 g,Desayuno y cereales,und,18,280,,Nestlé
+Granola 12 oz,Desayuno y cereales,und,18,330,,
+Granola con frutas 12 oz,Desayuno y cereales,und,18,350,,
+Barras de granola (caja de 6),Desayuno y cereales,und,18,250,,Nature Valley
+Barras de cereal (caja de 6),Desayuno y cereales,und,18,230,,Kellogg's
+Barra de granola (unidad),Desayuno y cereales,und,18,45,,
+Mermelada de fresa (frasco),Desayuno y cereales,und,18,180,,
+Mermelada de guayaba (frasco),Desayuno y cereales,und,18,170,,
+Mermelada de piña (frasco),Desayuno y cereales,und,18,170,,
+Mermelada de naranja (frasco),Desayuno y cereales,und,18,180,,
+Mermelada Smucker's de fresa 12 oz,Desayuno y cereales,und,18,260,,Smucker's
+Mermelada Smucker's de uva 12 oz,Desayuno y cereales,und,18,260,,Smucker's
+Mermelada de fresa Goya (frasco),Desayuno y cereales,und,18,190,,Goya
+Mermelada light (frasco),Desayuno y cereales,und,18,240,,
+Mantequilla de maní (frasco),Desayuno y cereales,und,18,250,,
+Mantequilla de maní Jif 16 oz,Desayuno y cereales,und,18,330,,Jif
+Mantequilla de maní Skippy 16 oz,Desayuno y cereales,und,18,330,,Skippy
+Mantequilla de maní con mermelada (frasco),Desayuno y cereales,und,18,300,,
+Crema de avellanas Nutella 13 oz,Desayuno y cereales,und,18,450,,Nutella
+Crema de avellanas Nutella 26 oz,Desayuno y cereales,und,18,780,,Nutella
+Dulce de leche untable (frasco),Desayuno y cereales,und,18,220,,
+Miel para panqueques (frasco),Desayuno y cereales,und,18,180,,
+Tortitas de arroz (paquete),Desayuno y cereales,und,18,150,,
+Pan de avena (paquete),Desayuno y cereales,und,18,160,,
+Cereal Corn Flakes (caja),Desayuno y cereales,und,18,280,,Kellogg's
+Cereal Corn Flakes grande (caja),Desayuno y cereales,und,18,420,,Kellogg's
+Cereal Zucaritas (caja),Desayuno y cereales,und,18,300,,Kellogg's
+Cereal Froot Loops (caja),Desayuno y cereales,und,18,320,,Kellogg's
+Cereal Choco Krispis (caja),Desayuno y cereales,und,18,320,,Kellogg's
+Cereal Special K (caja),Desayuno y cereales,und,18,380,,Kellogg's
+Cereal All-Bran (caja),Desayuno y cereales,und,18,360,,Kellogg's
+Cereal Rice Krispies (caja),Desayuno y cereales,und,18,310,,Kellogg's
+Cereal Corn Pops (caja),Desayuno y cereales,und,18,320,,Kellogg's
+Cereal Apple Jacks (caja),Desayuno y cereales,und,18,320,,Kellogg's
+Cereal Raisin Bran (caja),Desayuno y cereales,und,18,340,,Kellogg's
+Cereal Crunchy Nut (caja),Desayuno y cereales,und,18,360,,Kellogg's
+Cereal Cheerios (caja),Desayuno y cereales,und,18,330,,General Mills
+Cereal Cheerios miel y nueces (caja),Desayuno y cereales,und,18,350,,General Mills
+Cereal Lucky Charms (caja),Desayuno y cereales,und,18,360,,General Mills
+Cereal Cinnamon Toast Crunch (caja),Desayuno y cereales,und,18,360,,General Mills
+Cereal Trix (caja),Desayuno y cereales,und,18,340,,General Mills
+Cereal Cocoa Puffs (caja),Desayuno y cereales,und,18,340,,General Mills
+Cereal Chocapic (caja),Desayuno y cereales,und,18,300,,Nestlé
+Cereal Nesquik cereal (caja),Desayuno y cereales,und,18,300,,Nestlé
+Cereal Fitness (caja),Desayuno y cereales,und,18,340,,Nestlé
+Cereal Cap'n Crunch (caja),Desayuno y cereales,und,18,330,,Quaker
+Cereal Quaker Oatmeal Squares (caja),Desayuno y cereales,und,18,360,,Quaker
+Cereal de chocolate (caja),Desayuno y cereales,und,18,300,,
+Cereal de maíz (caja),Desayuno y cereales,und,18,250,,
+Cereal infantil de arroz (caja),Desayuno y cereales,und,18,200,,
+Cereal individual (caja pequeña),Desayuno y cereales,und,18,50,,
+Avena Quaker con canela instantánea (sobre),Desayuno y cereales,und,18,30,,Quaker
+Avena Quaker sabor fresa (sobres),Desayuno y cereales,und,18,280,,Quaker
+Avena en hojuelas Goya 14 oz,Desayuno y cereales,und,exento,130,,Goya
+Avena integral sin gluten 16 oz,Desayuno y cereales,und,exento,330,,
+Hojuelas de maíz (libra),Desayuno y cereales,libra,18,90,,
+Muesli 12 oz,Desayuno y cereales,und,18,380,,
+Barra de proteína (unidad),Desayuno y cereales,und,18,120,,
+Waffles listos (paquete),Desayuno y cereales,und,18,230,,
+Pancakes listos (paquete),Desayuno y cereales,und,18,230,,
+Crema de maní natural 16 oz,Desayuno y cereales,und,18,380,,
+Crema de almendras 12 oz,Desayuno y cereales,und,18,650,,
+Jalea de fresa Goya 18 oz,Desayuno y cereales,und,18,230,,Goya
+Mermelada de fresa Welch's 30 oz,Desayuno y cereales,und,18,380,,Welch's
+Miel de caña (botella),Desayuno y cereales,und,18,160,,
+Cereal Fruity Pebbles (caja),Desayuno y cereales,und,18,360,,Post
+Cereal Cocoa Pebbles (caja),Desayuno y cereales,und,18,360,,Post
+Cereal Honey Bunches of Oats (caja),Desayuno y cereales,und,18,380,,Post
+Cereal Frosted Flakes (caja grande),Desayuno y cereales,und,18,450,,Kellogg's
+Cereal Granola Kellogg's (caja),Desayuno y cereales,und,18,360,,Kellogg's
+Cereal Corn Flakes (bolsa 500 g),Desayuno y cereales,und,18,260,,
+Cereal Zucaritas (caja grande),Desayuno y cereales,und,18,450,,Kellogg's
+Cereal Chocapic (caja grande),Desayuno y cereales,und,18,420,,Nestlé
+Cereal infantil Nestlé Estrellitas (caja),Desayuno y cereales,und,18,300,,Nestlé
+Cereal sin azúcar (caja),Desayuno y cereales,und,18,330,,
+Café Santo Domingo 1 lb,"Café, té y chocolate",und,16,400,,Santo Domingo
+Café Santo Domingo 1/2 lb,"Café, té y chocolate",und,16,210,,Santo Domingo
+Café Santo Domingo 1/4 lb,"Café, té y chocolate",und,16,110,,Santo Domingo
+Café Santo Domingo 2 lb,"Café, té y chocolate",und,16,790,,Santo Domingo
+Café Santo Domingo 5 lb,"Café, té y chocolate",und,16,1950,,Santo Domingo
+Café Santo Domingo (sobrecito),"Café, té y chocolate",und,16,25,,Santo Domingo
+Café Santo Domingo en grano 1 lb,"Café, té y chocolate",und,16,430,,Santo Domingo
+Café Santo Domingo descafeinado 1/2 lb,"Café, té y chocolate",und,16,240,,Santo Domingo
+Café Santo Domingo Selecto 1/2 lb,"Café, té y chocolate",und,16,250,,Santo Domingo
+Café Santo Domingo en cápsulas (caja 10),"Café, té y chocolate",und,16,330,,Santo Domingo
+Café Monte Alto 1 lb,"Café, té y chocolate",und,16,420,,Monte Alto
+Café Monte Alto 1/2 lb,"Café, té y chocolate",und,16,220,,Monte Alto
+Café Monte Alto gourmet 1/2 lb,"Café, té y chocolate",und,16,280,,Monte Alto
+Café Kirkland 1/2 lb,"Café, té y chocolate",und,16,220,,Kirkland
+Café Kirkland 1 lb,"Café, té y chocolate",und,16,420,,Kirkland
+Café Barahona 1 lb,"Café, té y chocolate",und,16,410,,
+Café Jarabacoa gourmet 1 lb,"Café, té y chocolate",und,16,550,,
+Café Ramírez 1/2 lb,"Café, té y chocolate",und,16,230,,
+Café molido (libra),"Café, té y chocolate",libra,16,380,,
+Café en grano (libra),"Café, té y chocolate",libra,16,400,,
+Café instantáneo (frasco),"Café, té y chocolate",und,16,300,,
+Nescafé Clásico 100 g,"Café, té y chocolate",und,16,330,,Nestlé
+Nescafé Clásico 200 g,"Café, té y chocolate",und,16,600,,Nestlé
+Nescafé Clásico (sobre),"Café, té y chocolate",und,16,20,,Nestlé
+Nescafé Dolca 170 g,"Café, té y chocolate",und,16,450,,Nestlé
+Café capuchino instantáneo (sobres),"Café, té y chocolate",und,16,250,,
+Café 3 en 1 (sobre),"Café, té y chocolate",und,16,25,,
+Café en cápsulas Dolce Gusto (caja 16),"Café, té y chocolate",und,16,550,,Nescafé Dolce Gusto
+Café en cápsulas Nespresso compatibles (caja 10),"Café, té y chocolate",und,16,380,,
+Café frío en lata,"Café, té y chocolate",und,18,110,,
+Cremora Coffee-mate 11 oz,"Café, té y chocolate",und,18,330,,Nestlé
+Cremora Coffee-mate 22 oz,"Café, té y chocolate",und,18,560,,Nestlé
+Cremora en polvo (funda),"Café, té y chocolate",und,18,150,,
+Crema para café líquida vainilla,"Café, té y chocolate",und,18,250,,Nestlé
+Filtros para café (paquete 100),"Café, té y chocolate",und,18,90,,
+Chocolate de taza Embajador (barra),"Café, té y chocolate",und,16,50,,Embajador
+Chocolate de taza Embajador (paquete 8 oz),"Café, té y chocolate",und,16,170,,Embajador
+Chocolate Munné de taza (paquete),"Café, té y chocolate",und,16,150,,Munné
+Chocolate Munné con azúcar 8 oz,"Café, té y chocolate",und,16,170,,Munné
+Chocolate Munné sin azúcar 8 oz,"Café, té y chocolate",und,16,180,,Munné
+Chocolate Cortés de taza (paquete),"Café, té y chocolate",und,16,170,,Cortés
+Chocolate en barra (paquete),"Café, té y chocolate",und,16,120,,
+Chocolate en polvo 400 g,"Café, té y chocolate",und,16,250,,
+Cacao en polvo (sobre),"Café, té y chocolate",und,16,45,,
+Cacao puro en polvo 8 oz,"Café, té y chocolate",und,16,260,,
+Nesquik chocolate 400 g,"Café, té y chocolate",und,16,290,,Nestlé
+Nesquik chocolate 800 g,"Café, té y chocolate",und,16,520,,Nestlé
+Nesquik fresa 400 g,"Café, té y chocolate",und,16,290,,Nestlé
+Milo 400 g,"Café, té y chocolate",und,16,330,,Nestlé
+Milo 800 g,"Café, té y chocolate",und,16,600,,Nestlé
+Milo (sobre),"Café, té y chocolate",und,16,25,,Nestlé
+Ovomaltina 400 g,"Café, té y chocolate",und,16,380,,Ovomaltine
+Chocolate Abuelita (tableta),"Café, té y chocolate",und,16,230,,Nestlé
+Chocolate caliente instantáneo (sobres),"Café, té y chocolate",und,16,260,,Swiss Miss
+Té de manzanilla (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de jengibre (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de canela (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de menta (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de limón (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de tilo (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de anís (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de hierbabuena (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de jamaica (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té verde (caja 20 sobres),"Café, té y chocolate",und,18,120,,
+Té negro (caja 20 sobres),"Café, té y chocolate",und,18,90,,
+Té de frutos rojos (caja 20 sobres),"Café, té y chocolate",und,18,120,,
+Té Lipton (caja 25 sobres),"Café, té y chocolate",und,18,180,,Lipton
+Té verde Lipton (caja 20 sobres),"Café, té y chocolate",und,18,200,,Lipton
+Té helado instantáneo Lipton (frasco),"Café, té y chocolate",und,18,330,,Lipton
+Té de manzanilla Mc Cormick (caja),"Café, té y chocolate",und,18,130,,McCormick
+Té Twinings Earl Grey (caja),"Café, té y chocolate",und,18,330,,Twinings
+Té chai (caja),"Café, té y chocolate",und,18,260,,
+Té moringa (caja),"Café, té y chocolate",und,18,180,,
+Jengibre en polvo para té (sobre),"Café, té y chocolate",und,18,30,,
+Galletas Club Social (paquete),Galletas,und,18,25,,Club Social
+Galletas Club Social (caja de 9),Galletas,und,18,200,,Club Social
+Galletas Club Social integral (paquete),Galletas,und,18,25,,Club Social
+Galletas Club Social integral (caja),Galletas,und,18,210,,Club Social
+Galletas Oreo (paquete),Galletas,und,18,45,,Oreo
+Galletas Oreo (paquete familiar),Galletas,und,18,180,,Oreo
+Galletas Oreo doble crema (paquete),Galletas,und,18,210,,Oreo
+Galletas Oreo de fresa (paquete),Galletas,und,18,50,,Oreo
+Galletas Oreo Golden (paquete),Galletas,und,18,180,,Oreo
+Galletas Ritz (paquete),Galletas,und,18,45,,Ritz
+Galletas Ritz (caja 13.7 oz),Galletas,und,18,260,,Ritz
+Galletas Chips Ahoy (paquete),Galletas,und,18,55,,Chips Ahoy
+Galletas Chips Ahoy (paquete familiar),Galletas,und,18,260,,Chips Ahoy
+Galletas Hatuey (paquete),Galletas,und,18,30,,Hatuey
+Galletas Hatuey (caja),Galletas,und,18,220,,Hatuey
+Galletas Export Soda (paquete),Galletas,und,18,30,,Export Soda
+Galletas Export Soda (caja),Galletas,und,18,220,,Export Soda
+Galletas de soda (paquete),Galletas,und,18,50,,
+Galletas saladas (paquete),Galletas,und,18,35,,
+Galletas saladas (lata),Galletas,und,18,330,,
+Galletas Saltine Premium 16 oz,Galletas,und,18,240,,Nabisco
+Galletas María (paquete),Galletas,und,18,45,,
+Galletas María Gamesa (paquete),Galletas,und,18,60,,Gamesa
+Galletas María Gamesa (rollo grande),Galletas,und,18,110,,Gamesa
+Galletas Emperador de chocolate (paquete),Galletas,und,18,55,,Gamesa
+Galletas Emperador de vainilla (paquete),Galletas,und,18,55,,Gamesa
+Galletas Marías de leche (paquete),Galletas,und,18,50,,
+Galletas de mantequilla (paquete),Galletas,und,18,35,,
+Galletas de mantequilla danesas (lata),Galletas,und,18,450,,
+Galletas de coco (unidad),Galletas,und,18,10,,
+Galletas de jengibre (paquete),Galletas,und,18,60,,
+Galletas integrales (paquete),Galletas,und,18,60,,
+Galletas de avena (paquete),Galletas,und,18,70,,
+Galletas de avena con pasas (paquete),Galletas,und,18,80,,
+Galletas de chocolate (paquete),Galletas,und,18,45,,
+Galletas de fresa (paquete),Galletas,und,18,40,,
+Galletas de limón (paquete),Galletas,und,18,40,,
+Galletas wafer de chocolate (paquete),Galletas,und,18,35,,
+Galletas wafer de vainilla (paquete),Galletas,und,18,35,,
+Galletas wafer de fresa (paquete),Galletas,und,18,35,,
+Galletas rellenas de vainilla (paquete),Galletas,und,18,35,,
+Galletas rellenas de chocolate (paquete),Galletas,und,18,35,,
+Galletas Animalitos (paquete),Galletas,und,18,40,,
+Galletas Animalitos (funda grande),Galletas,und,18,150,,
+Galletas Pepito (paquete),Galletas,und,18,45,,
+Galletas Chiky (paquete),Galletas,und,18,50,,Pozuelo
+Galletas Chiky (caja),Galletas,und,18,260,,Pozuelo
+Galletas Festival (paquete),Galletas,und,18,35,,Noel
+Galletas Tosh (paquete),Galletas,und,18,60,,
+Galletas Belvita (paquete),Galletas,und,18,60,,Belvita
+Galletas Belvita (caja),Galletas,und,18,280,,Belvita
+Galletas Nutter Butter (paquete),Galletas,und,18,210,,Nabisco
+Galletas Pepperidge Farm Milano,Galletas,und,18,380,,Pepperidge Farm
+Galletas Fudge Stripes,Galletas,und,18,260,,Keebler
+Galletas Graham (caja),Galletas,und,18,230,,Honey Maid
+Galletas Graham de canela (caja),Galletas,und,18,240,,Honey Maid
+Galletas de arroz (paquete),Galletas,und,18,130,,
+Galletas sin azúcar (paquete),Galletas,und,18,90,,
+Galletas Wheat Thins (caja),Galletas,und,18,260,,Nabisco
+Galletas Triscuit (caja),Galletas,und,18,270,,Nabisco
+Galletas Cheez-It (caja),Galletas,und,18,260,,Cheez-It
+Galletas Goldfish (bolsa),Galletas,und,18,220,,Goldfish
+Galletas Ritz Bits de queso,Galletas,und,18,210,,Ritz
+Galletas Ritz con mantequilla de maní (paquete),Galletas,und,18,45,,Ritz
+Galletas Club Social de queso (paquete),Galletas,und,18,25,,Club Social
+Galletas Mini Oreo (funda),Galletas,und,18,50,,Oreo
+Barquillos (paquete),Galletas,und,18,60,,
+Barquillos de chocolate (lata),Galletas,und,18,330,,
+Galletas surtidas (lata),Galletas,und,18,380,,
+Galletas de navidad (lata),Galletas,und,18,450,,
+Galletas Oreo Mint (paquete familiar),Galletas,und,18,190,,Oreo
+Galletas Oreo Thins (caja),Galletas,und,18,220,,Oreo
+Galletas Chips Ahoy Chewy (paquete),Galletas,und,18,270,,Chips Ahoy
+Galletas Ritz Crackers sándwich de queso (paquete),Galletas,und,18,45,,Ritz
+Galletas Club Social de orégano (paquete),Galletas,und,18,25,,Club Social
+Galletas Hatuey integrales (paquete),Galletas,und,18,35,,Hatuey
+Galletas Gamesa Marías (paquete familiar),Galletas,und,18,180,,Gamesa
+Galletas Cremosas de fresa (paquete),Galletas,und,18,35,,
+Galletas Tostitas (paquete),Galletas,und,18,35,,
+Galletas de soda integrales (paquete),Galletas,und,18,55,,
+Galletas de queso (paquete),Galletas,und,18,35,,
+Galletas de maicena (paquete),Galletas,und,18,50,,
+Galletas de chocolate chip artesanales (paquete),Galletas,und,18,150,,
+Galletas Lorna Doone (paquete),Galletas,und,18,230,,Nabisco
+Galletas Famous Amos (paquete),Galletas,und,18,60,,Famous Amos
+Galletas Pepperidge Farm Chessmen,Galletas,und,18,380,,Pepperidge Farm
+Galletas Biscoff (paquete),Galletas,und,18,90,,Lotus
+Galletas danesas surtidas (caja),Galletas,und,18,330,,
+Galletas de arroz con chocolate (paquete),Galletas,und,18,160,,
+Galletas sin gluten (caja),Galletas,und,18,330,,
+Galletas Club Social (caja de 24),Galletas,und,18,500,,Club Social
+Galletas Export Soda integral (paquete),Galletas,und,18,35,,Export Soda
+Chocolate en barra (unidad),Dulces y chocolates,und,18,50,,
+Chocolate Hershey's (unidad),Dulces y chocolates,und,18,70,,Hershey's
+Chocolate Hershey's con almendras (unidad),Dulces y chocolates,und,18,80,,Hershey's
+Chocolate Hershey's Cookies 'n' Creme (unidad),Dulces y chocolates,und,18,80,,Hershey's
+Chocolate Hershey's Kisses (funda),Dulces y chocolates,und,18,260,,Hershey's
+Chocolate Snickers (unidad),Dulces y chocolates,und,18,75,,Snickers
+Chocolate Snickers (paquete 6),Dulces y chocolates,und,18,380,,Snickers
+Chocolate M&M's (funda),Dulces y chocolates,und,18,75,,M&M's
+Chocolate M&M's de maní (funda),Dulces y chocolates,und,18,75,,M&M's
+Chocolate M&M's (funda familiar),Dulces y chocolates,und,18,380,,M&M's
+Chocolate Kit Kat (unidad),Dulces y chocolates,und,18,75,,Kit Kat
+Chocolate Twix (unidad),Dulces y chocolates,und,18,75,,Twix
+Chocolate Milky Way (unidad),Dulces y chocolates,und,18,70,,Milky Way
+Chocolate 3 Musketeers (unidad),Dulces y chocolates,und,18,70,,3 Musketeers
+Chocolate Reese's (unidad),Dulces y chocolates,und,18,75,,Reese's
+Chocolate Butterfinger (unidad),Dulces y chocolates,und,18,70,,Butterfinger
+Chocolate Crunch (unidad),Dulces y chocolates,und,18,70,,Nestlé
+Chocolate Carlos V (unidad),Dulces y chocolates,und,18,35,,Nestlé
+Chocolate Galak (unidad),Dulces y chocolates,und,18,35,,Nestlé
+Chocolate Toblerone (unidad),Dulces y chocolates,und,18,250,,Toblerone
+Chocolate Ferrero Rocher (caja de 3),Dulces y chocolates,und,18,160,,Ferrero
+Chocolate Ferrero Rocher (caja de 16),Dulces y chocolates,und,18,780,,Ferrero
+Chocolate Bon o Bon (unidad),Dulces y chocolates,und,18,15,,Arcor
+Chocolate Bon o Bon (caja),Dulces y chocolates,und,18,260,,Arcor
+Chocolate Nucita (unidad),Dulces y chocolates,und,18,15,,
+Chocolate Munné en barra (unidad),Dulces y chocolates,und,18,60,,Munné
+Chocolate oscuro 70% (barra),Dulces y chocolates,und,18,180,,
+Chocolate blanco (barra),Dulces y chocolates,und,18,90,,
+Chocolate Milka (barra),Dulces y chocolates,und,18,190,,Milka
+Chocolate Kinder Bueno (unidad),Dulces y chocolates,und,18,90,,Kinder
+Huevo Kinder Sorpresa (unidad),Dulces y chocolates,und,18,120,,Kinder
+Chocolate Kinder (barra),Dulces y chocolates,und,18,50,,Kinder
+Bombones (unidad),Dulces y chocolates,und,18,10,,
+Bombones surtidos (caja),Dulces y chocolates,und,18,450,,
+Chicles (unidad),Dulces y chocolates,und,18,5,,
+Chicles (paquete),Dulces y chocolates,und,18,25,,
+Chicles Trident (paquete),Dulces y chocolates,und,18,45,,Trident
+Chicles Trident (paquete grande),Dulces y chocolates,und,18,110,,Trident
+Chicles Orbit (paquete),Dulces y chocolates,und,18,50,,Orbit
+Chicles Bubbaloo (unidad),Dulces y chocolates,und,18,5,,Bubbaloo
+Chicles Bubbaloo (caja),Dulces y chocolates,und,18,200,,Bubbaloo
+Chicles Chiclets (paquete),Dulces y chocolates,und,18,20,,Chiclets
+Chicles Big Red (paquete),Dulces y chocolates,und,18,45,,Wrigley's
+Caramelos (unidad),Dulces y chocolates,und,18,3,,
+Caramelos (funda),Dulces y chocolates,und,18,90,,
+Caramelos de menta (funda),Dulces y chocolates,und,18,90,,
+Caramelos Halls de menta (unidad),Dulces y chocolates,und,18,3,,Halls
+Menta Halls (paquete),Dulces y chocolates,und,18,30,,Halls
+Menta Halls (caja de 12),Dulces y chocolates,und,18,330,,Halls
+Mentas Certs (paquete),Dulces y chocolates,und,18,60,,
+Mentas Tic Tac (cajita),Dulces y chocolates,und,18,50,,Tic Tac
+Caramelos Starburst (paquete),Dulces y chocolates,und,18,60,,Starburst
+Caramelos Skittles (funda),Dulces y chocolates,und,18,70,,Skittles
+Caramelos Werther's (funda),Dulces y chocolates,und,18,180,,Werther's
+Paleta de caramelo (unidad),Dulces y chocolates,und,18,10,,
+Paleta Chupa Chups (unidad),Dulces y chocolates,und,18,15,,Chupa Chups
+Paletas Chupa Chups (funda),Dulces y chocolates,und,18,220,,Chupa Chups
+Paleta Bon Bon Bum (unidad),Dulces y chocolates,und,18,10,,Colombina
+Paletas Bon Bon Bum (funda),Dulces y chocolates,und,18,180,,Colombina
+Gomitas (funda),Dulces y chocolates,und,18,50,,
+Gomitas de ositos (funda),Dulces y chocolates,und,18,60,,
+Gomitas Trolli (funda),Dulces y chocolates,und,18,70,,Trolli
+Gomitas ácidas (funda),Dulces y chocolates,und,18,60,,
+Malvaviscos (funda),Dulces y chocolates,und,18,110,,
+Malvaviscos grandes (funda),Dulces y chocolates,und,18,150,,
+Pica pica / dulces de tamarindo (funda),Dulces y chocolates,und,18,40,,
+Bolitas de tamarindo (unidad),Dulces y chocolates,und,18,10,,
+Dulce de leche (unidad),Dulces y chocolates,und,18,25,,
+Dulce de leche cortada (unidad),Dulces y chocolates,und,18,25,,
+Dulce de coco (unidad),Dulces y chocolates,und,18,25,,
+Dulce de coco tostado (unidad),Dulces y chocolates,und,18,25,,
+Dulce de batata (unidad),Dulces y chocolates,und,18,25,,
+Dulce de naranja (unidad),Dulces y chocolates,und,18,30,,
+Dulce de maní / Alegría (unidad),Dulces y chocolates,und,18,20,,
+Dulce de ajonjolí (unidad),Dulces y chocolates,und,18,20,,
+Jalea de guayaba (unidad),Dulces y chocolates,und,18,40,,
+Jalea de batata (unidad),Dulces y chocolates,und,18,40,,
+Melcocha (unidad),Dulces y chocolates,und,18,10,,
+Raspadura (unidad),Dulces y chocolates,und,18,30,,
+Coconetes (paquete),Dulces y chocolates,und,18,60,,
+Turrón de maní (unidad),Dulces y chocolates,und,18,30,,
+Turrón español (unidad),Dulces y chocolates,und,18,330,,
+Mazapán (unidad),Dulces y chocolates,und,18,20,,
+Barra de cereal con chocolate,Dulces y chocolates,und,18,45,,
+Chocolate Hershey's para hornear,Dulces y chocolates,und,18,210,,Hershey's
+Chocolate líquido Hershey's (sirope),Dulces y chocolates,und,18,260,,Hershey's
+Gotas de chocolate (funda),Dulces y chocolates,und,18,120,,
+Algodón de azúcar (funda),Dulces y chocolates,und,18,60,,
+Dulces surtidos para piñata (funda),Dulces y chocolates,und,18,380,,
+Dulces de menta (funda),Dulces y chocolates,und,18,90,,
+Papitas Lay's clásicas (funda pequeña),Snacks y picaderas,und,18,45,,Lay's
+Papitas Lay's clásicas (funda grande),Snacks y picaderas,und,18,180,,Lay's
+Papitas Lay's limón (funda pequeña),Snacks y picaderas,und,18,45,,Lay's
+Papitas Lay's limón (funda grande),Snacks y picaderas,und,18,180,,Lay's
+Papitas Lay's barbacoa (funda pequeña),Snacks y picaderas,und,18,45,,Lay's
+Papitas Lay's barbacoa (funda grande),Snacks y picaderas,und,18,180,,Lay's
+Papitas Lay's crema y cebolla (funda pequeña),Snacks y picaderas,und,18,45,,Lay's
+Papitas Lay's crema y cebolla (funda grande),Snacks y picaderas,und,18,180,,Lay's
+Papitas Ruffles queso (funda pequeña),Snacks y picaderas,und,18,50,,Ruffles
+Papitas Ruffles queso (funda grande),Snacks y picaderas,und,18,190,,Ruffles
+Papitas Ruffles originales (funda pequeña),Snacks y picaderas,und,18,50,,Ruffles
+Papitas Ruffles originales (funda grande),Snacks y picaderas,und,18,190,,Ruffles
+Doritos queso (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
+Doritos queso (funda grande),Snacks y picaderas,und,18,200,,Doritos
+Doritos Cool Ranch (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
+Doritos Cool Ranch (funda grande),Snacks y picaderas,und,18,200,,Doritos
+Doritos picante (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
+Doritos picante (funda grande),Snacks y picaderas,und,18,200,,Doritos
+Cheetos (funda pequeña),Snacks y picaderas,und,18,45,,Cheetos
+Cheetos (funda grande),Snacks y picaderas,und,18,180,,Cheetos
+Cheetos Flamin' Hot (funda pequeña),Snacks y picaderas,und,18,50,,Cheetos
+Cheetos Flamin' Hot (funda grande),Snacks y picaderas,und,18,190,,Cheetos
+Cheetos Puffs (funda pequeña),Snacks y picaderas,und,18,45,,Cheetos
+Cheetos Puffs (funda grande),Snacks y picaderas,und,18,180,,Cheetos
+Tostitos (funda pequeña),Snacks y picaderas,und,18,60,,Tostitos
+Tostitos (funda grande),Snacks y picaderas,und,18,230,,Tostitos
+Fritos (funda pequeña),Snacks y picaderas,und,18,45,,Fritos
+Fritos (funda grande),Snacks y picaderas,und,18,180,,Fritos
+Cheese Tris (funda pequeña),Snacks y picaderas,und,18,25,,Cheese Tris
+Cheese Tris (funda grande),Snacks y picaderas,und,18,90,,Cheese Tris
+Platanitos fritos (funda pequeña),Snacks y picaderas,und,18,30,,
+Platanitos fritos (funda grande),Snacks y picaderas,und,18,110,,
+Platanitos con ajo (funda pequeña),Snacks y picaderas,und,18,30,,
+Platanitos con ajo (funda grande),Snacks y picaderas,und,18,110,,
+Yuquitas fritas (funda pequeña),Snacks y picaderas,und,18,30,,
+Yuquitas fritas (funda grande),Snacks y picaderas,und,18,110,,
+Chicharrones de harina (funda pequeña),Snacks y picaderas,und,18,20,,
+Chicharrones de harina (funda grande),Snacks y picaderas,und,18,70,,
+Chicharrones de cerdo (funda pequeña),Snacks y picaderas,und,18,60,,
+Chicharrones de cerdo (funda grande),Snacks y picaderas,und,18,220,,
+Papitas fritas (funda pequeña),Snacks y picaderas,und,18,30,,
+Papitas fritas (funda grande),Snacks y picaderas,und,18,90,,
+Palitos de queso (funda pequeña),Snacks y picaderas,und,18,25,,
+Palitos de queso (funda grande),Snacks y picaderas,und,18,90,,
+Maíz tostado (funda pequeña),Snacks y picaderas,und,18,25,,
+Maíz tostado (funda grande),Snacks y picaderas,und,18,90,,
+Doritos Nacho (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
+Doritos Nacho (funda grande),Snacks y picaderas,und,18,200,,Doritos
+Pringles originales 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
+Pringles crema y cebolla 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
+Pringles queso 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
+Pringles BBQ 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
+Pringles pequeña (lata),Snacks y picaderas,und,18,90,,Pringles
+Maní tostado (funda),Snacks y picaderas,und,18,25,,
+Maní salado (funda),Snacks y picaderas,und,18,30,,
+Maní salado (libra),Snacks y picaderas,libra,18,180,,
+Maní con pasas (funda),Snacks y picaderas,und,18,50,,
+Maní japonés (funda),Snacks y picaderas,und,18,40,,
+Maní confitado (funda),Snacks y picaderas,und,18,40,,
+Maní Planters salado (lata),Snacks y picaderas,und,18,330,,Planters
+Mezcla de nueces (lata),Snacks y picaderas,und,18,450,,Planters
+Almendras tostadas (funda),Snacks y picaderas,und,18,220,,
+Pistachos (funda),Snacks y picaderas,und,18,330,,
+Marañones / cajuil (funda),Snacks y picaderas,und,18,260,,
+Semillas de girasol (funda),Snacks y picaderas,und,18,60,,
+Palomitas de maíz (funda),Snacks y picaderas,und,18,40,,
+Palomitas para microondas (caja de 3),Snacks y picaderas,und,18,210,,Act II
+Palomitas para microondas mantequilla (sobre),Snacks y picaderas,und,18,70,,
+Pretzels (funda),Snacks y picaderas,und,18,160,,
+Galletas de arroz con queso (funda),Snacks y picaderas,und,18,90,,
+Mezcla de picaderas (funda),Snacks y picaderas,und,18,110,,
+Totopos de maíz (funda),Snacks y picaderas,und,18,180,,
+Dip de queso (frasco),Snacks y picaderas,und,18,230,,Tostitos
+Salsa para nachos (frasco),Snacks y picaderas,und,18,230,,
+Guacamole (envase),Snacks y picaderas,und,18,220,,
+Hummus (envase),Snacks y picaderas,und,18,260,,
+Carne seca (beef jerky),Snacks y picaderas,und,18,260,,
+Habas fritas (funda),Snacks y picaderas,und,18,60,,
+Garbanzos tostados (funda),Snacks y picaderas,und,18,60,,
+Maní dulce (funda),Snacks y picaderas,und,18,30,,
+Trocitos de plátano picante (funda),Snacks y picaderas,und,18,35,,
+Coca-Cola lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Coca-Cola 8 oz vidrio,Refrescos y maltas,und,18,30,,Coca-Cola
+Coca-Cola 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Coca-Cola 1 L,Refrescos y maltas,und,18,70,,Coca-Cola
+Coca-Cola 2 L,Refrescos y maltas,und,18,125,,Coca-Cola
+Coca-Cola 3 L,Refrescos y maltas,und,18,175,,Coca-Cola
+Coca-Cola Sin Azúcar lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Coca-Cola Sin Azúcar 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Coca-Cola Sin Azúcar 2 L,Refrescos y maltas,und,18,125,,Coca-Cola
+Coca-Cola Light lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Coca-Cola Light 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Pepsi lata 12 oz,Refrescos y maltas,und,18,50,,Pepsi
+Pepsi 20 oz,Refrescos y maltas,und,18,50,,Pepsi
+Pepsi 1 L,Refrescos y maltas,und,18,70,,Pepsi
+Pepsi 2 L,Refrescos y maltas,und,18,125,,Pepsi
+Pepsi 3 L,Refrescos y maltas,und,18,175,,Pepsi
+Pepsi Zero lata 12 oz,Refrescos y maltas,und,18,50,,Pepsi
+Pepsi Zero 20 oz,Refrescos y maltas,und,18,50,,Pepsi
+Sprite lata 12 oz,Refrescos y maltas,und,18,50,,Sprite
+Sprite 20 oz,Refrescos y maltas,und,18,50,,Sprite
+Sprite 2 L,Refrescos y maltas,und,18,125,,Sprite
+Fanta naranja lata 12 oz,Refrescos y maltas,und,18,50,,Fanta
+Fanta naranja 20 oz,Refrescos y maltas,und,18,50,,Fanta
+Fanta naranja 2 L,Refrescos y maltas,und,18,125,,Fanta
+Fanta uva 20 oz,Refrescos y maltas,und,18,50,,Fanta
+Fanta uva 2 L,Refrescos y maltas,und,18,125,,Fanta
+Fanta fresa 20 oz,Refrescos y maltas,und,18,50,,Fanta
+Seven Up lata 12 oz,Refrescos y maltas,und,18,50,,7Up
+Seven Up 20 oz,Refrescos y maltas,und,18,50,,7Up
+Seven Up 2 L,Refrescos y maltas,und,18,125,,7Up
+Country Club merengue 20 oz,Refrescos y maltas,und,18,40,,Country Club
+Country Club merengue 2 L,Refrescos y maltas,und,18,100,,Country Club
+Country Club merengue lata 12 oz,Refrescos y maltas,und,18,40,,Country Club
+Country Club frambuesa 20 oz,Refrescos y maltas,und,18,40,,Country Club
+Country Club frambuesa 2 L,Refrescos y maltas,und,18,100,,Country Club
+Country Club naranja 20 oz,Refrescos y maltas,und,18,40,,Country Club
+Country Club naranja 2 L,Refrescos y maltas,und,18,100,,Country Club
+Country Club limón 20 oz,Refrescos y maltas,und,18,40,,Country Club
+Country Club uva 20 oz,Refrescos y maltas,und,18,40,,Country Club
+Red Rock ginger ale 20 oz,Refrescos y maltas,und,18,40,,Red Rock
+Red Rock ginger ale 2 L,Refrescos y maltas,und,18,100,,Red Rock
+Red Rock limón 20 oz,Refrescos y maltas,und,18,40,,Red Rock
+Kola Real 20 oz,Refrescos y maltas,und,18,40,,Kola Real
+Kola Real 2 L,Refrescos y maltas,und,18,100,,Kola Real
+Kola Real 3 L,Refrescos y maltas,und,18,140,,Kola Real
+Big Cola 2 L,Refrescos y maltas,und,18,100,,Big Cola
+Big Cola 3 L,Refrescos y maltas,und,18,140,,Big Cola
+Canada Dry ginger ale lata 12 oz,Refrescos y maltas,und,18,50,,Canada Dry
+Canada Dry ginger ale 2 L,Refrescos y maltas,und,18,125,,Canada Dry
+Agua tónica Schweppes lata 12 oz,Refrescos y maltas,und,18,50,,Schweppes
+Agua tónica Schweppes 1 L,Refrescos y maltas,und,18,70,,Schweppes
+Mirinda naranja 20 oz,Refrescos y maltas,und,18,50,,Mirinda
+Mirinda naranja 2 L,Refrescos y maltas,und,18,125,,Mirinda
+Mountain Dew 20 oz,Refrescos y maltas,und,18,50,,Mountain Dew
+Mountain Dew 2 L,Refrescos y maltas,und,18,125,,Mountain Dew
+Dr Pepper lata 12 oz,Refrescos y maltas,und,18,50,,Dr Pepper
+Coca-Cola lata (paquete de 6),Refrescos y maltas,und,18,290,,Coca-Cola
+Coca-Cola lata (paquete de 12),Refrescos y maltas,und,18,560,,Coca-Cola
+Coca-Cola 2 L (paquete de 6),Refrescos y maltas,und,18,720,,Coca-Cola
+Pepsi lata (paquete de 6),Refrescos y maltas,und,18,270,,Pepsi
+Refresco rojo 2 L,Refrescos y maltas,und,18,85,,
+Refresco de uva 2 L,Refrescos y maltas,und,18,85,,
+Refresco (funda),Refrescos y maltas,und,18,15,,
+Malta Morena 12 oz,Refrescos y maltas,und,18,50,,Malta Morena
+Malta Morena lata 12 oz,Refrescos y maltas,und,18,50,,Malta Morena
+Malta Morena 7 oz,Refrescos y maltas,und,18,35,,Malta Morena
+Malta Morena 1 L,Refrescos y maltas,und,18,95,,Malta Morena
+Malta Morena light 12 oz,Refrescos y maltas,und,18,55,,Malta Morena
+Malta Morena (paquete de 6),Refrescos y maltas,und,18,290,,Malta Morena
+Malta India 12 oz,Refrescos y maltas,und,18,50,,Malta India
+Malta India lata 12 oz,Refrescos y maltas,und,18,50,,Malta India
+Malta India 1 L,Refrescos y maltas,und,18,95,,Malta India
+Malta Vigor 12 oz,Refrescos y maltas,und,18,45,,Malta Vigor
+Malta Goya 12 oz,Refrescos y maltas,und,18,60,,Goya
+Malta Polar 12 oz,Refrescos y maltas,und,18,55,,Polar
+Soda Club (agua con gas) 12 oz,Refrescos y maltas,und,18,35,,
+Coca-Cola 12 oz vidrio,Refrescos y maltas,und,18,35,,Coca-Cola
+Coca-Cola 500 ml,Refrescos y maltas,und,18,45,,Coca-Cola
+Coca-Cola 1.5 L,Refrescos y maltas,und,18,100,,Coca-Cola
+Sprite 1 L,Refrescos y maltas,und,18,70,,Sprite
+Fanta naranja 1 L,Refrescos y maltas,und,18,70,,Fanta
+Country Club merengue 1 L,Refrescos y maltas,und,18,60,,Country Club
+Red Rock 1 L,Refrescos y maltas,und,18,60,,Red Rock
+Kola Real 1 L,Refrescos y maltas,und,18,55,,Kola Real
+Refresco de limón 2 L,Refrescos y maltas,und,18,85,,
+Ginger ale 2 L,Refrescos y maltas,und,18,110,,
+Club soda 1 L,Refrescos y maltas,und,18,80,,
+Agua tónica 1 L,Refrescos y maltas,und,18,90,,
+Malta Morena light lata 12 oz,Refrescos y maltas,und,18,55,,Malta Morena
+Malta India light 12 oz,Refrescos y maltas,und,18,55,,Malta India
+Malta India (paquete de 6),Refrescos y maltas,und,18,290,,Malta India
+Malta Vigor lata 12 oz,Refrescos y maltas,und,18,45,,Malta Vigor
+Jugo Rica de naranja 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de naranja (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de mango 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de mango (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de pera 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de pera (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de manzana 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de manzana (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de uva 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de uva (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de piña 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de piña (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de chinola 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de chinola (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de melocotón 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de melocotón (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de guanábana 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de guanábana (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de naranja-zanahoria 1 L,Jugos y aguas,und,18,110,,Rica
+Jugo Rica de naranja-zanahoria (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de naranja 1/2 galón,Jugos y aguas,und,18,220,,Rica
+Jugo Rica de mango 1/2 galón,Jugos y aguas,und,18,220,,Rica
+Jugo Rica de pera 1/2 galón,Jugos y aguas,und,18,220,,Rica
+Jugo Rica de uva 1/2 galón,Jugos y aguas,und,18,220,,Rica
+Jugo Rica de manzana 1/2 galón,Jugos y aguas,und,18,220,,Rica
+Néctar Jumex de mango 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
+Néctar Jumex de pera 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
+Néctar Jumex de durazno 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
+Néctar Jumex de manzana 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
+Néctar Jumex de uva 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
+Néctar Jumex de guanábana 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
+Néctar Kern's de mango 11.5 oz (lata),Jugos y aguas,und,18,55,,Kern's
+Néctar Kern's de pera 11.5 oz (lata),Jugos y aguas,und,18,55,,Kern's
+Néctar Kern's de melocotón 11.5 oz (lata),Jugos y aguas,und,18,55,,Kern's
+Néctar Kern's de guanábana 11.5 oz (lata),Jugos y aguas,und,18,55,,Kern's
+Jugo Del Valle de naranja 1 L,Jugos y aguas,und,18,120,,Del Valle
+Jugo Del Valle de manzana 1 L,Jugos y aguas,und,18,120,,Del Valle
+Jugo Del Valle de durazno 1 L,Jugos y aguas,und,18,120,,Del Valle
+Jugo Tropicana de naranja 52 oz,Jugos y aguas,und,18,380,,Tropicana
+Jugo Tropicana de naranja sin pulpa 52 oz,Jugos y aguas,und,18,380,,Tropicana
+Jugo Mott's de manzana 64 oz,Jugos y aguas,und,18,330,,Mott's
+Jugo de arándano Ocean Spray 64 oz,Jugos y aguas,und,18,420,,Ocean Spray
+Jugo de uva Welch's 64 oz,Jugos y aguas,und,18,450,,Welch's
+Jugo de uva 1 L,Jugos y aguas,und,18,150,,
+Jugo de tomate (lata),Jugos y aguas,und,18,90,,
+Jugo V8 46 oz,Jugos y aguas,und,18,330,,V8
+Jugo de naranja natural 1/2 galón,Jugos y aguas,und,18,200,,
+Jugo de naranja natural 1/2 L,Jugos y aguas,und,18,80,,
+Jugo de limón embotellado,Jugos y aguas,und,18,90,,
+Jugo en polvo Tang (sobre),Jugos y aguas,und,18,20,,Tang
+Jugo en polvo Tang naranja (frasco),Jugos y aguas,und,18,280,,Tang
+Jugo en polvo Kool-Aid (sobre),Jugos y aguas,und,18,15,,Kool-Aid
+Jugo en polvo Clight (sobre),Jugos y aguas,und,18,30,,
+Jugo Petit (cajita),Jugos y aguas,und,18,30,,
+Jugo Frutop (botella),Jugos y aguas,und,18,35,,
+Jugo Sunny Delight 16 oz,Jugos y aguas,und,18,70,,SunnyD
+Jugo Sunny Delight 64 oz,Jugos y aguas,und,18,230,,SunnyD
+Jugo Hi-C (cajita),Jugos y aguas,und,18,35,,Hi-C
+Agua de coco (botella),Jugos y aguas,und,18,90,,
+Agua de coco (lata),Jugos y aguas,und,18,80,,
+Limonada (botella),Jugos y aguas,und,18,60,,
+Té frío Lipton limón 20 oz,Jugos y aguas,und,18,60,,Lipton
+Té frío Lipton durazno 20 oz,Jugos y aguas,und,18,60,,Lipton
+Té frío Arizona (lata),Jugos y aguas,und,18,80,,Arizona
+Té frío Nestea 1.5 L,Jugos y aguas,und,18,120,,Nestea
+Agua Planeta Azul 8 oz,Jugos y aguas,und,18,15,,Planeta Azul
+Agua Planeta Azul 16 oz,Jugos y aguas,und,18,25,,Planeta Azul
+Agua Planeta Azul 20 oz,Jugos y aguas,und,18,25,,Planeta Azul
+Agua Planeta Azul 1 L,Jugos y aguas,und,18,35,,Planeta Azul
+Agua Planeta Azul 1.5 L,Jugos y aguas,und,18,45,,Planeta Azul
+Agua Planeta Azul 1 galón,Jugos y aguas,und,18,70,,Planeta Azul
+Agua Planeta Azul 2.5 galones,Jugos y aguas,und,18,140,,Planeta Azul
+Agua Planeta Azul (paquete 24 x 16 oz),Jugos y aguas,und,18,420,,Planeta Azul
+Agua Crystal 16 oz,Jugos y aguas,und,18,20,,Crystal
+Agua Crystal 20 oz,Jugos y aguas,und,18,25,,Crystal
+Agua Crystal 1 L,Jugos y aguas,und,18,35,,Crystal
+Agua Crystal 1 galón,Jugos y aguas,und,18,65,,Crystal
+Agua Crystal (paquete 24 x 16 oz),Jugos y aguas,und,18,380,,Crystal
+Agua Dasani 20 oz,Jugos y aguas,und,18,30,,Dasani
+Agua Dasani 1 L,Jugos y aguas,und,18,40,,Dasani
+Agua Alpina 600 ml,Jugos y aguas,und,18,30,,
+Agua Perrier 330 ml,Jugos y aguas,und,18,120,,Perrier
+Agua San Pellegrino 750 ml,Jugos y aguas,und,18,220,,San Pellegrino
+Agua mineral con gas,Jugos y aguas,und,18,60,,
+Agua saborizada (botella),Jugos y aguas,und,18,60,,
+Botellón de agua 5 galones,Jugos y aguas,und,18,90,,
+Botellón de agua 5 galones (con envase),Jugos y aguas,und,18,350,,
+Funda de agua,Jugos y aguas,und,18,10,,
+Gatorade naranja 20 oz,Jugos y aguas,und,18,85,,Gatorade
+Gatorade limón 20 oz,Jugos y aguas,und,18,85,,Gatorade
+Gatorade uva 20 oz,Jugos y aguas,und,18,85,,Gatorade
+Gatorade frutas tropicales 20 oz,Jugos y aguas,und,18,85,,Gatorade
+Gatorade azul 20 oz,Jugos y aguas,und,18,85,,Gatorade
+Gatorade 32 oz,Jugos y aguas,und,18,130,,Gatorade
+Gatorade en polvo (sobre),Jugos y aguas,und,18,60,,Gatorade
+Powerade 20 oz,Jugos y aguas,und,18,80,,Powerade
+Powerade mora 20 oz,Jugos y aguas,und,18,80,,Powerade
+Suero oral Electrolit 625 ml,Jugos y aguas,und,18,150,,Electrolit
+Pedialyte 1 L,Jugos y aguas,und,18,330,,Pedialyte
+Red Bull 8.4 oz,Jugos y aguas,und,18,150,,Red Bull
+Red Bull 12 oz,Jugos y aguas,und,18,210,,Red Bull
+Red Bull sin azúcar 8.4 oz,Jugos y aguas,und,18,150,,Red Bull
+Monster 16 oz,Jugos y aguas,und,18,150,,Monster
+Monster Ultra 16 oz,Jugos y aguas,und,18,150,,Monster
+Bebida energizante (lata),Jugos y aguas,und,18,100,,
+Bebida energizante 911 (botella),Jugos y aguas,und,18,50,,
+Bebida energizante Boom (botella),Jugos y aguas,und,18,40,,
+Bebida energizante Volt (lata),Jugos y aguas,und,18,60,,
+Bebida energizante Speed Max (lata),Jugos y aguas,und,18,60,,
+Bebida energizante 5-hour Energy,Jugos y aguas,und,18,180,,5-hour Energy
+Ensure vainilla 8 oz,Jugos y aguas,und,exento,160,,Ensure
+Ensure chocolate 8 oz,Jugos y aguas,und,exento,160,,Ensure
+Ensure en polvo 400 g,Jugos y aguas,und,exento,1100,,Ensure
+Batida de proteína (botella),Jugos y aguas,und,18,190,,
+Morir soñando (vaso),Jugos y aguas,und,18,80,,
+Cerveza Presidente grande,Cervezas,und,18,250,,Presidente
+Cerveza Presidente pequeña,Cervezas,und,18,150,,Presidente
+Cerveza Presidente lata 12 oz,Cervezas,und,18,150,,Presidente
+Cerveza Presidente lata 16 oz,Cervezas,und,18,190,,Presidente
+Cerveza Presidente jumbo,Cervezas,und,18,350,,Presidente
+Cerveza Presidente Light grande,Cervezas,und,18,250,,Presidente
+Cerveza Presidente Light pequeña,Cervezas,und,18,150,,Presidente
+Cerveza Presidente Light lata 12 oz,Cervezas,und,18,150,,Presidente
+Cerveza Presidente Black pequeña,Cervezas,und,18,150,,Presidente
+Cerveza Presidente Black lata 12 oz,Cervezas,und,18,150,,Presidente
+Cerveza Presidente lata (paquete de 6),Cervezas,und,18,850,,Presidente
+Cerveza Presidente lata (paquete de 12),Cervezas,und,18,1650,,Presidente
+Cerveza Presidente Light lata (paquete de 6),Cervezas,und,18,850,,Presidente
+Caja de cerveza Presidente grande (12),Cervezas,und,18,2900,,Presidente
+Caja de cerveza Presidente pequeña (24),Cervezas,und,18,3400,,Presidente
+Cerveza Bohemia lata 12 oz,Cervezas,und,18,120,,Bohemia
+Cerveza Bohemia grande,Cervezas,und,18,200,,Bohemia
+Cerveza Brahma Light lata 12 oz,Cervezas,und,18,120,,Brahma
+Cerveza Brahma Light grande,Cervezas,und,18,200,,Brahma
+Cerveza The One lata 12 oz,Cervezas,und,18,140,,The One
+Cerveza The One botella,Cervezas,und,18,150,,The One
+Cerveza Bohemia Especial (paquete de 6),Cervezas,und,18,680,,Bohemia
+Cerveza Corona 355 ml,Cervezas,und,18,175,,Corona
+Cerveza Corona lata 12 oz,Cervezas,und,18,160,,Corona
+Cerveza Corona (paquete de 6),Cervezas,und,18,980,,Corona
+Cerveza Corona Light 355 ml,Cervezas,und,18,175,,Corona
+Cerveza Heineken lata,Cervezas,und,18,150,,Heineken
+Cerveza Heineken botella,Cervezas,und,18,175,,Heineken
+Cerveza Heineken (paquete de 6),Cervezas,und,18,950,,Heineken
+Cerveza Heineken 0.0 lata,Cervezas,und,18,150,,Heineken
+Cerveza Michelob Ultra lata,Cervezas,und,18,160,,Michelob
+Cerveza Michelob Ultra (paquete de 6),Cervezas,und,18,900,,Michelob
+Cerveza Stella Artois botella,Cervezas,und,18,190,,Stella Artois
+Cerveza Stella Artois (paquete de 6),Cervezas,und,18,1050,,Stella Artois
+Cerveza Modelo Especial lata,Cervezas,und,18,170,,Modelo
+Cerveza Negra Modelo botella,Cervezas,und,18,190,,Modelo
+Cerveza Budweiser lata,Cervezas,und,18,150,,Budweiser
+Cerveza Bud Light lata,Cervezas,und,18,150,,Budweiser
+Cerveza Miller Lite lata,Cervezas,und,18,150,,Miller
+Cerveza Coors Light lata,Cervezas,und,18,150,,Coors
+Cerveza Guinness lata,Cervezas,und,18,220,,Guinness
+Cerveza Medalla Light lata,Cervezas,und,18,130,,Medalla
+Cerveza Polar lata,Cervezas,und,18,130,,Polar
+Cerveza Carib lata,Cervezas,und,18,150,,Carib
+Cerveza Amstel Light botella,Cervezas,und,18,170,,Amstel
+Cerveza artesanal (botella),Cervezas,und,18,250,,
+Cerveza sin alcohol (lata),Cervezas,und,18,120,,
+Cerveza Presidente sin alcohol lata,Cervezas,und,18,130,,Presidente
+Smirnoff Ice (botella),Cervezas,und,18,180,,Smirnoff
+Smirnoff Ice (paquete de 6),Cervezas,und,18,980,,Smirnoff
+Twisted Tea (lata),Cervezas,und,18,190,,
+White Claw (lata),Cervezas,und,18,190,,White Claw
+Seltzer con alcohol (lata),Cervezas,und,18,180,,
+Mike's Hard Lemonade (botella),Cervezas,und,18,190,,Mike's
+Cerveza Presidente grande (vacío/envase),Cervezas,und,18,30,,Presidente
+Cerveza Presidente Light lata 16 oz,Cervezas,und,18,190,,Presidente
+Cerveza Presidente lata (caja de 24),Cervezas,und,18,3200,,Presidente
+Cerveza Bohemia Especial lata 12 oz,Cervezas,und,18,130,,Bohemia
+Cerveza Brahma lata 16 oz,Cervezas,und,18,150,,Brahma
+Cerveza Brahma Light (paquete de 6),Cervezas,und,18,680,,Brahma
+Cerveza The One (paquete de 6),Cervezas,und,18,800,,The One
+Cerveza Corona Extra 24 oz,Cervezas,und,18,300,,Corona
+Cerveza Corona botella (caja de 24),Cervezas,und,18,3900,,Corona
+Cerveza Heineken lata (caja de 24),Cervezas,und,18,3500,,Heineken
+Cerveza Heineken Silver lata,Cervezas,und,18,160,,Heineken
+Cerveza Pacífico botella,Cervezas,und,18,180,,Pacífico
+Cerveza Dos Equis lata,Cervezas,und,18,170,,Dos Equis
+Cerveza Blue Moon botella,Cervezas,und,18,220,,Blue Moon
+Cerveza Samuel Adams botella,Cervezas,und,18,230,,Samuel Adams
+Cerveza Peroni botella,Cervezas,und,18,200,,Peroni
+Cerveza Estrella Damm botella,Cervezas,und,18,200,,Estrella Damm
+Cerveza Paulaner Hefe-Weissbier 500 ml,Cervezas,und,18,330,,Paulaner
+Cerveza Leffe Blonde botella,Cervezas,und,18,330,,Leffe
+Cerveza Coronita 7 oz,Cervezas,und,18,110,,Corona
+Michelada preparada (lata),Cervezas,und,18,190,,
+Ron Brugal Añejo 700 ml,Vinos y licores,und,18,650,,Brugal
+Ron Brugal Añejo 1 L,Vinos y licores,und,18,850,,Brugal
+Ron Brugal Añejo 1.75 L,Vinos y licores,und,18,1450,,Brugal
+Ron Brugal Añejo (pinta),Vinos y licores,und,18,350,,Brugal
+Ron Brugal Añejo (petaca),Vinos y licores,und,18,190,,Brugal
+Ron Brugal Extra Viejo 700 ml,Vinos y licores,und,18,1200,,Brugal
+Ron Brugal Extra Viejo 1 L,Vinos y licores,und,18,1600,,Brugal
+Ron Brugal Blanco Especial 700 ml,Vinos y licores,und,18,550,,Brugal
+Ron Brugal Blanco Especial 1 L,Vinos y licores,und,18,700,,Brugal
+Ron Brugal 1888 700 ml,Vinos y licores,und,18,2800,,Brugal
+Ron Brugal Leyenda 700 ml,Vinos y licores,und,18,2200,,Brugal
+Ron Brugal Doble Reserva 700 ml,Vinos y licores,und,18,1500,,Brugal
+Ron Barceló Dorado 700 ml,Vinos y licores,und,18,620,,Barceló
+Ron Barceló Dorado 1 L,Vinos y licores,und,18,820,,Barceló
+Ron Barceló Dorado (pinta),Vinos y licores,und,18,330,,Barceló
+Ron Barceló Dorado (petaca),Vinos y licores,und,18,180,,Barceló
+Ron Barceló Añejo 700 ml,Vinos y licores,und,18,700,,Barceló
+Ron Barceló Añejo 1 L,Vinos y licores,und,18,950,,Barceló
+Ron Barceló Imperial 700 ml,Vinos y licores,und,18,1600,,Barceló
+Ron Barceló Imperial Premium Blend,Vinos y licores,und,18,3800,,Barceló
+Ron Barceló Blanco 700 ml,Vinos y licores,und,18,550,,Barceló
+Ron Barceló Gran Añejo 700 ml,Vinos y licores,und,18,900,,Barceló
+Ron Barceló Cream 700 ml,Vinos y licores,und,18,700,,Barceló
+Ron Bermúdez Aniversario 700 ml,Vinos y licores,und,18,1100,,Bermúdez
+Ron Bermúdez Añejo 700 ml,Vinos y licores,und,18,560,,Bermúdez
+Ron Bermúdez Blanco 700 ml,Vinos y licores,und,18,480,,Bermúdez
+Ron Bermúdez 1852 700 ml,Vinos y licores,und,18,1900,,Bermúdez
+Ron Macorix Añejo 700 ml,Vinos y licores,und,18,480,,Macorix
+Ron Macorix Blanco 700 ml,Vinos y licores,und,18,430,,Macorix
+Ron Siboney 700 ml,Vinos y licores,und,18,450,,Siboney
+Ron Siboney (pinta),Vinos y licores,und,18,250,,Siboney
+Ron Matusalem 700 ml,Vinos y licores,und,18,900,,Matusalem
+Ron Bacardí Blanco 750 ml,Vinos y licores,und,18,750,,Bacardí
+Ron Bacardí Gold 750 ml,Vinos y licores,und,18,780,,Bacardí
+Ron Malibu 750 ml,Vinos y licores,und,18,1000,,Malibu
+Ron Zacapa 23 años 750 ml,Vinos y licores,und,18,3900,,Zacapa
+Ron Diplomático Reserva Exclusiva 750 ml,Vinos y licores,und,18,2900,,Diplomático
+Ron (pote),Vinos y licores,und,18,250,,
+Mamajuana (botella),Vinos y licores,und,18,450,,
+Mamajuana preparada Kalembú,Vinos y licores,und,18,500,,Kalembú
+Whisky (botella),Vinos y licores,und,18,,,
+Whisky Johnnie Walker Red Label 750 ml,Vinos y licores,und,18,1600,,Johnnie Walker
+Whisky Johnnie Walker Black Label 750 ml,Vinos y licores,und,18,2900,,Johnnie Walker
+Whisky Johnnie Walker Double Black 750 ml,Vinos y licores,und,18,3500,,Johnnie Walker
+Whisky Johnnie Walker Gold Label 750 ml,Vinos y licores,und,18,5800,,Johnnie Walker
+Whisky Johnnie Walker Blue Label 750 ml,Vinos y licores,und,18,16500,,Johnnie Walker
+Whisky Buchanan's 12 años 750 ml,Vinos y licores,und,18,3200,,Buchanan's
+Whisky Buchanan's 18 años 750 ml,Vinos y licores,und,18,6500,,Buchanan's
+Whisky Buchanan's Master 750 ml,Vinos y licores,und,18,3900,,Buchanan's
+Whisky Chivas Regal 12 años 750 ml,Vinos y licores,und,18,3100,,Chivas Regal
+Whisky Chivas Regal 18 años 750 ml,Vinos y licores,und,18,6800,,Chivas Regal
+Whisky Old Parr 12 años 750 ml,Vinos y licores,und,18,3000,,Old Parr
+Whisky Jack Daniel's 750 ml,Vinos y licores,und,18,2400,,Jack Daniel's
+Whisky Jack Daniel's Honey 750 ml,Vinos y licores,und,18,2500,,Jack Daniel's
+Whisky Jim Beam 750 ml,Vinos y licores,und,18,1500,,Jim Beam
+Whisky Dewar's White Label 750 ml,Vinos y licores,und,18,1500,,Dewar's
+Whisky J&B 750 ml,Vinos y licores,und,18,1400,,J&B
+Whisky Ballantine's 750 ml,Vinos y licores,und,18,1450,,Ballantine's
+Whisky Grant's 750 ml,Vinos y licores,und,18,1350,,Grant's
+Whisky Glenfiddich 12 años 750 ml,Vinos y licores,und,18,4500,,Glenfiddich
+Whisky Macallan 12 años 750 ml,Vinos y licores,und,18,7500,,Macallan
+Vodka (botella),Vinos y licores,und,18,,,
+Vodka Smirnoff 750 ml,Vinos y licores,und,18,850,,Smirnoff
+Vodka Smirnoff de sabores 750 ml,Vinos y licores,und,18,900,,Smirnoff
+Vodka Absolut 750 ml,Vinos y licores,und,18,1300,,Absolut
+Vodka Absolut de sabores 750 ml,Vinos y licores,und,18,1350,,Absolut
+Vodka Grey Goose 750 ml,Vinos y licores,und,18,2900,,Grey Goose
+Vodka Tito's 750 ml,Vinos y licores,und,18,1800,,Tito's
+Vodka Ciroc 750 ml,Vinos y licores,und,18,2700,,Ciroc
+Vodka Stolichnaya 750 ml,Vinos y licores,und,18,1200,,Stolichnaya
+Ginebra Tanqueray 750 ml,Vinos y licores,und,18,1900,,Tanqueray
+Ginebra Bombay Sapphire 750 ml,Vinos y licores,und,18,2000,,Bombay
+Ginebra Gordon's 750 ml,Vinos y licores,und,18,1100,,Gordon's
+Tequila José Cuervo Especial 750 ml,Vinos y licores,und,18,1500,,José Cuervo
+Tequila José Cuervo Silver 750 ml,Vinos y licores,und,18,1500,,José Cuervo
+Tequila Don Julio Blanco 750 ml,Vinos y licores,und,18,3500,,Don Julio
+Tequila Don Julio Reposado 750 ml,Vinos y licores,und,18,3900,,Don Julio
+Tequila Patrón Silver 750 ml,Vinos y licores,und,18,3900,,Patrón
+Tequila 1800 Reposado 750 ml,Vinos y licores,und,18,2600,,1800
+Coñac Hennessy VS 700 ml,Vinos y licores,und,18,3500,,Hennessy
+Coñac Hennessy VSOP 700 ml,Vinos y licores,und,18,5500,,Hennessy
+Coñac Courvoisier VS 700 ml,Vinos y licores,und,18,3200,,Courvoisier
+Coñac Rémy Martin VSOP 700 ml,Vinos y licores,und,18,5200,,Rémy Martin
+Brandy (botella),Vinos y licores,und,18,,,
+Brandy Don Pedro 750 ml,Vinos y licores,und,18,1100,,Don Pedro
+Brandy Fundador 750 ml,Vinos y licores,und,18,1000,,Fundador
+Crema de whisky Baileys 750 ml,Vinos y licores,und,18,1600,,Baileys
+Licor de café Kahlúa 750 ml,Vinos y licores,und,18,1400,,Kahlúa
+Licor Jägermeister 700 ml,Vinos y licores,und,18,1700,,Jägermeister
+Licor Amaretto Disaronno 700 ml,Vinos y licores,und,18,1800,,Disaronno
+Licor de anís (botella),Vinos y licores,und,18,800,,
+Licor Triple Sec (botella),Vinos y licores,und,18,550,,
+Licor Cointreau 700 ml,Vinos y licores,und,18,2200,,Cointreau
+Licor Grand Marnier 700 ml,Vinos y licores,und,18,2600,,Grand Marnier
+Licor de menta (botella),Vinos y licores,und,18,550,,
+Crema de ron (botella),Vinos y licores,und,18,700,,
+Ponche crema (botella),Vinos y licores,und,18,650,,
+Vermut Martini Rosso 1 L,Vinos y licores,und,18,900,,Martini
+Vermut Martini Bianco 1 L,Vinos y licores,und,18,900,,Martini
+Campari 750 ml,Vinos y licores,und,18,1300,,Campari
+Aperol 750 ml,Vinos y licores,und,18,1300,,Aperol
+Sake (botella),Vinos y licores,und,18,950,,
+Vino tinto (botella),Vinos y licores,und,18,600,,
+Vino blanco (botella),Vinos y licores,und,18,600,,
+Vino rosado (botella),Vinos y licores,und,18,600,,
+Vino de consagrar (botella),Vinos y licores,und,18,350,,
+Vino Carlo Rossi tinto 1.5 L,Vinos y licores,und,18,900,,Carlo Rossi
+Vino Carlo Rossi blanco 1.5 L,Vinos y licores,und,18,900,,Carlo Rossi
+Vino Casillero del Diablo Cabernet Sauvignon,Vinos y licores,und,18,950,,Casillero del Diablo
+Vino Casillero del Diablo Merlot,Vinos y licores,und,18,950,,Casillero del Diablo
+Vino Casillero del Diablo Sauvignon Blanc,Vinos y licores,und,18,950,,Casillero del Diablo
+Vino Casillero del Diablo Carménère,Vinos y licores,und,18,950,,Casillero del Diablo
+Vino Concha y Toro Reservado Cabernet,Vinos y licores,und,18,600,,Concha y Toro
+Vino Concha y Toro Reservado Merlot,Vinos y licores,und,18,600,,Concha y Toro
+Vino Concha y Toro Reservado Chardonnay,Vinos y licores,und,18,600,,Concha y Toro
+Vino Gato Negro Cabernet Sauvignon,Vinos y licores,und,18,500,,Gato Negro
+Vino Gato Negro Merlot,Vinos y licores,und,18,500,,Gato Negro
+Vino Gato Negro Sauvignon Blanc,Vinos y licores,und,18,500,,Gato Negro
+Vino Santa Rita 120 Cabernet,Vinos y licores,und,18,650,,Santa Rita
+Vino Trapiche Malbec,Vinos y licores,und,18,750,,Trapiche
+Vino Trapiche Cabernet Sauvignon,Vinos y licores,und,18,750,,Trapiche
+Vino Catena Malbec,Vinos y licores,und,18,1500,,Catena
+Vino Yellow Tail Shiraz,Vinos y licores,und,18,850,,Yellow Tail
+Vino Yellow Tail Chardonnay,Vinos y licores,und,18,850,,Yellow Tail
+Vino Marqués de Cáceres Rioja Crianza,Vinos y licores,und,18,1300,,Marqués de Cáceres
+Vino Faustino VII tinto,Vinos y licores,und,18,950,,Faustino
+Vino Campo Viejo Tempranillo,Vinos y licores,und,18,950,,Campo Viejo
+Vino Lambrusco Riunite tinto,Vinos y licores,und,18,550,,Riunite
+Vino Lambrusco Riunite blanco,Vinos y licores,und,18,550,,Riunite
+Vino Lambrusco Riunite rosado,Vinos y licores,und,18,550,,Riunite
+Vino blanco moscato (botella),Vinos y licores,und,18,700,,
+Vino tinto dulce (botella),Vinos y licores,und,18,450,,
+Vino Sangre de Toro,Vinos y licores,und,18,850,,Torres
+Vino en caja 3 L,Vinos y licores,und,18,1500,,
+Sangría (botella),Vinos y licores,und,18,350,,
+Sangría Caballero (botella),Vinos y licores,und,18,350,,
+Sidra (botella),Vinos y licores,und,18,450,,
+Sidra El Gaitero,Vinos y licores,und,18,550,,El Gaitero
+Espumoso Freixenet Cordon Negro,Vinos y licores,und,18,1100,,Freixenet
+Espumoso Martini Asti,Vinos y licores,und,18,1200,,Martini
+Espumoso Chandon Brut,Vinos y licores,und,18,1900,,Chandon
+Champagne (botella),Vinos y licores,und,18,,,
+Champagne Moët & Chandon Imperial,Vinos y licores,und,18,5500,,Moët & Chandon
+Champagne Veuve Clicquot Brut,Vinos y licores,und,18,6200,,Veuve Clicquot
+Prosecco (botella),Vinos y licores,und,18,1100,,
+Mistolín lavanda 32 oz,Limpieza del hogar,und,18,90,,Mistolín
+Mistolín lavanda 1 galón,Limpieza del hogar,und,18,200,,Mistolín
+Mistolín limón 32 oz,Limpieza del hogar,und,18,90,,Mistolín
+Mistolín limón 1 galón,Limpieza del hogar,und,18,200,,Mistolín
+Mistolín pino 32 oz,Limpieza del hogar,und,18,90,,Mistolín
+Mistolín pino 1 galón,Limpieza del hogar,und,18,200,,Mistolín
+Mistolín brisa marina 32 oz,Limpieza del hogar,und,18,90,,Mistolín
+Mistolín brisa marina 1 galón,Limpieza del hogar,und,18,200,,Mistolín
+Mistolín floral 32 oz,Limpieza del hogar,und,18,90,,Mistolín
+Mistolín floral 1 galón,Limpieza del hogar,und,18,200,,Mistolín
+Fabuloso lavanda 32 oz,Limpieza del hogar,und,18,110,,Fabuloso
+Fabuloso lavanda 1 galón,Limpieza del hogar,und,18,280,,Fabuloso
+Fabuloso pasión de frutas 32 oz,Limpieza del hogar,und,18,110,,Fabuloso
+Fabuloso pasión de frutas 1 galón,Limpieza del hogar,und,18,280,,Fabuloso
+Fabuloso mar fresco 32 oz,Limpieza del hogar,und,18,110,,Fabuloso
+Fabuloso mar fresco 1 galón,Limpieza del hogar,und,18,280,,Fabuloso
+Fabuloso limón 32 oz,Limpieza del hogar,und,18,110,,Fabuloso
+Fabuloso limón 1 galón,Limpieza del hogar,und,18,280,,Fabuloso
+Fabuloso frescura activa 32 oz,Limpieza del hogar,und,18,110,,Fabuloso
+Fabuloso frescura activa 1 galón,Limpieza del hogar,und,18,280,,Fabuloso
+Fabuloso lavanda 56 oz,Limpieza del hogar,und,18,190,,Fabuloso
+Limpiador multiuso (galón),Limpieza del hogar,und,18,160,,
+Limpiador multiuso (botella 32 oz),Limpieza del hogar,und,18,70,,
+Limpiador de pisos Pinesol 24 oz,Limpieza del hogar,und,18,190,,Pine-Sol
+Limpiador de pisos Pinesol 48 oz,Limpieza del hogar,und,18,330,,Pine-Sol
+Limpiador Ajax amonia 28 oz,Limpieza del hogar,und,18,130,,Ajax
+Cloro 1 galón,Limpieza del hogar,und,18,110,,
+Cloro 1/2 galón,Limpieza del hogar,und,18,70,,
+Cloro (litro),Limpieza del hogar,und,18,45,,
+Cloro (funda),Limpieza del hogar,und,18,15,,
+Clorox 1 galón,Limpieza del hogar,und,18,160,,Clorox
+Clorox 1/2 galón,Limpieza del hogar,und,18,100,,Clorox
+Clorox 32 oz,Limpieza del hogar,und,18,65,,Clorox
+Clorox gel 30 oz,Limpieza del hogar,und,18,180,,Clorox
+Clorox antisalpicaduras 1 galón,Limpieza del hogar,und,18,190,,Clorox
+Cloro Los Pinos 1 galón,Limpieza del hogar,und,18,110,,Los Pinos
+Desinfectante Lysol aerosol 12.5 oz,Limpieza del hogar,und,18,400,,Lysol
+Desinfectante Lysol líquido 32 oz,Limpieza del hogar,und,18,330,,Lysol
+Toallitas desinfectantes Clorox (pote),Limpieza del hogar,und,18,330,,Clorox
+Toallitas desinfectantes Lysol (pote),Limpieza del hogar,und,18,330,,Lysol
+Desinfectante en aerosol genérico,Limpieza del hogar,und,18,220,,
+Ambientador en aerosol,Limpieza del hogar,und,18,180,,
+Ambientador Glade aerosol,Limpieza del hogar,und,18,190,,Glade
+Ambientador Glade aceite eléctrico,Limpieza del hogar,und,18,330,,Glade
+Repuesto Glade aceite eléctrico,Limpieza del hogar,und,18,230,,Glade
+Ambientador Glade automático,Limpieza del hogar,und,18,650,,Glade
+Repuesto Glade automático,Limpieza del hogar,und,18,330,,Glade
+Ambientador Air Wick aerosol,Limpieza del hogar,und,18,200,,Air Wick
+Ambientador para carro,Limpieza del hogar,und,18,120,,
+Ambientador en gel (pote),Limpieza del hogar,und,18,110,,
+Pastillas para inodoro (paquete),Limpieza del hogar,und,18,90,,
+Limpiador de inodoros Harpic 500 ml,Limpieza del hogar,und,18,190,,Harpic
+Limpiador de inodoros Clorox 24 oz,Limpieza del hogar,und,18,210,,Clorox
+Limpiador de baño Scrubbing Bubbles,Limpieza del hogar,und,18,280,,Scrubbing Bubbles
+Removedor de sarro (galón),Limpieza del hogar,und,18,260,,
+Limpiador de vidrios,Limpieza del hogar,und,18,120,,
+Limpiador de vidrios Windex 26 oz,Limpieza del hogar,und,18,260,,Windex
+Limpiador de muebles Pledge,Limpieza del hogar,und,18,330,,Pledge
+Limpiador de acero inoxidable,Limpieza del hogar,und,18,330,,
+Limpiador de hornos Easy-Off,Limpieza del hogar,und,18,380,,Easy-Off
+Desengrasante (galón),Limpieza del hogar,und,18,300,,
+Desengrasante en spray 32 oz,Limpieza del hogar,und,18,160,,
+Polvo limpiador Ajax 21 oz,Limpieza del hogar,und,18,80,,Ajax
+Polvo limpiador Comet 21 oz,Limpieza del hogar,und,18,85,,Comet
+Lavaplatos en crema Axión (pote 450 g),Limpieza del hogar,und,18,110,,Axión
+Lavaplatos en crema Axión (pote 900 g),Limpieza del hogar,und,18,190,,Axión
+Lavaplatos en crema Las Lilas (pote),Limpieza del hogar,und,18,85,,Las Lilas
+Lavaplatos en crema (pote),Limpieza del hogar,und,18,90,,
+Lavaplatos líquido Axión 750 ml,Limpieza del hogar,und,18,180,,Axión
+Lavaplatos líquido Dawn 24 oz,Limpieza del hogar,und,18,250,,Dawn
+Lavaplatos líquido Palmolive 24 oz,Limpieza del hogar,und,18,230,,Palmolive
+Lavaplatos líquido 16 oz,Limpieza del hogar,und,18,110,,
+Lavaplatos líquido (galón),Limpieza del hogar,und,18,330,,
+Jabón de cuaba Las Lilas (barra),Limpieza del hogar,und,18,45,,Las Lilas
+Jabón de cuaba (barra),Limpieza del hogar,und,18,40,,
+Jabón de cuaba (paquete de 3),Limpieza del hogar,und,18,120,,
+Esponja de fregar,Limpieza del hogar,und,18,25,,
+Esponja de fregar Scotch-Brite (paquete 3),Limpieza del hogar,und,18,130,,Scotch-Brite
+Esponja de alambre,Limpieza del hogar,und,18,20,,
+Esponja de alambre inoxidable (paquete),Limpieza del hogar,und,18,60,,
+Brillo (paquete),Limpieza del hogar,und,18,35,,
+Fibra verde Scotch-Brite (paquete),Limpieza del hogar,und,18,90,,Scotch-Brite
+Suape,Limpieza del hogar,und,18,250,,
+Suape de microfibra,Limpieza del hogar,und,18,380,,
+Repuesto de suape,Limpieza del hogar,und,18,160,,
+Mopa de algodón,Limpieza del hogar,und,18,330,,
+Escoba,Limpieza del hogar,und,18,200,,
+Escoba de palma,Limpieza del hogar,und,18,150,,
+Escoba plástica grande,Limpieza del hogar,und,18,260,,
+Escobillón,Limpieza del hogar,und,18,180,,
+Recogedor,Limpieza del hogar,und,18,120,,
+Recogedor con palo,Limpieza del hogar,und,18,220,,
+Cepillo de lavar ropa,Limpieza del hogar,und,18,60,,
+Cepillo para inodoro,Limpieza del hogar,und,18,130,,
+Cepillo de piso con palo,Limpieza del hogar,und,18,260,,
+Haragán / jalador de agua,Limpieza del hogar,und,18,230,,
+Cubeta con exprimidor,Limpieza del hogar,und,18,450,,
+Cubo plástico 5 galones,Limpieza del hogar,und,18,250,,
+Paño de cocina,Limpieza del hogar,und,18,60,,
+Paños de microfibra (paquete de 3),Limpieza del hogar,und,18,180,,
+Toallas de limpieza multiuso (paquete),Limpieza del hogar,und,18,150,,
+Guantes de goma (par),Limpieza del hogar,und,18,100,,
+Guantes de goma largos (par),Limpieza del hogar,und,18,130,,
+Guantes desechables (caja de 100),Limpieza del hogar,und,18,380,,
+Insecticida Baygon aerosol,Limpieza del hogar,und,18,300,,Baygon
+Insecticida Baygon verde aerosol,Limpieza del hogar,und,18,300,,Baygon
+Insecticida Raid mata cucarachas aerosol,Limpieza del hogar,und,18,330,,Raid
+Insecticida Raid casa y jardín,Limpieza del hogar,und,18,330,,Raid
+Insecticida en aerosol,Limpieza del hogar,und,18,220,,
+Insecticida líquido (galón),Limpieza del hogar,und,18,450,,
+Espiral contra mosquitos (caja),Limpieza del hogar,und,18,90,,
+Repelente eléctrico + repuesto,Limpieza del hogar,und,18,260,,
+Trampa para cucarachas (caja),Limpieza del hogar,und,18,190,,
+Gel mata cucarachas,Limpieza del hogar,und,18,260,,
+Raticida (sobre),Limpieza del hogar,und,18,60,,
+Raticida en bloques (caja),Limpieza del hogar,und,18,260,,
+Trampa para ratones de pega,Limpieza del hogar,und,18,90,,
+Ratonera de madera,Limpieza del hogar,und,18,60,,
+Velas (paquete),Limpieza del hogar,und,18,60,,
+Vela (unidad),Limpieza del hogar,und,18,10,,
+Velón (unidad),Limpieza del hogar,und,18,80,,
+Fósforos (caja),Limpieza del hogar,und,18,10,,
+Fósforos (paquete de 10),Limpieza del hogar,und,18,90,,
+Lustrador de zapatos negro,Limpieza del hogar,und,18,90,,
+Destapador de inodoros (bomba),Limpieza del hogar,und,18,200,,
+Destapa cañerías Drano (frasco),Limpieza del hogar,und,18,330,,Drano
+Destapa cañerías (frasco),Limpieza del hogar,und,18,250,,
+Soda cáustica (libra),Limpieza del hogar,libra,18,120,,
+Ácido muriático (galón),Limpieza del hogar,und,18,260,,
+Creolina (botella),Limpieza del hogar,und,18,120,,
+Amoníaco (botella),Limpieza del hogar,und,18,90,,
+Agua de lluvia/desmanchador (botella),Limpieza del hogar,und,18,70,,
+Detergente en polvo Ace funda pequeña 100 g,Lavandería,und,18,25,,Ace
+Detergente en polvo Ace 250 g,Lavandería,und,18,60,,Ace
+Detergente en polvo Ace 500 g,Lavandería,und,18,110,,Ace
+Detergente en polvo Ace 1 kg,Lavandería,und,18,210,,Ace
+Detergente en polvo Ace 2 kg,Lavandería,und,18,400,,Ace
+Detergente en polvo Ace 4 kg,Lavandería,und,18,760,,Ace
+Detergente en polvo Fab funda pequeña 100 g,Lavandería,und,18,25,,Fab
+Detergente en polvo Fab 250 g,Lavandería,und,18,60,,Fab
+Detergente en polvo Fab 500 g,Lavandería,und,18,110,,Fab
+Detergente en polvo Fab 1 kg,Lavandería,und,18,210,,Fab
+Detergente en polvo Fab 2 kg,Lavandería,und,18,400,,Fab
+Detergente en polvo Fab 4 kg,Lavandería,und,18,760,,Fab
+Detergente en polvo Ace floral 1 kg,Lavandería,und,18,215,,Ace
+Detergente en polvo Fab limón 1 kg,Lavandería,und,18,215,,Fab
+Detergente en polvo Ariel 500 g,Lavandería,und,18,140,,Ariel
+Detergente en polvo Tide 500 g,Lavandería,und,18,150,,Tide
+Detergente en polvo Ariel 1 kg,Lavandería,und,18,260,,Ariel
+Detergente en polvo Tide 1 kg,Lavandería,und,18,270,,Tide
+Detergente en polvo Ariel 2 kg,Lavandería,und,18,490,,Ariel
+Detergente en polvo Tide 2 kg,Lavandería,und,18,500,,Tide
+Detergente líquido Ace 1 L,Lavandería,und,18,250,,Ace
+Detergente líquido Ace 3 L,Lavandería,und,18,650,,Ace
+Detergente líquido Fab 1 L,Lavandería,und,18,250,,Fab
+Detergente líquido Fab 3 L,Lavandería,und,18,650,,Fab
+Detergente líquido Ariel 1 L,Lavandería,und,18,330,,Ariel
+Detergente líquido Ariel 3 L,Lavandería,und,18,860,,Ariel
+Detergente líquido Tide 1 L,Lavandería,und,18,380,,Tide
+Detergente líquido Tide 3 L,Lavandería,und,18,990,,Tide
+Detergente líquido Gain 1 L,Lavandería,und,18,380,,Gain
+Detergente líquido Gain 3 L,Lavandería,und,18,990,,Gain
+Detergente líquido Ace (galón),Lavandería,und,18,780,,Ace
+Detergente en polvo (libra),Lavandería,libra,18,70,,
+Detergente en polvo (funda pequeña),Lavandería,und,18,25,,
+Detergente en polvo Lavador 1 kg,Lavandería,und,18,170,,
+Detergente líquido (galón),Lavandería,und,18,450,,
+Detergente para ropa de color 1 L,Lavandería,und,18,280,,
+Detergente para ropa negra 1 L,Lavandería,und,18,290,,
+Detergente para ropa de bebé 1 L,Lavandería,und,18,330,,
+Cápsulas de detergente Tide Pods (paquete),Lavandería,und,18,850,,Tide
+Jabón de lavar en barra (unidad),Lavandería,und,18,40,,
+Jabón de lavar Las Lilas azul (barra),Lavandería,und,18,45,,Las Lilas
+Jabón de lavar Las Lilas (paquete de 3),Lavandería,und,18,125,,Las Lilas
+Jabón Zote (barra),Lavandería,und,18,90,,Zote
+Suavizante Downy 1 L,Lavandería,und,18,210,,Downy
+Suavizante Downy 3 L,Lavandería,und,18,560,,Downy
+Suavizante Downy (sobre),Lavandería,und,18,20,,Downy
+Suavizante Downy concentrado 800 ml,Lavandería,und,18,260,,Downy
+Suavizante Suavitel 1 L,Lavandería,und,18,180,,Suavitel
+Suavizante Suavitel 3 L,Lavandería,und,18,480,,Suavitel
+Suavizante Suavitel (sobre),Lavandería,und,18,18,,Suavitel
+Suavizante de ropa 1 L,Lavandería,und,18,180,,
+Suavizante de ropa (galón),Lavandería,und,18,380,,
+Toallitas suavizantes Bounce (caja),Lavandería,und,18,330,,Bounce
+Perlas de fragancia Downy,Lavandería,und,18,450,,Downy
+Blanqueador para ropa de color Clorox 2,Lavandería,und,18,260,,Clorox
+Quitamanchas Vanish polvo 450 g,Lavandería,und,18,330,,Vanish
+Quitamanchas Vanish líquido 1 L,Lavandería,und,18,330,,Vanish
+Quitamanchas en spray,Lavandería,und,18,260,,
+Almidón (frasco),Lavandería,und,18,90,,
+Almidón en spray Niagara,Lavandería,und,18,230,,Niagara
+Almidón en polvo (funda),Lavandería,und,18,50,,
+Azulillo (sobre),Lavandería,und,18,15,,
+Añil (bolita),Lavandería,und,18,10,,
+Pinzas de ropa (paquete),Lavandería,und,18,60,,
+Pinzas de ropa de madera (paquete 24),Lavandería,und,18,90,,
+Tendedero plegable,Lavandería,und,18,1200,,
+Soga para tender (rollo),Lavandería,und,18,90,,
+Cesto para ropa,Lavandería,und,18,450,,
+Bolsa para lavar ropa delicada,Lavandería,und,18,120,,
+Tabla de planchar,Lavandería,und,18,1800,,
+Forro para tabla de planchar,Lavandería,und,18,330,,
+Cloro para ropa blanca 1 galón,Lavandería,und,18,130,,
+Detergente en polvo Ace con Downy 1 kg,Lavandería,und,18,230,,Ace
+Detergente en polvo Ace (saco 10 kg),Lavandería,und,18,1850,,Ace
+Detergente en polvo Fab con suavizante 1 kg,Lavandería,und,18,225,,Fab
+Detergente líquido Ace para ropa oscura 1 L,Lavandería,und,18,270,,Ace
+Detergente líquido Persil 1.5 L,Lavandería,und,18,550,,Persil
+Detergente líquido Arm & Hammer 1.5 L,Lavandería,und,18,480,,Arm & Hammer
+Detergente líquido All 1.5 L,Lavandería,und,18,480,,All
+Suavizante Downy Aroma Floral 1.5 L,Lavandería,und,18,360,,Downy
+Suavizante Suavitel Primavera 1.5 L,Lavandería,und,18,300,,Suavitel
+Suavizante Snuggle 1.5 L,Lavandería,und,18,380,,Snuggle
+Blanqueador Clorox para ropa 1 galón,Lavandería,und,18,170,,Clorox
+Removedor de manchas Shout,Lavandería,und,18,330,,Shout
+Quitamanchas OxiClean polvo,Lavandería,und,18,550,,OxiClean
+Jabón de lavar Ace (barra),Lavandería,und,18,50,,Ace
+Jabón de lavar en barra (paquete de 5),Lavandería,und,18,180,,
+Cepillo de mano para ropa,Lavandería,und,18,90,,
+Esponja para lavar zapatos,Lavandería,und,18,60,,
+Lustrador de zapatos (pote),Lavandería,und,18,90,,
+Desodorante para zapatos (spray),Lavandería,und,18,230,,
+Bolsas para ropa (paquete),Lavandería,und,18,150,,
+Ganchos para ropa de madera (paquete 6),Lavandería,und,18,260,,
+Papel higiénico Scott (rollo),Papel y desechables,und,18,27,,Scott
+Papel higiénico Scott (paquete de 4),Papel y desechables,und,18,98,,Scott
+Papel higiénico Scott (paquete de 12),Papel y desechables,und,18,295,,Scott
+Papel higiénico Scott (paquete de 24),Papel y desechables,und,18,565,,Scott
+Papel higiénico Familia (rollo),Papel y desechables,und,18,26,,Familia
+Papel higiénico Familia (paquete de 4),Papel y desechables,und,18,94,,Familia
+Papel higiénico Familia (paquete de 12),Papel y desechables,und,18,285,,Familia
+Papel higiénico Familia (paquete de 24),Papel y desechables,und,18,545,,Familia
+Papel higiénico Nube Blanca (rollo),Papel y desechables,und,18,22,,Nube Blanca
+Papel higiénico Nube Blanca (paquete de 4),Papel y desechables,und,18,78,,Nube Blanca
+Papel higiénico Nube Blanca (paquete de 12),Papel y desechables,und,18,240,,Nube Blanca
+Papel higiénico Nube Blanca (paquete de 24),Papel y desechables,und,18,460,,Nube Blanca
+Papel higiénico Charmin (rollo),Papel y desechables,und,18,38,,Charmin
+Papel higiénico Charmin (paquete de 4),Papel y desechables,und,18,142,,Charmin
+Papel higiénico Charmin (paquete de 12),Papel y desechables,und,18,420,,Charmin
+Papel higiénico Charmin (paquete de 24),Papel y desechables,und,18,800,,Charmin
+Papel higiénico Elite (rollo),Papel y desechables,und,18,25,,Elite
+Papel higiénico Elite (paquete de 4),Papel y desechables,und,18,90,,Elite
+Papel higiénico Elite (paquete de 12),Papel y desechables,und,18,275,,Elite
+Papel higiénico Elite (paquete de 24),Papel y desechables,und,18,525,,Elite
+Papel higiénico (rollo),Papel y desechables,und,18,25,,
+Papel higiénico (paquete de 4),Papel y desechables,und,18,90,,
+Papel higiénico (paquete de 12),Papel y desechables,und,18,260,,
+Papel higiénico doble hoja (paquete de 4),Papel y desechables,und,18,130,,
+Papel higiénico jumbo (rollo institucional),Papel y desechables,und,18,330,,
+Papel toalla (rollo),Papel y desechables,und,18,80,,
+Papel toalla Scott (rollo),Papel y desechables,und,18,95,,Scott
+Papel toalla Scott (paquete de 3),Papel y desechables,und,18,270,,Scott
+Papel toalla Bounty (rollo),Papel y desechables,und,18,150,,Bounty
+Papel toalla Bounty (paquete de 6),Papel y desechables,und,18,780,,Bounty
+Papel toalla Familia (rollo),Papel y desechables,und,18,85,,Familia
+Papel toalla interfoliado (paquete),Papel y desechables,und,18,190,,
+Servilletas (paquete),Papel y desechables,und,18,45,,
+Servilletas Scott (paquete 100),Papel y desechables,und,18,80,,Scott
+Servilletas Familia (paquete 100),Papel y desechables,und,18,75,,Familia
+Servilletas de cóctel (paquete),Papel y desechables,und,18,60,,
+Pañuelos faciales Kleenex (caja),Papel y desechables,und,18,130,,Kleenex
+Pañuelos faciales (paquete de bolsillo),Papel y desechables,und,18,25,,
+Papel aluminio 25 pies,Papel y desechables,und,18,120,,
+Papel aluminio 75 pies,Papel y desechables,und,18,300,,
+Papel aluminio Reynolds 75 pies,Papel y desechables,und,18,380,,Reynolds
+Papel aluminio grueso 50 pies,Papel y desechables,und,18,330,,
+Papel plástico (envoplast) 100 pies,Papel y desechables,und,18,150,,
+Papel plástico (envoplast) 300 pies,Papel y desechables,und,18,330,,
+Papel encerado 75 pies,Papel y desechables,und,18,190,,
+Papel para hornear 30 pies,Papel y desechables,und,18,230,,
+Fundas de basura (paquete),Papel y desechables,und,18,90,,
+Fundas de basura grandes (paquete),Papel y desechables,und,18,150,,
+Fundas de basura 30 galones (paquete 10),Papel y desechables,und,18,130,,
+Fundas de basura 55 galones (paquete 10),Papel y desechables,und,18,190,,
+Fundas de basura para cocina 13 galones (rollo),Papel y desechables,und,18,160,,
+Fundas de basura Hefty (caja),Papel y desechables,und,18,380,,Hefty
+Fundas de basura negras industriales (paquete),Papel y desechables,und,18,260,,
+Fundas plásticas (paquete),Papel y desechables,und,18,60,,
+Fundas de libra (paquete),Papel y desechables,und,18,50,,
+Fundas de 5 libras (paquete),Papel y desechables,und,18,60,,
+Fundas de 10 libras (paquete),Papel y desechables,und,18,80,,
+Fundas camiseta medianas (paquete 100),Papel y desechables,und,18,130,,
+Fundas camiseta grandes (paquete 100),Papel y desechables,und,18,170,,
+Fundas de papel (paquete),Papel y desechables,und,18,120,,
+Fundas zipper (caja),Papel y desechables,und,18,150,,
+Fundas zipper Ziploc de 1 galón (caja),Papel y desechables,und,18,260,,Ziploc
+Fundas zipper Ziploc de 1 cuarto (caja),Papel y desechables,und,18,230,,Ziploc
+Fundas zipper para congelar (caja),Papel y desechables,und,18,280,,
+Vasos desechables (paquete),Papel y desechables,und,18,60,,
+Vasos desechables 7 oz (paquete 50),Papel y desechables,und,18,70,,
+Vasos desechables 16 oz (paquete 50),Papel y desechables,und,18,130,,
+Vasos foam 8 oz (paquete),Papel y desechables,und,18,80,,
+Vasos foam 12 oz (paquete 25),Papel y desechables,und,18,90,,
+Vasos foam 16 oz (paquete 25),Papel y desechables,und,18,110,,
+Vasos rojos para fiesta 16 oz (paquete),Papel y desechables,und,18,230,,
+Vasitos de cafecito (paquete 50),Papel y desechables,und,18,50,,
+Tapas para vasos foam (paquete),Papel y desechables,und,18,60,,
+Platos desechables (paquete),Papel y desechables,und,18,80,,
+Platos foam (paquete),Papel y desechables,und,18,90,,
+Platos de cartón 9 pulgadas (paquete),Papel y desechables,und,18,150,,
+Platos hondos desechables (paquete),Papel y desechables,und,18,110,,
+Platos foam divididos (paquete 25),Papel y desechables,und,18,160,,
+Cucharas desechables (paquete),Papel y desechables,und,18,40,,
+Tenedores desechables (paquete),Papel y desechables,und,18,40,,
+Cuchillos desechables (paquete),Papel y desechables,und,18,40,,
+Cubiertos desechables surtidos (paquete),Papel y desechables,und,18,90,,
+Cucharitas desechables (paquete),Papel y desechables,und,18,35,,
+Sorbetes (paquete),Papel y desechables,und,18,40,,
+Sorbetes de papel (paquete),Papel y desechables,und,18,90,,
+Palillos de dientes (caja),Papel y desechables,und,18,25,,
+Palillos para pinchos (paquete),Papel y desechables,und,18,60,,
+Envases foam con tapa (paquete),Papel y desechables,und,18,200,,
+Envases foam con tapa pequeños (paquete 25),Papel y desechables,und,18,160,,
+Envases plásticos con tapa (paquete),Papel y desechables,und,18,230,,
+Envases de aluminio con tapa (paquete),Papel y desechables,und,18,260,,
+Bandeja de aluminio grande,Papel y desechables,und,18,90,,
+Bandejas foam para carne (paquete),Papel y desechables,und,18,150,,
+Carbón (funda),Papel y desechables,und,18,150,,
+Carbón 10 lb,Papel y desechables,und,18,260,,
+Carbón Kingsford 8 lb,Papel y desechables,und,18,480,,Kingsford
+Líquido para encender carbón,Papel y desechables,und,18,260,,
+Mantel plástico,Papel y desechables,und,18,90,,
+Jabón de baño Protex avena,Cuidado personal,und,18,60,,Protex
+Jabón de baño Protex fresh,Cuidado personal,und,18,60,,Protex
+Jabón de baño Protex limpieza profunda,Cuidado personal,und,18,60,,Protex
+Jabón de baño Protex herbal,Cuidado personal,und,18,60,,Protex
+Jabón de baño Protex (paquete de 3),Cuidado personal,und,18,160,,Protex
+Jabón de baño Palmolive oliva,Cuidado personal,und,18,55,,Palmolive
+Jabón de baño Palmolive aloe,Cuidado personal,und,18,55,,Palmolive
+Jabón de baño Palmolive carbón,Cuidado personal,und,18,55,,Palmolive
+Jabón de baño Palmolive (paquete de 3),Cuidado personal,und,18,150,,Palmolive
+Jabón de baño Dove original,Cuidado personal,und,18,90,,Dove
+Jabón de baño Dove pepino,Cuidado personal,und,18,90,,Dove
+Jabón de baño Dove (paquete de 3),Cuidado personal,und,18,245,,Dove
+Jabón de baño Lux rosa,Cuidado personal,und,18,50,,Lux
+Jabón de baño Lux jazmín,Cuidado personal,und,18,50,,Lux
+Jabón de baño Lux (paquete de 3),Cuidado personal,und,18,135,,Lux
+Jabón de baño Camay clásico,Cuidado personal,und,18,50,,Camay
+Jabón de baño Camay (paquete de 3),Cuidado personal,und,18,135,,Camay
+Jabón de baño Neko original,Cuidado personal,und,18,70,,Neko
+Jabón de baño Neko (paquete de 3),Cuidado personal,und,18,190,,Neko
+Jabón de baño Johnson's avena,Cuidado personal,und,18,70,,Johnson's
+Jabón de baño Johnson's (paquete de 3),Cuidado personal,und,18,190,,Johnson's
+Jabón de baño Irish Spring original,Cuidado personal,und,18,60,,Irish Spring
+Jabón de baño Irish Spring (paquete de 3),Cuidado personal,und,18,160,,Irish Spring
+Jabón de baño (barra),Cuidado personal,und,18,40,,
+Jabón de avena (barra),Cuidado personal,und,18,60,,
+Jabón de azufre (barra),Cuidado personal,und,18,90,,
+Jabón líquido de manos,Cuidado personal,und,18,150,,
+Jabón líquido Protex 250 ml,Cuidado personal,und,18,180,,Protex
+Jabón líquido Dove 250 ml,Cuidado personal,und,18,230,,Dove
+Repuesto jabón líquido de manos (galón),Cuidado personal,und,18,380,,
+Gel de baño Palmolive 750 ml,Cuidado personal,und,18,330,,Palmolive
+Gel de baño Dove 500 ml,Cuidado personal,und,18,380,,Dove
+Gel antibacterial 8 oz,Cuidado personal,und,18,150,,
+Gel antibacterial 16 oz,Cuidado personal,und,18,260,,
+Gel antibacterial (botellita),Cuidado personal,und,18,60,,
+Desodorante Rexona roll-on,Cuidado personal,und,18,180,,Rexona
+Desodorante Lady Speed Stick (barra),Cuidado personal,und,18,180,,Lady Speed Stick
+Desodorante Speed Stick (barra),Cuidado personal,und,18,180,,Speed Stick
+Desodorante Dove roll-on,Cuidado personal,und,18,230,,Dove
+Desodorante Nivea roll-on,Cuidado personal,und,18,210,,Nivea
+Desodorante Secret (barra),Cuidado personal,und,18,260,,Secret
+Desodorante Gillette (barra),Cuidado personal,und,18,280,,Gillette
+Desodorante Old Spice (barra),Cuidado personal,und,18,280,,Old Spice
+Desodorante Axe roll-on,Cuidado personal,und,18,260,,Axe
+Desodorante Rexona en aerosol,Cuidado personal,und,18,280,,Rexona
+Desodorante Nivea en aerosol,Cuidado personal,und,18,280,,Nivea
+Desodorante Axe en aerosol,Cuidado personal,und,18,280,,Axe
+Desodorante Dove en aerosol,Cuidado personal,und,18,280,,Dove
+Desodorante (sobre),Cuidado personal,und,18,20,,
+Desodorante Rexona Clinical,Cuidado personal,und,18,380,,Rexona
+Talco,Cuidado personal,und,18,120,,
+Talco para pies,Cuidado personal,und,18,180,,
+Champú Head & Shoulders 375 ml,Cuidado personal,und,18,350,,Head & Shoulders
+Champú Pantene 400 ml,Cuidado personal,und,18,350,,Pantene
+Acondicionador Pantene 400 ml,Cuidado personal,und,18,350,,Pantene
+Champú Sedal 400 ml,Cuidado personal,und,18,220,,Sedal
+Acondicionador Sedal 400 ml,Cuidado personal,und,18,220,,Sedal
+Champú Savital 400 ml,Cuidado personal,und,18,230,,Savital
+Acondicionador Savital 400 ml,Cuidado personal,und,18,230,,Savital
+Champú Garnier Fructis 400 ml,Cuidado personal,und,18,300,,Garnier Fructis
+Acondicionador Garnier Fructis 400 ml,Cuidado personal,und,18,300,,Garnier Fructis
+Champú Dove 400 ml,Cuidado personal,und,18,320,,Dove
+Acondicionador Dove 400 ml,Cuidado personal,und,18,320,,Dove
+Champú TRESemmé 400 ml,Cuidado personal,und,18,330,,TRESemmé
+Acondicionador TRESemmé 400 ml,Cuidado personal,und,18,330,,TRESemmé
+Champú Herbal Essences 400 ml,Cuidado personal,und,18,330,,Herbal Essences
+Champú Elvive 400 ml,Cuidado personal,und,18,320,,Elvive
+Acondicionador Elvive 400 ml,Cuidado personal,und,18,320,,Elvive
+Champú Sedal (sobre),Cuidado personal,und,18,15,,Sedal
+Champú Savital (sobre),Cuidado personal,und,18,15,,Savital
+Champú (botella),Cuidado personal,und,18,200,,
+Champú anticaspa (botella),Cuidado personal,und,18,260,,
+Acondicionador (botella),Cuidado personal,und,18,200,,
+Acondicionador (sobre),Cuidado personal,und,18,15,,
+Tratamiento capilar (pote),Cuidado personal,und,18,330,,
+Tratamiento capilar (sobre),Cuidado personal,und,18,30,,
+Mascarilla capilar Sedal (sobre),Cuidado personal,und,18,35,,Sedal
+Crema para peinar,Cuidado personal,und,18,180,,
+Crema para peinar Sedal,Cuidado personal,und,18,230,,Sedal
+Crema para peinar Savital,Cuidado personal,und,18,220,,Savital
+Gel para el pelo,Cuidado personal,und,18,120,,
+Gel para el pelo Ego (pote),Cuidado personal,und,18,180,,Ego
+Gel para el pelo (sobre),Cuidado personal,und,18,15,,
+Cera para el pelo,Cuidado personal,und,18,230,,
+Spray para el pelo,Cuidado personal,und,18,260,,
+Aceite de coco para el pelo,Cuidado personal,und,18,180,,
+Aceite de ricino (frasco),Cuidado personal,und,18,150,,
+Alisador de cabello (kit),Cuidado personal,und,18,450,,
+Tinte para el cabello (caja),Cuidado personal,und,18,380,,
+Tinte para el cabello Garnier Nutrisse,Cuidado personal,und,18,450,,Garnier
+Tinte para el cabello Koleston,Cuidado personal,und,18,480,,Koleston
+Agua oxigenada para el pelo (frasco),Cuidado personal,und,18,120,,
+Crema corporal,Cuidado personal,und,18,250,,
+Crema corporal Nivea 400 ml,Cuidado personal,und,18,380,,Nivea
+Crema corporal Jergens 400 ml,Cuidado personal,und,18,380,,Jergens
+Crema corporal Vaseline 400 ml,Cuidado personal,und,18,380,,Vaseline
+Crema corporal St. Ives 400 ml,Cuidado personal,und,18,420,,St. Ives
+Crema Nivea (lata),Cuidado personal,und,18,280,,Nivea
+Crema Nivea (lata pequeña),Cuidado personal,und,18,120,,Nivea
+Crema para manos,Cuidado personal,und,18,180,,
+Vaselina (pote),Cuidado personal,und,18,120,,
+Vaselina Vaseline 7.5 oz,Cuidado personal,und,18,260,,Vaseline
+Manteca de cacao (barra),Cuidado personal,und,18,60,,
+Bálsamo labial,Cuidado personal,und,18,120,,
+Protector solar FPS 50,Cuidado personal,und,18,650,,
+Protector solar Banana Boat FPS 30,Cuidado personal,und,18,750,,Banana Boat
+Gel de aloe vera,Cuidado personal,und,18,260,,
+Repelente de mosquitos (aerosol),Cuidado personal,und,18,330,,
+Repelente de mosquitos Off! (aerosol),Cuidado personal,und,18,380,,Off!
+Repelente de mosquitos en crema,Cuidado personal,und,18,230,,
+Toallas sanitarias Always (paquete),Cuidado personal,und,18,110,,Always
+Toallas sanitarias Always nocturnas (paquete),Cuidado personal,und,18,150,,Always
+Toallas sanitarias Kotex (paquete),Cuidado personal,und,18,100,,Kotex
+Toallas sanitarias Nosotras (paquete),Cuidado personal,und,18,95,,Nosotras
+Toallas sanitarias (paquete),Cuidado personal,und,18,85,,
+Toallas sanitarias (unidad),Cuidado personal,und,18,10,,
+Protectores diarios (paquete),Cuidado personal,und,18,110,,
+Protectores diarios Carefree (paquete),Cuidado personal,und,18,150,,Carefree
+Tampones (caja),Cuidado personal,und,18,250,,
+Tampones Tampax (caja),Cuidado personal,und,18,330,,Tampax
+Jabón íntimo,Cuidado personal,und,18,260,,
+Afeitadora desechable (unidad),Cuidado personal,und,18,40,,
+Afeitadora desechable (paquete),Cuidado personal,und,18,180,,
+Afeitadora Gillette Prestobarba (paquete),Cuidado personal,und,18,260,,Gillette
+Afeitadora Gillette Mach3,Cuidado personal,und,18,550,,Gillette
+Repuestos Gillette Mach3 (paquete),Cuidado personal,und,18,850,,Gillette
+Afeitadora para mujer (paquete),Cuidado personal,und,18,230,,
+Espuma de afeitar,Cuidado personal,und,18,220,,
+Espuma de afeitar Gillette,Cuidado personal,und,18,300,,Gillette
+Gel de afeitar,Cuidado personal,und,18,280,,
+Loción para después de afeitar,Cuidado personal,und,18,330,,
+Algodón (funda),Cuidado personal,und,18,60,,
+Algodón en motas (funda),Cuidado personal,und,18,80,,
+Hisopos (caja),Cuidado personal,und,18,70,,
+Hisopos Johnson's (caja),Cuidado personal,und,18,120,,Johnson's
+Peine,Cuidado personal,und,18,30,,
+Cepillo para el pelo,Cuidado personal,und,18,150,,
+Ganchos para el pelo (paquete),Cuidado personal,und,18,40,,
+Ligas para el pelo (paquete),Cuidado personal,und,18,50,,
+Gorro de baño,Cuidado personal,und,18,60,,
+Cortaúñas,Cuidado personal,und,18,60,,
+Lima de uñas,Cuidado personal,und,18,30,,
+Pinza para cejas,Cuidado personal,und,18,80,,
+Removedor de esmalte,Cuidado personal,und,18,90,,
+Esmalte de uñas,Cuidado personal,und,18,120,,
+Esmalte de uñas Bissú,Cuidado personal,und,18,130,,
+Brillo labial,Cuidado personal,und,18,150,,
+Pintalabios,Cuidado personal,und,18,260,,
+Delineador de ojos,Cuidado personal,und,18,180,,
+Máscara de pestañas,Cuidado personal,und,18,330,,
+Base de maquillaje,Cuidado personal,und,18,450,,
+Polvo compacto,Cuidado personal,und,18,380,,
+Toallitas desmaquillantes (paquete),Cuidado personal,und,18,230,,
+Crema facial,Cuidado personal,und,18,380,,
+Crema facial Pond's,Cuidado personal,und,18,380,,Pond's
+Limpiador facial,Cuidado personal,und,18,330,,
+Agua micelar 400 ml,Cuidado personal,und,18,450,,
+Colonia (frasco),Cuidado personal,und,18,330,,
+Colonia para niños (frasco),Cuidado personal,und,18,260,,
+Perfume en spray (body mist),Cuidado personal,und,18,380,,
+Splash corporal,Cuidado personal,und,18,330,,
+Rolos para el pelo (paquete),Cuidado personal,und,18,90,,
+Preservativos (caja de 3),Cuidado personal,und,exento,120,,
+Preservativos Durex (caja de 3),Cuidado personal,und,exento,210,,Durex
+Preservativos Trojan (caja de 3),Cuidado personal,und,exento,210,,Trojan
+Lubricante íntimo,Cuidado personal,und,18,380,,
+Pañales para adulto (paquete),Cuidado personal,und,18,650,,
+Pañales para adulto Tena (paquete),Cuidado personal,und,18,850,,Tena
+Toallitas húmedas para adulto (paquete),Cuidado personal,und,18,230,,
+Pasta dental Colgate Máxima Protección 75 ml,Cuidado bucal,und,18,110,,Colgate
+Pasta dental Colgate Máxima Protección 100 ml,Cuidado bucal,und,18,140,,Colgate
+Pasta dental Colgate Máxima Protección 150 ml,Cuidado bucal,und,18,190,,Colgate
+Pasta dental Colgate Triple Acción 75 ml,Cuidado bucal,und,18,120,,Colgate
+Pasta dental Colgate Triple Acción 100 ml,Cuidado bucal,und,18,150,,Colgate
+Pasta dental Colgate Total 12 75 ml,Cuidado bucal,und,18,210,,Colgate
+Pasta dental Colgate Luminous White 75 ml,Cuidado bucal,und,18,230,,Colgate
+Pasta dental Colgate Herbal 75 ml,Cuidado bucal,und,18,120,,Colgate
+Pasta dental Colgate (paquete de 3),Cuidado bucal,und,18,330,,Colgate
+Pasta dental Colgate para niños,Cuidado bucal,und,18,150,,Colgate
+Pasta dental Crest 75 ml,Cuidado bucal,und,18,130,,Crest
+Pasta dental Crest Complete 100 ml,Cuidado bucal,und,18,160,,Crest
+Pasta dental Crest 3D White 75 ml,Cuidado bucal,und,18,240,,Crest
+Pasta dental Sensodyne 100 g,Cuidado bucal,und,18,380,,Sensodyne
+Pasta dental Sensodyne blanqueadora 100 g,Cuidado bucal,und,18,420,,Sensodyne
+Pasta dental Oral-B Pro-Salud 75 ml,Cuidado bucal,und,18,180,,Oral-B
+Pasta dental Close Up 75 ml,Cuidado bucal,und,18,110,,Close Up
+Pasta dental (genérica),Cuidado bucal,und,18,70,,
+Cepillo de dientes,Cuidado bucal,und,18,60,,
+Cepillo de dientes Colgate,Cuidado bucal,und,18,90,,Colgate
+Cepillo de dientes Colgate (paquete de 3),Cuidado bucal,und,18,230,,Colgate
+Cepillo de dientes Colgate 360,Cuidado bucal,und,18,180,,Colgate
+Cepillo de dientes Oral-B,Cuidado bucal,und,18,130,,Oral-B
+Cepillo de dientes Oral-B (paquete de 2),Cuidado bucal,und,18,230,,Oral-B
+Cepillo de dientes Oral-B Pro-Salud,Cuidado bucal,und,18,190,,Oral-B
+Cepillo de dientes para niños,Cuidado bucal,und,18,80,,
+Cepillo de dientes eléctrico,Cuidado bucal,und,18,1200,,Oral-B
+Cepillo dental de viaje,Cuidado bucal,und,18,90,,
+Hilo dental,Cuidado bucal,und,18,120,,
+Hilo dental Oral-B 50 m,Cuidado bucal,und,18,160,,Oral-B
+Hilo dental con cera Colgate,Cuidado bucal,und,18,150,,Colgate
+Palillos dentales con hilo (paquete),Cuidado bucal,und,18,150,,
+Enjuague bucal 250 ml,Cuidado bucal,und,18,200,,
+Enjuague bucal Listerine 250 ml,Cuidado bucal,und,18,230,,Listerine
+Enjuague bucal Listerine 500 ml,Cuidado bucal,und,18,380,,Listerine
+Enjuague bucal Listerine 1 L,Cuidado bucal,und,18,650,,Listerine
+Enjuague bucal Listerine Zero 500 ml,Cuidado bucal,und,18,390,,Listerine
+Enjuague bucal Colgate Plax 250 ml,Cuidado bucal,und,18,200,,Colgate
+Enjuague bucal Colgate Plax 500 ml,Cuidado bucal,und,18,340,,Colgate
+Enjuague bucal Oral-B 500 ml,Cuidado bucal,und,18,360,,Oral-B
+Crema para dentaduras Corega,Cuidado bucal,und,18,420,,Corega
+Tabletas limpiadoras de dentadura (caja),Cuidado bucal,und,18,380,,Polident
+Spray bucal para el aliento,Cuidado bucal,und,18,180,,
+Pasta dental Colgate Sensitive Pro-Alivio 70 g,Cuidado bucal,und,18,380,,Colgate
+Pasta dental Colgate Carbón 75 ml,Cuidado bucal,und,18,210,,Colgate
+Pasta dental Colgate Kids Minions,Cuidado bucal,und,18,160,,Colgate
+Pasta dental Crest Pro-Health 100 ml,Cuidado bucal,und,18,260,,Crest
+Pasta dental Crest Kids,Cuidado bucal,und,18,170,,Crest
+Pasta dental Aquafresh 100 ml,Cuidado bucal,und,18,170,,Aquafresh
+Pasta dental blanqueadora 75 ml,Cuidado bucal,und,18,150,,
+Pasta dental de viaje (pequeña),Cuidado bucal,und,18,50,,
+Cepillo de dientes Colgate Slim Soft,Cuidado bucal,und,18,160,,Colgate
+Cepillo de dientes suave (paquete de 2),Cuidado bucal,und,18,110,,
+Cepillo de dientes Oral-B infantil,Cuidado bucal,und,18,120,,Oral-B
+Cepillos interdentales (paquete),Cuidado bucal,und,18,260,,
+Enjuague bucal infantil 250 ml,Cuidado bucal,und,18,230,,
+Enjuague bucal Listerine Total Care 500 ml,Cuidado bucal,und,18,420,,Listerine
+Enjuague bucal Crest Pro-Health 500 ml,Cuidado bucal,und,18,380,,Crest
+Blanqueador dental (kit),Cuidado bucal,und,18,950,,
+Raspador de lengua,Cuidado bucal,und,18,120,,
+Estuche para cepillo dental,Cuidado bucal,und,18,60,,
+Adhesivo para dentaduras Fixodent,Cuidado bucal,und,18,420,,Fixodent
+Protector bucal deportivo,Cuidado bucal,und,18,260,,
+Pañales Huggies recién nacido (paquete),Bebés,und,18,550,,Huggies
+Pañales Huggies etapa 1 (paquete),Bebés,und,18,585,,Huggies
+Pañales Huggies etapa 2 (paquete),Bebés,und,18,620,,Huggies
+Pañales Huggies etapa 3 (paquete),Bebés,und,18,650,,Huggies
+Pañales Huggies etapa 4 (paquete),Bebés,und,18,680,,Huggies
+Pañales Huggies etapa 5 (paquete),Bebés,und,18,715,,Huggies
+Pañales Huggies etapa 6 (paquete),Bebés,und,18,745,,Huggies
+Pañales Huggies etapa 4 (paquete jumbo),Bebés,und,18,1235,,Huggies
+Pañales Pampers recién nacido (paquete),Bebés,und,18,580,,Pampers
+Pañales Pampers etapa 1 (paquete),Bebés,und,18,610,,Pampers
+Pañales Pampers etapa 2 (paquete),Bebés,und,18,645,,Pampers
+Pañales Pampers etapa 3 (paquete),Bebés,und,18,680,,Pampers
+Pañales Pampers etapa 4 (paquete),Bebés,und,18,715,,Pampers
+Pañales Pampers etapa 5 (paquete),Bebés,und,18,750,,Pampers
+Pañales Pampers etapa 6 (paquete),Bebés,und,18,780,,Pampers
+Pañales Pampers etapa 4 (paquete jumbo),Bebés,und,18,1290,,Pampers
+Pañales Baby Sec etapa 1 (paquete),Bebés,und,18,470,,Baby Sec
+Pañales Baby Sec etapa 2 (paquete),Bebés,und,18,495,,Baby Sec
+Pañales Baby Sec etapa 3 (paquete),Bebés,und,18,520,,Baby Sec
+Pañales Baby Sec etapa 4 (paquete),Bebés,und,18,545,,Baby Sec
+Pañales Baby Sec etapa 5 (paquete),Bebés,und,18,570,,Baby Sec
+Pañales Baby Sec etapa 4 (paquete jumbo),Bebés,und,18,990,,Baby Sec
+Pañales (unidad),Bebés,und,18,20,,
+Pañales de tela (paquete 6),Bebés,und,18,450,,
+Pañales para piscina (paquete),Bebés,und,18,380,,
+Toallitas húmedas (paquete),Bebés,und,18,150,,
+Toallitas húmedas Huggies (paquete 56),Bebés,und,18,180,,Huggies
+Toallitas húmedas Pampers (paquete 72),Bebés,und,18,210,,Pampers
+Toallitas húmedas (paquete triple),Bebés,und,18,380,,
+Fórmula infantil Similac etapa 1 (lata),Bebés,und,exento,1250,,Similac
+Fórmula infantil Similac etapa 2 (lata),Bebés,und,exento,1250,,Similac
+Fórmula infantil Similac etapa 3 (lata),Bebés,und,exento,1100,,Similac
+Fórmula infantil Enfamil etapa 1 (lata),Bebés,und,exento,1300,,Enfamil
+Fórmula infantil Enfamil etapa 2 (lata),Bebés,und,exento,1300,,Enfamil
+Fórmula infantil Enfagrow etapa 3 (lata),Bebés,und,exento,1150,,Enfamil
+Fórmula infantil NAN 1 (lata),Bebés,und,exento,1200,,Nestlé
+Fórmula infantil NAN 2 (lata),Bebés,und,exento,1200,,Nestlé
+Fórmula infantil NAN 3 (lata),Bebés,und,exento,1050,,Nestlé
+Fórmula infantil sin lactosa (lata),Bebés,und,exento,1400,,
+Fórmula infantil de soya (lata),Bebés,und,exento,1350,,
+Leche Nido 1+ (lata 800 g),Bebés,und,exento,1150,,Nestlé
+Cereal infantil Gerber de arroz,Bebés,und,18,220,,Gerber
+Cereal infantil Gerber de avena,Bebés,und,18,220,,Gerber
+Cereal infantil Gerber mixto,Bebés,und,18,220,,Gerber
+Cereal infantil Nestum de arroz,Bebés,und,18,230,,Nestlé
+Cereal infantil Nestum de avena,Bebés,und,18,230,,Nestlé
+Cereal infantil Cerelac 400 g,Bebés,und,18,330,,Nestlé
+Compota (frasco),Bebés,und,18,60,,
+Compota Gerber de manzana,Bebés,und,18,75,,Gerber
+Compota Gerber de pera,Bebés,und,18,75,,Gerber
+Compota Gerber de melocotón,Bebés,und,18,75,,Gerber
+Compota Gerber de guineo,Bebés,und,18,75,,Gerber
+Compota Gerber de ciruela,Bebés,und,18,75,,Gerber
+Compota Gerber de pollo con vegetales,Bebés,und,18,90,,Gerber
+Compota Gerber de res con vegetales,Bebés,und,18,90,,Gerber
+Compota Gerber de zanahoria,Bebés,und,18,75,,Gerber
+Compota Gerber de frutas mixtas,Bebés,und,18,75,,Gerber
+Compota en sobre (pouch),Bebés,und,18,90,,
+Galletas para bebé (caja),Bebés,und,18,260,,Gerber
+Puffs para bebé Gerber,Bebés,und,18,230,,Gerber
+Jugo para bebé Gerber,Bebés,und,18,70,,Gerber
+Agua para bebé (galón),Bebés,und,18,120,,
+Biberón,Bebés,und,18,200,,
+Biberón Avent 9 oz,Bebés,und,18,550,,Avent
+Biberón Evenflo 8 oz,Bebés,und,18,260,,Evenflo
+Tetina de repuesto (paquete),Bebés,und,18,150,,
+Chupete,Bebés,und,18,120,,
+Chupete Avent (paquete de 2),Bebés,und,18,380,,Avent
+Mordedor,Bebés,und,18,150,,
+Vaso entrenador,Bebés,und,18,230,,
+Talco para bebé,Bebés,und,18,150,,
+Talco Johnson's Baby 200 g,Bebés,und,18,210,,Johnson's
+Champú para bebé,Bebés,und,18,200,,
+Champú Johnson's Baby 200 ml,Bebés,und,18,230,,Johnson's
+Champú Johnson's Baby 400 ml,Bebés,und,18,380,,Johnson's
+Jabón líquido Johnson's Baby cabeza a pies,Bebés,und,18,330,,Johnson's
+Jabón de baño Johnson's Baby (barra),Bebés,und,18,70,,Johnson's
+Aceite para bebé,Bebés,und,18,180,,
+Aceite Johnson's Baby 200 ml,Bebés,und,18,260,,Johnson's
+Crema para bebé Johnson's 200 ml,Bebés,und,18,280,,Johnson's
+Colonia Johnson's Baby 200 ml,Bebés,und,18,260,,Johnson's
+Crema para pañalitis,Bebés,und,18,250,,
+Crema para pañalitis Desitin,Bebés,und,18,380,,Desitin
+Crema para pañalitis Hipoglós,Bebés,und,18,330,,Hipoglós
+Vaselina para bebé,Bebés,und,18,150,,
+Hisopos para bebé (caja),Bebés,und,18,120,,
+Termómetro digital para bebé,Bebés,und,18,330,,
+Cortaúñas para bebé,Bebés,und,18,120,,
+Babero,Bebés,und,18,90,,
+Pañitos de tela para bebé (paquete),Bebés,und,18,230,,
+Detergente para ropa de bebé Dreft,Bebés,und,18,550,,Dreft
+Alimento para perros (libra),Mascotas,libra,18,70,,
+Alimento para perros 4 lb,Mascotas,und,18,300,,
+Alimento para perros 20 lb,Mascotas,und,18,1400,,
+Alimento para perros Dog Chow adulto 4 lb,Mascotas,und,18,380,,Purina
+Alimento para perros Dog Chow adulto 8 lb,Mascotas,und,18,720,,Purina
+Alimento para perros Dog Chow adulto 17.6 lb,Mascotas,und,18,1550,,Purina
+Alimento para perros Dog Chow cachorro 4 lb,Mascotas,und,18,420,,Purina
+Alimento para perros Dog Chow cachorro 8 lb,Mascotas,und,18,790,,Purina
+Alimento para perros Pedigree adulto 4 lb,Mascotas,und,18,360,,Pedigree
+Alimento para perros Pedigree adulto 8 lb,Mascotas,und,18,680,,Pedigree
+Alimento para perros Pedigree adulto 15 lb,Mascotas,und,18,1300,,Pedigree
+Alimento para perros Pedigree cachorro 4 lb,Mascotas,und,18,390,,Pedigree
+Alimento para perros Pro Plan adulto 7.5 lb,Mascotas,und,18,1450,,Purina
+Alimento para perros Super Can 20 kg,Mascotas,und,18,2800,,Super Can
+Alimento para perros Mimaskot 8 kg,Mascotas,und,18,1500,,Mimaskot
+Alimento húmedo para perros (lata),Mascotas,und,18,120,,
+Alimento húmedo Pedigree (lata),Mascotas,und,18,130,,Pedigree
+Alimento húmedo Pedigree (sobre),Mascotas,und,18,70,,Pedigree
+Alimento húmedo Dog Chow (sobre),Mascotas,und,18,70,,Purina
+Alimento para gatos (libra),Mascotas,libra,18,90,,
+Alimento para gatos 3 lb,Mascotas,und,18,350,,
+Alimento para gatos Cat Chow 3 lb,Mascotas,und,18,420,,Purina
+Alimento para gatos Cat Chow 7 lb,Mascotas,und,18,850,,Purina
+Alimento para gatos Whiskas 3 lb,Mascotas,und,18,400,,Whiskas
+Alimento para gatos Whiskas 7 lb,Mascotas,und,18,820,,Whiskas
+Alimento para gatos Friskies 3 lb,Mascotas,und,18,380,,Purina
+Alimento para gatitos Cat Chow 3 lb,Mascotas,und,18,450,,Purina
+Alimento húmedo para gatos (lata),Mascotas,und,18,100,,
+Alimento húmedo Whiskas (sobre),Mascotas,und,18,60,,Whiskas
+Alimento húmedo Friskies (lata),Mascotas,und,18,90,,Purina
+Golosinas para perros (paquete),Mascotas,und,18,150,,
+Golosinas Pedigree Dentastix (paquete),Mascotas,und,18,260,,Pedigree
+Huesos de cuero para perros (paquete),Mascotas,und,18,180,,
+Golosinas para gatos (paquete),Mascotas,und,18,150,,
+Arena para gatos 10 lb,Mascotas,und,18,400,,
+Arena para gatos 20 lb,Mascotas,und,18,700,,
+Arena para gatos aglomerante 14 lb,Mascotas,und,18,650,,
+Alimento para peces (frasco),Mascotas,und,18,150,,
+Alimento para pájaros 2 lb,Mascotas,und,18,160,,
+Alimento para pollitos (libra),Mascotas,libra,18,40,,
+Maíz para gallos (libra),Mascotas,libra,18,30,,
+Collar para perro,Mascotas,und,18,250,,
+Collar antipulgas para perro,Mascotas,und,18,380,,
+Collar antipulgas para gato,Mascotas,und,18,330,,
+Correa para perro,Mascotas,und,18,330,,
+Champú para perros,Mascotas,und,18,300,,
+Champú antipulgas para perros,Mascotas,und,18,380,,
+Talco antipulgas,Mascotas,und,18,230,,
+Pipeta antipulgas para perro,Mascotas,und,18,450,,
+Spray antipulgas,Mascotas,und,18,380,,
+Plato para mascotas,Mascotas,und,18,150,,
+Bebedero para mascotas,Mascotas,und,18,230,,
+Juguete para perro,Mascotas,und,18,230,,
+Juguete para gato,Mascotas,und,18,150,,
+Cama para perro,Mascotas,und,18,1500,,
+Bolsas para desechos de perro (rollo),Mascotas,und,18,120,,
+Toallitas para mascotas (paquete),Mascotas,und,18,230,,
+Cepillo para mascotas,Mascotas,und,18,230,,
+Desparasitante para perros (tableta),Mascotas,und,exento,150,,
+Acetaminofén 500 mg (sobre),Farmacia básica,und,exento,25,,
+Acetaminofén 500 mg (caja 100),Farmacia básica,und,exento,350,,
+Panadol 500 mg (sobre),Farmacia básica,und,exento,45,,Panadol
+Panadol Extra (sobre),Farmacia básica,und,exento,55,,Panadol
+Panadol Antigripal (sobre),Farmacia básica,und,exento,60,,Panadol
+Tylenol 500 mg (frasco 24),Farmacia básica,und,exento,380,,Tylenol
+Tylenol infantil jarabe,Farmacia básica,und,exento,380,,Tylenol
+Acetaminofén jarabe infantil,Farmacia básica,und,exento,150,,
+Ibuprofeno 400 mg (sobre),Farmacia básica,und,exento,30,,
+Ibuprofeno 600 mg (sobre),Farmacia básica,und,exento,40,,
+Advil 200 mg (sobre),Farmacia básica,und,exento,60,,Advil
+Advil 200 mg (frasco 24),Farmacia básica,und,exento,380,,Advil
+Ibuprofeno jarabe infantil,Farmacia básica,und,exento,180,,
+Aspirina 500 mg (sobre),Farmacia básica,und,exento,40,,Bayer
+Aspirina 81 mg (frasco),Farmacia básica,und,exento,230,,Bayer
+Alka-Seltzer (sobre),Farmacia básica,und,exento,40,,Alka-Seltzer
+Alka-Seltzer (caja 12 sobres),Farmacia básica,und,exento,420,,Alka-Seltzer
+Sal de Uvas Picot (sobre),Farmacia básica,und,exento,30,,Picot
+Sal de Uvas Picot (caja),Farmacia básica,und,exento,300,,Picot
+Pepto-Bismol 8 oz,Farmacia básica,und,exento,380,,Pepto-Bismol
+Leche de magnesia 12 oz,Farmacia básica,und,exento,230,,Phillips
+Antiácido masticable Tums (rollo),Farmacia básica,und,exento,90,,Tums
+Omeprazol 20 mg (sobre),Farmacia básica,und,exento,40,,
+Loratadina 10 mg (sobre),Farmacia básica,und,exento,35,,
+Clorfeniramina 4 mg (sobre),Farmacia básica,und,exento,25,,
+Antigripal (sobre),Farmacia básica,und,exento,40,,
+Tabcin (sobre),Farmacia básica,und,exento,45,,Tabcin
+Dristan (sobre),Farmacia básica,und,exento,50,,Dristan
+NyQuil 8 oz,Farmacia básica,und,exento,650,,Vicks
+Jarabe para la tos 4 oz,Farmacia básica,und,exento,230,,
+Jarabe para la tos Vick 44,Farmacia básica,und,exento,380,,Vicks
+Pastillas para la garganta Strepsils (caja),Farmacia básica,und,exento,260,,Strepsils
+Pastillas para la tos Vick (caja),Farmacia básica,und,exento,90,,Vicks
+Vick VapoRub 50 g,Farmacia básica,und,exento,280,,Vicks
+Vick VapoRub 12 g,Farmacia básica,und,exento,90,,Vicks
+Bálsamo mentolado (pote),Farmacia básica,und,exento,120,,
+Bengay 2 oz,Farmacia básica,und,exento,380,,Bengay
+Gel para dolor muscular,Farmacia básica,und,exento,330,,
+Loperamida 2 mg (sobre),Farmacia básica,und,exento,35,,
+Suero oral en polvo (sobre),Farmacia básica,und,exento,40,,
+Dimenhidrinato 50 mg (sobre),Farmacia básica,und,exento,35,,
+Antiparasitario Albendazol (tableta),Farmacia básica,und,exento,60,,
+Gotas para los ojos,Farmacia básica,und,exento,260,,
+Lágrimas artificiales,Farmacia básica,und,exento,330,,
+Gotas nasales de solución salina,Farmacia básica,und,exento,180,,
+Crema antimicótica,Farmacia básica,und,exento,260,,
+Polvo antimicótico para pies,Farmacia básica,und,exento,260,,
+Crema de hidrocortisona,Farmacia básica,und,exento,230,,
+Crema para quemaduras,Farmacia básica,und,exento,260,,
+Alcohol isopropílico 16 oz,Farmacia básica,und,18,90,,
+Alcohol isopropílico 32 oz,Farmacia básica,und,18,160,,
+Alcohol isopropílico (galón),Farmacia básica,und,18,450,,
+Alcohol etílico 70% 16 oz,Farmacia básica,und,18,110,,
+Agua oxigenada 16 oz,Farmacia básica,und,exento,60,,
+Agua oxigenada 8 oz,Farmacia básica,und,exento,40,,
+Merthiolate/antiséptico (frasco),Farmacia básica,und,exento,120,,
+Yodo povidona 4 oz,Farmacia básica,und,exento,180,,
+Violeta de genciana (frasco),Farmacia básica,und,exento,60,,
+Curitas (caja),Farmacia básica,und,18,90,,
+Curitas Band-Aid (caja 30),Farmacia básica,und,18,230,,Band-Aid
+Curita (unidad),Farmacia básica,und,18,5,,
+Gasa estéril (paquete),Farmacia básica,und,18,60,,
+Venda elástica 3 pulgadas,Farmacia básica,und,18,90,,
+Esparadrapo,Farmacia básica,und,18,80,,
+Algodón medicinal 1 oz,Farmacia básica,und,18,50,,
+Termómetro digital,Farmacia básica,und,18,260,,
+Botiquín de primeros auxilios,Farmacia básica,und,18,650,,
+Mascarillas desechables (caja 50),Farmacia básica,und,18,260,,
+Mascarilla desechable (unidad),Farmacia básica,und,18,10,,
+Prueba de embarazo,Farmacia básica,und,exento,230,,
+Vitamina C 500 mg (frasco),Farmacia básica,und,exento,330,,
+Vitamina C efervescente (tubo),Farmacia básica,und,exento,260,,
+Multivitamínico (frasco),Farmacia básica,und,exento,550,,
+Complejo B (frasco),Farmacia básica,und,exento,330,,
+Ácido fólico (frasco),Farmacia básica,und,exento,180,,
+Calcio + vitamina D (frasco),Farmacia básica,und,exento,450,,
+Emulsión de Scott 180 ml,Farmacia básica,und,exento,330,,Scott
+Centrum adultos (frasco 30),Farmacia básica,und,exento,750,,Centrum
+Pilas AA Duracell (paquete de 2),"Hogar, cocina y ferretería",und,18,160,,Duracell
+Pilas AA Energizer (paquete de 2),"Hogar, cocina y ferretería",und,18,160,,Energizer
+Pilas AA Eveready (paquete de 2),"Hogar, cocina y ferretería",und,18,100,,Eveready
+Pilas AAA Duracell (paquete de 2),"Hogar, cocina y ferretería",und,18,160,,Duracell
+Pilas AAA Energizer (paquete de 2),"Hogar, cocina y ferretería",und,18,160,,Energizer
+Pilas AAA Eveready (paquete de 2),"Hogar, cocina y ferretería",und,18,100,,Eveready
+Pilas C Duracell (paquete de 2),"Hogar, cocina y ferretería",und,18,230,,Duracell
+Pilas C Energizer (paquete de 2),"Hogar, cocina y ferretería",und,18,230,,Energizer
+Pilas C Eveready (paquete de 2),"Hogar, cocina y ferretería",und,18,150,,Eveready
+Pilas D Duracell (paquete de 2),"Hogar, cocina y ferretería",und,18,260,,Duracell
+Pilas D Energizer (paquete de 2),"Hogar, cocina y ferretería",und,18,260,,Energizer
+Pilas D Eveready (paquete de 2),"Hogar, cocina y ferretería",und,18,180,,Eveready
+Pilas AA Duracell (paquete de 4),"Hogar, cocina y ferretería",und,18,300,,Duracell
+Pilas AAA Duracell (paquete de 4),"Hogar, cocina y ferretería",und,18,300,,Duracell
+Pilas AA recargables (paquete de 2),"Hogar, cocina y ferretería",und,18,450,,
+Pila 9 V Duracell,"Hogar, cocina y ferretería",und,18,230,,Duracell
+Pila 9 V Eveready,"Hogar, cocina y ferretería",und,18,130,,Eveready
+Pila de reloj CR2032,"Hogar, cocina y ferretería",und,18,60,,
+Pila de reloj LR44 (paquete),"Hogar, cocina y ferretería",und,18,90,,
+Pila (unidad),"Hogar, cocina y ferretería",und,18,50,,
+Bombillo LED 9 W,"Hogar, cocina y ferretería",und,18,90,,
+Bombillo LED 12 W,"Hogar, cocina y ferretería",und,18,120,,
+Bombillo LED 15 W,"Hogar, cocina y ferretería",und,18,150,,
+Bombillo LED 20 W,"Hogar, cocina y ferretería",und,18,200,,
+Bombillo LED 9 W Philips,"Hogar, cocina y ferretería",und,18,150,,Philips
+Bombillo LED 12 W Sylvania,"Hogar, cocina y ferretería",und,18,160,,Sylvania
+Bombillo recargable,"Hogar, cocina y ferretería",und,18,350,,
+Bombillo de colores (unidad),"Hogar, cocina y ferretería",und,18,90,,
+Tubo LED 18 W,"Hogar, cocina y ferretería",und,18,300,,
+Linterna LED,"Hogar, cocina y ferretería",und,18,350,,
+Linterna recargable,"Hogar, cocina y ferretería",und,18,550,,
+Lámpara de emergencia recargable,"Hogar, cocina y ferretería",und,18,900,,
+Extensión eléctrica 6 pies,"Hogar, cocina y ferretería",und,18,250,,
+Extensión eléctrica 12 pies,"Hogar, cocina y ferretería",und,18,400,,
+Regleta con protector,"Hogar, cocina y ferretería",und,18,600,,
+Adaptador de 3 a 2 patas,"Hogar, cocina y ferretería",und,18,40,,
+Enchufe múltiple (cuatro salidas),"Hogar, cocina y ferretería",und,18,150,,
+Cinta aislante,"Hogar, cocina y ferretería",und,18,50,,
+Cinta adhesiva transparente,"Hogar, cocina y ferretería",und,18,50,,
+Cinta de empaque,"Hogar, cocina y ferretería",und,18,90,,
+Cinta de enmascarar,"Hogar, cocina y ferretería",und,18,90,,
+Pegamento instantáneo Krazy Glue,"Hogar, cocina y ferretería",und,18,90,,Krazy Glue
+Pega blanca escolar,"Hogar, cocina y ferretería",und,18,60,,
+Silicón en barra (unidad),"Hogar, cocina y ferretería",und,18,10,,
+Tijera,"Hogar, cocina y ferretería",und,18,130,,
+Cuchilla (cutter),"Hogar, cocina y ferretería",und,18,100,,
+Martillo pequeño,"Hogar, cocina y ferretería",und,18,330,,
+Destornillador doble uso,"Hogar, cocina y ferretería",und,18,120,,
+Clavos surtidos (cajita),"Hogar, cocina y ferretería",und,18,60,,
+Ganchos adhesivos (paquete),"Hogar, cocina y ferretería",und,18,120,,
+Candado 30 mm,"Hogar, cocina y ferretería",und,18,200,,
+Candado 40 mm,"Hogar, cocina y ferretería",und,18,300,,
+Soga de nylon (pie),"Hogar, cocina y ferretería",pie,18,10,,
+Alambre de amarrar (rollo),"Hogar, cocina y ferretería",und,18,60,,
+Abanico de mesa 12 pulgadas,"Hogar, cocina y ferretería",und,18,1800,,
+Abanico de pedestal 16 pulgadas,"Hogar, cocina y ferretería",und,18,2600,,
+Cubeta plástica,"Hogar, cocina y ferretería",und,18,150,,
+Palangana plástica,"Hogar, cocina y ferretería",und,18,150,,
+Galón plástico vacío,"Hogar, cocina y ferretería",und,18,60,,
+Tanque plástico con tapa 5 galones,"Hogar, cocina y ferretería",und,18,330,,
+Zafacón plástico pequeño,"Hogar, cocina y ferretería",und,18,180,,
+Zafacón con tapa 13 galones,"Hogar, cocina y ferretería",und,18,650,,
+Envases plásticos para alimentos (set),"Hogar, cocina y ferretería",und,18,450,,
+Envase hermético 1 L,"Hogar, cocina y ferretería",und,18,150,,
+Jarra plástica 2 L,"Hogar, cocina y ferretería",und,18,180,,
+Termo de agua 1 galón,"Hogar, cocina y ferretería",und,18,650,,
+Botella de agua reutilizable,"Hogar, cocina y ferretería",und,18,230,,
+Vaso de vidrio (unidad),"Hogar, cocina y ferretería",und,18,60,,
+Juego de vasos de vidrio (6),"Hogar, cocina y ferretería",und,18,330,,
+Plato llano de cerámica,"Hogar, cocina y ferretería",und,18,120,,
+Plato hondo de cerámica,"Hogar, cocina y ferretería",und,18,120,,
+Taza de cerámica,"Hogar, cocina y ferretería",und,18,120,,
+Juego de cubiertos (24 piezas),"Hogar, cocina y ferretería",und,18,850,,
+Cuchara de mesa (unidad),"Hogar, cocina y ferretería",und,18,30,,
+Tenedor de mesa (unidad),"Hogar, cocina y ferretería",und,18,30,,
+Cuchillo de cocina,"Hogar, cocina y ferretería",und,18,230,,
+Cuchillo de pan,"Hogar, cocina y ferretería",und,18,260,,
+Juego de cuchillos de cocina,"Hogar, cocina y ferretería",und,18,950,,
+Pelador de vegetales,"Hogar, cocina y ferretería",und,18,90,,
+Abrelatas,"Hogar, cocina y ferretería",und,18,120,,
+Destapador de botellas,"Hogar, cocina y ferretería",und,18,60,,
+Rallador,"Hogar, cocina y ferretería",und,18,150,,
+Colador plástico,"Hogar, cocina y ferretería",und,18,90,,
+Colador de metal,"Hogar, cocina y ferretería",und,18,180,,
+Colador de café de tela,"Hogar, cocina y ferretería",und,18,60,,
+Greca (cafetera) 3 tazas,"Hogar, cocina y ferretería",und,18,650,,
+Greca (cafetera) 6 tazas,"Hogar, cocina y ferretería",und,18,850,,
+Greca (cafetera) 12 tazas,"Hogar, cocina y ferretería",und,18,1300,,
+Empaque de goma para greca,"Hogar, cocina y ferretería",und,18,30,,
+Caldero de aluminio 20 cm,"Hogar, cocina y ferretería",und,18,850,,
+Caldero de aluminio 28 cm,"Hogar, cocina y ferretería",und,18,1300,,
+Caldero de aluminio 36 cm,"Hogar, cocina y ferretería",und,18,1900,,
+Olla de aluminio 6 litros,"Hogar, cocina y ferretería",und,18,900,,
+Olla de presión 6 litros,"Hogar, cocina y ferretería",und,18,2600,,
+Sartén antiadherente 24 cm,"Hogar, cocina y ferretería",und,18,650,,
+Sartén antiadherente 28 cm,"Hogar, cocina y ferretería",und,18,850,,
+Paila/sartén de hierro,"Hogar, cocina y ferretería",und,18,950,,
+Cucharón de aluminio,"Hogar, cocina y ferretería",und,18,120,,
+Cuchara de madera,"Hogar, cocina y ferretería",und,18,60,,
+Espátula de cocina,"Hogar, cocina y ferretería",und,18,90,,
+Paleta para voltear tostones,"Hogar, cocina y ferretería",und,18,60,,
+Tostonera de madera,"Hogar, cocina y ferretería",und,18,230,,
+Pilón de madera,"Hogar, cocina y ferretería",und,18,450,,
+Tabla de picar,"Hogar, cocina y ferretería",und,18,230,,
+Molde para bizcocho redondo,"Hogar, cocina y ferretería",und,18,260,,
+Molde para flan,"Hogar, cocina y ferretería",und,18,230,,
+Bandeja para hornear,"Hogar, cocina y ferretería",und,18,330,,
+Vaso medidor,"Hogar, cocina y ferretería",und,18,90,,
+Batidor manual,"Hogar, cocina y ferretería",und,18,90,,
+Exprimidor de limones,"Hogar, cocina y ferretería",und,18,90,,
+Escurridor de platos,"Hogar, cocina y ferretería",und,18,450,,
+Mantel de cocina (paño),"Hogar, cocina y ferretería",und,18,60,,
+Agarradera / guante de cocina,"Hogar, cocina y ferretería",und,18,90,,
+Delantal de cocina,"Hogar, cocina y ferretería",und,18,150,,
+Encendedor de cocina,"Hogar, cocina y ferretería",und,18,120,,
+Hielera/bandeja de hielo,"Hogar, cocina y ferretería",und,18,60,,
+Ganchos de ropa (perchas) plásticos (paquete 10),"Hogar, cocina y ferretería",und,18,130,,
+Perchas de metal (paquete 10),"Hogar, cocina y ferretería",und,18,150,,
+Reloj de pared,"Hogar, cocina y ferretería",und,18,450,,
+Alfombra de entrada,"Hogar, cocina y ferretería",und,18,380,,
+Cortina de baño,"Hogar, cocina y ferretería",und,18,330,,
+Toalla de baño,"Hogar, cocina y ferretería",und,18,450,,
+Toalla de manos,"Hogar, cocina y ferretería",und,18,180,,
+Sábanas (juego individual),"Hogar, cocina y ferretería",und,18,900,,
+Almohada,"Hogar, cocina y ferretería",und,18,450,,
+Mosquitero,"Hogar, cocina y ferretería",und,18,650,,
+Arbolito de Navidad 4 pies,Temporada y Navidad,und,18,2200,,
+Arbolito de Navidad 6 pies,Temporada y Navidad,und,18,4500,,
+Arbolito de Navidad 7 pies,Temporada y Navidad,und,18,6500,,
+Luces de Navidad 100 bombillitos,Temporada y Navidad,und,18,380,,
+Luces de Navidad LED 200 bombillitos,Temporada y Navidad,und,18,650,,
+Luces de Navidad de colores (cascada),Temporada y Navidad,und,18,550,,
+Luces de Navidad solares,Temporada y Navidad,und,18,750,,
+Bolas de Navidad (caja de 12),Temporada y Navidad,und,18,330,,
+Bolas de Navidad grandes (caja de 6),Temporada y Navidad,und,18,380,,
+Guirnalda de Navidad,Temporada y Navidad,und,18,230,,
+Estrella para el árbol,Temporada y Navidad,und,18,260,,
+Lazo decorativo de Navidad,Temporada y Navidad,und,18,130,,
+Cinta decorativa (rollo),Temporada y Navidad,und,18,90,,
+Corona navideña,Temporada y Navidad,und,18,650,,
+Nacimiento (pesebre) pequeño,Temporada y Navidad,und,18,1200,,
+Santa Claus decorativo,Temporada y Navidad,und,18,550,,
+Medias de Navidad,Temporada y Navidad,und,18,230,,
+Papel de regalo (pliego),Temporada y Navidad,und,18,25,,
+Papel de regalo (rollo),Temporada y Navidad,und,18,150,,
+Bolsas de regalo pequeñas,Temporada y Navidad,und,18,60,,
+Bolsas de regalo grandes,Temporada y Navidad,und,18,120,,
+Tarjetas de Navidad (paquete),Temporada y Navidad,und,18,150,,
+Velas aromáticas navideñas,Temporada y Navidad,und,18,260,,
+Mantel navideño,Temporada y Navidad,und,18,450,,
+Platos navideños desechables (paquete),Temporada y Navidad,und,18,190,,
+Vasos navideños desechables (paquete),Temporada y Navidad,und,18,150,,
+Servilletas navideñas (paquete),Temporada y Navidad,und,18,110,,
+Canasta navideña pequeña,Temporada y Navidad,und,18,2500,,
+Canasta navideña grande,Temporada y Navidad,und,18,5500,,
+Caja para canasta navideña,Temporada y Navidad,und,18,330,,
+Uvas pasas (funda),Temporada y Navidad,und,18,90,,
+Manzanas de Navidad (caja),Temporada y Navidad,und,exento,950,,
+Turrón de Jijona (unidad),Temporada y Navidad,und,18,380,,
+Turrón de Alicante (unidad),Temporada y Navidad,und,18,380,,
+Panettone 500 g,Temporada y Navidad,und,18,450,,
+Panettone 1 kg,Temporada y Navidad,und,18,780,,
+Avellanas (libra),Temporada y Navidad,libra,18,450,,
+Nueces con cáscara (libra),Temporada y Navidad,libra,18,380,,
+Castañas (libra),Temporada y Navidad,libra,18,330,,
+Dátiles (caja),Temporada y Navidad,und,18,330,,
+Jamón navideño (libra),Temporada y Navidad,libra,18,260,,
+Pierna de cerdo navideña adobada (libra),Temporada y Navidad,libra,18,210,,
+Ponche de Navidad (botella),Temporada y Navidad,und,18,650,,
+Sidra navideña (botella),Temporada y Navidad,und,18,450,,
+Gorro de Santa Claus,Temporada y Navidad,und,18,150,,
+Bombillitos de repuesto (paquete),Temporada y Navidad,und,18,90,,
+Extensión para luces de Navidad,Temporada y Navidad,und,18,230,,
+Globos (paquete de 50),Temporada y Navidad,und,18,150,,
+Globos metálicos,Temporada y Navidad,und,18,120,,
+Bandera dominicana,Temporada y Navidad,und,18,330,,
+Piñata pequeña,Temporada y Navidad,und,18,650,,
+Velas de cumpleaños (paquete),Temporada y Navidad,und,18,50,,
+Vela de número para bizcocho,Temporada y Navidad,und,18,60,,
+Platos y vasos de cumpleaños (set),Temporada y Navidad,und,18,330,,
+Gorritos de fiesta (paquete),Temporada y Navidad,und,18,120,,
+Cuaderno escolar 100 hojas,Temporada y Navidad,und,18,90,,
+Lápiz de carbón (unidad),Temporada y Navidad,und,18,15,,
+Bolígrafo (unidad),Temporada y Navidad,und,18,20,,
+Lápices de colores (caja 12),Temporada y Navidad,und,18,150,,
+Borra,Temporada y Navidad,und,18,15,,
+Sacapuntas,Temporada y Navidad,und,18,15,,
+Regla de 30 cm,Temporada y Navidad,und,18,30,,
+Carpeta,Temporada y Navidad,und,18,30,,
+Mochila escolar,Temporada y Navidad,und,18,950,,
+Pegamento en barra,Temporada y Navidad,und,18,60,,
+Crayones (caja),Temporada y Navidad,und,18,90,,
+Hojas en blanco (paquete 100),Temporada y Navidad,und,18,120,,
+Cigarrillo Marlboro rojo (cajetilla),Cigarrillos y recargas,und,18,300,,Marlboro
+Cigarrillo Marlboro rojo (unidad),Cigarrillos y recargas,und,18,20,,Marlboro
+Cigarrillo Marlboro Gold (cajetilla),Cigarrillos y recargas,und,18,300,,Marlboro
+Cigarrillo Marlboro Ice (cajetilla),Cigarrillos y recargas,und,18,310,,Marlboro
+Cigarrillo Marlboro (cartón de 10),Cigarrillos y recargas,und,18,2900,,Marlboro
+Cigarrillo Nacional (cajetilla),Cigarrillos y recargas,und,18,220,,
+Cigarrillo Nacional (unidad),Cigarrillos y recargas,und,18,15,,
+Cigarrillo Lucky Strike (cajetilla),Cigarrillos y recargas,und,18,280,,Lucky Strike
+Cigarrillo Kent (cajetilla),Cigarrillos y recargas,und,18,290,,Kent
+Cigarrillo Pall Mall (cajetilla),Cigarrillos y recargas,und,18,250,,Pall Mall
+Cigarrillo Pall Mall (unidad),Cigarrillos y recargas,und,18,15,,Pall Mall
+Cigarrillo Viceroy (cajetilla),Cigarrillos y recargas,und,18,220,,Viceroy
+Cigarrillo Gift (cajetilla),Cigarrillos y recargas,und,18,200,,
+Cigarrillo Gift (unidad),Cigarrillos y recargas,und,18,12,,
+Cigarrillo Marlboro Ice (unidad),Cigarrillos y recargas,und,18,20,,Marlboro
+Cigarrillo (unidad),Cigarrillos y recargas,und,18,15,,
+Cigarro Puro (unidad),Cigarrillos y recargas,und,18,150,,
+Cigarro Puro dominicano (caja de 5),Cigarrillos y recargas,und,18,900,,
+Papel para enrolar (paquete),Cigarrillos y recargas,und,18,40,,
+Encendedor,Cigarrillos y recargas,und,18,25,,
+Encendedor Bic,Cigarrillos y recargas,und,18,60,,Bic
+Encendedor recargable,Cigarrillos y recargas,und,18,90,,
+Gas para encendedor,Cigarrillos y recargas,und,18,120,,
+Fósforos (cajetilla pequeña),Cigarrillos y recargas,und,18,5,,
+Hookah carbón (caja),Cigarrillos y recargas,und,18,230,,
+Vaper desechable,Cigarrillos y recargas,und,18,650,,
+Recarga Claro RD$ 50,Cigarrillos y recargas,und,exento,50,,Claro
+Recarga Claro RD$ 100,Cigarrillos y recargas,und,exento,100,,Claro
+Recarga Claro RD$ 200,Cigarrillos y recargas,und,exento,200,,Claro
+Recarga Claro RD$ 500,Cigarrillos y recargas,und,exento,500,,Claro
+Recarga Altice RD$ 50,Cigarrillos y recargas,und,exento,50,,Altice
+Recarga Altice RD$ 100,Cigarrillos y recargas,und,exento,100,,Altice
+Recarga Altice RD$ 200,Cigarrillos y recargas,und,exento,200,,Altice
+Recarga Altice RD$ 500,Cigarrillos y recargas,und,exento,500,,Altice
+Recarga Viva RD$ 50,Cigarrillos y recargas,und,exento,50,,Viva
+Recarga Viva RD$ 100,Cigarrillos y recargas,und,exento,100,,Viva
+Recarga Viva RD$ 200,Cigarrillos y recargas,und,exento,200,,Viva
+Paquetico de internet Claro,Cigarrillos y recargas,und,exento,,,Claro
+Paquetico de internet Altice,Cigarrillos y recargas,und,exento,,,Altice
+Paquetico de internet Viva,Cigarrillos y recargas,und,exento,,,Viva
+Tarjeta de llamadas,Cigarrillos y recargas,und,exento,,,
+Pago de factura (servicio),Cigarrillos y recargas,servicio,exento,,,
+Delivery (servicio),Cigarrillos y recargas,servicio,18,,,
