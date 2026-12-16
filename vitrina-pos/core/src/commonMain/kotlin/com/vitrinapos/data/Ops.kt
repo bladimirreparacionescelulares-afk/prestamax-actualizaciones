@@ -429,9 +429,11 @@ sealed class Op {
     /**
      * Enviar productos a la báscula de etiquetas (62): anota lo que se mandó de cada producto (número, nombre, precio por
      * libra y días) para saber después qué cambió. A los que no tenían número de báscula se les pone el que va en el archivo.
+     * [replace]: fue "Reemplazar todo en la báscula": lo anotado de los que no fueron se quita (la báscula ya no los tiene).
+     * Un principal viejo no lo conoce y solo anota lo enviado.
      */
     @Serializable @SerialName("scaleSent")
-    data class MarkScaleSent(val items: List<ScaleSentItem>, val user: String = "") : Op()
+    data class MarkScaleSent(val items: List<ScaleSentItem>, val user: String = "", val replace: Boolean = false) : Op()
 
     /**
      * "Traer de la báscula": crea como productos por peso los que la báscula tiene y Vitrina no (por su número), pone el

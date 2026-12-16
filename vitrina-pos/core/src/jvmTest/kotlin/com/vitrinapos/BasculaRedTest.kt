@@ -7,6 +7,7 @@ import com.vitrinapos.data.Rongta
 import com.vitrinapos.data.ScaleInfo
 import com.vitrinapos.data.RongtaNet
 import com.vitrinapos.data.ScaleItem
+import com.vitrinapos.data.ScaleMode
 import com.vitrinapos.data.ScaleNetException
 import com.vitrinapos.data.ScaleOutput
 import com.vitrinapos.data.ScaleSend
@@ -33,6 +34,88 @@ class BasculaRedTest {
     private fun hex(name: String): List<Pair<String, ByteArray>> = BasculaRedTest::class.java.getResource("/bascula/$name")!!.readText().lines()
         .filter { it.isNotBlank() }.map { l -> l.substringBefore(' ') to l.substringAfter(' ').trim().chunked(2).map { it.toInt(16).toByte() }.toByteArray() }
 
+    /**
+     * actualizar.hex: dos sesiones de MKPLU con el mismo archivo de 3 productos (Salami ya a 180.00). La del puerto 61091 es
+     * "Actualizar plu" (no borra lo demás) y la del 50729 "Descargar PLU" (reemplaza todo). Cada línea: "PC>" o "<SC", el
+     * puerto y la trama.
+     */
+    private fun session(port: String): List<ByteArray> = BasculaRedTest::class.java.getResource("/bascula/actualizar.hex")!!.readText().lines()
+        .filter { it.startsWith("PC> port$port ") }.map { l -> l.substringAfterLast(' ').chunked(2).map { it.toInt(16).toByte() }.toByteArray() }
+
+    /** Los 3 productos de actualizar.hex. */
+    private val threeNow = listOf(
+        ScaleItem(1, "Queso de freir", 26_000, 15, lf = 50), ScaleItem(2, "Salami Induveca", 18_000, 15, lf = 51), ScaleItem(3, "Jamón picado", 12_345, 15, lf = 52),
+    )
+
+    private fun cmds(frames: List<ByteArray>) = frames.map { f -> "%02x %02x".format(f[0], f[1]) }
+
+    /**
+     * En actualizar.hex, MKPLU deja en el segundo precio de cada producto (bytes 116 a 119) el que tenía el archivo antes
+     * de cambiarlo (Queso 250.00 con el precio en 260.00). Vitrina manda el precio de ahora en los dos, como en la primera
+     * captura y como se probó en la báscula. Esto pone el precio de ahora ahí (y la suma) para comparar todo lo demás byte
+     * por byte; también comprueba que es lo único distinto.
+     */
+    private fun withPriceTwice(f: ByteArray): ByteArray {
+        if (f[0] != 0xd2.toByte() || f[1] != Rongta.PLU.toByte()) return f
+        val out = f.copyOf()
+        for (k in 0 until 2) {
+            val at = 7 + k * Rongta.RECORD
+            out.copyInto(out, at + 116, at + 81, at + 85)
+        }
+        Rongta.sealed(out)
+        val diff = (0 until f.size - 2).filter { f[it] != out[it] }
+        assertTrue(diff.all { i -> (i - 7) % Rongta.RECORD in 116..119 }, "solo cambia el segundo precio: $diff")
+        return out
+    }
+
+    /** "Actualizar": abrir, las páginas de productos y cerrar, igual que "Actualizar plu" de MKPLU (sin d2 01 ni teclas). */
+    @Test
+    fun actualizarIgualQueActualizarPluDeMkplu() {
+        val cap = session("61091").onEach { assertTrue(Rongta.checksumOk(it)) }.map(::withPriceTwice)
+        assertEquals(listOf("0e 01", "d2 02", "d2 02", "0e 02"), cmds(cap))
+        assertContentEquals(cap.first(), Rongta.open(intArrayOf(26, 12, 15, 19, 34, 22)))
+        val frames = Rongta.updateFrames(threeNow, "22")
+        assertEquals(cap.size - 2, frames.size)
+        frames.forEachIndexed { i, f -> assertContentEquals(cap[i + 1], f, "trama ${i + 1}") }
+        assertContentEquals(cap.last(), Rongta.close())
+        assertTrue(frames.none { it[1] == Rongta.BEGIN.toByte() || it[1] == Rongta.HOTKEYS.toByte() })
+        // Con teclas: las 3 páginas después de los productos (y nada más).
+        val keys = Rongta.hotkeyPages(threeNow)
+        val withKeys = Rongta.updateFrames(threeNow, "22", keys)
+        assertEquals(listOf("d2 02", "d2 02", "d2 04", "d2 04", "d2 04"), cmds(withKeys))
+        val full = session("50729")
+        (0 until 3).forEach { i -> assertContentEquals(full[4 + i], withKeys[2 + i], "las teclas como en Descargar PLU") }
+    }
+
+    /** "Reemplazar todo": igual que "Descargar PLU" de MKPLU, con el d2 05 en su lugar. */
+    @Test
+    fun reemplazarIgualQueDescargarPluDeMkplu() {
+        val cap = session("50729").onEach { assertTrue(Rongta.checksumOk(it)) }.map(::withPriceTwice)
+        assertEquals(listOf("0e 01", "d2 01", "d2 02", "d2 02", "d2 04", "d2 04", "d2 04", "d2 07", "d2 07", "d2 05", "d2 0c", "0e 02"), cmds(cap))
+        assertContentEquals(cap.first(), Rongta.open(intArrayOf(26, 12, 15, 19, 34, 33)))
+        val frames = Rongta.replaceFrames(threeNow, "22")
+        assertEquals(cap.size - 2, frames.size)
+        frames.forEachIndexed { i, f -> assertContentEquals(cap[i + 1], f, "trama ${i + 1} (${"%02x".format(cap[i + 1][1])})") }
+        assertContentEquals(cap.last(), Rongta.close())
+    }
+
+    /** Las teclas que tiene la báscula se leen (d2 1b) igual que MKPLU al traer, y se cambian solo las de los que se mandan. */
+    @Test
+    fun leeLasTeclasYCambiaSoloLasSuyas() {
+        val cap = hex("importar.hex")
+        val asks = cap.filter { it.first == "PC>" && it.second.size == Rongta.FRAME_SIZE && it.second[1] == Rongta.READ_HOTKEYS.toByte() }.map { it.second }
+        assertEquals(3, asks.size)
+        asks.forEachIndexed { i, a -> assertContentEquals(a, Rongta.readHotkeys(i)) }
+        val replies = cap.filter { it.first == "<SC" && it.second.size > 2 && it.second[1] == Rongta.READ_HOTKEYS.toByte() }.map { it.second }
+        val pages = replies.mapIndexed { i, r -> Rongta.parseHotkeys(r, i)!! }
+        assertEquals("000050000051000052", pages[0].copyOfRange(0, 9).joinToString("") { "%02x".format(it) })
+        assertNull(Rongta.parseHotkeys(replies[0], 1), "otra página")
+        // El 5 nuevo va en su tecla; las que ya tenía la báscula (50, 51 y 52 en las teclas 1 a 3) se quedan.
+        val merged = Rongta.hotkeyPages(listOf(ScaleItem(5, "", 0, 0)), pages)
+        assertEquals("000050000051000052000000000005", merged[0].copyOfRange(0, 15).joinToString("") { "%02x".format(it) })
+        assertTrue(merged[1].all { it == 0.toByte() } && merged[2].all { it == 0.toByte() })
+    }
+
     /** Los 3 productos de la prueba, con el código LF que tenían en MKPLU (50, 51, 52). */
     private val three = listOf(
         ScaleItem(1, "Queso de freir", 25_000, 15, lf = 50), ScaleItem(2, "Salami Induveca", 17_500, 15, lf = 51), ScaleItem(3, "Jamón picado", 12_345, 15, lf = 52),
@@ -49,8 +132,9 @@ class BasculaRedTest {
         assertEquals((0 until 259).filter { it !in 7..12 }.map { cap.first()[it] }, (0 until 259).filter { it !in 7..12 }.map { other[it] })
         assertContentEquals(byteArrayOf(0x27, 0x01, 0x02, 0x03, 0x04, 0x05), other.copyOfRange(7, 13))
         assertTrue(Rongta.checksumOk(other))
-        // Todo lo demás, byte por byte: d2 01, las 2 páginas de productos, las teclas, d2 07 x2, d2 0c y cerrar.
-        val frames = Rongta.downloadFrames(three, "22")
+        // Todo lo demás, byte por byte: d2 01, las 2 páginas de productos, las teclas, d2 07 x2, d2 0c y cerrar. (Esta
+        // primera captura no trae el d2 05 que sí sale en la de actualizar.hex: se manda como en esa, ver abajo.)
+        val frames = Rongta.replaceFrames(three, "22").filter { it[1] != Rongta.FIVE.toByte() }
         assertEquals(cap.size - 2, frames.size)
         frames.forEachIndexed { i, f -> assertContentEquals(cap[i + 1], f, "trama ${i + 1} (${"%02x".format(cap[i + 1][1])})") }
         assertContentEquals(cap.last(), Rongta.close())
@@ -82,13 +166,17 @@ class BasculaRedTest {
         val asks = cap.filter { it.first == "PC>" && it.second.size == Rongta.FRAME_SIZE && it.second[1] == 0x1a.toByte() }.map { it.second }
         asks.forEachIndexed { i, a -> assertContentEquals(a, Rongta.readPage(i)) }
         // Lo que se manda se lee igual.
-        val page = Rongta.downloadFrames(three, "22")[1]
+        val page = Rongta.replaceFrames(three, "22")[1]
         val back = page.copyOf(7 + 2 * Rongta.RECORD).also { it[1] = 0x1a }
         assertEquals(three.take(2).map { it.name }, Rongta.parsePage(back, 0)!!.map { it.name })
     }
 
     /** Una báscula de mentira en este equipo: contesta como la de verdad; [drop] tramas no las contesta (para probar reintentos). */
-    private class FakeScale(var drop: Int = 0, val silent: Boolean = false, val stored: List<ByteArray> = emptyList()) : AutoCloseable {
+    private class FakeScale(
+        var drop: Int = 0, val silent: Boolean = false, val stored: List<ByteArray> = emptyList(),
+        /** Las 3 páginas de teclas que tiene (null: no contesta cuando se le piden). */
+        val keys: List<ByteArray>? = List(3) { ByteArray(Rongta.BODY) },
+    ) : AutoCloseable {
         val socket = DatagramSocket(0, InetAddress.getLoopbackAddress())
         val got: MutableList<ByteArray> = Collections.synchronizedList(ArrayList())
         private val thread = Thread {
@@ -100,6 +188,7 @@ class BasculaRedTest {
                 got += f
                 if (silent) continue
                 if (drop > 0) { drop--; continue }
+                if (keys == null && f[0] == 0xd2.toByte() && f[1] == Rongta.READ_HOTKEYS.toByte()) continue
                 val reply = when {
                     f[0] == 0x0e.toByte() && f[1] == 0x01.toByte() -> ByteArray(259).also { byteArrayOf(0x0e, 0x01, 0x00).copyInto(it); "RONGTA_PV2.0".encodeToByteArray().copyInto(it, 3) }
                     f[0] == 0xd2.toByte() && f[1] == 0x1a.toByte() -> {
@@ -108,6 +197,10 @@ class BasculaRedTest {
                         f.copyInto(r, 0, 0, 7)
                         stored.drop(i * 2).take(2).forEachIndexed { k, rec -> rec.copyInto(r, 7 + k * Rongta.RECORD) }
                         r
+                    }
+                    f[0] == 0xd2.toByte() && f[1] == Rongta.READ_HOTKEYS.toByte() -> {
+                        val page = ((f[3].toInt() and 0xFF) or ((f[4].toInt() and 0xFF) shl 8)) - Rongta.HOTKEY_PAGE
+                        ByteArray(263).also { r -> f.copyInto(r, 0, 0, 7); keys!![page].copyInto(r, 7) }
                     }
                     else -> byteArrayOf(0x02)
                 }
@@ -118,22 +211,52 @@ class BasculaRedTest {
         override fun close() { socket.close() }
     }
 
-    private fun net(port: Int, timeout: Int = 200) = RongtaNet("127.0.0.1", port, timeoutMs = timeout, now = { intArrayOf(26, 12, 12, 16, 12, 48) })
+    private fun net(port: Int, timeout: Int = 200, now: IntArray = intArrayOf(26, 12, 12, 16, 12, 48)) = RongtaNet("127.0.0.1", port, timeoutMs = timeout, now = { now })
 
     @Test
     fun mandaTodoParadoYEsperandoCadaRespuesta(): Unit = runBlocking {
+        // Reemplazar todo: lo que recibe la báscula es idéntico a "Descargar PLU" (con la fecha de la captura).
         FakeScale().use { scale ->
             val progress = ArrayList<Pair<Int, Int>>()
-            val out = net(scale.port).send(three, "22") { a, b -> progress += a to b }
+            val out = net(scale.port, now = intArrayOf(26, 12, 15, 19, 34, 33)).send(threeNow, "22", ScaleMode.REPLACE) { a, b -> progress += a to b }
             assertIs<ScaleOutput.Sent>(out); assertEquals(3, out.count)
-            // Lo que recibió la báscula: abrir, lo de la descarga y cerrar, idéntico a la captura.
-            val cap = hex("descargar-3-plu.hex").filter { it.first == "PC>" }.map { it.second }
+            val cap = session("50729").map(::withPriceTwice)
             assertEquals(cap.size, scale.got.size)
             cap.zip(scale.got).forEach { (a, b) -> assertContentEquals(a, b) }
             assertEquals(listOf(0 to 3, 2 to 3, 3 to 3), progress)
         }
+        // Actualizar: idéntico a "Actualizar plu": sin d2 01, sin teclas, nada que borre.
+        FakeScale().use { scale ->
+            val out = net(scale.port, now = intArrayOf(26, 12, 15, 19, 34, 22)).send(threeNow, "22", ScaleMode.UPDATE)
+            assertIs<ScaleOutput.Sent>(out)
+            val cap = session("61091").map(::withPriceTwice)
+            assertEquals(cap.size, scale.got.size)
+            cap.zip(scale.got).forEach { (a, b) -> assertContentEquals(a, b) }
+            assertTrue(scale.got.none { it[0] == 0xd2.toByte() && it[1] == Rongta.BEGIN.toByte() })
+        }
         // Prueba de conexión: abrir y cerrar.
         FakeScale().use { scale -> net(scale.port).test(); assertEquals(2, scale.got.size) }
+    }
+
+    /** Actualizar con teclas: lee las 3 páginas de la báscula, manda los productos y las teclas con la nueva agregada. */
+    @Test
+    fun actualizarConTeclasLeeLasDeLaBascula(): Unit = runBlocking {
+        // La báscula ya tiene la tecla 9 (un producto que Vitrina no conoce): se queda.
+        val keys = List(3) { ByteArray(Rongta.BODY) }.also { Rongta.bcd(9, 3).copyInto(it[0], 8 * 3) }
+        FakeScale(keys = keys).use { scale ->
+            net(scale.port).send(listOf(ScaleItem(4, "Longaniza", 22_000, 10)), "22", ScaleMode.UPDATE, hotkeys = listOf(1, 2, 4).map { ScaleItem(it, "", 0, 0) })
+            assertEquals(listOf("0e 01", "d2 1b", "d2 1b", "d2 1b", "d2 02", "d2 04", "d2 04", "d2 04", "0e 02"), cmds(scale.got))
+            val page = scale.got[5].copyOfRange(7, 7 + 30).joinToString("") { "%02x".format(it) }
+            assertEquals("000001000002000000000004000000000000000000000000000009000000", page)
+        }
+        // Si no contesta al pedirle las teclas, se arman solo con las de Vitrina (y el envío sigue).
+        FakeScale(keys = null).use { scale ->
+            net(scale.port, timeout = 80).send(listOf(ScaleItem(4, "Longaniza", 22_000, 10)), "22", ScaleMode.UPDATE, hotkeys = listOf(1, 4).map { ScaleItem(it, "", 0, 0) })
+            val sent = scale.got.filter { it[0] == 0xd2.toByte() && it[1] == Rongta.HOTKEYS.toByte() }
+            assertEquals(3, sent.size)
+            assertEquals("000001000000000000000004", sent[0].copyOfRange(7, 7 + 12).joinToString("") { "%02x".format(it) })
+            assertTrue(scale.got.none { it[0] == 0xd2.toByte() && it[1] == Rongta.BEGIN.toByte() })
+        }
     }
 
     @Test
@@ -201,31 +324,120 @@ class BasculaRedTest {
     private suspend fun Repository.weighed(name: String, price: Long, code: String, days: Int = 0, unit: String = "lb"): Long =
         saveProduct(ProductDraft(null, name, "", null, null, 0, price, 10.0, 0.0, unit, true, true, null, "", scale = ScaleInfo(code, days)))
 
+    /** Los comandos que le llegaron a la báscula de mentira. */
+    private fun FakeScale.cmds(): List<String> = cmds(got.toList())
+
     /**
-     * "Enviar ahora" al guardar un producto: manda TODOS los productos por peso que se pueden enviar (un envío reemplaza
-     * todo lo de la báscula), con número para el que no tenía, y lo anota como enviado.
+     * "Reemplazar todo en la báscula": manda TODOS los productos por peso que se pueden enviar, con número para el que no
+     * tenía, y lo anota. Lo anotado de los que ya no van (aquí, uno que se borró) se quita: la báscula ya no lo tiene.
      */
     @Test
-    fun enviarAhoraMandaTodosLosQueSePuedenEnviar(): Unit = runBlocking {
+    fun reemplazarTodoMandaTodosYQuitaLoQueYaNoEsta(): Unit = runBlocking {
         val r = repo()
         r.weighed("Queso de freir", 26_500, "00001", 15)
         r.weighed("Salami", 17_500, "00002", 10)
         val nuevo = r.weighed("Longaniza", 22_000, "", 10)
         r.weighed("No cabe", 9_000, "123456")
+        val tomate = r.weighed("Tomate", 5_000, "00007")
         r.saveProduct(ProductDraft(null, "Arroz", "746", null, null, 0, 2_500, 10.0, 0.0, "und", true, true, null, ""))
+        // El tomate estaba en la báscula y ya no se vende: no va.
+        r.markScaleSent(ScaleSend.sentItems(ScaleSend.allItems(r.db.productQueries.selectActive().executeAsList(), 5).filter { it.first.product.id == tomate }))
+        r.deleteProduct(tomate)
         val ps = r.db.productQueries.selectActive().executeAsList()
         val items = ScaleSend.allItems(ps, 5)
         assertEquals(listOf("Queso de freir", "Salami", "Longaniza"), items.map { it.first.product.name })
         assertEquals("00003", items.last().first.code, "el que no tenía número toma el siguiente libre")
+        // Antes de seguir: qué se manda y qué se borra (el tomate, que Vitrina sabe que estaba en la báscula).
+        val rows = ScaleSend.rows(ps, r.db.scaleSentQueries.all().executeAsList().associateBy { it.productId })
+        assertEquals("Se envían los 3 productos por peso de Vitrina y se borra de la báscula todo lo demás. Se borrará de la báscula: Tomate.",
+            ScaleSend.replaceWarning(rows, r.db.scaleSentQueries.all().executeAsList()))
         FakeScale().use { scale ->
-            val out = ScaleSend.sendAndMark(r, net(scale.port), items, "22")
+            val out = ScaleSend.sendAndMark(r, net(scale.port), items, "22", ScaleMode.REPLACE)
             assertIs<ScaleOutput.Sent>(out); assertEquals(3, out.count)
             assertEquals(listOf("Queso de freir", "Salami", "Longaniza"), scale.sentNames())
+            assertEquals(listOf("0e 01", "d2 01", "d2 02", "d2 02", "d2 04", "d2 04", "d2 04", "d2 07", "d2 07", "d2 05", "d2 0c", "0e 02"), scale.cmds())
         }
         val sent = r.db.scaleSentQueries.all().executeAsList()
-        assertEquals(3, sent.size)
+        assertEquals(3, sent.size, "el tomate ya no está anotado")
+        assertTrue(sent.none { it.productId == tomate })
         assertEquals("00003", sent.first { it.productId == nuevo }.code)
         assertEquals("00003", r.productById(nuevo)!!.scaleCode, "el número queda en el producto")
+        assertEquals("Se envían los 3 productos por peso de Vitrina y se borra de la báscula todo lo demás.",
+            ScaleSend.replaceWarning(ScaleSend.rows(ps, sent.associateBy { it.productId }), sent))
+        r.close()
+    }
+
+    /**
+     * "Actualizar": manda solo los marcados, sin borrar nada. Las teclas van solo si va un número que la báscula todavía no
+     * tiene, y entonces llevan todo lo que Vitrina sabe que tiene la báscula más el nuevo.
+     */
+    @Test
+    fun actualizarLlevaTeclasSoloConUnoNuevo(): Unit = runBlocking {
+        val r = repo()
+        val queso = r.weighed("Queso de freir", 26_500, "00001", 15)
+        r.weighed("Salami", 17_500, "00002", 10)
+        r.weighed("Jamón", 12_000, "00003", 7)
+        FakeScale().use { scale -> ScaleSend.sendAndMark(r, net(scale.port), ScaleSend.allItems(r.db.productQueries.selectActive().executeAsList(), 5), "22", ScaleMode.REPLACE) }
+        // Sube el precio del queso: solo él, sin teclas.
+        val q = r.productById(queso)!!
+        r.saveProduct(ProductDraft(q.id, q.name, q.code, null, null, 0, 27_000, 0.0, 0.0, "lb", true, true, null, "", scale = ScaleInfo(q.scaleCode, 15)))
+        var ps = r.db.productQueries.selectActive().executeAsList()
+        var rows = ScaleSend.rows(ps, r.db.scaleSentQueries.all().executeAsList().associateBy { it.productId })
+        assertEquals(setOf(queso), ScaleSend.changedPicked(rows), "se marca solo lo que cambió")
+        FakeScale().use { scale ->
+            ScaleSend.sendAndMark(r, net(scale.port), ScaleSend.items(rows, ScaleSend.changedPicked(rows), emptyMap()), "22", ScaleMode.UPDATE)
+            assertEquals(listOf("0e 01", "d2 02", "0e 02"), scale.cmds())
+            assertEquals(listOf("Queso de freir"), scale.sentNames())
+        }
+        assertEquals(27_000, r.db.scaleSentQueries.byProduct(queso).executeAsOne().price)
+        assertEquals(3, r.db.scaleSentQueries.all().executeAsList().size, "lo demás sigue anotado")
+        // Uno nuevo (sin número): va con las teclas de los 4.
+        val nuevo = r.weighed("Longaniza", 22_000, "", 10)
+        ps = r.db.productQueries.selectActive().executeAsList()
+        val sent = r.db.scaleSentQueries.all().executeAsList()
+        rows = ScaleSend.rows(ps, sent.associateBy { it.productId })
+        val picked = ScaleSend.changedPicked(rows)
+        assertEquals(setOf(nuevo), picked)
+        val items = ScaleSend.items(rows, picked, ScaleSend.assignCodes(rows, picked, ps, 5))
+        assertEquals(listOf(1, 2, 3, 4), ScaleSend.hotkeysFor(items, sent)!!.map { it.code })
+        FakeScale().use { scale ->
+            ScaleSend.sendAndMark(r, net(scale.port), items, "22", ScaleMode.UPDATE)
+            assertEquals(listOf("0e 01", "d2 1b", "d2 1b", "d2 1b", "d2 02", "d2 04", "d2 04", "d2 04", "0e 02"), scale.cmds())
+            val keys = scale.got.first { it[1] == Rongta.HOTKEYS.toByte() }.copyOfRange(7, 7 + 12).joinToString("") { "%02x".format(it) }
+            assertEquals("000001000002000003000004", keys)
+        }
+        assertEquals(4, r.db.scaleSentQueries.all().executeAsList().size)
+        // Ya todos en la báscula: ninguno marcado y, si se manda uno igual, no van teclas.
+        ps = r.db.productQueries.selectActive().executeAsList()
+        val sent2 = r.db.scaleSentQueries.all().executeAsList()
+        rows = ScaleSend.rows(ps, sent2.associateBy { it.productId })
+        assertTrue(ScaleSend.changedPicked(rows).isEmpty())
+        assertNull(ScaleSend.hotkeysFor(ScaleSend.items(rows, setOf(queso), emptyMap()), sent2))
+        r.close()
+    }
+
+    /** "Enviar ahora" al guardar un producto: manda solo ese, con "Actualizar" (no borra nada); si es nuevo, con las teclas. */
+    @Test
+    fun enviarAhoraMandaSoloEseProducto(): Unit = runBlocking {
+        val r = repo()
+        r.weighed("Queso de freir", 26_500, "00001", 15)
+        r.weighed("Salami", 17_500, "00002", 10)
+        FakeScale().use { scale -> ScaleSend.sendAndMark(r, net(scale.port), ScaleSend.allItems(r.db.productQueries.selectActive().executeAsList(), 5), "22", ScaleMode.REPLACE) }
+        val nuevo = r.weighed("Chicharrón", 32_000, "", 2)
+        val one = ScaleSend.oneItem(r.db.productQueries.selectActive().executeAsList(), nuevo, 5)
+        assertEquals(listOf("Chicharrón"), one.map { it.first.product.name })
+        assertEquals("00003", one.single().first.code)
+        FakeScale().use { scale ->
+            ScaleSend.sendAndMark(r, net(scale.port), one, "22", ScaleMode.UPDATE)
+            assertEquals(listOf("Chicharrón"), scale.sentNames())
+            assertTrue(scale.cmds().none { it == "d2 01" }, "no borra nada")
+            assertEquals(3, scale.cmds().count { it == "d2 04" }, "es nuevo: lleva su tecla")
+        }
+        assertEquals(3, r.db.scaleSentQueries.all().executeAsList().size)
+        assertEquals("00003", r.productById(nuevo)!!.scaleCode)
+        // Uno que no se pesa: nada que mandar.
+        val arroz = r.saveProduct(ProductDraft(null, "Arroz", "746", null, null, 0, 2_500, 10.0, 0.0, "und", true, true, null, ""))
+        assertTrue(ScaleSend.oneItem(r.db.productQueries.selectActive().executeAsList(), arroz, 5).isEmpty())
         r.close()
     }
 
@@ -270,6 +482,14 @@ class BasculaRedTest {
         assertTrue(w.startsWith("Vas a enviar 1 de 8. Los 7 que no están marcados se borrarán de la báscula: "), w)
         assertTrue(w.endsWith("Salami, Jamon, Tocineta, Mortadela, Longaniza y 2 más."), w)
         assertFalse(w.contains("Queso de freir"))
+        // Con la IP, lo marcado parte de lo que cambió: los 4 primeros ya están en la báscula ("Igual"), los otros 4 son nuevos.
+        r.markScaleSent(ScaleSend.sentItems(ScaleSend.items(rows, ids.take(4).toSet(), emptyMap())))
+        val now = ScaleSend.rows(r.db.productQueries.selectActive().executeAsList(), r.db.scaleSentQueries.all().executeAsList().associateBy { it.productId })
+        val base = ScaleSend.changedPicked(now)
+        assertEquals(ids.drop(4).toSet(), base)
+        assertEquals(base, ScaleSend.picked(now, emptySet(), base))
+        // Tocar uno "Igual" lo marca; tocar uno nuevo lo desmarca.
+        assertEquals(base - ids[5] + ids[0], ScaleSend.picked(now, setOf(ids[0], ids[5]), base))
         r.close()
     }
 

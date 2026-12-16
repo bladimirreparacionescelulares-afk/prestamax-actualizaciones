@@ -203,15 +203,19 @@ class GuiaShots {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             com.vitrinapos.ui.screens.ScaleSendPreview.job = com.vitrinapos.ui.screens.ScaleJob("Enviando 14 productos…", 6, 14)
             shoot(g, "bascula-enviando-celular", 412, 900, 160..700, frames = 60) { a -> send(a) }
-            // Con dos desmarcados: antes de enviar, cuáles se borran de la báscula.
+            // El menú ⋮ del celular con "Reemplazar todo en la báscula".
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             val ids = g.repo.db.productQueries.selectActive().executeAsList().associate { it.name to it.id }
-            com.vitrinapos.ui.screens.ScaleSendPreview.off = setOf(ids.getValue("Cebolla"), ids.getValue("Tomate"))
-            com.vitrinapos.ui.screens.ScaleSendPreview.confirm = true
-            shoot(g, "bascula-desmarcados-celular", 412, 900, 260..640, frames = 60) { a -> send(a) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.menu = true
+            shoot(g, "bascula-menu-celular", 412, 900, 0..520, frames = 60) { a -> send(a) }
             // Al guardar un producto por peso: "¿Enviarlo a la báscula ahora?".
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             shoot(g, "bascula-enviarlo-ahora-celular", 412, 900, 220..680, frames = 60) { a -> send(a); a.scaleAsk = AppState.ScaleAsk(ids.getValue("Queso de freir")) }
+            // "Reemplazar todo": el tomate ya no se vende (estaba en la báscula), así que se borra de ella.
+            runBlocking { g.repo.deleteProduct(ids.getValue("Tomate")) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            com.vitrinapos.ui.screens.ScaleSendPreview.replace = true
+            shoot(g, "bascula-reemplazar-celular", 412, 900, 200..700, frames = 60) { a -> send(a) }
         } finally {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             g.repo.close()

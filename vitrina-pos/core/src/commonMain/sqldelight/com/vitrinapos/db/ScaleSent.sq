@@ -18,3 +18,7 @@ SELECT * FROM scaleSent;
 
 byProduct:
 SELECT * FROM scaleSent WHERE productId = ?;
+
+-- "Reemplazar todo en la báscula": el que no se mandó ya no está en la báscula.
+remove:
+DELETE FROM scaleSent WHERE productId = ?;

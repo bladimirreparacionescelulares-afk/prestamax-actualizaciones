@@ -3567,7 +3567,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
             }
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
-            is Op.MarkScaleSent -> "Envió productos a la báscula" to "${op.items.size} ${if (op.items.size == 1) "producto" else "productos"}" +
+            is Op.MarkScaleSent -> (if (op.replace) "Reemplazó todo en la báscula" else "Envió productos a la báscula") to "${op.items.size} ${if (op.items.size == 1) "producto" else "productos"}" +
                 (op.items.singleOrNull()?.let { ": ${it.name} ${m(it.price)}" } ?: "")
             is Op.ImportScaleItems -> "Trajo productos de la báscula" to join(
                 op.items.count { it.productId == null }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "nuevo" else "nuevos"}" },
@@ -6395,8 +6395,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.scaleSentQueries.all().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, db.scaleSentQueries.all().executeAsList())
     }
 
-    /** Anota lo que se mandó a la báscula (y el número de báscula de los que no tenían). Devuelve cuántos. */
-    suspend fun markScaleSent(items: List<ScaleSentItem>) { run(Op.MarkScaleSent(items, userName)) }
+    /**
+     * Anota lo que se mandó a la báscula (y el número de báscula de los que no tenían). [replace]: fue "Reemplazar todo":
+     * lo anotado de los demás se quita.
+     */
+    suspend fun markScaleSent(items: List<ScaleSentItem>, replace: Boolean = false) { run(Op.MarkScaleSent(items, userName, replace)) }
 
     /** "Traer de la báscula": crea los que faltan (sin contar existencia) y toma de la báscula lo confirmado (nombre, precio, días). */
     suspend fun importScaleItems(items: List<ScaleImportItem>): ScaleSend.ImportResult {
@@ -6421,6 +6424,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             } else if (p.scaleCode.toIntOrNull() != num) throw RuleException("${p.name} cambió de número de báscula. Vuelve a preparar el archivo.")
             db.scaleSentQueries.upsert(p.id, code, i.name.take(60), i.price.coerceAtLeast(0), i.shelfDays.coerceIn(0, 999).toLong(), now, op.user.take(60))
             n++
+        }
+        if (op.replace) {
+            // La báscula quedó solo con lo enviado: los demás ya no están en ella (salen "Nuevo" si se vuelven a mandar).
+            val keep = op.items.map { it.productId }.toSet()
+            db.scaleSentQueries.all().executeAsList().filter { it.productId !in keep }.forEach { db.scaleSentQueries.remove(it.productId) }
         }
         return n
     }

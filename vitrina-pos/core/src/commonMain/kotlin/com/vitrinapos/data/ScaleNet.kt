@@ -10,7 +10,11 @@ import java.net.SocketTimeoutException
 // ================= Báscula Merkato MK-LPS1 / Rongta RLS1000 directo por la red (sin MKPLU) =================
 //
 // Lo mismo que hace MKPLU, sacado de capturas de la báscula de verdad: UDP al puerto 5001, una trama y se espera su
-// respuesta. Una descarga REEMPLAZA toda la tabla de productos de la báscula: siempre se mandan todos los marcados.
+// respuesta. Hay dos maneras de mandar (las dos capturadas de MKPLU):
+// - ACTUALIZAR ("Actualizar plu" en MKPLU): abrir, las páginas de productos (d2 02) y cerrar. La báscula cambia o agrega
+//   esos productos y deja los demás como estaban.
+// - REEMPLAZAR ("Descargar PLU"): abrir, d2 01 (borra la tabla), los productos, las teclas, d2 07 x2, d2 05, d2 0c y cerrar.
+//   La báscula queda solo con lo que se mandó.
 
 /** Las tramas de la báscula (sin red): abrir y cerrar la sesión, los productos, las teclas rápidas y la lectura. */
 object Rongta {
@@ -26,9 +30,13 @@ object Rongta {
     const val BEGIN = 0x01
     const val PLU = 0x02
     const val HOTKEYS = 0x04
+    const val FIVE = 0x05
     const val SEVEN = 0x07
     const val FINISH = 0x0c
     const val READ_PLU = 0x1a
+    const val READ_HOTKEYS = 0x1b
+    /** La primera de las 3 páginas de teclas rápidas (03 f8, 03 f9, 03 fa). */
+    const val HOTKEY_PAGE = 0x03f8
 
     /** Suma de 16 bits de los bytes, guardada al revés (la parte baja primero) en los 2 últimos. */
     fun sealed(b: ByteArray): ByteArray {
@@ -104,9 +112,10 @@ object Rongta {
      * Las teclas rápidas: **la tecla es el número del producto** (el 7 va en la tecla 7), igual que en el archivo para MKPLU.
      * Así agregar o quitar un producto no le corre la tecla a los demás; un número sin producto deja su tecla vacía y uno
      * mayor que [HOTKEY_SLOTS] no lleva tecla (se llama por su número). 85 por página (3 bytes BCD del código LF cada una).
+     * [base]: las 3 páginas que ya tiene la báscula (leídas con [readHotkeys]); se cambian solo las teclas de [items].
      */
-    fun hotkeyPages(items: List<ScaleItem>): List<ByteArray> {
-        val pages = List(3) { ByteArray(BODY) }
+    fun hotkeyPages(items: List<ScaleItem>, base: List<ByteArray>? = null): List<ByteArray> {
+        val pages = List(3) { i -> base?.getOrNull(i)?.copyOf(BODY) ?: ByteArray(BODY) }
         for (it in items) {
             val slot = it.code - 1
             if (slot !in 0 until HOTKEY_SLOTS) continue
@@ -115,18 +124,47 @@ object Rongta {
         return pages
     }
 
-    /** Lo que va entre abrir y cerrar al descargar, igual que MKPLU. */
-    fun downloadFrames(items: List<ScaleItem>, prefix: String): List<ByteArray> = buildList {
+    /** Las páginas de productos (d2 02): 2 productos de 124 bytes por página, numeradas desde 0. */
+    fun pluFrames(items: List<ScaleItem>, prefix: String): List<ByteArray> = items.chunked(2).mapIndexed { i, pair ->
+        val body = ByteArray(BODY)
+        pair.forEachIndexed { k, it -> record(it, prefix).copyInto(body, k * RECORD) }
+        frame(PLU, i, body)
+    }
+
+    fun hotkeyFrames(pages: List<ByteArray>): List<ByteArray> = pages.mapIndexed { i, body -> frame(HOTKEYS, HOTKEY_PAGE + i, body) }
+
+    /**
+     * "Reemplazar todo" (lo que va entre abrir y cerrar), igual que "Descargar PLU" de MKPLU: d2 01 borra la tabla de
+     * productos, luego los productos, las teclas, d2 07 x2, d2 05 y d2 0c. La báscula queda solo con [items].
+     */
+    fun replaceFrames(items: List<ScaleItem>, prefix: String): List<ByteArray> = buildList {
         add(frame(BEGIN, 1))
-        items.chunked(2).forEachIndexed { i, pair ->
-            val body = ByteArray(BODY)
-            pair.forEachIndexed { k, it -> record(it, prefix).copyInto(body, k * RECORD) }
-            add(frame(PLU, i, body))
-        }
-        hotkeyPages(items).forEachIndexed { i, body -> add(frame(HOTKEYS, 0x03f8 + i, body)) }
+        addAll(pluFrames(items, prefix))
+        addAll(hotkeyFrames(hotkeyPages(items)))
         add(frame(SEVEN, 0x03f6, ByteArray(BODY).also { it[0] = 0xff.toByte() }))
         add(frame(SEVEN, 0x03f7, ByteArray(BODY).also { it[0] = 0xff.toByte() }))
+        add(frame(FIVE, 0, ByteArray(BODY).also { it[0] = 0xff.toByte() }))
         add(frame(FINISH, 9, ByteArray(BODY).also { b -> for (i in 156 until BODY step 2) b[i + 1] = 0x64 }))
+    }
+
+    /**
+     * "Actualizar" (lo que va entre abrir y cerrar), igual que "Actualizar plu" de MKPLU: solo las páginas de productos,
+     * sin d2 01, así la báscula cambia o agrega estos y no borra los demás. [hotkeys]: las 3 páginas de teclas, solo cuando
+     * va un número que la báscula todavía no tiene (ver [ScaleSend.hotkeysFor]); van después de los productos y sin
+     * d2 07, d2 05 ni d2 0c (esas tocan otras tablas de la báscula y "Actualizar plu" no las manda).
+     */
+    fun updateFrames(items: List<ScaleItem>, prefix: String, hotkeys: List<ByteArray>? = null): List<ByteArray> =
+        pluFrames(items, prefix) + (hotkeys?.let(::hotkeyFrames) ?: emptyList())
+
+    /** Leer una de las 3 páginas de teclas de la báscula (d2 1b 03 f8..03 fa), como hace MKPLU al traer. */
+    fun readHotkeys(page: Int): ByteArray = frame(READ_HOTKEYS, HOTKEY_PAGE + page)
+
+    /** La respuesta a [readHotkeys]: los 256 bytes de la página (null si no es la respuesta a esa página). */
+    fun parseHotkeys(reply: ByteArray, page: Int): ByteArray? {
+        val index = HOTKEY_PAGE + page
+        if (reply.size < 7 + BODY || reply[0] != 0xd2.toByte() || reply[1] != READ_HOTKEYS.toByte() ||
+            (reply[3].toInt() and 0xFF) != (index and 0xFF) || (reply[4].toInt() and 0xFF) != (index ushr 8)) return null
+        return reply.copyOfRange(7, 7 + BODY)
     }
 
     /** Pedir una página de productos (2 por página). */
@@ -222,19 +260,36 @@ class RongtaNet(
     /** "Probar conexión": abrir y cerrar la sesión. */
     suspend fun test() { session { } }
 
-    /** Manda todos los productos (reemplaza los de la báscula). [progress]: cuántos van de cuántos. */
-    override suspend fun send(items: List<ScaleItem>, prefix: String, progress: (Int, Int) -> Unit): ScaleOutput {
+    /**
+     * Manda los productos. [mode]: [ScaleMode.UPDATE] cambia o agrega solo estos (y deja los demás); [ScaleMode.REPLACE]
+     * deja la báscula solo con estos. [hotkeys]: con UPDATE, los números que deben tener su tecla (null = no tocar las
+     * teclas). Primero se leen las teclas que ya tiene la báscula y se cambian solo esas; si no se pueden leer, las 3
+     * páginas se arman solo con [hotkeys]. [progress]: cuántos van de cuántos.
+     */
+    override suspend fun send(items: List<ScaleItem>, prefix: String, mode: ScaleMode, hotkeys: List<ScaleItem>?, progress: (Int, Int) -> Unit): ScaleOutput {
         if (items.isEmpty()) throw ScaleNetException("Marca por lo menos un producto")
         session { s ->
             progress(0, items.size)
+            val frames = when (mode) {
+                ScaleMode.REPLACE -> Rongta.replaceFrames(items, prefix)
+                ScaleMode.UPDATE -> Rongta.updateFrames(items, prefix, hotkeys?.let { Rongta.hotkeyPages(it, readHotkeys(s)) })
+            }
             var done = 0
-            for (f in Rongta.downloadFrames(items, prefix)) {
+            for (f in frames) {
                 s.ack(f)
                 if (f[1] == Rongta.PLU.toByte()) { done = minOf(items.size, done + 2); progress(done, items.size) }
             }
         }
         return ScaleOutput.Sent(items.size)
     }
+
+    /** Las 3 páginas de teclas que tiene la báscula (null si no contesta como se espera: entonces se arman de cero). */
+    private fun readHotkeys(s: Session): List<ByteArray>? = try {
+        List(3) { i ->
+            val reply = s.request(Rongta.readHotkeys(i)) { r -> r.size > 4 && r[0] == 0xd2.toByte() && r[1] == Rongta.READ_HOTKEYS.toByte() }
+            Rongta.parseHotkeys(reply, i) ?: return null
+        }
+    } catch (_: ScaleNetException) { null }
 
     /** "Traer de la báscula" directo: lee sus productos página por página hasta una vacía. */
     suspend fun read(progress: (Int) -> Unit = {}): List<Txp.Row> = session { s ->

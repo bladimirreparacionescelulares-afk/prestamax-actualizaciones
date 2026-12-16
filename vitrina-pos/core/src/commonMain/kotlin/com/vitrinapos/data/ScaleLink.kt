@@ -24,9 +24,21 @@ data class ScaleItem(val code: Int, val name: String, val price: Long, val shelf
 interface ScaleLink {
     /** Nombre corto para la pantalla ("Archivo para MKPLU"). */
     val title: String
-    /** Manda los productos; [progress] dice cuántos van de cuántos. */
-    suspend fun send(items: List<ScaleItem>, prefix: String, progress: (Int, Int) -> Unit = { _, _ -> }): ScaleOutput
+    /**
+     * Manda los productos. [mode]: actualizar solo estos o reemplazar todo ([ScaleMode]). [hotkeys]: con
+     * [ScaleMode.UPDATE], los números que deben quedar con su tecla (null = las teclas no se tocan). [progress] dice
+     * cuántos van de cuántos.
+     */
+    suspend fun send(items: List<ScaleItem>, prefix: String, mode: ScaleMode = ScaleMode.REPLACE, hotkeys: List<ScaleItem>? = null,
+                     progress: (Int, Int) -> Unit = { _, _ -> }): ScaleOutput
 }
+
+/**
+ * Cómo se mandan los productos a la báscula (las dos maneras de MKPLU):
+ * - [UPDATE] = "Actualizar plu": cambia o agrega los que se mandan; lo demás de la báscula se queda igual.
+ * - [REPLACE] = "Descargar PLU": la báscula queda solo con lo que se manda (lo demás se borra).
+ */
+enum class ScaleMode { UPDATE, REPLACE }
 
 /** Lo que queda después de enviar: un archivo para guardar o compartir, o productos que ya llegaron a la báscula. */
 sealed class ScaleOutput {
@@ -37,7 +49,7 @@ sealed class ScaleOutput {
 /** El archivo .txp para MKPLU (el único camino probado con la báscula). */
 object MkpluFile : ScaleLink {
     override val title = "Archivo para MKPLU"
-    override suspend fun send(items: List<ScaleItem>, prefix: String, progress: (Int, Int) -> Unit): ScaleOutput =
+    override suspend fun send(items: List<ScaleItem>, prefix: String, mode: ScaleMode, hotkeys: List<ScaleItem>?, progress: (Int, Int) -> Unit): ScaleOutput =
         ScaleOutput.FileToOpen(Txp.FILE_NAME, Txp.MIME, Txp.write(items, prefix), items.size)
 }
 
@@ -235,8 +247,14 @@ object ScaleSend {
         }
         .sortedWith(compareBy<Row>({ it.code.toIntOrNull() ?: Int.MAX_VALUE }, { it.name.lowercase() }))
 
-    /** Lo que se marca solo: todo lo que se pesa y se puede enviar. */
+    /** Todo lo que se pesa y se puede enviar (lo que va en "Reemplazar todo" y en el archivo para MKPLU). */
     fun defaultPicked(rows: List<Row>): Set<Long> = rows.filter { it.problem == null }.map { it.product.id }.toSet()
+
+    /**
+     * Lo que se marca solo para "Actualizar en la báscula": los que se pueden enviar y cambiaron desde el último envío
+     * (Nuevo, Precio cambió o Cambió). Los "Igual" ya están así en la báscula.
+     */
+    fun changedPicked(rows: List<Row>): Set<Long> = rows.filter { it.problem == null && it.status != Status.SAME }.map { it.product.id }.toSet()
 
     /**
      * Números para los marcados que no tienen: los siguientes libres (con los ceros del largo de la etiqueta), sin chocar
@@ -269,8 +287,8 @@ object ScaleSend {
         items.map { (r, i) -> ScaleSentItem(r.product.id, r.code, i.name, i.price, i.shelfDays) }
 
     /**
-     * Todo lo que la pantalla manda con todo marcado (los que se pesan y se pueden enviar), con número para los que no
-     * tienen. Es lo que manda "Enviar ahora" al guardar un producto: un envío reemplaza todo lo de la báscula.
+     * Todos los que se pesan y se pueden enviar, con número para los que no tienen: lo que manda "Reemplazar todo en la
+     * báscula" (la deja igual a Vitrina).
      */
     fun allItems(products: List<Product>, len: Int): List<Pair<Row, ScaleItem>> {
         val rows = rows(products, emptyMap())
@@ -278,15 +296,45 @@ object ScaleSend {
         return items(rows, picked, assignCodes(rows, picked, products, len))
     }
 
-    /** Lo marcado de la lista: todos los que se pueden enviar menos los que se desmarcaron ([off]). */
-    fun picked(rows: List<Row>, off: Set<Long>): Set<Long> = defaultPicked(rows) - off
+    /**
+     * Solo ese producto (con número si no tenía), o vacío si no se puede enviar: lo que manda "Enviar ahora" al guardar
+     * un producto por peso, con [ScaleMode.UPDATE] (no borra nada de la báscula).
+     */
+    fun oneItem(products: List<Product>, productId: Long, len: Int): List<Pair<Row, ScaleItem>> {
+        val rows = rows(products, emptyMap()).filter { it.product.id == productId }
+        val picked = defaultPicked(rows)
+        return items(rows, picked, assignCodes(rows, picked, products, len))
+    }
 
-    /** Los que se pueden enviar y no están marcados: como un envío reemplaza todo, se borran de la báscula. */
+    /**
+     * Lo marcado de la lista: lo que se marca solo ([base]: todo lo que se puede enviar, o con la IP solo lo que cambió)
+     * con la marca cambiada en los que la persona tocó ([toggled]).
+     */
+    fun picked(rows: List<Row>, toggled: Set<Long>, base: Set<Long> = defaultPicked(rows)): Set<Long> =
+        ((base - toggled) + (toggled - base)).intersect(defaultPicked(rows))
+
+    /**
+     * Las teclas que van con un "Actualizar": "Actualizar plu" de MKPLU no manda teclas, y la tecla de un producto es su
+     * número; así, un producto que la báscula todavía no tiene quedaría sin tecla. Por eso, si va por lo menos un número
+     * que Vitrina no ha mandado nunca ([sent], lo anotado en "Último envío", en todos los equipos), también van las teclas:
+     * las de todo lo que Vitrina sabe que tiene la báscula más las de los que se mandan ahora. La báscula recibe las 3
+     * páginas de teclas completas, así que se mandan todas las que ya tiene para no dejarlas vacías (y por la red, antes se
+     * leen sus teclas y se cambian solo estas). Null: todos ya estaban en la báscula y las teclas no se tocan.
+     */
+    fun hotkeysFor(items: List<Pair<Row, ScaleItem>>, sent: Collection<ScaleSent>): List<ScaleItem>? {
+        val onScale = sent.mapNotNull { it.code.trim().toIntOrNull() }.toSet()
+        if (items.all { it.second.code in onScale }) return null
+        val ids = items.map { it.first.product.id }.toSet()
+        val keep = sent.filter { it.productId !in ids }.mapNotNull { it.code.trim().toIntOrNull()?.takeIf { n -> n in 1..Txp.MAX_CODE } }
+        return (keep + items.map { it.second.code }).distinct().sorted().map { ScaleItem(it, "", 0, 0) }
+    }
+
+    /** Los que se pueden enviar y no están marcados: con "Descargar PLU" (el archivo sin IP) se borran de la báscula. */
     fun unpicked(rows: List<Row>, picked: Set<Long>): List<Row> = rows.filter { it.problem == null && it.product.id !in picked }
 
     /**
-     * Antes de enviar con algunos desmarcados: "Vas a enviar 14 de 18. Los 4 que no están marcados se borrarán de la
-     * báscula: …". Null si van todos.
+     * Sin IP, antes de preparar el archivo con algunos desmarcados: "Vas a enviar 14 de 18. Los 4 que no están marcados
+     * se borrarán de la báscula: …" (con "Descargar PLU" en MKPLU). Null si van todos.
      */
     fun dropWarning(rows: List<Row>, picked: Set<Long>): String? {
         val off = unpicked(rows, picked)
@@ -296,6 +344,23 @@ object ScaleSend {
         return "Vas a enviar ${total - off.size} de $total. " +
             (if (off.size == 1) "El que no está marcado se borrará de la báscula: $names."
             else "Los ${off.size} que no están marcados se borrarán de la báscula: $names.")
+    }
+
+    /**
+     * Antes de "Reemplazar todo en la báscula": qué se manda y qué se borra. Lo que se borra que Vitrina conoce son los
+     * anotados como enviados ([sent]) que ya no van (se desactivaron, ya no se pesan o no tienen precio); además se borra
+     * todo lo que la báscula tenga y Vitrina no.
+     */
+    fun replaceWarning(rows: List<Row>, sent: Collection<ScaleSent>): String {
+        val ids = defaultPicked(rows)
+        val total = ids.size
+        val gone = sent.filter { it.productId !in ids }.sortedBy { it.code.toIntOrNull() ?: Int.MAX_VALUE }.map { it.name }
+        val head = "Se ${if (total == 1) "envía el producto" else "envían los $total productos"} por peso de Vitrina y se borra de la báscula todo lo demás."
+        return when {
+            gone.isEmpty() -> head
+            gone.size == 1 -> "$head Se borrará de la báscula: ${gone[0]}."
+            else -> "$head Se borrarán de la báscula: ${namesText(gone, 5)}."
+        }
     }
 
     /** La tecla directa de la báscula: la del mismo número ("tecla 4"); un número mayor que 255 no lleva tecla. */
@@ -323,14 +388,17 @@ object ScaleSend {
     }
 
     /**
-     * Manda [items] a la báscula por [link] y anota lo enviado ("Último envío"). Devuelve cuántos. Lo usan la pantalla
-     * ("Enviar a la báscula") y "Enviar ahora" al guardar un producto.
+     * Manda [items] a la báscula por [link] y anota lo enviado ("Último envío"). Lo usan la pantalla ("Actualizar en la
+     * báscula" y "Reemplazar todo en la báscula") y "Enviar ahora" al guardar un producto. Con [ScaleMode.UPDATE] van las
+     * teclas solo si hace falta ([hotkeysFor]); con [ScaleMode.REPLACE] lo anotado de los que no fueron se quita (ya no
+     * están en la báscula).
      */
-    suspend fun sendAndMark(repo: Repository, link: ScaleLink, items: List<Pair<Row, ScaleItem>>, prefix: String,
+    suspend fun sendAndMark(repo: Repository, link: ScaleLink, items: List<Pair<Row, ScaleItem>>, prefix: String, mode: ScaleMode,
                             progress: (Int, Int) -> Unit = { _, _ -> }): ScaleOutput {
         require(items.isNotEmpty()) { "No hay productos por peso para enviar" }
-        val out = link.send(items.map { it.second }, prefix, progress)
-        repo.markScaleSent(sentItems(items))
+        val hotkeys = if (mode == ScaleMode.UPDATE) hotkeysFor(items, repo.db.scaleSentQueries.all().executeAsList()) else null
+        val out = link.send(items.map { it.second }, prefix, mode, hotkeys, progress)
+        repo.markScaleSent(sentItems(items), replace = mode == ScaleMode.REPLACE)
         return out
     }
 
