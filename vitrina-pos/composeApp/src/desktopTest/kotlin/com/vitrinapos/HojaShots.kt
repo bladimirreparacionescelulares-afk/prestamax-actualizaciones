@@ -115,9 +115,9 @@ class HojaShots {
         val issues = SheetEdit.issues(products, pend, ctx, SheetEdit.codeOwners(products.values))
         assertEquals(1, issues.size)
         assertEquals(s.ids.getValue("Leche Rica entera 1 L"), issues.keys.single().id)
-        // Ganancia de la hoja (sobre el precio, como en la ficha): Arroz 19.5 %, Leche −10.8 %.
-        assertEquals("19.5 %", SheetEdit.gainText(20_500, 16_500))
-        assertEquals("−10.8 %", SheetEdit.gainText(6_500, 7_200))
+        // Ganancia de la hoja (sobre el costo, como en la ficha y en Catálogo listo): Arroz 24.2 %, Leche −9.7 %.
+        assertEquals("24.2 %", SheetEdit.gainText(20_500, 16_500))
+        assertEquals("−9.7 %", SheetEdit.gainText(6_500, 7_200))
         // "Cambiar los 3 marcados": +5 % redondeado → 290, 84, 200.
         val q = marked(s).map { products.getValue(it) }.sortedBy { it.name }
         assertEquals(listOf(29_000L, 8_400L, 20_000L), q.map { (SheetEdit.bulkValue(it, Col.PRICE, Mode.PERCENT, 5.0, true, pend, ctx, true) as SheetEdit.V.Money).cents })

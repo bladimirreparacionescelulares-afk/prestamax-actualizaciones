@@ -690,13 +690,14 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             val c = cost; val p = price
             if (costSee && c != null && p != null && p > 0) {
                 val profit = p - c
-                val pct = if (p > 0) profit * 100.0 / p else 0.0
+                // Sobre el costo, igual que en Catálogo listo y en Editar en hoja (costo 88, precio 110 = 25 %).
+                val pct = if (c > 0) profit * 100.0 / c else null
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(if (profit >= 0) AppTheme.extra.okSoft else AppTheme.extra.dangerSoft).padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     Text("Ganancia por unidad", Modifier.weight(1f), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.SemiBold)
-                    Text("${Money.format(profit, s.currencySymbol)} · ${pct.toInt()} %", color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.Bold)
+                    Text(Money.format(profit, s.currencySymbol) + (pct?.let { " · ${it.toInt()} %" } ?: ""), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.Bold)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

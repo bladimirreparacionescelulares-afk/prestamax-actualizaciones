@@ -225,8 +225,8 @@ object SheetEdit {
         return parse(col, raw, p, ctx).first ?: original(p, col, ctx)
     }
 
-    /** Ganancia sobre el precio (como en la ficha del producto): (precio − costo) / precio. Null sin costo o sin precio. */
-    fun gainPct(price: Long, cost: Long): Double? = if (price <= 0 || cost <= 0) null else (price - cost) * 100.0 / price
+    /** Ganancia sobre el costo (como en la ficha del producto y en Catálogo listo): (precio − costo) / costo. Null sin costo o sin precio. */
+    fun gainPct(price: Long, cost: Long): Double? = if (price <= 0 || cost <= 0) null else (price - cost) * 100.0 / cost
 
     fun gainText(price: Long, cost: Long): String = gainPct(price, cost)?.let { "%.1f %%".format(it).replace("-", "−") } ?: "—"
 
