@@ -28,7 +28,8 @@ class PlantillasTest {
     fun archivosValidos() {
         val counts = LinkedHashMap<String, Int>()
         for (k in ProductTemplates.kinds) {
-            val text = assertNotNull(Plantillas::class.java.getResource("/plantillas/${k.id}.csv")).readText()
+            // Los tipos nuevos pueden no tener su lista todavía (no salen en ningún lado: ver unTipoSinArchivoNoSale).
+            val text = Plantillas::class.java.getResource("/plantillas/${k.id}.csv")?.readText() ?: continue
             assertTrue(text.lines().take(4).any { it.contains("precios de referencia, revisar") }, "${k.id}: lleva el aviso de revisar precios")
             val (t, problems) = ProductTemplates.parseCsv(k.id, k.title, text)
             assertEquals(emptyList(), problems, "${k.id} sin problemas")
@@ -70,7 +71,8 @@ class PlantillasTest {
         }
         val json = Json { ignoreUnknownKeys = true }
         val list = json.decodeFromString(TemplateList.serializer(), client.get("/v1/plantillas").bodyAsText())
-        assertEquals(ProductTemplates.kinds.map { it.id }, list.templates.map { it.id })
+        val withFile = ProductTemplates.kinds.map { it.id }.filter { Plantillas::class.java.getResource("/plantillas/$it.csv") != null }
+        assertEquals(withFile, list.templates.map { it.id })
         val t = json.decodeFromString(ProductTemplate.serializer(), client.get("/v1/plantillas/ferreteria").bodyAsText())
         assertEquals(list.templates.first { it.id == "ferreteria" }.count, t.items.size)
         assertEquals(HttpStatusCode.NotFound, client.get("/v1/plantillas/otra").status)
@@ -85,7 +87,7 @@ class PlantillasTest {
         val page = assertNotNull(Sitio.page("plantillas", "https://api.ejemplo.com"))
         assertFalse(page.contains("{{") || page.contains("<!--TARJETAS-->"))
         assertTrue(page.contains("Empieza con tus productos ya listos") && page.contains("¿Tu negocio no está?") && page.contains("Escanear y crear"))
-        for (k in ProductTemplates.kinds) {
+        for (k in ProductTemplates.kinds.filter { it.id in withFile }) {
             assertTrue(page.contains("href=\"/sitio?plantilla=${k.id}#empezar\">Abrir en Vitrina"), k.id)
             assertTrue(page.contains("href=\"/sitio/plantillas/${k.id}.xlsx\" download>Bajar Excel"), k.id)
         }
@@ -95,6 +97,27 @@ class PlantillasTest {
 
         // Captura (con PLANTILLAS_SHOTS=carpeta): la página en la computadora y en el celular.
         System.getenv("PLANTILLAS_SHOTS")?.let { dir -> shots(File(dir), page) }
+    }
+
+    @Test
+    fun unTipoSinArchivoNoSale() {
+        // Solo hay colmado (la de verdad) y la lista de prueba del taller (con marca); los demás tipos no tienen archivo.
+        val fixture = listOf(File("../core/src/jvmTest/resources/plantillas-prueba/taller.csv"), File("core/src/jvmTest/resources/plantillas-prueba/taller.csv")).first { it.exists() }
+        val loaded = Plantillas.load { id ->
+            when (id) {
+                "colmado" -> Plantillas::class.java.getResource("/plantillas/colmado.csv")!!.readText()
+                "taller" -> fixture.readText()
+                "farmacia" -> "nombre,categoria\n" // sin productos: tampoco sale
+                else -> null
+            }
+        }
+        assertEquals(setOf("colmado", "taller"), loaded.keys)
+        assertEquals(listOf("colmado", "taller"), Plantillas.list(loaded).templates.map { it.id })
+        assertEquals("Genérica", loaded.getValue("taller").items.first().brand)
+        val cards = Plantillas.cardsHtml(loaded)
+        assertTrue(cards.contains("plantilla=taller#empezar") && cards.contains("Repuestos de taller") && cards.contains("🔧"))
+        assertFalse(cards.contains("supermercado") || cards.contains("farmacia"))
+        assertEquals(2, Regex("class=\"tcard\"").findAll(cards).count())
     }
 
     private fun shots(out: File, page: String) {

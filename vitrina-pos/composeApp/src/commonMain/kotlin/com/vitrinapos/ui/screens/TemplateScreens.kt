@@ -89,6 +89,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BakeryDining
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Kitchen
+import androidx.compose.material.icons.rounded.Liquor
+import androidx.compose.material.icons.rounded.LocalCarWash
+import androidx.compose.material.icons.rounded.LocalGroceryStore
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.TwoWheeler
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.draw.drawBehind
+import kotlinx.coroutines.Dispatchers
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
@@ -111,7 +127,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-// ================= Plantillas: cargar productos de ejemplo y poner precios =================
+// ================= Catálogo listo para tu negocio (plantillas) y Poner precios =================
 
 /** Baja las plantillas del servidor de Vitrina (hace falta internet) y guarda en el equipo la última de cada tipo. */
 object TemplateLoader {
@@ -131,12 +147,24 @@ object TemplateLoader {
         app.repo.metaGet("plantilla.$id")?.takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString(ProductTemplate.serializer(), it) }.getOrNull() }
 }
 
-private fun tplIcon(icon: String): Pair<ImageVector, Color> = when (icon) {
-    "tools" -> Icons.Rounded.Handyman to Color(0xFFB86E00)
-    "pharma" -> Icons.Rounded.LocalPharmacy to Color(0xFF1E63C6)
-    "phone" -> Icons.Rounded.Smartphone to Color(0xFF7B3FC4)
-    else -> Icons.Rounded.ShoppingCart to Color(0xFF11796A)
-}
+private fun tplIcon(k: ProductTemplates.Kind): Pair<ImageVector, Color> = when (k.icon) {
+    "store" -> Icons.Rounded.LocalGroceryStore
+    "tools" -> Icons.Rounded.Handyman
+    "pharma" -> Icons.Rounded.LocalPharmacy
+    "phone" -> Icons.Rounded.Smartphone
+    "wrench" -> Icons.Rounded.Build
+    "drink" -> Icons.Rounded.Liquor
+    "moto" -> Icons.Rounded.TwoWheeler
+    "beauty" -> Icons.Rounded.ContentCut
+    "agro" -> Icons.Rounded.Pets
+    "book" -> Icons.Rounded.MenuBook
+    "shirt" -> Icons.Rounded.Checkroom
+    "bread" -> Icons.Rounded.BakeryDining
+    "appliance" -> Icons.Rounded.Kitchen
+    "gift" -> Icons.Rounded.CardGiftcard
+    "car" -> Icons.Rounded.LocalCarWash
+    else -> Icons.Rounded.ShoppingCart
+} to Color(k.color.toInt())
 
 /** "RD$ 285" (sin centavos si no hay). */
 private fun tplMoney(cents: Long, sym: String) = "$sym ${Money.plain(cents).removeSuffix(".00")}"
@@ -146,45 +174,73 @@ private fun avatarName(name: String) = name.replace(Regex("\\(.*?\\)"), " ").tri
 
 private fun countText(n: Int) = "%,d".format(n)
 
-/** Cargar productos de ejemplo: el tipo de negocio, qué categorías, con o sin precio y la vista previa (cuadro 3 de la propuesta). */
+/**
+ * Catálogo listo para tu negocio: solo las listas de su tipo de negocio y de sus módulos (con "¿Vendes algo más?" para
+ * sumar otra), qué categorías, con o sin precio y la vista previa (cuadro 3 de la propuesta). [preset] = una lista más,
+ * ya elegida (la de "Abrir en Vitrina" de la página web).
+ */
 @Composable
 fun LoadTemplateScreen(preset: String? = null) {
     val app = LocalAppState.current
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val sym = app.settings.currencySymbol
+    val settings = app.settingsNow
     val products by app.repo.products.collectAsState()
-    var kindId by remember { mutableStateOf(preset?.let { ProductTemplates.kind(it)?.id } ?: ProductTemplates.forBusiness(app.settingsNow.businessType)?.id ?: ProductTemplates.kinds.first().id) }
+    val picks = remember { ProductTemplates.forSettings(settings) }
+    // Las que sumó el dueño con "¿Vendes algo más?" (o la que llegó elegida).
+    val extra = remember { mutableStateListOf<String>().apply { preset?.takeIf { p -> ProductTemplates.kind(p) != null && picks.none { it.id == p } }?.let(::add) } }
     var summaries by remember { mutableStateOf<TemplateList?>(null) }
+    var listTried by remember { mutableStateOf(false) }
     val templates = remember { mutableStateMapOf<String, ProductTemplate>() }
-    var failed by remember { mutableStateOf<String?>(null) }
+    // Las que el servidor no tiene (todavía no hay lista de ese tipo): no se muestran.
+    val missing = remember { mutableStateMapOf<String, Boolean>() }
+    val failed = remember { mutableStateMapOf<String, String>() }
+    val listOff = remember { mutableStateMapOf<String, Boolean>() }
     var attempt by remember { mutableStateOf(0) }
-    val unchecked = remember { mutableStateMapOf<String, Set<String>>() }
+    var unchecked by remember { mutableStateOf<Set<String>>(emptySet()) }
     var withPrices by remember { mutableStateOf(true) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var result by remember { mutableStateOf<Repository.ImportResult?>(null) }
+    var result by remember { mutableStateOf<Pair<Repository.ImportResult, String>?>(null) }
+    var picker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { summaries = TemplateLoader.list(app) }
-    LaunchedEffect(kindId, attempt) {
-        if (templates[kindId] != null) return@LaunchedEffect
-        failed = null
-        runCatching { TemplateLoader.get(app, kindId) }
-            .onSuccess { templates[kindId] = it }
-            .onFailure { e -> failed = if (e is com.vitrinapos.net.HttpStatusException) (e.message ?: "No se pudo bajar la lista") else "Para bajar la lista de productos hace falta internet. Conéctate y toca Reintentar." }
+    LaunchedEffect(attempt) { if (summaries == null) { summaries = TemplateLoader.list(app); listTried = true } }
+    val available = summaries?.templates?.map { it.id }?.toSet()
+    val shown = ProductTemplates.onlyAvailable((picks.map { it.id } + extra).distinct(), available) { it }.filter { missing[it] != true }
+    val active = shown.filter { listOff[it] != true }
+    LaunchedEffect(active, attempt) {
+        for (id in active) {
+            if (templates[id] != null) continue
+            failed.remove(id)
+            runCatching { TemplateLoader.get(app, id) }
+                .onSuccess { templates[id] = it }
+                .onFailure { e ->
+                    if (e is com.vitrinapos.net.HttpStatusException && e.code == 404) missing[id] = true
+                    else failed[id] = if (e is com.vitrinapos.net.HttpStatusException) (e.message ?: "No se pudo bajar la lista") else "Para bajar la lista de productos hace falta internet. Conéctate y toca Reintentar."
+                }
+        }
     }
-    val kind = ProductTemplates.kind(kindId)!!
-    val t = templates[kindId]
-    val off = unchecked[kindId].orEmpty()
-    val cats = t?.let(ProductTemplates::categories).orEmpty()
-    val chosen = t?.items.orEmpty().filter { it.category !in off }
-    val (toLoad, existing) = remember(chosen, products) { ProductTemplates.plan(chosen, products) }
+    val ready = active.mapNotNull { templates[it] }
+    val loading = ready.size < active.size
+    // Juntar, elegir y comparar con lo que ya tiene va aparte (con 3,000 productos o más la pantalla no se traba).
+    var lines by remember { mutableStateOf<List<ProductTemplates.Line>>(emptyList()) }
+    LaunchedEffect(ready.map { it.id }) { val ts = ready; lines = withContext(Dispatchers.Default) { ProductTemplates.merge(ts) } }
+    val cats = remember(lines) { ProductTemplates.sections(lines) }
+    var planned by remember { mutableStateOf<Pair<List<ProductTemplates.Line>, List<ProductTemplates.Line>>>(emptyList<ProductTemplates.Line>() to emptyList()) }
+    LaunchedEffect(lines, unchecked, products) {
+        val l = lines; val off = unchecked; val ps = products
+        planned = withContext(Dispatchers.Default) { ProductTemplates.planLines(l.filter { it.section !in off }, ps) }
+    }
+    val (toLoad, existing) = planned
+    val kindsOn = ready.mapNotNull { ProductTemplates.kind(it.id) }
 
     fun load() {
         if (progress != null || toLoad.isEmpty()) return
-        val items = ProductTemplates.toImportItems(toLoad, withPrices)
+        val items = ProductTemplates.toImportItems(toLoad.map { it.item }, withPrices)
+        val titles = kindsOn.joinToString(" y ") { it.title }
         progress = 0 to items.size
         scope.launch {
-            runCatching { app.repo.importProducts(ProductTemplates.fileName(kind), ImportPolicy.TEMPLATE, items) { d -> progress = d to items.size } }
-                .onSuccess { result = it }.onFailure { app.toast(it.message ?: "No se pudieron cargar los productos") }
+            runCatching { app.repo.importProducts(ProductTemplates.fileName(kindsOn), ImportPolicy.TEMPLATE, items) { d -> progress = d to items.size } }
+                .onSuccess { result = it to titles }.onFailure { app.toast(it.message ?: "No se pudieron agregar los productos") }
             progress = null
         }
     }
@@ -192,43 +248,66 @@ fun LoadTemplateScreen(preset: String? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth > 900.dp
     Column(Modifier.fillMaxSize()) {
-        val intro = "Empieza con una lista lista y solo ajusta los precios. No borra ni cambia lo que ya tienes."
-        // En el celular, el título va solo (sin cortarse) y la explicación abajo.
-        if (wide) ScreenHeader("Cargar productos de ejemplo", subtitle = intro, onBack = { if (progress == null) app.back() }) {
+        val intro = "Los productos que se venden ${ProductTemplates.wherePhrase(settings.businessType)}, listos para usar. Escoge lo que vendes y ajusta los precios. No borra ni cambia lo que ya tienes."
+        // En el celular, el título va corto (sin cortarse) y la explicación abajo.
+        if (wide) ScreenHeader("Catálogo listo para tu negocio", subtitle = intro, onBack = { if (progress == null) app.back() }) {
             Text(if (result != null) "Paso 3 de 3" else "Paso 2 de 3", fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(end = 8.dp))
-        } else ScreenHeader("Cargar productos de ejemplo", onBack = { if (progress == null) app.back() })
+        } else ScreenHeader("Catálogo listo", onBack = { if (progress == null) app.back() })
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val r = result
-            if (r != null) { TemplateDone(r, kind.title, wide, onPrices = { app.back(); app.open(Screen.SetPrices) }, onUndo = {
-                scope.launch { runCatching { app.repo.undoImport(r.batch) }.onSuccess { app.toast("Se quitaron los productos cargados"); result = null }.onFailure { app.toast(it.message ?: "No se pudo deshacer") } }
+            if (r != null) { TemplateDone(r.first, r.second, wide, onPrices = { app.back(); app.open(Screen.SetPrices) }, onUndo = {
+                scope.launch { runCatching { app.repo.undoImport(r.first.batch) }.onSuccess { app.toast("Se quitaron los productos agregados"); result = null }.onFailure { app.toast(it.message ?: "No se pudo deshacer") } }
             }); return@Box }
+            // Sin listas para su tipo de negocio (Otro, o todavía no hay): primero "¿Qué vendes?".
+            if (shown.isEmpty()) {
+                when {
+                    !listTried -> Column(Modifier.padding(16.dp)) { LoadingOrError(null) {} }
+                    summaries == null -> Column(Modifier.padding(16.dp)) { LoadingOrError("Para ver las listas hace falta internet. Conéctate y toca Reintentar.") { attempt++ } }
+                    else -> Column(Modifier.fillMaxSize().widthIn(max = 1100.dp).align(Alignment.TopCenter).padding(start = if (wide) 20.dp else 16.dp, end = if (wide) 20.dp else 16.dp, bottom = 16.dp)) {
+                        if (!wide) Text(intro, fontSize = 13.sp, color = AppTheme.extra.muted, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 12.dp))
+                        KindPicker("¿Qué vendes?", "Escoge la lista de lo que vendes. Puedes escoger más de una.", emptyList(), available, if (wide) 3 else 2, Modifier.weight(1f), "Ver los productos") { ids -> extra.addAll(ids) }
+                    }
+                }
+                return@Box
+            }
             val typeCards: @Composable () -> Unit = {
-                val cols = if (wide) 4 else 2
+                val cols = if (wide) 3 else 2
+                val cells: List<String?> = shown + (if (wide) listOf(null) else emptyList())
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ProductTemplates.kinds.chunked(cols).forEach { row ->
+                    cells.chunked(cols).forEach { row ->
                         Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 10.dp)) {
-                            row.forEach { k ->
-                                val s = summaries?.templates?.firstOrNull { it.id == k.id } ?: templates[k.id]?.let(ProductTemplates::summary)
-                                TypeCard(k.title, s?.let { "${countText(it.count)} productos · ${it.categories} categorías" } ?: k.note, k.icon, k.id == kindId, wide, Modifier.weight(1f).fillMaxHeight()) { kindId = k.id }
+                            row.forEach { id ->
+                                if (id == null) MoreCard(Modifier.weight(1f).fillMaxHeight()) { picker = true }
+                                else {
+                                    val k = ProductTemplates.kind(id)!!
+                                    val s = summaries?.templates?.firstOrNull { it.id == id } ?: templates[id]?.let(ProductTemplates::summary)
+                                    val why = picks.firstOrNull { it.id == id }?.why ?: "Agregada por ti"
+                                    val sub = if (wide) "$why · " + (s?.let { "${countText(it.count)} productos · ${it.categories} categorías" } ?: k.note)
+                                        else s?.let { "${countText(it.count)} productos" } ?: k.note
+                                    TypeCard(k, sub, listOff[id] != true, wide, Modifier.weight(1f).fillMaxHeight()) { if (progress == null) listOff[id] = listOff[id] != true }
+                                }
                             }
                             repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
+                    if (!wide) Text("+  ¿Vendes algo más?", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { picker = true }.padding(horizontal = 4.dp, vertical = 6.dp))
                 }
             }
             val categories: @Composable (Modifier) -> Unit = { m ->
                 Column(m) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
                         Text("¿Qué vendes?", fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                        if (cats.isNotEmpty()) Text(if (off.isEmpty()) "Quitar todo" else "Marcar todo", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { unchecked[kindId] = if (off.isEmpty()) cats.map { it.first }.toSet() else emptySet() }.padding(horizontal = 6.dp, vertical = 4.dp))
+                        if (cats.isNotEmpty() && !loading) Text(if (unchecked.isEmpty()) "Quitar todo" else "Marcar todo", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { unchecked = if (unchecked.isEmpty()) cats.map { it.first }.toSet() else emptySet() }.padding(horizontal = 6.dp, vertical = 4.dp))
                     }
-                    if (t == null) { LoadingOrError(failed) { attempt++ }; return@Column }
+                    if (active.isEmpty()) { Text("Toca una lista de arriba para ver sus productos.", color = AppTheme.extra.muted, fontSize = 13.sp); return@Column }
+                    if (loading) { LoadingOrError(active.firstNotNullOfOrNull { failed[it] }) { attempt++ }; return@Column }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         cats.chunked(2).forEach { pair ->
                             Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 pair.forEach { (c, n) ->
-                                    CategoryCheck(c, n, c !in off, Modifier.weight(1f).fillMaxHeight()) { on -> unchecked[kindId] = if (on) off - c else off + c }
+                                    CategoryCheck(c, n, c !in unchecked, !wide, Modifier.weight(1f).fillMaxHeight()) { on -> unchecked = if (on) unchecked - c else unchecked + c }
                                 }
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
@@ -252,8 +331,8 @@ fun LoadTemplateScreen(preset: String? = null) {
                         Text(if (wide) buildRuleText(existing.size) else "Lo que ya tienes no se toca." + (if (existing.isNotEmpty()) " Ya tienes ${existing.size}." else ""), fontSize = 12.5.sp, color = AppTheme.extra.muted, lineHeight = 17.sp)
                         progress?.let { (d, n) -> LinearProgressIndicator(progress = { d.toFloat() / n.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) }
                     }
-                    Button(onClick = ::load, enabled = t != null && toLoad.isNotEmpty() && progress == null, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(48.dp)) {
-                        Text(progress?.let { (d, n) -> "Cargando ${countText(d)} de ${countText(n)}…" } ?: "Cargar ${countText(toLoad.size)} productos", fontWeight = FontWeight.Bold, maxLines = 1)
+                    Button(onClick = ::load, enabled = !loading && toLoad.isNotEmpty() && progress == null, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(48.dp)) {
+                        Text(progress?.let { (d, n) -> "Agregando ${countText(d)} de ${countText(n)}…" } ?: "Agregar ${countText(toLoad.size)} al catálogo", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -292,16 +371,54 @@ fun LoadTemplateScreen(preset: String? = null) {
             }
         }
     }
+    // "¿Vendes algo más?": las demás listas, con buscador; se pueden sumar una o varias.
+    if (picker) androidx.compose.ui.window.Dialog(onDismissRequest = { picker = false }) {
+        Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = 640.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.padding(18.dp)) {
+                KindPicker("¿Vendes algo más?", "Suma otra lista a la de tu negocio. Puedes escoger varias.", shown, available, 2, Modifier, "Agregar", onCancel = { picker = false }) { ids ->
+                    ids.forEach { id -> if (id !in extra) extra += id; listOff.remove(id) }
+                    picker = false
+                }
+            }
+        }
+    }
     }
 }
 
 private fun buildRuleText(existing: Int) =
     "Si ya tienes un producto con el mismo código (o el mismo nombre): no se toca." + if (existing > 0) " Ya tienes $existing de esta lista." else ""
 
+/** Escoger listas: buscador y una tarjeta por cada lista que no está ya en pantalla ([exclude]). */
+@Composable
+private fun KindPicker(title: String, sub: String, exclude: List<String>, available: Set<String>?, cols: Int, modifier: Modifier, action: String, onCancel: (() -> Unit)? = null, onDone: (List<String>) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val chosen = remember { mutableStateListOf<String>() }
+    val options = ProductTemplates.others(exclude, available, query)
+    Column(modifier) {
+        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+        Text(sub, fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+        SearchBox(query, { query = it }, "Buscar: licorería, ropa, panadería…", Modifier.fillMaxWidth())
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (options.isEmpty()) Text(if (query.isBlank()) "Ya tienes todas las listas en pantalla." else "No hay una lista con “${query.trim()}”. Usa Escanear y crear para tus productos.", color = AppTheme.extra.muted, fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 8.dp))
+            options.chunked(cols).forEach { row ->
+                Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { k -> TypeCard(k, k.note, k.id in chosen, false, Modifier.weight(1f).fillMaxHeight()) { if (k.id in chosen) chosen -= k.id else chosen += k.id } }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            if (onCancel != null) TextButton(onClick = onCancel) { Text("Cancelar") }
+            Button(onClick = { onDone(chosen.toList()) }, enabled = chosen.isNotEmpty(), shape = RoundedCornerShape(14.dp), modifier = Modifier.height(46.dp)) {
+                Text(if (chosen.size > 1) "$action (${chosen.size} listas)" else action, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}
 
 @Composable
-private fun TypeCard(title: String, sub: String, icon: String, on: Boolean, wide: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val (img, tint) = tplIcon(icon)
+private fun TypeCard(k: ProductTemplates.Kind, sub: String, on: Boolean, wide: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val (img, tint) = tplIcon(k)
     Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(16.dp),
         color = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(2.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line)) {
@@ -311,23 +428,53 @@ private fun TypeCard(title: String, sub: String, icon: String, on: Boolean, wide
             }
             Spacer(Modifier.width(if (wide) 12.dp else 9.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = if (wide) 15.sp else 13.5.sp, lineHeight = if (wide) 19.sp else 17.sp)
+                Text(k.title, fontWeight = FontWeight.Bold, fontSize = if (wide) 15.sp else 13.5.sp, lineHeight = if (wide) 19.sp else 17.sp)
                 Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted, lineHeight = 15.sp)
             }
         }
     }
 }
 
+/** La tarjeta punteada "¿Vendes algo más?" (en la computadora; en el celular es un enlace). */
 @Composable
-private fun CategoryCheck(name: String, n: Int, on: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
+private fun MoreCard(modifier: Modifier, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val line = AppTheme.extra.line
+    Box(modifier.clip(RoundedCornerShape(16.dp)).drawBehind {
+        drawRoundRect(line, cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))))
+    }.clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)).background(primary.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Add, null, tint = primary, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("¿Vendes algo más?", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = primary, lineHeight = 19.sp)
+                Text("Suma otra lista: ferretería, farmacia, licorería…", fontSize = 12.sp, color = AppTheme.extra.muted, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryCheck(name: String, n: Int, on: Boolean, compact: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
     Surface(onClick = { onChange(!on) }, modifier = modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.5.dp, AppTheme.extra.line)) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).then(if (on) Modifier.background(MaterialTheme.colorScheme.primary) else Modifier.border(2.dp, Color(0xFFB8C4C1), RoundedCornerShape(6.dp))),
                 contentAlignment = Alignment.Center) { if (on) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp)) }
-            Spacer(Modifier.width(10.dp))
-            Text(name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f))
-            Text("$n", color = AppTheme.extra.muted, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, modifier = Modifier.padding(start = 6.dp))
+            Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
+            // Con dos listas, la categoría que se repite dice de cuál es ("Repuestos" · "de Repuestos de taller").
+            val main = name.substringBefore(" · ")
+            val from = name.substringAfter(" · ", "")
+            // En el celular la cantidad va abajo, para que el nombre quepa sin cortar palabras.
+            val sub = listOfNotNull(if (compact) "$n productos" else null, from.takeIf { it.isNotEmpty() }?.let { "de $it" }).joinToString(" · ")
+            Column(Modifier.weight(1f)) {
+                Text(main, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, lineHeight = 17.sp)
+                if (sub.isNotEmpty()) Text(sub, fontSize = 11.5.sp, color = AppTheme.extra.muted, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!compact) Text("$n", color = AppTheme.extra.muted, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -366,49 +513,59 @@ private fun LoadingOrError(failed: String?, onRetry: () -> Unit) {
     }
 }
 
-/** La vista previa: lo que se va a cargar, por categoría (en la computadora como tabla). */
+/** La vista previa: lo que se va a agregar, con "Buscar en la lista" (en la computadora como tabla; con miles de productos solo se dibuja lo que se ve). */
 @Composable
-private fun TplPreview(items: List<TemplateItem>, withPrices: Boolean, sym: String, wide: Boolean, modifier: Modifier) {
+private fun TplPreview(lines: List<ProductTemplates.Line>, withPrices: Boolean, sym: String, wide: Boolean, modifier: Modifier) {
+    var query by remember { mutableStateOf("") }
+    val items = remember(lines, query) { ProductTemplates.search(lines, query) }
+    val brands = remember(lines) { lines.any { it.item.brand.isNotBlank() } }
     val state = rememberLazyListState()
-    val current = items.getOrNull(state.firstVisibleItemIndex.coerceAtMost((items.size - 1).coerceAtLeast(0)))?.category.orEmpty()
+    val current = items.getOrNull(state.firstVisibleItemIndex.coerceAtMost((items.size - 1).coerceAtLeast(0)))?.section.orEmpty()
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
-            Text("Vista previa · ${countText(items.size)} productos", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, modifier = Modifier.weight(1f))
-            if (current.isNotEmpty()) Text(current, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+            Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Text("Vista previa · ${countText(lines.size)} productos", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                if (wide && current.isNotEmpty() && query.isBlank()) Text(current, fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (wide && lines.isNotEmpty()) SearchBox(query, { query = it }, "Buscar en la lista", Modifier.width(280.dp))
         }
-        if (items.isEmpty()) { Text("Marca al menos una categoría.", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp)); return@Column }
+        if (!wide && lines.isNotEmpty()) SearchBox(query, { query = it }, "Buscar en la lista", Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp))
+        if (lines.isEmpty()) { Text("Marca al menos una categoría.", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp)); return@Column }
+        if (items.isEmpty()) { Text("No hay productos con “${query.trim()}” en la lista.", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp)); return@Column }
         val head: @Composable RowScope.(String, Dp?, Boolean) -> Unit = { s, w, end ->
             Text(s, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, textAlign = if (end) TextAlign.End else TextAlign.Start,
                 modifier = if (w == null) Modifier.weight(1f) else Modifier.width(w))
         }
         if (wide) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(40.dp)); head("Producto", null, false); head("Unidad", 70.dp, false); head("ITBIS", 70.dp, false); head(if (withPrices) "Precio sugerido" else "Precio", 116.dp, false)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                head("Producto", null, false); if (brands) head("Marca", 140.dp, false); head("Unidad", 70.dp, false); head("ITBIS", 70.dp, false); head(if (withPrices) "Precio sugerido" else "Precio", 116.dp, true)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
             LazyColumn(state = state, modifier = Modifier.weight(1f, fill = false)) {
-                items(items, key = { it.name }) { it ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ProductImage(null, avatarName(it.name), Modifier.size(28.dp), RoundedCornerShape(8.dp), textSize = 11)
-                        Spacer(Modifier.width(12.dp))
+                items(items, key = { it.item.name }) { l ->
+                    val it = l.item
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(it.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 2, lineHeight = 17.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                        Text(it.unit, fontSize = 13.5.sp, modifier = Modifier.width(70.dp))
+                        if (brands) Text(it.brand, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(140.dp).padding(end = 8.dp))
+                        Text(ProductTemplates.appUnit(it.unit), fontSize = 13.5.sp, modifier = Modifier.width(70.dp))
                         Text(ProductTemplates.taxLabel(it.tax), fontSize = 13.5.sp, modifier = Modifier.width(70.dp))
-                        Text(if (withPrices) it.price?.let { p -> tplMoney(p, sym) } ?: "—" else "Lo pones tú", fontSize = 13.5.sp, color = if (withPrices && it.price != null) Color.Unspecified else AppTheme.extra.muted, modifier = Modifier.width(116.dp))
+                        Text(if (withPrices) it.price?.let { p -> tplMoney(p, sym) } ?: "—" else "Lo pones tú", fontSize = 13.5.sp, textAlign = TextAlign.End,
+                            color = if (withPrices && it.price != null) Color.Unspecified else AppTheme.extra.muted, modifier = Modifier.width(116.dp))
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
                 }
             }
         } else {
-            // En el celular: los primeros de la lista (la lista completa queda en Poner precios).
-            items.take(8).forEachIndexed { i, it ->
+            // En el celular: los primeros de la lista (o de lo que se busca; la lista completa queda en Poner precios).
+            items.take(8).forEachIndexed { i, l ->
+                val it = l.item
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ProductImage(null, avatarName(it.name), Modifier.size(30.dp), RoundedCornerShape(8.dp), textSize = 11)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(it.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, lineHeight = 17.sp)
-                        Text("${it.category} · ${it.unit} · ITBIS ${ProductTemplates.taxLabel(it.tax)}", fontSize = 11.5.sp, color = AppTheme.extra.muted, lineHeight = 15.sp)
+                        Text(listOf(it.brand, l.section, ProductTemplates.appUnit(it.unit), "ITBIS ${ProductTemplates.taxLabel(it.tax)}").filter { s -> s.isNotBlank() }.joinToString(" · "), fontSize = 11.5.sp, color = AppTheme.extra.muted, lineHeight = 15.sp)
                     }
                     if (withPrices) Text(it.price?.let { p -> tplMoney(p, sym) } ?: "—", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.padding(start = 8.dp))
                 }
@@ -418,7 +575,7 @@ private fun TplPreview(items: List<TemplateItem>, withPrices: Boolean, sym: Stri
     }
 }
 
-/** Ya se cargaron: Poner precios o deshacer. */
+/** Ya se agregaron: Poner precios o deshacer. */
 @Composable
 private fun TemplateDone(r: Repository.ImportResult, title: String, wide: Boolean, onPrices: () -> Unit, onUndo: () -> Unit) {
     val app = LocalAppState.current
@@ -428,8 +585,8 @@ private fun TemplateDone(r: Repository.ImportResult, title: String, wide: Boolea
                 Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
                 }
-                Text("Se cargaron ${countText(r.created)} productos", fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
-                Text("De la lista $title." + (if (r.skipped > 0) " ${countText(r.skipped)} ya los tenías y no se tocaron." else ""), color = AppTheme.extra.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                Text("Se agregaron ${countText(r.created)} productos a tu catálogo", fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
+                Text((if (title.contains(" y ")) "De las listas $title." else "De la lista $title.") + (if (r.skipped > 0) " ${countText(r.skipped)} ya los tenías y no se tocaron." else ""), color = AppTheme.extra.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                 Text("Ahora ponles tu precio: la lista está por categoría y con el sugerido al lado.", fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
                 Button(onClick = onPrices, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(50.dp)) { Text("Poner precios", fontWeight = FontWeight.Bold) }
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -476,7 +633,7 @@ fun SetPricesScreen() {
         firstMissing = start.filter { !ProductTemplates.hasOwnPrice(it) }.map { it.id }.toSet()
         ids = start.map { it.id }.toSet()
         val logs = withContext(app.platform.io) { app.repo.db.importLogQueries.templates().executeAsList() }
-        val kinds = logs.mapNotNull { ProductTemplates.kindOfFile(it.fileName) }.distinct()
+        val kinds = logs.flatMap { ProductTemplates.kindsOfFile(it.fileName) }.distinct()
         val ts = kinds.mapNotNull { k -> TemplateLoader.cached(app, k.id) ?: runCatching { TemplateLoader.get(app, k.id) }.getOrNull() }
         suggestions = ProductTemplates.suggestions(ts)
     }

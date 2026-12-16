@@ -202,13 +202,22 @@
 (function () {
   var q = /[?&]plantilla=([a-z]+)/.exec(location.search), sel = document.getElementById('r-type');
   if (!q || !sel) return;
-  var t = { colmado: ['COLMADO', 'Colmado y minimarket'], ferreteria: ['HARDWARE', 'Ferretería'], farmacia: ['PHARMACY', 'Farmacia'], celulares: ['PHONES', 'Celulares y accesorios'] }[q[1]];
+  var t = {
+    colmado: ['COLMADO', 'Colmado y minimarket'], supermercado: ['SUPER', 'Supermercado'], ferreteria: ['HARDWARE', 'Ferretería'],
+    farmacia: ['PHARMACY', 'Farmacia'], celulares: ['PHONES', 'Celulares y accesorios'], taller: ['REPAIR', 'Repuestos de taller'],
+    ropa: ['CLOTHES', 'Ropa y calzado'], belleza: ['SPA', 'Belleza y salón'], lavadero: ['CARWASH', 'Productos para vehículos'],
+    licoreria: ['OTHER', 'Licorería / drink'], repuestos: ['OTHER', 'Repuestos de motor'], agropecuaria: ['OTHER', 'Agropecuaria y mascotas'],
+    libreria: ['OTHER', 'Librería y papelería'], panaderia: ['OTHER', 'Panadería y repostería'], electrodomesticos: ['OTHER', 'Electrodomésticos'],
+    bazar: ['OTHER', 'Bazar y regalos']
+  }[q[1]];
   if (!t) return;
   sel.value = t[0];
   var chip = document.getElementById('pchip');
   if (chip && !document.getElementById('tmsg')) {
     var d = document.createElement('div'); d.className = 'tmsg'; d.id = 'tmsg';
-    d.innerHTML = 'Al entrar a la app, en <b>Inicio</b> toca <b>Cargar productos de ejemplo</b>: la lista de <b>' + t[1] + '</b> ya sale elegida.';
+    d.innerHTML = t[0] === 'OTHER'
+      ? 'Al entrar a la app, en <b>Inicio</b> toca <b>Catálogo listo</b> y, en <b>¿Qué vendes?</b>, elige <b>' + t[1] + '</b>.'
+      : 'Al entrar a la app, en <b>Inicio</b> toca <b>Catálogo listo</b>: la lista de <b>' + t[1] + '</b> ya sale elegida.';
     chip.parentNode.insertBefore(d, chip.nextSibling);
   }
 })();

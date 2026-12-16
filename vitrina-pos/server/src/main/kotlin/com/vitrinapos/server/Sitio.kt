@@ -41,7 +41,7 @@ object Sitio {
         "terminos" to ("terminos" to "Términos de uso y licencia · Vitrina POS"),
         "privacidad" to ("privacidad" to "Política de privacidad · Vitrina POS"),
         "reembolsos" to ("reembolsos" to "Reembolsos y cancelación · Vitrina POS"),
-        "plantillas" to ("plantillas" to "Plantillas de productos dominicanos por tipo de negocio · Vitrina POS"),
+        "plantillas" to ("plantillas" to "Catálogo listo: productos dominicanos por tipo de negocio · Vitrina POS"),
     )
     private val legalPages = setOf("terminos", "privacidad", "reembolsos")
     private val assets = mapOf("sitio.css" to ContentType.Text.CSS, "sitio.js" to ContentType.Application.JavaScript)

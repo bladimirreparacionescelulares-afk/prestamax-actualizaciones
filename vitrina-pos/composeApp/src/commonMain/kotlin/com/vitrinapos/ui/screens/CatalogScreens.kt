@@ -184,7 +184,7 @@ fun CatalogScreen() {
                         androidx.compose.material3.DropdownMenuItem({ Text("Importar productos (Excel, CSV, TXT)") }, { menu = false; app.open(Screen.ImportProducts) })
                         androidx.compose.material3.DropdownMenuItem({ Text("Exportar productos") }, { menu = false; app.open(Screen.ExportProducts) })
                         // Plantillas: una lista de productos comunes de su tipo de negocio, y luego ponerles precio.
-                        androidx.compose.material3.DropdownMenuItem({ Text("Cargar productos de ejemplo") }, { menu = false; app.open(Screen.LoadTemplate()) }, trailingIcon = scanLock)
+                        androidx.compose.material3.DropdownMenuItem({ Text("Catálogo listo") }, { menu = false; app.open(Screen.LoadTemplate()) }, trailingIcon = scanLock)
                         if (toPrice > 0) androidx.compose.material3.DropdownMenuItem({ Text("Poner precios · $toPrice por revisar") }, { menu = false; app.open(Screen.SetPrices) }, trailingIcon = scanLock)
                     }
                 }
@@ -208,7 +208,7 @@ fun CatalogScreen() {
             }
             Box(Modifier.weight(1f).fillMaxWidth()) { when {
                 products.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Tu catálogo está vacío", "Agrega productos con foto, nombre y precio, o empieza con una lista de productos de tu tipo de negocio.") {
-                    if (canEdit && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) { Text("Cargar productos de ejemplo") }
+                    if (canEdit && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) { Text("Catálogo listo para tu negocio") }
                 }
                 list.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Sin resultados", "Prueba con otra búsqueda o quita los filtros.")
                 grid && !selecting -> LazyVerticalGrid(

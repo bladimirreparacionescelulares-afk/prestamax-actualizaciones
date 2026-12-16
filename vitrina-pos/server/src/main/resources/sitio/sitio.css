@@ -144,6 +144,7 @@ footer .logo{margin-bottom:10px}.copy{border-top:1px solid #1d2f2a;color:#8a9d97
 .tplhead .tt{font-size:40px;line-height:1.1;letter-spacing:-.8px;color:var(--ink);margin:6px 0 8px}
 .tplhead .sub{margin:0 0 26px}
 .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (min-width:1000px){.tgrid{grid-template-columns:repeat(3,1fr)}}
 .tcard{background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px 20px;display:flex;flex-direction:column}
 .th{display:flex;gap:14px;align-items:center}.th b{display:block;font-size:17px}.th small{color:var(--mut);font-size:13.5px}
 .ti{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:27px;flex:none}

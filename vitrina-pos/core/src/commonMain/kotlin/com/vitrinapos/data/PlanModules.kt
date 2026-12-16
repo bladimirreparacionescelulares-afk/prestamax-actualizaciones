@@ -27,7 +27,7 @@ object PlanModules {
     const val TV = "pantalla"
     const val COMMISSIONS = "comisiones"
 
-    /** Escanear y crear, catálogo Vitrina, "Cargar productos de ejemplo" y "Poner precios". */
+    /** Escanear y crear, catálogo Vitrina, "Catálogo listo para tu negocio" y "Poner precios". */
     const val SCAN = "escanear"
     /** Cuentas de banco, depósitos, transferencias por confirmar, pagar desde el banco, tarjetas, cuadre y flujo de dinero (la caja sigue en ventas). */
     const val BANKS = "bancos"
@@ -82,7 +82,7 @@ object PlanModules {
 
     /** Lo que trae cada módulo nuevo, para el candado ("¿Qué incluye?"). */
     val includes: Map<String, List<String>> = mapOf(
-        SCAN to listOf("Escanear y crear: pasar el lector y crear los productos", "Nombre, categoría y foto del catálogo Vitrina", "Cargar productos de ejemplo", "Poner precios en lista"),
+        SCAN to listOf("Escanear y crear: pasar el lector y crear los productos", "Nombre, categoría y foto del catálogo Vitrina", "Catálogo listo para tu negocio", "Poner precios en lista"),
         BANKS to listOf("Cuentas de banco y sus saldos", "Depositar el efectivo de la caja", "Transferencias por confirmar", "Pagar desde el banco y depósitos de tarjetas", "Cuadrar con el estado de cuenta y flujo de dinero"),
         AREAS to listOf("Colmado y ferretería con un solo RNC", "Cada producto y cada caja con su área", "Ventas, cierre y ganancias por área"),
         ORDERS to listOf("El vendedor arma el pedido y lo envía a la caja", "El cajero lo busca o escanea y cobra", "Despacho y llamado en la TV"),

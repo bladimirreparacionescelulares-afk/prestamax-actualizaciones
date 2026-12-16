@@ -64,7 +64,7 @@ sealed interface Screen {
     /** Escanear y crear: pasar el lector o la cámara por los productos y que salgan con nombre y foto (catálogo Vitrina). */
     data object ScanCreate : Screen
     data object ExportProducts : Screen
-    /** Plantillas: cargar productos de ejemplo según el negocio ([preset] = el tipo de plantilla ya elegido). */
+    /** Catálogo listo para tu negocio: las listas de su tipo de negocio y sus módulos ([preset] = una lista más, ya elegida). */
     data class LoadTemplate(val preset: String? = null) : Screen
     /** Poner precios a lo que se cargó de una plantilla (y a lo que está en 0). */
     data object SetPrices : Screen

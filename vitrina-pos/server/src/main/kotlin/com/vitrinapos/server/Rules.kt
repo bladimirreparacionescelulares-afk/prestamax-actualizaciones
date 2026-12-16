@@ -38,7 +38,7 @@ object Modules {
     const val TV = "pantalla"
     /** Comisiones de terapeutas (masajes). */
     const val COMMISSIONS = "comisiones"
-    /** Escanear y crear, catálogo Vitrina, productos de ejemplo y "Poner precios" (1.87). */
+    /** Escanear y crear, catálogo Vitrina, "Catálogo listo" y "Poner precios" (1.87). */
     const val SCAN = PlanModules.SCAN
     /** Bancos, depósitos, transferencias por confirmar, tarjetas, cuadre y flujo de dinero; la caja sigue en ventas (1.87). */
     const val BANKS = PlanModules.BANKS

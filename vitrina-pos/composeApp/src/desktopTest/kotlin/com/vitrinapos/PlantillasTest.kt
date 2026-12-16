@@ -30,19 +30,30 @@ import kotlin.test.assertTrue
 /** Plantillas de productos: cargar sin tocar lo que ya hay, deshacer, Poner precios; y las capturas de los cuadros 3 y 4. */
 class PlantillasTest {
     companion object {
-        /** Las plantillas de verdad (las del servidor), leídas del proyecto. */
-        fun template(id: String): ProductTemplate {
-            val k = ProductTemplates.kind(id)!!
-            val f = listOf(File("../server/src/main/resources/plantillas/$id.csv"), File("server/src/main/resources/plantillas/$id.csv")).first { it.exists() }
+        /** Dónde queda la tarjeta "¿Vendes algo más?" en la captura de la computadora (1440 x 900, en dp). */
+        private const val CLICK_MORE_X = 830f
+        private const val CLICK_MORE_Y = 105f
+
+        private fun file(path: String) = listOf(File("../$path"), File(path)).firstOrNull { it.exists() }
+
+        /**
+         * Las plantillas de verdad (las del servidor), leídas del proyecto; null si ese tipo todavía no tiene su archivo.
+         * Mientras no esté la lista de verdad del taller, se usa la de prueba (core/src/jvmTest/resources/plantillas-prueba).
+         */
+        fun templateOrNull(id: String): ProductTemplate? {
+            val k = ProductTemplates.kind(id) ?: return null
+            val f = file("server/src/main/resources/plantillas/$id.csv") ?: file("core/src/jvmTest/resources/plantillas-prueba/$id.csv") ?: return null
             val (t, problems) = ProductTemplates.parseCsv(id, k.title, f.readText())
             assertEquals(emptyList(), problems)
             return t
         }
 
-        /** Un servidor de prueba que da las plantillas como la nube (/v1/plantillas). */
+        fun template(id: String): ProductTemplate = templateOrNull(id)!!
+
+        /** Un servidor de prueba que da las plantillas como la nube (/v1/plantillas); los tipos sin archivo dan 404. */
         fun fakeCloud(): HttpServer {
             val json = Json { encodeDefaults = true }
-            val all = ProductTemplates.kinds.map { template(it.id) }
+            val all = ProductTemplates.kinds.mapNotNull { templateOrNull(it.id) }
             return HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
                 createContext("/v1/plantillas") { ex ->
                     val id = ex.requestURI.path.removePrefix("/v1/plantillas").trim('/')
@@ -110,6 +121,68 @@ class PlantillasTest {
     }
 
     @Test
+    fun dosListasJuntasSinTocarLoQueHay(): Unit = runBlocking {
+        val g = graph("catalogo-dos-listas")
+        val repo = g.repo
+        // Ya tiene la pantalla del iPhone 11 con su precio, y un cable con su código de barras.
+        val pantalla = repo.saveProduct(ProductDraft(null, "Pantalla iPhone 11", "", null, null, 150_000, 320_000, 2.0, 0.0, "und", false, true, null, ""))
+        // La lista de prueba del taller (con marca) y unos productos de celulares (fijos: no dependen de los archivos de verdad).
+        val tallerCsv = File(listOf("../core", "core").first { File(it).exists() }, "src/jvmTest/resources/plantillas-prueba/taller.csv").readText()
+        val cel = ProductTemplate("celulares", "Celulares y accesorios", listOf(
+            com.vitrinapos.data.TemplateItem("Pantalla iPhone 11", "Repuestos"), com.vitrinapos.data.TemplateItem("Mica de vidrio iPhone 11", "Micas (vidrio templado)", price = 30_000),
+            com.vitrinapos.data.TemplateItem("Cable USB a USB-C 1 m", "Cables y adaptadores", price = 25_000),
+        ))
+        val ts = listOf(cel, ProductTemplates.parseCsv("taller", "Repuestos de taller", tallerCsv).first)
+        val lines = ProductTemplates.merge(ts)
+        assertEquals(lines.size, lines.map { it.item.name.lowercase() }.toSet().size, "lo que está en las dos listas sale una vez")
+        assertTrue(lines.size < ts.sumOf { it.items.size })
+        val (toLoad, existing) = ProductTemplates.planLines(lines, repo.db.productQueries.selectActive().executeAsList())
+        assertEquals(listOf("Pantalla iPhone 11"), existing.map { it.item.name })
+        val kinds = ts.map { ProductTemplates.kind(it.id)!! }
+        var last = 0
+        val r = repo.importProducts(ProductTemplates.fileName(kinds), ImportPolicy.TEMPLATE, ProductTemplates.toImportItems(toLoad.map { it.item }, true)) { last = it }
+        assertEquals(toLoad.size, r.created); assertEquals(toLoad.size, last)
+        val db = repo.db.productQueries.selectActive().executeAsList()
+        // No se toca ni se repite lo que ya tenía.
+        assertEquals(1, db.count { it.name == "Pantalla iPhone 11" })
+        assertEquals(320_000, db.first { it.id == pantalla }.price)
+        // Las categorías quedan con su nombre de verdad (sin el nombre de la lista), y la herramienta del taller entra.
+        val catNames = repo.db.categoryQueries.selectAll().executeAsList().map { it.name }
+        assertTrue("Repuestos" in catNames && catNames.none { it.contains(" · ") }, "$catNames")
+        assertTrue(db.any { it.name == "Pantalla Samsung A15" })
+        // Una sola importación con las dos listas: Poner precios reconoce las dos y se deshace de una vez.
+        val log = repo.db.importLogQueries.recent(0).executeAsList().single()
+        assertEquals(kinds, ProductTemplates.kindsOfFile(log.fileName.orEmpty()))
+        assertEquals(r.created, repo.templateProductIds().size)
+        repo.undoImport(r.batch)
+        assertEquals(listOf(pantalla), repo.db.productQueries.selectActive().executeAsList().map { it.id })
+        g.repo.close()
+    }
+
+    @Test
+    fun tresMilProductos(): Unit = runBlocking {
+        val g = graph("catalogo-3000")
+        val repo = g.repo
+        val big = ProductTemplate("supermercado", "Supermercado", (1..3_000).map { com.vitrinapos.data.TemplateItem("Producto de prueba $it", "Pasillo ${it % 30}", if (it % 7 == 0) "libra" else "und", if (it % 5 == 0) "exento" else "18", 2_500L + it, brand = "Marca ${it % 50}") })
+        val t0 = System.nanoTime()
+        val lines = ProductTemplates.merge(listOf(big))
+        val (toLoad, _) = ProductTemplates.planLines(lines, repo.db.productQueries.selectActive().executeAsList())
+        val steps = mutableListOf<Int>()
+        val r = repo.importProducts(ProductTemplates.fileName(listOf(ProductTemplates.kind("supermercado")!!)), ImportPolicy.TEMPLATE, ProductTemplates.toImportItems(toLoad.map { it.item }, true)) { steps += it }
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        println("3,000 productos agregados en $ms ms (${steps.size} envíos)")
+        assertEquals(3_000, r.created)
+        assertTrue(steps.size > 1 && steps.last() == 3_000, "con avance: $steps")
+        assertEquals(3_000, repo.db.productQueries.selectActive().executeAsList().size)
+        assertEquals(30, repo.db.categoryQueries.selectAll().executeAsList().count { it.name.startsWith("Pasillo") })
+        // Otra vez: ya están todos y no se repite ninguno.
+        val (again, already) = ProductTemplates.planLines(lines, repo.db.productQueries.selectActive().executeAsList())
+        assertEquals(0 to 3_000, again.size to already.size)
+        assertTrue(ms < 60_000, "tardó $ms ms")
+        g.repo.close()
+    }
+
+    @Test
     fun ponerPrecios(): Unit = runBlocking {
         val g = graph("plantilla-precios")
         val repo = g.repo
@@ -142,12 +215,52 @@ class PlantillasTest {
     // ---------------- Capturas: cuadros 3 y 4 ----------------
 
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun scene(dir: File, name: String, w: Int, h: Int, content: @Composable () -> Unit) =
+    private fun scene(dir: File, name: String, w: Int, h: Int, clickAt: androidx.compose.ui.geometry.Offset? = null, content: @Composable () -> Unit) =
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
             var t = 0L
             repeat(60) { sc.render(t); t += 50_000_000L; Thread.sleep(40) }
+            // Un toque (en dp) y se deja dibujar otra vez: para abrir "¿Vendes algo más?".
+            clickAt?.let { at ->
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at * 2f, timeMillis = t / 1_000_000)
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at * 2f, timeMillis = t / 1_000_000 + 60)
+                repeat(30) { sc.render(t); t += 50_000_000L; Thread.sleep(40) }
+            }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
+
+    /** Las capturas de Catálogo listo: un colmado, un negocio de celulares con taller (dos listas), "¿Vendes algo más?", Otro y el celular. */
+    @Test
+    fun capturasCatalogoListo() {
+        val dir = System.getProperty("screenshots")?.let(::File)?.also { it.mkdirs() } ?: return
+        val http = fakeCloud()
+        System.setProperty("vitrina.cloudUrl", "http://127.0.0.1:${http.address.port}")
+        try {
+            fun business(tag: String, name: String, type: BusinessType, block: (AppGraph) -> Unit) {
+                val g = graph("catalogo-shots-$tag")
+                runBlocking {
+                    g.repo.saveSettings(type.apply(g.repo.settings.value).copy(businessName = name, onboarded = true, currencySymbol = "RD$"))
+                    g.repo.saveUser(null, "Bladimir", "2468", Roles.ADMIN, true)
+                }
+                block(g)
+                g.repo.close()
+            }
+            fun open(g: AppGraph, app: AppState) { app.repo.currentUser.value = g.repo.db.appUserQueries.selectAll().executeAsList().first(); app.selectTab(Screen.Catalog); app.open(Screen.LoadTemplate()) }
+            business("colmado", "Colmado La Esquina", BusinessType.COLMADO) { g ->
+                scene(dir, "catalogo-listo-1-colmado-pc", 1440, 900) { App(g) { open(g, it) } }
+                scene(dir, "catalogo-listo-3-vendes-algo-mas-pc", 1440, 900, androidx.compose.ui.geometry.Offset(CLICK_MORE_X, CLICK_MORE_Y)) { App(g) { open(g, it) } }
+            }
+            business("celulares", "Celulares El Punto", BusinessType.PHONES) { g ->
+                scene(dir, "catalogo-listo-2-celulares-y-taller-pc", 1440, 900) { App(g) { open(g, it) } }
+                scene(dir, "catalogo-listo-4-celulares-y-taller-celular", 412, 900) { App(g) { open(g, it) } }
+            }
+            business("otro", "Variedades Mary", BusinessType.OTHER) { g ->
+                scene(dir, "catalogo-listo-5-otro-que-vendes-pc", 1440, 900) { App(g) { open(g, it) } }
+                scene(dir, "catalogo-listo-6-otro-que-vendes-celular", 412, 900) { App(g) { open(g, it) } }
+            }
+        } finally {
+            http.stop(0); System.clearProperty("vitrina.cloudUrl")
+        }
+    }
 
     @Test
     fun capturas() {

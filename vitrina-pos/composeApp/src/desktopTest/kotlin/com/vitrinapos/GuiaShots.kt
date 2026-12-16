@@ -1201,7 +1201,7 @@ class GuiaShots {
         repo.close()
     }
 
-    /** 4.10 y 4.11: cargar los productos de ejemplo de un colmado (contra una nube de prueba) y ponerles precio. */
+    /** 4.10 y 4.11: el Catálogo listo de un colmado (contra una nube de prueba) y ponerles precio. */
     private fun plantillas() {
         val http = PlantillasTest.fakeCloud()
         System.setProperty("vitrina.cloudUrl", "http://127.0.0.1:${http.address.port}")
