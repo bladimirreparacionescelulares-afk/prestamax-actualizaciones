@@ -38,11 +38,12 @@ object TicketImage {
         val margin = (charW * 2).roundToInt()
         val paperW = charW * t.width
         val lineH = fontPx * 1.35f
-        val qrSide = charW * (if (t.width >= 48) 18 else 15)
+        // El QR del mismo tamaño que lo imprime la impresora (módulos x puntos por módulo, con su margen).
+        fun qrSide(data: String) = (t.qrModules(data) + 4) * t.qrModuleDots(data) * dot
 
         fun heightOf(l: Ticket.Line): Float = when {
             l.logo -> if (logo != null) logo.height * dot + lineH * 0.5f else 0f
-            l.qr != null -> qrSide + lineH * 0.6f
+            l.qr != null -> qrSide(l.qr) + lineH * 0.6f
             l.barcode != null -> 64 * dot + lineH * 0.3f
             l.style == Ticket.Style.Big -> fontPx * 2.4f
             else -> lineH
@@ -73,13 +74,15 @@ object TicketImage {
                     }
                     l.qr != null -> {
                         val m = QrCodes.matrix(l.qr)
-                        val cell = qrSide / m.width
-                        val x0 = left + (paperW - qrSide) / 2
-                        for (yy in 0 until m.height) for (xx in 0 until m.width) if (m[xx, yy]) drawRect(ink, Offset(x0 + xx * cell, y + yy * cell), Size(cell + 0.3f, cell + 0.3f))
+                        val side = qrSide(l.qr)
+                        val cell = side / (m.width + 4)
+                        val x0 = left + (paperW - side) / 2 + cell * 2
+                        val y0 = y + cell * 2
+                        for (yy in 0 until m.height) for (xx in 0 until m.width) if (m[xx, yy]) drawRect(ink, Offset(x0 + xx * cell, y0 + yy * cell), Size(cell + 0.3f, cell + 0.3f))
                     }
                     l.barcode != null -> {
                         val bars = code128Modules(l.barcode)
-                        val module = dot * (if (t.width >= 48) 3 else 2)
+                        val module = dot * t.barcodeModuleDots(l.barcode)
                         val x0 = left + (paperW - bars.size * module) / 2
                         bars.forEachIndexed { i, b -> if (b) drawRect(ink, Offset(x0 + i * module, y), Size(module + 0.2f, 64 * dot)) }
                     }

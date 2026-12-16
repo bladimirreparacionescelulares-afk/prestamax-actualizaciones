@@ -903,14 +903,9 @@ fun RepairDetailScreen(id: Long) {
         scope.launch { app.repo.setRepairStatus(r.id, st, note); app.toast("${r.code}: ${RepairStatus.label(st)}") }
     }
     if (receipt) {
-        AlertDialog(
-            onDismissRequest = { receipt = false },
-            title = { Text(if (deliveryTicket != null) "Entrega ${r.code}" else "Comprobante ${r.code}") },
-            text = {
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.White).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
-                    TicketPreview(deliveryTicket ?: app.repairReceipt(r), Modifier.padding(12.dp), rememberTicketLogo(s))
-                }
-            },
+        TicketPreviewDialog(
+            if (deliveryTicket != null) "Entrega ${r.code}" else "Comprobante ${r.code}",
+            deliveryTicket ?: app.repairReceipt(r), rememberTicketLogo(s), onDismiss = { receipt = false },
             confirmButton = { TextButton(onClick = { receipt = false; deliveryTicket?.let { app.print(it) } ?: app.printRepairReceipt(r) }) { Icon(Icons.Rounded.Print, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Imprimir") } },
             dismissButton = { TextButton(onClick = { receipt = false }) { Text("Cerrar") } },
         )

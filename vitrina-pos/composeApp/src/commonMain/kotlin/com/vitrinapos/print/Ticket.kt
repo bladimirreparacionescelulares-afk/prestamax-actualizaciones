@@ -44,21 +44,26 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
     fun cols(style: Style) = if (style == Style.Big) width / 2 else width
 
     fun center(text: String, style: Style = Style.Normal) {
-        wrap(text, cols(style)).forEach { lines += Line(it, style, Align.Center) }
+        wrap(text, cols(style)).forEach { lines += Line(it.trim(), style, Align.Center) }
     }
 
-    fun left(text: String, style: Style = Style.Normal) {
-        wrap(text, width).forEach { lines += Line(it, style, Align.Left) }
+    /**
+     * Texto a la izquierda. Lo que no cabe pasa a la línea siguiente por palabras, con [hang] espacios de sangría
+     * ("Funciona: Enciende, Táctil," y debajo "  Cámara, Audio"): nunca se corta.
+     */
+    fun left(text: String, style: Style = Style.Normal, hang: Int = 2) {
+        wrap(text, cols(style), hang).forEach { lines += Line(it, style, Align.Left) }
     }
 
     /** Texto con sangría: las líneas que no caben siguen con la misma sangría. */
     fun indented(indent: Int, text: String, style: Style = Style.Normal) {
-        wrap(text, width - indent).forEach { lines += Line(" ".repeat(indent) + it, style) }
+        wrap(" ".repeat(indent) + text.trimStart(), cols(style)).forEach { lines += Line(it, style) }
     }
 
-    /** Línea ya formateada (columnas): se respeta tal cual, recortada al ancho. */
+    /** Línea ya formateada (columnas): se respeta tal cual. Si por algo no cabe, pasa a la siguiente sin perder nada. */
     fun raw(text: String, style: Style = Style.Normal) {
-        lines += Line(text.take(cols(style)), style)
+        val t = text.trimEnd()
+        if (t.length <= cols(style)) lines += Line(t, style) else wrap(t, cols(style)).forEach { lines += Line(it, style) }
     }
 
     /** Código QR impreso por la propia impresora (comando ESC/POS). */
@@ -77,23 +82,43 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
 
     fun blank() { lines += Line("") }
 
-    /** Franja negra de lado a lado con el texto en blanco. */
+    /** Franja negra de lado a lado con el texto en blanco. Un título largo sigue en otra franja debajo. */
     fun band(text: String, align: Align = Align.Center, style: Style = Style.Bold) {
-        val t = if (align == Align.Left) " $text" else text
-        lines += Line(t.take(cols(style)), style, align, inverse = true)
+        val w = cols(style)
+        if (align == Align.Left) wrap(text, w - 1).forEach { lines += Line(" $it", style, align, inverse = true) }
+        else wrap(text, w).forEach { lines += Line(it.trim(), style, align, inverse = true) }
     }
 
     /** Título de una sección: en negrita centrado (Ordenado) o en una franja negra (Moderno). */
     fun title(text: String) = if (design == Design.MODERN) band(text) else center(text, Style.Bold)
 
-    /** Texto a la izquierda y a la derecha en la misma línea. */
+    /**
+     * Texto a la izquierda y a la derecha en la misma línea. Si no caben juntos: un importe corto se queda a la derecha
+     * de la última línea del texto (el texto pasa a la siguiente por palabras); un valor largo va solo en la línea de
+     * abajo, a la derecha. Nada se corta.
+     */
     fun pair(left: String, right: String, style: Style = Style.Normal, inverse: Boolean = false) {
         // Si no cabe en letra grande, se imprime en negrita de tamaño normal.
         if (style == Style.Big && left.length + right.length + 1 > width / 2) return pair(left, right, Style.Bold, inverse)
         val w = cols(style)
-        val space = w - right.length - 1
-        val l = if (left.length > space) left.take(space.coerceAtLeast(0)) else left
-        lines += Line(l + " ".repeat((w - l.length - right.length).coerceAtLeast(1)) + right, style, inverse = inverse)
+        val l = left.trimEnd()
+        fun line(a: String, b: String) = Line(a + " ".repeat((w - a.length - b.length).coerceAtLeast(1)) + b, style, inverse = inverse)
+        val room = w - right.length - 1
+        when {
+            l.length + 1 + right.length <= w -> lines += line(l, right)
+            right.isEmpty() -> wrap(l, w, 2).forEach { lines += Line(it, style, inverse = inverse) }
+            // Un texto largo (el nombre de un artículo) pasa a la línea siguiente y el importe queda en la última.
+            l.length > w && right.length <= w / 2 && l.split(' ').all { it.length <= room - 4 } -> {
+                val parts = wrap(l, room, 2)
+                parts.dropLast(1).forEach { lines += Line(it, style, inverse = inverse) }
+                lines += line(parts.last(), right)
+            }
+            // Si no, el texto en su línea y el valor solo en la de abajo, a la derecha.
+            else -> {
+                if (l.isNotBlank()) wrap(l, w, 2).forEach { lines += Line(it, style, inverse = inverse) }
+                wrap(right, w).forEach { lines += Line(it.trim(), style, Align.Right, inverse = inverse) }
+            }
+        }
     }
 
     /**
@@ -101,9 +126,24 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
      * la etiqueta va sola y el valor debajo, a la derecha, sin cortarse.
      */
     fun kv(label: String, value: String, style: Style = Style.Normal) {
-        if (label.length + value.length + 1 <= width) return pair(label, value, style)
+        if (label.length + value.length + 1 <= cols(style)) return pair(label, value, style)
         left(label, style)
-        wrap(value, width - 2).forEach { lines += Line(it, style, Align.Right) }
+        wrap(value, cols(style) - 2).forEach { lines += Line(it.trim(), style, Align.Right) }
+    }
+
+    /** Puntos de ancho del papel (12 por letra): 58 mm = 384, 80 mm = 576. */
+    val paperDots: Int get() = width * 12
+
+    /** Módulos por lado del QR (sin margen), como lo arma la impresora (modelo 2, corrección M). */
+    fun qrModules(data: String): Int = runCatching { com.vitrinapos.ui.components.QrCodes.matrix(data).width }.getOrDefault(29)
+
+    /** Puntos por módulo del QR: el de siempre (6 en 58 mm, 7 en 80 mm), más pequeño si un enlace largo no cabe en el papel. */
+    fun qrModuleDots(data: String): Int = minOf(if (width >= 48) 7 else 6, (paperDots * 0.9 / (qrModules(data) + 4)).toInt()).coerceAtLeast(2)
+
+    /** Puntos por barra del código de barras: 3 en 80 mm y 2 en 58 mm, menos si un código largo no cabe. */
+    fun barcodeModuleDots(data: String): Int {
+        val modules = runCatching { com.vitrinapos.ui.components.code128Modules(data).size }.getOrDefault(100)
+        return minOf(if (width >= 48) 3 else 2, paperDots * 95 / 100 / modules.coerceAtLeast(1)).coerceAtLeast(1)
     }
 
     /** Vista previa como texto plano. */
@@ -136,7 +176,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (line.qr != null) {
                 val data = line.qr.toByteArray(Charsets.US_ASCII)
                 cmd(0x1D, 0x28, 0x6B, 4, 0, 49, 65, 50, 0) // modelo 2
-                cmd(0x1D, 0x28, 0x6B, 3, 0, 49, 67, if (width >= 48) 7 else 6) // tamaño del módulo
+                cmd(0x1D, 0x28, 0x6B, 3, 0, 49, 67, qrModuleDots(line.qr)) // tamaño del módulo (que quepa en el papel)
                 cmd(0x1D, 0x28, 0x6B, 3, 0, 49, 69, 49) // corrección M
                 val len = data.size + 3
                 cmd(0x1D, 0x28, 0x6B, len and 0xFF, len shr 8, 49, 80, 48)
@@ -148,7 +188,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (line.barcode != null) {
                 val data = ("{B" + stripAccents(line.barcode)).toByteArray(Charsets.US_ASCII)
                 cmd(0x1D, 0x68, 64)                        // alto: 64 puntos (8 mm)
-                cmd(0x1D, 0x77, if (width >= 48) 3 else 2)  // ancho de cada barra
+                cmd(0x1D, 0x77, barcodeModuleDots(line.barcode)) // ancho de cada barra (que quepa en el papel)
                 cmd(0x1D, 0x48, 0)                         // sin texto (lo imprimimos aparte)
                 cmd(0x1D, 0x6B, 73, data.size)             // Code 128
                 out.write(data)
@@ -162,7 +202,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             }
             // La franja negra se imprime en blanco sobre negro y ocupa todo el ancho (alineada a la izquierda, ya con espacios).
             val body = if (line.inverse) { cmd(0x1B, 0x61, 0); cmd(0x1D, 0x42, 1); aligned(line) } else line.text
-            val text = if (cp850 != null) printable(body) else stripAccents(printable(body))
+            val text = if (cp850 != null) printable(body, cp850) else stripAccents(printable(body))
             out.write(text.toByteArray(cp850 ?: Charsets.US_ASCII))
             if (line.inverse) cmd(0x1D, 0x42, 0)
             out.write(0x0A)
@@ -190,8 +230,17 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
 
         /** Signos que la impresora no tiene en su tabla de letras: se cambian por uno parecido. */
         fun printable(s: String): String = s.map { c ->
-            when (c) { '✗', '✕', '✘' -> 'x'; '✓', '✔' -> '+'; '–', '—' -> '-'; '“', '”' -> '"'; '‘', '’' -> '\''; else -> c }
+            when (c) { '✗', '✕', '✘' -> 'x'; '✓', '✔' -> '+'; '–', '—' -> '-'; '“', '”' -> '"'; '‘', '’' -> '\''; '…' -> '.'; '•' -> '-'; else -> c }
         }.joinToString("")
+
+        /**
+         * Igual que [printable] y, además, lo que no está en la tabla de letras de la impresora ([charset], PC850)
+         * se cambia por la letra sin acento o por "?" (un emoji en un nombre no deja basura en el papel).
+         */
+        fun printable(s: String, charset: Charset): String {
+            val enc = charset.newEncoder()
+            return printable(s).map { c -> if (enc.canEncode(c)) c.toString() else stripAccents(c.toString()) }.joinToString("")
+        }
 
         fun stripAccents(s: String): String {
             val n = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
@@ -203,24 +252,34 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             }.joinToString("")
         }
 
-        fun wrap(text: String, width: Int): List<String> {
-            if (text.isEmpty()) return listOf("")
+        /**
+         * Parte el texto en líneas de [width] letras por palabras. Los espacios del principio se respetan (sangría) y
+         * las líneas que siguen llevan [hang] espacios más. Una palabra más larga que la línea (un enlace) se parte.
+         */
+        fun wrap(text: String, width: Int, hang: Int = 0): List<String> {
+            if (text.isBlank()) return listOf("")
             val out = mutableListOf<String>()
             text.split('\n').forEach { para ->
+                val lead = para.takeWhile { it == ' ' }.length.coerceAtMost(width / 2)
+                // Los espacios dobles dentro del texto se respetan ("De:   ____" alineado con "Para: ____").
+                val words = para.trimStart(' ').split(' ')
+                if (words.all { it.isEmpty() }) { out += ""; return@forEach }
+                val next = " ".repeat((lead + hang).coerceAtMost(width / 2))
+                var prefix = " ".repeat(lead)
                 var line = ""
-                para.split(' ').forEach { word ->
+                fun flush() { out += (prefix + line).trimEnd(); line = ""; prefix = next }
+                words.forEach { word ->
+                    if (word.isEmpty()) { if (line.isNotEmpty() && line.length < width - prefix.length) line += " "; return@forEach }
+                    if (line.isNotEmpty() && line.length + 1 + word.length <= width - prefix.length) { line += " $word"; return@forEach }
+                    if (line.isNotEmpty()) flush()
                     var w = word
-                    while (w.length > width) {
-                        if (line.isNotEmpty()) { out += line; line = "" }
-                        out += w.take(width); w = w.drop(width)
+                    while (w.length > width - prefix.length) {
+                        val room = width - prefix.length
+                        line = w.take(room); w = w.drop(room); flush()
                     }
-                    line = when {
-                        line.isEmpty() -> w
-                        line.length + 1 + w.length <= width -> "$line $w"
-                        else -> { out += line; w }
-                    }
+                    line = w
                 }
-                out += line
+                if (line.isNotEmpty()) flush()
             }
             return out
         }
@@ -291,26 +350,31 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             fun weightUnit(it: SaleItem) = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }
             fun byWeight(it: SaleItem) = weightUnit(it)?.let { u -> "${com.vitrinapos.data.Scale.fmt3(it.qty)} $u x ${Money.plain(it.price)}/$u" }
             if (modern) { t.blank(); t.band("ARTÍCULOS", Align.Left) } else t.separator()
-            if (!modern && !narrow) {
-                // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE; debajo, el código y el precio de cada uno.
-                val amountW = if (mixed) 14 else 12
-                t.pair("CANT DESCRIPCIÓN", "IMPORTE" + (if (mixed) "  " else ""), Style.Bold)
+            // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE. Las columnas se ensanchan si una cantidad (1.255 lb) o un importe
+            // grande no caben, para no cortar ningún número.
+            fun amountOf(it: SaleItem) = Money.plain(Math.round(it.qty * it.price)) + mark(it)
+            val qtyW = (items.maxOfOrNull { it.qty.fmtQty().length } ?: 0).coerceAtLeast(4)
+            val amountW = (items.maxOfOrNull { amountOf(it).length } ?: 0).coerceAtLeast(if (mixed) 14 else 12)
+            val nameW = t.width - qtyW - 2 - amountW
+            if (!modern && !narrow && nameW >= 14) {
+                // Debajo de cada artículo, el código y el precio de cada uno.
+                t.pair("CANT".padEnd(qtyW + 1) + "DESCRIPCIÓN", "IMPORTE" + (if (mixed) "  " else ""), Style.Bold)
+                val pad = " ".repeat(qtyW + 2)
                 items.forEach {
-                    val amount = Money.plain(Math.round(it.qty * it.price)) + mark(it)
-                    val names = wrap(itemName(it), t.width - 6 - amountW)
-                    t.raw(it.qty.fmtQty().padStart(4).take(4) + "  " + names.first().padEnd(t.width - 6 - amountW) + amount.padStart(amountW))
-                    names.drop(1).forEach { n -> t.raw("      $n") }
+                    val names = wrap(itemName(it), nameW)
+                    t.raw(it.qty.fmtQty().padStart(qtyW) + "  " + names.first().padEnd(nameW) + amountOf(it).padStart(amountW))
+                    names.drop(1).forEach { n -> t.raw(pad + n) }
                     val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
-                    if (detail.isNotEmpty()) t.indented(6, detail.joinToString(" · "))
-                    it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(6, "IMEI: $sn") }
+                    if (detail.isNotEmpty()) t.indented(qtyW + 2, detail.joinToString(" · "))
+                    it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(qtyW + 2, "IMEI: ${sn.trim()}") }
                 }
             } else {
                 // 58 mm y Moderno: el nombre completo y debajo cantidad x precio con su importe.
                 if (!modern) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
                 items.forEach {
-                    t.left(itemName(it), if (modern) Style.Bold else Style.Normal)
+                    t.left(itemName(it), if (modern) Style.Bold else Style.Normal, hang = 0)
                     t.pair("  " + (byWeight(it) ?: "${it.qty.fmtQty()} x ${Money.plain(it.price)}"), Money.plain(Math.round(it.qty * it.price)) + mark(it))
-                    it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.left("  IMEI: $sn") }
+                    it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(2, "IMEI: ${sn.trim()}") }
                 }
             }
             if (modern) t.separator('.') else t.separator()
@@ -327,7 +391,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             val ins = insurance?.takeIf { sale.insured > 0 }
             if (ins != null) {
                 if (modern) t.separator('.') else t.separator()
-                t.pair("Cubre ${ins.insurerName.uppercase()}".take(t.width - 12), "-" + Money.plain(sale.insured))
+                t.pair("Cubre ${ins.insurerName.uppercase()}", "-" + Money.plain(sale.insured))
                 t.left("Afiliado ${ins.affiliate}")
                 t.left("Autorización ${ins.authCode}")
                 t.pair("PAGA EL CLIENTE", Money.plain(sale.total - sale.insured), Style.Bold)
@@ -723,7 +787,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             t.center("CARNET DE SOCIO", Style.Bold)
             t.center(m.clientName, Style.Big)
             t.center(m.planName + if (m.washes > 0) " · ${m.washes} lavados" else " · ilimitado")
-            t.center(com.vitrinapos.data.WashMembers.platesOf(m).joinToString("  "), Style.Bold)
+            t.center(com.vitrinapos.data.WashMembers.platesOf(m).joinToString(" · "), Style.Bold)
             t.blank()
             t.qr(qr)
             t.center(code, Style.Bold)
@@ -874,11 +938,15 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             }
             // Ordenado: los importes con sangría, alineados a la derecha, y el total en una franja negra.
             val ind = if (t.width >= 48) 18 else 8
-            fun right(a: String, b: String) = t.raw(" ".repeat(ind) + a.padEnd(t.width - ind - b.length) + b)
+            // Con un importe grande la sangría se achica para que la etiqueta y el importe quepan en la línea.
+            fun right(a: String, b: String) {
+                val room = (t.width - a.length - b.length - 1).coerceAtMost(ind)
+                if (room >= 0) t.raw(" ".repeat(room) + a.padEnd(t.width - room - b.length) + b) else t.pair(a, b)
+            }
             right("Subtotal", Money.plain(sub))
             if (discount > 0) right("Descuento", "-" + Money.plain(discount))
             if (base != null && discount > 0) right("Sin ITBIS", Money.plain(base))
-            if (rateLines != null) { rateLines.forEach { (a, b) -> right(a, b) }; exemptText?.let { t.raw(" ".repeat(ind) + it) } }
+            if (rateLines != null) { rateLines.forEach { (a, b) -> right(a, b) }; exemptText?.let { t.indented(ind, it) } }
             else if (tax > 0) right(taxLabel, Money.plain(tax))
             val amount = Money.format(total, s.currencySymbol)
             if ("TOTAL".length + amount.length + 1 <= t.width / 2) {

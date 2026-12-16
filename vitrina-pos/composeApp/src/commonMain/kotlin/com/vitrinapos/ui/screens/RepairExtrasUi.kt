@@ -191,7 +191,8 @@ fun ArrivalChecks(
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         arrivalItems(conditionText, remembered, added).forEach { item ->
-            val v = cond[item] ?: Condition.UNKNOWN
+            // Sin fijarse en mayúsculas: "Face ID" guardado como "face id" en una orden vieja se ve marcado igual.
+            val v = cond.entries.firstOrNull { it.key.equals(item, true) }?.value ?: Condition.UNKNOWN
             val (fg, bg) = when (v) {
                 Condition.OK -> AppTheme.extra.ok to AppTheme.extra.okSoft
                 Condition.BAD -> AppTheme.extra.danger to AppTheme.extra.dangerSoft
@@ -202,7 +203,7 @@ fun ArrivalChecks(
                 "${when (v) { Condition.OK -> "✓"; Condition.BAD -> "✗"; else -> "?" }} $item", fg, bg, custom,
                 onClick = {
                     val nextV = when (v) { Condition.UNKNOWN -> Condition.OK; Condition.OK -> Condition.BAD; else -> Condition.UNKNOWN }
-                    onChange(Condition.format(cond + (item to nextV)))
+                    onChange(Condition.format(cond.filterKeys { !it.equals(item, true) } + (item to nextV)))
                 },
                 onRemove = if (!custom) null else ({ if (remembered.any { it.equals(item, true) }) asking = item else drop(item) }),
                 name = item,

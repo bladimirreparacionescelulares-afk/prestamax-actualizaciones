@@ -321,9 +321,7 @@ fun SaleDetailScreen(id: Long) {
             Text("Ticket de ${s.paperWidthMm} mm", style = MaterialTheme.typography.titleSmall)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Surface(shape = RoundedCornerShape(6.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 3.dp) {
-                    Box(Modifier.horizontalScroll(rememberScrollState())) {
-                        TicketPreview(ticket, Modifier.padding(horizontal = 14.dp, vertical = 16.dp), rememberTicketLogo(s))
-                    }
+                    TicketPreview(ticket, Modifier.padding(horizontal = 12.dp, vertical = 16.dp), rememberTicketLogo(s), zoomable = true)
                 }
             }
         }
@@ -1040,14 +1038,8 @@ fun CashScreen() {
         onAuthorized = { name -> needAuth = false; doClose(name) }, onDismiss = { needAuth = false },
     )
     lastClose?.let { t ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { lastClose = null },
-            title = { Text("Caja cerrada") },
-            text = {
-                Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Surface(shape = RoundedCornerShape(6.dp), color = androidx.compose.ui.graphics.Color.White) { TicketPreview(t, Modifier.padding(10.dp), rememberTicketLogo(s)) }
-                }
-            },
+        TicketPreviewDialog(
+            "Caja cerrada", t, rememberTicketLogo(s), onDismiss = { lastClose = null },
             confirmButton = { TextButton(onClick = { app.print(t) { app.open(Screen.Settings) }; lastClose = null }) { Text("Imprimir corte") } },
             dismissButton = { TextButton(onClick = { lastClose = null }) { Text("Listo") } },
         )
@@ -1059,55 +1051,6 @@ fun CashScreen() {
 fun rememberTicketLogo(s: com.vitrinapos.data.AppSettings): com.vitrinapos.print.MonoBitmap? {
     val app = LocalAppState.current
     return remember(s.logoPath, s.ticketLogo, s.paperWidthMm) { app.ticketLogo(s) }
-}
-
-/**
- * Vista previa del ticket, igual a como sale impreso: la letra grande al doble, las franjas negras,
- * el logo en puntos (si se pasa [logo]) y los códigos QR y de barras.
- */
-@Composable
-fun TicketPreview(ticket: Ticket, modifier: Modifier = Modifier, logo: com.vitrinapos.print.MonoBitmap? = null) {
-    val base = if (ticket.width > 32) 10f else 12f
-    val ink = androidx.compose.ui.graphics.Color(0xFF1B1B1B)
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // Ancho de una letra: el papel mide [width] letras y 12 puntos de la impresora por letra.
-    val charW = with(density) {
-        measurer.measure("0".repeat(ticket.width), androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = base.sp), softWrap = false)
-            .size.width.toDp() / ticket.width
-    }
-    val dot = charW / 12f
-    val logoImg = remember(logo) { logo?.let { com.vitrinapos.ui.components.monoImage(it.width, it.height) { x, y -> it[x, y] } } }
-    Column(modifier.width(charW * ticket.width)) {
-        ticket.lines.forEach { line ->
-            val big = line.style == Ticket.Style.Big
-            when {
-                line.logo -> if (logoImg != null) Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
-                    androidx.compose.foundation.Image(logoImg, "Logo", Modifier.width(dot * logo!!.width).height(dot * logo.height),
-                        filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
-                }
-                line.qr != null -> Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                    com.vitrinapos.ui.components.QrCodeImage(line.qr, Modifier.size(110.dp))
-                }
-                line.barcode != null -> Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-                    com.vitrinapos.ui.components.BarcodeImage(line.barcode, dot * (if (ticket.width >= 48) 3f else 2f), Modifier.height(dot * 64))
-                }
-                else -> Text(
-                    ticket.aligned(line),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = (if (big) base * 2 else base).sp,
-                    lineHeight = (if (big) base * 2.4f else base * 1.4f).sp,
-                    fontWeight = if (line.style == Ticket.Style.Normal) FontWeight.Normal else FontWeight.Bold,
-                    // Sin el espaciado extra de la letra de la app: cada letra ocupa lo mismo que en la impresora.
-                    letterSpacing = 0.sp,
-                    color = if (line.inverse) androidx.compose.ui.graphics.Color.White else ink,
-                    softWrap = false,
-                    maxLines = 1,
-                    modifier = if (line.inverse) Modifier.fillMaxWidth().background(ink) else Modifier,
-                )
-            }
-        }
-    }
 }
 
 /** Estado de un e-CF ante la DGII. */
