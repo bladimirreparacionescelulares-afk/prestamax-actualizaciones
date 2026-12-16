@@ -56,6 +56,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: informe-pruebas
+          retention-days: 7  # el informe de pruebas solo sirve para revisar un fallo reciente
           path: |
             vitrina-pos/composeApp/build/reports/tests
             vitrina-pos/composeApp/build/test-results
@@ -82,6 +83,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: VitrinaPOS-android
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
           path: vitrina-pos/VitrinaPOS-*.apk
           if-no-files-found: error
 
@@ -128,6 +130,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: vitrina-server
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
           path: vitrina-pos/server/build/distributions/vitrina-server.tar
           if-no-files-found: error
 
@@ -152,6 +155,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: VitrinaPOS-windows
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
           path: vitrina-pos/composeApp/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
 
@@ -191,6 +195,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: VitrinaPOS-mac-${{ matrix.tipo }}
+          retention-days: 1  # solo se usa dentro de la misma corrida: lo que bajan las apps y el servidor está en las entregas
           path: vitrina-pos/composeApp/build/compose/binaries/main/dmg/*.dmg
           if-no-files-found: error
 
