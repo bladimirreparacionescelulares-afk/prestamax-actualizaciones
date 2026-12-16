@@ -6,11 +6,12 @@
 # Rones dominicanos, whisky, vodka, vinos, cervezas, mamajuana, mixers, hielo, picaderas y desechables. Las bebidas alcohólicas pagan ITBIS 18 %.
 # Las bebidas alcohólicas se venden solo a mayores de 18 años.
 # Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
-nombre,categoria,unidad,itbis,precio,codigo,marca
+# foto: opcional, la foto del producto en fotos/ (de Open Food Facts, licencia CC BY-SA); vacía o sin poner = sin foto.
+nombre,categoria,unidad,itbis,precio,codigo,marca,foto
 Brugal Añejo 200 ml,Ron,und,18,250,,Brugal
 Brugal Añejo 375 ml,Ron,und,18,360,,Brugal
-Brugal Añejo 700 ml,Ron,und,18,650,,Brugal
-Brugal Añejo 1 L,Ron,und,18,840,,Brugal
+Brugal Añejo 700 ml,Ron,und,18,650,,Brugal,licoreria/brugal-anejo-700-ml.webp
+Brugal Añejo 1 L,Ron,und,18,840,,Brugal,licoreria/brugal-anejo-1-l.webp
 Brugal Añejo 1.75 L,Ron,und,18,1350,,Brugal
 Brugal Extra Viejo 200 ml,Ron,und,18,460,,Brugal
 Brugal Extra Viejo 375 ml,Ron,und,18,660,,Brugal
@@ -25,7 +26,7 @@ Brugal Especial Extra Seco 700 ml,Ron,und,18,550,,Brugal
 Brugal Especial Extra Seco 1 L,Ron,und,18,720,,Brugal
 Brugal Especial Extra Seco 1.75 L,Ron,und,18,1150,,Brugal
 Brugal Leyenda 700 ml,Ron,und,18,2200,,Brugal
-Brugal 1888 700 ml,Ron,und,18,3500,,Brugal
+Brugal 1888 700 ml,Ron,und,18,3500,,Brugal,licoreria/brugal-1888-700-ml.webp
 Barceló Dorado 200 ml,Ron,und,18,240,,Barceló
 Barceló Dorado 375 ml,Ron,und,18,340,,Barceló
 Barceló Dorado 700 ml,Ron,und,18,620,,Barceló
@@ -87,10 +88,10 @@ Vizcaya VXOP Cask 21 700 ml,Ron,und,18,2400,,Vizcaya
 Ron Zacapa 23 750 ml,Ron,und,18,4500,,Zacapa
 Bacardí Superior 375 ml,Ron,und,18,410,,Bacardí
 Bacardí Superior 750 ml,Ron,und,18,750,,Bacardí
-Bacardí Superior 1 L,Ron,und,18,980,,Bacardí
+Bacardí Superior 1 L,Ron,und,18,980,,Bacardí,licoreria/bacardi-superior-1-l.webp
 Bacardí Superior 1.75 L,Ron,und,18,1600,,Bacardí
 Bacardí Añejo Cuatro 750 ml,Ron,und,18,1300,,Bacardí
-Bacardí Carta Oro 750 ml,Ron,und,18,800,,Bacardí
+Bacardí Carta Oro 750 ml,Ron,und,18,800,,Bacardí,licoreria/bacardi-carta-oro-750-ml.webp
 Bacardí Carta Oro 1 L,Ron,und,18,1050,,Bacardí
 Captain Morgan Spiced 375 ml,Ron,und,18,500,,Captain Morgan
 Captain Morgan Spiced 750 ml,Ron,und,18,900,,Captain Morgan
@@ -100,17 +101,17 @@ Flor de Caña 12 años 750 ml,Ron,und,18,1900,,Flor de Caña
 Diplomático Reserva Exclusiva 750 ml,Ron,und,18,3200,,Diplomático
 Havana Club Añejo 7 años 700 ml,Ron,und,18,1600,,Havana Club
 Don Q Cristal 750 ml,Ron,und,18,700,,Don Q
-Malibu 750 ml,Licores y cremas,und,18,1100,,Malibu
-Malibu 1 L,Licores y cremas,und,18,1450,,Malibu
+Malibu 750 ml,Licores y cremas,und,18,1100,,Malibu,licoreria/malibu-750-ml.webp
+Malibu 1 L,Licores y cremas,und,18,1450,,Malibu,licoreria/malibu-1-l.webp
 Ron (pote),Ron,und,18,250,,
 Ron en funda (trago),Ron,und,18,50,,
 Ron añejo genérico 700 ml,Ron,und,18,400,,
 Ron blanco genérico 700 ml,Ron,und,18,350,,
 Johnnie Walker Red Label 200 ml,Whisky,und,18,570,,Johnnie Walker
-Johnnie Walker Red Label 375 ml,Whisky,und,18,830,,Johnnie Walker
+Johnnie Walker Red Label 375 ml,Whisky,und,18,830,,Johnnie Walker,licoreria/johnnie-walker-red-label-375-ml.webp
 Johnnie Walker Red Label 750 ml,Whisky,und,18,1500,,Johnnie Walker
 Johnnie Walker Red Label 1 L,Whisky,und,18,1950,,Johnnie Walker
-Johnnie Walker Red Label 1.75 L,Whisky,und,18,3150,,Johnnie Walker
+Johnnie Walker Red Label 1.75 L,Whisky,und,18,3150,,Johnnie Walker,licoreria/johnnie-walker-red-label-1-75-l.webp
 Johnnie Walker Black Label 200 ml,Whisky,und,18,1150,,Johnnie Walker
 Johnnie Walker Black Label 375 ml,Whisky,und,18,1650,,Johnnie Walker
 Johnnie Walker Black Label 750 ml,Whisky,und,18,3000,,Johnnie Walker
@@ -118,7 +119,7 @@ Johnnie Walker Black Label 1 L,Whisky,und,18,3900,,Johnnie Walker
 Johnnie Walker Black Label 1.75 L,Whisky,und,18,6300,,Johnnie Walker
 Johnnie Walker Double Black 750 ml,Whisky,und,18,3800,,Johnnie Walker
 Johnnie Walker Green Label 15 años 750 ml,Whisky,und,18,5000,,Johnnie Walker
-Johnnie Walker Gold Label Reserve 750 ml,Whisky,und,18,5500,,Johnnie Walker
+Johnnie Walker Gold Label Reserve 750 ml,Whisky,und,18,5500,,Johnnie Walker,licoreria/johnnie-walker-gold-label-reserve-750-ml.webp
 Johnnie Walker 18 años 750 ml,Whisky,und,18,7500,,Johnnie Walker
 Johnnie Walker Blue Label 750 ml,Whisky,und,18,18000,,Johnnie Walker
 Chivas Regal 12 años 375 ml,Whisky,und,18,1550,,Chivas Regal
@@ -163,9 +164,9 @@ Jack Daniel's Old No. 7 375 ml,Whisky,und,18,1200,,Jack Daniel's
 Jack Daniel's Old No. 7 750 ml,Whisky,und,18,2200,,Jack Daniel's
 Jack Daniel's Old No. 7 1 L,Whisky,und,18,2850,,Jack Daniel's
 Jack Daniel's Old No. 7 1.75 L,Whisky,und,18,4600,,Jack Daniel's
-Jack Daniel's Honey 750 ml,Whisky,und,18,2300,,Jack Daniel's
+Jack Daniel's Honey 750 ml,Whisky,und,18,2300,,Jack Daniel's,licoreria/jack-daniel-s-honey-750-ml.webp
 Jack Daniel's Fire 750 ml,Whisky,und,18,2300,,Jack Daniel's
-Gentleman Jack 750 ml,Whisky,und,18,3200,,Jack Daniel's
+Gentleman Jack 750 ml,Whisky,und,18,3200,,Jack Daniel's,licoreria/gentleman-jack-750-ml.webp
 Jim Beam 750 ml,Whisky,und,18,1500,,Jim Beam
 Jim Beam 1 L,Whisky,und,18,1950,,Jim Beam
 Jim Beam Honey 750 ml,Whisky,und,18,1600,,Jim Beam
@@ -188,7 +189,7 @@ Absolut 1 L,Vodka,und,18,1700,,Absolut
 Absolut 1.75 L,Vodka,und,18,2750,,Absolut
 Absolut Citron 750 ml,Vodka,und,18,1400,,Absolut
 Absolut Raspberri 750 ml,Vodka,und,18,1400,,Absolut
-Absolut Mango 750 ml,Vodka,und,18,1400,,Absolut
+Absolut Mango 750 ml,Vodka,und,18,1400,,Absolut,licoreria/absolut-mango-750-ml.webp
 Absolut Vanilia 750 ml,Vodka,und,18,1400,,Absolut
 Smirnoff No. 21 200 ml,Vodka,und,18,360,,Smirnoff
 Smirnoff No. 21 375 ml,Vodka,und,18,520,,Smirnoff
@@ -276,7 +277,7 @@ Terry Centenario 700 ml,Brandy y coñac,und,18,900,,Terry
 Terry Centenario 1 L,Brandy y coñac,und,18,1150,,Terry
 Magno 700 ml,Brandy y coñac,und,18,1500,,Osborne
 Baileys Original 375 ml,Licores y cremas,und,18,880,,Baileys
-Baileys Original 750 ml,Licores y cremas,und,18,1600,,Baileys
+Baileys Original 750 ml,Licores y cremas,und,18,1600,,Baileys,licoreria/baileys-original-750-ml.webp
 Baileys Original 1 L,Licores y cremas,und,18,2100,,Baileys
 Kahlúa 700 ml,Licores y cremas,und,18,1300,,Kahlúa
 Disaronno Amaretto 700 ml,Licores y cremas,und,18,1900,,Disaronno
@@ -288,14 +289,14 @@ Frangelico 700 ml,Licores y cremas,und,18,1800,,Frangelico
 Sambuca Romana 750 ml,Licores y cremas,und,18,1800,,Romana
 Campari 750 ml,Licores y cremas,und,18,1400,,Campari
 Aperol 700 ml,Licores y cremas,und,18,1500,,Aperol
-Martini Bianco 750 ml,Licores y cremas,und,18,900,,Martini
+Martini Bianco 750 ml,Licores y cremas,und,18,900,,Martini,licoreria/martini-bianco-750-ml.webp
 Martini Bianco 1 L,Licores y cremas,und,18,1150,,Martini
-Martini Rosso 750 ml,Licores y cremas,und,18,900,,Martini
+Martini Rosso 750 ml,Licores y cremas,und,18,900,,Martini,licoreria/martini-rosso-750-ml.webp
 Martini Rosso 1 L,Licores y cremas,und,18,1150,,Martini
-Martini Extra Dry 750 ml,Licores y cremas,und,18,900,,Martini
+Martini Extra Dry 750 ml,Licores y cremas,und,18,900,,Martini,licoreria/martini-extra-dry-750-ml.webp
 Fireball 375 ml,Licores y cremas,und,18,600,,Fireball
 Fireball 750 ml,Licores y cremas,und,18,1100,,Fireball
-Southern Comfort 750 ml,Licores y cremas,und,18,1300,,Southern Comfort
+Southern Comfort 750 ml,Licores y cremas,und,18,1300,,Southern Comfort,licoreria/southern-comfort-750-ml.webp
 Amarula 750 ml,Licores y cremas,und,18,1500,,Amarula
 Grand Marnier 700 ml,Licores y cremas,und,18,2800,,Grand Marnier
 Midori 750 ml,Licores y cremas,und,18,1500,,Midori
@@ -402,7 +403,7 @@ Freixenet Cordon Negro Brut 750 ml,Champán y espumantes,und,18,1200,,Freixenet
 Freixenet Ice 750 ml,Champán y espumantes,und,18,1400,,Freixenet
 Freixenet Carta Nevada 750 ml,Champán y espumantes,und,18,1000,,Freixenet
 Martini Asti 750 ml,Champán y espumantes,und,18,1100,,Martini
-Martini Prosecco 750 ml,Champán y espumantes,und,18,1100,,Martini
+Martini Prosecco 750 ml,Champán y espumantes,und,18,1100,,Martini,licoreria/martini-prosecco-750-ml.webp
 Mionetto Prosecco 750 ml,Champán y espumantes,und,18,1100,,Mionetto
 Chandon Brut 750 ml,Champán y espumantes,und,18,1700,,Chandon
 Chandon Rosé 750 ml,Champán y espumantes,und,18,1800,,Chandon
@@ -447,18 +448,18 @@ Michelob Ultra lata (caja de 24),Cervezas,und,18,3500,,Michelob
 Heineken botella (paquete de 6),Cervezas,und,18,1000,,Heineken
 Guinness botella 330 ml,Cervezas,und,18,250,,Guinness
 Coors Light lata (paquete de 6),Cervezas,und,18,850,,Coors
-Heineken lata 12 oz,Cervezas,und,18,150,,Heineken
-Heineken botella 330 ml,Cervezas,und,18,175,,Heineken
+Heineken lata 12 oz,Cervezas,und,18,150,,Heineken,licoreria/heineken-lata-12-oz.webp
+Heineken botella 330 ml,Cervezas,und,18,175,,Heineken,licoreria/heineken-botella-330-ml.webp
 Heineken lata (paquete de 6),Cervezas,und,18,850,,Heineken
 Heineken botella (caja de 24),Cervezas,und,18,3800,,Heineken
 Heineken 0.0 sin alcohol lata,Cervezas,und,18,150,,Heineken
 Stella Artois botella 330 ml,Cervezas,und,18,180,,Stella Artois
 Stella Artois botella (paquete de 6),Cervezas,und,18,1000,,Stella Artois
-Modelo Especial lata 12 oz,Cervezas,und,18,170,,Modelo
+Modelo Especial lata 12 oz,Cervezas,und,18,170,,Modelo,licoreria/modelo-especial-lata-12-oz.webp
 Modelo Negra botella 355 ml,Cervezas,und,18,190,,Modelo
-Michelob Ultra lata 12 oz,Cervezas,und,18,160,,Michelob
+Michelob Ultra lata 12 oz,Cervezas,und,18,160,,Michelob,licoreria/michelob-ultra-lata-12-oz.webp
 Michelob Ultra lata (paquete de 6),Cervezas,und,18,900,,Michelob
-Budweiser lata 12 oz,Cervezas,und,18,150,,Budweiser
+Budweiser lata 12 oz,Cervezas,und,18,150,,Budweiser,licoreria/budweiser-lata-12-oz.webp
 Bud Light lata 12 oz,Cervezas,und,18,150,,Bud Light
 Coors Light lata 12 oz,Cervezas,und,18,150,,Coors
 Miller Lite lata 12 oz,Cervezas,und,18,150,,Miller
@@ -490,7 +491,7 @@ Mike's Hard Lemonade lata,Bebidas listas para tomar,und,18,220,,Mike's
 White Claw lata 355 ml,Bebidas listas para tomar,und,18,220,,White Claw
 Twisted Tea lata,Bebidas listas para tomar,und,18,220,,Twisted Tea
 Four Loko lata 695 ml,Bebidas listas para tomar,und,18,280,,Four Loko
-Jack Daniel's & Coca-Cola lata,Bebidas listas para tomar,und,18,250,,Jack Daniel's
+Jack Daniel's & Coca-Cola lata,Bebidas listas para tomar,und,18,250,,Jack Daniel's,licoreria/jack-daniel-s-y-coca-cola-lata.webp
 Brugal & Cola lata,Bebidas listas para tomar,und,18,180,,Brugal
 Bacardí Mojito lata,Bebidas listas para tomar,und,18,220,,Bacardí
 Cuba libre preparada (vaso),Bebidas listas para tomar,und,18,200,,
@@ -499,16 +500,16 @@ Vodka con jugo preparado (vaso),Bebidas listas para tomar,und,18,200,,
 Trago de ron (vaso),Bebidas listas para tomar,und,18,150,,
 Michelada (vaso),Bebidas listas para tomar,und,18,300,,
 Seltzer con alcohol lata,Bebidas listas para tomar,und,18,200,,
-Coca-Cola 12 oz lata,Refrescos y mixers,und,18,50,,Coca-Cola
-Coca-Cola 20 oz,Refrescos y mixers,und,18,50,,Coca-Cola
-Coca-Cola 1 L,Refrescos y mixers,und,18,70,,Coca-Cola
-Coca-Cola 2 L,Refrescos y mixers,und,18,125,,Coca-Cola
-Coca-Cola Sin Azúcar 2 L,Refrescos y mixers,und,18,125,,Coca-Cola
+Coca-Cola 12 oz lata,Refrescos y mixers,und,18,50,,Coca-Cola,licoreria/coca-cola-12-oz-lata.webp
+Coca-Cola 20 oz,Refrescos y mixers,und,18,50,,Coca-Cola,licoreria/coca-cola-20-oz.webp
+Coca-Cola 1 L,Refrescos y mixers,und,18,70,,Coca-Cola,licoreria/coca-cola-1-l.webp
+Coca-Cola 2 L,Refrescos y mixers,und,18,125,,Coca-Cola,licoreria/coca-cola-2-l.webp
+Coca-Cola Sin Azúcar 2 L,Refrescos y mixers,und,18,125,,Coca-Cola,licoreria/coca-cola-sin-azucar-2-l.webp
 Coca-Cola 12 oz lata (paquete de 12),Refrescos y mixers,und,18,550,,Coca-Cola
-Pepsi 2 L,Refrescos y mixers,und,18,110,,Pepsi
-Pepsi 12 oz lata,Refrescos y mixers,und,18,45,,Pepsi
-Sprite 2 L,Refrescos y mixers,und,18,115,,Sprite
-Sprite 12 oz lata,Refrescos y mixers,und,18,50,,Sprite
+Pepsi 2 L,Refrescos y mixers,und,18,110,,Pepsi,licoreria/pepsi-2-l.webp
+Pepsi 12 oz lata,Refrescos y mixers,und,18,45,,Pepsi,licoreria/pepsi-12-oz-lata.webp
+Sprite 2 L,Refrescos y mixers,und,18,115,,Sprite,licoreria/sprite-2-l.webp
+Sprite 12 oz lata,Refrescos y mixers,und,18,50,,Sprite,licoreria/sprite-12-oz-lata.webp
 Seven Up 2 L,Refrescos y mixers,und,18,110,,Seven Up
 Country Club merengue 2 L,Refrescos y mixers,und,18,90,,Country Club
 Country Club frambuesa 2 L,Refrescos y mixers,und,18,90,,Country Club
@@ -552,15 +553,15 @@ Agua Planeta Azul 1 galón,Agua y energizantes,und,18,70,,Planeta Azul
 Agua Planeta Azul 20 oz (paquete de 24),Agua y energizantes,und,18,500,,Planeta Azul
 Agua Crystal 16.9 oz,Agua y energizantes,und,18,20,,Crystal
 Agua Crystal 16.9 oz (paquete de 24),Agua y energizantes,und,18,420,,Crystal
-Agua Dasani 20 oz,Agua y energizantes,und,18,35,,Dasani
+Agua Dasani 20 oz,Agua y energizantes,und,18,35,,Dasani,licoreria/agua-dasani-20-oz.webp
 Agua mineral Perrier 330 ml,Agua y energizantes,und,18,120,,Perrier
 Agua mineral San Pellegrino 500 ml,Agua y energizantes,und,18,150,,San Pellegrino
 Agua de coco (botella),Agua y energizantes,und,18,80,,
 Red Bull 8.4 oz,Agua y energizantes,und,18,150,,Red Bull
 Red Bull 12 oz,Agua y energizantes,und,18,200,,Red Bull
 Red Bull Sugarfree 8.4 oz,Agua y energizantes,und,18,150,,Red Bull
-Monster Energy 16 oz,Agua y energizantes,und,18,150,,Monster
-Monster Ultra 16 oz,Agua y energizantes,und,18,150,,Monster
+Monster Energy 16 oz,Agua y energizantes,und,18,150,,Monster,licoreria/monster-energy-16-oz.webp
+Monster Ultra 16 oz,Agua y energizantes,und,18,150,,Monster,licoreria/monster-ultra-16-oz.webp
 Bebida energizante (lata),Agua y energizantes,und,18,100,,
 Gatorade 20 oz,Agua y energizantes,und,18,85,,Gatorade
 Powerade 20 oz,Agua y energizantes,und,18,80,,Powerade
@@ -582,22 +583,22 @@ Mezcla de nueces Planters lata,Picaderas,und,18,450,,Planters
 Almendras tostadas (funda),Picaderas,und,18,350,,
 Pistachos (funda),Picaderas,und,18,450,,
 Semillas de cajuil (funda),Picaderas,und,18,300,,
-Lay's clásicas pequeña,Picaderas,und,18,50,,Lay's
-Lay's clásicas grande,Picaderas,und,18,180,,Lay's
+Lay's clásicas pequeña,Picaderas,und,18,50,,Lay's,licoreria/lay-s-clasicas-pequena.webp
+Lay's clásicas grande,Picaderas,und,18,180,,Lay's,licoreria/lay-s-clasicas-grande.webp
 Lay's limón grande,Picaderas,und,18,180,,Lay's
-Doritos Nacho pequeña,Picaderas,und,18,60,,Doritos
-Doritos Nacho grande,Picaderas,und,18,200,,Doritos
-Doritos Flamin' Hot pequeña,Picaderas,und,18,60,,Doritos
+Doritos Nacho pequeña,Picaderas,und,18,60,,Doritos,licoreria/doritos-nacho-pequena.webp
+Doritos Nacho grande,Picaderas,und,18,200,,Doritos,licoreria/doritos-nacho-grande.webp
+Doritos Flamin' Hot pequeña,Picaderas,und,18,60,,Doritos,licoreria/doritos-flamin-hot-pequena.webp
 Cheetos pequeña,Picaderas,und,18,50,,Cheetos
-Cheetos Flamin' Hot pequeña,Picaderas,und,18,60,,Cheetos
+Cheetos Flamin' Hot pequeña,Picaderas,und,18,60,,Cheetos,licoreria/cheetos-flamin-hot-pequena.webp
 Ruffles pequeña,Picaderas,und,18,60,,Ruffles
-Ruffles queso grande,Picaderas,und,18,200,,Ruffles
+Ruffles queso grande,Picaderas,und,18,200,,Ruffles,licoreria/ruffles-queso-grande.webp
 Takis Fuego,Picaderas,und,18,90,,Takis
-Pringles original,Picaderas,und,18,180,,Pringles
-Pringles crema agria y cebolla,Picaderas,und,18,180,,Pringles
-Pringles barbacoa,Picaderas,und,18,180,,Pringles
+Pringles original,Picaderas,und,18,180,,Pringles,licoreria/pringles-original.webp
+Pringles crema agria y cebolla,Picaderas,und,18,180,,Pringles,licoreria/pringles-crema-agria-y-cebolla.webp
+Pringles barbacoa,Picaderas,und,18,180,,Pringles,licoreria/pringles-barbacoa.webp
 Tostitos grande,Picaderas,und,18,250,,Tostitos
-Salsa de queso Tostitos,Picaderas,und,18,300,,Tostitos
+Salsa de queso Tostitos,Picaderas,und,18,300,,Tostitos,licoreria/salsa-de-queso-tostitos.webp
 Salsa picante para nachos,Picaderas,und,18,250,,
 Platanitos (funda),Picaderas,und,18,40,,
 Platanitos grandes (funda),Picaderas,und,18,100,,
@@ -612,7 +613,7 @@ Queso en cubitos (funda),Picaderas,und,18,200,,
 Aceitunas rellenas (frasco),Picaderas,und,18,150,,
 Pepinillos (frasco),Picaderas,und,18,180,,
 Chocolate Snickers,Picaderas,und,18,60,,Snickers
-Chocolate M&M's,Picaderas,und,18,70,,M&M's
+Chocolate M&M's,Picaderas,und,18,70,,M&M's,licoreria/chocolate-m-y-m-s.webp
 Chicle Trident,Picaderas,und,18,40,,Trident
 Caramelos de menta (paquete),Picaderas,und,18,25,,
 Gomitas (funda),Picaderas,und,18,50,,

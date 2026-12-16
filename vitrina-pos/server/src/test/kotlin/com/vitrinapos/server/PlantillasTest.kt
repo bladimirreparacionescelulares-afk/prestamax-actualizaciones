@@ -50,6 +50,32 @@ class PlantillasTest {
     }
 
     @Test
+    fun fotosDeLasPlantillas() {
+        // Columna opcional "foto" (al final): {tipo}/{slug}.webp dentro de plantillas/fotos/ (de Open Food Facts).
+        val dir = File(Plantillas::class.java.getResource("/plantillas/fotos")!!.toURI())
+        val files = dir.walkTopDown().filter { it.isFile }.toList()
+        assertTrue(files.all { it.extension == "webp" || it.name == "CREDITOS.txt" }, "en fotos/ solo hay webp: ${files.filter { it.extension != "webp" && it.name != "CREDITOS.txt" }}")
+        files.filter { it.extension == "webp" }.forEach { assertTrue(it.length() in 1..40 * 1024, "${it.name} pesa ${it.length()} bytes") }
+        var used = 0
+        for (k in ProductTemplates.kinds) {
+            val text = Plantillas::class.java.getResource("/plantillas/${k.id}.csv")?.readText() ?: continue
+            val rows = Sheets.readText(text.removePrefix("﻿").lines().filter { it.isNotBlank() && !it.trimStart().startsWith("#") }.joinToString("\n"), ',')
+            val col = rows.first().indexOfFirst { it.trim() == "foto" }
+            if (col < 0) continue
+            assertEquals(rows.first().size - 1, col, "${k.id}: foto va al final")
+            for (r in rows.drop(1)) {
+                val foto = r.getOrNull(col)?.trim().orEmpty()
+                if (foto.isEmpty()) continue
+                assertTrue(Regex("[a-z]+/[a-z0-9-]+\\.webp").matches(foto), "${k.id}: foto con nombre raro: $foto")
+                assertTrue(File(dir, foto).isFile, "${k.id}: no existe la foto $foto (${r.firstOrNull()})")
+                used++
+            }
+        }
+        assertTrue(used > 0, "alguna plantilla trae fotos")
+        assertTrue(Plantillas::class.java.getResource("/plantillas/fotos/CREDITOS.txt")!!.readText().contains("CC BY-SA"))
+    }
+
+    @Test
     fun revisionDeUnaPlantillaMala() {
         val bad = "﻿# precios de referencia, revisar\nnombre,categoria,unidad,itbis,precio,codigo\nArroz,Víveres,und,exento,40,\narroz,Víveres,und,exento,40,\nJabón,,und,18,-5,7460000000001\nCloro,Limpieza,cubeta,12,,\n\"Salsa, grande\",Condimentos,und,18,45,4006381333931\n"
         val (t, problems) = ProductTemplates.parseCsv("x", "Prueba", bad)

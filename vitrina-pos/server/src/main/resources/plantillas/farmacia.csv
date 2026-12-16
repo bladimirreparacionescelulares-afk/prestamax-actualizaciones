@@ -6,7 +6,8 @@
 # Medicamentos exentos de ITBIS; cosméticos, higiene y otros productos con 18 %. No incluye medicamentos controlados.
 # Los medicamentos van por principio activo, concentración y forma; las marcas conocidas van con su marca.
 # Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
-nombre,categoria,unidad,itbis,precio,codigo,marca
+# foto: opcional, la foto del producto en fotos/ (de Open Food Facts, licencia CC BY-SA); vacía o sin poner = sin foto.
+nombre,categoria,unidad,itbis,precio,codigo,marca,foto
 Acetaminofén 500 mg (tableta),Dolor y fiebre,und,exento,5,,
 Acetaminofén 500 mg (caja de 100),Dolor y fiebre,und,exento,350,,
 Acetaminofén 650 mg (tableta),Dolor y fiebre,und,exento,7,,
@@ -90,8 +91,8 @@ Simeticona gotas,Estómago y digestión,und,exento,250,,
 Simeticona 80 mg (tableta),Estómago y digestión,und,exento,10,,
 Loperamida 2 mg (tableta),Estómago y digestión,und,exento,10,,
 Sales de rehidratación oral (sobre),Estómago y digestión,und,exento,35,,
-Electrolit (botella),Estómago y digestión,und,18,120,,Electrolit
-Pedialyte (botella),Estómago y digestión,und,exento,250,,Pedialyte
+Electrolit (botella),Estómago y digestión,und,18,120,,Electrolit,farmacia/electrolit-botella.webp
+Pedialyte (botella),Estómago y digestión,und,exento,250,,Pedialyte,farmacia/pedialyte-botella.webp
 Lactulosa jarabe,Estómago y digestión,und,exento,450,,
 Bisacodilo 5 mg (tableta),Estómago y digestión,und,exento,10,,
 Leche de magnesia,Estómago y digestión,und,exento,220,,
@@ -185,7 +186,7 @@ Multivitamínico para niños jarabe,Vitaminas y suplementos,und,exento,450,,
 Centrum (frasco),Vitaminas y suplementos,und,exento,1200,,Centrum
 Ensure (lata),Vitaminas y suplementos,und,exento,1100,,Ensure
 Ensure (botella),Vitaminas y suplementos,und,exento,200,,Ensure
-Glucerna (lata),Vitaminas y suplementos,und,exento,1300,,Glucerna
+Glucerna (lata),Vitaminas y suplementos,und,exento,1300,,Glucerna,farmacia/glucerna-lata.webp
 Colágeno (frasco),Vitaminas y suplementos,und,18,900,,
 Prenatales (frasco),Vitaminas y suplementos,und,exento,700,,
 Alcohol isopropílico 16 oz,Primeros auxilios y curas,und,18,90,,
@@ -475,7 +476,7 @@ Vick 44 jarabe 120 ml,Gripe y alergia,und,exento,350,,Vick
 Vick VapoRub 50 g,Gripe y alergia,und,exento,350,,Vick
 Vick VapoRub 12 g,Gripe y alergia,und,exento,120,,Vick
 Vick pastillas (sobre),Gripe y alergia,und,exento,60,,Vick
-Halls (paquete),Gripe y alergia,und,exento,40,,Halls
+Halls (paquete),Gripe y alergia,und,exento,40,,Halls,farmacia/halls-paquete.webp
 Strepsils (caja de 16),Gripe y alergia,und,exento,350,,Strepsils
 Theraflu (sobre),Gripe y alergia,und,exento,60,,Theraflu
 NyQuil jarabe,Gripe y alergia,und,exento,650,,NyQuil
@@ -807,11 +808,11 @@ Neurobión inyectable (ampolla),Vitaminas y suplementos,und,exento,180,,Neurobi�
 Emulsión de Scott 180 ml,Vitaminas y suplementos,und,exento,450,,Scott
 Emulsión de Scott 360 ml,Vitaminas y suplementos,und,exento,750,,Scott
 Caltrate 600 + D (frasco),Vitaminas y suplementos,und,exento,850,,Caltrate
-Ensure Advance (lata),Vitaminas y suplementos,und,exento,1350,,Ensure
+Ensure Advance (lata),Vitaminas y suplementos,und,exento,1350,,Ensure,farmacia/ensure-advance-lata.webp
 Ensure Plus (botella),Vitaminas y suplementos,und,exento,220,,Ensure
 PediaSure (lata),Vitaminas y suplementos,und,exento,1400,,PediaSure
 PediaSure (botella),Vitaminas y suplementos,und,exento,220,,PediaSure
-Sustagen (lata),Vitaminas y suplementos,und,exento,950,,Sustagen
+Sustagen (lata),Vitaminas y suplementos,und,exento,950,,Sustagen,farmacia/sustagen-lata.webp
 Bebida energética sin azúcar en polvo (sobre),Vitaminas y suplementos,und,18,40,,
 Barra de proteína,Vitaminas y suplementos,und,18,150,,
 Creatina 300 g,Vitaminas y suplementos,und,18,1500,,
@@ -1084,7 +1085,7 @@ Fórmula hipoalergénica (lata),Bebé y mamá,und,exento,,,
 Cereal Gerber arroz,Bebé y mamá,und,exento,250,,Gerber
 Cereal Gerber avena,Bebé y mamá,und,exento,250,,Gerber
 Cereal Cerelac,Bebé y mamá,und,exento,300,,Cerelac
-Compota Gerber manzana,Bebé y mamá,und,18,70,,Gerber
+Compota Gerber manzana,Bebé y mamá,und,18,70,,Gerber,farmacia/compota-gerber-manzana.webp
 Compota Gerber pera,Bebé y mamá,und,18,70,,Gerber
 Compota Gerber guineo,Bebé y mamá,und,18,70,,Gerber
 Compota Gerber mixta,Bebé y mamá,und,18,70,,Gerber

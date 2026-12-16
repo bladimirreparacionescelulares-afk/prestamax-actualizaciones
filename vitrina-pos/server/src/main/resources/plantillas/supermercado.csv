@@ -7,7 +7,8 @@
 # ITBIS: canasta básica exenta (arroz, granos, harina, sal, leche, huevos, quesos, carnes, pollo, pescado, frutas, víveres, pan común);
 # 16 %: azúcar, aceites y grasas, café, chocolate, yogurt, mantequilla y margarina; lo demás 18 %. Medicinas de venta libre: exento.
 # Las líneas que empiezan con # no se leen. Se puede abrir y cambiar en Excel (guardar como CSV UTF-8).
-nombre,categoria,unidad,itbis,precio,codigo,marca
+# foto: opcional, la foto del producto en fotos/ (de Open Food Facts, licencia CC BY-SA); vacía o sin poner = sin foto.
+nombre,categoria,unidad,itbis,precio,codigo,marca,foto
 Arroz selecto (libra),Arroz y granos,libra,exento,40,,
 Arroz premium (libra),Arroz y granos,libra,exento,48,,
 Arroz de segunda (libra),Arroz y granos,libra,exento,35,,
@@ -73,11 +74,11 @@ Habichuelas rojas La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
 Habichuelas rojas La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
 Habichuelas negras La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
 Habichuelas negras La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
-Habichuelas blancas La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
+Habichuelas blancas La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa,supermercado/habichuelas-blancas-la-famosa-15-oz.webp
 Habichuelas blancas La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
 Habichuelas pintas La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
 Habichuelas pintas La Famosa 29 oz,Arroz y granos,und,exento,135,,La Famosa
-Guandules verdes La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa
+Guandules verdes La Famosa 15 oz,Arroz y granos,und,exento,75,,La Famosa,supermercado/guandules-verdes-la-famosa-15-oz.webp
 Guandules con coco La Famosa 15 oz,Arroz y granos,und,exento,85,,La Famosa
 Garbanzos La Famosa 15 oz,Arroz y granos,und,exento,80,,La Famosa
 Lentejas La Famosa 15 oz,Arroz y granos,und,exento,80,,La Famosa
@@ -125,7 +126,7 @@ Polvo de hornear Royal 8 oz,"Harinas, azúcar y repostería",und,18,210,,Royal
 Polvo de hornear (sobre),"Harinas, azúcar y repostería",und,18,20,,
 Levadura seca (sobre),"Harinas, azúcar y repostería",und,18,30,,
 Levadura seca 1 lb,"Harinas, azúcar y repostería",und,18,350,,
-Maicena 14 oz,"Harinas, azúcar y repostería",und,18,95,,Maizena
+Maicena 14 oz,"Harinas, azúcar y repostería",und,18,95,,Maizena,supermercado/maicena-14-oz.webp
 Maicena (sobre),"Harinas, azúcar y repostería",und,18,20,,Maizena
 Maicena de vainilla (sobre),"Harinas, azúcar y repostería",und,18,25,,Maizena
 Maicena de chocolate (sobre),"Harinas, azúcar y repostería",und,18,25,,Maizena
@@ -156,10 +157,10 @@ Mezcla para panqueques 16 oz,"Harinas, azúcar y repostería",und,18,160,,
 Suspiro listo (frasco),"Harinas, azúcar y repostería",und,18,220,,
 Betún de chocolate (frasco),"Harinas, azúcar y repostería",und,18,230,,Betty Crocker
 Betún de vainilla (frasco),"Harinas, azúcar y repostería",und,18,230,,Betty Crocker
-Gelatina de fresa (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
+Gelatina de fresa (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O,supermercado/gelatina-de-fresa-caja.webp
 Gelatina de uva (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
 Gelatina de limón (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
-Gelatina de cereza (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
+Gelatina de cereza (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O,supermercado/gelatina-de-cereza-caja.webp
 Gelatina de piña (caja),"Harinas, azúcar y repostería",und,18,45,,Jell-O
 Gelatina sin sabor (sobre),"Harinas, azúcar y repostería",und,18,35,,Knox
 Gelatina en polvo (sobre),"Harinas, azúcar y repostería",und,18,25,,
@@ -246,7 +247,7 @@ Sopa instantánea Maruchan picante,Pastas y sopas,und,18,45,,Maruchan
 Sopa instantánea en vaso Maruchan,Pastas y sopas,und,18,65,,Maruchan
 Sopa instantánea Nissin pollo,Pastas y sopas,und,18,45,,Nissin
 Sopa instantánea Ramen (paquete de 6),Pastas y sopas,und,18,250,,
-Sopa Maggi de pollo con fideos (sobre),Pastas y sopas,und,18,45,,Maggi
+Sopa Maggi de pollo con fideos (sobre),Pastas y sopas,und,18,45,,Maggi,supermercado/sopa-maggi-de-pollo-con-fideos-sobre.webp
 Sopa Maggi de res con vegetales (sobre),Pastas y sopas,und,18,45,,Maggi
 Sopa Maggi de costilla (sobre),Pastas y sopas,und,18,45,,Maggi
 Sopa Maggi de pollo con estrellitas (sobre),Pastas y sopas,und,18,45,,Maggi
@@ -258,7 +259,7 @@ Sopa Knorr crema de espárragos (sobre),Pastas y sopas,und,18,55,,Knorr
 Sopa de cebolla (sobre),Pastas y sopas,und,18,55,,
 Sopa Campbell's crema de pollo 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
 Sopa Campbell's crema de champiñones 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
-Sopa Campbell's de tomate 10.5 oz,Pastas y sopas,und,18,120,,Campbell's
+Sopa Campbell's de tomate 10.5 oz,Pastas y sopas,und,18,120,,Campbell's,supermercado/sopa-campbell-s-de-tomate-10-5-oz.webp
 Sopa Campbell's de pollo con fideos 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
 Sopa Campbell's de vegetales 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
 Sopa Campbell's crema de apio 10.5 oz,Pastas y sopas,und,18,130,,Campbell's
@@ -340,7 +341,7 @@ Frijoles refritos La Costeña,Enlatados y conservas,und,18,110,,La Costeña
 Coctel de frutas (lata),Enlatados y conservas,und,18,150,,
 Coctel de frutas Del Monte 15 oz,Enlatados y conservas,und,18,175,,Del Monte
 Melocotones en almíbar (lata),Enlatados y conservas,und,18,150,,
-Melocotones en almíbar Del Monte 15 oz,Enlatados y conservas,und,18,175,,Del Monte
+Melocotones en almíbar Del Monte 15 oz,Enlatados y conservas,und,18,175,,Del Monte,supermercado/melocotones-en-almibar-del-monte-15-oz.webp
 Peras en almíbar (lata),Enlatados y conservas,und,18,160,,
 Piña en rodajas (lata),Enlatados y conservas,und,18,140,,
 Piña en trozos (lata),Enlatados y conservas,und,18,140,,
@@ -375,7 +376,7 @@ Mondongo (lata),Enlatados y conservas,und,18,190,,
 Cocido español (lata),Enlatados y conservas,und,18,230,,
 Lentejas guisadas (lata),Enlatados y conservas,und,18,110,,
 Garbanzos guisados (lata),Enlatados y conservas,und,18,120,,
-Aceite Crisol de soya 16 oz,"Aceites, salsas y condimentos",und,16,150,,Crisol
+Aceite Crisol de soya 16 oz,"Aceites, salsas y condimentos",und,16,150,,Crisol,supermercado/aceite-crisol-de-soya-16-oz.webp
 Aceite Crisol de soya 32 oz,"Aceites, salsas y condimentos",und,16,270,,Crisol
 Aceite Crisol de soya 48 oz,"Aceites, salsas y condimentos",und,16,390,,Crisol
 Aceite Crisol de soya 1 galón,"Aceites, salsas y condimentos",und,16,950,,Crisol
@@ -383,7 +384,7 @@ Aceite Crisol de maíz 32 oz,"Aceites, salsas y condimentos",und,16,330,,Crisol
 Aceite Crisol de girasol 32 oz,"Aceites, salsas y condimentos",und,16,320,,Crisol
 Aceite Crisol de canola 32 oz,"Aceites, salsas y condimentos",und,16,330,,Crisol
 Aceite Mazola de maíz 16 oz,"Aceites, salsas y condimentos",und,16,190,,Mazola
-Aceite Mazola de maíz 32 oz,"Aceites, salsas y condimentos",und,16,330,,Mazola
+Aceite Mazola de maíz 32 oz,"Aceites, salsas y condimentos",und,16,330,,Mazola,supermercado/aceite-mazola-de-maiz-32-oz.webp
 Aceite Mazola de maíz 1 galón,"Aceites, salsas y condimentos",und,16,1150,,Mazola
 Aceite Mazola de canola 32 oz,"Aceites, salsas y condimentos",und,16,320,,Mazola
 Aceite Wesson vegetal 48 oz,"Aceites, salsas y condimentos",und,16,420,,Wesson
@@ -394,7 +395,7 @@ Aceite (pote de libra),"Aceites, salsas y condimentos",libra,16,120,,
 Aceite de oliva extra virgen Goya 500 ml,"Aceites, salsas y condimentos",und,16,450,,Goya
 Aceite de oliva extra virgen Goya 1 L,"Aceites, salsas y condimentos",und,16,820,,Goya
 Aceite de oliva Carbonell 500 ml,"Aceites, salsas y condimentos",und,16,520,,Carbonell
-Aceite de oliva Carbonell 1 L,"Aceites, salsas y condimentos",und,16,950,,Carbonell
+Aceite de oliva Carbonell 1 L,"Aceites, salsas y condimentos",und,16,950,,Carbonell,supermercado/aceite-de-oliva-carbonell-1-l.webp
 Aceite de oliva Borges 500 ml,"Aceites, salsas y condimentos",und,16,490,,Borges
 Aceite de oliva Bertolli 500 ml,"Aceites, salsas y condimentos",und,16,540,,Bertolli
 Aceite de oliva extra virgen 250 ml,"Aceites, salsas y condimentos",und,16,260,,
@@ -411,7 +412,7 @@ Vinagre blanco 1 galón,"Aceites, salsas y condimentos",und,18,200,,
 Vinagre de manzana 16 oz,"Aceites, salsas y condimentos",und,18,110,,
 Vinagre balsámico 250 ml,"Aceites, salsas y condimentos",und,18,320,,
 Vinagre de vino tinto 16 oz,"Aceites, salsas y condimentos",und,18,150,,
-Salsa de tomate Victorina 8 oz,"Aceites, salsas y condimentos",und,18,40,,Victorina
+Salsa de tomate Victorina 8 oz,"Aceites, salsas y condimentos",und,18,40,,Victorina,supermercado/salsa-de-tomate-victorina-8-oz.webp
 Salsa de tomate Victorina 15 oz,"Aceites, salsas y condimentos",und,18,70,,Victorina
 Pasta de tomate Victorina 4 oz,"Aceites, salsas y condimentos",und,18,30,,Victorina
 Pasta de tomate Victorina 8 oz,"Aceites, salsas y condimentos",und,18,55,,Victorina
@@ -440,7 +441,7 @@ Mayonesa Hellmann's 15 oz,"Aceites, salsas y condimentos",und,18,240,,Hellmann's
 Mayonesa Hellmann's 30 oz,"Aceites, salsas y condimentos",und,18,420,,Hellmann's
 Mayonesa Hellmann's light 15 oz,"Aceites, salsas y condimentos",und,18,250,,Hellmann's
 Mayonesa McCormick 14 oz,"Aceites, salsas y condimentos",und,18,230,,McCormick
-Mayonesa Baldom 16 oz,"Aceites, salsas y condimentos",und,18,190,,Baldom
+Mayonesa Baldom 16 oz,"Aceites, salsas y condimentos",und,18,190,,Baldom,supermercado/mayonesa-baldom-16-oz.webp
 Mayonesa (sobrecito),"Aceites, salsas y condimentos",und,18,8,,
 Mostaza 8 oz,"Aceites, salsas y condimentos",und,18,75,,
 Mostaza French's 14 oz,"Aceites, salsas y condimentos",und,18,160,,French's
@@ -538,8 +539,8 @@ Huevos (cartón de 15),Lácteos y huevos,und,exento,145,,
 Huevos de color (docena),Lácteos y huevos,und,exento,150,,
 Huevos orgánicos (docena),Lácteos y huevos,und,exento,260,,
 Huevos de codorniz (paquete),Lácteos y huevos,und,exento,120,,
-Leche entera Rica 1 L,Lácteos y huevos,und,exento,95,,Rica
-Leche descremada Rica 1 L,Lácteos y huevos,und,exento,95,,Rica
+Leche entera Rica 1 L,Lácteos y huevos,und,exento,95,,Rica,supermercado/leche-entera-rica-1-l.webp
+Leche descremada Rica 1 L,Lácteos y huevos,und,exento,95,,Rica,supermercado/leche-descremada-rica-1-l.webp
 Leche semidescremada Rica 1 L,Lácteos y huevos,und,exento,95,,Rica
 Leche deslactosada Rica 1 L,Lácteos y huevos,und,exento,110,,Rica
 Leche deslactosada descremada Rica 1 L,Lácteos y huevos,und,exento,115,,Rica
@@ -559,11 +560,11 @@ Leche de almendra 32 oz,Lácteos y huevos,und,exento,280,,Silk
 Leche de soya 32 oz,Lácteos y huevos,und,exento,260,,Silk
 Leche de avena 32 oz,Lácteos y huevos,und,exento,290,,
 Leche de coco para beber 32 oz,Lácteos y huevos,und,exento,290,,
-Leche evaporada Carnation (lata),Lácteos y huevos,und,exento,75,,Carnation
+Leche evaporada Carnation (lata),Lácteos y huevos,und,exento,75,,Carnation,supermercado/leche-evaporada-carnation-lata.webp
 Leche evaporada Carnation light (lata),Lácteos y huevos,und,exento,80,,Carnation
 Leche evaporada Milnor (lata),Lácteos y huevos,und,exento,70,,
 Leche evaporada (lata),Lácteos y huevos,und,exento,70,,
-Leche condensada La Lechera (lata),Lácteos y huevos,und,exento,120,,Nestlé
+Leche condensada La Lechera (lata),Lácteos y huevos,und,exento,120,,Nestlé,supermercado/leche-condensada-la-lechera-lata.webp
 Leche condensada (lata),Lácteos y huevos,und,exento,100,,
 Leche condensada La Lechera (sobre),Lácteos y huevos,und,exento,40,,Nestlé
 Dulce de leche La Lechera (lata),Lácteos y huevos,und,exento,160,,Nestlé
@@ -572,7 +573,7 @@ Leche en polvo Nido (lata 800 g),Lácteos y huevos,und,exento,1100,,Nestlé
 Leche en polvo Nido (lata 1.6 kg),Lácteos y huevos,und,exento,2100,,Nestlé
 Leche en polvo Nido (sobre),Lácteos y huevos,und,exento,60,,Nestlé
 Leche en polvo Nido Fortificada 2 kg,Lácteos y huevos,und,exento,2500,,Nestlé
-Leche en polvo Milex (funda 360 g),Lácteos y huevos,und,exento,420,,Milex
+Leche en polvo Milex (funda 360 g),Lácteos y huevos,und,exento,420,,Milex,supermercado/leche-en-polvo-milex-funda-360-g.webp
 Leche en polvo Milex (lata 900 g),Lácteos y huevos,und,exento,1050,,Milex
 Leche en polvo Milex Kinder 1+ 900 g,Lácteos y huevos,und,exento,1250,,Milex
 Leche en polvo Milex (sobre),Lácteos y huevos,und,exento,55,,Milex
@@ -583,7 +584,7 @@ Leche en polvo descremada Anchor 400 g,Lácteos y huevos,und,exento,480,,Anchor
 Leche en polvo Carnation Klim 800 g,Lácteos y huevos,und,exento,1050,,Klim
 Leche en polvo (libra),Lácteos y huevos,libra,exento,300,,
 Crema de leche (caja),Lácteos y huevos,und,exento,85,,
-Crema de leche Nestlé 300 g,Lácteos y huevos,und,exento,120,,Nestlé
+Crema de leche Nestlé 300 g,Lácteos y huevos,und,exento,120,,Nestlé,supermercado/crema-de-leche-nestle-300-g.webp
 Crema batida en aerosol,Lácteos y huevos,und,18,280,,
 Crema agria 8 oz,Lácteos y huevos,und,18,160,,
 Leche chocolatada Rica 1/2 L,Lácteos y huevos,und,18,60,,Rica
@@ -618,10 +619,10 @@ Yogurt griego de fresa (vaso),Lácteos y huevos,und,16,95,,
 Yogurt griego natural 32 oz,Lácteos y huevos,und,16,420,,
 Yogurt natural sin azúcar 32 oz,Lácteos y huevos,und,16,330,,
 Yogurt con cereal (vaso),Lácteos y huevos,und,16,90,,
-Mantequilla Rica 1 lb,Lácteos y huevos,und,16,260,,Rica
+Mantequilla Rica 1 lb,Lácteos y huevos,und,16,260,,Rica,supermercado/mantequilla-rica-1-lb.webp
 Mantequilla Rica con sal (barra),Lácteos y huevos,und,16,90,,Rica
 Mantequilla Rica sin sal (barra),Lácteos y huevos,und,16,90,,Rica
-Mantequilla Anchor 1/2 lb,Lácteos y huevos,und,16,240,,Anchor
+Mantequilla Anchor 1/2 lb,Lácteos y huevos,und,16,240,,Anchor,supermercado/mantequilla-anchor-1-2-lb.webp
 Mantequilla Anchor con sal 1 lb,Lácteos y huevos,und,16,450,,Anchor
 Mantequilla Kerrygold 8 oz,Lácteos y huevos,und,16,380,,Kerrygold
 Mantequilla (barra),Lácteos y huevos,und,16,90,,
@@ -1279,27 +1280,27 @@ Dulce de leche untable (frasco),Desayuno y cereales,und,18,220,,
 Miel para panqueques (frasco),Desayuno y cereales,und,18,180,,
 Tortitas de arroz (paquete),Desayuno y cereales,und,18,150,,
 Pan de avena (paquete),Desayuno y cereales,und,18,160,,
-Cereal Corn Flakes (caja),Desayuno y cereales,und,18,280,,Kellogg's
-Cereal Corn Flakes grande (caja),Desayuno y cereales,und,18,420,,Kellogg's
+Cereal Corn Flakes (caja),Desayuno y cereales,und,18,280,,Kellogg's,supermercado/cereal-corn-flakes-caja.webp
+Cereal Corn Flakes grande (caja),Desayuno y cereales,und,18,420,,Kellogg's,supermercado/cereal-corn-flakes-grande-caja.webp
 Cereal Zucaritas (caja),Desayuno y cereales,und,18,300,,Kellogg's
-Cereal Froot Loops (caja),Desayuno y cereales,und,18,320,,Kellogg's
+Cereal Froot Loops (caja),Desayuno y cereales,und,18,320,,Kellogg's,supermercado/cereal-froot-loops-caja.webp
 Cereal Choco Krispis (caja),Desayuno y cereales,und,18,320,,Kellogg's
-Cereal Special K (caja),Desayuno y cereales,und,18,380,,Kellogg's
-Cereal All-Bran (caja),Desayuno y cereales,und,18,360,,Kellogg's
-Cereal Rice Krispies (caja),Desayuno y cereales,und,18,310,,Kellogg's
+Cereal Special K (caja),Desayuno y cereales,und,18,380,,Kellogg's,supermercado/cereal-special-k-caja.webp
+Cereal All-Bran (caja),Desayuno y cereales,und,18,360,,Kellogg's,supermercado/cereal-all-bran-caja.webp
+Cereal Rice Krispies (caja),Desayuno y cereales,und,18,310,,Kellogg's,supermercado/cereal-rice-krispies-caja.webp
 Cereal Corn Pops (caja),Desayuno y cereales,und,18,320,,Kellogg's
 Cereal Apple Jacks (caja),Desayuno y cereales,und,18,320,,Kellogg's
-Cereal Raisin Bran (caja),Desayuno y cereales,und,18,340,,Kellogg's
-Cereal Crunchy Nut (caja),Desayuno y cereales,und,18,360,,Kellogg's
+Cereal Raisin Bran (caja),Desayuno y cereales,und,18,340,,Kellogg's,supermercado/cereal-raisin-bran-caja.webp
+Cereal Crunchy Nut (caja),Desayuno y cereales,und,18,360,,Kellogg's,supermercado/cereal-crunchy-nut-caja.webp
 Cereal Cheerios (caja),Desayuno y cereales,und,18,330,,General Mills
 Cereal Cheerios miel y nueces (caja),Desayuno y cereales,und,18,350,,General Mills
 Cereal Lucky Charms (caja),Desayuno y cereales,und,18,360,,General Mills
 Cereal Cinnamon Toast Crunch (caja),Desayuno y cereales,und,18,360,,General Mills
 Cereal Trix (caja),Desayuno y cereales,und,18,340,,General Mills
 Cereal Cocoa Puffs (caja),Desayuno y cereales,und,18,340,,General Mills
-Cereal Chocapic (caja),Desayuno y cereales,und,18,300,,Nestlé
+Cereal Chocapic (caja),Desayuno y cereales,und,18,300,,Nestlé,supermercado/cereal-chocapic-caja.webp
 Cereal Nesquik cereal (caja),Desayuno y cereales,und,18,300,,Nestlé
-Cereal Fitness (caja),Desayuno y cereales,und,18,340,,Nestlé
+Cereal Fitness (caja),Desayuno y cereales,und,18,340,,Nestlé,supermercado/cereal-fitness-caja.webp
 Cereal Cap'n Crunch (caja),Desayuno y cereales,und,18,330,,Quaker
 Cereal Quaker Oatmeal Squares (caja),Desayuno y cereales,und,18,360,,Quaker
 Cereal de chocolate (caja),Desayuno y cereales,und,18,300,,
@@ -1327,7 +1328,7 @@ Cereal Frosted Flakes (caja grande),Desayuno y cereales,und,18,450,,Kellogg's
 Cereal Granola Kellogg's (caja),Desayuno y cereales,und,18,360,,Kellogg's
 Cereal Corn Flakes (bolsa 500 g),Desayuno y cereales,und,18,260,,
 Cereal Zucaritas (caja grande),Desayuno y cereales,und,18,450,,Kellogg's
-Cereal Chocapic (caja grande),Desayuno y cereales,und,18,420,,Nestlé
+Cereal Chocapic (caja grande),Desayuno y cereales,und,18,420,,Nestlé,supermercado/cereal-chocapic-caja-grande.webp
 Cereal infantil Nestlé Estrellitas (caja),Desayuno y cereales,und,18,300,,Nestlé
 Cereal sin azúcar (caja),Desayuno y cereales,und,18,330,,
 Café Santo Domingo 1 lb,"Café, té y chocolate",und,16,400,,Santo Domingo
@@ -1375,7 +1376,7 @@ Chocolate en barra (paquete),"Café, té y chocolate",und,16,120,,
 Chocolate en polvo 400 g,"Café, té y chocolate",und,16,250,,
 Cacao en polvo (sobre),"Café, té y chocolate",und,16,45,,
 Cacao puro en polvo 8 oz,"Café, té y chocolate",und,16,260,,
-Nesquik chocolate 400 g,"Café, té y chocolate",und,16,290,,Nestlé
+Nesquik chocolate 400 g,"Café, té y chocolate",und,16,290,,Nestlé,supermercado/nesquik-chocolate-400-g.webp
 Nesquik chocolate 800 g,"Café, té y chocolate",und,16,520,,Nestlé
 Nesquik fresa 400 g,"Café, té y chocolate",und,16,290,,Nestlé
 Milo 400 g,"Café, té y chocolate",und,16,330,,Nestlé
@@ -1404,18 +1405,18 @@ Té Twinings Earl Grey (caja),"Café, té y chocolate",und,18,330,,Twinings
 Té chai (caja),"Café, té y chocolate",und,18,260,,
 Té moringa (caja),"Café, té y chocolate",und,18,180,,
 Jengibre en polvo para té (sobre),"Café, té y chocolate",und,18,30,,
-Galletas Club Social (paquete),Galletas,und,18,25,,Club Social
+Galletas Club Social (paquete),Galletas,und,18,25,,Club Social,supermercado/galletas-club-social-paquete.webp
 Galletas Club Social (caja de 9),Galletas,und,18,200,,Club Social
-Galletas Club Social integral (paquete),Galletas,und,18,25,,Club Social
+Galletas Club Social integral (paquete),Galletas,und,18,25,,Club Social,supermercado/galletas-club-social-integral-paquete.webp
 Galletas Club Social integral (caja),Galletas,und,18,210,,Club Social
-Galletas Oreo (paquete),Galletas,und,18,45,,Oreo
+Galletas Oreo (paquete),Galletas,und,18,45,,Oreo,supermercado/galletas-oreo-paquete.webp
 Galletas Oreo (paquete familiar),Galletas,und,18,180,,Oreo
 Galletas Oreo doble crema (paquete),Galletas,und,18,210,,Oreo
 Galletas Oreo de fresa (paquete),Galletas,und,18,50,,Oreo
-Galletas Oreo Golden (paquete),Galletas,und,18,180,,Oreo
-Galletas Ritz (paquete),Galletas,und,18,45,,Ritz
+Galletas Oreo Golden (paquete),Galletas,und,18,180,,Oreo,supermercado/galletas-oreo-golden-paquete.webp
+Galletas Ritz (paquete),Galletas,und,18,45,,Ritz,supermercado/galletas-ritz-paquete.webp
 Galletas Ritz (caja 13.7 oz),Galletas,und,18,260,,Ritz
-Galletas Chips Ahoy (paquete),Galletas,und,18,55,,Chips Ahoy
+Galletas Chips Ahoy (paquete),Galletas,und,18,55,,Chips Ahoy,supermercado/galletas-chips-ahoy-paquete.webp
 Galletas Chips Ahoy (paquete familiar),Galletas,und,18,260,,Chips Ahoy
 Galletas Hatuey (paquete),Galletas,und,18,30,,Hatuey
 Galletas Hatuey (caja),Galletas,und,18,220,,Hatuey
@@ -1428,8 +1429,8 @@ Galletas Saltine Premium 16 oz,Galletas,und,18,240,,Nabisco
 Galletas María (paquete),Galletas,und,18,45,,
 Galletas María Gamesa (paquete),Galletas,und,18,60,,Gamesa
 Galletas María Gamesa (rollo grande),Galletas,und,18,110,,Gamesa
-Galletas Emperador de chocolate (paquete),Galletas,und,18,55,,Gamesa
-Galletas Emperador de vainilla (paquete),Galletas,und,18,55,,Gamesa
+Galletas Emperador de chocolate (paquete),Galletas,und,18,55,,Gamesa,supermercado/galletas-emperador-de-chocolate-paquete.webp
+Galletas Emperador de vainilla (paquete),Galletas,und,18,55,,Gamesa,supermercado/galletas-emperador-de-vainilla-paquete.webp
 Galletas Marías de leche (paquete),Galletas,und,18,50,,
 Galletas de mantequilla (paquete),Galletas,und,18,35,,
 Galletas de mantequilla danesas (lata),Galletas,und,18,450,,
@@ -1469,7 +1470,7 @@ Galletas Goldfish (bolsa),Galletas,und,18,220,,Goldfish
 Galletas Ritz Bits de queso,Galletas,und,18,210,,Ritz
 Galletas Ritz con mantequilla de maní (paquete),Galletas,und,18,45,,Ritz
 Galletas Club Social de queso (paquete),Galletas,und,18,25,,Club Social
-Galletas Mini Oreo (funda),Galletas,und,18,50,,Oreo
+Galletas Mini Oreo (funda),Galletas,und,18,50,,Oreo,supermercado/galletas-mini-oreo-funda.webp
 Barquillos (paquete),Galletas,und,18,60,,
 Barquillos de chocolate (lata),Galletas,und,18,330,,
 Galletas surtidas (lata),Galletas,und,18,380,,
@@ -1477,10 +1478,10 @@ Galletas de navidad (lata),Galletas,und,18,450,,
 Galletas Oreo Mint (paquete familiar),Galletas,und,18,190,,Oreo
 Galletas Oreo Thins (caja),Galletas,und,18,220,,Oreo
 Galletas Chips Ahoy Chewy (paquete),Galletas,und,18,270,,Chips Ahoy
-Galletas Ritz Crackers sándwich de queso (paquete),Galletas,und,18,45,,Ritz
+Galletas Ritz Crackers sándwich de queso (paquete),Galletas,und,18,45,,Ritz,supermercado/galletas-ritz-crackers-sandwich-de-queso-paquete.webp
 Galletas Club Social de orégano (paquete),Galletas,und,18,25,,Club Social
 Galletas Hatuey integrales (paquete),Galletas,und,18,35,,Hatuey
-Galletas Gamesa Marías (paquete familiar),Galletas,und,18,180,,Gamesa
+Galletas Gamesa Marías (paquete familiar),Galletas,und,18,180,,Gamesa,supermercado/galletas-gamesa-marias-paquete-familiar.webp
 Galletas Cremosas de fresa (paquete),Galletas,und,18,35,,
 Galletas Tostitas (paquete),Galletas,und,18,35,,
 Galletas de soda integrales (paquete),Galletas,und,18,55,,
@@ -1499,13 +1500,13 @@ Galletas Export Soda integral (paquete),Galletas,und,18,35,,Export Soda
 Chocolate en barra (unidad),Dulces y chocolates,und,18,50,,
 Chocolate Hershey's (unidad),Dulces y chocolates,und,18,70,,Hershey's
 Chocolate Hershey's con almendras (unidad),Dulces y chocolates,und,18,80,,Hershey's
-Chocolate Hershey's Cookies 'n' Creme (unidad),Dulces y chocolates,und,18,80,,Hershey's
+Chocolate Hershey's Cookies 'n' Creme (unidad),Dulces y chocolates,und,18,80,,Hershey's,supermercado/chocolate-hershey-s-cookies-n-creme-unidad.webp
 Chocolate Hershey's Kisses (funda),Dulces y chocolates,und,18,260,,Hershey's
 Chocolate Snickers (unidad),Dulces y chocolates,und,18,75,,Snickers
 Chocolate Snickers (paquete 6),Dulces y chocolates,und,18,380,,Snickers
-Chocolate M&M's (funda),Dulces y chocolates,und,18,75,,M&M's
+Chocolate M&M's (funda),Dulces y chocolates,und,18,75,,M&M's,supermercado/chocolate-m-y-m-s-funda.webp
 Chocolate M&M's de maní (funda),Dulces y chocolates,und,18,75,,M&M's
-Chocolate M&M's (funda familiar),Dulces y chocolates,und,18,380,,M&M's
+Chocolate M&M's (funda familiar),Dulces y chocolates,und,18,380,,M&M's,supermercado/chocolate-m-y-m-s-funda-familiar.webp
 Chocolate Kit Kat (unidad),Dulces y chocolates,und,18,75,,Kit Kat
 Chocolate Twix (unidad),Dulces y chocolates,und,18,75,,Twix
 Chocolate Milky Way (unidad),Dulces y chocolates,und,18,70,,Milky Way
@@ -1525,8 +1526,8 @@ Chocolate Munné en barra (unidad),Dulces y chocolates,und,18,60,,Munné
 Chocolate oscuro 70% (barra),Dulces y chocolates,und,18,180,,
 Chocolate blanco (barra),Dulces y chocolates,und,18,90,,
 Chocolate Milka (barra),Dulces y chocolates,und,18,190,,Milka
-Chocolate Kinder Bueno (unidad),Dulces y chocolates,und,18,90,,Kinder
-Huevo Kinder Sorpresa (unidad),Dulces y chocolates,und,18,120,,Kinder
+Chocolate Kinder Bueno (unidad),Dulces y chocolates,und,18,90,,Kinder,supermercado/chocolate-kinder-bueno-unidad.webp
+Huevo Kinder Sorpresa (unidad),Dulces y chocolates,und,18,120,,Kinder,supermercado/huevo-kinder-sorpresa-unidad.webp
 Chocolate Kinder (barra),Dulces y chocolates,und,18,50,,Kinder
 Bombones (unidad),Dulces y chocolates,und,18,10,,
 Bombones surtidos (caja),Dulces y chocolates,und,18,450,,
@@ -1586,8 +1587,8 @@ Gotas de chocolate (funda),Dulces y chocolates,und,18,120,,
 Algodón de azúcar (funda),Dulces y chocolates,und,18,60,,
 Dulces surtidos para piñata (funda),Dulces y chocolates,und,18,380,,
 Dulces de menta (funda),Dulces y chocolates,und,18,90,,
-Papitas Lay's clásicas (funda pequeña),Snacks y picaderas,und,18,45,,Lay's
-Papitas Lay's clásicas (funda grande),Snacks y picaderas,und,18,180,,Lay's
+Papitas Lay's clásicas (funda pequeña),Snacks y picaderas,und,18,45,,Lay's,supermercado/papitas-lay-s-clasicas-funda-pequena.webp
+Papitas Lay's clásicas (funda grande),Snacks y picaderas,und,18,180,,Lay's,supermercado/papitas-lay-s-clasicas-funda-grande.webp
 Papitas Lay's limón (funda pequeña),Snacks y picaderas,und,18,45,,Lay's
 Papitas Lay's limón (funda grande),Snacks y picaderas,und,18,180,,Lay's
 Papitas Lay's barbacoa (funda pequeña),Snacks y picaderas,und,18,45,,Lay's
@@ -1600,16 +1601,16 @@ Papitas Ruffles originales (funda pequeña),Snacks y picaderas,und,18,50,,Ruffle
 Papitas Ruffles originales (funda grande),Snacks y picaderas,und,18,190,,Ruffles
 Doritos queso (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
 Doritos queso (funda grande),Snacks y picaderas,und,18,200,,Doritos
-Doritos Cool Ranch (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
-Doritos Cool Ranch (funda grande),Snacks y picaderas,und,18,200,,Doritos
+Doritos Cool Ranch (funda pequeña),Snacks y picaderas,und,18,50,,Doritos,supermercado/doritos-cool-ranch-funda-pequena.webp
+Doritos Cool Ranch (funda grande),Snacks y picaderas,und,18,200,,Doritos,supermercado/doritos-cool-ranch-funda-grande.webp
 Doritos picante (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
 Doritos picante (funda grande),Snacks y picaderas,und,18,200,,Doritos
 Cheetos (funda pequeña),Snacks y picaderas,und,18,45,,Cheetos
 Cheetos (funda grande),Snacks y picaderas,und,18,180,,Cheetos
-Cheetos Flamin' Hot (funda pequeña),Snacks y picaderas,und,18,50,,Cheetos
-Cheetos Flamin' Hot (funda grande),Snacks y picaderas,und,18,190,,Cheetos
-Cheetos Puffs (funda pequeña),Snacks y picaderas,und,18,45,,Cheetos
-Cheetos Puffs (funda grande),Snacks y picaderas,und,18,180,,Cheetos
+Cheetos Flamin' Hot (funda pequeña),Snacks y picaderas,und,18,50,,Cheetos,supermercado/cheetos-flamin-hot-funda-pequena.webp
+Cheetos Flamin' Hot (funda grande),Snacks y picaderas,und,18,190,,Cheetos,supermercado/cheetos-flamin-hot-funda-grande.webp
+Cheetos Puffs (funda pequeña),Snacks y picaderas,und,18,45,,Cheetos,supermercado/cheetos-puffs-funda-pequena.webp
+Cheetos Puffs (funda grande),Snacks y picaderas,und,18,180,,Cheetos,supermercado/cheetos-puffs-funda-grande.webp
 Tostitos (funda pequeña),Snacks y picaderas,und,18,60,,Tostitos
 Tostitos (funda grande),Snacks y picaderas,und,18,230,,Tostitos
 Fritos (funda pequeña),Snacks y picaderas,und,18,45,,Fritos
@@ -1632,12 +1633,12 @@ Palitos de queso (funda pequeña),Snacks y picaderas,und,18,25,,
 Palitos de queso (funda grande),Snacks y picaderas,und,18,90,,
 Maíz tostado (funda pequeña),Snacks y picaderas,und,18,25,,
 Maíz tostado (funda grande),Snacks y picaderas,und,18,90,,
-Doritos Nacho (funda pequeña),Snacks y picaderas,und,18,50,,Doritos
-Doritos Nacho (funda grande),Snacks y picaderas,und,18,200,,Doritos
+Doritos Nacho (funda pequeña),Snacks y picaderas,und,18,50,,Doritos,supermercado/doritos-nacho-funda-pequena.webp
+Doritos Nacho (funda grande),Snacks y picaderas,und,18,200,,Doritos,supermercado/doritos-nacho-funda-grande.webp
 Pringles originales 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
-Pringles crema y cebolla 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
-Pringles queso 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
-Pringles BBQ 5.2 oz,Snacks y picaderas,und,18,230,,Pringles
+Pringles crema y cebolla 5.2 oz,Snacks y picaderas,und,18,230,,Pringles,supermercado/pringles-crema-y-cebolla-5-2-oz.webp
+Pringles queso 5.2 oz,Snacks y picaderas,und,18,230,,Pringles,supermercado/pringles-queso-5-2-oz.webp
+Pringles BBQ 5.2 oz,Snacks y picaderas,und,18,230,,Pringles,supermercado/pringles-bbq-5-2-oz.webp
 Pringles pequeña (lata),Snacks y picaderas,und,18,90,,Pringles
 Maní tostado (funda),Snacks y picaderas,und,18,25,,
 Maní salado (funda),Snacks y picaderas,und,18,30,,
@@ -1667,28 +1668,28 @@ Habas fritas (funda),Snacks y picaderas,und,18,60,,
 Garbanzos tostados (funda),Snacks y picaderas,und,18,60,,
 Maní dulce (funda),Snacks y picaderas,und,18,30,,
 Trocitos de plátano picante (funda),Snacks y picaderas,und,18,35,,
-Coca-Cola lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Coca-Cola lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola,supermercado/coca-cola-lata-12-oz.webp
 Coca-Cola 8 oz vidrio,Refrescos y maltas,und,18,30,,Coca-Cola
-Coca-Cola 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola
-Coca-Cola 1 L,Refrescos y maltas,und,18,70,,Coca-Cola
-Coca-Cola 2 L,Refrescos y maltas,und,18,125,,Coca-Cola
-Coca-Cola 3 L,Refrescos y maltas,und,18,175,,Coca-Cola
+Coca-Cola 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola,supermercado/coca-cola-20-oz.webp
+Coca-Cola 1 L,Refrescos y maltas,und,18,70,,Coca-Cola,supermercado/coca-cola-1-l.webp
+Coca-Cola 2 L,Refrescos y maltas,und,18,125,,Coca-Cola,supermercado/coca-cola-2-l.webp
+Coca-Cola 3 L,Refrescos y maltas,und,18,175,,Coca-Cola,supermercado/coca-cola-3-l.webp
 Coca-Cola Sin Azúcar lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola
-Coca-Cola Sin Azúcar 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola
-Coca-Cola Sin Azúcar 2 L,Refrescos y maltas,und,18,125,,Coca-Cola
-Coca-Cola Light lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola
+Coca-Cola Sin Azúcar 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola,supermercado/coca-cola-sin-azucar-20-oz.webp
+Coca-Cola Sin Azúcar 2 L,Refrescos y maltas,und,18,125,,Coca-Cola,supermercado/coca-cola-sin-azucar-2-l.webp
+Coca-Cola Light lata 12 oz,Refrescos y maltas,und,18,50,,Coca-Cola,supermercado/coca-cola-light-lata-12-oz.webp
 Coca-Cola Light 20 oz,Refrescos y maltas,und,18,50,,Coca-Cola
-Pepsi lata 12 oz,Refrescos y maltas,und,18,50,,Pepsi
+Pepsi lata 12 oz,Refrescos y maltas,und,18,50,,Pepsi,supermercado/pepsi-lata-12-oz.webp
 Pepsi 20 oz,Refrescos y maltas,und,18,50,,Pepsi
-Pepsi 1 L,Refrescos y maltas,und,18,70,,Pepsi
-Pepsi 2 L,Refrescos y maltas,und,18,125,,Pepsi
-Pepsi 3 L,Refrescos y maltas,und,18,175,,Pepsi
+Pepsi 1 L,Refrescos y maltas,und,18,70,,Pepsi,supermercado/pepsi-1-l.webp
+Pepsi 2 L,Refrescos y maltas,und,18,125,,Pepsi,supermercado/pepsi-2-l.webp
+Pepsi 3 L,Refrescos y maltas,und,18,175,,Pepsi,supermercado/pepsi-3-l.webp
 Pepsi Zero lata 12 oz,Refrescos y maltas,und,18,50,,Pepsi
-Pepsi Zero 20 oz,Refrescos y maltas,und,18,50,,Pepsi
-Sprite lata 12 oz,Refrescos y maltas,und,18,50,,Sprite
+Pepsi Zero 20 oz,Refrescos y maltas,und,18,50,,Pepsi,supermercado/pepsi-zero-20-oz.webp
+Sprite lata 12 oz,Refrescos y maltas,und,18,50,,Sprite,supermercado/sprite-lata-12-oz.webp
 Sprite 20 oz,Refrescos y maltas,und,18,50,,Sprite
-Sprite 2 L,Refrescos y maltas,und,18,125,,Sprite
-Fanta naranja lata 12 oz,Refrescos y maltas,und,18,50,,Fanta
+Sprite 2 L,Refrescos y maltas,und,18,125,,Sprite,supermercado/sprite-2-l.webp
+Fanta naranja lata 12 oz,Refrescos y maltas,und,18,50,,Fanta,supermercado/fanta-naranja-lata-12-oz.webp
 Fanta naranja 20 oz,Refrescos y maltas,und,18,50,,Fanta
 Fanta naranja 2 L,Refrescos y maltas,und,18,125,,Fanta
 Fanta uva 20 oz,Refrescos y maltas,und,18,50,,Fanta
@@ -1697,7 +1698,7 @@ Fanta fresa 20 oz,Refrescos y maltas,und,18,50,,Fanta
 Seven Up lata 12 oz,Refrescos y maltas,und,18,50,,7Up
 Seven Up 20 oz,Refrescos y maltas,und,18,50,,7Up
 Seven Up 2 L,Refrescos y maltas,und,18,125,,7Up
-Country Club merengue 20 oz,Refrescos y maltas,und,18,40,,Country Club
+Country Club merengue 20 oz,Refrescos y maltas,und,18,40,,Country Club,supermercado/country-club-merengue-20-oz.webp
 Country Club merengue 2 L,Refrescos y maltas,und,18,100,,Country Club
 Country Club merengue lata 12 oz,Refrescos y maltas,und,18,40,,Country Club
 Country Club frambuesa 20 oz,Refrescos y maltas,und,18,40,,Country Club
@@ -1744,13 +1745,13 @@ Malta Goya 12 oz,Refrescos y maltas,und,18,60,,Goya
 Malta Polar 12 oz,Refrescos y maltas,und,18,55,,Polar
 Soda Club (agua con gas) 12 oz,Refrescos y maltas,und,18,35,,
 Coca-Cola 12 oz vidrio,Refrescos y maltas,und,18,35,,Coca-Cola
-Coca-Cola 500 ml,Refrescos y maltas,und,18,45,,Coca-Cola
-Coca-Cola 1.5 L,Refrescos y maltas,und,18,100,,Coca-Cola
-Sprite 1 L,Refrescos y maltas,und,18,70,,Sprite
-Fanta naranja 1 L,Refrescos y maltas,und,18,70,,Fanta
+Coca-Cola 500 ml,Refrescos y maltas,und,18,45,,Coca-Cola,supermercado/coca-cola-500-ml.webp
+Coca-Cola 1.5 L,Refrescos y maltas,und,18,100,,Coca-Cola,supermercado/coca-cola-1-5-l.webp
+Sprite 1 L,Refrescos y maltas,und,18,70,,Sprite,supermercado/sprite-1-l.webp
+Fanta naranja 1 L,Refrescos y maltas,und,18,70,,Fanta,supermercado/fanta-naranja-1-l.webp
 Country Club merengue 1 L,Refrescos y maltas,und,18,60,,Country Club
 Red Rock 1 L,Refrescos y maltas,und,18,60,,Red Rock
-Kola Real 1 L,Refrescos y maltas,und,18,55,,Kola Real
+Kola Real 1 L,Refrescos y maltas,und,18,55,,Kola Real,supermercado/kola-real-1-l.webp
 Refresco de limón 2 L,Refrescos y maltas,und,18,85,,
 Ginger ale 2 L,Refrescos y maltas,und,18,110,,
 Club soda 1 L,Refrescos y maltas,und,18,80,,
@@ -1766,7 +1767,7 @@ Jugo Rica de mango (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
 Jugo Rica de pera 1 L,Jugos y aguas,und,18,110,,Rica
 Jugo Rica de pera (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
 Jugo Rica de manzana 1 L,Jugos y aguas,und,18,110,,Rica
-Jugo Rica de manzana (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
+Jugo Rica de manzana (cajita 200 ml),Jugos y aguas,und,18,30,,Rica,supermercado/jugo-rica-de-manzana-cajita-200-ml.webp
 Jugo Rica de uva 1 L,Jugos y aguas,und,18,110,,Rica
 Jugo Rica de uva (cajita 200 ml),Jugos y aguas,und,18,30,,Rica
 Jugo Rica de piña 1 L,Jugos y aguas,und,18,110,,Rica
@@ -1787,7 +1788,7 @@ Jugo Rica de manzana 1/2 galón,Jugos y aguas,und,18,220,,Rica
 Néctar Jumex de mango 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
 Néctar Jumex de pera 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
 Néctar Jumex de durazno 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
-Néctar Jumex de manzana 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
+Néctar Jumex de manzana 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex,supermercado/nectar-jumex-de-manzana-11-3-oz-lata.webp
 Néctar Jumex de uva 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
 Néctar Jumex de guanábana 11.3 oz (lata),Jugos y aguas,und,18,50,,Jumex
 Néctar Kern's de mango 11.5 oz (lata),Jugos y aguas,und,18,55,,Kern's
@@ -1808,7 +1809,7 @@ Jugo V8 46 oz,Jugos y aguas,und,18,330,,V8
 Jugo de naranja natural 1/2 galón,Jugos y aguas,und,18,200,,
 Jugo de naranja natural 1/2 L,Jugos y aguas,und,18,80,,
 Jugo de limón embotellado,Jugos y aguas,und,18,90,,
-Jugo en polvo Tang (sobre),Jugos y aguas,und,18,20,,Tang
+Jugo en polvo Tang (sobre),Jugos y aguas,und,18,20,,Tang,supermercado/jugo-en-polvo-tang-sobre.webp
 Jugo en polvo Tang naranja (frasco),Jugos y aguas,und,18,280,,Tang
 Jugo en polvo Kool-Aid (sobre),Jugos y aguas,und,18,15,,Kool-Aid
 Jugo en polvo Clight (sobre),Jugos y aguas,und,18,30,,
@@ -1824,7 +1825,7 @@ Té frío Lipton limón 20 oz,Jugos y aguas,und,18,60,,Lipton
 Té frío Lipton durazno 20 oz,Jugos y aguas,und,18,60,,Lipton
 Té frío Arizona (lata),Jugos y aguas,und,18,80,,Arizona
 Té frío Nestea 1.5 L,Jugos y aguas,und,18,120,,Nestea
-Agua Planeta Azul 8 oz,Jugos y aguas,und,18,15,,Planeta Azul
+Agua Planeta Azul 8 oz,Jugos y aguas,und,18,15,,Planeta Azul,supermercado/agua-planeta-azul-8-oz.webp
 Agua Planeta Azul 16 oz,Jugos y aguas,und,18,25,,Planeta Azul
 Agua Planeta Azul 20 oz,Jugos y aguas,und,18,25,,Planeta Azul
 Agua Planeta Azul 1 L,Jugos y aguas,und,18,35,,Planeta Azul
@@ -1837,7 +1838,7 @@ Agua Crystal 20 oz,Jugos y aguas,und,18,25,,Crystal
 Agua Crystal 1 L,Jugos y aguas,und,18,35,,Crystal
 Agua Crystal 1 galón,Jugos y aguas,und,18,65,,Crystal
 Agua Crystal (paquete 24 x 16 oz),Jugos y aguas,und,18,380,,Crystal
-Agua Dasani 20 oz,Jugos y aguas,und,18,30,,Dasani
+Agua Dasani 20 oz,Jugos y aguas,und,18,30,,Dasani,supermercado/agua-dasani-20-oz.webp
 Agua Dasani 1 L,Jugos y aguas,und,18,40,,Dasani
 Agua Alpina 600 ml,Jugos y aguas,und,18,30,,
 Agua Perrier 330 ml,Jugos y aguas,und,18,120,,Perrier
@@ -1847,9 +1848,9 @@ Agua saborizada (botella),Jugos y aguas,und,18,60,,
 Botellón de agua 5 galones,Jugos y aguas,und,18,90,,
 Botellón de agua 5 galones (con envase),Jugos y aguas,und,18,350,,
 Funda de agua,Jugos y aguas,und,18,10,,
-Gatorade naranja 20 oz,Jugos y aguas,und,18,85,,Gatorade
-Gatorade limón 20 oz,Jugos y aguas,und,18,85,,Gatorade
-Gatorade uva 20 oz,Jugos y aguas,und,18,85,,Gatorade
+Gatorade naranja 20 oz,Jugos y aguas,und,18,85,,Gatorade,supermercado/gatorade-naranja-20-oz.webp
+Gatorade limón 20 oz,Jugos y aguas,und,18,85,,Gatorade,supermercado/gatorade-limon-20-oz.webp
+Gatorade uva 20 oz,Jugos y aguas,und,18,85,,Gatorade,supermercado/gatorade-uva-20-oz.webp
 Gatorade frutas tropicales 20 oz,Jugos y aguas,und,18,85,,Gatorade
 Gatorade azul 20 oz,Jugos y aguas,und,18,85,,Gatorade
 Gatorade 32 oz,Jugos y aguas,und,18,130,,Gatorade
@@ -1861,8 +1862,8 @@ Pedialyte 1 L,Jugos y aguas,und,18,330,,Pedialyte
 Red Bull 8.4 oz,Jugos y aguas,und,18,150,,Red Bull
 Red Bull 12 oz,Jugos y aguas,und,18,210,,Red Bull
 Red Bull sin azúcar 8.4 oz,Jugos y aguas,und,18,150,,Red Bull
-Monster 16 oz,Jugos y aguas,und,18,150,,Monster
-Monster Ultra 16 oz,Jugos y aguas,und,18,150,,Monster
+Monster 16 oz,Jugos y aguas,und,18,150,,Monster,supermercado/monster-16-oz.webp
+Monster Ultra 16 oz,Jugos y aguas,und,18,150,,Monster,supermercado/monster-ultra-16-oz.webp
 Bebida energizante (lata),Jugos y aguas,und,18,100,,
 Bebida energizante 911 (botella),Jugos y aguas,und,18,50,,
 Bebida energizante Boom (botella),Jugos y aguas,und,18,40,,
@@ -1900,17 +1901,17 @@ Cerveza Corona 355 ml,Cervezas,und,18,175,,Corona
 Cerveza Corona lata 12 oz,Cervezas,und,18,160,,Corona
 Cerveza Corona (paquete de 6),Cervezas,und,18,980,,Corona
 Cerveza Corona Light 355 ml,Cervezas,und,18,175,,Corona
-Cerveza Heineken lata,Cervezas,und,18,150,,Heineken
-Cerveza Heineken botella,Cervezas,und,18,175,,Heineken
+Cerveza Heineken lata,Cervezas,und,18,150,,Heineken,supermercado/cerveza-heineken-lata.webp
+Cerveza Heineken botella,Cervezas,und,18,175,,Heineken,supermercado/cerveza-heineken-botella.webp
 Cerveza Heineken (paquete de 6),Cervezas,und,18,950,,Heineken
 Cerveza Heineken 0.0 lata,Cervezas,und,18,150,,Heineken
-Cerveza Michelob Ultra lata,Cervezas,und,18,160,,Michelob
+Cerveza Michelob Ultra lata,Cervezas,und,18,160,,Michelob,supermercado/cerveza-michelob-ultra-lata.webp
 Cerveza Michelob Ultra (paquete de 6),Cervezas,und,18,900,,Michelob
-Cerveza Stella Artois botella,Cervezas,und,18,190,,Stella Artois
+Cerveza Stella Artois botella,Cervezas,und,18,190,,Stella Artois,supermercado/cerveza-stella-artois-botella.webp
 Cerveza Stella Artois (paquete de 6),Cervezas,und,18,1050,,Stella Artois
-Cerveza Modelo Especial lata,Cervezas,und,18,170,,Modelo
+Cerveza Modelo Especial lata,Cervezas,und,18,170,,Modelo,supermercado/cerveza-modelo-especial-lata.webp
 Cerveza Negra Modelo botella,Cervezas,und,18,190,,Modelo
-Cerveza Budweiser lata,Cervezas,und,18,150,,Budweiser
+Cerveza Budweiser lata,Cervezas,und,18,150,,Budweiser,supermercado/cerveza-budweiser-lata.webp
 Cerveza Bud Light lata,Cervezas,und,18,150,,Budweiser
 Cerveza Miller Lite lata,Cervezas,und,18,150,,Miller
 Cerveza Coors Light lata,Cervezas,und,18,150,,Coors
@@ -1922,7 +1923,7 @@ Cerveza Amstel Light botella,Cervezas,und,18,170,,Amstel
 Cerveza artesanal (botella),Cervezas,und,18,250,,
 Cerveza sin alcohol (lata),Cervezas,und,18,120,,
 Cerveza Presidente sin alcohol lata,Cervezas,und,18,130,,Presidente
-Smirnoff Ice (botella),Cervezas,und,18,180,,Smirnoff
+Smirnoff Ice (botella),Cervezas,und,18,180,,Smirnoff,supermercado/smirnoff-ice-botella.webp
 Smirnoff Ice (paquete de 6),Cervezas,und,18,980,,Smirnoff
 Twisted Tea (lata),Cervezas,und,18,190,,
 White Claw (lata),Cervezas,und,18,190,,White Claw
@@ -1935,10 +1936,10 @@ Cerveza Bohemia Especial lata 12 oz,Cervezas,und,18,130,,Bohemia
 Cerveza Brahma lata 16 oz,Cervezas,und,18,150,,Brahma
 Cerveza Brahma Light (paquete de 6),Cervezas,und,18,680,,Brahma
 Cerveza The One (paquete de 6),Cervezas,und,18,800,,The One
-Cerveza Corona Extra 24 oz,Cervezas,und,18,300,,Corona
+Cerveza Corona Extra 24 oz,Cervezas,und,18,300,,Corona,supermercado/cerveza-corona-extra-24-oz.webp
 Cerveza Corona botella (caja de 24),Cervezas,und,18,3900,,Corona
 Cerveza Heineken lata (caja de 24),Cervezas,und,18,3500,,Heineken
-Cerveza Heineken Silver lata,Cervezas,und,18,160,,Heineken
+Cerveza Heineken Silver lata,Cervezas,und,18,160,,Heineken,supermercado/cerveza-heineken-silver-lata.webp
 Cerveza Pacífico botella,Cervezas,und,18,180,,Pacífico
 Cerveza Dos Equis lata,Cervezas,und,18,170,,Dos Equis
 Cerveza Blue Moon botella,Cervezas,und,18,220,,Blue Moon
@@ -1949,8 +1950,8 @@ Cerveza Paulaner Hefe-Weissbier 500 ml,Cervezas,und,18,330,,Paulaner
 Cerveza Leffe Blonde botella,Cervezas,und,18,330,,Leffe
 Cerveza Coronita 7 oz,Cervezas,und,18,110,,Corona
 Michelada preparada (lata),Cervezas,und,18,190,,
-Ron Brugal Añejo 700 ml,Vinos y licores,und,18,650,,Brugal
-Ron Brugal Añejo 1 L,Vinos y licores,und,18,850,,Brugal
+Ron Brugal Añejo 700 ml,Vinos y licores,und,18,650,,Brugal,supermercado/ron-brugal-anejo-700-ml.webp
+Ron Brugal Añejo 1 L,Vinos y licores,und,18,850,,Brugal,supermercado/ron-brugal-anejo-1-l.webp
 Ron Brugal Añejo 1.75 L,Vinos y licores,und,18,1450,,Brugal
 Ron Brugal Añejo (pinta),Vinos y licores,und,18,350,,Brugal
 Ron Brugal Añejo (petaca),Vinos y licores,und,18,190,,Brugal
@@ -1958,7 +1959,7 @@ Ron Brugal Extra Viejo 700 ml,Vinos y licores,und,18,1200,,Brugal
 Ron Brugal Extra Viejo 1 L,Vinos y licores,und,18,1600,,Brugal
 Ron Brugal Blanco Especial 700 ml,Vinos y licores,und,18,550,,Brugal
 Ron Brugal Blanco Especial 1 L,Vinos y licores,und,18,700,,Brugal
-Ron Brugal 1888 700 ml,Vinos y licores,und,18,2800,,Brugal
+Ron Brugal 1888 700 ml,Vinos y licores,und,18,2800,,Brugal,supermercado/ron-brugal-1888-700-ml.webp
 Ron Brugal Leyenda 700 ml,Vinos y licores,und,18,2200,,Brugal
 Ron Brugal Doble Reserva 700 ml,Vinos y licores,und,18,1500,,Brugal
 Ron Barceló Dorado 700 ml,Vinos y licores,und,18,620,,Barceló
@@ -1981,9 +1982,9 @@ Ron Macorix Blanco 700 ml,Vinos y licores,und,18,430,,Macorix
 Ron Siboney 700 ml,Vinos y licores,und,18,450,,Siboney
 Ron Siboney (pinta),Vinos y licores,und,18,250,,Siboney
 Ron Matusalem 700 ml,Vinos y licores,und,18,900,,Matusalem
-Ron Bacardí Blanco 750 ml,Vinos y licores,und,18,750,,Bacardí
+Ron Bacardí Blanco 750 ml,Vinos y licores,und,18,750,,Bacardí,supermercado/ron-bacardi-blanco-750-ml.webp
 Ron Bacardí Gold 750 ml,Vinos y licores,und,18,780,,Bacardí
-Ron Malibu 750 ml,Vinos y licores,und,18,1000,,Malibu
+Ron Malibu 750 ml,Vinos y licores,und,18,1000,,Malibu,supermercado/ron-malibu-750-ml.webp
 Ron Zacapa 23 años 750 ml,Vinos y licores,und,18,3900,,Zacapa
 Ron Diplomático Reserva Exclusiva 750 ml,Vinos y licores,und,18,2900,,Diplomático
 Ron (pote),Vinos y licores,und,18,250,,
@@ -1993,7 +1994,7 @@ Whisky (botella),Vinos y licores,und,18,,,
 Whisky Johnnie Walker Red Label 750 ml,Vinos y licores,und,18,1600,,Johnnie Walker
 Whisky Johnnie Walker Black Label 750 ml,Vinos y licores,und,18,2900,,Johnnie Walker
 Whisky Johnnie Walker Double Black 750 ml,Vinos y licores,und,18,3500,,Johnnie Walker
-Whisky Johnnie Walker Gold Label 750 ml,Vinos y licores,und,18,5800,,Johnnie Walker
+Whisky Johnnie Walker Gold Label 750 ml,Vinos y licores,und,18,5800,,Johnnie Walker,supermercado/whisky-johnnie-walker-gold-label-750-ml.webp
 Whisky Johnnie Walker Blue Label 750 ml,Vinos y licores,und,18,16500,,Johnnie Walker
 Whisky Buchanan's 12 años 750 ml,Vinos y licores,und,18,3200,,Buchanan's
 Whisky Buchanan's 18 años 750 ml,Vinos y licores,und,18,6500,,Buchanan's
@@ -2002,7 +2003,7 @@ Whisky Chivas Regal 12 años 750 ml,Vinos y licores,und,18,3100,,Chivas Regal
 Whisky Chivas Regal 18 años 750 ml,Vinos y licores,und,18,6800,,Chivas Regal
 Whisky Old Parr 12 años 750 ml,Vinos y licores,und,18,3000,,Old Parr
 Whisky Jack Daniel's 750 ml,Vinos y licores,und,18,2400,,Jack Daniel's
-Whisky Jack Daniel's Honey 750 ml,Vinos y licores,und,18,2500,,Jack Daniel's
+Whisky Jack Daniel's Honey 750 ml,Vinos y licores,und,18,2500,,Jack Daniel's,supermercado/whisky-jack-daniel-s-honey-750-ml.webp
 Whisky Jim Beam 750 ml,Vinos y licores,und,18,1500,,Jim Beam
 Whisky Dewar's White Label 750 ml,Vinos y licores,und,18,1500,,Dewar's
 Whisky J&B 750 ml,Vinos y licores,und,18,1400,,J&B
@@ -2011,7 +2012,7 @@ Whisky Grant's 750 ml,Vinos y licores,und,18,1350,,Grant's
 Whisky Glenfiddich 12 años 750 ml,Vinos y licores,und,18,4500,,Glenfiddich
 Whisky Macallan 12 años 750 ml,Vinos y licores,und,18,7500,,Macallan
 Vodka (botella),Vinos y licores,und,18,,,
-Vodka Smirnoff 750 ml,Vinos y licores,und,18,850,,Smirnoff
+Vodka Smirnoff 750 ml,Vinos y licores,und,18,850,,Smirnoff,supermercado/vodka-smirnoff-750-ml.webp
 Vodka Smirnoff de sabores 750 ml,Vinos y licores,und,18,900,,Smirnoff
 Vodka Absolut 750 ml,Vinos y licores,und,18,1300,,Absolut
 Vodka Absolut de sabores 750 ml,Vinos y licores,und,18,1350,,Absolut
@@ -2035,7 +2036,7 @@ Coñac Rémy Martin VSOP 700 ml,Vinos y licores,und,18,5200,,Rémy Martin
 Brandy (botella),Vinos y licores,und,18,,,
 Brandy Don Pedro 750 ml,Vinos y licores,und,18,1100,,Don Pedro
 Brandy Fundador 750 ml,Vinos y licores,und,18,1000,,Fundador
-Crema de whisky Baileys 750 ml,Vinos y licores,und,18,1600,,Baileys
+Crema de whisky Baileys 750 ml,Vinos y licores,und,18,1600,,Baileys,supermercado/crema-de-whisky-baileys-750-ml.webp
 Licor de café Kahlúa 750 ml,Vinos y licores,und,18,1400,,Kahlúa
 Licor Jägermeister 700 ml,Vinos y licores,und,18,1700,,Jägermeister
 Licor Amaretto Disaronno 700 ml,Vinos y licores,und,18,1800,,Disaronno
@@ -2059,19 +2060,19 @@ Vino Carlo Rossi tinto 1.5 L,Vinos y licores,und,18,900,,Carlo Rossi
 Vino Carlo Rossi blanco 1.5 L,Vinos y licores,und,18,900,,Carlo Rossi
 Vino Casillero del Diablo Cabernet Sauvignon,Vinos y licores,und,18,950,,Casillero del Diablo
 Vino Casillero del Diablo Merlot,Vinos y licores,und,18,950,,Casillero del Diablo
-Vino Casillero del Diablo Sauvignon Blanc,Vinos y licores,und,18,950,,Casillero del Diablo
-Vino Casillero del Diablo Carménère,Vinos y licores,und,18,950,,Casillero del Diablo
+Vino Casillero del Diablo Sauvignon Blanc,Vinos y licores,und,18,950,,Casillero del Diablo,supermercado/vino-casillero-del-diablo-sauvignon-blanc.webp
+Vino Casillero del Diablo Carménère,Vinos y licores,und,18,950,,Casillero del Diablo,supermercado/vino-casillero-del-diablo-carmenere.webp
 Vino Concha y Toro Reservado Cabernet,Vinos y licores,und,18,600,,Concha y Toro
 Vino Concha y Toro Reservado Merlot,Vinos y licores,und,18,600,,Concha y Toro
 Vino Concha y Toro Reservado Chardonnay,Vinos y licores,und,18,600,,Concha y Toro
 Vino Gato Negro Cabernet Sauvignon,Vinos y licores,und,18,500,,Gato Negro
 Vino Gato Negro Merlot,Vinos y licores,und,18,500,,Gato Negro
-Vino Gato Negro Sauvignon Blanc,Vinos y licores,und,18,500,,Gato Negro
+Vino Gato Negro Sauvignon Blanc,Vinos y licores,und,18,500,,Gato Negro,supermercado/vino-gato-negro-sauvignon-blanc.webp
 Vino Santa Rita 120 Cabernet,Vinos y licores,und,18,650,,Santa Rita
 Vino Trapiche Malbec,Vinos y licores,und,18,750,,Trapiche
 Vino Trapiche Cabernet Sauvignon,Vinos y licores,und,18,750,,Trapiche
 Vino Catena Malbec,Vinos y licores,und,18,1500,,Catena
-Vino Yellow Tail Shiraz,Vinos y licores,und,18,850,,Yellow Tail
+Vino Yellow Tail Shiraz,Vinos y licores,und,18,850,,Yellow Tail,supermercado/vino-yellow-tail-shiraz.webp
 Vino Yellow Tail Chardonnay,Vinos y licores,und,18,850,,Yellow Tail
 Vino Marqués de Cáceres Rioja Crianza,Vinos y licores,und,18,1300,,Marqués de Cáceres
 Vino Faustino VII tinto,Vinos y licores,und,18,950,,Faustino
@@ -2693,18 +2694,18 @@ Leche Nido 1+ (lata 800 g),Bebés,und,exento,1150,,Nestlé
 Cereal infantil Gerber de arroz,Bebés,und,18,220,,Gerber
 Cereal infantil Gerber de avena,Bebés,und,18,220,,Gerber
 Cereal infantil Gerber mixto,Bebés,und,18,220,,Gerber
-Cereal infantil Nestum de arroz,Bebés,und,18,230,,Nestlé
+Cereal infantil Nestum de arroz,Bebés,und,18,230,,Nestlé,supermercado/cereal-infantil-nestum-de-arroz.webp
 Cereal infantil Nestum de avena,Bebés,und,18,230,,Nestlé
 Cereal infantil Cerelac 400 g,Bebés,und,18,330,,Nestlé
 Compota (frasco),Bebés,und,18,60,,
-Compota Gerber de manzana,Bebés,und,18,75,,Gerber
+Compota Gerber de manzana,Bebés,und,18,75,,Gerber,supermercado/compota-gerber-de-manzana.webp
 Compota Gerber de pera,Bebés,und,18,75,,Gerber
-Compota Gerber de melocotón,Bebés,und,18,75,,Gerber
+Compota Gerber de melocotón,Bebés,und,18,75,,Gerber,supermercado/compota-gerber-de-melocoton.webp
 Compota Gerber de guineo,Bebés,und,18,75,,Gerber
 Compota Gerber de ciruela,Bebés,und,18,75,,Gerber
 Compota Gerber de pollo con vegetales,Bebés,und,18,90,,Gerber
 Compota Gerber de res con vegetales,Bebés,und,18,90,,Gerber
-Compota Gerber de zanahoria,Bebés,und,18,75,,Gerber
+Compota Gerber de zanahoria,Bebés,und,18,75,,Gerber,supermercado/compota-gerber-de-zanahoria.webp
 Compota Gerber de frutas mixtas,Bebés,und,18,75,,Gerber
 Compota en sobre (pouch),Bebés,und,18,90,,
 Galletas para bebé (caja),Bebés,und,18,260,,Gerber
