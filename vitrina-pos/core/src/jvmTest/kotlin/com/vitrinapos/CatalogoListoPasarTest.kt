@@ -131,7 +131,8 @@ class CatalogoListoPasarTest {
         assertEquals(2_500L, db.getValue("Agua Planeta Azul 20 oz").price)
         val d = db.getValue("Delivery")
         assertEquals(listOf(0L, 1L, 0.0), listOf(d.trackStock, d.isService, d.stock), "un servicio no lleva existencia")
-        assertEquals("Lácteos y huevos", r.categories.value.first { it.id == l.categoryId }.name)
+        // De la base (la lista en memoria se refresca aparte y en una máquina lenta puede no haber llegado).
+        assertEquals("Lácteos y huevos", r.db.categoryQueries.selectAll().executeAsList().first { it.id == l.categoryId }.name)
         // La existencia inicial queda como en el resto de la app: un movimiento de "Stock inicial".
         val moves = r.db.stockMoveQueries.selectRecent(100).executeAsList()
         assertEquals(listOf(24.0, 4.5), moves.filter { it.type == MoveType.INITIAL }.sortedByDescending { it.qty }.map { it.qty })
