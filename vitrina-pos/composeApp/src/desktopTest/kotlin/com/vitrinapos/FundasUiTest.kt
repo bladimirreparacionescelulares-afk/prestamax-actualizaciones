@@ -131,7 +131,7 @@ class FundasUiTest {
         // La cuenta de la ventana "Vender rápido".
         assertEquals("100 unidades = 1 funda (RD$145.00)", summary(menta, null, 100.0, Packs.bestPrice(menta, 100.0), "RD$").text)
         assertEquals("103 unidades = 1 funda (RD$145.00) + 1 × (3 por RD$5.00) = RD$150.00", summary(menta, null, 103.0, Packs.bestPrice(menta, 103.0), "RD$").text)
-        assertEquals("20 unidades con la oferta 3 por RD$5.00 + 2 unidades a RD$2.50 = RD$35.00", summary(menta, null, 20.0, Packs.bestPrice(menta, 20.0), "RD$").text)
+        assertEquals("20 con la oferta 3 por RD$5 (18) + 2 sueltas = RD$35.00", summary(menta, null, 20.0, Packs.bestPrice(menta, 20.0), "RD$").text)
     }
 
     @Test
