@@ -132,6 +132,14 @@ class GuiaShots {
             "rrhh" -> rrhh()
             "ponchador" -> ponchador()
             "parte4" -> parte4()
+            // Solo la captura de Importar (4.4): la parte 4 se pinta aparte y se copia esa sola.
+            "importar" -> {
+                val keep = dir
+                dir = Files.createTempDirectory("guia-importar").toFile()
+                parte4()
+                File(dir, "importar-pc.webp").copyTo(File(keep, "importar-pc.webp"), overwrite = true)
+                dir = keep
+            }
             "escanear" -> escanear()
             "parte6" -> parte6()
             "parte7" -> parte7()

@@ -86,9 +86,11 @@ fun ImportProductsScreen() {
     var policy by remember { mutableStateOf(ImportPolicy.PRICES) }
     var step by remember { mutableStateOf(1) }
     var view by remember { mutableStateOf<List<ImportRowView>?>(null) }
-    var show by remember { mutableStateOf<ImportStatus?>(null) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var result by remember { mutableStateOf<com.vitrinapos.data.Repository.ImportResult?>(null) }
+    // "Revisar y corregir": lo corregido (fila y campo → texto) y las filas quitadas. Nada se guarda hasta Terminar.
+    var edits by remember { mutableStateOf<Map<com.vitrinapos.data.ImportReview.Cell, String>>(emptyMap()) }
+    var removed by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val recent by remember { app.repo.recentImports() }.collectAsState(emptyList())
 
     fun load(bytes: ByteArray) {
@@ -101,7 +103,7 @@ fun ImportProductsScreen() {
             rows = got
             header = ProductImport.hasHeader(got)
             map = if (header) ProductImport.guess(got[0]) else List(got[0].size) { null }
-            result = null; view = null; show = null
+            result = null; view = null; edits = emptyMap(); removed = emptySet()
             // Si todas las columnas con título se reconocieron solas, se pasa directo a revisar.
             val titled = if (header) got[0].count { it.isNotBlank() } else -1
             step = if (header && map.count { it != null } == titled && (ImportField.NAME in map || ImportField.CODE in map)) 3 else 2
@@ -122,11 +124,13 @@ fun ImportProductsScreen() {
     val dataCount = rows?.let { (it.size - if (header) 1 else 0).coerceAtLeast(0) } ?: 0
     val recognized = map.count { it != null && it != ImportField.IGNORE }
     val hasName = ImportField.NAME in map || ImportField.CODE in map
-    val toImport = view?.filter { it.status == ImportStatus.NEW || it.status == ImportStatus.UPDATE }.orEmpty()
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Importar productos", subtitle = "Excel (.xlsx), CSV o TXT · lo que ya existe se reconoce por el código", onBack = { if (step > 1 && progress == null) step-- else app.back() }) {
-            TextButton(onClick = { app.open(com.vitrinapos.Screen.ExportProducts) }) { Text("Exportar") }
+            // Exportar lo que ya hay (en el mismo formato: se edita en Excel y se vuelve a subir).
+            TextButton(onClick = { app.open(com.vitrinapos.Screen.ExportProducts) }) {
+                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Exportar", fontWeight = FontWeight.Bold)
+            }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val wide = maxWidth > 900.dp
@@ -135,7 +139,7 @@ fun ImportProductsScreen() {
                     listOf(
                         "Archivo" to (rows?.let { "$fileLabel · ${dataCount} filas" } ?: "Elige el archivo"),
                         "Columnas" to (if (rows != null) "$recognized de ${map.size} reconocidas" else "Se reconocen solas"),
-                        "Revisar" to (view?.let { "${toImport.size} listas para importar" } ?: "Qué va a pasar"),
+                        (if (wide) "Revisar y corregir" else "Revisar") to "Se corrige aquí · nada se guarda hasta Terminar",
                     ), step, wide,
                 ) { s -> if (s == 1 || rows != null) step = s }
                 Spacer(Modifier.height(12.dp))
@@ -155,6 +159,9 @@ fun ImportProductsScreen() {
                         }
                         Hint("Columnas que se reconocen: código, nombre o descripción, costo, precio, existencia o cantidad, categoría, mínimo, unidad, unidades por paquete, precio y código del paquete, ITBIS. Los nombres pueden variar (\"Descripción\", \"Cant.\", \"PVP\"…).")
                         ChipsRow {
+                            OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.ExportProducts) }, shape = RoundedCornerShape(12.dp)) {
+                                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Exportar los productos que ya tengo")
+                            }
                             OutlinedButton(onClick = { exportTemplate(app, files) }, shape = RoundedCornerShape(12.dp)) {
                                 Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Bajar plantilla vacía (Excel)")
                             }
@@ -209,52 +216,22 @@ fun ImportProductsScreen() {
                         val v = view
                         if (result != null) { ImportDone(result!!, wide) { scope.launch { app.repo.undoImport(result!!.batch); app.toast("Importación deshecha"); result = null; step = 1 } }; return@Column }
                         if (v == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Revisando ${dataCount} filas…", color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp)); return@Column }
-                        val counts = ImportStatus.entries.associateWith { s -> v.count { it.status == s } }
-                        val tiles: List<@Composable (Modifier) -> Unit> = listOf(
-                            { m -> Tile("Productos nuevos", counts[ImportStatus.NEW] ?: 0, MaterialTheme.colorScheme.primary, show == ImportStatus.NEW, m) { show = if (show == ImportStatus.NEW) null else ImportStatus.NEW } },
-                            { m -> Tile("Se actualizan", counts[ImportStatus.UPDATE] ?: 0, Color(0xFF1565C0), show == ImportStatus.UPDATE, m) { show = if (show == ImportStatus.UPDATE) null else ImportStatus.UPDATE } },
-                            { m -> Tile("Sin cambios", counts[ImportStatus.SAME] ?: 0, AppTheme.extra.muted, show == ImportStatus.SAME, m) { show = if (show == ImportStatus.SAME) null else ImportStatus.SAME } },
-                            { m -> Tile(if (wide) "Con errores (no se importan)" else "Con errores", counts[ImportStatus.ERROR] ?: 0, AppTheme.extra.danger, show == ImportStatus.ERROR, m) { show = if (show == ImportStatus.ERROR) null else ImportStatus.ERROR } },
-                        )
-                        // En el celular, dos por fila.
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            tiles.chunked(if (wide) 4 else 2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 8.dp)) { row.forEach { it(Modifier.weight(1f)) } } }
-                        }
-                        Text("Si el producto ya existe", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(ImportPolicy.PRICES to "Actualizar precio y costo", ImportPolicy.ADD_STOCK to "Sumar la existencia", ImportPolicy.SET_STOCK to "Reemplazar la existencia", ImportPolicy.SKIP to "No tocarlo")
-                                .forEach { (k, l) -> PolicyChip(l, policy == k) { policy = k; view = null } }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        val shown = v.filter { show == null || it.status == show }
-                        PreviewTable(shown, map, header, rows!!, wide, Modifier.weight(1f))
-                        val notes: @Composable (Modifier) -> Unit = { m ->
-                            Column(m) {
-                                if ((counts[ImportStatus.ERROR] ?: 0) > 0) Text(if (counts[ImportStatus.ERROR] == 1) "La fila con error no se importa: corrígela en el archivo y vuelve a cargarlo."
-                                    else "Las ${counts[ImportStatus.ERROR]} filas con error no se importan: corrígelas en el archivo y vuelve a cargarlo.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                                Text("Al terminar puedes deshacer la importación por 24 horas.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                                progress?.let { (d, t) -> LinearProgressIndicator(progress = { d.toFloat() / t }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) }
-                            }
-                        }
-                        if (!wide) notes(Modifier.fillMaxWidth().padding(top = 10.dp))
-                        BottomBar {
-                            if (wide) notes(Modifier.weight(1f))
-                            if ((counts[ImportStatus.ERROR] ?: 0) > 0) OutlinedButton(onClick = { exportErrors(app, files, v.filter { it.status == ImportStatus.ERROR }, rows!!, header) }, shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.height(50.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (wide) "Bajar errores" else "Errores", maxLines = 1) }
-                            Spacer(Modifier.width(10.dp))
-                            Button(modifier = if (wide) Modifier.height(50.dp) else Modifier.weight(1f).height(50.dp), enabled = toImport.isNotEmpty() && progress == null, onClick = {
-                                if (progress != null) return@Button
-                                val items = toImport.mapNotNull { it.item }
-                                progress = 0 to items.size
-                                scope.launch {
-                                    runCatching { app.repo.importProducts(fileLabel, policy, items) { d -> progress = d to items.size } }
-                                        .onSuccess { result = it }.onFailure { app.toast(it.message ?: "No se pudo importar") }
-                                    progress = null
+                        ImportReviewStep(
+                            v, policy, onPolicy = { policy = it }, edits, { f -> edits = f(edits) }, removed, { f -> removed = f(removed) }, wide, progress,
+                            onExportErrors = { errs -> exportErrors(app, files, errs, rows!!, header) },
+                            onFinish = { items ->
+                                if (progress == null && items.isNotEmpty()) {
+                                    progress = 0 to items.size
+                                    scope.launch {
+                                        // La misma importación de siempre: por partes y con deshacer por 24 horas.
+                                        runCatching { app.repo.importProducts(fileLabel, policy, items) { d -> progress = d to items.size } }
+                                            .onSuccess { result = it; edits = emptyMap(); removed = emptySet() }.onFailure { app.toast(it.message ?: "No se pudo importar") }
+                                        progress = null
+                                    }
                                 }
-                            }, shape = RoundedCornerShape(14.dp)) {
-                                Text(if (progress != null) "Importando ${progress!!.first} de ${progress!!.second}…" else "Importar ${toImport.size} productos", fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
+                            },
+                            onCancel = { rows = null; view = null; edits = emptyMap(); removed = emptySet(); step = 1 },
+                        )
                     }
                 }
             }
@@ -279,7 +256,7 @@ private fun StepBar(steps: List<Pair<String, String>>, current: Int, wide: Boole
                     Spacer(Modifier.width(if (wide) 8.dp else 6.dp))
                     Column {
                         Text(title, fontWeight = FontWeight.Bold, fontSize = if (wide) 13.5.sp else 12.5.sp, maxLines = 1, softWrap = false)
-                        if (wide) Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (wide && current < 3) Text(sub, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -291,17 +268,6 @@ private fun StepBar(steps: List<Pair<String, String>>, current: Int, wide: Boole
 private fun Hint(text: String) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)) {
         Text(text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.fillMaxWidth().padding(12.dp))
-    }
-}
-
-@Composable
-private fun Tile(label: String, n: Int, color: Color, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (on) 2.dp else 1.dp, if (on) color else AppTheme.extra.line)) {
-        Column(Modifier.padding(12.dp)) {
-            Text(label, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("%,d".format(n), fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = color)
-        }
     }
 }
 
@@ -319,58 +285,6 @@ private fun PolicyChip(label: String, on: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BottomBar(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, content = content)
-}
-
-/** La revisión fila por fila: en la computadora como tabla; en el celular como tarjetas. */
-@Composable
-private fun PreviewTable(list: List<ImportRowView>, map: List<ImportField?>, header: Boolean, rows: List<List<String>>, wide: Boolean, modifier: Modifier) {
-    val cols = map.withIndex().filter { it.value != null && it.value != ImportField.IGNORE }.map { it.index }
-    Surface(modifier, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
-        LazyColumn {
-            if (wide) item {
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text("Fila", Modifier.width(44.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
-                    cols.forEach { c ->
-                        Column(Modifier.weight(colWeight(map[c]))) {
-                            Text(if (header) rows[0].getOrNull(c).orEmpty() else "Columna ${c + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(map[c]!!.label + " ▾", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                        }
-                    }
-                    Text("Qué pasa", Modifier.weight(1.6f), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
-                }
-            }
-            items(list.take(500), key = { it.row }) { r ->
-                val (fg, bg) = statusColors(r.status)
-                if (wide) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${r.row}", Modifier.width(44.dp), fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                    cols.forEach { c -> Text(r.cells.getOrNull(c).orEmpty().ifBlank { "—" }, Modifier.weight(colWeight(map[c])).padding(end = 8.dp), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    Box(Modifier.weight(1.6f)) {
-                        Text(r.note, fontSize = 12.sp, color = fg, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp))
-                    }
-                } else Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(r.item?.name?.ifBlank { null } ?: r.cells.firstOrNull { it.isNotBlank() }.orEmpty(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Fila ${r.row}", fontSize = 11.5.sp, color = AppTheme.extra.muted)
-                    }
-                    Text(listOfNotNull(r.item?.code?.ifBlank { null }, r.item?.price?.let { com.vitrinapos.data.Money.format(it, "") }).joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted)
-                    Text(r.note, fontSize = 12.sp, color = fg, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp))
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
-            }
-            if (list.size > 500) item { Text("Y ${"%,d".format(list.size - 500)} filas más.", Modifier.padding(12.dp), color = AppTheme.extra.muted, fontSize = 12.5.sp) }
-        }
-    }
-}
-
-private fun colWeight(f: ImportField?) = when (f) { ImportField.NAME -> 2.4f; ImportField.CODE -> 1.5f; ImportField.CATEGORY -> 1.2f; else -> 0.9f }
-
-@Composable
-private fun statusColors(s: ImportStatus): Pair<Color, Color> = when (s) {
-    ImportStatus.NEW -> MaterialTheme.colorScheme.onPrimaryContainer to MaterialTheme.colorScheme.primaryContainer
-    ImportStatus.UPDATE -> Color(0xFF0D47A1) to Color(0xFFE3F0FF)
-    ImportStatus.SAME -> AppTheme.extra.muted to MaterialTheme.colorScheme.surfaceContainer
-    ImportStatus.ERROR -> AppTheme.extra.danger to AppTheme.extra.dangerSoft
 }
 
 @Composable

@@ -80,6 +80,9 @@ object ProductImport {
     const val UNDO_MS = 24 * 3_600_000L
     /** Filas por envío a la nube (miles de productos van en varios envíos). */
     const val CHUNK = 400
+    /** Problemas que se corrigen en "Revisar y corregir" (sin volver a cargar el archivo). */
+    const val NO_PRICE = "Falta el precio"
+    const val NO_NAME = "Falta el nombre"
 
     private fun norm(s: String) = java.text.Normalizer.normalize(s.trim().lowercase(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}"), "").replace(Regex("\\s+"), " ")
@@ -197,8 +200,8 @@ object ProductImport {
                 return@mapIndexedNotNull bad("El área ${it.area.trim()} no existe: créala en Configuración → Áreas del negocio")
             val p = match(it, products, byCode, byName)
             if (p == null) {
-                if (it.name.isBlank()) return@mapIndexedNotNull bad("Falta el nombre")
-                if ((it.price ?: 0) <= 0 && policy != ImportPolicy.TEMPLATE) return@mapIndexedNotNull bad("Falta el precio")
+                if (it.name.isBlank()) return@mapIndexedNotNull bad(NO_NAME)
+                if ((it.price ?: 0) <= 0 && policy != ImportPolicy.TEMPLATE) return@mapIndexedNotNull bad(NO_PRICE)
                 return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.NEW, "Nuevo")
             }
             if (ImportPolicy.keepsExisting(policy)) return@mapIndexedNotNull ImportRowView(n, cells, it, ImportStatus.SAME, "Ya existe: no se toca")

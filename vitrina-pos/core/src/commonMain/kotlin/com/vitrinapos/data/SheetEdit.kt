@@ -398,30 +398,47 @@ object SheetEdit {
      */
     fun bulkValue(p: Product, col: Col, mode: Mode, amount: Double, round: Boolean, pending: Map<Key, String>, ctx: Ctx, included: Boolean): V? {
         val cur = current(p, col, pending, ctx)
-        fun money(c: Double): Long = if (round) EcfEntry.roundPrice(c) else c.coerceAtLeast(0.0).roundToLong()
-        fun qty(q: Double): Double { val x = q.coerceAtLeast(0.0); return if (isWeighed(p) || p.unit.trim().lowercase() !in unitWords) Scale.round3(x) else Math.round(x).toDouble() }
         return when (cur) {
-            is V.Money -> when (mode) {
-                Mode.PERCENT -> V.Money(money(cur.cents * (1 + amount / 100.0)))
-                Mode.AMOUNT -> V.Money(money(cur.cents + amount * 100))
-                Mode.SET -> V.Money(money(amount * 100))
-                Mode.MARGIN -> {
-                    if (col != Col.PRICE) return null
-                    val cost = (current(p, Col.COST, pending, ctx) as V.Money).cents
-                    if (cost <= 0) return null
-                    val rate = taxOf(p, ctx.business)
-                    V.Money(money(EcfEntry.gross(cost * (1 + amount / 100.0), rate, included)))
-                }
-            }.takeIf { col != Col.PRICE || it.cents > 0 }
-            is V.Qty -> when (mode) {
-                Mode.PERCENT -> V.Qty(qty(cur.q * (1 + amount / 100.0)))
-                Mode.AMOUNT -> V.Qty(qty(cur.q + amount))
-                Mode.SET -> V.Qty(qty(amount))
-                Mode.MARGIN -> null
+            is V.Money -> {
+                val cost = if (mode == Mode.MARGIN && col == Col.PRICE) (current(p, Col.COST, pending, ctx) as V.Money).cents else 0L
+                bulkMoney(cur.cents, cost, col == Col.PRICE, mode, amount, round, taxOf(p, ctx.business), included)?.let { V.Money(it) }
             }
+            is V.Qty -> bulkQty(cur.q, mode, amount, decimalUnit(p.unit))?.let { V.Qty(it) }
             else -> null
         }
     }
+
+    /**
+     * El dinero nuevo con "Cambiar varios" (lo usan la hoja y la revisión de Importar): [cur] es lo que hay, [cost] el
+     * costo (para la ganancia, solo en el precio). Null si no aplica (ganancia sin costo, o un precio que queda en 0).
+     */
+    fun bulkMoney(cur: Long, cost: Long, price: Boolean, mode: Mode, amount: Double, round: Boolean, rate: Double, included: Boolean): Long? {
+        fun money(c: Double): Long = if (round) EcfEntry.roundPrice(c) else c.coerceAtLeast(0.0).roundToLong()
+        val v = when (mode) {
+            Mode.PERCENT -> money(cur * (1 + amount / 100.0))
+            Mode.AMOUNT -> money(cur + amount * 100)
+            Mode.SET -> money(amount * 100)
+            Mode.MARGIN -> {
+                if (!price || cost <= 0) return null
+                money(EcfEntry.gross(cost * (1 + amount / 100.0), rate, included))
+            }
+        }
+        return v.takeIf { !price || it > 0 }
+    }
+
+    /** La cantidad nueva con "Cambiar varios" ([decimals] = se vende por peso, metro…). Null con la ganancia. */
+    fun bulkQty(cur: Double, mode: Mode, amount: Double, decimals: Boolean): Double? {
+        fun qty(q: Double): Double { val x = q.coerceAtLeast(0.0); return if (decimals) Scale.round3(x) else Math.round(x).toDouble() }
+        return when (mode) {
+            Mode.PERCENT -> qty(cur * (1 + amount / 100.0))
+            Mode.AMOUNT -> qty(cur + amount)
+            Mode.SET -> qty(amount)
+            Mode.MARGIN -> null
+        }
+    }
+
+    /** ¿La unidad acepta decimales? (los pesos, metros, galones…; "und" se cuenta entera). */
+    fun decimalUnit(unit: String): Boolean = Scale.isWeight(unit) || unit.trim().lowercase() !in unitWords
 
     /** El texto que queda en la hoja para un valor (lo que se pondría al escribirlo). */
     fun rawOf(v: V, ctx: Ctx): String = when (v) {
