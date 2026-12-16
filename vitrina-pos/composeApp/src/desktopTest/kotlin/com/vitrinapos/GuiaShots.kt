@@ -416,6 +416,9 @@ class GuiaShots {
         kiosk("ponchador-entrada-tableta", 1280, 800, com.vitrinapos.ui.screens.KioskState.Done(u(x.ana), entry, PonchadorShots.anaFace.toComposeImageBitmap()))
         kiosk("ponchador-sin-camara-tableta", 1280, 800, com.vitrinapos.ui.screens.KioskState.NoCamera(u(x.pedro), com.vitrinapos.data.Attendance.IN,
             com.vitrinapos.data.Ponchador.PIN, "", "No se encontró una cámara en esta computadora"), camera = false)
+        // El PIN del administrador puesto en el teclado: salir del ponchador o ponchar.
+        val owner = r.db.appUserQueries.selectAll().executeAsList().first { it.role == com.vitrinapos.data.Roles.ADMIN }
+        kiosk("ponchador-salir-tableta", 1280, 800, com.vitrinapos.ui.screens.KioskState.Admin(owner, canPunch = true))
         com.vitrinapos.ui.screens.PonchadorPreview.state = null; com.vitrinapos.ui.screens.PonchadorPreview.now = null; com.vitrinapos.ui.screens.PonchadorPreview.pin = ""
         shoot(g, "ponchador-config-celular", 412, 900, 0..780) { it.kiosk = false; it.open(Screen.Settings); it.open(Screen.PonchadorSettings) }
         shoot(g, "ponchador-ficha-celular", 412, 1000, 0..940) { it.kiosk = false; it.open(Screen.Employees); it.open(Screen.EmployeeFile(x.pedro, 5)) }

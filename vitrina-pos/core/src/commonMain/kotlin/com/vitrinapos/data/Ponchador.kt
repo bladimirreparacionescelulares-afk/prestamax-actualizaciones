@@ -42,6 +42,12 @@ object Ponchador {
     /** PIN equivocados seguidos antes de la pausa, y cuánto dura la pausa. */
     const val MAX_TRIES = 5
     const val PAUSE_MS = 60_000L
+    /**
+     * En el teclado del ponchador también sirve el PIN de entrar de un administrador o de Recursos Humanos (para salir o
+     * ponchar): ese tiene de 4 a 8 números. Con 4 números que no son de nadie se espera esto por si sigue escribiendo.
+     */
+    const val MAX_ADMIN_PIN = 8
+    const val PIN_IDLE_MS = 2_500L
     /** La pantalla del resultado vuelve sola a esperar después de esto. */
     const val RETURN_MS = 4_000L
     /** Las fotos de las marcas se borran solas después de estos días. */

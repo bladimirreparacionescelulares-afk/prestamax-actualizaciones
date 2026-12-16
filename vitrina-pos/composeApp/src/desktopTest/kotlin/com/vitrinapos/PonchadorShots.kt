@@ -171,7 +171,8 @@ class PonchadorShots {
         val pedroToday = r.db.timeClockQueries.between(0, Long.MAX_VALUE).executeAsList().filter { it.userId == s.pedro && it.day == Attendance.dayOf(todayAt(12, 0)) }
         val exit = Ponchador.result(u(s.pedro), Attendance.OUT, todayAt(17, 31), pedroToday, todayAt(17, 31))
         val luisIn = r.db.timeClockQueries.between(0, Long.MAX_VALUE).executeAsList().first { it.userId == s.luis && it.kind == Attendance.IN }
-        data class Shot(val name: String, val w: Int, val h: Int, val kiosk: Boolean, val state: KioskState? = null, val camera: Boolean = true, val act: (AppState) -> Unit = {})
+        data class Shot(val name: String, val w: Int, val h: Int, val kiosk: Boolean, val state: KioskState? = null, val camera: Boolean = true, val exit: Boolean = false, val act: (AppState) -> Unit = {})
+        val owner = r.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }
         val shots = listOf(
             Shot("1-esperando-tableta", 1280, 800, true),
             Shot("1-esperando-celular", 412, 915, true),
@@ -185,6 +186,12 @@ class PonchadorShots {
             Shot("4b-pin-de-nadie-tableta", 1280, 800, true, KioskState.Unknown(3)),
             Shot("4b-pin-de-nadie-celular", 412, 915, true, KioskState.Unknown(2)),
             Shot("4c-pausa-tableta", 1280, 800, true, KioskState.Paused(todayAt(7, 58) + 42_000)),
+            // Salir: el PIN del administrador en el teclado (con y sin "Ponchar") y el botón "Para salir" con su ventana.
+            Shot("8-admin-salir-pc", 1440, 900, true, KioskState.Admin(owner, canPunch = false)),
+            Shot("8-admin-salir-o-ponchar-tableta", 1280, 800, true, KioskState.Admin(owner, canPunch = true)),
+            Shot("8-admin-salir-o-ponchar-celular", 412, 915, true, KioskState.Admin(owner, canPunch = true)),
+            Shot("8-boton-salir-ventana-pc", 1440, 900, true, exit = true),
+            Shot("8-boton-salir-ventana-celular", 412, 915, true, exit = true),
             Shot("4d-sin-camara-tableta", 1280, 800, true, KioskState.NoCamera(u(s.pedro), Attendance.IN, Ponchador.PIN, "", "No se encontró una cámara en esta computadora"), camera = false),
             Shot("4d-sin-camara-celular", 412, 915, true, KioskState.NoCamera(u(s.pedro), Attendance.IN, Ponchador.PIN, "", "No hay permiso para usar la cámara"), camera = false),
             Shot("camara-tableta", 1280, 800, true, KioskState.Camera(u(s.ana), Attendance.IN, Ponchador.PIN, "", 2)),
@@ -205,6 +212,7 @@ class PonchadorShots {
             PonchadorPreview.state = sh.state
             PonchadorPreview.now = todayAt(7, 58)
             PonchadorPreview.pin = if (sh.state == null) "48" else ""
+            PonchadorPreview.exitDialog = sh.exit
             KioskCameras.fake = { _ -> FakeKioskCamera(anaFace, ready = sh.camera, why = "No se encontró una cámara") }
             // El celular a 2x; la tableta y la computadora a 1.5x (menos memoria).
             val dens = if (sh.w < 600) 2f else 1.5f
@@ -220,7 +228,7 @@ class PonchadorShots {
                 File(dir, "${sh.name}.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }
-        PonchadorPreview.state = null; PonchadorPreview.now = null; PonchadorPreview.pin = ""; KioskCameras.fake = null
+        PonchadorPreview.state = null; PonchadorPreview.now = null; PonchadorPreview.pin = ""; PonchadorPreview.exitDialog = false; KioskCameras.fake = null
         r.close()
     }
 }

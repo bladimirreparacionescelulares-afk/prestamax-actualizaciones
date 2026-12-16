@@ -175,6 +175,14 @@ compose.desktop {
                 appCategory = "public.app-category.business"
                 // macOS exige que la versión empiece en 1 o más (1.10.1 está bien).
                 packageVersion = appVersionName
+                // Sin este texto macOS nunca le da la cámara a la app (el ponchador decía "La cámara no está disponible"
+                // aunque la Mac tenga cámara). Con él, la primera vez macOS pregunta si la deja usar.
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>NSCameraUsageDescription</key>
+                        <string>Vitrina POS usa la cámara en el ponchador: toma la foto de cada marca de entrada y salida y lee el carnet con QR.</string>
+                    """.trimIndent()
+                }
             }
         }
     }
