@@ -100,6 +100,38 @@ class PlantillasTest {
     }
 
     @Test
+    fun fotosDeLasListas() = testApplication {
+        application {
+            install(ContentNegotiation) { json(Json(Op.json) { explicitNulls = false }) }
+            routing { plantillasRoutes() }
+        }
+        // La foto de prueba (src/test/resources/plantillas/fotos/prueba/leche.webp), con su tipo y guardada mucho tiempo.
+        val ok = client.get("/v1/plantillas/fotos/prueba/leche.webp")
+        assertEquals(HttpStatusCode.OK, ok.status)
+        assertEquals("image/webp", ok.headers["Content-Type"])
+        assertTrue(ok.headers["Cache-Control"]!!.contains("max-age=2592000"))
+        val bytes = ok.readRawBytes()
+        assertEquals("RIFF", String(bytes.copyOfRange(0, 4)))
+        assertEquals("image/png", client.get("/v1/plantillas/fotos/prueba/leche.png").headers["Content-Type"])
+        // Lo que no existe y lo que no se permite: subir de carpeta, otras extensiones, mayúsculas raras, barras codificadas.
+        for (bad in listOf("/v1/plantillas/fotos/prueba/nada.webp", "/v1/plantillas/fotos/prueba/..%2F..%2Fcolmado.csv", "/v1/plantillas/fotos/..%2Fplantillas/colmado.csv",
+            "/v1/plantillas/fotos/prueba/leche.svg", "/v1/plantillas/fotos/prueba/..webp", "/v1/plantillas/fotos/prueba/%2E%2E%2Fcolmado.csv",
+            "/v1/plantillas/fotos/prueba/leche.webp%00.csv", "/v1/plantillas/fotos/../../plantillas/colmado.csv", "/v1/plantillas/fotos/prueba/..%5C..%5Ccolmado.csv")) {
+            val r = client.get(bad)
+            assertEquals(HttpStatusCode.NotFound, r.status, bad)
+            assertFalse(r.bodyAsText().contains("nombre,categoria"), bad)
+        }
+        // La regla sola: nunca pide un archivo fuera de /plantillas/fotos/.
+        val asked = mutableListOf<String>()
+        val read: (String) -> ByteArray? = { asked += it; null }
+        for ((t, a) in listOf("prueba" to "../colmado.csv", "../x" to "a.webp", "prueba" to "a/../../b.webp", "prueba" to "..", "Prueba" to "a.webp", "prueba" to "a.exe", "prueba" to ".a.webp"))
+            assertEquals(null, Plantillas.photo(t, a, read), "$t/$a")
+        assertEquals(emptyList(), asked)
+        Plantillas.photo("colmado", "leche-rica-entera-1-l.webp", read)
+        assertEquals(listOf("/plantillas/fotos/colmado/leche-rica-entera-1-l.webp"), asked)
+    }
+
+    @Test
     fun unTipoSinArchivoNoSale() {
         // Solo hay colmado (la de verdad) y la lista de prueba del taller (con marca); los demás tipos no tienen archivo.
         val fixture = listOf(File("../core/src/jvmTest/resources/plantillas-prueba/taller.csv"), File("core/src/jvmTest/resources/plantillas-prueba/taller.csv")).first { it.exists() }

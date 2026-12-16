@@ -40,6 +40,19 @@ object Plantillas {
 
     fun template(id: String): ProductTemplate? = loaded[id]
 
+    private val TIPO = Regex("^[a-z0-9][a-z0-9-]{0,40}$")
+    private val ARCHIVO = Regex("^[a-z0-9][a-z0-9._-]{0,120}\\.(webp|jpg|png)$")
+
+    /**
+     * La foto de un producto de la lista (resources/plantillas/fotos/{tipo}/{archivo}). Solo nombres sencillos (letras,
+     * números, punto, guion) y .webp, .jpg o .png: nada de "..", barras ni otras carpetas. Null = no existe o no se permite.
+     */
+    fun photo(tipo: String, archivo: String, read: (String) -> ByteArray? = { Plantillas::class.java.getResource(it)?.readBytes() }): Pair<ByteArray, ContentType>? {
+        if (!TIPO.matches(tipo) || !ARCHIVO.matches(archivo) || ".." in archivo) return null
+        val type = when (archivo.substringAfterLast('.')) { "webp" -> ContentType.parse("image/webp"); "png" -> ContentType.Image.PNG; else -> ContentType.Image.JPEG }
+        return read("/plantillas/fotos/$tipo/$archivo")?.let { it to type }
+    }
+
     fun all(from: Map<String, ProductTemplate> = loaded): List<ProductTemplate> = ProductTemplates.kinds.mapNotNull { from[it.id] }
 
     fun list(from: Map<String, ProductTemplate> = loaded) = TemplateList(all(from).map(ProductTemplates::summary))
@@ -75,6 +88,13 @@ fun Route.plantillasRoutes() {
         val t = Plantillas.template(call.parameters["tipo"].orEmpty()) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "Esa plantilla no existe"))
         call.response.header("Cache-Control", "public, max-age=600")
         call.respond(t)
+    }
+    // Las fotos de los productos de las listas: no cambian (si cambia una, cambia su nombre), se guardan mucho tiempo.
+    get("/v1/plantillas/fotos/{tipo}/{archivo}") {
+        val (bytes, type) = Plantillas.photo(call.parameters["tipo"].orEmpty(), call.parameters["archivo"].orEmpty())
+            ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "Esa foto no existe"))
+        call.response.header("Cache-Control", "public, max-age=2592000, immutable")
+        call.respondBytes(bytes, type)
     }
     get("/sitio/plantillas/{archivo}") {
         val name = call.parameters["archivo"].orEmpty()

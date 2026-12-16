@@ -174,7 +174,7 @@ fun ImportProductsScreen() {
                                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
                                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            val tpl = com.vitrinapos.data.ProductTemplates.isTemplateImport(r.fileName.orEmpty())
+                                            val tpl = com.vitrinapos.data.ProductTemplates.isTemplateImport(r.fileName.orEmpty()) || com.vitrinapos.data.ReadyCatalog.isReadyImport(r.fileName.orEmpty())
                                             Text((if (tpl) r.fileName.orEmpty() + " · " else "") + "${r.created ?: 0} nuevos" + if (tpl) "" else " · ${r.updated ?: 0} actualizados", fontWeight = FontWeight.SemiBold)
                                             Text("${Time.dateTime(r.createdAt ?: 0)} · ${r.userName.orEmpty()}" + if (r.status == "UNDONE") " · se deshizo" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
                                         }

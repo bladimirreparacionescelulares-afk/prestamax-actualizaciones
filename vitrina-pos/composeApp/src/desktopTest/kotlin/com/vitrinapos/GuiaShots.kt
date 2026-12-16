@@ -1251,7 +1251,23 @@ class GuiaShots {
                     currencySymbol = "RD$", modTaller = false, modImei = false, modVariants = false))
                 repo.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
             }
-            shoot(g, "plantillas-cargar-pc", 1280, 800) { it.selectTab(Screen.Catalog); it.open(Screen.LoadTemplate()) }
+            // Catálogo listo: ya tiene dos productos de la lista y lleva unos marcados, con su código, costo, precio y existencia.
+            runBlocking {
+                repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Arroz de segunda (libra)", "7460123000023", null, null, 3_000, 3_500, 50.0, 0.0, "lb", false, true, null, ""))
+                repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Arroz Campo 5 lb", "7460123000030", null, null, 19_500, 23_500, 10.0, 0.0, "und", false, true, null, ""))
+            }
+            val lines = com.vitrinapos.data.ProductTemplates.merge(listOf(PlantillasTest.template("colmado")))
+            fun k(n: String) = com.vitrinapos.data.ReadyCatalog.key(lines.first { it.item.name == n })
+            val edits = mapOf(
+                "Arroz selecto (libra)" to com.vitrinapos.data.ReadyCatalog.Edit(cost = "32", price = "40", stock = "100"),
+                "Arroz premium (libra)" to com.vitrinapos.data.ReadyCatalog.Edit(code = "7460123000016", cost = "38"),
+                "Arroz selecto 5 lb" to com.vitrinapos.data.ReadyCatalog.Edit(cost = "176", price = "220", stock = "12"),
+            )
+            val marked = listOf("Arroz selecto (libra)", "Arroz premium (libra)", "Arroz integral (libra)", "Arroz selecto 5 lb", "Arroz La Garza 5 lb", "Habichuelas rojas (libra)")
+            repo.metaPut(com.vitrinapos.data.ReadyCatalog.draftKey(""), com.vitrinapos.data.ReadyCatalog.encode(com.vitrinapos.data.ReadyCatalog.Draft(marked.map(::k), edits.mapKeys { k(it.key) })))
+            shoot(g, "catalogo-listo-pc", 1280, 800) { it.selectTab(Screen.Catalog); it.open(Screen.LoadTemplate()) }
+            shoot(g, "catalogo-listo-celular", 412, 860) { it.selectTab(Screen.Catalog); it.open(Screen.LoadTemplate()) }
+            repo.metaPut(com.vitrinapos.data.ReadyCatalog.draftKey(""), "")
             runBlocking {
                 repo.currentUser.value = repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }
                 val t = PlantillasTest.template("colmado")

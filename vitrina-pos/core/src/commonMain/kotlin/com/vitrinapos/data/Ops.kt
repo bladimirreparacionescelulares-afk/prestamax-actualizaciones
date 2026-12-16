@@ -42,6 +42,10 @@ sealed class Op {
     @Serializable @SerialName("productsPrice")
     data class SetProductPrices(val prices: List<PriceChange>, val user: String = "") : Op()
 
+    /** Catálogo listo: la foto de la lista a los productos que se pasaron. Solo a los que no tienen foto (no cambia la del dueño). */
+    @Serializable @SerialName("productsPhoto")
+    data class SetProductPhotos(val photos: List<ProductPhoto>, val user: String = "") : Op()
+
     @Serializable @SerialName("productsTax")
     data class SetProductsTax(val ids: List<Long>, val taxable: Boolean, val rate: Double?, val user: String = "") : Op()
 

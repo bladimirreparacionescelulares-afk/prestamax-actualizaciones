@@ -21,7 +21,7 @@ object OpRules {
         is Op.SaveCategory, is Op.SaveProduct -> listOf(Permission.CATALOG_EDIT)
         is Op.DeleteCategory, is Op.DeleteProduct, is Op.DeleteClient, is Op.DeleteSupplier, is Op.DeleteQuote -> listOf(Permission.DELETE_RECORDS)
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
-        is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductPrices -> listOf(Permission.CATALOG_EDIT)
+        is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductPrices, is Op.SetProductPhotos -> listOf(Permission.CATALOG_EDIT)
         // Editar en hoja: cada parte con su permiso (los productos, las existencias y el costo; ver deny).
         is Op.EditProductsBatch -> listOf(Permission.CATALOG_EDIT, Permission.ADJUST_STOCK)
         is Op.ImportProducts, is Op.UndoImport -> listOf(Permission.CATALOG_EDIT)
@@ -173,6 +173,7 @@ object OpRules {
             is Op.SetProductsTax -> op.copy(user = name)
             is Op.EditProductsBatch -> op.copy(user = name)
             is Op.SetProductPrices -> op.copy(user = name)
+            is Op.SetProductPhotos -> op.copy(user = name)
             is Op.SetProductsArea -> op.copy(user = name)
             is Op.SetCategoryArea -> op.copy(user = name)
             is Op.AdjustStock -> op.copy(user = name)

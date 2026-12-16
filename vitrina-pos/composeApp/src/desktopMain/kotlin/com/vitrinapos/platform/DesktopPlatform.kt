@@ -73,13 +73,18 @@ class DesktopPlatform : Platform {
 
     override fun peekDatabase(file: File) = com.vitrinapos.data.peekSqliteFile(file)
 
+    /** Java no lee WebP (las fotos del Catálogo listo vienen así): esas se leen con Skia. */
+    private fun readImage(file: File): BufferedImage? = ImageIO.read(file) ?: runCatching {
+        org.jetbrains.skia.Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap().toAwtImage()
+    }.getOrNull()
+
     override fun decodeImage(file: File, maxSide: Int): ImageBitmap? = runCatching {
-        val img = ImageIO.read(file) ?: return null
+        val img = readImage(file) ?: return null
         scale(img, maxSide).toComposeImageBitmap()
     }.getOrNull()
 
     override fun saveCompressedJpeg(src: File, dest: File, maxSide: Int, quality: Int): Boolean = runCatching {
-        val img = ImageIO.read(src) ?: return false
+        val img = readImage(src) ?: return false
         val scaled = scale(img, maxSide)
         val rgb = BufferedImage(scaled.width, scaled.height, BufferedImage.TYPE_INT_RGB)
         rgb.createGraphics().apply {

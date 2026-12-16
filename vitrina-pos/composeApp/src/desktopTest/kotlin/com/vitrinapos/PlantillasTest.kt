@@ -30,10 +30,6 @@ import kotlin.test.assertTrue
 /** Plantillas de productos: cargar sin tocar lo que ya hay, deshacer, Poner precios; y las capturas de los cuadros 3 y 4. */
 class PlantillasTest {
     companion object {
-        /** Dónde queda la tarjeta "¿Vendes algo más?" en la captura de la computadora (1440 x 900, en dp). */
-        private const val CLICK_MORE_X = 830f
-        private const val CLICK_MORE_Y = 105f
-
         private fun file(path: String) = listOf(File("../$path"), File(path)).firstOrNull { it.exists() }
 
         /**
@@ -50,13 +46,23 @@ class PlantillasTest {
 
         fun template(id: String): ProductTemplate = templateOrNull(id)!!
 
-        /** Un servidor de prueba que da las plantillas como la nube (/v1/plantillas); los tipos sin archivo dan 404. */
-        fun fakeCloud(): HttpServer {
+        /**
+         * Un servidor de prueba que da las plantillas como la nube (/v1/plantillas); los tipos sin archivo dan 404.
+         * [change] cambia una plantilla antes de darla (por ejemplo, para ponerle fotos); [photo] da las fotos de /v1/plantillas/fotos/.
+         */
+        fun fakeCloud(change: (ProductTemplate) -> ProductTemplate = { it }, photo: (String) -> ByteArray? = { null }): HttpServer {
             val json = Json { encodeDefaults = true }
-            val all = ProductTemplates.kinds.mapNotNull { templateOrNull(it.id) }
+            val all = ProductTemplates.kinds.mapNotNull { templateOrNull(it.id) }.map(change)
             return HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
                 createContext("/v1/plantillas") { ex ->
-                    val id = ex.requestURI.path.removePrefix("/v1/plantillas").trim('/')
+                    val path = ex.requestURI.path
+                    if (path.startsWith("/v1/plantillas/fotos/")) {
+                        val bytes = photo(path.removePrefix("/v1/plantillas/fotos/"))
+                        ex.sendResponseHeaders(if (bytes == null) 404 else 200, bytes?.size?.toLong() ?: -1)
+                        if (bytes != null) ex.responseBody.use { it.write(bytes) } else ex.close()
+                        return@createContext
+                    }
+                    val id = path.removePrefix("/v1/plantillas").trim('/')
                     val body = (if (id.isEmpty()) json.encodeToString(TemplateList.serializer(), TemplateList(all.map(ProductTemplates::summary)))
                         else all.firstOrNull { it.id == id }?.let { json.encodeToString(ProductTemplate.serializer(), it) }).orEmpty().toByteArray()
                     ex.responseHeaders.add("Content-Type", "application/json")
@@ -247,7 +253,6 @@ class PlantillasTest {
             fun open(g: AppGraph, app: AppState) { app.repo.currentUser.value = g.repo.db.appUserQueries.selectAll().executeAsList().first(); app.selectTab(Screen.Catalog); app.open(Screen.LoadTemplate()) }
             business("colmado", "Colmado La Esquina", BusinessType.COLMADO) { g ->
                 scene(dir, "catalogo-listo-1-colmado-pc", 1440, 900) { App(g) { open(g, it) } }
-                scene(dir, "catalogo-listo-3-vendes-algo-mas-pc", 1440, 900, androidx.compose.ui.geometry.Offset(CLICK_MORE_X, CLICK_MORE_Y)) { App(g) { open(g, it) } }
             }
             business("celulares", "Celulares El Punto", BusinessType.PHONES) { g ->
                 scene(dir, "catalogo-listo-2-celulares-y-taller-pc", 1440, 900) { App(g) { open(g, it) } }

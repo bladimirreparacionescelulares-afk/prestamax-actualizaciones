@@ -1010,6 +1010,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         }
                         JsonPrimitive(n)
                     }
+                    is Op.SetProductPhotos -> {
+                        // Catálogo listo: solo a los que no tienen foto; la hora de cambio no se toca (no es un cambio del dueño).
+                        var n = 0
+                        for (ph in op.photos.distinctBy { it.id }) {
+                            val image = java.io.File(ph.image).name.takeIf { it.isNotBlank() } ?: continue
+                            val p = db.productQueries.selectById(ph.id).executeAsOneOrNull()?.takeIf { it.active == 1L && it.imagePath.isNullOrBlank() } ?: continue
+                            db.productQueries.update(p.name, p.code, p.categoryId, p.supplierId, p.cost, p.price, p.minStock, p.unit, p.taxable, p.trackStock,
+                                image, p.description, p.updatedAt, p.id)
+                            n++
+                        }
+                        JsonPrimitive(n)
+                    }
                     is Op.SetProductsTax -> {
                         val rate = if (op.taxable) Itbis.stored(op.rate, settings.value.taxRate) else null
                         var n = 0
@@ -3602,6 +3614,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 op.items.count { it.setPrice }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "precio" else "precios"}" },
                 op.items.count { it.setDays }.takeIf { it > 0 }?.let { "$it con otros días" },
             ).ifBlank { "${op.items.size} productos" }
+            is Op.SetProductPhotos -> "Puso fotos" to "${op.photos.size} ${if (op.photos.size == 1) "producto" else "productos"} (Catálogo listo)"
             is Op.SetProductPrices -> "Puso precios" to "${op.prices.size} ${if (op.prices.size == 1) "producto" else "productos"}" + (op.prices.singleOrNull()?.let { c -> prod(c.id)?.let { ": ${it.fullName} ${m(it.price)} → ${m(c.price)}" } } ?: "")
             is Op.EditProductsBatch -> {
                 val n = op.items.size
@@ -5610,6 +5623,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun setPrices(prices: List<PriceChange>): Int {
         var n = 0
         for (part in prices.filter { it.price > 0 }.chunked(ProductTemplates.PRICES_CHUNK)) n += (run(Op.SetProductPrices(part, userName)) as? JsonPrimitive)?.intOrNull ?: part.size
+        return n
+    }
+
+    /** Catálogo listo: la foto de la lista a cada producto pasado (en envíos de 200; solo a los que no tienen foto). */
+    suspend fun setProductPhotos(photos: List<ProductPhoto>): Int {
+        var n = 0
+        for (part in photos.chunked(200)) n += (run(Op.SetProductPhotos(part, userName)) as? JsonPrimitive)?.intOrNull ?: part.size
         return n
     }
 

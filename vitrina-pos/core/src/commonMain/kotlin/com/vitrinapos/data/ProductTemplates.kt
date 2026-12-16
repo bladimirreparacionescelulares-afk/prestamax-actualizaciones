@@ -17,11 +17,17 @@ data class TemplateItem(
     val code: String = "",
     /** La marca (columna opcional "marca"); solo se muestra en la vista previa. */
     val brand: String = "",
+    /** La foto (columna opcional "foto"): "colmado/leche-rica-entera-1-l.webp", la da el servidor en /v1/plantillas/fotos/. */
+    val photo: String = "",
 )
 
 /** Un precio de Poner precios (en centavos). */
 @Serializable
 data class PriceChange(val id: Long, val price: Long)
+
+/** La foto de un producto (el nombre del archivo ya guardado en las imágenes del negocio). */
+@Serializable
+data class ProductPhoto(val id: Long, val image: String)
 
 /** Una plantilla completa, como la da el servidor. */
 @Serializable
@@ -175,12 +181,12 @@ object ProductTemplates {
     val UNITS = setOf("und", "libra", "galón", "pie", "yarda", "metro", "servicio")
 
     /** Las columnas que se entienden (en cualquier orden; los títulos sin importar tildes ni mayúsculas). Solo nombre y categoria son obligatorias. */
-    val COLUMNS = listOf("nombre", "categoria", "unidad", "itbis", "precio", "codigo", "marca")
+    val COLUMNS = listOf("nombre", "categoria", "unidad", "itbis", "precio", "codigo", "marca", "foto")
     private val REQUIRED = listOf("nombre", "categoria")
 
     /**
      * Lee el CSV de una plantilla (separado por comas, comillas como Excel; las líneas con # son notas). Las columnas se
-     * buscan por su título: nombre,categoria,unidad,itbis,precio,codigo y, si está, marca.
+     * buscan por su título: nombre,categoria,unidad,itbis,precio,codigo y, si están, marca y foto.
      * Las filas que no se entienden se reportan con su número de línea.
      */
     fun parseCsv(id: String, title: String, text: String): Pair<ProductTemplate, List<String>> {
@@ -211,6 +217,7 @@ object ProductTemplates {
             items += TemplateItem(
                 name = cell("nombre"), category = cell("categoria"), unit = cell("unidad").ifEmpty { "und" },
                 tax = cell("itbis").lowercase().ifEmpty { "18" }, price = price, code = cell("codigo"), brand = cell("marca"),
+                photo = cell("foto"),
             )
         }
         val t = ProductTemplate(id, title, items)
@@ -230,6 +237,7 @@ object ProductTemplates {
             if (it.tax !in TAXES) add("$who: ITBIS no válido (${it.tax}); usa 18, 16 o exento")
             if (it.unit !in UNITS) add("$who: unidad no válida (${it.unit})")
             if ((it.price ?: 0) < 0) add("$who: precio negativo")
+            if (it.photo.isNotEmpty() && !ReadyCatalog.validPhoto(it.photo)) add("$who: la foto ${it.photo} no es válida (carpeta/nombre.webp, .jpg o .png)")
             if (it.code.isNotEmpty()) {
                 if (!validBarcode(it.code)) add("$who: el código ${it.code} no es un código de barras válido")
                 else if (!codes.add(it.code)) add("$who: código repetido ${it.code}")
