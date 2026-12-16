@@ -113,11 +113,15 @@ object ScaleSendPreview {
     var askJob: ScaleJob? = null
     /** Para las pruebas: una báscula de mentira en vez de la de la IP. */
     var link: com.vitrinapos.data.ScaleLink? = null
-    fun reset() { importFile = null; job = null; ipResult = null; toggled = null; confirm = false; replace = false; menu = false; askJob = null; link = null }
+    /** Abrir "Traer de la báscula" con estos ya unidos ("Sí, unir"). */
+    var importJoin: Map<Int, Long> = emptyMap()
+    fun reset() { importFile = null; job = null; ipResult = null; toggled = null; confirm = false; replace = false; menu = false; askJob = null; link = null; importJoin = emptyMap() }
 }
 
 /** Lo que se está haciendo con la báscula por la red: "Enviando 14 productos… 6/14", y cómo terminó. */
-data class ScaleJob(val title: String, val done: Int = 0, val total: Int = 0, val result: String? = null, val error: String? = null, val reading: Boolean = false)
+/** [tone]: cómo terminó un envío ([result]): bien, sin poder comprobar o la báscula no guardó algo. */
+data class ScaleJob(val title: String, val done: Int = 0, val total: Int = 0, val result: String? = null, val error: String? = null, val reading: Boolean = false,
+                    val tone: ScaleSend.Tone = ScaleSend.Tone.OK)
 
 /** Lo que se agrega al aviso cuando la caja se ajustó sola para leer las etiquetas de la báscula. */
 const val LABELS_AUTO_TEXT = "La caja ya lee las etiquetas de esta báscula (empiezan con 22, peso con 2 decimales)"
@@ -143,13 +147,15 @@ fun com.vitrinapos.AppState.scaleAfterSave(before: com.vitrinapos.db.Product?, a
     else ScaleSend.afterSave(before, after, settingsNow)
 
 /**
- * Directo por la red: manda [items] a la báscula ([mode]: actualizar solo estos o reemplazar todo), anota lo enviado
- * ("Último envío") y ajusta la caja si hace falta.
+ * Directo por la red: manda [items] a la báscula ([mode]: actualizar solo estos o reemplazar todo), comprueba que quedó,
+ * anota lo que quedó ("Último envío") y ajusta la caja si hace falta. Devuelve cómo terminó, ya con el aviso de la caja.
  */
-suspend fun com.vitrinapos.AppState.sendToScale(items: List<Pair<ScaleSend.Row, com.vitrinapos.data.ScaleItem>>, mode: ScaleMode, progress: (Int, Int) -> Unit): Boolean {
+suspend fun com.vitrinapos.AppState.sendToScale(items: List<Pair<ScaleSend.Row, com.vitrinapos.data.ScaleItem>>, mode: ScaleMode, single: Boolean = false,
+                                                progress: (Int, Int) -> Unit): ScaleSend.SendNote {
     val s = settingsNow
-    ScaleSend.sendAndMark(repo, ScaleSendPreview.link ?: RongtaNet(s.scaleIp.trim()), items, ScaleSend.prefix(s), mode, progress)
-    return autoScaleLabels()
+    val out = ScaleSend.sendAndMark(repo, ScaleSendPreview.link ?: RongtaNet(s.scaleIp.trim()), items, ScaleSend.prefix(s), mode, progress)
+    val note = ScaleSend.sentNote(out, mode, single)
+    return if (autoScaleLabels()) note.copy(text = note.text + ".\n$LABELS_AUTO_TEXT.") else note
 }
 
 /** Lo que dice "Reemplazar todo en la báscula" debajo (en el menú y en su tarjeta). */
@@ -301,9 +307,8 @@ fun ScaleSendScreen() {
         scope.launch {
             runCatching {
                 app.sendToScale(items, mode) { d, t -> job = job?.copy(done = d, total = t) }
-            }.onSuccess { auto ->
-                val done = if (mode == ScaleMode.REPLACE) "Listo: la báscula quedó igual a Vitrina" else "Listo: la báscula ya tiene los cambios. Lo demás se quedó igual"
-                job = job?.copy(done = items.size, result = done + if (auto) ".\n$LABELS_AUTO_TEXT." else ""); toggled = emptySet()
+            }.onSuccess { note ->
+                job = job?.copy(done = items.size, result = note.text, tone = note.tone); toggled = emptySet()
             }.onFailure { job = job?.copy(error = it.message ?: RongtaNet.NO_ANSWER) }
             saving = false
         }
@@ -366,7 +371,10 @@ fun ScaleSendScreen() {
     importing?.let { parsed ->
         ScaleImportDialog(parsed, onDismiss = { importing = null; ScaleSendPreview.reset() })
     }
-    job?.let { j -> ScaleJobDialog(j, onClose = { job = null; ScaleSendPreview.reset() }, onFile = { job = null; if (j.reading) pickFile() else prepare(app.platform.downloadsDir() == null) }) }
+    job?.let { j ->
+        ScaleJobDialog(j, onClose = { job = null; ScaleSendPreview.reset() }, onFile = { job = null; if (j.reading) pickFile() else prepare(app.platform.downloadsDir() == null) },
+            onReplace = { job = null; replaceAsk = ScaleSend.replaceWarning(rowsNow, sentList) })
+    }
     confirm?.let { (text, action) ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirm = null; ScaleSendPreview.reset() },
@@ -826,7 +834,11 @@ private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
     val s = app.settings
     val scope = rememberSafeScope()
     val products by app.repo.products.collectAsState()
-    val plan = remember(parsed, products) { ScaleSend.importPlan(parsed.rows, products) }
+    // "¿Es el mismo producto?": los unidos (número de la báscula → producto de Vitrina) y los que son distintos.
+    var join by remember { mutableStateOf(ScaleSendPreview.importJoin) }
+    var apart by remember { mutableStateOf(emptySet<Int>()) }
+    val plan = remember(parsed, products, join) { ScaleSend.importPlan(parsed.rows, products, join) }
+    val asks = ScaleSend.unanswered(plan, join.keys + apart)
     // Lo que se deja como está en Vitrina (se quitó "Usar lo de la báscula"): así lo marcado sigue al día aunque cambie la lista.
     var keep by remember { mutableStateOf(emptySet<Int>()) }
     val useScale = ScaleSend.defaultUseScale(plan) - keep
@@ -890,6 +902,10 @@ private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
                                         if (!narrow) Pill(l.kind.label, pfg, pbg)
                                     }
                                 }
+                                if (l.twin != null || l.joined) TwinQuestion(l, l.row.code in apart,
+                                    onJoin = { id -> join = join + (l.row.code to id); apart = apart - l.row.code },
+                                    onApart = { apart = apart + l.row.code; join = join - l.row.code },
+                                    onUndo = { join = join - l.row.code; apart = apart - l.row.code })
                                 if (l.differs) {
                                     val on = l.row.code in useScale
                                     val what = listOfNotNull("nombre".takeIf { l.nameDiff }, "precio".takeIf { l.priceDiff }, "días".takeIf { l.daysDiff })
@@ -931,9 +947,10 @@ private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
                                     onDismiss()
                                 }.onFailure { saving = false; app.toast(it.message ?: "No se pudo traer de la báscula") }
                             }
-                        }, enabled = !saving && plan.isNotEmpty(), shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp)) {
+                        }, enabled = !saving && plan.isNotEmpty() && asks.isEmpty(), shape = RoundedCornerShape(12.dp), modifier = Modifier.height(46.dp)) {
                             Text(when {
                                 saving -> "Guardando…"
+                                asks.isNotEmpty() -> if (asks.size == 1) "Contesta la pregunta" else "Contesta las ${asks.size} preguntas"
                                 news > 0 && updates > 0 -> "Crear $news y actualizar $updates"
                                 news > 0 -> "Crear $news y traer"
                                 updates > 0 -> "Actualizar $updates"
@@ -944,6 +961,43 @@ private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
                 }
             }
         }
+        }
+    }
+}
+
+/**
+ * "¿Es el mismo producto?": la báscula trae uno nuevo con el mismo nombre que uno de Vitrina de otro número (así se
+ * duplicaban: "Queso de freir" 1 y "Queso de Freir" 4). "Sí, unir": el de Vitrina toma el número de la báscula (y se
+ * compara con lo de ella). "No, son distintos": se crea aparte. Ya contestado, dice qué se hace y deja cambiarlo.
+ */
+@Composable
+private fun TwinQuestion(l: ScaleSend.ImportLine, apart: Boolean, onJoin: (Long) -> Unit, onApart: () -> Unit, onUndo: () -> Unit) {
+    val ex = AppTheme.extra
+    val twin = l.twin ?: l.product ?: return
+    val old = twin.scaleCode.toIntOrNull()?.let { "número $it" } ?: "sin número"
+    val (fg, bg) = if (l.joined || apart) ex.muted to MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f) else ex.warn to ex.warnSoft
+    Column(Modifier.padding(start = 40.dp, top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(bg).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        when {
+            l.joined -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Se une con \"${twin.fullNameText()}\" de Vitrina ($old → ${l.row.code})", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                TextButton(onClick = onUndo) { Text("Cambiar", fontSize = 13.sp) }
+            }
+            apart -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Se crea aparte de \"${twin.fullNameText()}\" ($old)", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                TextButton(onClick = onUndo) { Text("Cambiar", fontSize = 13.sp) }
+            }
+            else -> {
+                Text("¿Es el mismo producto?", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = fg)
+                Text("En Vitrina ya está \"${twin.fullNameText()}\" con $old · ${Money.plain(ScaleSend.lbPrice(twin))}. Si es el mismo, toma el número ${l.row.code} de la báscula.",
+                    fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onJoin(twin.id) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Sí, unir", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    OutlinedButton(onClick = onApart, shape = RoundedCornerShape(10.dp), modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp)) { Text("No, son distintos", fontSize = 13.sp, maxLines = 1) }
+                }
+            }
         }
     }
 }
@@ -1036,14 +1090,28 @@ fun ScaleIpCard() {
     }
 }
 
-/** "Enviando 14 productos… 6/14" y cómo terminó; si falla, ofrece el archivo. */
+/**
+ * "Enviando 14 productos… 6/14" y cómo terminó; si falla, ofrece el archivo. Si la báscula no guardó algo ([ScaleJob.tone])
+ * y hay [onReplace], ofrece "Reemplazar todo".
+ */
 @Composable
-private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Unit, fileText: String? = null) {
+private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Unit, fileText: String? = null, onReplace: (() -> Unit)? = null) {
     val running = job.result == null && job.error == null
+    val tone = if (job.result != null) job.tone else ScaleSend.Tone.OK
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { if (!running) onClose() },
-        icon = { Icon(Icons.Rounded.Scale, null, tint = if (job.error != null) AppTheme.extra.danger else MaterialTheme.colorScheme.primary) },
-        title = { Text(job.result?.let { "Listo" } ?: if (job.error != null) "No se pudo" else if (job.reading) "Traer de la báscula" else "Enviar a la báscula") },
+        icon = {
+            Icon(Icons.Rounded.Scale, null, tint = when {
+                job.error != null || tone == ScaleSend.Tone.FAIL -> AppTheme.extra.danger
+                tone == ScaleSend.Tone.WARN -> AppTheme.extra.warn
+                else -> MaterialTheme.colorScheme.primary
+            })
+        },
+        title = {
+            Text(job.result?.let {
+                when (tone) { ScaleSend.Tone.OK -> "Listo"; ScaleSend.Tone.WARN -> "Enviado sin comprobar"; ScaleSend.Tone.FAIL -> "La báscula no guardó todo" }
+            } ?: if (job.error != null) "No se pudo" else if (job.reading) "Traer de la báscula" else "Enviar a la báscula")
+        },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 when {
@@ -1070,6 +1138,7 @@ private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Uni
         },
         dismissButton = {
             if (job.error != null) TextButton(onClick = onFile) { Text(fileText ?: if (job.reading) "Abrir un archivo" else "Preparar archivo") }
+            else if (tone == ScaleSend.Tone.FAIL && onReplace != null && job.result?.contains("Reemplazar todo") == true) TextButton(onClick = onReplace) { Text("Reemplazar todo…") }
         },
     )
 }
@@ -1109,8 +1178,8 @@ fun ScaleSendAskHost() {
         labelsAfter = if (ask.thenLabels) ask.productId else null
         job = ScaleJob("Enviando ${items.single().first.name}…", 0, 1)
         scope.launch {
-            runCatching { app.sendToScale(items, ScaleMode.UPDATE) { d, t -> job = job?.copy(done = d, total = t) } }
-                .onSuccess { auto -> job = job?.copy(done = 1, result = "Listo: ya está en la báscula. Lo demás se quedó igual" + if (auto) ".\n$LABELS_AUTO_TEXT." else "") }
+            runCatching { app.sendToScale(items, ScaleMode.UPDATE, single = true) { d, t -> job = job?.copy(done = d, total = t) } }
+                .onSuccess { note -> job = job?.copy(done = 1, result = note.text, tone = note.tone) }
                 .onFailure { job = job?.copy(error = it.message ?: RongtaNet.NO_ANSWER) }
         }
     }

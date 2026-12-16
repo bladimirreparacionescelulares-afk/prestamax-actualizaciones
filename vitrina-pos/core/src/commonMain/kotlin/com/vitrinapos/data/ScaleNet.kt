@@ -11,8 +11,11 @@ import java.net.SocketTimeoutException
 //
 // Lo mismo que hace MKPLU, sacado de capturas de la báscula de verdad: UDP al puerto 5001, una trama y se espera su
 // respuesta. Hay dos maneras de mandar (las dos capturadas de MKPLU):
-// - ACTUALIZAR ("Actualizar plu" en MKPLU): abrir, las páginas de productos (d2 02) y cerrar. La báscula cambia o agrega
-//   esos productos y deja los demás como estaban.
+// - ACTUALIZAR: la página de productos (d2 02) es un LUGAR de la tabla de la báscula (la página i son los lugares 2i y
+//   2i+1, igual que al leer con d2 1a), así que mandar un producto solo en la página 0 pisaría los dos primeros. Por eso
+//   primero se lee la tabla, se pone cada producto en su lugar (el que ya tiene o el primero vacío) y se mandan solo las
+//   páginas que cambian, cada una con sus DOS productos (el compañero tal como estaba). Las teclas también se leen de la
+//   báscula. Después se vuelve a leer para comprobar que se guardó (ver [RongtaNet.send]).
 // - REEMPLAZAR ("Descargar PLU"): abrir, d2 01 (borra la tabla), los productos, las teclas, d2 07 x2, d2 05, d2 0c y cerrar.
 //   La báscula queda solo con lo que se mandó.
 
@@ -148,9 +151,9 @@ object Rongta {
     }
 
     /**
-     * "Actualizar" (lo que va entre abrir y cerrar), igual que "Actualizar plu" de MKPLU: solo las páginas de productos,
-     * sin d2 01, así la báscula cambia o agrega estos y no borra los demás. [hotkeys]: las 3 páginas de teclas, solo cuando
-     * va un número que la báscula todavía no tiene (ver [ScaleSend.hotkeysFor]); van después de los productos y sin
+     * "Actualizar plu" de MKPLU tal cual: las páginas de productos desde la 0, sin d2 01. Ojo: la página es el lugar en la
+     * tabla, así que esto pisa los primeros lugares; solo se usa cuando la báscula no deja leer su tabla (lo normal es
+     * [planUpdate]). [hotkeys]: las 3 páginas de teclas (ver [ScaleSend.hotkeysFor]); van después de los productos y sin
      * d2 07, d2 05 ni d2 0c (esas tocan otras tablas de la báscula y "Actualizar plu" no las manda).
      */
     fun updateFrames(items: List<ScaleItem>, prefix: String, hotkeys: List<ByteArray>? = null): List<ByteArray> =
@@ -193,6 +196,81 @@ object Rongta {
         return rows.ifEmpty { if ((7 until 7 + 2 * RECORD).all { reply[it] == 0xff.toByte() }) null else emptyList() }
     }
 
+    /** Un lugar vacío de la tabla: la báscula lo devuelve todo 0xff (y uno en ceros, como lo manda MKPLU, también lo es). */
+    fun emptySlot(r: ByteArray?): Boolean = r == null || r.all { it == 0xff.toByte() } || r.all { it == 0.toByte() }
+
+    /**
+     * Los 2 lugares de una respuesta de lectura (d2 1a) tal cual (124 bytes cada uno; null si está vacío). Lanza un error
+     * si no es la respuesta a esa página.
+     */
+    fun pageSlots(reply: ByteArray, index: Int): List<ByteArray?> {
+        if (reply.size < 7 + 2 * RECORD || reply[0] != 0xd2.toByte() || reply[1] != READ_PLU.toByte() ||
+            (reply[3].toInt() and 0xFF) != (index and 0xFF) || (reply[4].toInt() and 0xFF) != (index ushr 8)) throw ScaleNetException("La báscula contestó otra cosa al leer sus productos")
+        return List(2) { k -> reply.copyOfRange(7 + k * RECORD, 7 + (k + 1) * RECORD).takeUnless(::emptySlot) }
+    }
+
+    /** Código LF e item de un lugar (null si está vacío o no se entiende). */
+    private fun ids(r: ByteArray?): Pair<Long?, Long?>? = r?.takeUnless(::emptySlot)?.let { fromBcd(it, 72, 3) to fromBcd(it, 75, 5) }
+
+    /**
+     * Lo que manda "Actualizar": [slots] = la tabla de la báscula ya cambiada, [placed] = número del producto → su lugar y
+     * [pages] = las páginas que cambian (en orden).
+     */
+    class UpdatePlan(val slots: List<ByteArray?>, val placed: Map<Int, Int>, val pages: List<Int>) {
+        /** Las tramas d2 02 de las páginas que cambian, cada una con sus 2 lugares (uno vacío va en ceros, como en MKPLU). */
+        fun frames(): List<ByteArray> = pages.map { p ->
+            val body = ByteArray(BODY)
+            for (k in 0 until 2) slots.getOrNull(2 * p + k)?.copyInto(body, k * RECORD)
+            frame(PLU, p, body)
+        }
+    }
+
+    /**
+     * Pone cada producto en la tabla leída de la báscula ([table]: los lugares en orden, null = vacío): en el lugar que ya
+     * tiene ese producto (mismo código LF y mismo código, o si no el mismo LF, o si no el mismo código) o, si no lo tiene,
+     * en el primer lugar vacío (o al final). Lo demás de la tabla no se toca.
+     */
+    fun planUpdate(table: List<ByteArray?>, items: List<ScaleItem>, prefix: String): UpdatePlan {
+        val slots = table.toMutableList()
+        val taken = HashSet<Int>()
+        val placed = LinkedHashMap<Int, Int>()
+        val pages = sortedSetOf<Int>()
+        for (it in items.distinctBy { it.code }) {
+            val lf = it.lf.toLong(); val code = it.code.toLong()
+            fun find(ok: (Long?, Long?) -> Boolean) = slots.indices.firstOrNull { i -> i !in taken && ids(slots[i])?.let { (l, c) -> ok(l, c) } == true }
+            val at = find { l, c -> l == lf && c == code } ?: find { l, _ -> l == lf } ?: find { _, c -> c == code }
+                ?: slots.indices.firstOrNull { i -> i !in taken && emptySlot(slots[i]) } ?: slots.size.also { slots.add(null) }
+            taken += at; placed[it.code] = at
+            val rec = record(it, prefix)
+            if (slots[at]?.contentEquals(rec) != true) { slots[at] = rec; pages += at / 2 }
+        }
+        return UpdatePlan(slots, placed, pages.toList())
+    }
+
+    /**
+     * Las teclas que hacen falta: en [pages] (las 3 leídas de la báscula) la tecla de cada producto (su número) debe llamar a
+     * su código LF. Devuelve las 3 páginas con eso arreglado, o null si ya estaban bien (no se manda nada).
+     */
+    fun hotkeyFix(pages: List<ByteArray>, items: List<ScaleItem>): List<ByteArray>? {
+        val fixed = hotkeyPages(items, pages)
+        return fixed.takeIf { f -> f.indices.any { !f[it].contentEquals(pages[it].copyOf(BODY)) } }
+    }
+
+    /** La tecla del producto ya llama a su código LF (o no lleva tecla: su número pasa de [HOTKEY_SLOTS]). */
+    fun hotkeyOk(pages: List<ByteArray>, item: ScaleItem): Boolean {
+        val slot = item.code - 1
+        if (slot !in 0 until HOTKEY_SLOTS) return true
+        val p = pages.getOrNull(slot / 85) ?: return false
+        return fromBcd(p, (slot % 85) * 3, 3) == item.lf.toLong()
+    }
+
+    /** El producto está en la tabla leída tal como se mandó (código LF, código, nombre y precio). */
+    fun stored(slots: List<ByteArray?>, item: ScaleItem): Boolean = slots.any { r ->
+        r != null && !emptySlot(r) && parseRecord(r, 0)?.let { row ->
+            row.plu == item.lf && row.code == item.code && row.price == item.price.coerceIn(0, 99_999_999) && row.name == Txp.cleanName(item.name)
+        } == true
+    }
+
     fun isOpenReply(b: ByteArray) = b.size >= 15 && b[0] == 0x0e.toByte() && b[1] == 0x01.toByte() && Cp1252.decode(b.copyOfRange(3, 15)) == VERSION
 }
 
@@ -210,6 +288,8 @@ class RongtaNet(
     override val title = "Directo por la red"
 
     companion object {
+        /** Hasta cuántas páginas se leen de la tabla de productos (2 productos por página). */
+        const val MAX_PAGES = 5000
         const val NO_ANSWER = "No responde: revisa que la báscula esté encendida, en la misma red (192.168.1.x) y con esa IP"
 
         fun localNow(): IntArray {
@@ -261,29 +341,115 @@ class RongtaNet(
     suspend fun test() { session { } }
 
     /**
-     * Manda los productos. [mode]: [ScaleMode.UPDATE] cambia o agrega solo estos (y deja los demás); [ScaleMode.REPLACE]
-     * deja la báscula solo con estos. [hotkeys]: con UPDATE, los números que deben tener su tecla (null = no tocar las
-     * teclas). Primero se leen las teclas que ya tiene la báscula y se cambian solo esas; si no se pueden leer, las 3
-     * páginas se arman solo con [hotkeys]. [progress]: cuántos van de cuántos.
+     * Manda los productos y comprueba que la báscula los guardó.
+     *
+     * [ScaleMode.UPDATE] ("Actualizar en la báscula"), en una sesión:
+     * 1. Lee la tabla de productos (d2 1a, página por página hasta 2 vacías seguidas, como MKPLU).
+     * 2. Pone cada producto en su lugar ([Rongta.planUpdate]) y manda solo las páginas que cambian, cada una con sus 2
+     *    productos (el compañero tal como se leyó).
+     * 3. Lee las 3 páginas de teclas (d2 1b) y, si a la tecla de algún producto (su número) le falta su código LF, las manda
+     *    (d2 04) con eso arreglado; las demás teclas se quedan como estaban.
+     * Luego, en otra sesión, vuelve a leer esas páginas y las teclas y comprueba que cada producto quedó con su nombre, su
+     * precio y su tecla ([ScaleOutput.Sent.failed]: los que no). Si la báscula no contesta al leer su tabla, se manda como
+     * antes (las páginas desde la 0 y las teclas de [hotkeys], lo que Vitrina sabe que tiene la báscula) y se avisa que no
+     * se pudo comprobar ([ScaleOutput.Sent.unverified]).
+     *
+     * [ScaleMode.REPLACE] ("Reemplazar todo"): igual que "Descargar PLU" de MKPLU; después se lee la tabla para comprobar.
+     * [progress]: cuántos van de cuántos.
      */
     override suspend fun send(items: List<ScaleItem>, prefix: String, mode: ScaleMode, hotkeys: List<ScaleItem>?, progress: (Int, Int) -> Unit): ScaleOutput {
         if (items.isEmpty()) throw ScaleNetException("Marca por lo menos un producto")
-        session { s ->
+        val sent = items.distinctBy { it.code }
+        var last: Pair<Int, Int>? = null
+        val progress: (Int, Int) -> Unit = { d, t -> if (last != d to t) { last = d to t; progress(d, t) } }
+        // Las páginas que hay que volver a leer para comprobar (null: no se pudo leer la báscula; se mandó como antes).
+        val check: List<Int>? = session { s ->
             progress(0, items.size)
-            val frames = when (mode) {
-                ScaleMode.REPLACE -> Rongta.replaceFrames(items, prefix)
-                ScaleMode.UPDATE -> Rongta.updateFrames(items, prefix, hotkeys?.let { Rongta.hotkeyPages(it, readHotkeys(s)) })
-            }
-            var done = 0
-            for (f in frames) {
-                s.ack(f)
-                if (f[1] == Rongta.PLU.toByte()) { done = minOf(items.size, done + 2); progress(done, items.size) }
+            when (mode) {
+                ScaleMode.REPLACE -> {
+                    var done = 0
+                    for (f in Rongta.replaceFrames(items, prefix)) {
+                        s.ack(f)
+                        if (f[1] == Rongta.PLU.toByte()) { done = minOf(items.size, done + 2); progress(done, items.size) }
+                    }
+                    emptyList()
+                }
+                ScaleMode.UPDATE -> {
+                    val table = try { readTable(s) } catch (_: ScaleNetException) { null }
+                    if (table == null) {
+                        // No contesta al leer: como antes, sin poder comprobar.
+                        val keys = hotkeys?.let { Rongta.hotkeyPages(it) }
+                        var done = 0
+                        for (f in Rongta.updateFrames(items, prefix, keys)) {
+                            s.ack(f)
+                            if (f[1] == Rongta.PLU.toByte()) { done = minOf(items.size, done + 2); progress(done, items.size) }
+                        }
+                        null
+                    } else {
+                        val plan = Rongta.planUpdate(table, sent, prefix)
+                        val frames = plan.frames()
+                        frames.forEachIndexed { n, f ->
+                            s.ack(f)
+                            val upTo = plan.pages[n]
+                            progress(plan.placed.values.count { it / 2 <= upTo }.coerceAtMost(items.size), items.size)
+                        }
+                        // Sin poder leer las teclas, se arman con la tabla (la tecla de cada uno es su número) y se mandan.
+                        val keys = readHotkeys(s)
+                        val write = if (keys == null) Rongta.hotkeyPages(keysFromTable(plan.slots)) else Rongta.hotkeyFix(keys, sent)
+                        write?.let { fixed -> Rongta.hotkeyFrames(fixed).forEach(s::ack) }
+                        plan.placed.values.map { it / 2 }.distinct().sorted()
+                    }
+                }
             }
         }
-        return ScaleOutput.Sent(items.size)
+        progress(items.size, items.size)
+        if (check == null) return ScaleOutput.Sent(items.size, unverified = true)
+        // Comprobar en otra sesión (así se lee lo que la báscula de verdad guardó).
+        val failed = try {
+            session { s ->
+                val slots: List<ByteArray?> = if (mode == ScaleMode.REPLACE) readTable(s) else check.flatMap { p -> readSlots(s, p) }
+                val keys = readHotkeys(s)
+                var missing = sent.filter { !Rongta.stored(slots, it) }
+                // Si no está donde se puso, se busca en toda la tabla (por si la báscula los acomoda a su manera).
+                if (missing.isNotEmpty() && mode == ScaleMode.UPDATE) { val all = readTable(s); missing = missing.filter { !Rongta.stored(all, it) } }
+                // Sin poder leer las teclas no se sabe si quedaron: se dice que no se pudo comprobar.
+                (missing + sent.filter { it !in missing && keys != null && !Rongta.hotkeyOk(keys, it) }) to (keys == null)
+            }
+        } catch (_: ScaleNetException) { return ScaleOutput.Sent(items.size, unverified = true) }
+        return ScaleOutput.Sent(items.size, failed = failed.first, unverified = failed.second && failed.first.isEmpty())
     }
 
-    /** Las 3 páginas de teclas que tiene la báscula (null si no contesta como se espera: entonces se arman de cero). */
+    /** Las teclas según la tabla (la tecla es el número del producto): cuando la báscula no deja leer sus teclas. */
+    private fun keysFromTable(slots: List<ByteArray?>): List<ScaleItem> = slots.mapNotNull { r ->
+        r?.takeUnless(Rongta::emptySlot)?.let { Rongta.parseRecord(it, 0) }?.let { ScaleItem(it.code, "", 0, 0, lf = it.plu) }
+    }
+
+    /** Los 2 lugares de la página [index] de la tabla de productos. */
+    private fun readSlots(s: Session, index: Int): List<ByteArray?> {
+        val reply = s.request(Rongta.readPage(index)) { r -> r.size > 4 && r[0] == 0xd2.toByte() && r[1] == Rongta.READ_PLU.toByte() && (r[3].toInt() and 0xFF) == (index and 0xFF) && (r[4].toInt() and 0xFF) == (index ushr 8) }
+        return Rongta.pageSlots(reply, index)
+    }
+
+    /**
+     * La tabla de productos de la báscula, lugar por lugar (null = vacío), página por página hasta 2 páginas vacías seguidas
+     * (como MKPLU; una sola vacía puede ser un hueco) o [MAX_PAGES]. Sin las páginas vacías del final.
+     */
+    private fun readTable(s: Session, progress: (Int) -> Unit = {}): List<ByteArray?> {
+        val out = ArrayList<ByteArray?>()
+        var empty = 0
+        var i = 0
+        while (i < MAX_PAGES && empty < 2) {
+            val page = readSlots(s, i)
+            out += page
+            empty = if (page.all { it == null }) empty + 1 else 0
+            progress(out.count { it != null })
+            i++
+        }
+        while (out.isNotEmpty() && out.last() == null) out.removeAt(out.size - 1)
+        return out
+    }
+
+    /** Las 3 páginas de teclas que tiene la báscula (null si no contesta como se espera). */
     private fun readHotkeys(s: Session): List<ByteArray>? = try {
         List(3) { i ->
             val reply = s.request(Rongta.readHotkeys(i)) { r -> r.size > 4 && r[0] == 0xd2.toByte() && r[1] == Rongta.READ_HOTKEYS.toByte() }
@@ -291,17 +457,8 @@ class RongtaNet(
         }
     } catch (_: ScaleNetException) { null }
 
-    /** "Traer de la báscula" directo: lee sus productos página por página hasta una vacía. */
+    /** "Traer de la báscula" directo: lee sus productos página por página (hasta 2 páginas vacías seguidas). */
     suspend fun read(progress: (Int) -> Unit = {}): List<Txp.Row> = session { s ->
-        val out = ArrayList<Txp.Row>()
-        var i = 0
-        while (i < 5000) {
-            val reply = s.request(Rongta.readPage(i)) { r -> r.size > 4 && r[1] == Rongta.READ_PLU.toByte() && (r[3].toInt() and 0xFF) == (i and 0xFF) && (r[4].toInt() and 0xFF) == (i ushr 8) }
-            val rows = Rongta.parsePage(reply, i) ?: break
-            out += rows
-            progress(out.size)
-            i++
-        }
-        out
+        readTable(s, progress).mapNotNull { r -> r?.let { Rongta.parseRecord(it, 0) } }
     }
 }

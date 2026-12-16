@@ -3620,6 +3620,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 op.items.count { it.setName }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "nombre" else "nombres"}" },
                 op.items.count { it.setPrice }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "precio" else "precios"}" },
                 op.items.count { it.setDays }.takeIf { it > 0 }?.let { "$it con otros días" },
+                op.items.count { it.setCode }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "unido" else "unidos"} con otro número" },
             ).ifBlank { "${op.items.size} productos" }
             is Op.SetProductPhotos -> "Puso fotos" to "${op.photos.size} ${if (op.photos.size == 1) "producto" else "productos"} (Catálogo listo)"
             is Op.SetProductPrices -> "Puso precios" to "${op.prices.size} ${if (op.prices.size == 1) "producto" else "productos"}" + (op.prices.singleOrNull()?.let { c -> prod(c.id)?.let { ": ${it.fullName} ${m(it.price)} → ${m(c.price)}" } } ?: "")
@@ -6558,12 +6559,18 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val p = i.productId?.let { id -> db.productQueries.selectById(id).executeAsOneOrNull()?.takeIf { it.active == 1L } }
                 ?: active.firstOrNull { it.scaleCode.toIntOrNull() == num }
             val id = if (p != null) {
+                // Unido ("Sí, unir"): toma el número de la báscula, si ningún otro producto lo tiene.
+                val scaleCode = if (i.setCode && p.scaleCode.toIntOrNull() != num) {
+                    active.firstOrNull { it.id != p.id && it.scaleCode.toIntOrNull() == num }
+                        ?.let { throw RuleException("El número de báscula ${i.code.trim()} ya lo tiene \"${it.name}\". Vuelve a traer de la báscula.") }
+                    num.toString().padStart(len, '0').also { db.productQueries.setScale(it, p.shelfDays, p.id) }
+                } else p.scaleCode
                 // Lo confirmado: el nombre, el precio y los días de la báscula. Y, si no tenía existencia, se vende sin contarla.
                 val name = Txp.cleanName(i.name).takeIf { i.setName && it.isNotBlank() && !ScaleSend.sameName(p, it) }
                 val price = ScaleSend.fromLb(i.price, p.unit).takeIf { i.setPrice && i.price > 0 && it != p.price }
                 val days = i.shelfDays.coerceIn(0, 365).toLong().takeIf { i.setDays && it != p.shelfDays }
                 val free = i.noStock && p.trackStock == 1L && p.stock <= 1e-9
-                if (days != null) db.productQueries.setScale(p.scaleCode, days, p.id)
+                if (days != null) db.productQueries.setScale(scaleCode, days, p.id)
                 if (name != null || price != null || free || days != null) {
                     db.productQueries.update(name ?: p.name, p.code, p.categoryId, p.supplierId, p.cost, price ?: p.price, p.minStock, p.unit, p.taxable,
                         if (free) 0L else p.trackStock, p.imagePath, p.description, maxOf(now, p.createdAt + 1), p.id)
@@ -6571,7 +6578,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (name != null) names++
                 if (price != null) prices++
                 if (free) unblocked++
-                if (name != null || price != null || days != null) updated++
+                if (name != null || price != null || days != null || scaleCode != p.scaleCode) updated++
                 p.id
             } else {
                 if (i.price <= 0) continue

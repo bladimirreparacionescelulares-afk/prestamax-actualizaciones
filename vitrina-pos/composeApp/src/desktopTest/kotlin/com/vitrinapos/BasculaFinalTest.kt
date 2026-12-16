@@ -309,4 +309,59 @@ class BasculaFinalTest {
         ScaleSendPreview.reset()
         g.repo.close()
     }
+
+    /** Una báscula de mentira que no guarda [lost] (los devuelve como no guardados al comprobar). */
+    class LosingLink(val lost: Set<Int>) : ScaleLink {
+        override val title = "Prueba"
+        override suspend fun send(items: List<ScaleItem>, prefix: String, mode: ScaleMode, hotkeys: List<ScaleItem>?, progress: (Int, Int) -> Unit): ScaleOutput =
+            ScaleOutput.Sent(items.size, failed = items.filter { it.code in lost })
+    }
+
+    /**
+     * Si al comprobar la báscula no tiene uno, no dice "Listo": "La báscula no guardó: …", ofrece "Reemplazar todo…" y no
+     * lo anota (sigue marcado para enviar).
+     */
+    @Test
+    fun siNoGuardoNoDiceListo() = runDesktopComposeUiTest(width = 1440, height = 1000) {
+        val s = BasculaEnvioShots.sample("bascula-final-no-guardo")
+        BasculaEnvioShots.withIp(s.g)
+        openScaleSend(s.g)
+        val queso = id(s.g, "Queso de freir")
+        val before = s.g.repo.db.scaleSentQueries.byProduct(queso).executeAsOne().price
+        ScaleSendPreview.link = LosingLink(setOf(1))
+        onNodeWithText("Actualizar en la báscula (6)").performClick()
+        settle()
+        onNodeWithText("La báscula no guardó todo").assertExists()
+        onNodeWithText("La báscula no guardó: Queso de freir (1). Los otros 5 sí quedaron. Usa \"Reemplazar todo en la báscula\".").assertExists()
+        onNodeWithText("Listo", substring = false).assertDoesNotExist()
+        assertEquals(before, s.g.repo.db.scaleSentQueries.byProduct(queso).executeAsOne().price, "el queso no se anota")
+        onNodeWithText("Reemplazar todo…").performClick()
+        settle()
+        onNodeWithText("Sí, reemplazar todo").assertExists()
+        onNodeWithText("Cancelar").performClick()
+        settle()
+        onNodeWithText("Actualizar en la báscula (1)").assertExists()
+    }
+
+    /**
+     * "Traer de la báscula" con uno del mismo nombre que otro de Vitrina con otro número: "¿Es el mismo producto?". Hasta
+     * contestar no se puede traer; "Sí, unir" toma el número de la báscula en vez de crear otro.
+     */
+    @Test
+    fun traerPreguntaSiEsElMismo() = runDesktopComposeUiTest(width = 1440, height = 1000) {
+        val s = BasculaEnvioShots.sample("bascula-final-mismo")
+        ScaleSendPreview.importFile = BasculaEnvioShots.twinFile()
+        openScaleSend(s.g)
+        onNodeWithText("¿Es el mismo producto?").assertExists()
+        onNodeWithText("Contesta la pregunta").assertExists()
+        onNodeWithText("Sí, unir").performClick()
+        settle()
+        onNodeWithText("¿Es el mismo producto?").assertDoesNotExist()
+        onNodeWithText("Se une con \"Queso amarillo\" de Vitrina (número 4 → 21)").assertExists()
+        onNodeWithText("Actualizar 1").performClick()
+        until { s.g.repo.db.productQueries.selectActive().executeAsList().first { it.name == "Queso amarillo" }.scaleCode == "00021" }
+        val ps = s.g.repo.db.productQueries.selectActive().executeAsList()
+        assertEquals("00021", ps.first { it.name == "Queso amarillo" }.scaleCode)
+        assertEquals(1, ps.count { it.name.equals("Queso amarillo", ignoreCase = true) }, "no se duplicó")
+    }
 }

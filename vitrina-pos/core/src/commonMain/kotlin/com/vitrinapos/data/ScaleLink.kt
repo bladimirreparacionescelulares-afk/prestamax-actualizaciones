@@ -26,8 +26,8 @@ interface ScaleLink {
     val title: String
     /**
      * Manda los productos. [mode]: actualizar solo estos o reemplazar todo ([ScaleMode]). [hotkeys]: con
-     * [ScaleMode.UPDATE], los números que deben quedar con su tecla (null = las teclas no se tocan). [progress] dice
-     * cuántos van de cuántos.
+     * [ScaleMode.UPDATE], los números que Vitrina cree que deben tener su tecla (lo anotado; por la red solo se usa si la
+     * báscula no deja leer sus teclas). [progress] dice cuántos van de cuántos.
      */
     suspend fun send(items: List<ScaleItem>, prefix: String, mode: ScaleMode = ScaleMode.REPLACE, hotkeys: List<ScaleItem>? = null,
                      progress: (Int, Int) -> Unit = { _, _ -> }): ScaleOutput
@@ -43,7 +43,11 @@ enum class ScaleMode { UPDATE, REPLACE }
 /** Lo que queda después de enviar: un archivo para guardar o compartir, o productos que ya llegaron a la báscula. */
 sealed class ScaleOutput {
     class FileToOpen(val name: String, val mime: String, val bytes: ByteArray, val count: Int) : ScaleOutput()
-    data class Sent(val count: Int) : ScaleOutput()
+    /**
+     * Llegaron a la báscula. [failed]: se volvió a leer la báscula y estos no quedaron (o su tecla no llama a su código).
+     * [unverified]: no se pudo leer la báscula para comprobarlo.
+     */
+    data class Sent(val count: Int, val failed: List<ScaleItem> = emptyList(), val unverified: Boolean = false) : ScaleOutput()
 }
 
 /** El archivo .txp para MKPLU (el único camino probado con la báscula). */
@@ -314,7 +318,8 @@ object ScaleSend {
         ((base - toggled) + (toggled - base)).intersect(defaultPicked(rows))
 
     /**
-     * Las teclas que van con un "Actualizar": "Actualizar plu" de MKPLU no manda teclas, y la tecla de un producto es su
+     * Solo para cuando la báscula no deja leer sus teclas ni su tabla (por la red, lo normal es leerlas de la báscula: ver
+     * [RongtaNet.send]); lo anotado puede estar viejo. "Actualizar plu" de MKPLU no manda teclas, y la tecla de un producto es su
      * número; así, un producto que la báscula todavía no tiene quedaría sin tecla. Por eso, si va por lo menos un número
      * que Vitrina no ha mandado nunca ([sent], lo anotado en "Último envío", en todos los equipos), también van las teclas:
      * las de todo lo que Vitrina sabe que tiene la báscula más las de los que se mandan ahora. La báscula recibe las 3
@@ -398,8 +403,38 @@ object ScaleSend {
         require(items.isNotEmpty()) { "No hay productos por peso para enviar" }
         val hotkeys = if (mode == ScaleMode.UPDATE) hotkeysFor(items, repo.db.scaleSentQueries.all().executeAsList()) else null
         val out = link.send(items.map { it.second }, prefix, mode, hotkeys, progress)
-        repo.markScaleSent(sentItems(items), replace = mode == ScaleMode.REPLACE)
+        // Se anota solo lo que la báscula guardó (lo que no, sigue saliendo para enviar).
+        val failed = (out as? ScaleOutput.Sent)?.failed.orEmpty().map { it.code }.toSet()
+        val ok = items.filter { it.second.code !in failed }
+        if (ok.isNotEmpty()) repo.markScaleSent(sentItems(ok), replace = mode == ScaleMode.REPLACE)
         return out
+    }
+
+    /** Cómo terminó un envío por la red: bien, enviado sin poder comprobar, o la báscula no guardó algo. */
+    enum class Tone { OK, WARN, FAIL }
+
+    data class SendNote(val tone: Tone, val text: String)
+
+    /**
+     * Lo que se le dice a la persona después de enviar ([single]: "Enviar ahora", un solo producto). Solo dice "Listo"
+     * cuando se volvió a leer la báscula y todo quedó.
+     */
+    fun sentNote(out: ScaleOutput, mode: ScaleMode, single: Boolean = false): SendNote {
+        val sent = out as? ScaleOutput.Sent ?: return SendNote(Tone.OK, "Listo")
+        if (sent.failed.isNotEmpty()) {
+            val names = namesText(sent.failed.map { "${it.name} (${it.code})" }, 3)
+            val others = sent.count - sent.failed.size
+            return SendNote(Tone.FAIL, "La báscula no guardó: $names." +
+                (if (others > 0) " ${if (others == 1) "El otro sí quedó" else "Los otros $others sí quedaron"}." else "") +
+                if (mode == ScaleMode.UPDATE) " Usa \"Reemplazar todo en la báscula\"." else " Prueba otra vez o usa el archivo para MKPLU.")
+        }
+        if (sent.unverified) return SendNote(Tone.WARN, "Se envió, pero no se pudo comprobar: la báscula no dejó leer lo que tiene. Revisa en la báscula" +
+            if (mode == ScaleMode.UPDATE) "; si algo no quedó, usa \"Reemplazar todo en la báscula\"." else " que todo esté bien.")
+        return SendNote(Tone.OK, when {
+            mode == ScaleMode.REPLACE -> "Listo: la báscula quedó igual a Vitrina"
+            single -> "Listo: ya está en la báscula. Lo demás se quedó igual"
+            else -> "Listo: la báscula ya tiene los cambios. Lo demás se quedó igual"
+        })
     }
 
     /** Productos por peso cuyo precio cambió desde el último envío (los que la báscula todavía imprime con el precio viejo). */
@@ -469,7 +504,11 @@ object ScaleSend {
      * [daysDiff]: lo que no es igual. [noStock]: el de Vitrina cuenta existencia y no tiene (en Vender sale "Agotado").
      */
     data class ImportLine(val row: Txp.Row, val product: Product?, val kind: ImportKind,
-                          val nameDiff: Boolean = false, val priceDiff: Boolean = false, val daysDiff: Boolean = false, val noStock: Boolean = false) {
+                          val nameDiff: Boolean = false, val priceDiff: Boolean = false, val daysDiff: Boolean = false, val noStock: Boolean = false,
+                          /** Nuevo, pero en Vitrina hay uno con el mismo nombre y otro número: "¿Es el mismo producto?". */
+                          val twin: Product? = null,
+                          /** Se unió con [product] ("Sí, unir"): el producto de Vitrina toma el número de la báscula. */
+                          val joined: Boolean = false) {
         /** Hay algo distinto que se puede tomar de la báscula ("Usar lo de la báscula"). */
         val differs: Boolean get() = product != null && (nameDiff || priceDiff || daysDiff)
     }
@@ -477,10 +516,29 @@ object ScaleSend {
     /** El nombre de la báscula y el de Vitrina son el mismo (sin fijarse en mayúsculas ni en lo que no cabe en la etiqueta). */
     fun sameName(p: Product, scaleName: String): Boolean = scaleName.isBlank() || scaleName(p).equals(scaleName, ignoreCase = true)
 
-    fun importPlan(rows: List<Txp.Row>, products: List<Product>): List<ImportLine> {
-        val byCode = products.filter { it.active == 1L }.mapNotNull { p -> p.scaleCode.toIntOrNull()?.takeIf { it > 0 }?.let { it to p } }.toMap()
-        return rows.distinctBy { it.code }.map { r ->
-            val p = byCode[r.code] ?: return@map ImportLine(r, null, ImportKind.NEW)
+    /** El nombre para comparar: sin mayúsculas, sin acentos y sin espacios de más ("Queso de Freír" = "queso de freir"). */
+    fun nameKey(name: String): String = java.text.Normalizer.normalize(Txp.cleanName(name).lowercase(), java.text.Normalizer.Form.NFD)
+        .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }.replace(Regex(" +"), " ").trim()
+
+    /**
+     * [join]: número de la báscula → producto de Vitrina, los que la persona unió ("Sí, unir"); ese producto se compara como
+     * si tuviera ese número. A un nuevo cuyo nombre ya tiene otro producto de Vitrina con otro número (o sin número) se le
+     * pone [ImportLine.twin], para preguntar si es el mismo en vez de crear otro igual.
+     */
+    fun importPlan(rows: List<Txp.Row>, products: List<Product>, join: Map<Int, Long> = emptyMap()): List<ImportLine> {
+        val active = products.filter { it.active == 1L && it.isService == 0L }
+        val byCode = active.mapNotNull { p -> p.scaleCode.toIntOrNull()?.takeIf { it > 0 }?.let { it to p } }.toMap()
+        val list = rows.distinctBy { it.code }
+        val codes = list.map { it.code }.toSet()
+        // Los de Vitrina que ya van con un producto de la báscula (por su número o unidos): no se ofrecen para unir.
+        val busy = (list.mapNotNull { byCode[it.code]?.id } + join.filterKeys { it in codes }.values).toSet()
+        return list.map { r ->
+            val joinedTo = if (byCode[r.code] == null) join[r.code]?.let { id -> active.firstOrNull { it.id == id } } else null
+            val p = byCode[r.code] ?: joinedTo ?: run {
+                val key = nameKey(r.name)
+                val twin = active.firstOrNull { it.id !in busy && key.isNotBlank() && nameKey(it.fullName) == key && it.scaleCode.toIntOrNull() != r.code }
+                return@map ImportLine(r, null, ImportKind.NEW, twin = twin)
+            }
             val name = !sameName(p, r.name)
             val price = r.price > 0 && lbPrice(p) != r.price
             val days = r.shelfDays.toLong() != p.shelfDays
@@ -491,9 +549,12 @@ object ScaleSend {
                 days -> ImportKind.DAYS
                 else -> ImportKind.SAME
             }
-            ImportLine(r, p, kind, name, price, days, noStock = p.trackStock == 1L && p.stock <= 1e-9 && Scale.isWeight(p.unit))
+            ImportLine(r, p, kind, name, price, days, noStock = p.trackStock == 1L && p.stock <= 1e-9 && Scale.isWeight(p.unit), joined = joinedTo != null)
         }
     }
+
+    /** Los nuevos con la pregunta "¿Es el mismo producto?" que todavía no se contestó ([answered]: números ya contestados). */
+    fun unanswered(plan: List<ImportLine>, answered: Set<Int>): List<ImportLine> = plan.filter { it.twin != null && it.row.code !in answered }
 
     /** Lo que dice el encabezado: "3 en la báscula · 0 nuevos · 1 con nombre distinto · 1 con precio distinto · 1 igual". */
     fun importSummary(plan: List<ImportLine>): String {
@@ -522,7 +583,7 @@ object ScaleSend {
         ScaleImportItem(
             code = l.row.code.toString().padStart(len.coerceIn(4, 6), '0'), name = l.row.name, price = l.row.price, shelfDays = l.row.shelfDays,
             productId = l.product?.id, setPrice = use && l.priceDiff, setName = use && l.nameDiff, setDays = use && l.daysDiff,
-            noStock = sellNoStock && l.noStock,
+            noStock = sellNoStock && l.noStock, setCode = l.joined,
         )
     }
 
@@ -560,7 +621,7 @@ object ScaleSend {
      * productos sin contar existencia: uno viejo los crearía "Agotado").
      */
     fun levelFor(op: Op): Int = when (op) {
-        is Op.ImportScaleItems -> com.vitrinapos.net.NET_LEVEL_SCALE_IMPORT
+        is Op.ImportScaleItems -> if (op.items.any { it.setCode }) com.vitrinapos.net.NET_LEVEL_SCALE_JOIN else com.vitrinapos.net.NET_LEVEL_SCALE_IMPORT
         is Op.MarkScaleSent -> com.vitrinapos.net.NET_LEVEL_SCALE_SEND
         else -> 0
     }
@@ -575,9 +636,10 @@ data class ScaleSentItem(val productId: Long, val code: String, val name: String
 /**
  * Un producto traído de la báscula. [productId]: el de Vitrina con el mismo número (null = se crea, sin contar existencia).
  * [setPrice], [setName], [setDays]: se toma eso de la báscula. [noStock]: el de Vitrina deja de contar existencia (no tenía).
+ * [setCode]: se unió ("¿Es el mismo producto?" → "Sí, unir"): el de Vitrina toma el número de la báscula.
  */
 @Serializable
 data class ScaleImportItem(
     val code: String, val name: String, val price: Long, val shelfDays: Int, val productId: Long? = null, val setPrice: Boolean = false,
-    val setName: Boolean = false, val setDays: Boolean = false, val noStock: Boolean = false,
+    val setName: Boolean = false, val setDays: Boolean = false, val noStock: Boolean = false, val setCode: Boolean = false,
 )

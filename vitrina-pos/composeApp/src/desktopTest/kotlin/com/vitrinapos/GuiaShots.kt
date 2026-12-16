@@ -186,9 +186,10 @@ class GuiaShots {
             "plantillas" -> plantillas()
             "ecfcompra" -> ecfcompra()
             "basculaenvio" -> basculaEnvio()
+            "basculaverificar" -> basculaVerificar()
             "basculavender" -> basculaVender()
             "hoja" -> hoja()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVender(); hoja() }
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVerificar(); basculaVender(); hoja() }
         }
     }
 
@@ -221,6 +222,26 @@ class GuiaShots {
     }
 
     /** 4.9: Escanear y crear (el celular con un producto del catálogo Vitrina y la computadora con el lector y la lista). */
+    /** 5.7 · La báscula no guardó un producto (al comprobar) y "¿Es el mismo producto?" al traer de la báscula. */
+    private fun basculaVerificar() {
+        val s = BasculaEnvioShots.sample("guia-bascula-verificar")
+        val g = s.g
+        fun send(a: AppState) { a.selectTab(Screen.More); a.open(Screen.Inventory); a.open(Screen.ScaleSend) }
+        try {
+            BasculaEnvioShots.withIp(g)
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            com.vitrinapos.ui.screens.ScaleSendPreview.job = com.vitrinapos.ui.screens.ScaleJob("Enviando 1 producto…", 1, 1, tone = com.vitrinapos.data.ScaleSend.Tone.FAIL,
+                result = "La báscula no guardó: Queso de Freir (4). Usa \"Reemplazar todo en la báscula\".")
+            shoot(g, "bascula-no-guardo-celular", 412, 900, 240..660, frames = 60) { a -> send(a) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            com.vitrinapos.ui.screens.ScaleSendPreview.importFile = BasculaEnvioShots.twinFile()
+            shoot(g, "bascula-mismo-producto-celular", 412, 900, 150..750, frames = 60) { a -> send(a) }
+        } finally {
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            g.repo.close()
+        }
+    }
+
     /** 5.7 · Enviar los productos a la báscula de etiquetas (el colmado de la maqueta: 4 precios cambiaron y 2 nuevos). */
     private fun basculaEnvio() {
         val s = BasculaEnvioShots.sample("guia-bascula-envio")

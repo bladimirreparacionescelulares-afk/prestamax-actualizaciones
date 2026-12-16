@@ -85,6 +85,9 @@ class BasculaEnvioShots {
             ScaleItem(1, "Queso de freir", 25_000, 15), ScaleItem(2, "Salami Induveca", 17_500, 10), ScaleItem(3, "Jamón picado", 13_000, 7),
             ScaleItem(19, "Queso blanco", 21_000, 12), ScaleItem(20, "Chicharrón", 32_000, 2),
         ), "22")
+
+        /** De la báscula: "Queso Amarillo" con el 21 (en Vitrina es el 4, a 310.00): pregunta "¿Es el mismo producto?". */
+        fun twinFile(): ByteArray = Txp.write(listOf(ScaleItem(1, "Queso de freir", 26_500, 15), ScaleItem(21, "Queso Amarillo", 32_000, 15)), "22")
     }
 
     /** La pantalla y el aviso, con la app de verdad: 4 precios cambiaron, 2 nuevos; al anotar el envío el aviso se quita. */
@@ -141,6 +144,20 @@ class BasculaEnvioShots {
             Shot("10-enviando-celular", 412, 900, prep = { ScaleSendPreview.job = ScaleJob("Enviando 14 productos…", 6, 14) }, act = ::send),
             Shot("11-listo-celular", 412, 900, prep = { ScaleSendPreview.job = ScaleJob("Enviando 14 productos…", 14, 14, result = "Listo: la báscula ya tiene los precios") }, act = ::send),
             Shot("11-no-responde-pc", 1440, 980, prep = { ScaleSendPreview.job = ScaleJob("Enviando 14 productos…", 0, 14, error = com.vitrinapos.data.RongtaNet.NO_ANSWER) }, act = ::send),
+            // Al comprobar, la báscula no tenía uno; o no se pudo comprobar.
+            Shot("13-no-guardo-celular", 412, 900, prep = { ScaleSendPreview.job = ScaleJob("Enviando 1 producto…", 1, 1, tone = ScaleSend.Tone.FAIL,
+                result = "La báscula no guardó: Queso de Freir (4). Usa \"Reemplazar todo en la báscula\".") }, act = ::send),
+            Shot("13-no-guardo-pc", 1440, 980, prep = { ScaleSendPreview.job = ScaleJob("Enviando 6 productos…", 6, 6, tone = ScaleSend.Tone.FAIL,
+                result = "La báscula no guardó: Queso de freir (1). Los otros 5 sí quedaron. Usa \"Reemplazar todo en la báscula\".") }, act = ::send),
+            Shot("13-sin-comprobar-celular", 412, 900, prep = { ScaleSendPreview.job = ScaleJob("Enviando 1 producto…", 1, 1, tone = ScaleSend.Tone.WARN,
+                result = "Se envió, pero no se pudo comprobar: la báscula no dejó leer lo que tiene. Revisa en la báscula; si algo no quedó, usa \"Reemplazar todo en la báscula\".") }, act = ::send),
+            // "Traer de la báscula": "¿Es el mismo producto?" y ya unido.
+            Shot("14-mismo-producto-celular", 412, 900, prep = { ScaleSendPreview.importFile = twinFile() }, act = ::send),
+            Shot("14-mismo-producto-pc", 1440, 900, prep = { ScaleSendPreview.importFile = twinFile() }, act = ::send),
+            Shot("14-unido-celular", 412, 900, prep = {
+                ScaleSendPreview.importFile = twinFile()
+                ScaleSendPreview.importJoin = mapOf(21 to g.repo.db.productQueries.selectActive().executeAsList().first { it.name == "Queso amarillo" }.id)
+            }, act = ::send),
             Shot("12-ajustes-etiquetas-pc", 1440, 1100, act = { a -> a.selectTab(Screen.More); a.open(Screen.ScaleLabels) }),
         )
         val only = System.getProperty("basculaenvio.solo")?.split(',')?.filter { it.isNotBlank() }
