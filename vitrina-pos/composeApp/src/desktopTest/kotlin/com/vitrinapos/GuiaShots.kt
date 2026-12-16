@@ -83,11 +83,18 @@ class GuiaShots {
      * 1.25x. [crop] = la parte de arriba a abajo (en dp) que se guarda, si no es toda.
      */
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun scene(name: String, w: Int, h: Int, crop: IntRange? = null, frames: Int = 45, content: @Composable () -> Unit) {
+    private fun scene(name: String, w: Int, h: Int, crop: IntRange? = null, frames: Int = 45, taps: List<Pair<Int, Int>> = emptyList(), content: @Composable () -> Unit) {
         val d = if (name.endsWith("-celular")) 1.5f else 1.25f
         ImageComposeScene((w * d).toInt(), (h * d).toInt(), Density(d)) { content() }.use { sc ->
             var t = 0L
             repeat(frames) { sc.render(t); t += 50_000_000L; Thread.sleep(35) }
+            // [taps]: toques (en dp) cuando la pantalla ya está lista, por ejemplo elegir "Funda (100)" en una compra.
+            taps.forEach { (x, y) ->
+                val at = androidx.compose.ui.geometry.Offset(x * d, y * d)
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at)
+                sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at)
+                repeat(15) { sc.render(t); t += 50_000_000L; Thread.sleep(35) }
+            }
             var img = sc.render(t)
             if (crop != null) {
                 val top = (crop.first * d).toInt(); val height = ((crop.last - crop.first) * d).toInt()
@@ -108,7 +115,7 @@ class GuiaShots {
     }
 
     /** La app completa (con su menú), ya con un usuario adentro. */
-    private fun shoot(g: AppGraph, name: String, w: Int, h: Int, crop: IntRange? = null, frames: Int = 45, setup: (AppState) -> Unit) = scene(name, w, h, crop, frames) {
+    private fun shoot(g: AppGraph, name: String, w: Int, h: Int, crop: IntRange? = null, frames: Int = 45, taps: List<Pair<Int, Int>> = emptyList(), setup: (AppState) -> Unit) = scene(name, w, h, crop, frames, taps) {
         App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }; setup(app) }
     }
 
@@ -158,6 +165,15 @@ class GuiaShots {
                 dir = Files.createTempDirectory("guia-ventarapida").toFile()
                 parte4()
                 listOf("producto-ficha-celular", "producto-categoria-pc", "producto-unidad-celular", "vender-funda-celular", "vender-rapido-pc", "vender-20-pc")
+                    .forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
+                dir = keep
+            }
+            // Solo las capturas de la menta (4.2, 4.3 y 4.5), sin tocar la ventana de Vender.
+            "mentas" -> {
+                val keep = dir
+                dir = Files.createTempDirectory("guia-mentas").toFile()
+                parte4()
+                listOf("presentaciones-celular", "mentas-ficha-pc", "mentas-precio-celular", "mentas-existencia-celular", "ofertas-carrito-pc", "compra-celular")
                     .forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
                 dir = keep
             }
@@ -1161,10 +1177,10 @@ class GuiaShots {
             suspend fun p(name: String, code: String, cost: Long, price: Long, stock: Double, min: Double, cat: Long, sup: Long?, rate: Double = 18.0,
                           packs: List<com.vitrinapos.data.Pack>? = null) =
                 repo.saveProduct(ProductDraft(null, name, code, cat, sup, cost, price, stock, min, "und", rate > 0, true, null, "", taxRate = rate, packs = packs))
-            menta = p("Menta Halls", "7622210100658", 60, 300, 1245.0, 100.0, dulces, rodriguez, packs = listOf(
-                com.vitrinapos.data.Pack("Funda", 300.0, 25_000, "7622210100665"),
-                com.vitrinapos.data.Pack(qty = 2.0, price = 500, deal = true),
-                com.vitrinapos.data.Pack(qty = 4.0, price = 1_000, deal = true),
+            // La menta de la guía (4.2): cuesta RD$100 la funda de 100 (RD$1.00 c/u), se vende a RD$2.50, la funda a RD$145 y "3 por 5".
+            menta = p("Menta Halls", "7622210100658", 100, 250, 1000.0, 100.0, dulces, rodriguez, packs = listOf(
+                com.vitrinapos.data.Pack("Funda", 100.0, 14_500, "7622210100665"),
+                com.vitrinapos.data.Pack(qty = 3.0, price = 500, deal = true),
             ))
             val huevos = p("Huevos (unidad)", "HUE-01", 650, 900, 210.0, 60.0, viveres, caribe, 0.0, listOf(com.vitrinapos.data.Pack("Cartón", 30.0, 24_000, "HUE-30")))
             val cerveza = p("Cerveza Presidente grande", "7460170340017", 13_000, 17_500, 96.0, 24.0, bebidas, caribe,
@@ -1188,14 +1204,19 @@ class GuiaShots {
             repo.moveStock(repo.branchId, patio, listOf(TransferLine(arroz, 80.0), TransferLine(cerveza, 72.0), TransferLine(refresco, 30.0)), "Lo que no cabe en la tienda")
             // Un conteo a medias: el arroz cuadra, del aceite falta uno y del café sobra uno.
             repo.saveCountDraft(mapOf(arroz to (80.0 to 80.0), aceite to (3.0 to 4.0), cafe to (41.0 to 40.0)))
-            compraItems = linkedMapOf(menta to 1200.0, huevos to 120.0, cafe to 12.0)
+            compraItems = linkedMapOf(menta to 10.0, huevos to 120.0, cafe to 12.0)
         }
         val ps = repo.products.value
         fun prod(id: Long) = ps.first { it.id == id }
         // 4.1 La ficha de un producto (arriba: foto, nombre, código, costo y precio, categoría y proveedor).
         shoot(g, "producto-ficha-celular", 412, 1000, 0..775) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(cafe)) }
         // 4.2 Cómo se vende: la funda y las ofertas de la menta.
-        shoot(g, "presentaciones-celular", 412, 1900, 755..1620) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "presentaciones-celular", 412, 1900, 770..1450) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        // 4.2 La ficha de la menta en la computadora (costo, precio, la funda, la oferta y "10 fundas (1000)") y, en el
+        // celular, la existencia contada en fundas.
+        shoot(g, "mentas-ficha-pc", 1280, 1900) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "mentas-precio-celular", 412, 1900, 362..700) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "mentas-existencia-celular", 412, 1900, 1455..1790) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
         // 4.1 La categoría con buscador ("gal": las que coinciden y "Crear") y "¿Cómo lo vendes?".
         val cats = repo.categories.value
         val catItems = cats.map { c -> com.vitrinapos.ui.components.PickItem(c.id.toString(), c.name, ps.count { it.categoryId == c.id }) }
@@ -1225,8 +1246,8 @@ class GuiaShots {
         )
         val xlsx = Sheets.writeXlsx(listOf("Productos" to rows))
         shoot(g, "importar-pc", 1280, 800) { it.selectTab(Screen.Catalog); it.pendingImport = xlsx; it.open(Screen.ImportProducts) }
-        // 4.5 Una compra nueva con la funda de menta, huevos por cartón y café.
-        shoot(g, "compra-celular", 412, 1300, 0..1160) { it.selectTab(Screen.More); it.open(Screen.Inventory); it.open(Screen.StockEntry(supplierId = caribe, items = compraItems)) }
+        // 4.5 Una compra nueva con la funda de menta (10 fundas: se toca "Funda (100)"), huevos y café.
+        shoot(g, "compra-celular", 412, 1300, 0..1160, taps = listOf(291 to 527)) { it.selectTab(Screen.More); it.open(Screen.Inventory); it.open(Screen.StockEntry(supplierId = caribe, items = compraItems)) }
         // 4.6 Inventario y conteo.
         shoot(g, "inventario-pc", 1280, 940) { it.selectTab(Screen.More); it.open(Screen.Inventory) }
         shoot(g, "conteo-celular", 412, 860) { it.selectTab(Screen.More); it.open(Screen.Inventory); it.open(Screen.StockCount) }
