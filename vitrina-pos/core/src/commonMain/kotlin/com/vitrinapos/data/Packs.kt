@@ -35,6 +35,9 @@ object Packs {
     fun presentations(p: Product): List<Pack> = of(p).filter { !it.deal }
     fun deals(p: Product): List<Pack> = of(p).filter { it.deal }
 
+    /** La presentación u oferta de una línea guardada con su nombre ("Menta Halls · Funda (100)", "… · 3 por 5"). */
+    fun forLine(p: Product, lineName: String): Pack? = of(p).firstOrNull { lineName.endsWith(" · " + it.label()) }
+
     /** Revisa lo que se escribió (antes de guardar). Devuelve el problema o null. */
     fun problem(packs: List<Pack>, price: Long): String? {
         for (k in packs) {
@@ -49,14 +52,17 @@ object Packs {
     }
 
     /**
-     * La forma más barata de cobrar [units] unidades sueltas con el precio [unitPrice] y las [deals]:
-     * cuántas veces va cada oferta y cuántas unidades quedan al precio normal. Siempre lo mejor para el cliente.
+     * La forma más barata de cobrar [units] unidades sueltas con el precio [unitPrice] y las [packs]: las ofertas ("3 por 5")
+     * y también las presentaciones ("Funda" de 100 a RD$145), así 100 sueltas se cobran al precio de la funda. Devuelve
+     * cuántas veces va cada una y cuántas unidades quedan al precio normal. Siempre lo mejor para el cliente; si dos formas
+     * cuestan igual, gana la de empaques más grandes (menos líneas en el ticket) y, a igual tamaño, la presentación.
+     * La existencia no cambia: una funda saca 100 unidades, igual que 100 sueltas.
      */
-    fun bestSplit(units: Double, unitPrice: Long, deals: List<Pack>): Pair<List<Pair<Pack, Int>>, Double> {
+    fun bestSplit(units: Double, unitPrice: Long, packs: List<Pack>): Pair<List<Pair<Pack, Int>>, Double> {
         val whole = Math.floor(units + 1e-9).toInt()
         val frac = (units - whole).coerceAtLeast(0.0)
-        // De mayor a menor: si dos formas cuestan igual, gana la de ofertas más grandes (menos líneas en el ticket).
-        val usable = deals.filter { it.deal && it.qty >= 2 && it.qty <= whole }.sortedByDescending { it.qty }
+        val usable = packs.filter { it.qty >= 2 && it.qty == Math.floor(it.qty) && it.price > 0 && it.qty <= whole }
+            .sortedWith(compareByDescending<Pack> { it.qty }.thenBy { it.deal })
         if (usable.isEmpty() || whole > 200_000) return emptyList<Pair<Pack, Int>>() to units
         // Programación dinámica: costo mínimo para cada cantidad de 0 a [whole].
         val cost = LongArray(whole + 1)
@@ -72,29 +78,80 @@ object Packs {
         var loose = 0
         var u = whole
         while (u > 0) { val i = pick[u]; if (i < 0) { loose++; u-- } else { counts[i]++; u -= usable[i].qty.toInt() } }
-        return usable.indices.filter { counts[it] > 0 }.sortedByDescending { usable[it].qty }.map { usable[it] to counts[it] } to (loose + frac)
+        return usable.indices.filter { counts[it] > 0 }.map { usable[it] to counts[it] } to (loose + frac)
     }
 
-    /** Lo que se cobra por [units] unidades sueltas (con las ofertas). */
-    fun bestPrice(units: Double, unitPrice: Long, deals: List<Pack>): Long {
-        val (d, loose) = bestSplit(units, unitPrice, deals)
+    /** Lo que se cobra por [units] unidades sueltas (con las ofertas y las presentaciones). */
+    fun bestPrice(units: Double, unitPrice: Long, packs: List<Pack>): Long {
+        val (d, loose) = bestSplit(units, unitPrice, packs)
         return d.sumOf { (k, n) -> k.price * n } + Math.round(loose * unitPrice)
     }
 
-    /** "4 fundas y 45 sueltas (1,245)": la existencia con la presentación más grande. */
+    /** Lo que se cobra por [units] sueltas de [p] (lo pesado, al precio por peso). */
+    fun bestPrice(p: Product, units: Double): Long =
+        if (Scale.isWeight(p.unit)) Math.round(units * p.price) else bestPrice(units, p.price, of(p))
+
+    /** El carrito reparte las sueltas de [p] (tiene ofertas o presentaciones). */
+    fun autoSplits(p: Product): Boolean = p.packs.isNotEmpty() && p.serialized != 1L && of(p).isNotEmpty()
+
+    /** "funda" → "fundas", "cartón" → "cartones", "blíster" → "blísteres" (en minúscula). */
+    fun nameOf(k: Pack, n: Double): String = Units.word(k.name.trim().lowercase().ifBlank { "paquete" }, n)
+
+    /**
+     * La cuenta de [n] sueltas de [p] cuando el carrito usa una presentación: "103 unidades = 1 funda (RD$145.00) +
+     * 1 × (3 por RD$5.00)". null si no entra ninguna presentación (la cuenta de siempre, con las ofertas).
+     */
+    fun splitParts(p: Product, n: Double, sym: String): List<String>? {
+        if (Scale.isWeight(p.unit)) return null
+        val (split, loose) = bestSplit(n, p.price, of(p))
+        if (split.none { !it.first.deal }) return null
+        return split.map { (k, c) ->
+            if (k.deal) "$c × (${k.qty.fmtQty()} por ${Money.format(k.price, sym)})"
+            else "$c ${nameOf(k, c.toDouble())} (${Money.format(k.price * c, sym)})"
+        } + (if (loose > 1e-9) listOf("${loose.fmtQty()} × ${Money.format(p.price, sym)}") else emptyList())
+    }
+
+    /**
+     * En el carrito, debajo de una presentación que puso el carrito solo (100 sueltas al precio de la funda):
+     * "100 unidades = 1 funda (RD$145.00)". null en las demás líneas.
+     */
+    fun autoNote(line: CartLine, p: Product, sym: String): String? {
+        if (!line.deal || line.productId != p.id) return null
+        val k = presentations(p).firstOrNull { it.qty == line.packQty && it.price == line.price } ?: return null
+        return "${Units.count(line.units, p.unit)} = ${line.qty.fmtQty()} ${nameOf(k, line.qty)} (${Money.format(line.amount, sym)})"
+    }
+
+    /** Lo que se pierde en cada presentación u oferta vendida por debajo del costo ([unitCost] por unidad); null si no pierde. */
+    fun lossPer(k: Pack, unitCost: Long?): Long? {
+        val c = unitCost?.takeIf { it > 0 } ?: return null
+        if (k.qty < 2 || k.price <= 0) return null
+        val loss = Math.round(c * k.qty) - k.price
+        return loss.takeIf { it > 0 }
+    }
+
+    /** "Por debajo del costo: pierdes RD$5.00 por funda" (en una oferta, "cada vez que se aplica"); null si no pierde o no hay costo. */
+    fun lossText(k: Pack, unitCost: Long?, sym: String): String? = lossPer(k, unitCost)?.let {
+        "Por debajo del costo: pierdes ${Money.format(it, sym)} " + if (k.deal) "cada vez que se aplica" else "por ${k.name.trim().lowercase().ifBlank { "paquete" }}"
+    }
+
+    /** "4 fundas y 45 sueltas (1245)": la existencia con la presentación más grande (null si no llega a una). */
     fun stockText(p: Product, stock: Double = p.stock): String? {
         val big = presentations(p).maxByOrNull { it.qty } ?: return null
         if (stock < big.qty) return null
         val n = Math.floor(stock / big.qty + 1e-9).toLong()
         val rest = stock - n * big.qty
-        val name = big.name.trim().lowercase().ifBlank { "paquete" }
-        val plural = if (n == 1L) name else plural(name)
-        return "$n $plural" + (if (rest > 1e-9) " y ${rest.fmtQty()} ${if (rest == 1.0) "suelta" else "sueltas"}" else "") + " (${stock.fmtQty()})"
+        return "$n ${nameOf(big, n.toDouble())}" + (if (rest > 1e-9) " y ${rest.fmtQty()} ${if (rest == 1.0) "suelta" else "sueltas"}" else "") + " (${stock.fmtQty()})"
     }
+}
 
-    private fun plural(w: String): String = when {
-        w.endsWith("s") -> w
-        w.last() in "aeiouáéó" -> w + "s"
-        else -> w + "es"
+object Costs {
+    /**
+     * El costo de una unidad después de una compra: el promedio de lo que había a su costo y lo que entra a su costo. Si el
+     * costo de antes es 0 (no se escribió), no se mezcla: queda el costo de la compra (un 0 bajaría el costo de verdad).
+     */
+    fun average(oldStock: Double, oldCost: Long, qty: Double, unitCost: Long): Long {
+        val old = oldStock.coerceAtLeast(0.0)
+        if (oldCost <= 0 || old + qty <= 0) return unitCost
+        return Math.round((old * oldCost + qty * unitCost) / (old + qty))
     }
 }

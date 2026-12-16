@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.vitrinapos.LocalAppState
-import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Pack
 import com.vitrinapos.data.Packs
@@ -98,10 +97,11 @@ import com.vitrinapos.ui.theme.AppTheme
 
 /**
  * "Cómo se vende" en la ficha del producto: la unidad, las presentaciones (funda, caja…) con su código,
- * y las ofertas por cantidad que el carrito aplica solas.
+ * y las ofertas por cantidad que el carrito aplica solas. Con el [unitCost] (costo de una unidad) avisa en rojo la
+ * presentación u oferta que se vende por debajo del costo (no impide guardar).
  */
 @Composable
-fun PacksEditor(packs: SnapshotStateList<Pack>, unitPrice: Long?, unit: String, stock: Double?, sym: String, error: String?) {
+fun PacksEditor(packs: SnapshotStateList<Pack>, unitPrice: Long?, unit: String, stock: Double?, sym: String, error: String?, unitCost: Long? = null) {
     SectionTitle("Cómo se vende")
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -114,8 +114,8 @@ fun PacksEditor(packs: SnapshotStateList<Pack>, unitPrice: Long?, unit: String, 
             }
             packs.forEachIndexed { i, k ->
                 Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
-                if (k.deal) DealRow(k, unitPrice, sym, { packs[i] = it }) { packs.removeAt(i) }
-                else PresentationRow(k, unitPrice, sym, { packs[i] = it }) { packs.removeAt(i) }
+                if (k.deal) DealRow(k, unitPrice, unitCost, sym, { packs[i] = it }) { packs.removeAt(i) }
+                else PresentationRow(k, unitPrice, unitCost, sym, { packs[i] = it }) { packs.removeAt(i) }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.5.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -144,6 +144,9 @@ fun PacksEditor(packs: SnapshotStateList<Pack>, unitPrice: Long?, unit: String, 
                 packs.filter { !it.deal && it.qty >= 2 }.maxByOrNull { it.qty }?.let { big ->
                     val nm = big.name.ifBlank { "presentación" }.lowercase()
                     add("Al escanear el código de la $nm se venden ${big.qty.fmtQty()} de una vez; al comprar una $nm entran ${big.qty.fmtQty()}.")
+                    // 100 sueltas se cobran solas al precio de la funda (si sale más barato que sueltas).
+                    if (p > 0 && big.price > 0 && big.price < Packs.bestPrice(big.qty, p, deals))
+                        add("Si se venden ${big.qty.fmtQty()} sueltas, el carrito cobra solo el precio de la $nm: ${Money.format(big.price, sym)}.")
                 }
             }
             lines.forEach { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.muted) }
@@ -158,7 +161,7 @@ private fun Tag(text: String, bg: androidx.compose.ui.graphics.Color, fg: androi
 }
 
 @Composable
-private fun DealRow(k: Pack, unitPrice: Long?, sym: String, onChange: (Pack) -> Unit, onRemove: () -> Unit) {
+private fun DealRow(k: Pack, unitPrice: Long?, unitCost: Long?, sym: String, onChange: (Pack) -> Unit, onRemove: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tag("Oferta", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
@@ -172,11 +175,12 @@ private fun DealRow(k: Pack, unitPrice: Long?, sym: String, onChange: (Pack) -> 
             MoneyInput(k.price.takeIf { it > 0 }, { onChange(k.copy(price = it ?: 0)) }, "Precio", Modifier.weight(1.3f))
         }
         saving(k, unitPrice, sym)?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.ok) }
+        Packs.lossText(k, unitCost, sym)?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppTheme.extra.danger, modifier = Modifier.testTag("bajo-costo")) }
     }
 }
 
 @Composable
-private fun PresentationRow(k: Pack, unitPrice: Long?, sym: String, onChange: (Pack) -> Unit, onRemove: () -> Unit) {
+private fun PresentationRow(k: Pack, unitPrice: Long?, unitCost: Long?, sym: String, onChange: (Pack) -> Unit, onRemove: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tag("Presentación", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
@@ -203,6 +207,7 @@ private fun PresentationRow(k: Pack, unitPrice: Long?, sym: String, onChange: (P
             }
         }
         saving(k, unitPrice, sym)?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.ok) }
+        Packs.lossText(k, unitCost, sym)?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppTheme.extra.danger, modifier = Modifier.testTag("bajo-costo")) }
     }
 }
 
@@ -253,7 +258,7 @@ fun PackPickerContent(p: Product, phone: Boolean = false, initial: Double? = nul
     val whole = decimals || abs(n - Math.round(n)) < 1e-9
     val total = when {
         chosen == null && weighed -> Math.round(n * p.price)
-        chosen == null -> Packs.bestPrice(n, p.price, deals)
+        chosen == null -> Packs.bestPrice(n, p.price, all)
         else -> Math.round(chosen!!.price * n)
     }
     val units = n * (chosen?.qty ?: 1.0)
@@ -377,6 +382,13 @@ internal fun summary(p: Product, chosen: Pack?, n: Double, total: Long, sym: Str
             append("${n.fmtQty()} ${Units.word(nm, n)} (${Units.count(n * chosen.qty, p.unit)}) = "); bold(money)
         }
         else -> {
+            // Con la funda dentro (100 sueltas = 1 funda): "103 unidades = 1 funda (RD$145.00) + 1 × (3 por RD$5.00) = RD$150.00".
+            Packs.splitParts(p, n, sym)?.let { parts ->
+                append(Units.count(n, p.unit) + " = ")
+                parts.forEachIndexed { i, t -> if (i > 0) append(" + "); bold(t) }
+                if (parts.size > 1) { append(" = "); bold(money) }
+                return@buildAnnotatedString
+            }
             val (split, loose) = if (Scale.isWeight(p.unit)) emptyList<Pair<Pack, Int>>() to n else Packs.bestSplit(n, p.price, Packs.deals(p))
             if (split.isEmpty()) { append(Units.count(n, p.unit)); append(" × ${Money.format(p.price, sym)} = "); bold(money) }
             else {
@@ -397,11 +409,4 @@ internal fun summary(p: Product, chosen: Pack?, n: Double, total: Long, sym: Str
             }
         }
     }
-}
-
-/** En el carrito: "4 por 10 · 2 por 5 · 1 × 3" o "Funda (300) · descuenta 300". */
-fun CartLine.packNote(sym: String): String? = when {
-    deal -> "Oferta ${packQty.fmtQty()} por ${Money.format(price, sym)}"
-    packQty != 1.0 -> "Descuenta ${(qty * packQty).fmtQty()} unidades"
-    else -> null
 }

@@ -1211,12 +1211,12 @@ class GuiaShots {
         // 4.1 La ficha de un producto (arriba: foto, nombre, código, costo y precio, categoría y proveedor).
         shoot(g, "producto-ficha-celular", 412, 1000, 0..775) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(cafe)) }
         // 4.2 Cómo se vende: la funda y las ofertas de la menta.
-        shoot(g, "presentaciones-celular", 412, 1900, 770..1450) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "presentaciones-celular", 412, 1900, 770..1500) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
         // 4.2 La ficha de la menta en la computadora (costo, precio, la funda, la oferta y "10 fundas (1000)") y, en el
         // celular, la existencia contada en fundas.
         shoot(g, "mentas-ficha-pc", 1280, 1900) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
         shoot(g, "mentas-precio-celular", 412, 1900, 362..700) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
-        shoot(g, "mentas-existencia-celular", 412, 1900, 1455..1790) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "mentas-existencia-celular", 412, 1900, 1505..1840) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
         // 4.1 La categoría con buscador ("gal": las que coinciden y "Crear") y "¿Cómo lo vendes?".
         val cats = repo.categories.value
         val catItems = cats.map { c -> com.vitrinapos.ui.components.PickItem(c.id.toString(), c.name, ps.count { it.categoryId == c.id }) }

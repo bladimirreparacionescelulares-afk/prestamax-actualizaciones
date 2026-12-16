@@ -80,7 +80,11 @@ data class CartLine(
     val giftCode: String = "",
     /** Unidades que saca del inventario cada una de esta línea (una funda = 300). 1 = por unidad. */
     val packQty: Double = 1.0,
-    /** La línea es una oferta por cantidad ("2 por 5") que el carrito puso solo. */
+    /**
+     * La puso el carrito solo al repartir las sueltas en la forma más barata: una oferta ("3 por 5") o una presentación
+     * al precio de la funda (100 sueltas = 1 funda). Se vuelve a repartir cuando cambian las sueltas. La presentación que
+     * se eligió o se escaneó va con false.
+     */
     val deal: Boolean = false,
     /** Vino de una etiqueta de báscula (su código de barras): el peso no se cambia a mano. */
     val scale: String = "",
@@ -110,11 +114,14 @@ data class CartLine(
             serials = serials, taxRate = p.taxRate,
         )
 
-        /** [count] de una presentación u oferta del producto: precio y costo de la presentación completa. */
-        fun ofPack(p: Product, k: Pack, count: Double = 1.0, sym: String = "") = CartLine(
+        /**
+         * [count] de una presentación u oferta del producto: precio y costo de la presentación completa. [auto]: la puso el
+         * carrito al repartir las sueltas (ver [deal]).
+         */
+        fun ofPack(p: Product, k: Pack, count: Double = 1.0, sym: String = "", auto: Boolean = k.deal) = CartLine(
             productId = p.id, name = "${p.fullName} · ${k.label(sym)}", code = k.code.ifBlank { p.code }, qty = count, price = k.price,
             cost = Math.round(p.cost * k.qty), taxable = p.taxable == 1L, imagePath = p.imagePath, trackStock = p.trackStock == 1L,
-            packQty = k.qty, deal = k.deal, taxRate = p.taxRate,
+            packQty = k.qty, deal = auto, taxRate = p.taxRate,
         )
     }
 }
@@ -2084,10 +2091,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val p = db.productQueries.selectById(l.productId).executeAsOne()
             val sn = if (products.getValue(l.productId).serialized == 1L) cleanSerials(l.serials) else emptyList()
             db.inventoryQueries.insertPurchaseItem(id, p.id, p.fullName, l.qty, l.unitCost, sn.joinToString(","))
-            // Costo promedio ponderado: lo que había a su costo más lo que entra a su costo.
-            val old = p.stock.coerceAtLeast(0.0)
-            val avg = if (old + l.qty > 0) ((old * p.cost + l.qty * l.unitCost) / (old + l.qty)).roundToLong() else l.unitCost
-            db.productQueries.setCost(avg, now, p.id)
+            db.productQueries.setCost(Costs.average(p.stock, p.cost, l.qty, l.unitCost), now, p.id)
             if (p.trackStock == 1L) {
                 addStockAt(p.id, l.qty, now, target)
                 logMove(p.id, MoveType.PURCHASE, l.qty, text, now, op.user, l.unitCost, branch = target)
@@ -3608,7 +3612,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
             }
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
-            is Op.AddProductCode -> prod(op.productId)?.let { "Le puso un código" to "${it.fullName}: ${op.code.trim()}" }
+            is Op.AddProductCode -> prod(op.productId)?.let { "Le puso un código" to "${it.fullName}${if (op.packQty > 0) " · ${op.packName.trim()} (${op.packQty.fmtQty()})" else ""}: ${op.code.trim()}" }
             is Op.MarkScaleSent -> (if (op.replace) "Reemplazó todo en la báscula" else "Envió productos a la báscula") to "${op.items.size} ${if (op.items.size == 1) "producto" else "productos"}" +
                 (op.items.singleOrNull()?.let { ": ${it.name} ${m(it.price)}" } ?: "")
             is Op.ImportScaleItems -> "Trajo productos de la báscula" to join(
@@ -3863,9 +3867,23 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         (db.productQueries.selectByCode(c).executeAsList() + db.productQueries.selectByAltCode(c).executeAsList())
             .firstOrNull { it.active == 1L && it.id != p.id }
             ?.let { throw RuleException("El código $c ya lo tiene \"${it.name}\"") }
+        val target = if (op.packQty > 0) Packs.presentations(p).firstOrNull { it.qty == op.packQty && it.name.trim().equals(op.packName.trim(), true) }
+            ?: throw RuleException("${p.name} ya no tiene la presentación ${op.packName.trim()} (${op.packQty.fmtQty()})") else null
+        if (target != null) {
+            if (target.code.trim().equals(c, true)) return "same"
+            if (CodeLink.has(p, c)) throw RuleException("El código $c ya es de la unidad de \"${p.name}\"")
+        }
         db.productQueries.selectActive().executeAsList()
             .firstOrNull { o -> o.packs.isNotEmpty() && Packs.presentations(o).any { it.code.equals(c, true) } }
             ?.let { throw RuleException("El código $c es de una presentación de \"${it.name}\"") }
+        if (target != null) {
+            // El código de la funda: se pone (o se cambia) en esa presentación; la unidad queda como estaba.
+            val all = Packs.of(p)
+            val at = all.indexOfFirst { !it.deal && it == target }
+            val packs = all.mapIndexed { i, k -> if (i == at) k.copy(code = c) else k }
+            db.productQueries.setPacks(Packs.encode(packs), p.id)
+            return "pack"
+        }
         val r = CodeLink.add(p.code, p.altCodes, c)
         if (!r.changed) return "same"
         if (r.code != p.code) db.productQueries.setCode(r.code, p.id)
@@ -5679,9 +5697,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Asegura que los productos tengan código (para su QR). Devuelve id → código. */
-    /** "No conozco este código": guarda [code] en el producto. Devuelve "main", "extra" o "same" ("" si esperó en la cola). */
-    suspend fun addProductCode(productId: Long, code: String): String =
-        (run(Op.AddProductCode(productId, code, userName)) as? JsonPrimitive)?.contentOrNull.orEmpty()
+    /**
+     * "No conozco este código": guarda [code] en el producto (o en su presentación [pack]). Devuelve "main", "extra", "pack"
+     * o "same" ("" si esperó en la cola).
+     */
+    suspend fun addProductCode(productId: Long, code: String, pack: Pack? = null): String =
+        (run(Op.AddProductCode(productId, code, userName, pack?.name?.trim().orEmpty(), pack?.qty ?: 0.0)) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     suspend fun ensureCodes(ids: List<Long>): Map<Long, String> {
         if (ids.isEmpty()) return emptyMap()
@@ -5842,6 +5863,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // El lector con otro idioma de teclado ("'" en vez de "-"): solo si no está tal cual.
         return exact(c) ?: ScanCodes.layoutVariants(c).firstNotNullOfOrNull { exact(it) }
     }
+
+    /**
+     * Lo que dice un código, como en Vender: la presentación (la funda de 100, con su producto) o el producto (la unidad,
+     * presentación null). El conteo físico suma lo que trae la presentación (+100) o 1.
+     */
+    fun unitsForCode(code: String, list: List<Product> = products.value): Pair<Product, Pack?>? =
+        packForCode(code, list) ?: productForCode(code, list)?.let { it to null }
 
     /** Presentación con ese código de barras (la funda de mentas), con su producto. */
     fun packForCode(code: String, list: List<Product> = products.value): Pair<Product, Pack>? {
@@ -6910,10 +6938,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun quoteToCart(id: Long): List<CartLine> = withContext(io) {
         db.quoteQueries.itemsByQuote(id).executeAsList().map { qi ->
             val p = qi.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
+            // La funda o la oferta ("Menta Halls · Funda (100)") saca sus unidades del inventario, no una.
+            val k = p?.let { Packs.forLine(it, qi.name) }
             CartLine(
                 productId = p?.id, name = qi.name, code = qi.code, qty = qi.qty, price = qi.price,
-                cost = p?.cost ?: 0, taxable = qi.taxable == 1L, imagePath = p?.imagePath ?: qi.imagePath,
-                trackStock = p?.trackStock == 1L, taxRate = qi.taxRate,
+                cost = Math.round((p?.cost ?: 0) * (k?.qty ?: 1.0)), taxable = qi.taxable == 1L, imagePath = p?.imagePath ?: qi.imagePath,
+                trackStock = p?.trackStock == 1L, taxRate = qi.taxRate, packQty = k?.qty ?: 1.0,
             )
         }
     }

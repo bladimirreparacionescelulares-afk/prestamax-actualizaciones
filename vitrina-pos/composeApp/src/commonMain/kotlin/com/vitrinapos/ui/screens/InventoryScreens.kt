@@ -68,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -436,7 +437,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                             OutlinedButton(onClick = { imeiFor = i }, modifier = Modifier.weight(1f).height(56.dp), shape = RoundedCornerShape(14.dp)) {
                                 Text(if (l.serials.isEmpty()) "Agregar IMEI" else "${l.serials.size} IMEI")
                             }
-                        } else QtyInput(l.qty, { lines[i] = l.copy(qty = it) }, if (l.pack != null) "Cuántas ${l.pack.name.lowercase().ifBlank { "presentaciones" }}" else "Cantidad", Modifier.weight(1f))
+                        } else QtyInput(l.qty, { lines[i] = l.copy(qty = it) }, if (l.pack != null) "Cuántas ${if (l.pack.name.isBlank()) "presentaciones" else com.vitrinapos.data.Packs.nameOf(l.pack, 2.0)}" else "Cantidad", Modifier.weight(1f))
                         MoneyInput(l.cost, { lines[i] = l.copy(cost = it) }, if (l.pack != null) "Costo por ${l.pack.name.lowercase()} sin ${s.taxName}" else "Costo unitario sin ${s.taxName}", Modifier.weight(1f))
                     }
                     // Farmacia: lote y vencimiento de lo que entra (uno o varios lotes).
@@ -454,13 +455,14 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                                 }, label = { Text(k?.let { "${it.name} (${it.qty.fmtQty()})" } ?: "Unidad") }, shape = RoundedCornerShape(10.dp))
                             }
                         }
-                        if (l.pack != null && (l.qty ?: 0.0) > 0) Text("Entran ${l.units.fmtQty()} ${l.product.unit} · ${Money.format(l.unitCost, s.currencySymbol)} c/u",
+                        if (l.pack != null && (l.qty ?: 0.0) > 0) Text("Entran ${com.vitrinapos.data.Units.count(l.units, l.product.unit)} · ${Money.format(l.unitCost, s.currencySymbol)} c/u",
                             fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
                     }
                     val q = l.units; val c = l.unitCost
                     if (q > 0 && c != l.product.cost && l.product.stock > 0) {
-                        val avg = ((l.product.stock * l.product.cost + q * c) / (l.product.stock + q)).roundToLong()
-                        Text("Costo promedio nuevo: ${Money.format(avg, s.currencySymbol)}", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
+                        // Sin costo escrito (0) no se promedia: queda el de la compra (como al registrarla).
+                        val avg = com.vitrinapos.data.Costs.average(l.product.stock, l.product.cost, q, c)
+                        Text((if (l.product.cost <= 0) "Costo nuevo: " else "Costo promedio nuevo: ") + Money.format(avg, s.currencySymbol), fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -796,13 +798,16 @@ fun StockCountScreen() {
         counted[p.id] = ((cur?.first ?: 0.0) + by) to (cur?.second ?: p.stock)
         save()
     }
+    // Como en Vender: el código de la funda cuenta lo que trae (+100); el de la unidad, 1.
     fun bumpCode(code: String): Boolean {
-        val p = app.repo.productForCode(code, countable)
-        if (p == null) {
+        val hit = app.repo.unitsForCode(code, countable)
+        if (hit == null) {
             app.toast(if (products.any { it.code.equals(code.trim(), true) && it.serialized == 1L }) "Los equipos con IMEI se revisan en su ficha" else "No hay producto con el código $code")
             return false
         }
-        bump(p); app.toast("${p.fullName}: ${counted[p.id]?.first?.fmtQty()}")
+        val (p, k) = hit
+        bump(p, k?.qty ?: 1.0)
+        app.toast("${p.fullName}" + (k?.let { " · ${it.label()}: +${it.qty.fmtQty()}" } ?: "") + " · van ${counted[p.id]?.first?.fmtQty()}")
         return true
     }
     val scanner = rememberBarcodeScanner { bumpCode(it) }
@@ -822,7 +827,7 @@ fun StockCountScreen() {
             if (counted.isNotEmpty()) IconButton(onClick = { discard = true }) { Icon(Icons.Rounded.Delete, "Descartar conteo", tint = AppTheme.extra.muted) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            SearchBox(query, { query = it }, "Buscar o escanear (cada lectura suma 1)", Modifier.weight(1f), onSubmit = { if (bumpCode(query)) query = "" })
+            SearchBox(query, { query = it }, "Buscar o escanear", Modifier.weight(1f).testTag("conteo-buscar"), onSubmit = { if (bumpCode(query)) query = "" })
             if (scanner != null) { Spacer(Modifier.width(8.dp)); SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear", primary = true, onClick = scanner) }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

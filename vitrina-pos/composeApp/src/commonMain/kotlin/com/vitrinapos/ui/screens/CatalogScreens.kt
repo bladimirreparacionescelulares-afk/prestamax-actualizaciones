@@ -337,7 +337,7 @@ fun ProductTaxSection(choice: com.vitrinapos.data.Itbis.Choice, onChange: (com.v
     val p = price?.takeIf { it > 0 }
     val pct = com.vitrinapos.data.percentText(r)
     val note = when {
-        s.taxRate <= 0 -> "Tu negocio está puesto sin ${s.taxName} (Ajustes → Impuestos): no se le cobra a ningún producto."
+        s.taxRate <= 0 -> "Tu negocio está puesto sin ${s.taxName} (Configuración → Impuestos y moneda): no se le cobra a ningún producto."
         r <= 0 -> if (p != null) "Este producto no lleva ${s.taxName}: el cliente paga ${Money.format(p, s.currencySymbol)} y nada más." else "Este producto no lleva ${s.taxName}."
         s.pricesIncludeTax -> if (p != null) {
             val tax = p - Math.round(p / (1 + r / 100.0))
@@ -707,7 +707,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
 
             if (app.areasOn(s)) ProductAreaChips(areaId) { areaId = it }
 
-            if (sellsByPack) PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null)
+            if (sellsByPack) PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null, unitCost = cost)
 
             if (app.pharmaOn(s) && !isService) DrugFields(drug) { drug = it }
 
@@ -756,7 +756,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {
                             Text("Stock actual", fontSize = 12.sp, color = AppTheme.extra.muted)
-                            Text("${(original?.stock ?: 0.0).fmtQty()} $unit · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(com.vitrinapos.data.Units.count(original?.stock ?: 0.0, unit) + " · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             original?.let { o -> com.vitrinapos.data.Packs.stockText(o.copy(packs = com.vitrinapos.data.Packs.encode(packs.toList()))) }?.let {
                                 Text(it, fontSize = 12.sp, color = AppTheme.extra.muted)
                             }

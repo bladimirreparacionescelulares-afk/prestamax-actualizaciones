@@ -126,12 +126,7 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         sellTimes = t.qty; c = t.rest
     }
     // El código de una presentación (la funda): se vende completa (con "20*", 20 fundas).
-    repo.packForCode(c, products)?.let { (owner, k) ->
-        if (areaBlocked(owner.id)) return true
-        val n = takeSellTimes() ?: 1
-        if (addPack(owner, k, n.toDouble())) added("Agregado: ${if (n > 1) "$n × " else ""}${owner.fullName} · ${k.label(settingsNow.currencySymbol)}")
-        return true
-    }
+    repo.packForCode(c, products)?.let { (owner, k) -> addScannedPack(owner, k); return true }
     val p = repo.productForCode(c, products)
     // ¿Es una etiqueta de báscula (peso variable)? Va antes que el código guardado de un producto por peso: la etiqueta
     // cambia con cada peso, así que se cobra lo que dice (nunca 1 libra por haberla guardado como código).
@@ -144,6 +139,20 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         return true
     }
     addScanned(p)
+    return true
+}
+
+/**
+ * La presentación escaneada (o elegida en "No conozco este código") entra completa: la funda de 100 a su precio; con "20*",
+ * 20 fundas. [note] va detrás de "Agregado: …" en el aviso.
+ */
+fun AppState.addScannedPack(owner: Product, k: com.vitrinapos.data.Pack, note: String? = null): Boolean {
+    if (areaBlocked(owner.id)) return false
+    val n = takeSellTimes() ?: 1
+    if (!addPack(owner, k, n.toDouble())) return false
+    // Sin aviso en Vender (el carrito brilla); con [note] (lo de "No conozco este código") sí sale la pastilla de arriba.
+    val msg = "Agregado: ${if (n > 1) "$n × " else ""}${owner.fullName} · ${k.label(settingsNow.currencySymbol)}"
+    if (note != null) toast("$msg · $note") else added(msg)
     return true
 }
 
@@ -808,6 +817,10 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
                 fontSize = 12.sp, color = AppTheme.extra.muted,
             )
             if (rateTag != null) com.vitrinapos.ui.components.ItbisPill(rateTag, Modifier.padding(top = 2.dp))
+            // 100 sueltas al precio de la funda: "100 unidades = 1 funda (RD$145.00)".
+            if (line.deal && line.packQty > 1.0) app.repo.products.value.firstOrNull { it.id == line.productId }
+                ?.let { com.vitrinapos.data.Packs.autoNote(line, it, s.currencySymbol) }
+                ?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.ok, maxLines = 2, modifier = Modifier.testTag("carrito-funda-sola")) }
             if (line.serials.isNotEmpty()) Text("IMEI " + line.serials.joinToString(", "), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 3)
             CartPharmaNotes(line.productId)
         }
@@ -823,7 +836,8 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
     var pendingPrice by remember { mutableStateOf<Pair<Double, Long>?>(null) }
     fun apply(qty: Double, price: Long) {
         if (qty <= 0) { app.setLineQty(index, 0.0); return }
-        if (index in app.cart.indices) { app.cart[index] = line.copy(price = price); app.setLineQty(index, qty) }
+        // Con otro precio, la oferta o la funda que puso el carrito queda fija (ya no se vuelve a repartir).
+        if (index in app.cart.indices) { app.cart[index] = line.copy(price = price, deal = line.deal && price == line.price); app.setLineQty(index, qty) }
     }
     // Vender y cobrar en caja: los precios del pedido los cambia la caja según la regla (Sí, Con PIN o No).
     val orderRule = if (app.cartOrderId != null) s.orderPrices else null
