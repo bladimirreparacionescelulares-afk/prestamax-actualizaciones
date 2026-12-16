@@ -739,6 +739,22 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Cantidad con que abre "Vender rápido" (con "20*" en el buscador); null = 1. */
     var packPickerQty by mutableStateOf<Double?>(null)
 
+    /** "No conozco este código": el código escaneado en Vender que no es de ningún producto (abre la ventana para elegir cuál es). */
+    var unknownCode by mutableStateOf<String?>(null)
+
+    /**
+     * ¿Se pregunta "¿Cuál de tus productos es?" para este código? No para lo que es de otra pantalla (tarjetas de regalo,
+     * tickets del lavadero, reservas, membresías, recibos del taller y de ventas) ni para lo que no sirve como código.
+     */
+    fun canAskUnknownCode(code: String): Boolean {
+        val c = code.trim()
+        if (!com.vitrinapos.data.CodeLink.valid(c)) return false
+        if (com.vitrinapos.data.GiftCards.looksLikeCode(c) || com.vitrinapos.data.Washes.looksLikeCode(c) || com.vitrinapos.data.Bookings.looksLikeCode(c) ||
+            com.vitrinapos.data.WashMembers.codeIn(c) != null || com.vitrinapos.data.Orders.looksLikeCode(c) || com.vitrinapos.print.Ticket.parseSaleCode(c) != null) return false
+        if (settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(c) != null) return false
+        return true
+    }
+
     /** "20*" en el buscador de Vender: el próximo producto que se escanee o se toque entra con esta cantidad. */
     var sellTimes by mutableStateOf<Int?>(null)
     /** Sube cada vez que se usa la cantidad de "20*" (Vender quita el "20*" del buscador). */

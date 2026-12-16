@@ -55,6 +55,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -1032,6 +1033,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonPrimitive(n)
                     }
                     is Op.EditProductsBatch -> JsonPrimitive(editSheetLocal(op, now))
+                    is Op.AddProductCode -> JsonPrimitive(addCodeLocal(op))
                     is Op.EnsureCodes -> {
                         val out = LinkedHashMap<String, JsonElement>()
                         for (id in op.ids) {
@@ -3606,6 +3608,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 }
             }
             is Op.DeleteProduct -> prod(op.id)?.let { "Borró un producto" to it.fullName }
+            is Op.AddProductCode -> prod(op.productId)?.let { "Le puso un código" to "${it.fullName}: ${op.code.trim()}" }
             is Op.MarkScaleSent -> (if (op.replace) "Reemplazó todo en la báscula" else "Envió productos a la báscula") to "${op.items.size} ${if (op.items.size == 1) "producto" else "productos"}" +
                 (op.items.singleOrNull()?.let { ": ${it.name} ${m(it.price)}" } ?: "")
             is Op.ImportScaleItems -> "Trajo productos de la báscula" to join(
@@ -3850,6 +3853,24 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             addStockAt(p.id, extra.toDouble(), now)
             logMove(p.id, MoveType.ENTRY, extra.toDouble(), "Alta por IMEI", now, op.user)
         }
+    }
+
+    /** "No conozco este código": el código escaneado queda en el producto (ver [CodeLink]). Nunca uno que ya es de otro. */
+    private fun addCodeLocal(op: Op.AddProductCode): String {
+        val c = op.code.trim()
+        if (!CodeLink.valid(c)) throw RuleException("Ese código no sirve")
+        val p = db.productQueries.selectById(op.productId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("Ese producto ya no está")
+        (db.productQueries.selectByCode(c).executeAsList() + db.productQueries.selectByAltCode(c).executeAsList())
+            .firstOrNull { it.active == 1L && it.id != p.id }
+            ?.let { throw RuleException("El código $c ya lo tiene \"${it.name}\"") }
+        db.productQueries.selectActive().executeAsList()
+            .firstOrNull { o -> o.packs.isNotEmpty() && Packs.presentations(o).any { it.code.equals(c, true) } }
+            ?.let { throw RuleException("El código $c es de una presentación de \"${it.name}\"") }
+        val r = CodeLink.add(p.code, p.altCodes, c)
+        if (!r.changed) return "same"
+        if (r.code != p.code) db.productQueries.setCode(r.code, p.id)
+        if (r.altCodes != p.altCodes) db.productQueries.setAltCodes(r.altCodes, p.id)
+        return if (r.asExtra) "extra" else "main"
     }
 
     private fun newCode(): String = com.vitrinapos.labels.Codes.newInternalEan { db.productQueries.selectByCode(it).executeAsOneOrNull() != null }
@@ -5658,6 +5679,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Asegura que los productos tengan código (para su QR). Devuelve id → código. */
+    /** "No conozco este código": guarda [code] en el producto. Devuelve "main", "extra" o "same" ("" si esperó en la cola). */
+    suspend fun addProductCode(productId: Long, code: String): String =
+        (run(Op.AddProductCode(productId, code, userName)) as? JsonPrimitive)?.contentOrNull.orEmpty()
+
     suspend fun ensureCodes(ids: List<Long>): Map<Long, String> {
         if (ids.isEmpty()) return emptyMap()
         val r = run(Op.EnsureCodes(ids))

@@ -72,6 +72,8 @@ fun ScannerScreen(mode: String) {
     var lastAt by remember { mutableLongStateOf(0L) }
 
     fun onCode(code: String) {
+        // "No conozco este código" abierta: la cámara sigue viendo, pero no se agrega nada hasta cerrarla.
+        if (app.unknownCode != null) { if (code == lastCode) lastAt = Time.now(); return }
         val now = Time.now()
         // La cámara ve el mismo código muchas veces por segundo: se cuenta una vez cada 1,5 s.
         if (code == lastCode && now - lastAt < 1_500) return
@@ -99,9 +101,10 @@ fun ScannerScreen(mode: String) {
             return
         }
         if (p == null) {
-            unknown = code
             last = null
             app.platform.scanFeedback(false)
+            // Vender: "No conozco este código" (se elige cuál de los productos es y queda guardado).
+            if (mode == ScanMode.SALE && app.canAskUnknownCode(code)) { unknown = null; app.unknownCode = code.trim() } else unknown = code
             return
         }
         unknown = null

@@ -31,6 +31,13 @@ sealed class Op {
     data class EnsureCodes(val ids: List<Long>) : Op()
 
     /**
+     * "No conozco este código" (Vender): le pone a un producto el código que se escaneó (ver [CodeLink]). Sin código de barras
+     * queda como su código; si ya tenía uno, se agrega como otro código (los dos sirven). Devuelve "main", "extra" o "same".
+     */
+    @Serializable @SerialName("productCode")
+    data class AddProductCode(val productId: Long, val code: String, val user: String = "") : Op()
+
+    /**
      * Borra un producto. [unusedOnly] (Escanear y crear, al quitar uno recién creado): solo si no se ha usado (ventas,
      * compras, cotizaciones…; ver Repository.productUse); lo que entró al crearlo sale con un ajuste en el kardex.
      */

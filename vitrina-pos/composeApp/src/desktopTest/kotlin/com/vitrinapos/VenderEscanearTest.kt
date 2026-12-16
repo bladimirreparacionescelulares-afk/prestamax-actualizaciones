@@ -122,8 +122,11 @@ class VenderEscanearTest {
         ARROZ.forEach { ch -> DesktopWedge.key(down(ch, at)); at += 150 }
         assertFalse(DesktopWedge.key(enter(at)))
         assertEquals(2, app!!.cart.size)
-        // Un código que no existe: el aviso de siempre y se abre "Nuevo producto" con el código.
+        // Un código que no existe: "No conozco este código" (elegir cuál es o crear el producto con el código).
         assertTrue(wedge("7469999999993"))
+        settle()
+        assertEquals("7469999999993", app!!.unknownCode)
+        onNodeWithText("+ Crear producto nuevo").performClick()
         settle()
         assertTrue(app!!.current is Screen.ProductForm, "abre crear producto: ${app!!.current}")
         ScanWedge.reset()

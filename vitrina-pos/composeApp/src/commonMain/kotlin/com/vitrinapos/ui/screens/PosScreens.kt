@@ -141,13 +141,24 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         if (addUnit(owner, u.serial)) toast("Agregado: ${owner.fullName} · IMEI ${u.serial}")
         return true
     }
+    addScanned(p)
+    return true
+}
+
+/**
+ * Un producto escaneado (o elegido en "No conozco este código") entra a la venta: "Cada caja vende solo su área", "20*"
+ * (lo pesado y lo que tiene presentaciones u ofertas abre "Vender rápido" con 20), la báscula conectada y las existencias.
+ * [note] va detrás de "Agregado: …" en el aviso. Devuelve true si entró o se abrió la ventana para terminar de agregarlo.
+ */
+fun AppState.addScanned(p: Product, note: String? = null): Boolean {
     // Áreas del negocio: "Cada caja vende solo su área" (avisa dónde se cobra).
-    if (areaBlocked(p.id)) return true
+    if (areaBlocked(p.id)) return false
     // "20*" y el código: entran 20 (lo pesado y lo que tiene presentaciones u ofertas abre "Vender rápido" con 20).
-    takeSellTimes()?.let { addTimes(p, it); return true }
+    takeSellTimes()?.let { n -> return addTimes(p, n).also { if (it && note != null) toast(note) } }
     // Producto por peso con la báscula conectada: se pesa.
-    if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; return true }
-    if (addToCart(p)) toast("Agregado: ${p.fullName}")
+    if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; note?.let { toast(it) }; return true }
+    if (!addToCart(p)) return false
+    toast("Agregado: ${p.fullName}" + (note?.let { " · $it" } ?: ""))
     return true
 }
 
@@ -189,10 +200,14 @@ fun PosScreen(wide: Boolean) {
         } else if (Ticket.parseSaleCode(code) != null && products.none { it.code.equals(code.trim(), true) }) {
             scope.launch { app.openSaleByCode(code) }
         } else if (!app.addByCode(code, products)) {
-            val c = com.vitrinapos.data.SellTimes.parse(code)?.rest?.ifBlank { null } ?: code
+            val c = (com.vitrinapos.data.SellTimes.parse(code)?.rest?.ifBlank { null } ?: code).trim()
             app.platform.scanFeedback(false)
-            app.toast("No hay producto con el código $c")
-            if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = c))
+            // "No conozco este código": se elige cuál de los productos es y queda guardado (ver UnknownCodeDialog).
+            if (app.canAskUnknownCode(c)) app.unknownCode = c
+            else {
+                app.toast("No hay producto con el código $c")
+                if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = c))
+            }
         }
     }
     val scanner = rememberBarcodeScanner { code -> onCode(code) }
@@ -207,6 +222,8 @@ fun PosScreen(wide: Boolean) {
         val mine = products.any { it.code.equals(c, true) }
         when {
             com.vitrinapos.ui.TypingFocus.active -> false
+            // "No conozco este código" abierta: lo que lea el lector va a su buscador (o se ignora), no a la venta.
+            app.unknownCode != null -> false
             // Los tickets del lavadero y las reservas son de su pantalla.
             !mine && (com.vitrinapos.data.Washes.looksLikeCode(c) || com.vitrinapos.data.Bookings.looksLikeCode(c) || com.vitrinapos.data.WashMembers.codeIn(c) != null) -> false
             else -> {
@@ -233,7 +250,7 @@ fun PosScreen(wide: Boolean) {
     }
     // Al abrir Vender (o volver), después de agregar algo y al cerrar las ventanas: el cursor en el buscador.
     val dialogOpen = app.scaleProblem != null || app.scaleDup != null || app.scaleNoStock != null || app.weighing != null || app.packPicker != null ||
-        app.unitPicker != null || app.variantPicker != null || app.typingWeight || equiv != null
+        app.unitPicker != null || app.variantPicker != null || app.typingWeight || equiv != null || app.unknownCode != null
     androidx.compose.runtime.LaunchedEffect(app.cart.size, dialogOpen) {
         if (dialogOpen) return@LaunchedEffect
         kotlinx.coroutines.delay(60)
@@ -317,6 +334,11 @@ fun PosScreen(wide: Boolean) {
                             val q = query; query = ""
                             scope.launch { app.openSaleByCode(q) }
                         } else if (app.addByCode(query, products)) query = ""
+                        // Un código escrito a mano que no es de ningún producto (y no hay nombres así): "No conozco este código".
+                        else if (list.isEmpty() && com.vitrinapos.data.CodeLink.looksLikeCode(query) && app.canAskUnknownCode(query.trim())) {
+                            app.platform.scanFeedback(false)
+                            app.unknownCode = query.trim(); query = ""
+                        }
                     },
                 )
                 if (scanner != null) {

@@ -133,6 +133,9 @@ UPDATE product SET variantGroup = ? WHERE id = ? AND variantGroup = '';
 setAltCodes:
 UPDATE product SET altCodes = ? WHERE id = ?;
 
+setCode:
+UPDATE product SET code = ? WHERE id = ?;
+
 selectByAltCode:
 SELECT * FROM product WHERE active = 1 AND altCodes != '' AND (',' || altCodes || ',') LIKE ('%,' || ? || ',%') LIMIT 1;
 
