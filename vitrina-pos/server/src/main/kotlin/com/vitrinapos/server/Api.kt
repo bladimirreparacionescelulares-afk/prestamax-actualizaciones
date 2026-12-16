@@ -225,9 +225,11 @@ class VitrinaServer(
         val sub = control.subscription(businessId)
         val plan = sub?.let { control.plan(it.planId) }
         val state = Rules.state(sub, biz.suspended, graceDays = billing.graceDays())
-        val modules = ((plan?.modules ?: listOf(Modules.SALES)) + control.extraModules(businessId)).distinct().sorted()
+        val extras = control.extraModules(businessId)
+        val modules = ((plan?.modules ?: listOf(Modules.SALES)) + extras).distinct().sorted()
         val until = sub?.let { maxOf(it.paidUntil ?: 0, it.trialUntil ?: 0) }?.takeIf { it > 0 }
-        return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1)
+        return Entitlements(plan?.id ?: "", plan?.name ?: "", state.name, until, modules, plan?.maxDevices ?: 1, plan?.maxUsers ?: 1, plan?.maxBranches ?: 1,
+            extras = extras.distinct().sorted())
     }
 
     /**

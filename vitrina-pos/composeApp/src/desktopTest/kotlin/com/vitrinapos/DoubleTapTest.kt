@@ -48,15 +48,20 @@ class DoubleTapTest {
 
 
         // Lo que la app hace por sí sola (sin toque) no se toca: dos veces lo mismo, dos veces se hace.
-        repo.saveCategory(null, "Dulces", 0L); repo.saveCategory(null, "Dulces", 0L)
-        assertEquals(2, repo.db.categoryQueries.selectAll().executeAsList().count { it.name == "Dulces" })
+        // (Con clientes: desde la 1.90 una categoría con el mismo nombre ya no se repite nunca, ver ModulosYCategoriasTest.)
+        fun clients(name: String) = repo.db.clientQueries.selectAll().executeAsList().count { it.name == name }
+        repo.saveClient(null, "Pedro Díaz", "", "", "", "", ""); repo.saveClient(null, "Pedro Díaz", "", "", "", "", "")
+        assertEquals(2, clients("Pedro Díaz"))
         // Pasado el instante, el mismo toque otra vez sí se hace (es otra acción de la persona).
         delay(com.vitrinapos.data.REPEAT_MS + 200)
-        withContext(UiTap()) { repo.saveCategory(null, "Bebidas", 0L) }
-        withContext(UiTap()) { runCatching { repo.saveCategory(null, "Bebidas", 0L) } }
+        withContext(UiTap()) { repo.saveClient(null, "Marta Gómez", "", "", "", "", "") }
+        withContext(UiTap()) { runCatching { repo.saveClient(null, "Marta Gómez", "", "", "", "", "") } }
         delay(com.vitrinapos.data.REPEAT_MS + 200)
-        withContext(UiTap()) { repo.saveCategory(null, "Bebidas", 0L) }
-        assertEquals(2, repo.db.categoryQueries.selectAll().executeAsList().count { it.name == "Bebidas" })
+        withContext(UiTap()) { repo.saveClient(null, "Marta Gómez", "", "", "", "", "") }
+        assertEquals(2, clients("Marta Gómez"))
+        // Y la categoría: dos veces "Dulces" deja una sola.
+        assertEquals(repo.saveCategory(null, "Dulces", 0L), repo.saveCategory(null, "Dulces", 0L))
+        assertEquals(1, repo.db.categoryQueries.selectAll().executeAsList().count { it.name == "Dulces" })
 
         // Dos usuarios con el mismo nombre no se permiten (se confundirían al entrar).
         val same = runCatching { repo.saveUser(null, "luis", "8642", Roles.SELLER, true) }.exceptionOrNull()

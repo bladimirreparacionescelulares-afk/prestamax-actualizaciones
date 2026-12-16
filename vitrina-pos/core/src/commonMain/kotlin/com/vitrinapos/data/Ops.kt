@@ -16,8 +16,12 @@ sealed class Op {
     @Serializable @SerialName("category")
     data class SaveCategory(val id: Long?, val name: String, val color: Long) : Op()
 
+    /**
+     * Borra una categoría (sus productos quedan sin categoría). [onlyIfEmpty]: la limpieza de repetidas (1.90): solo se
+     * borra si al aplicarse sigue sin productos y hay otra con el mismo nombre (si no, no hace nada).
+     */
     @Serializable @SerialName("categoryDel")
-    data class DeleteCategory(val id: Long) : Op()
+    data class DeleteCategory(val id: Long, val onlyIfEmpty: Boolean = false) : Op()
 
     @Serializable @SerialName("product")
     data class SaveProduct(val draft: ProductDraft, val user: String) : Op()

@@ -95,13 +95,16 @@ internal class SettingsEntry(
 
 private fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").trim()
 
-internal fun settingsEntries(): List<SettingsEntry> = listOf(
+/** [quotes]: el módulo de cotizaciones está encendido (sin él, la parte se llama solo "Ventas"). */
+internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = listOf(
     SettingsEntry("negocio", Icons.Rounded.Store, Color(0xFFEF6C00), "Negocio", "Nombre, logo, RNC y dirección", SETTINGS_GROUPS[0],
         "logo nombre rnc direccion telefono eslogan vendedor") { a -> a.settingsNow.let { s -> s.taxId.takeIf { it.isNotBlank() }?.let { "RNC $it" } ?: s.businessName } },
     SettingsEntry("impuestos", Icons.Rounded.Percent, Color(0xFF2E7D32), "Impuestos y moneda", "El impuesto y la moneda de los precios", SETTINGS_GROUPS[0],
         "itbis impuesto moneda precio incluye tasa") { s -> s.settingsNow.let { "${it.taxName} ${it.taxRate.toString().removeSuffix(".0")} % · ${it.currencySymbol}" } },
-    SettingsEntry("ventas", Icons.Rounded.ShoppingCart, Color(0xFF1565C0), "Ventas y cotizaciones", "Reglas de venta y validez de las cotizaciones", SETTINGS_GROUPS[0],
-        "descuento caja abierta existencias stock cotizacion condiciones validez") { "Reglas de venta, descuentos, validez" },
+    if (quotes) SettingsEntry("ventas", Icons.Rounded.ShoppingCart, Color(0xFF1565C0), "Ventas y cotizaciones", "Reglas de venta y validez de las cotizaciones", SETTINGS_GROUPS[0],
+        "descuento caja abierta existencias stock cotizacion condiciones validez") { "Reglas de venta, descuentos, validez" }
+    else SettingsEntry("ventas", Icons.Rounded.ShoppingCart, Color(0xFF1565C0), "Ventas", "Reglas de venta y descuentos", SETTINGS_GROUPS[0],
+        "descuento caja abierta existencias stock") { "Reglas de venta y descuentos" },
     SettingsEntry("caja-pedidos", Icons.Rounded.ShoppingCart, Color(0xFF0E7C66), "Cobrar en caja", "Vendedor y cajero separados: pedidos que cobra la caja", SETTINGS_GROUPS[0],
         "pedido vendedor cajero caja despacho apartar vence papelito", target = Screen.OrderSettings) { app ->
         app.settingsNow.let { s -> if (s.ordersOn) "Encendido · vence en ${com.vitrinapos.data.Orders.expiryLabel(s.orderExpiry).lowercase()}" else "Apagado: cada equipo vende y cobra" }

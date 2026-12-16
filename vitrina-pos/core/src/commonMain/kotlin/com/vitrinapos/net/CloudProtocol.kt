@@ -106,6 +106,11 @@ data class Entitlements(
     val maxUsers: Int,
     /** Sucursales que permite el plan (0 = sin límite). */
     val maxBranches: Int = 1,
+    /**
+     * Los módulos que el panel le sumó al plan (módulos extra; ya van también en [modules]). Con ellos la app muestra en
+     * Configuración → Módulos y en Inventario lo que no es de su tipo de negocio (la báscula en una farmacia, por ejemplo).
+     */
+    val extras: List<String> = emptyList(),
 )
 
 /**

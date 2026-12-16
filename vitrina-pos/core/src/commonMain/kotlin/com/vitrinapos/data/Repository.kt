@@ -994,12 +994,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         op.values["fiscalEnv"]?.let { fiscal.beforeEnvChange(it) }
                         op.values.forEach { (k, v) -> db.settingQueries.upsert(k, v) }; JsonNull
                     }
-                    is Op.SaveCategory -> JsonPrimitive(
-                        if (op.id == null) {
-                            db.categoryQueries.insert(op.name.trim(), op.color); db.categoryQueries.lastId().executeAsOne()
-                        } else { db.categoryQueries.update(op.name.trim(), op.color, op.id); op.id },
-                    )
-                    is Op.DeleteCategory -> { db.categoryQueries.clearFromProducts(op.id); db.categoryQueries.delete(op.id); JsonNull }
+                    is Op.SaveCategory -> JsonPrimitive(saveCategoryLocal(op))
+                    is Op.DeleteCategory -> { deleteCategoryLocal(op); JsonNull }
                     is Op.SaveProduct -> JsonPrimitive(saveProductLocal(op, now))
                     is Op.DeleteProduct -> { if (op.unusedOnly) deleteUnusedLocal(op, now) else db.productQueries.deactivate(now, op.id); JsonNull }
                     is Op.SetProductPrices -> {
@@ -2573,12 +2569,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.importLogQueries.byBatch(op.batch).executeAsList().firstOrNull()?.let { if (it.status != "OK") throw RuleException("Esa importación se deshizo") }
         val products = db.productQueries.selectActive().executeAsList()
         val (byCode, byName) = ProductImport.indexes(products)
-        val cats = db.categoryQueries.selectAll().executeAsList().associateBy { it.name.trim().lowercase() }.toMutableMap()
+        // Por el nombre sin mayúsculas, tildes ni espacios de más: "Víveres" y "viveres" son la misma categoría.
+        val cats = Categories.byKey(db.categoryQueries.selectAll().executeAsList())
         fun category(name: String): Long? {
             val n = name.trim().ifBlank { return null }
-            return cats[n.lowercase()]?.id ?: run {
+            return cats[Categories.key(n)]?.id ?: run {
                 db.categoryQueries.insert(n, 0xFF607D8B); val id = db.categoryQueries.lastId().executeAsOne()
-                cats[n.lowercase()] = db.categoryQueries.selectAll().executeAsList().first { it.id == id }; id
+                cats[Categories.key(n)] = db.categoryQueries.selectAll().executeAsList().first { it.id == id }; id
             }
         }
         val undo = mutableListOf<ImportUndo>()
@@ -3478,6 +3475,36 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Deshace una importación: los productos nuevos se quitan y los cambiados vuelven a como estaban (la existencia, restando lo que se sumó). */
+    /**
+     * Crear o cambiar una categoría. Una nueva con el nombre de una que ya existe (sin mirar mayúsculas, tildes ni espacios)
+     * no se repite: devuelve la que hay (así no quedan dos "Bebidas" por tocar Guardar dos veces o crearla otra vez).
+     * Cambiarle el nombre a uno que ya tiene otra no se permite.
+     */
+    private fun saveCategoryLocal(op: Op.SaveCategory): Long {
+        val name = op.name.trim()
+        val same = Categories.findSame(db.categoryQueries.selectAll().executeAsList(), name, exceptId = op.id)
+        if (op.id == null) {
+            if (same != null) return same.id
+            db.categoryQueries.insert(name, op.color)
+            return db.categoryQueries.lastId().executeAsOne()
+        }
+        if (same != null) throw RuleException("Ya hay una categoría que se llama ${same.name}")
+        db.categoryQueries.update(name, op.color, op.id)
+        return op.id
+    }
+
+    private fun deleteCategoryLocal(op: Op.DeleteCategory) {
+        if (op.onlyIfEmpty) {
+            // Limpieza de repetidas: se revisa otra vez aquí (otro equipo pudo ponerle productos mientras tanto).
+            val all = db.categoryQueries.selectAll().executeAsList()
+            val c = all.firstOrNull { it.id == op.id } ?: return
+            if (all.none { it.id != c.id && Categories.key(it.name) == Categories.key(c.name) }) return
+            if (db.productQueries.selectActive().executeAsList().any { it.categoryId == c.id }) return
+        }
+        db.categoryQueries.clearFromProducts(op.id)
+        db.categoryQueries.delete(op.id)
+    }
+
     private fun undoImportLocal(op: Op.UndoImport, now: Long) {
         val parts = db.importLogQueries.byBatch(op.batch).executeAsList()
         val first = parts.firstOrNull() ?: throw RuleException("Esa importación no existe")
@@ -3715,7 +3742,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.ReceiveCreditPayment -> "Recibió un abono" to Money.format(op.amount, currentSettings().currencySymbol) + " · " + op.method
             is Op.VoidCreditPayment -> "Anuló un recibo de abono" to "#${op.number} · ${op.reason.trim()}"
             is Op.DeleteSupplier -> db.supplierQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró un proveedor" to it.name }
-            is Op.DeleteCategory -> "Borró una categoría" to (categories.value.firstOrNull { it.id == op.id }?.name ?: "")
+            is Op.DeleteCategory -> (if (op.onlyIfEmpty) "Quitó una categoría repetida vacía" else "Borró una categoría") to (categories.value.firstOrNull { it.id == op.id }?.name ?: "")
             is Op.DeleteQuote -> db.quoteQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró una cotización" to "#${it.number} · ${it.clientName}" }
             is Op.SaveFiscalRange -> "Registró números e-NCF" to "E${op.ecfType}: ${op.fromNo} a ${op.toNo}"
             is Op.AnswerReceivedEcf -> db.ecfReceivedQueries.byId(op.id).executeAsOneOrNull()?.let { r ->
@@ -5555,6 +5582,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun saveCategory(id: Long?, name: String, color: Long): Long = run(Op.SaveCategory(id, name, color)).asId()
 
     suspend fun deleteCategory(id: Long) { run(Op.DeleteCategory(id)) }
+
+    /**
+     * Quita las categorías repetidas que están vacías (mismo nombre que otra y sin productos; ver [Categories.emptyDuplicates]).
+     * Cada una se borra con su operación de siempre, que vuelve a revisar al aplicarse que siga vacía. Devuelve cuántas se quitaron.
+     */
+    suspend fun removeEmptyDuplicateCategories(): Int {
+        val ids = Categories.emptyDuplicates(categories.value, products.value)
+        var n = 0
+        for (id in ids) if (runCatching { run(Op.DeleteCategory(id, onlyIfEmpty = true)) }.isSuccess) n++
+        return n
+    }
 
     /** El producto con la existencia de la sucursal de este equipo. */
     suspend fun productById(id: Long): Product? = withContext(io) {

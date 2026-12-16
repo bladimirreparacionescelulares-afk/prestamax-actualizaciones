@@ -295,10 +295,8 @@ fun PosScreen(wide: Boolean) {
             // "Listo para escanear": el lector se toma aquí aunque el cursor no esté en el buscador.
             if (!com.vitrinapos.ui.TypingFocus.active && (autoFocus || app.wedgeSeen)) ScanReadyHint(wide, Modifier.padding(start = 20.dp, end = 16.dp, bottom = 4.dp))
             if (app.areasOn(s)) PosAreaBar(areaChoices, visible, posArea) { posArea = it }
-            // Con áreas, solo las categorías que tienen productos a la vista (la caja de la ferretería no ve "Víveres").
-            val shownCats = if (!app.areasOn(s)) categories else remember(categories, shownProducts) {
-                val ids = shownProducts.mapNotNull { it.categoryId }.toSet(); categories.filter { it.id in ids }
-            }
+            // Solo las categorías que tienen productos a la vista: sin las vacías y, con áreas, la caja de la ferretería no ve "Víveres".
+            val shownCats = remember(categories, shownProducts) { com.vitrinapos.data.Categories.withProducts(categories, shownProducts) }
             if (shownCats.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { CategoryChip("Todos", category == null) { category = null } }

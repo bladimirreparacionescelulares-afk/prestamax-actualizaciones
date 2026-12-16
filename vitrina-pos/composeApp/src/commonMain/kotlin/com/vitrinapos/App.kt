@@ -273,6 +273,8 @@ private fun MainShell(app: AppState) {
         if (!app.moduleOn(app.tab)) app.selectTab(Screen.Home)
         if (app.stack.any { !app.moduleOn(it) }) app.selectTab(Screen.Home)
     }
+    // Categorías repetidas sin productos (dos "20"): se quitan solas, una vez, cuando entra alguien que puede borrar registros.
+    LaunchedEffect(app.user?.id) { kotlinx.coroutines.delay(3_000); app.cleanDuplicateCategories() }
     // Taller en la nube: la llave de los enlaces de las órdenes (WhatsApp y QR del recibo) se pide una vez si falta.
     LaunchedEffect(app.graph.cloud, mods.modTaller, mods.repairOnline) { app.ensureRepairKey() }
     if (app.workspace == com.vitrinapos.ui.Workspace.CARWASH) {

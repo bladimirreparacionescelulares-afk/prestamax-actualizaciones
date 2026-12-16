@@ -170,11 +170,21 @@ fun InventoryScreen() {
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
                 if (canStock) add(Triple(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale") to { app.open(Screen.StockMoves) })
                 if (canBuy) add(Triple(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir") to { app.open(Screen.Reorder) })
-                // Báscula de etiquetas: enviar los precios por peso (sale si hay productos por peso; sin el módulo, con su candado adentro).
-                if (app.allows(Screen.ScaleSend) && allProducts.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) }) {
+                // Báscula (1.90): en los negocios que pesan (colmado, súper, ferretería) o que ya la usan, y si el panel la activó como
+                // módulo extra. Abre lo mismo que Configuración → Etiquetas de báscula: los productos por peso y "Enviar a la báscula"
+                // (sin el módulo en el plan, el envío sale con su candado adentro).
+                // Quien solo imprime etiquetas (sin permiso de catálogo) va directo a enviar, si ya hay productos por peso.
+                val weighed = allProducts.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) }
+                val scaleTarget = when {
+                    !app.scaleShown() -> null
+                    app.allows(Screen.ScaleLabels) -> Screen.ScaleLabels
+                    weighed && app.allows(Screen.ScaleSend) -> Screen.ScaleSend
+                    else -> null
+                }
+                if (scaleTarget != null) {
                     val sentList = scaleSent.associateBy { it.productId }
                     val changed = com.vitrinapos.data.ScaleSend.priceChanged(allProducts, sentList).size
-                    add(Triple(Icons.Rounded.Scale, "Báscula", if (changed > 0) "$changed ${if (changed == 1) "precio cambió" else "precios cambiaron"}: enviar" else "Enviar productos a la báscula") to { app.open(Screen.ScaleSend) })
+                    add(Triple(Icons.Rounded.Scale, "Báscula", if (changed > 0) "$changed ${if (changed == 1) "precio cambió" else "precios cambiaron"}: enviar a la báscula" else "Productos por peso y enviar a la báscula") to { app.open(scaleTarget) })
                 }
                 if (canStock) {
                     val pending = app.repo.transfers.value.count { it.status == com.vitrinapos.data.TransferStatus.IN_TRANSIT && it.toBranch == app.repo.branchId }

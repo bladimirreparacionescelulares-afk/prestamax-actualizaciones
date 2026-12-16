@@ -539,7 +539,7 @@ class ScanCreate(private val repo: Repository, private val api: () -> CatalogApi
 
     private suspend fun categoryFor(name: String): Long? {
         val n = name.trim().ifBlank { return null }
-        withContext(repo.io) { repo.db.categoryQueries.selectAll().executeAsList() }.firstOrNull { it.name.trim().equals(n, true) }?.let { return it.id }
+        Categories.findSame(withContext(repo.io) { repo.db.categoryQueries.selectAll().executeAsList() }, n)?.let { return it.id }
         return repo.saveCategory(null, n, palette[(n.lowercase().hashCode() and 0x7fffffff) % palette.size])
     }
 }

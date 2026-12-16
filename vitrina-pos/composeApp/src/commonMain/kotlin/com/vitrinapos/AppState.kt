@@ -751,11 +751,32 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     fun scaleLiveOn(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = s.liveScaleOn && planHas(com.vitrinapos.data.PlanModules.SCALE)
 
     /**
-     * La báscula se ofrece en este negocio: si su tipo vende por peso, o si ya la usa (productos por peso o una báscula
-     * configurada). Una farmacia o una tienda de celulares no ve sus opciones; se registre así o cambie de tipo después.
+     * La báscula se ofrece en este negocio: si su tipo vende por peso, si ya la usa (productos por peso o una báscula
+     * configurada) o si el panel la activó como módulo extra. Una farmacia o una tienda de celulares no ve sus opciones
+     * (se registre así o cambie de tipo después), salvo que se la activen desde el panel.
      */
     fun scaleShown(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean =
-        com.vitrinapos.data.BusinessType.scaleShown(s, repo.products.value.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) })
+        com.vitrinapos.data.ModuleVisibility.scaleShown(s, repo.products.value.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) }, planExtras())
+
+    private var categoriesCleaned = false
+
+    /**
+     * Categorías repetidas y vacías (1.90: quedaban dos "20" sin productos): las quita, una vez por sesión, quien puede
+     * borrar registros. Cada una va con su operación de borrar de siempre, que al aplicarse revisa otra vez que siga vacía
+     * y que quede otra con el mismo nombre. Un equipo conectado a un principal no lo hace: lo hace el principal.
+     */
+    suspend fun cleanDuplicateCategories(): Int {
+        if (categoriesCleaned || graph.client != null || !can(com.vitrinapos.data.Permission.DELETE_RECORDS)) return 0
+        categoriesCleaned = true
+        return runCatching { repo.removeEmptyDuplicateCategories() }.getOrDefault(0)
+    }
+
+    /** Los módulos extra que el panel le sumó al plan del negocio (null = sin nube o sin saberlo todavía). */
+    fun planExtras(): List<String>? = graph.cloud?.plan?.value?.extras
+
+    /** Si la fila del módulo sale en Configuración → Módulos (solo lo del negocio; ver [com.vitrinapos.data.ModuleVisibility]). */
+    fun moduleShown(m: com.vitrinapos.data.ModuleRow, s: com.vitrinapos.data.AppSettings = settingsNow): Boolean =
+        com.vitrinapos.data.ModuleVisibility.shown(s, m, planExtras())
 
     /** Unidad de los productos que se venden por peso (para el ticket: "1.250 lb x 320.00/lb"). */
     fun weightUnits(): Map<Long, String> =
