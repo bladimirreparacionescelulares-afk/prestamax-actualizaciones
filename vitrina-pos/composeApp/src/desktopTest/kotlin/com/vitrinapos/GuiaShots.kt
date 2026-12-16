@@ -181,6 +181,7 @@ class GuiaShots {
             "parte6" -> parte6()
             "parte7" -> parte7()
             "parte9" -> parte9()
+            "taller" -> taller()
             "parte10" -> parte10()
             "plantillas" -> plantillas()
             "ecfcompra" -> ecfcompra()
@@ -624,6 +625,53 @@ class GuiaShots {
      * 9 · Cada negocio, su capítulo: una farmacia (seguros, lotes, controlados, pedido), una tienda de celulares con taller,
      * un lavadero (turnos, socios y reservas) y un centro de masajes (agenda y paquetes).
      */
+    /** 9.5 · Taller: la lista, la ficha de la orden ("Debe pagar al retirar") y Recibir equipo. */
+    private fun taller() {
+        val day = 86_400_000L
+        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-taller").toString())
+        val tg = AppGraph(DesktopPlatform())
+        var working = 0L
+        runBlocking {
+            val r = tg.repo
+            r.saveSettings(BusinessType.PHONES.apply(r.settings.value).copy(businessName = "Celulares El Mellizo", onboarded = true, currencySymbol = "RD$", requireCash = false))
+            r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
+            r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
+            val base = com.vitrinapos.data.RepairDraft(diagnosisFee = 30_000, warrantyDays = 30)
+            working = r.saveRepair(base.copy(clientName = "María Pérez", clientPhone = "8095550101", brand = "Samsung", model = "Galaxy A54", serial = "356938035643809",
+                color = "Negro", unlockType = com.vitrinapos.data.UnlockTypes.PATTERN, unlockCode = "1-2-3-6-9", problem = "Pantalla rota, no da imagen",
+                conditionText = com.vitrinapos.data.Condition.format(mapOf("Pantalla" to "mal", "Carga" to "ok", "Cámara" to "ok", "Botones" to "ok")),
+                accessories = "Cargador,Funda", estimate = 350_000, deposit = 100_000, estimatedAt = Time.addDays(Time.startOfDay(), 2) + 18 * 3_600_000L, technician = "Luis"))
+            r.setRepairStatus(working, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "Display dañado, el táctil funciona")
+            r.setRepairStatus(working, com.vitrinapos.data.RepairStatus.REPAIRING)
+            val late = r.saveRepair(base.copy(clientName = "Pedro Almonte", clientPhone = "829-555-0190", brand = "Apple", model = "iPhone 12",
+                problem = "No carga", estimate = 180_000, estimatedAt = Time.now() - 3 * day))
+            r.setRepairStatus(late, com.vitrinapos.data.RepairStatus.PARTS, "Se pidió el puerto de carga")
+            val ready = r.saveRepair(base.copy(clientName = "José Rodríguez", clientPhone = "829-555-0177", deviceType = com.vitrinapos.data.DeviceTypes.LAPTOP,
+                brand = "HP", model = "Pavilion 15", problem = "Muy lenta: limpieza y cambio a SSD", estimate = 450_000, deposit = 200_000, estimatedAt = Time.now()))
+            r.setRepairStatus(ready, com.vitrinapos.data.RepairStatus.READY)
+            r.saveRepair(base.copy(clientName = "Ana Castillo", clientPhone = "849-555-0123", deviceType = com.vitrinapos.data.DeviceTypes.TABLET, brand = "Lenovo",
+                model = "Tab M10", problem = "La batería se descarga rápido", estimatedAt = Time.now() + day))
+        }
+        shoot(tg, "taller-lista-pc", 1280, 720) { it.selectTab(Screen.Taller) }
+        shoot(tg, "taller-orden-celular", 412, 1100, 0..1000) { it.selectTab(Screen.Taller); it.open(Screen.RepairDetail(working)) }
+        shoot(tg, "taller-orden-pc", 1280, 820) { it.selectTab(Screen.Taller); it.open(Screen.RepairDetail(working)) }
+        // Recibir equipo: el teléfono y el IMEI revisados (paso 1) y "¿Llega con algún daño?" (paso 2).
+        val nuevo = com.vitrinapos.data.RepairDraft(clientName = "Carlos Méndez", clientPhone = "80955512", brand = "Apple", model = "XS Max",
+            serial = "35721609123456", color = "Dorado", problem = "Batería mala (realizar cambio)", diagnosisFee = 15_000, warrantyDays = 30,
+            conditionText = com.vitrinapos.data.Condition.format(linkedMapOf("Pantalla" to "mal", "Enciende" to "ok", "Carga" to "ok", "Táctil" to "ok")), accessories = "SIM")
+        try {
+            com.vitrinapos.ui.screens.RepairReceivePreview.draft = nuevo
+            com.vitrinapos.ui.screens.RepairReceivePreview.step = 0
+            shoot(tg, "taller-recibir-celular", 412, 1080, 0..985) { it.selectTab(Screen.Taller); it.open(Screen.RepairReceive()) }
+            com.vitrinapos.ui.screens.RepairReceivePreview.step = 1
+            shoot(tg, "taller-danos-celular", 412, 900, 0..640) { it.selectTab(Screen.Taller); it.open(Screen.RepairReceive()) }
+        } finally {
+            com.vitrinapos.ui.screens.RepairReceivePreview.draft = null
+            com.vitrinapos.ui.screens.RepairReceivePreview.step = 0
+        }
+        tg.repo.close()
+    }
+
     private fun parte9() {
         val day = 86_400_000L
         // ---- Farmacia ----
@@ -709,34 +757,7 @@ class GuiaShots {
         shoot(fg, "farmacia-pedido-pc", 1280, 760) { it.open(Screen.Reorder) }
         fg.repo.close()
 
-        // ---- Taller (tienda de celulares) ----
-        System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-taller").toString())
-        val tg = AppGraph(DesktopPlatform())
-        var working = 0L
-        runBlocking {
-            val r = tg.repo
-            r.saveSettings(BusinessType.PHONES.apply(r.settings.value).copy(businessName = "Celulares El Mellizo", onboarded = true, currencySymbol = "RD$", requireCash = false))
-            r.saveUser(null, "Bladimir Sánchez", "2468", Roles.ADMIN, true)
-            r.currentUser.value = r.db.appUserQueries.selectAll().executeAsList().first()
-            val base = com.vitrinapos.data.RepairDraft(diagnosisFee = 30_000, warrantyDays = 30)
-            working = r.saveRepair(base.copy(clientName = "María Pérez", clientPhone = "809-555-0101", brand = "Samsung", model = "Galaxy A54", serial = "356789012345678",
-                color = "Negro", unlockType = com.vitrinapos.data.UnlockTypes.PATTERN, unlockCode = "1-2-3-6-9", problem = "Pantalla rota, no da imagen",
-                conditionText = com.vitrinapos.data.Condition.format(mapOf("Pantalla" to "mal", "Carga" to "ok", "Cámaras" to "ok", "Botones" to "ok")),
-                accessories = "Cargador,Funda", estimate = 350_000, deposit = 100_000, estimatedAt = Time.now() + 2 * day, technician = "Luis"))
-            r.setRepairStatus(working, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "Display dañado, el táctil funciona")
-            r.setRepairStatus(working, com.vitrinapos.data.RepairStatus.REPAIRING)
-            val late = r.saveRepair(base.copy(clientName = "Pedro Almonte", clientPhone = "829-555-0190", brand = "Apple", model = "iPhone 12",
-                problem = "No carga", estimate = 180_000, estimatedAt = Time.now() - 3 * day))
-            r.setRepairStatus(late, com.vitrinapos.data.RepairStatus.PARTS, "Se pidió el puerto de carga")
-            val ready = r.saveRepair(base.copy(clientName = "José Rodríguez", clientPhone = "829-555-0177", deviceType = com.vitrinapos.data.DeviceTypes.LAPTOP,
-                brand = "HP", model = "Pavilion 15", problem = "Muy lenta: limpieza y cambio a SSD", estimate = 450_000, deposit = 200_000, estimatedAt = Time.now()))
-            r.setRepairStatus(ready, com.vitrinapos.data.RepairStatus.READY)
-            r.saveRepair(base.copy(clientName = "Ana Castillo", clientPhone = "849-555-0123", deviceType = com.vitrinapos.data.DeviceTypes.TABLET, brand = "Lenovo",
-                model = "Tab M10", problem = "La batería se descarga rápido", estimatedAt = Time.now() + day))
-        }
-        shoot(tg, "taller-lista-pc", 1280, 720) { it.selectTab(Screen.Taller) }
-        shoot(tg, "taller-orden-celular", 412, 1100, 0..925) { it.selectTab(Screen.Taller); it.open(Screen.RepairDetail(working)) }
-        tg.repo.close()
+        taller()
 
         // ---- Lavadero (con socios y reservas en línea) ----
         System.setProperty("vitrina.dataDir", Files.createTempDirectory("guia-lavadero").toString())

@@ -28,6 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +62,7 @@ import com.vitrinapos.data.Accessories
 import com.vitrinapos.data.Condition
 import com.vitrinapos.data.RepairExtras
 import com.vitrinapos.ui.theme.AppTheme
+import kotlinx.coroutines.launch
 
 // ================= "+ Otro" en Recibir equipo (paso 2) =================
 // Lo que el taller escribe a mano sale con borde punteado y una ✕. Se guarda con la orden como los de siempre
@@ -163,18 +166,19 @@ fun ForgetDialog(item: String, onThisOnly: () -> Unit, onForget: () -> Unit, onD
 }
 
 /**
- * Lo que se ve en "Cómo llega el equipo": los de siempre, los recordados, los que ya tiene la orden y los que se
- * agregaron ahora (sin repetir, sin fijarse en mayúsculas).
+ * Lo que se ve en "¿Llega con algún daño?": los de siempre, los recordados, los daños que ya tiene la orden y los que
+ * se agregaron ahora (sin repetir, sin fijarse en mayúsculas). "✗ Sin humedad" de antes sale como "Mojado".
  */
 fun arrivalItems(conditionText: String, remembered: List<String>, added: List<String>): List<String> =
-    (Condition.items + remembered + Condition.parse(conditionText).keys + added).distinctBy { it.lowercase() }
+    (Condition.damageItems + remembered + Condition.damaged(conditionText).map { Condition.damageLabel(it) } + added).distinctBy { it.lowercase() }
 
-fun accessoryItems(accessories: String, remembered: List<String>, added: List<String>): List<String> =
-    (Accessories.all + remembered + Accessories.parse(accessories) + added).distinctBy { it.lowercase() }
+/** Lo que se ve en "¿Qué funciona?": los de siempre y lo que la orden ya tiene marcado como que funciona. */
+fun workingItems(conditionText: String, seen: List<String>): List<String> =
+    (Condition.workItems + seen + Condition.working(conditionText)).distinctBy { it.lowercase() }
 
 /**
- * Cómo llega el equipo, con "+ Otro". [added]: los escritos en esta orden (se ven aunque sigan "sin revisar").
- * [onRemember]/[onForget]: guardan o quitan el punto de la lista del negocio.
+ * "¿Llega con algún daño?", con "+ Otro": se toca para marcarlo (sale en rojo). [added]: los escritos en esta orden.
+ * [onRemember]/[onForget]: guardan o quitan el daño de la lista del negocio.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -182,46 +186,71 @@ fun ArrivalChecks(
     conditionText: String, onChange: (String) -> Unit, remembered: List<String>, added: MutableList<String>,
     rememberNew: Boolean, onRememberNew: (Boolean) -> Unit, onRemember: (String) -> Unit, onForget: (String) -> Unit,
 ) {
-    val cond = Condition.parse(conditionText)
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<String?>(null) }
     fun drop(item: String) {
-        onChange(Condition.format(cond.filterKeys { !it.equals(item, true) }))
+        // Solo se quita el daño: si en "¿Qué funciona?" está marcado, se queda.
+        if (Condition.isDamaged(conditionText, item)) onChange(Condition.toggleDamage(conditionText, item))
         added.removeAll { it.equals(item, true) }
     }
+    val ex = AppTheme.extra
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         arrivalItems(conditionText, remembered, added).forEach { item ->
-            // Sin fijarse en mayúsculas: "Face ID" guardado como "face id" en una orden vieja se ve marcado igual.
-            val v = cond.entries.firstOrNull { it.key.equals(item, true) }?.value ?: Condition.UNKNOWN
-            val (fg, bg) = when (v) {
-                Condition.OK -> AppTheme.extra.ok to AppTheme.extra.okSoft
-                Condition.BAD -> AppTheme.extra.danger to AppTheme.extra.dangerSoft
-                else -> AppTheme.extra.muted to MaterialTheme.colorScheme.surfaceContainer
-            }
-            val custom = Condition.items.none { it.equals(item, true) }
+            val on = Condition.isDamaged(conditionText, item)
+            val custom = Condition.damageItems.none { it.equals(item, true) }
             RepairChip(
-                "${when (v) { Condition.OK -> "✓"; Condition.BAD -> "✗"; else -> "?" }} $item", fg, bg, custom,
-                onClick = {
-                    val nextV = when (v) { Condition.UNKNOWN -> Condition.OK; Condition.OK -> Condition.BAD; else -> Condition.UNKNOWN }
-                    onChange(Condition.format(cond.filterKeys { !it.equals(item, true) } + (item to nextV)))
-                },
+                if (on) "✓ $item" else item,
+                if (on) ex.danger else MaterialTheme.colorScheme.onSurface,
+                if (on) ex.dangerSoft else MaterialTheme.colorScheme.surface, custom,
+                onClick = { onChange(Condition.toggleDamage(conditionText, item)) },
                 onRemove = if (!custom) null else ({ if (remembered.any { it.equals(item, true) }) asking = item else drop(item) }),
+                line = if (on) ex.danger.copy(alpha = 0.7f) else ex.line,
                 name = item,
             )
         }
         OtherInput(open, { open = it }, "Ej.: Face ID, Huella") { t ->
             val existing = RepairExtras.existing(t, arrivalItems(conditionText, remembered, added))
+            val name = existing ?: t
             if (existing == null) {
                 added += t
                 if (rememberNew) onRemember(t)
             }
+            // Lo que se agrega es porque llega así: queda marcado.
+            if (!Condition.isDamaged(conditionText, name)) onChange(Condition.toggleDamage(conditionText, name))
         }
     }
     if (open) RememberRow(rememberNew, onRememberNew)
     if (remembered.isNotEmpty() || added.isNotEmpty() || open)
-        Text("Los que escribes salen con borde punteado y una ✕ para quitarlos. Se tocan igual: ✓ ✗ ?", fontSize = 12.sp, color = AppTheme.extra.muted)
+        Text("Los que escribes salen con borde punteado y una ✕ para quitarlos.", fontSize = 12.sp, color = AppTheme.extra.muted)
     asking?.let { item ->
         ForgetDialog(item, onThisOnly = { drop(item); asking = null }, onForget = { drop(item); onForget(item); asking = null }, onDismiss = { asking = null })
+    }
+}
+
+fun accessoryItems(accessories: String, remembered: List<String>, added: List<String>): List<String> =
+    (Accessories.all + remembered + Accessories.parse(accessories) + added).distinctBy { it.lowercase() }
+
+/** "¿Qué funciona?": se toca lo que se probó y funciona (sale en verde). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WorkingChecks(conditionText: String, onChange: (String) -> Unit) {
+    // Lo que la orden traía marcado sigue a la vista aunque se desmarque.
+    val seen = remember { mutableStateListOf<String>() }
+    val now = Condition.working(conditionText).filter { w -> seen.none { it.equals(w, true) } }
+    if (now.isNotEmpty()) SideEffect { now.forEach { w -> if (seen.none { it.equals(w, true) }) seen += w } }
+    val ex = AppTheme.extra
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        workingItems(conditionText, seen).forEach { item ->
+            val on = Condition.isWorking(conditionText, item)
+            RepairChip(
+                if (on) "✓ $item" else item,
+                if (on) ex.ok else MaterialTheme.colorScheme.onSurface,
+                if (on) ex.okSoft else MaterialTheme.colorScheme.surface, false,
+                onClick = { onChange(Condition.toggleWorking(conditionText, item)) },
+                line = if (on) ex.ok.copy(alpha = 0.7f) else ex.line,
+                name = item,
+            )
+        }
     }
 }
 
@@ -278,7 +307,7 @@ fun RememberedExtras(checks: String, accessories: String, onChecks: (String) -> 
     com.vitrinapos.ui.components.AppCard {
         Text("Agregados con \"+ Otro\" en Recibir equipo", fontWeight = FontWeight.SemiBold)
         Text("Salen en cada equipo nuevo junto con los de siempre. Toca la ✕ para que no salgan más.", fontSize = 12.sp, color = AppTheme.extra.muted)
-        listOf(Triple("Cómo llega el equipo", c, onChecks), Triple("Accesorios que deja", a, onAccessories)).forEach { (title, list, set) ->
+        listOf(Triple("¿Llega con algún daño?", c, onChecks), Triple("Accesorios que deja", a, onAccessories)).forEach { (title, list, set) ->
             if (list.isEmpty()) return@forEach
             Text(title, fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,4 +318,112 @@ fun RememberedExtras(checks: String, accessories: String, onChecks: (String) -> 
             }
         }
     }
+}
+
+// ================= Recibir equipo: avisos de los campos =================
+
+/** El teléfono se ve 809-555-1234 mientras se escribe; se guardan solo los números. */
+object PhoneDashes : androidx.compose.ui.text.input.VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val raw = text.text
+        val out = com.vitrinapos.data.Phones.format(raw)
+        if (out == raw) return androidx.compose.ui.text.input.TransformedText(text, androidx.compose.ui.text.input.OffsetMapping.Identity)
+        val n = raw.length
+        val map = object : androidx.compose.ui.text.input.OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = offset + (if (n > 3 && offset > 3) 1 else 0) + (if (n > 6 && offset > 6) 1 else 0)
+            override fun transformedToOriginal(offset: Int): Int =
+                (offset - (if (n > 3 && offset > 3) 1 else 0) - (if (n > 6 && offset > 7) 1 else 0)).coerceIn(0, n)
+        }
+        return androidx.compose.ui.text.input.TransformedText(androidx.compose.ui.text.AnnotatedString(out), map)
+    }
+}
+
+/** El color de un aviso: verde, amarillo o rojo. */
+@Composable
+fun hintColor(tone: com.vitrinapos.data.Hint.Tone): Color = when (tone) {
+    com.vitrinapos.data.Hint.Tone.OK -> AppTheme.extra.ok
+    com.vitrinapos.data.Hint.Tone.ERROR -> AppTheme.extra.danger
+    else -> AppTheme.extra.warn
+}
+
+/** Recuadro amarillo suave con un aviso (y, si hay, un enlace a la derecha como "Abrir caja ›"). */
+@Composable
+fun WarnNote(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+    val ex = AppTheme.extra
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ex.warnSoft)
+            .then(if (onAction != null) Modifier.clickable(onClick = onAction) else Modifier).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(text)
+                if (action != null) {
+                    append(" ")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold))
+                    append(action)
+                    pop()
+                }
+            },
+            color = ex.warn, fontSize = 13.sp, modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * Se eligió un cliente y se cambió su nombre: ¿se corrige el nombre de ese cliente o es otra persona?
+ * Cerrarla sin elegir deja el nombre como estaba.
+ */
+@Composable
+fun SameClientDialog(before: String, after: String, onFix: () -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Es el mismo cliente?") },
+        text = {
+            androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Cambiaste \"$before\" por \"$after\".", color = AppTheme.extra.muted)
+                androidx.compose.material3.Button(onClick = onFix, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Text("Corregir su nombre", fontWeight = FontWeight.Bold)
+                }
+                androidx.compose.material3.OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Text("Es otro cliente (crear nuevo)", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = {},
+    )
+}
+
+/** Abrir la caja sin salir de Recibir equipo (para cobrar el abono). */
+@Composable
+fun OpenCashDialog(onDismiss: () -> Unit, onOpened: () -> Unit) {
+    val app = com.vitrinapos.LocalAppState.current
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
+    var amount by remember { mutableStateOf<Long?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val allowed = app.can(com.vitrinapos.data.Permission.CASH)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Abrir caja") },
+        text = {
+            androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (allowed) {
+                    Text("Cuenta el efectivo con el que empiezas el día.", color = AppTheme.extra.muted, fontSize = 13.sp)
+                    com.vitrinapos.ui.components.MoneyInput(amount, { amount = it }, "Efectivo inicial")
+                } else Text("Pídele a alguien con permiso de Caja que la abra.", fontSize = 14.sp)
+            }
+        },
+        confirmButton = {
+            if (allowed) TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { app.repo.openCashSession(amount ?: 0) }
+                        .onSuccess { app.toast("Caja abierta"); onOpened() }
+                        .onFailure { app.toast(it.message ?: "No se pudo abrir la caja") }
+                    busy = false
+                }
+            }) { Text("Abrir la caja") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (allowed) "Cancelar" else "Cerrar") } },
+    )
 }

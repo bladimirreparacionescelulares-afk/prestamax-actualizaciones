@@ -213,11 +213,11 @@ class TicketAnchoTest {
         assertTrue("Funciona: Enciende, Sin humedad, Táctil, Carga," in rep, rep)
         assertTrue(rep.lines().any { it.startsWith("  Cámara, Audio") }, rep)
         assertTrue(rep.lines().any { it.trimStart().startsWith("Técnico") } && longTech in rep, rep)
-        assertTrue("Llega: ✗ Pantalla" in rep, rep)
+        assertTrue("Llega con daño: Pantalla" in rep && "✗" !in rep, rep)
         val printed = String(Ticket.forRepair(base.copy(paperWidthMm = 80), repair()).escPos(ascii = false, openDrawer = false), charset("IBM850"))
-        assertTrue("Llega: x Pantalla" in printed && "Señal / Wi-Fi" in printed)
+        assertTrue("Llega con daño: Pantalla" in printed && "Señal / Wi-Fi" in printed)
         val plain = String(Ticket.forRepair(base.copy(paperWidthMm = 80), repair()).escPos(ascii = true, openDrawer = false), Charsets.US_ASCII)
-        assertTrue("Llega: x Pantalla" in plain && "Senal / Wi-Fi" in plain && "Bateria mala" in plain)
+        assertTrue("Llega con dano: Pantalla" in plain && "Senal / Wi-Fi" in plain && "Bateria mala" in plain, plain)
         repo.close()
     }
 

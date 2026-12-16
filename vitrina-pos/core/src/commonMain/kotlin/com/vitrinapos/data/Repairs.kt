@@ -1,6 +1,7 @@
 package com.vitrinapos.data
 
 import com.vitrinapos.db.RepairOrder
+import kotlinx.datetime.daysUntil
 import kotlinx.serialization.Serializable
 
 /** Tipo de estado: decide en qué lista sale la orden y de qué color. */
@@ -142,6 +143,159 @@ object Condition {
     /** Lo que llega con daño y lo que funciona (en el orden en que se marcó). */
     fun damaged(text: String): List<String> = parse(text).filterValues { it == BAD }.keys.toList()
     fun working(text: String): List<String> = parse(text).filterValues { it == OK }.keys.toList()
+
+    // ---- "¿Llega con algún daño?" y "¿Qué funciona?" (Recibir equipo, paso 2) ----
+    // Se guarda igual que antes (Pantalla=mal, Enciende=ok): las órdenes viejas se leen sin cambiar nada.
+
+    /** Mojado: antes se marcaba "✗ Sin humedad"; las dos formas cuentan como mojado. */
+    const val WET = "Mojado"
+    const val LEGACY_DRY = "Sin humedad"
+
+    /** Los daños de siempre (con "+ Otro" se agregan más). */
+    val damageItems = listOf("Pantalla", "Tapa trasera", "Cámara", "Botones", WET)
+
+    /** Lo que se prueba que funciona. */
+    val workItems = listOf("Enciende", "Carga", "Táctil", "Cámara", "Audio", "Señal / Wi-Fi")
+
+    private fun key(m: Map<String, String>, item: String) = m.keys.firstOrNull { it.equals(item, true) }
+
+    /** El nombre con que se muestra un daño guardado: "Sin humedad" con daño es "Mojado". */
+    fun damageLabel(item: String): String = if (item.equals(LEGACY_DRY, true)) WET else item
+
+    /** Lo que llega con daño, como se muestra: "Pantalla", "Mojado"… (sin repetir, en el orden en que se marcó). */
+    fun damageLabels(text: String): List<String> = damaged(text).map { damageLabel(it) }.distinctBy { it.lowercase() }
+
+    /** "Llega con daño: Pantalla, Tapa trasera" (null si llega sin daños). */
+    fun damageLine(text: String): String? = damageLabels(text).takeIf { it.isNotEmpty() }?.let { "Llega con daño: " + it.joinToString(", ") }
+
+    /** "Funciona: Enciende, Carga" (null si no se marcó nada). */
+    fun workingLine(text: String): String? = working(text).takeIf { it.isNotEmpty() }?.let { "Funciona: " + it.joinToString(", ") }
+
+    fun isDamaged(text: String, item: String): Boolean {
+        val m = parse(text)
+        val bad = key(m, item)?.let { m[it] == BAD } ?: false
+        return bad || (item.equals(WET, true) && key(m, LEGACY_DRY)?.let { m[it] == BAD } == true)
+    }
+
+    fun isWorking(text: String, item: String): Boolean = parse(text).let { m -> key(m, item)?.let { m[it] == OK } ?: false }
+
+    /** Marca o desmarca un daño. Marcarlo quita el "funciona" del mismo punto (un punto es una cosa o la otra). */
+    fun toggleDamage(text: String, item: String): String {
+        val m = parse(text)
+        val on = isDamaged(text, item)
+        // Mojado reemplaza al "Sin humedad" de antes (marcado o no).
+        val rest = m.filterKeys { !it.equals(item, true) && !(item.equals(WET, true) && it.equals(LEGACY_DRY, true)) }
+        return format(if (on) rest else rest + (item to BAD))
+    }
+
+    /** Marca o desmarca que funciona. Marcarlo quita el daño del mismo punto. */
+    fun toggleWorking(text: String, item: String): String {
+        val m = parse(text)
+        val rest = m.filterKeys { !it.equals(item, true) }
+        return format(if (isWorking(text, item)) rest else rest + (item to OK))
+    }
+
+    /** Quita un punto (daño o funciona). */
+    fun remove(text: String, item: String): String = format(parse(text).filterKeys { !it.equals(item, true) })
+}
+
+/** Teléfonos de RD: se guardan solo los números y se ven 809-555-1234. */
+object Phones {
+    const val LENGTH = 10
+
+    fun digits(text: String): String = text.filter(Char::isDigit)
+
+    /** Los números sin el código del país si se escribió con él (18095551234 → 8095551234). */
+    fun local(text: String, country: String = "1"): String {
+        val d = digits(text)
+        val cc = digits(country)
+        return if (cc.isNotEmpty() && d.length == LENGTH + cc.length && d.startsWith(cc)) d.drop(cc.length) else d
+    }
+
+    /** 809-555-1234 mientras se escribe (809, 809-5, 809-555-1…). Más de 10 números o con letras: como está. */
+    fun format(text: String): String {
+        if (text.isBlank() || text.any { !it.isDigit() } || text.length > LENGTH) return text
+        return when {
+            text.length <= 3 -> text
+            text.length <= 6 -> text.take(3) + "-" + text.drop(3)
+            else -> text.take(3) + "-" + text.substring(3, 6) + "-" + text.drop(6)
+        }
+    }
+
+    /** Para mostrar uno guardado (de antes, con guiones o espacios, o solo números). */
+    fun display(text: String, country: String = "1"): String {
+        val l = local(text, country)
+        return if (l.length == LENGTH) format(l) else text
+    }
+
+    fun valid(text: String, country: String = "1"): Boolean = local(text, country).length == LENGTH
+
+    /** Lo que se dice debajo del teléfono. Vacío: la nota amarilla ([Hint.Tone.NOTE]). Nunca impide guardar. */
+    fun hint(text: String, country: String = "1", withLink: Boolean = true): Hint {
+        val n = local(text, country).length
+        return when {
+            n == 0 -> Hint(Hint.Tone.NOTE, "Sin teléfono no se le puede avisar por WhatsApp cuando esté listo. Puedes seguir sin él.")
+            n < LENGTH -> (LENGTH - n).let { Hint(Hint.Tone.ERROR, if (it == 1) "Falta 1 número (son 10)" else "Faltan $it números (son 10)") }
+            n > LENGTH -> (n - LENGTH).let { Hint(Hint.Tone.ERROR, if (it == 1) "Sobra 1 número (son 10)" else "Sobran $it números (son 10)") }
+            withLink -> Hint(Hint.Tone.OK, "✓ Le llegará el WhatsApp y el enlace del estado")
+            else -> Hint(Hint.Tone.OK, "✓ Le llegará el WhatsApp")
+        }
+    }
+}
+
+/** Un aviso debajo de un campo: verde (bien), amarillo (revisa), rojo (falta) o la nota amarilla en recuadro. */
+data class Hint(val tone: Tone, val text: String) {
+    enum class Tone { OK, WARN, ERROR, NOTE }
+}
+
+/** Nombres: cada palabra con mayúscula al inicio, menos "de", "la", "los"… en medio ("María de los Ángeles"). */
+object Names {
+    private val small = setOf("de", "del", "la", "las", "los", "y", "e")
+
+    fun capitalize(text: String): String {
+        val parts = text.split(' ')
+        return parts.mapIndexed { i, w ->
+            if (w.isEmpty()) return@mapIndexed w
+            val done = i < parts.lastIndex // la palabra ya se terminó de escribir (le sigue un espacio)
+            when {
+                done && i > 0 && w.lowercase() in small -> w.lowercase()
+                w[0].isLowerCase() -> w[0].uppercaseChar() + w.drop(1)
+                else -> w
+            }
+        }.joinToString(" ")
+    }
+}
+
+/** IMEI: 15 números con su dígito de control (Luhn). Con letras es un número de serie: no se revisa. */
+object Imei {
+    const val LENGTH = 15
+
+    fun luhn(digits: String): Boolean {
+        if (digits.isEmpty() || digits.any { !it.isDigit() }) return false
+        var sum = 0
+        digits.reversed().forEachIndexed { i, c ->
+            var v = c - '0'
+            if (i % 2 == 1) { v *= 2; if (v > 9) v -= 9 }
+            sum += v
+        }
+        return sum % 10 == 0
+    }
+
+    /** Solo números (los espacios y guiones no cuentan): es un IMEI. */
+    fun isNumeric(text: String): Boolean = text.isNotBlank() && text.none { it.isLetter() } && text.any { it.isDigit() }
+
+    /** Cuántos números lleva (null si es un serial con letras o está vacío): para el "14 de 15". */
+    fun count(text: String): Int? = if (isNumeric(text)) text.count(Char::isDigit) else null
+
+    /** El aviso debajo del campo (null: vacío o serial con letras). Solo avisa, nunca impide guardar. */
+    fun hint(text: String): Hint? {
+        val n = count(text) ?: return null
+        return when {
+            n == LENGTH -> if (luhn(text.filter(Char::isDigit))) Hint(Hint.Tone.OK, "✓ IMEI válido") else Hint(Hint.Tone.WARN, "Este IMEI no parece válido, revísalo")
+            n < LENGTH -> (LENGTH - n).let { Hint(Hint.Tone.WARN, if (it == 1) "Al IMEI le falta 1 número" else "Al IMEI le faltan $it números") }
+            else -> (n - LENGTH).let { Hint(Hint.Tone.WARN, if (it == 1) "Al IMEI le sobra 1 número" else "Al IMEI le sobran $it números") }
+        }
+    }
 }
 
 object Accessories {
@@ -218,6 +372,61 @@ data class RepairDraft(
 )
 
 fun repairCode(number: Long) = "REP-" + number.toString().padStart(4, '0')
+
+/** Lo que falta por pagar de [price] después del abono (nunca negativo). */
+fun repairBalance(price: Long, deposit: Long): Long = (price - deposit).coerceAtLeast(0)
+
+/**
+ * "Debe pagar al retirar": lo que el cliente paga cuando retira el equipo. Se calcula igual que al entregar: el precio
+ * menos el abono. El precio es el total de la mano de obra y los repuestos si ya se cargaron ([linesTotal]); si no, el
+ * presupuesto. Sin reparar, el diagnóstico. Entregado: lo que pagó.
+ */
+data class RepairDue(val kind: Kind, val amount: Long, val price: Long, val deposit: Long, val diagnosisFee: Long) {
+    enum class Kind { OWES, PAID, NO_ESTIMATE, NOT_REPAIRED, DELIVERED }
+
+    companion object {
+        fun of(status: String, estimate: Long, deposit: Long, diagnosisFee: Long, total: Long, linesTotal: Long? = null): RepairDue {
+            val k = RepairStatus.kind(status)
+            if (k == StatusKind.DELIVERED) return RepairDue(Kind.DELIVERED, total, total, deposit, diagnosisFee)
+            if (k == StatusKind.NOT_REPAIRED) {
+                val owed = repairBalance(linesTotal ?: diagnosisFee, deposit)
+                return RepairDue(if (owed > 0) Kind.NOT_REPAIRED else Kind.PAID, owed, linesTotal ?: diagnosisFee, deposit, diagnosisFee)
+            }
+            val price = linesTotal?.takeIf { it > 0 } ?: estimate
+            if (price <= 0) return RepairDue(Kind.NO_ESTIMATE, 0, 0, deposit, diagnosisFee)
+            val owed = repairBalance(price, deposit)
+            return RepairDue(if (owed > 0) Kind.OWES else Kind.PAID, owed, price, deposit, diagnosisFee)
+        }
+    }
+}
+
+/** Lo que debe pagar al retirar esta orden (ver [RepairDue]). */
+fun RepairOrder.due(linesTotal: Long? = null): RepairDue = RepairDue.of(status, estimate, deposit, diagnosisFee, total, linesTotal)
+
+/**
+ * Entrega estimada en palabras: "hoy", "mañana", "en 6 días" o, si pasó, "atrasado 2 días" ([late]).
+ */
+data class Eta(val text: String, val late: Boolean) {
+    companion object {
+        fun of(due: Long, now: Long = Time.now()): Eta {
+            val days = Time.local(now).date.daysUntil(Time.local(due).date)
+            return when {
+                days == 0 -> Eta("hoy", false)
+                days == 1 -> Eta("mañana", false)
+                days > 1 -> Eta("en $days días", false)
+                days == -1 -> Eta("atrasado 1 día", true)
+                else -> Eta("atrasado ${-days} días", true)
+            }
+        }
+    }
+}
+
+/** La orden como borrador para editarla (Recibir equipo o un cambio rápido, como agregar el teléfono). */
+fun RepairOrder.toDraft(): RepairDraft = RepairDraft(
+    id, clientId, clientName, clientPhone, clientEmail, deviceType, brand, model, serial, color, unlockType,
+    unlockCode, problem, conditionText, accessories, photos, estimate, deposit, diagnosisFee, estimatedAt,
+    technician, notes, warrantyDays.toInt(),
+)
 
 val RepairOrder.code: String get() = repairCode(number)
 val RepairOrder.deviceName: String get() = listOf(brand, model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { DeviceTypes.label(deviceType) }

@@ -216,14 +216,13 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
 
     companion object {
         /**
-         * Cómo llegó el equipo, como sale en el comprobante: "Llega: ✗ Pantalla · ✗ Tapa trasera rayada",
+         * Cómo llegó el equipo, como sale en el comprobante: "Llega con daño: Pantalla, Tapa trasera rayada",
          * "Funciona: Enciende, Táctil, Face ID" y "Deja: SIM, Funda, Protector". Incluye lo agregado con "+ Otro".
+         * Las órdenes de antes (con "✗ Sin humedad") salen igual: "Mojado".
          */
         fun repairConditionLines(conditionText: String, accessories: String): List<String> = buildList {
-            val bad = com.vitrinapos.data.Condition.damaged(conditionText)
-            val ok = com.vitrinapos.data.Condition.working(conditionText)
-            if (bad.isNotEmpty()) add("Llega: " + bad.joinToString(" · ") { "✗ $it" })
-            if (ok.isNotEmpty()) add("Funciona: ${ok.joinToString(", ")}")
+            com.vitrinapos.data.Condition.damageLine(conditionText)?.let { add(it) }
+            com.vitrinapos.data.Condition.workingLine(conditionText)?.let { add(it) }
             val acc = com.vitrinapos.data.Accessories.parse(accessories)
             if (acc.isNotEmpty()) add("Deja: ${acc.joinToString(", ")}")
         }
@@ -644,7 +643,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             t.separator()
             t.pair("Fecha", Time.dateTime(r.createdAt))
             t.left("Cliente: ${r.clientName}")
-            if (r.clientPhone.isNotBlank()) t.left("Tel.: ${r.clientPhone}")
+            if (r.clientPhone.isNotBlank()) t.left("Tel.: ${com.vitrinapos.data.Phones.display(r.clientPhone, s.whatsappCountry)}")
             t.left("Equipo: ${com.vitrinapos.data.DeviceTypes.label(r.deviceType)} ${listOf(r.brand, r.model).filter { it.isNotBlank() }.joinToString(" ")}".trim())
             if (r.serial.isNotBlank()) t.left("${if (r.deviceType == com.vitrinapos.data.DeviceTypes.PHONE) "IMEI" else "Serie"}: ${r.serial}")
             if (r.color.isNotBlank()) t.left("Color: ${r.color}")
@@ -654,7 +653,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             if (r.estimate > 0) t.pair("Presupuesto", Money.format(r.estimate, sym))
             if (r.diagnosisFee > 0) t.pair("Diagnóstico", Money.format(r.diagnosisFee, sym))
             if (r.deposit > 0) t.pair("Abono", Money.format(r.deposit, sym))
-            if (r.estimate > 0 && r.deposit > 0) t.pair("Saldo estimado", Money.format((r.estimate - r.deposit).coerceAtLeast(0), sym), Style.Bold)
+            if (r.estimate > 0 && r.deposit > 0) t.pair("Saldo estimado", Money.format(com.vitrinapos.data.repairBalance(r.estimate, r.deposit), sym), Style.Bold)
             r.estimatedAt?.let { t.pair("Entrega estimada", Time.date(it)) }
             if (r.technician.isNotBlank()) t.pair("Técnico", r.technician)
             if (r.receivedBy.isNotBlank()) t.pair("Recibió", r.receivedBy)

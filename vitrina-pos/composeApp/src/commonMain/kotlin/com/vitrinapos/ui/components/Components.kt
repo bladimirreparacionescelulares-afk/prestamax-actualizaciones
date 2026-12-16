@@ -462,7 +462,14 @@ fun TextInput(
     trailing: (@Composable () -> Unit)? = null,
     placeholder: String? = null,
     visual: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    /** Aviso debajo del campo cuando no hay [error] (en verde o amarillo con [hintColor]). */
+    hint: String? = null,
+    hintColor: Color = Color.Unspecified,
+    /** Color del borde y del título (por ejemplo amarillo si hay que revisarlo). */
+    accent: Color? = null,
+    capitalization: androidx.compose.ui.text.input.KeyboardCapitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
 ) {
+    val base = fieldColors()
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -472,13 +479,18 @@ fun TextInput(
         singleLine = singleLine,
         minLines = minLines,
         isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        supportingText = error?.let { { Text(it) } } ?: hint?.let { { Text(it, color = hintColor) } },
         prefix = prefix?.let { { Text(it) } },
         trailingIcon = trailing,
         placeholder = placeholder?.let { { Text(it) } },
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = capitalization),
         shape = RoundedCornerShape(14.dp),
-        colors = fieldColors(),
+        colors = if (accent == null) base else OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedBorderColor = accent, focusedBorderColor = accent,
+            unfocusedLabelColor = accent, focusedLabelColor = accent,
+        ),
     )
 }
 
@@ -490,6 +502,9 @@ fun MoneyInput(
     label: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
     error: String? = null,
+    hint: String? = null,
+    hintColor: Color = Color.Unspecified,
+    accent: Color? = null,
 ) {
     val app = LocalAppState.current
     var text by remember { mutableStateOf(cents?.let { Money.toInput(it) } ?: "") }
@@ -509,6 +524,7 @@ fun MoneyInput(
         keyboard = KeyboardType.Decimal,
         error = error,
         prefix = app.settings.currencySymbol,
+        hint = hint, hintColor = hintColor, accent = accent,
     )
 }
 

@@ -286,7 +286,7 @@ object RepairMessages {
         val shop = s.businessName.ifBlank { "el taller" }
         val sym = s.currencySymbol
         val dev = r.deviceName
-        val balance = (r.estimate - r.deposit).coerceAtLeast(0)
+        val balance = com.vitrinapos.data.repairBalance(r.estimate, r.deposit)
         val list = mutableListOf<Option>()
         val k = RepairStatus.kind(r.status)
         val more = linkLine(link)

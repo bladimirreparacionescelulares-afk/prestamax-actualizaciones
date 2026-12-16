@@ -149,14 +149,14 @@ class TallerEnlaceTest {
         val t = app.repairReceipt(r)
         assertTrue(t.lines.any { it.qr == link })
         assertTrue("Escanea para ver cómo va tu equipo" in t.preview())
-        // Lo que escribió el taller sale con lo demás: con daño en "Llega", lo que funciona y lo que deja.
+        // Lo que escribió el taller sale con lo demás: "Llega con daño", lo que funciona y lo que deja.
         val text = t.preview()
-        assertTrue("Llega: ✗ Pantalla · ✗ Tapa trasera rayada" in text, text)
+        assertTrue("Llega con daño: Pantalla, Tapa trasera rayada" in text, text)
         assertTrue("Funciona: Enciende, Face ID" in text, text)
         assertTrue("Deja: SIM, Funda, Protector de pantalla" in text, text)
-        // En la impresora, la ✗ sale como x (la tabla de letras no la tiene).
+        // En la impresora sale igual (ya no lleva la ✗, que la tabla de letras no tiene).
         val printed = String(t.escPos(ascii = false, openDrawer = false), charset("IBM850"))
-        assertTrue("Llega: x Pantalla" in printed, printed)
+        assertTrue("Llega con daño: Pantalla" in printed, printed)
         dir?.let { File(it, "recibo-texto.txt").writeText(text) }
 
         // Escanear el QR del recibo (o lo que escribe un lector con el teclado en español) abre la orden.
@@ -239,8 +239,11 @@ class TallerEnlaceTest {
             }.let { run ->
                 run { app ->
                     onNodeWithText("Siguiente").performClick(); settle()
+                    onNodeWithText("¿Llega con algún daño?").assertExists()
+                    onNodeWithText("¿Qué funciona?").assertExists()
                     onNodeWithText("✓ Face ID").assertExists()
-                    onNodeWithText("✗ Tapa trasera rayada").assertExists()
+                    onNodeWithText("✓ Tapa trasera rayada").assertExists()
+                    onNodeWithText("✓ Pantalla").assertExists()
                     onNodeWithText("Protector de pantalla").assertExists()
                     // "+ Otro": el campo con "Agregar" y "Recordar" encendido.
                     onAllNodesWithText("＋ Otro")[0].performClick(); settle()
@@ -248,9 +251,12 @@ class TallerEnlaceTest {
                     onNodeWithText("Recordar los que agregue para los próximos equipos").assertExists()
                     shot("recibir-paso2-otro-" + if (phone) "celular" else "pc")
                     if (!phone) {
+                        // Lo que se agrega queda marcado como daño; se toca para desmarcarlo.
                         onNodeWithText("Agregar").performClick(); settle()
-                        onNodeWithText("? Huella digital").assertExists()
-                        onNodeWithText("? Huella digital").performClick(); settle()
+                        onNodeWithText("✓ Huella digital").assertExists()
+                        onNodeWithText("✓ Huella digital").performClick(); settle()
+                        onNodeWithText("Huella digital").assertExists()
+                        onNodeWithText("Huella digital").performClick(); settle()
                         onNodeWithText("✓ Huella digital").assertExists()
                         waitFor { RepairExtras.parse(app.settingsNow.repairCustomChecks) == listOf("Face ID", "Huella digital") }
                         // Accesorio nuevo: queda marcado y se recuerda.
@@ -258,18 +264,18 @@ class TallerEnlaceTest {
                         onNode(isFocused()).performTextInput("Lápiz óptico"); settle()
                         onNodeWithText("Agregar").performClick(); settle()
                         waitFor { "Lápiz óptico" in RepairExtras.parse(app.settingsNow.repairCustomAccessories) }
-                        // Quitar uno recordado: pregunta si también de la lista.
+                        // Quitar uno recordado: pregunta si también de la lista. En "¿Qué funciona?" sigue marcado.
                         onNodeWithContentDescription("Quitar Face ID").performClick(); settle()
                         onNodeWithText("¿Quitarlo también de la lista para los próximos equipos?").assertExists()
                         onNodeWithText("Sí, de la lista también").performClick(); settle()
                         waitFor { RepairExtras.parse(app.settingsNow.repairCustomChecks) == listOf("Huella digital") }
-                        assertTrue(onAllNodesWithText("✓ Face ID").fetchSemanticsNodes().isEmpty())
+                        onNodeWithText("✓ Face ID").assertExists()
                         // Se guarda con la orden, como los de siempre.
                         onNodeWithText("Siguiente").performClick(); settle()
                         onNodeWithText("Guardar cambios").performClick()
-                        waitFor { runBlocking { g.repo.repairById(r.id)!! }.conditionText.contains("Huella digital=ok") }
+                        waitFor { runBlocking { g.repo.repairById(r.id)!! }.conditionText.contains("Huella digital=mal") }
                         val saved = runBlocking { g.repo.repairById(r.id)!! }
-                        assertFalse("Face ID" in saved.conditionText)
+                        assertTrue("Face ID=ok" in saved.conditionText)
                         assertTrue("Lápiz óptico" in saved.accessories.split(','))
                         assertTrue("Tapa trasera rayada=mal" in saved.conditionText)
                     }
