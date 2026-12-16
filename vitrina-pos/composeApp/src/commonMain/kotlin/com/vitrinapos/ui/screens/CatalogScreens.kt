@@ -396,8 +396,6 @@ private fun TaxGuideCard() {
 
 // ================= Formulario de producto =================
 
-private val units = listOf("und", "kg", "lb", "m", "caja", "par", "paquete", "servicio")
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weighed: Boolean = false) {
@@ -449,7 +447,6 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var saved by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var adjust by remember { mutableStateOf(false) }
-    var newCategory by remember { mutableStateOf(false) }
     var moves by remember { mutableStateOf<List<StockMove>>(emptyList()) }
     val createdImages = remember { mutableStateListOf<String>() }
 
@@ -703,12 +700,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DropdownField(
-                    "Categoría", categories.firstOrNull { it.id == categoryId }, categories, { it.name },
-                    { c -> categoryId = c?.id; if (id == null) c?.areaId?.let { areaId = it } },
-                    Modifier.weight(1f), noneLabel = "Sin categoría",
-                    footer = { close -> TextButton(onClick = { close(); newCategory = true }) { Text("+ Nueva categoría") } },
-                )
+                ProductCategoryField(categoryId, { c -> categoryId = c?.id; if (id == null) c?.areaId?.let { areaId = it } }, Modifier.weight(1f))
                 DropdownField("Proveedor", suppliers.firstOrNull { it.id == supplierId }, suppliers, { it.name }, { supplierId = it?.id }, Modifier.weight(1f))
             }
 
@@ -773,9 +765,20 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 }
             }
             if (app.pharmaOn(s) && !isService && trackStock && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
+            // "¿Cómo lo vendes?": por unidad, funda, caja… por peso (va a la báscula) o por medida. Al elegir libra, kilo u onza
+            // queda igual que con "Se vende por peso" (su número de báscula y en "Pesables").
+            com.vitrinapos.ui.components.UnitField(unit, { u ->
+                val was = com.vitrinapos.data.Scale.isWeight(unit)
+                val now = com.vitrinapos.data.Scale.isWeight(u)
+                unit = u
+                if (now && !was && !isService) {
+                    if (scaleCode.isBlank()) scaleCode = com.vitrinapos.data.Scale.nextCode(products.filter { it.id != id }, s.scaleCodeLen)
+                    weigh = weigh.copy(quick = true)
+                }
+                if (!now && was) scaleCode = ""
+            })
             if (!isService) ProductScaleSection(unit, { unit = it }, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it },
                 products.filter { it.id != id }, price, weigh, { weigh = it })
-            if (isService || !com.vitrinapos.data.Scale.isWeight(unit)) DropdownField("Unidad", unit, units, { it }, { unit = it ?: "und" }, noneLabel = null)
             ProductTaxSection(taxChoice, { taxChoice = it }, price)
             TextInput(description, { description = it }, "Descripción (opcional)", singleLine = false, minLines = 2)
 
@@ -832,12 +835,32 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             }
         }
     }
-    if (newCategory) {
-        CategoryDialog(null, onDismiss = { newCategory = false }) { n, color ->
-            newCategory = false
-            scope.launch { categoryId = app.repo.saveCategory(null, n, color) }
-        }
-    }
+}
+
+/**
+ * El campo "Categoría" de un producto: abre la ventana con buscador. Una categoría nueva se crea por el camino de siempre
+ * (con el siguiente color de la paleta) y queda elegida.
+ */
+@Composable
+fun ProductCategoryField(categoryId: Long?, onPick: (Category?) -> Unit, modifier: Modifier = Modifier.fillMaxWidth()) {
+    val app = LocalAppState.current
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
+    val categories by app.repo.categories.collectAsState()
+    val products by app.repo.products.collectAsState()
+    val counts = remember(products) { products.filter { it.active == 1L }.groupingBy { it.categoryId }.eachCount() }
+    val items = remember(categories, counts) { categories.map { com.vitrinapos.ui.components.PickItem(it.id.toString(), it.name, counts[it.id] ?: 0) } }
+    com.vitrinapos.ui.components.CategoryField(
+        items, categoryId?.toString(),
+        onPick = { k -> onPick(k?.toLongOrNull()?.let { id -> categories.firstOrNull { it.id == id } }) },
+        onCreate = { n ->
+            scope.launch {
+                val newId = app.repo.saveCategory(null, n, CategoryPalette[categories.size % CategoryPalette.size])
+                onPick(app.repo.categories.value.firstOrNull { it.id == newId } ?: Category(newId, n, CategoryPalette.first(), null))
+                app.toast("Categoría creada: $n")
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable

@@ -216,8 +216,8 @@ object SheetEdit {
         }
     }
 
-    /** Unidades que se cuentan enteras (los pesos, metros, galones… aceptan decimales). */
-    private val unitWords = setOf("und", "unidad", "unidades", "u", "pza", "pieza", "")
+    /** Unidades que se cuentan enteras (los pesos, metros, galones… aceptan decimales): und, funda, caja, docena… ([Units]). */
+    private val unitWords = setOf("und", "unidad", "unidades", "u", "pza", "pieza", "") + (Units.countCodes - "servicio")
 
     /** El valor que se ve en la celda: lo pendiente (si se entiende) o lo guardado. */
     fun current(p: Product, col: Col, pending: Map<Key, String>, ctx: Ctx): V {

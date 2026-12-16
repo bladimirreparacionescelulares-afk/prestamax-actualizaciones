@@ -408,16 +408,26 @@ fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modi
 }
 
 @Composable
-fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onSubmit: (() -> Unit)? = null, scanField: Boolean = false) {
+fun SearchBox(
+    value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onSubmit: (() -> Unit)? = null, scanField: Boolean = false,
+    trailingExtra: (@Composable () -> Unit)? = null,
+    visual: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
+        visualTransformation = visual,
         // El buscador de Vender también recibe lo que escribe el lector (no cuenta como "otro campo").
         modifier = if (scanField) modifier else modifier.then(Modifier.typingField()),
         singleLine = true,
         placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
-        trailingIcon = if (value.isNotEmpty()) ({ IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Borrar") } }) else null,
+        trailingIcon = if (value.isNotEmpty() || trailingExtra != null) ({
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                trailingExtra?.invoke()
+                if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Borrar") }
+            }
+        }) else null,
         shape = RoundedCornerShape(14.dp),
         keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSubmit?.invoke() }, onDone = { onSubmit?.invoke() }),

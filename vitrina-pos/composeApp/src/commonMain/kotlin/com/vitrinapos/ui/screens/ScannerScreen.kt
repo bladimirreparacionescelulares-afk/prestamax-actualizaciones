@@ -81,7 +81,8 @@ fun ScannerScreen(mode: String) {
             app.platform.scanFeedback(true)
             unknown = null; last = owner
             session[owner.id] = (session[owner.id] ?: 0) + 1
-            app.addPack(owner, k)
+            // "20*" en el buscador de Vender: entran 20 fundas.
+            app.addPack(owner, k, (app.takeSellTimes() ?: 1).toDouble())
             return
         }
         val p = app.repo.productForCode(code, products)
@@ -107,7 +108,10 @@ fun ScannerScreen(mode: String) {
         last = p
         session[p.id] = (session[p.id] ?: 0) + 1
         when (mode) {
-            ScanMode.SALE -> if (app.weighsLive(p)) { if (!app.weighNow(p)) app.weighing = p.id } else app.addToCart(p)
+            ScanMode.SALE -> {
+                val n = app.takeSellTimes()
+                if (n != null) app.addTimes(p, n) else if (app.weighsLive(p)) { if (!app.weighNow(p)) app.weighing = p.id } else app.addToCart(p)
+            }
             ScanMode.LABELS -> {
                 val i = app.labelJob.indexOfFirst { it.productId == p.id }
                 if (i >= 0) app.labelJob[i] = app.labelJob[i].copy(copies = app.labelJob[i].copies + 1)

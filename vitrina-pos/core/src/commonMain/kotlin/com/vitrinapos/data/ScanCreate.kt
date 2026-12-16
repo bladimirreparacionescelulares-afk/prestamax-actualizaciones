@@ -121,10 +121,7 @@ object VitrinaCatalog {
     fun cleanItbis(r: Double?): Double? = r?.takeIf { it == 0.0 || it == Itbis.REDUCED || it == Itbis.NORMAL }
 
     /** "Libra", "Unidad"… para "Se vende por". */
-    fun unitLabel(u: String): String = when (u) {
-        "und" -> "Unidad"; "lb" -> "Libra"; "kg" -> "Kilo"; "oz" -> "Onza"; "m" -> "Metro"; "caja" -> "Caja"; "par" -> "Par"; "paquete" -> "Paquete"
-        else -> u
-    }
+    fun unitLabel(u: String): String = Units.label(u)
 }
 
 // ================= Lector con otro idioma de teclado =================

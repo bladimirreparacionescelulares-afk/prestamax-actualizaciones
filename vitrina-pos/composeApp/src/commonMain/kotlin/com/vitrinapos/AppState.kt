@@ -17,6 +17,7 @@ import com.vitrinapos.data.Repository
 import com.vitrinapos.data.fmtQty
 import com.vitrinapos.db.Client
 import com.vitrinapos.db.Product
+import com.vitrinapos.data.fullName
 import com.vitrinapos.platform.Platform
 import com.vitrinapos.platform.PrinterDevice
 import com.vitrinapos.print.Ticket
@@ -735,6 +736,36 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Producto con presentaciones al que se le elige cómo venderlo (abre "Vender rápido"). */
     var packPicker by mutableStateOf<Long?>(null)
+    /** Cantidad con que abre "Vender rápido" (con "20*" en el buscador); null = 1. */
+    var packPickerQty by mutableStateOf<Double?>(null)
+
+    /** "20*" en el buscador de Vender: el próximo producto que se escanee o se toque entra con esta cantidad. */
+    var sellTimes by mutableStateOf<Int?>(null)
+    /** Sube cada vez que se usa la cantidad de "20*" (Vender quita el "20*" del buscador). */
+    var sellTimesUsed by mutableStateOf(0)
+
+    /** La cantidad de "20*" para este producto (y deja de estar puesta). Null si no hay. */
+    fun takeSellTimes(): Int? {
+        val n = sellTimes ?: return null
+        sellTimes = null; sellTimesUsed++
+        return n
+    }
+
+    /**
+     * Agrega [n] de un producto de una vez ("20*" y luego el producto). Lo que se pesa y lo que tiene presentaciones u
+     * ofertas abre "Vender rápido" con [n] ya puesto; con IMEI se elige cada unidad. Las existencias y los permisos, como siempre.
+     */
+    fun addTimes(p: Product, n: Int): Boolean {
+        if (areaBlocked(p.id)) return false
+        if (p.serialized == 1L) { toast("Con IMEI se elige cada unidad: se agrega una por una"); return addToCart(p) }
+        if (com.vitrinapos.data.Scale.isWeight(p.unit) || com.vitrinapos.data.Packs.of(p).isNotEmpty()) {
+            packPickerQty = n.toDouble(); packPicker = p.id
+            return true
+        }
+        if (!addToCart(p, n.toDouble())) return false
+        toast("Agregado: $n × ${p.fullName}")
+        return true
+    }
 
     // ---------- Báscula conectada a la caja (1.69) ----------
 
@@ -858,6 +889,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Toque en un producto de Vender: si tiene presentaciones se elige cuál; si no, se agrega una unidad. */
     fun tapProduct(p: Product) {
         if (areaBlocked(p.id)) return
+        takeSellTimes()?.let { addTimes(p, it); return }
         if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; return }
         if (p.packs.isNotEmpty() && com.vitrinapos.data.Packs.presentations(p).isNotEmpty() && p.serialized != 1L) packPicker = p.id else addToCart(p)
     }

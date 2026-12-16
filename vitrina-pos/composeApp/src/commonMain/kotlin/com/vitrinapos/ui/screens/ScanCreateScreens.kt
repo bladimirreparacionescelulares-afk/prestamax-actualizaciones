@@ -689,22 +689,32 @@ private fun NewProductForm(u: ScanUi, onSave: () -> Unit, compact: Boolean) {
             }
         }
     }
-    // Categoría: las del negocio y "+ Otra".
+    // Categoría: las del negocio y "+ Otra" (abre la ventana con buscador: elegir otra o escribir una nueva, que se crea al guardar).
     Text("Categoría", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = ex.muted, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
     var other by remember(e.code) { mutableStateOf(false) }
     val cats = (listOfNotNull(f.category.trim().ifBlank { null }) + u.categories).distinctBy { it.lowercase() }.take(if (compact) 6 else 7)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         cats.forEach { c ->
-            val on = c.equals(f.category.trim(), true) && !other
-            CatChip(c, on) { other = false; f.category = if (on) "" else c }
+            val on = c.equals(f.category.trim(), true)
+            CatChip(c, on) { f.category = if (on) "" else c }
         }
-        CatChip("+ Otra", other) { other = !other; if (other) f.category = "" }
+        CatChip("+ Otra", false) { other = true }
     }
-    if (other) BoxField("Nueva categoría", f.category, { f.category = it }, Modifier.fillMaxWidth().padding(top = 8.dp), keyboard = KeyboardType.Text, big = false,
-        placeholder = "Por ejemplo: Embutidos")
+    if (other) {
+        val products by app.repo.products.collectAsState()
+        val counts = remember(products, u.categories) {
+            val ids = app.repo.categories.value.associate { it.id to it.name.lowercase() }
+            products.filter { it.active == 1L }.mapNotNull { p -> p.categoryId?.let { ids[it] } }.groupingBy { it }.eachCount()
+        }
+        val items = (u.categories + listOfNotNull(f.category.trim().ifBlank { null })).distinctBy { it.lowercase() }
+            .map { com.vitrinapos.ui.components.PickItem(it.lowercase(), it, counts[it.lowercase()] ?: 0) }
+        com.vitrinapos.ui.components.CategoryPickerDialog(items, f.category.trim().lowercase().ifBlank { null },
+            onPick = { k -> f.category = items.firstOrNull { it.key == k }?.name.orEmpty(); other = false },
+            onCreate = { n -> f.category = n; other = false }, onDismiss = { other = false })
+    }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PickField("Se vende por", VitrinaCatalog.unitLabel(f.unit), VitrinaCatalog.units.map { it to VitrinaCatalog.unitLabel(it) }, Modifier.weight(1f)) { f.unit = it }
+        UnitPickField("Se vende por", f.unit, Modifier.weight(1f)) { f.unit = it }
         if (business > 0) PickField("ITBIS", if (f.itbis <= 0) "Exento" else Itbis.label(f.itbis),
             listOf(Itbis.NORMAL.toString() to "18 %", Itbis.REDUCED.toString() to "16 %", "0.0" to "Exento"), Modifier.weight(1f)) { f.itbis = it.toDouble() }
         else PickField("ITBIS", "No cobras", emptyList(), Modifier.weight(1f)) {}
@@ -742,7 +752,7 @@ private fun NewProductForm(u: ScanUi, onSave: () -> Unit, compact: Boolean) {
     }
 }
 
-private fun unitWord(u: String) = com.vitrinapos.data.Scale.unitName(u)
+private fun unitWord(u: String) = com.vitrinapos.data.Units.label(u).lowercase()
 
 @Composable
 private fun CatChip(text: String, on: Boolean, onClick: () -> Unit) {
@@ -751,6 +761,19 @@ private fun CatChip(text: String, on: Boolean, onClick: () -> Unit) {
         .border(1.dp, if (on) MaterialTheme.colorScheme.primary else ex.line, RoundedCornerShape(99.dp)).clickable(onClick = onClick)
         .padding(horizontal = 11.dp, vertical = 5.dp),
         color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+}
+
+/** "Se vende por": abre "¿Cómo lo vendes?" (unidad, funda, libra, galón…). */
+@Composable
+private fun UnitPickField(label: String, unit: String, modifier: Modifier, onPick: (String) -> Unit) {
+    val ex = AppTheme.extra
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, ex.line, RoundedCornerShape(12.dp)).clickable { open = true }.padding(horizontal = 12.dp, vertical = 7.dp)) {
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ex.muted, maxLines = 1)
+        Text("${com.vitrinapos.data.Units.label(unit)} ▾", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (open) com.vitrinapos.ui.components.UnitPickerDialog(unit, onPick = { onPick(it); open = false }, onDismiss = { open = false })
 }
 
 /** Un campo que se elige de una lista ("Libra ▾"). */

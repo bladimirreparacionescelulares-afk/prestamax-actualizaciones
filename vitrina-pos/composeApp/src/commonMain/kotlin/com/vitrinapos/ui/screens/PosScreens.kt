@@ -75,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,11 +115,19 @@ import kotlin.math.ceil
 
 /** Busca por código exacto (lector o escáner) y agrega al carrito. */
 fun AppState.addByCode(code: String, products: List<Product>): Boolean {
-    val c = code.trim()
+    var c = code.trim()
     if (c.isEmpty()) return false
-    // El código de una presentación (la funda): se vende completa.
+    // "20*7501…": la cantidad delante del código (la escribió la persona o el lector). Solo si el código completo no es de un producto.
+    if (repo.packForCode(c, products) == null && repo.productForCode(c, products) == null) com.vitrinapos.data.SellTimes.parse(c)?.let { t ->
+        if (t.rest.isEmpty()) return false
+        if (t.error != null) { platform.scanFeedback(false); toast(t.error!!); return true }
+        sellTimes = t.qty; c = t.rest
+    }
+    // El código de una presentación (la funda): se vende completa (con "20*", 20 fundas).
     repo.packForCode(c, products)?.let { (owner, k) ->
-        if (addPack(owner, k)) toast("Agregado: ${owner.fullName} · ${k.label(settingsNow.currencySymbol)}")
+        if (areaBlocked(owner.id)) return true
+        val n = takeSellTimes() ?: 1
+        if (addPack(owner, k, n.toDouble())) toast("Agregado: ${if (n > 1) "$n × " else ""}${owner.fullName} · ${k.label(settingsNow.currencySymbol)}")
         return true
     }
     val p = repo.productForCode(c, products)
@@ -134,6 +143,8 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
     }
     // Áreas del negocio: "Cada caja vende solo su área" (avisa dónde se cobra).
     if (areaBlocked(p.id)) return true
+    // "20*" y el código: entran 20 (lo pesado y lo que tiene presentaciones u ofertas abre "Vender rápido" con 20).
+    takeSellTimes()?.let { addTimes(p, it); return true }
     // Producto por peso con la báscula conectada: se pesa.
     if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; return true }
     if (addToCart(p)) toast("Agregado: ${p.fullName}")
@@ -151,7 +162,18 @@ fun PosScreen(wide: Boolean) {
         if (held.isEmpty()) catalog else catalog.map { p -> held[p.id]?.let { p.copy(stock = p.stock - it) } ?: p }
     }
     val categories by app.repo.categories.collectAsState()
-    var query by remember { mutableStateOf("") }
+    // "20*" delante: el próximo producto entra 20 veces (si se volvió a Vender con la cantidad puesta, se ve otra vez).
+    var query by remember { mutableStateOf(app.sellTimes?.let { "$it* " } ?: "") }
+    val times = remember(query) { com.vitrinapos.data.SellTimes.parse(query) }
+    val search = times?.rest ?: query
+    fun setQuery(t: String) { query = t; app.sellTimes = com.vitrinapos.data.SellTimes.parse(t)?.qty }
+    // Cuando la cantidad se usa (se tocó o se escaneó el producto), el "20*" sale del buscador y queda lo que se buscaba.
+    var seenUsed by remember { mutableStateOf(app.sellTimesUsed) }
+    androidx.compose.runtime.LaunchedEffect(app.sellTimesUsed) {
+        if (app.sellTimesUsed == seenUsed) return@LaunchedEffect
+        seenUsed = app.sellTimesUsed
+        com.vitrinapos.data.SellTimes.parse(query)?.takeIf { it.qty != null }?.let { query = it.rest }
+    }
     var category by remember { mutableStateOf<Long?>(null) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val s = app.settings
@@ -167,9 +189,10 @@ fun PosScreen(wide: Boolean) {
         } else if (Ticket.parseSaleCode(code) != null && products.none { it.code.equals(code.trim(), true) }) {
             scope.launch { app.openSaleByCode(code) }
         } else if (!app.addByCode(code, products)) {
+            val c = com.vitrinapos.data.SellTimes.parse(code)?.rest?.ifBlank { null } ?: code
             app.platform.scanFeedback(false)
-            app.toast("No hay producto con el código $code")
-            if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = code))
+            app.toast("No hay producto con el código $c")
+            if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) app.open(Screen.ProductForm(presetCode = c))
         }
     }
     val scanner = rememberBarcodeScanner { code -> onCode(code) }
@@ -188,9 +211,18 @@ fun PosScreen(wide: Boolean) {
             !mine && (com.vitrinapos.data.Washes.looksLikeCode(c) || com.vitrinapos.data.Bookings.looksLikeCode(c) || com.vitrinapos.data.WashMembers.codeIn(c) != null) -> false
             else -> {
                 app.wedgeSeen = true
+                // "20*" escrito en el buscador y luego el lector: entran 20. Con una cantidad que no vale, se avisa y no entra nada.
+                val typed = com.vitrinapos.data.SellTimes.parse(query)
+                val own = com.vitrinapos.data.SellTimes.parse(c)
                 // Si el cursor estaba en el buscador, lo que escribió el lector no se queda ahí.
                 query = ""
-                onCode(c)
+                if (own == null && typed?.error != null) {
+                    app.sellTimes = null
+                    app.platform.scanFeedback(false); app.toast(typed.error!!)
+                } else {
+                    if (own == null && typed?.qty != null) app.sellTimes = typed.qty
+                    onCode(c)
+                }
                 true
             }
         }
@@ -237,10 +269,10 @@ fun PosScreen(wide: Boolean) {
         else products.filter { p -> val a = app.repo.areaOf(p, s); (visible == null || a in visible) && (posArea == null || a == posArea) }
     }
     // Se calcula solo cuando cambian los productos, la búsqueda o la categoría (no en cada toque del carrito).
-    val list = remember(shownProducts, query, category) {
-        val matching = shownProducts.filter { (category == null || it.categoryId == category) && it.matches(query) }
+    val list = remember(shownProducts, search, category) {
+        val matching = shownProducts.filter { (category == null || it.categoryId == category) && it.matches(search) }
         // Las variantes de un mismo producto salen en una sola tarjeta (al buscar, cada una por separado).
-        if (query.isNotBlank()) matching else {
+        if (search.isNotBlank()) matching else {
             val seen = HashSet<String>()
             matching.filter { p -> p.variantGroup.isBlank() || seen.add(p.variantGroup) }
         }
@@ -261,16 +293,21 @@ fun PosScreen(wide: Boolean) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 // En el celular, el texto corto: así caben el escáner, la vista y la ayuda (?) sin apretar el buscador.
                 SearchBox(
-                    query, { query = it },
+                    query, ::setQuery,
                     when {
                         app.pharmaOn(s) -> if (wide) "Nombre, código o principio activo" else "Nombre, código o activo"
                         scanner != null -> if (wide) "Buscar por nombre o código" else "Nombre o código"
                         else -> if (wide) "Buscar o escanear código (lector USB)" else "Buscar o escanear"
                     },
-                    Modifier.weight(1f).focusRequester(searchFocus),
+                    Modifier.weight(1f).focusRequester(searchFocus).testTag("vender-buscar"),
                     scanField = true,
+                    trailingExtra = times?.let { t -> { SellTimesBadge(t) } },
+                    visual = SellTimesVisual,
                     onSubmit = {
-                        if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
+                        if (times?.error != null) app.toast(times.error!!)
+                        else if (times != null && search.isBlank()) app.toast("Ahora escanea o toca el producto: entra ${times.qty} veces")
+                        else if (times != null) { app.sellTimes = times.qty; if (app.addByCode(search, products)) query = "" }
+                        else if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
                             app.open(Screen.GiftRedeem(GiftCards.normalize(q)))
                         } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
@@ -293,7 +330,8 @@ fun PosScreen(wide: Boolean) {
                 com.vitrinapos.ui.HelpButton("2.1")
             }
             // "Listo para escanear": el lector se toma aquí aunque el cursor no esté en el buscador.
-            if (!com.vitrinapos.ui.TypingFocus.active && (autoFocus || app.wedgeSeen)) ScanReadyHint(wide, Modifier.padding(start = 20.dp, end = 16.dp, bottom = 4.dp))
+            if (times != null) SellTimesHint(times, wide, Modifier.padding(start = 20.dp, end = 16.dp, bottom = 4.dp))
+            else if (!com.vitrinapos.ui.TypingFocus.active && (autoFocus || app.wedgeSeen)) ScanReadyHint(wide, Modifier.padding(start = 20.dp, end = 16.dp, bottom = 4.dp))
             if (app.areasOn(s)) PosAreaBar(areaChoices, visible, posArea) { posArea = it }
             // Solo las categorías que tienen productos a la vista: sin las vacías y, con áreas, la caja de la ferretería no ve "Víveres".
             val shownCats = remember(categories, shownProducts) { com.vitrinapos.data.Categories.withProducts(categories, shownProducts) }
@@ -314,8 +352,8 @@ fun PosScreen(wide: Boolean) {
                         Icons.Rounded.ShoppingCart, "Aún no hay productos",
                         "Registra tus productos con foto y precio para empezar a vender.",
                     ) { if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) Button(onClick = { app.open(Screen.ProductForm()) }) { Text("Nuevo producto") } }
-                    list.isEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Sin resultados", "No hay productos que coincidan con \"$query\".") {
-                        if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) OutlinedButton(onClick = { app.open(Screen.ProductForm(presetCode = query.takeIf { q -> q.none { it == ' ' } })) }) { Text("Crear producto") }
+                    list.isEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Sin resultados", "No hay productos que coincidan con \"$search\".") {
+                        if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) OutlinedButton(onClick = { app.open(Screen.ProductForm(presetCode = search.takeIf { q -> q.none { it == ' ' } })) }) { Text("Crear producto") }
                     }
                     listView -> LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp),
@@ -361,6 +399,38 @@ fun PosScreen(wide: Boolean) {
             }
         }
     }
+}
+
+/** "× 20" al final del buscador de Vender (en rojo si la cantidad no vale). */
+@Composable
+private fun SellTimesBadge(t: com.vitrinapos.data.SellTimes.Parsed) {
+    val ok = t.qty != null
+    Text(if (ok) "× ${t.qty}" else "1 a ${com.vitrinapos.data.SellTimes.MAX}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1,
+        modifier = Modifier.padding(start = 4.dp).clip(RoundedCornerShape(99.dp)).background(if (ok) MaterialTheme.colorScheme.primary else AppTheme.extra.danger)
+            .padding(horizontal = 10.dp, vertical = 3.dp).testTag("multiplicador"))
+}
+
+/** El "20*" del buscador en negrita. */
+private object SellTimesVisual : androidx.compose.ui.text.input.VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val end = com.vitrinapos.data.SellTimes.parse(text.text)?.prefix?.trimEnd()?.length ?: 0
+        if (end == 0) return androidx.compose.ui.text.input.TransformedText(text, androidx.compose.ui.text.input.OffsetMapping.Identity)
+        val b = androidx.compose.ui.text.AnnotatedString.Builder(text)
+        b.addStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.ExtraBold), 0, end)
+        return androidx.compose.ui.text.input.TransformedText(b.toAnnotatedString(), androidx.compose.ui.text.input.OffsetMapping.Identity)
+    }
+}
+
+/** Debajo del buscador con "20*": qué va a pasar (o por qué la cantidad no vale). */
+@Composable
+private fun SellTimesHint(t: com.vitrinapos.data.SellTimes.Parsed, wide: Boolean, modifier: Modifier = Modifier) {
+    if (t.qty == null) {
+        Text("${t.error}. Escribe, por ejemplo, 20* y luego el producto.", fontSize = 12.5.sp, color = AppTheme.extra.danger, maxLines = 2, modifier = modifier)
+        return
+    }
+    val times = "${t.qty} ${if (t.qty == 1) "vez" else "veces"}"
+    Text(if (wide) "El próximo producto que escanees o toques entra $times. Sirve con el lector." else "El próximo producto entra $times.",
+        fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
 /** "● Listo para escanear": pasa el lector de códigos y el producto entra al carrito, sin tocar el buscador. */

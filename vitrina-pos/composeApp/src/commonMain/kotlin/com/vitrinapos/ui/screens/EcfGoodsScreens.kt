@@ -1017,7 +1017,7 @@ private fun NewProductDialog(n: EcfNewProduct, l: EcfEntry.Line, categories: Lis
                 Text("La factura dice: ${l.item.name.uppercase()}", fontSize = 13.sp, color = AppTheme.extra.muted)
                 TextInput(name, { name = it.take(80) }, "Nombre *")
                 TextInput(code, { code = it.trim().take(40) }, "Código de barras", placeholder = "Vacío: se asigna uno para su etiqueta")
-                DropdownField("Categoría", cat, categories, { it.name }, { cat = it }, noneLabel = "Sin categoría")
+                ProductCategoryField(cat?.id, { cat = it })
                 Text(app.settings.taxName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Itbis.Choice.entries.forEach { c -> com.vitrinapos.ui.components.FlatFilterChip(selected = choice == c, onClick = { choice = c }, label = { Text(c.title) }, shape = RoundedCornerShape(10.dp)) }

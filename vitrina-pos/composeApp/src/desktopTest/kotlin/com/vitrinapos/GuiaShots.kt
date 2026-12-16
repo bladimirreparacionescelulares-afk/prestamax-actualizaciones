@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -110,6 +112,16 @@ class GuiaShots {
         App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }; setup(app) }
     }
 
+    /** La app completa y, encima, una ventana [over] (la categoría, la unidad…) con la app de esa pantalla. */
+    private fun shootOver(g: AppGraph, name: String, w: Int, h: Int, crop: IntRange? = null, setup: (AppState) -> Unit, over: @Composable (AppState) -> Unit) =
+        scene(name, w, h, crop) {
+            var holder by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<AppState?>(null) }
+            Box {
+                App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { u -> u.role == Roles.ADMIN }; setup(app); holder = app }
+                holder?.let { a -> CompositionLocalProvider(LocalAppState provides a) { VitrinaTheme(dark = false) { over(a) } } }
+            }
+        }
+
     /** Una pantalla suelta (con su ventana encima). */
     private fun bare(g: AppGraph, name: String, w: Int, h: Int, content: @Composable () -> Unit) = scene(name, w, h) {
         val scope = rememberCoroutineScope()
@@ -138,6 +150,15 @@ class GuiaShots {
                 dir = Files.createTempDirectory("guia-importar").toFile()
                 parte4()
                 File(dir, "importar-pc.webp").copyTo(File(keep, "importar-pc.webp"), overwrite = true)
+                dir = keep
+            }
+            // Solo las capturas de la categoría, "¿Cómo lo vendes?" y vender varios de una vez (4.1, 4.2 y 2.1).
+            "ventarapida" -> {
+                val keep = dir
+                dir = Files.createTempDirectory("guia-ventarapida").toFile()
+                parte4()
+                listOf("producto-ficha-celular", "producto-categoria-pc", "producto-unidad-celular", "vender-funda-celular", "vender-rapido-pc", "vender-20-pc")
+                    .forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
                 dir = keep
             }
             "escanear" -> escanear()
@@ -1175,8 +1196,20 @@ class GuiaShots {
         shoot(g, "producto-ficha-celular", 412, 1000, 0..775) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(cafe)) }
         // 4.2 Cómo se vende: la funda y las ofertas de la menta.
         shoot(g, "presentaciones-celular", 412, 1900, 755..1620) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
-        // 4.2 Al tocarla en Vender: unidad, ofertas o la funda.
-        shoot(g, "vender-funda-celular", 412, 860, 220..640) { it.clearCart(); it.selectTab(Screen.Pos); it.packPicker = menta }
+        // 4.1 La categoría con buscador ("gal": las que coinciden y "Crear") y "¿Cómo lo vendes?".
+        val cats = repo.categories.value
+        val catItems = cats.map { c -> com.vitrinapos.ui.components.PickItem(c.id.toString(), c.name, ps.count { it.categoryId == c.id }) }
+        shootOver(g, "producto-categoria-pc", 1280, 760, setup = { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm()) }) {
+            com.vitrinapos.ui.components.CategoryPickerDialog(catItems, cats.first { it.name == "Dulces" }.id.toString(), {}, {}, {}, initialQuery = "d")
+        }
+        shootOver(g, "producto-unidad-celular", 412, 860, 200..860, setup = { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm()) }) {
+            com.vitrinapos.ui.components.UnitPickerDialog("funda", {}, {})
+        }
+        // 4.2 Al tocarla en Vender: unidad, ofertas o la funda, y cuántas (aquí 20).
+        shoot(g, "vender-funda-celular", 412, 860, 384..860) { it.clearCart(); it.selectTab(Screen.Pos); it.packPickerQty = 20.0; it.packPicker = menta }
+        // 2.1 Vender varias de una vez: la ventana pequeña en la computadora y "20*" en el buscador.
+        shoot(g, "vender-rapido-pc", 1280, 760) { it.clearCart(); it.selectTab(Screen.Pos); it.packPickerQty = 20.0; it.packPicker = menta }
+        shoot(g, "vender-20-pc", 1280, 760, 0..300) { it.clearCart(); it.sellTimes = 20; it.selectTab(Screen.Pos) }
         // 4.3 Siete mentas: el carrito reparte en 4 por 10 + 2 por 5 + 1.
         shoot(g, "ofertas-carrito-pc", 1280, 760) { it.clearCart(); it.addToCart(prod(menta), 7.0); it.selectTab(Screen.Pos) }
         // 4.4 Importar: un Excel con productos nuevos, cambios y un error.

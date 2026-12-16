@@ -381,7 +381,7 @@ private fun MainShell(app: AppState) {
                 app.unitPicker?.let { com.vitrinapos.ui.screens.UnitPickerDialog(it) }
                 app.variantPicker?.let { com.vitrinapos.ui.screens.VariantPickerDialog(it) }
                 com.vitrinapos.ui.screens.ScaleDialogs()
-                app.packPicker?.let { com.vitrinapos.ui.screens.PackPickerDialog(it) { app.packPicker = null } }
+                app.packPicker?.let { com.vitrinapos.ui.screens.PackPickerDialog(it, app.packPickerQty) { app.packPicker = null; app.packPickerQty = null } }
                 val ws = app.workspace
                 // La pantalla de turnos para la TV ocupa todo (sin menús).
                 val kiosk = app.current == Screen.WashTv

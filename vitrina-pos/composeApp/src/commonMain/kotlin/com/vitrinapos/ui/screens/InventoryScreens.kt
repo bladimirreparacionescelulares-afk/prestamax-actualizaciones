@@ -1164,7 +1164,8 @@ fun VariantPickerDialog(group: String) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = can) {
                         app.variantPicker = null
-                        if (app.addToCart(p)) app.toast("Agregado: ${p.fullName}")
+                        val n = app.takeSellTimes()
+                        if (n != null) app.addTimes(p, n) else if (app.addToCart(p)) app.toast("Agregado: ${p.fullName}")
                     }.padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
