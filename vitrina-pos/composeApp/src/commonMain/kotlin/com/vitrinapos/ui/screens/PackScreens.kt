@@ -228,11 +228,14 @@ fun PackPickerDialog(productId: Long, initial: Double? = null, onDismiss: () -> 
     val products by app.repo.products.collectAsState()
     val p = products.firstOrNull { it.id == productId } ?: return onDismiss()
     AdaptiveSheet(onDismiss, width = 460.dp, maxHeight = 680.dp, tag = "ventana-vender-rapido") { phone ->
-        Column(Modifier.verticalScroll(rememberScrollState())) { PackPickerContent(p, phone, initial, onDismiss) }
+        PackPickerContent(p, phone, initial, onDismiss)
     }
 }
 
-/** Lo que va en la ventana: encabezado, opciones, la cantidad grande con − y +, los atajos, la cuenta y "Agregar". */
+/**
+ * Lo que va en la ventana: encabezado, opciones, la cantidad grande con − y +, los atajos, la cuenta y "Agregar".
+ * Si no cabe (celular bajito o con el teclado abierto), lo del medio se desplaza; el título y "Agregar" quedan fijos.
+ */
 @Composable
 fun PackPickerContent(p: Product, phone: Boolean = false, initial: Double? = null, onDismiss: () -> Unit) {
     val app = LocalAppState.current
@@ -269,72 +272,75 @@ fun PackPickerContent(p: Product, phone: Boolean = false, initial: Double? = nul
             weighed && app.weighsLive(p) -> app.addWeighed(p, n, fromScale = false).also { if (it) { onDismiss(); return } }
             else -> app.addToCart(p, n)
         }
-        if (done) { app.toast("Agregado: ${n.fmtQty()} × ${p.fullName}"); onDismiss() }
+        if (done) { app.added("Agregado: ${n.fmtQty()} × ${p.fullName}"); onDismiss() }
     }
     val unitWord = Units.label(p.unit)
     Column(Modifier.onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { add(); true } else false }) {
         SheetTitle(p.fullName, onDismiss, subtitle = if (p.trackStock == 1L) "Hay " + (Packs.stockText(p) ?: Units.count(p.stock, p.unit)) else null)
-        // Las opciones, en tarjetas de tres en fila.
-        val options = listOf<Pack?>(null) + deals + all.filter { !it.deal }
-        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { k ->
-                        val on = chosen == k
-                        Surface(onClick = { chosen = k; if (k != null && !whole) setN(Math.max(1.0, Math.floor(n))) }, modifier = Modifier.weight(1f).testTag("opcion-" + (k?.label() ?: "unidad")),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.5.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line)) {
-                            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                Text(when { k == null -> unitWord; k.deal -> "${k.qty.fmtQty()} por"; else -> "${k.name.ifBlank { "Paquete" }} (${k.qty.fmtQty()})" },
-                                    fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(Money.format(k?.price ?: p.price, if (phone) "" else sym), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1)
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("vender-cuerpo")) {
+            // Las opciones, en tarjetas de tres en fila.
+            val options = listOf<Pack?>(null) + deals + all.filter { !it.deal }
+            // En el celular, más apretado (que quepa sin desplazar en casi todos).
+            Column(Modifier.padding(top = if (phone) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { k ->
+                            val on = chosen == k
+                            Surface(onClick = { chosen = k; if (k != null && !whole) setN(Math.max(1.0, Math.floor(n))) }, modifier = Modifier.weight(1f).testTag("opcion-" + (k?.label() ?: "unidad")),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.5.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line)) {
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = if (phone) 5.dp else 8.dp)) {
+                                    Text(when { k == null -> unitWord; k.deal -> "${k.qty.fmtQty()} por"; else -> "${k.name.ifBlank { "Paquete" }} (${k.qty.fmtQty()})" },
+                                        fontSize = if (phone) 11.5.sp else 12.sp, lineHeight = 15.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(Money.format(k?.price ?: p.price, if (phone) "" else sym), fontWeight = FontWeight.ExtraBold, fontSize = if (phone) 14.sp else 15.sp, lineHeight = 18.sp, maxLines = 1)
+                                }
                             }
                         }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-        }
-        // La cantidad grande con − y +.
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            StepButton("–", "Menos") { if (n - 1 > 0) setN(n - 1) else if (decimals && n > 0.5) setN(0.5) }
-            Spacer(Modifier.width(14.dp))
-            BasicTextField(
-                count, { v -> count = v.copy(text = v.text.filter { c -> c.isDigit() || c == '.' || c == ',' }.replace(',', '.').take(7)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { add() }),
-                textStyle = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.width(110.dp).focusRequester(focus).testTag("vender-cantidad"),
-                decorationBox = { inner ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        inner()
-                        Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.primary))
-                    }
-                },
-            )
-            Spacer(Modifier.width(14.dp))
-            StepButton("+", "Más") { setN(Math.floor(n + 1e-9) + 1) }
-        }
-        // Atajos: 5, 10, 20, 50 (y 100 en la computadora); lo pesado, en libras o kilos.
-        val quick = if (decimals && weighed) listOf(0.5, 1.0, 2.0, 5.0, 10.0) else listOf(5.0, 10.0, 20.0, 50.0, 100.0)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)) {
-            quick.take(if (phone) 4 else 5).forEach { q ->
-                val on = abs(n - q) < 1e-9
-                Text(q.fmtQty(), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(min = 44.dp).clip(RoundedCornerShape(99.dp))
-                        .background(if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
-                        .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line, RoundedCornerShape(99.dp))
-                        .clickable { setN(q) }.padding(horizontal = 12.dp, vertical = 7.dp).testTag("atajo-${q.fmtQty()}"))
+            // La cantidad grande con − y +.
+            Row(Modifier.fillMaxWidth().padding(top = if (phone) 10.dp else 14.dp, bottom = if (phone) 6.dp else 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                StepButton("–", "Menos", phone) { if (n - 1 > 0) setN(n - 1) else if (decimals && n > 0.5) setN(0.5) }
+                Spacer(Modifier.width(14.dp))
+                BasicTextField(
+                    count, { v -> count = v.copy(text = v.text.filter { c -> c.isDigit() || c == '.' || c == ',' }.replace(',', '.').take(7)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { add() }),
+                    textStyle = TextStyle(fontSize = if (phone) 30.sp else 34.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.width(110.dp).focusRequester(focus).testTag("vender-cantidad"),
+                    decorationBox = { inner ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            inner()
+                            Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.primary))
+                        }
+                    },
+                )
+                Spacer(Modifier.width(14.dp))
+                StepButton("+", "Más", phone) { setN(Math.floor(n + 1e-9) + 1) }
             }
+            // Atajos: 5, 10, 20, 50 (y 100 en la computadora); lo pesado, en libras o kilos.
+            val quick = if (decimals && weighed) listOf(0.5, 1.0, 2.0, 5.0, 10.0) else listOf(5.0, 10.0, 20.0, 50.0, 100.0)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)) {
+                quick.take(if (phone) 4 else 5).forEach { q ->
+                    val on = abs(n - q) < 1e-9
+                    Text(q.fmtQty(), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(min = 44.dp).clip(RoundedCornerShape(99.dp))
+                            .background(if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+                            .border(1.5.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line, RoundedCornerShape(99.dp))
+                            .clickable { setN(q) }.padding(horizontal = 12.dp, vertical = 7.dp).testTag("atajo-${q.fmtQty()}"))
+                }
+            }
+            // La cuenta: "20 con la oferta 3 por RD$5 (18) + 2 sueltas = RD$35.00".
+            Text(summary(p, chosen, n, total, sym), fontSize = 13.5.sp, lineHeight = 18.sp,
+                modifier = Modifier.padding(top = if (phone) 10.dp else 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(horizontal = 12.dp, vertical = if (phone) 7.dp else 9.dp).testTag("vender-cuenta"))
         }
-        // La cuenta: "20 unidades con la oferta 2 por RD$5.00 = RD$50.00".
-        Text(summary(p, chosen, n, total, sym), fontSize = 13.5.sp, lineHeight = 18.sp,
-            modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-                .padding(horizontal = 12.dp, vertical = 9.dp).testTag("vender-cuenta"))
         val problem = when {
             n > 0 && !whole -> "Se vende por ${unitWord.lowercase()}: sin decimales"
             over -> if ((left ?: 0.0) <= 0) "${p.name}: no hay existencias. ${app.noStockHelp()}" else "Solo quedan ${Units.count(left ?: 0.0, p.unit)}"
@@ -342,16 +348,16 @@ fun PackPickerContent(p: Product, phone: Boolean = false, initial: Double? = nul
             else -> null
         }
         problem?.let { Text(it, fontSize = 12.5.sp, color = if (over || !whole) AppTheme.extra.danger else AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp)) }
-        Button(enabled = ok, onClick = { add() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.padding(top = 12.dp).fillMaxWidth().height(52.dp).testTag("vender-agregar")) {
+        Button(enabled = ok, onClick = { add() }, shape = RoundedCornerShape(14.dp), modifier = Modifier.padding(top = if (phone) 10.dp else 12.dp).fillMaxWidth().height(52.dp).testTag("vender-agregar")) {
             Text("Agregar ${n.fmtQty()} · ${Money.format(total, sym)}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun StepButton(text: String, label: String, onClick: () -> Unit) {
+private fun StepButton(text: String, label: String, phone: Boolean = false, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, AppTheme.extra.line), color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.size(46.dp).semantics { contentDescription = label }) {
+        modifier = Modifier.size(if (phone) 42.dp else 46.dp).semantics { contentDescription = label }) {
         Box(contentAlignment = Alignment.Center) { Text(text, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary) }
     }
 }
@@ -372,16 +378,21 @@ internal fun summary(p: Product, chosen: Pack?, n: Double, total: Long, sym: Str
         }
         else -> {
             val (split, loose) = if (Scale.isWeight(p.unit)) emptyList<Pair<Pack, Int>>() to n else Packs.bestSplit(n, p.price, Packs.deals(p))
-            append(Units.count(n, p.unit))
-            if (split.isEmpty()) { append(" × ${Money.format(p.price, sym)} = "); bold(money) }
+            if (split.isEmpty()) { append(Units.count(n, p.unit)); append(" × ${Money.format(p.price, sym)} = "); bold(money) }
             else {
+                // "20 con la oferta 3 por RD$5 (18) + 2 sueltas = RD$35.00": cuántas entran en cada oferta y cuántas
+                // quedan al precio normal (lo mismo que reparte el carrito).
+                fun short(v: Long) = Money.format(v, sym).removeSuffix(".00")
+                append(n.fmtQty())
                 append(if (split.size == 1) " con la oferta " else " con las ofertas ")
                 split.forEachIndexed { i, (k, c) ->
                     if (i > 0) append(" y ")
                     if (split.size > 1 && c > 1) append("$c × ")
-                    bold("${k.qty.fmtQty()} por ${Money.format(k.price, sym)}")
+                    bold("${k.qty.fmtQty()} por ${short(k.price)}")
+                    val inDeal = k.qty * c
+                    if (split.size > 1 || abs(inDeal - n) > 1e-9) append(" (${inDeal.fmtQty()})")
                 }
-                if (loose > 1e-9) append(" + ${Units.count(loose, p.unit)} a ${Money.format(p.price, sym)}")
+                if (loose > 1e-9) append(" + " + if (Units.isCount(p.unit)) "${loose.fmtQty()} ${if (abs(loose - 1.0) < 1e-9) "suelta" else "sueltas"}" else Units.count(loose, p.unit))
                 append(" = "); bold(money)
             }
         }

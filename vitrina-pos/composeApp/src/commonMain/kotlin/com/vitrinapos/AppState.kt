@@ -779,7 +779,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             return true
         }
         if (!addToCart(p, n.toDouble())) return false
-        toast("Agregado: $n × ${p.fullName}")
+        added("Agregado: $n × ${p.fullName}")
         return true
     }
 
@@ -895,7 +895,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val w = com.vitrinapos.data.Scale.round3(weight)
         if (w <= 0) { toast("Pon el producto en la báscula"); return false }
         val limit = stockLimit(p.id)
-        if (limit != null && qtyInCart(p.id) + w > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
+        if (limit != null && qtyInCart(p.id) + w > limit + 1e-9) { toastError(stockMessage(p.name, limit)); return false }
         val line = CartLine.of(p, w).let { if (fromScale) it.copy(scale = "peso:" + com.vitrinapos.data.Time.now() + ":" + cart.size) else it }
         cart.add(line)
         toast("⚖ ${p.name} · ${com.vitrinapos.data.Scale.fmt3(w)} ${p.unit} agregado")
@@ -991,7 +991,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (areaBlocked(p.id)) return false
         if (k.deal) return addToCart(p, k.qty * count)
         val limit = stockLimit(p.id)
-        if (limit != null && qtyInCart(p.id) + k.qty * count > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
+        if (limit != null && qtyInCart(p.id) + k.qty * count > limit + 1e-9) { toastError(stockMessage(p.name, limit)); return false }
         val i = cart.indexOfFirst { it.productId == p.id && !it.deal && it.packQty == k.qty && it.price == k.price && it.scale.isEmpty() }
         if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + count) else cart.add(CartLine.ofPack(p, k, count, settingsNow.currencySymbol))
         return true
@@ -1046,7 +1046,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         // Con IMEI se elige la unidad exacta.
         if (p.serialized == 1L) { unitPicker = p.id; return false }
         val limit = stockLimit(p.id)
-        if (limit != null && qtyInCart(p.id) + qty > limit + 1e-9) { toast(stockMessage(p.name, limit)); return false }
+        if (limit != null && qtyInCart(p.id) + qty > limit + 1e-9) { toastError(stockMessage(p.name, limit)); return false }
         if (hasDeals(p)) { regroup(p, looseUnits(p) + qty); return true }
         val i = cart.indexOfFirst { it.productId == p.id && it.price == p.price && it.packQty == 1.0 && it.scale.isEmpty() }
         val newQty = (if (i >= 0) cart[i].qty else 0.0) + qty
@@ -1074,7 +1074,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val limit = stockLimit(line.productId)
         val others = cart.filterIndexed { i, l -> i != index && l.productId == line.productId && line.productId != null }.sumOf { it.units }
         if (limit != null && others + qty * line.packQty > limit + 1e-9) {
-            toast(stockMessage(line.name, limit))
+            toastError(stockMessage(line.name, limit))
             val allowed = Math.floor((limit - others) / line.packQty + 1e-9).coerceAtLeast(0.0)
             if (allowed <= 0) cart.removeAt(index) else cart[index] = line.copy(qty = allowed)
             return
@@ -1116,7 +1116,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             val name = line.name.substringBefore(" · ")
-            val r = snackbar.showSnackbar("Se quitó $name", actionLabel = "Deshacer", duration = androidx.compose.material3.SnackbarDuration.Short)
+            val r = kotlinx.coroutines.withTimeoutOrNull(com.vitrinapos.ui.components.ToastKind.ACTION.ms) {
+                snackbar.showSnackbar(com.vitrinapos.ui.components.ToastVisuals("Se quitó $name", com.vitrinapos.ui.components.ToastKind.ACTION, "Deshacer"))
+            }
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) cart.addAll(at.coerceAtMost(cart.size), gone)
         }
     }
@@ -1213,7 +1215,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val a = repo.areaOf(p, s) ?: return false
         if (a in mine) return false
         platform.scanFeedback(false)
-        toast(com.vitrinapos.data.Areas.otherAreaText(s, repo.areas.value, a, repo.deviceId))
+        toastError(com.vitrinapos.data.Areas.otherAreaText(s, repo.areas.value, a, repo.deviceId))
         return true
     }
 
@@ -1400,32 +1402,54 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
      * Un mensaje con un botón ("Se quitó «Arroz» · Deshacer") que se ve [ms] milisegundos. Si tocan el botón, [onAction]
      * corre aquí (aunque ya se haya salido de la pantalla).
      */
-    fun toastAction(msg: String, action: String, ms: Long = 6_000, onAction: suspend () -> Unit) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = kotlinx.coroutines.withTimeoutOrNull(ms) {
-                snackbar.showSnackbar(msg, actionLabel = action, duration = androidx.compose.material3.SnackbarDuration.Indefinite)
-            }
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
-        }
+    fun toastAction(msg: String, action: String, ms: Long = com.vitrinapos.ui.components.ToastKind.ACTION.ms, onAction: suspend () -> Unit) {
+        show(com.vitrinapos.ui.components.ToastVisuals(msg, com.vitrinapos.ui.components.ToastKind.ACTION, action), ms) { onAction() }
     }
 
+    /**
+     * Un aviso: la pastilla de arriba (ver [com.vitrinapos.ui.components.ToastHost]). Verde y 2 segundos si salió bien;
+     * rojo y 4 si es un problema ("No se pudo…", "No hay…": se reconoce por lo que dice, o usar [toastError]).
+     */
     fun toast(msg: String) {
         // Un toque repetido se detiene sin mensaje (queda vacío o solo con el comienzo "No se pudo…:").
         if (msg.isBlank() || msg.trimEnd().endsWith(":")) return
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(msg)
-        }
+        val kind = com.vitrinapos.ui.components.Toasts.kindOf(msg)
+        show(com.vitrinapos.ui.components.ToastVisuals(msg, kind), kind.ms)
+    }
+
+    /** Un aviso de problema (rojo, 4 segundos), aunque no empiece con "No…". */
+    fun toastError(msg: String) {
+        if (msg.isBlank()) return
+        show(com.vitrinapos.ui.components.ToastVisuals(msg, com.vitrinapos.ui.components.ToastKind.ERROR), com.vitrinapos.ui.components.ToastKind.ERROR.ms)
     }
 
     /** Un aviso con un botón ("Abrir"); [onAction] corre si se toca. */
     fun toast(msg: String, action: String, onAction: () -> Unit) {
+        show(com.vitrinapos.ui.components.ToastVisuals(msg, com.vitrinapos.ui.components.ToastKind.ACTION, action), com.vitrinapos.ui.components.ToastKind.ACTION.ms) { onAction() }
+    }
+
+    /** El último aviso (para las pruebas). */
+    var lastToast: String? = null
+        private set
+
+    private fun show(v: com.vitrinapos.ui.components.ToastVisuals, ms: Long, onAction: (suspend () -> Unit)? = null) {
+        lastToast = v.message
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(msg, actionLabel = action, duration = androidx.compose.material3.SnackbarDuration.Long)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction()
+            val r = kotlinx.coroutines.withTimeoutOrNull(ms) { snackbar.showSnackbar(v) }
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) onAction?.invoke()
         }
+    }
+
+    /** Cuántos artículos vio por última vez la barra del carrito (para que brille solo cuando suben). */
+    internal var cartSeenCount = 0.0
+
+    /**
+     * Algo entró al carrito. En Vender no sale aviso (lo dicen el número naranja del producto y la barra del carrito, que
+     * brilla y hace vibrar suave el celular); desde otra pantalla sí sale [msg] arriba.
+     */
+    fun added(msg: String) {
+        if (current != Screen.Pos) toast(msg)
     }
 
     // ---------- Impresión ----------

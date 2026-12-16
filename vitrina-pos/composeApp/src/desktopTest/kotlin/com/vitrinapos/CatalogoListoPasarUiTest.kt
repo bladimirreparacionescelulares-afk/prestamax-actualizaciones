@@ -199,6 +199,8 @@ class CatalogoListoPasarUiTest {
                 val pending = runBlocking { pendingPriceProducts(app(), r.db.productQueries.selectActive().executeAsList()) }
                 assertEquals(emptyList(), pending.map { it.name })
                 // Ya salen como "Ya lo tienes", y el borrador quedó vacío.
+                // El aviso de arriba tapa un momento los filtros: se quita deslizándolo (aquí, directo).
+                runOnUiThread { app().snackbar.currentSnackbarData?.dismiss() }; settle()
                 onNodeWithText("Todos · 5").performClick(); settle()
                 assertEquals(3, onAllNodesWithText("Ya lo tienes").fetchSemanticsNodes().size)
                 settleUntil("el borrador vacío") { ReadyCatalog.decode(r.metaGet(ReadyCatalog.draftKey(""))).let { it.marked.isEmpty() && it.edits.isEmpty() } }

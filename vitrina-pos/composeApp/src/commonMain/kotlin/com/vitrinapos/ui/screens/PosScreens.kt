@@ -76,6 +76,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,14 +122,14 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
     // "20*7501…": la cantidad delante del código (la escribió la persona o el lector). Solo si el código completo no es de un producto.
     if (repo.packForCode(c, products) == null && repo.productForCode(c, products) == null) com.vitrinapos.data.SellTimes.parse(c)?.let { t ->
         if (t.rest.isEmpty()) return false
-        if (t.error != null) { platform.scanFeedback(false); toast(t.error!!); return true }
+        if (t.error != null) { platform.scanFeedback(false); toastError(t.error!!); return true }
         sellTimes = t.qty; c = t.rest
     }
     // El código de una presentación (la funda): se vende completa (con "20*", 20 fundas).
     repo.packForCode(c, products)?.let { (owner, k) ->
         if (areaBlocked(owner.id)) return true
         val n = takeSellTimes() ?: 1
-        if (addPack(owner, k, n.toDouble())) toast("Agregado: ${if (n > 1) "$n × " else ""}${owner.fullName} · ${k.label(settingsNow.currencySymbol)}")
+        if (addPack(owner, k, n.toDouble())) added("Agregado: ${if (n > 1) "$n × " else ""}${owner.fullName} · ${k.label(settingsNow.currencySymbol)}")
         return true
     }
     val p = repo.productForCode(c, products)
@@ -138,7 +140,7 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
         // ¿Es el IMEI de un equipo en existencia?
         val u = repo.availableUnits.value.firstOrNull { it.serial.equals(c, ignoreCase = true) } ?: return false
         val owner = products.firstOrNull { it.id == u.productId } ?: return false
-        if (addUnit(owner, u.serial)) toast("Agregado: ${owner.fullName} · IMEI ${u.serial}")
+        if (addUnit(owner, u.serial)) added("Agregado: ${owner.fullName} · IMEI ${u.serial}")
         return true
     }
     addScanned(p)
@@ -148,7 +150,7 @@ fun AppState.addByCode(code: String, products: List<Product>): Boolean {
 /**
  * Un producto escaneado (o elegido en "No conozco este código") entra a la venta: "Cada caja vende solo su área", "20*"
  * (lo pesado y lo que tiene presentaciones u ofertas abre "Vender rápido" con 20), la báscula conectada y las existencias.
- * [note] va detrás de "Agregado: …" en el aviso. Devuelve true si entró o se abrió la ventana para terminar de agregarlo.
+ * [note] va detrás de "Agregado: …" en el aviso (fuera de Vender; en Vender no sale aviso). Devuelve true si entró o se abrió la ventana para terminar de agregarlo.
  */
 fun AppState.addScanned(p: Product, note: String? = null): Boolean {
     // Áreas del negocio: "Cada caja vende solo su área" (avisa dónde se cobra).
@@ -158,7 +160,9 @@ fun AppState.addScanned(p: Product, note: String? = null): Boolean {
     // Producto por peso con la báscula conectada: se pesa.
     if (weighsLive(p)) { if (!weighNow(p)) weighing = p.id; note?.let { toast(it) }; return true }
     if (!addToCart(p)) return false
-    toast("Agregado: ${p.fullName}" + (note?.let { " · $it" } ?: ""))
+    // En Vender no se avisa que entró, pero la nota sí ("Código guardado"): es de otra cosa.
+    if (note != null && current == Screen.Pos) toast(note.replaceFirstChar { it.uppercase() })
+    else added("Agregado: ${p.fullName}" + (note?.let { " · $it" } ?: ""))
     return true
 }
 
@@ -235,7 +239,7 @@ fun PosScreen(wide: Boolean) {
                 query = ""
                 if (own == null && typed?.error != null) {
                     app.sellTimes = null
-                    app.platform.scanFeedback(false); app.toast(typed.error!!)
+                    app.platform.scanFeedback(false); app.toastError(typed.error!!)
                 } else {
                     if (own == null && typed?.qty != null) app.sellTimes = typed.qty
                     onCode(c)
@@ -631,6 +635,27 @@ fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> 
     }
 }
 
+/**
+ * Brilla un momento (0.6 s) cuando sube la cantidad del carrito y el celular vibra suave: así se sabe que entró, sin
+ * aviso que tape nada. 1 = recién agregado, 0 = quieto.
+ */
+@Composable
+private fun cartPulse(app: AppState): Float {
+    val count = app.cartCount
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pulse = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(count) {
+        val grew = count > app.cartSeenCount + 1e-9
+        app.cartSeenCount = count
+        if (grew) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            pulse.snapTo(1f)
+            pulse.animateTo(0f, androidx.compose.animation.core.tween(600))
+        }
+    }
+    return pulse.value
+}
+
 @Composable
 private fun CartBar(app: AppState, modifier: Modifier) {
     val totals = app.repo.totalsFor(app.cart, app.cartDiscount, app.settings)
@@ -642,12 +667,14 @@ private fun CartBar(app: AppState, modifier: Modifier) {
     // Vender y cobrar en caja: el equipo que no cobra arma el pedido y lo envía a la caja. Con la configuración que se ve
     // (app.settings): si cambian lo que hace este equipo, la barra cambia al momento.
     val sends = app.onlySendsOrders(app.settings)
+    val pulse = cartPulse(app)
     Surface(
         onClick = { app.open(if (sends) Screen.OrderNew else Screen.Checkout) },
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.inverseSurface,
         shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth(),
+        border = if (pulse > 0.01f) BorderStroke((3 * pulse).dp, MaterialTheme.colorScheme.primary.copy(alpha = pulse)) else null,
+        modifier = modifier.fillMaxWidth().graphicsLayer { val k = 1f + 0.025f * pulse; scaleX = k; scaleY = k }.testTag("barra-carrito"),
     ) {
         Row(Modifier.padding(start = 6.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { confirmClear = true }) {
@@ -717,11 +744,13 @@ private fun CartPanel(app: AppState) {
                 Text(if (sending) "Enviando…" else "🧾 Enviar a caja", fontWeight = FontWeight.Bold)
             }
         }
+        val pulse = cartPulse(app)
         if (sends && app.cartOrderId == null) Text("Este equipo no cobra: solo prepara pedidos", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.align(Alignment.CenterHorizontally))
         else Button(
             onClick = { app.open(Screen.Checkout) },
             enabled = app.cart.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().height(54.dp),
+            // Brilla un momento al agregar (en lugar del aviso).
+            modifier = Modifier.fillMaxWidth().height(54.dp).graphicsLayer { val k = 1f + 0.03f * pulse; scaleX = k; scaleY = k }.testTag("cobrar-panel"),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
         ) { Text("Cobrar ${Money.format(totals.total, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 16.sp, fontWeight = FontWeight.Bold) }

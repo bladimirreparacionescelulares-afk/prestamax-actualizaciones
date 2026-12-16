@@ -200,7 +200,7 @@ class VentaRapidaColmadoTest {
         onNodeWithTag("atajo-100").assertExists()
         onNodeWithTag("atajo-20").performClick()
         settle()
-        onNodeWithTag("vender-cuenta").assertTextContains("20 unidades con la oferta 2 por RD$5.00 = RD$50.00")
+        onNodeWithTag("vender-cuenta").assertTextContains("20 con la oferta 2 por RD$5 = RD$50.00")
         onNodeWithText("Agregar 20 · RD$50.00").assertIsEnabled()
         // Más de lo que hay: no deja (y dice cuántas quedan).
         onNodeWithTag("vender-cantidad").performTextReplacement("600")

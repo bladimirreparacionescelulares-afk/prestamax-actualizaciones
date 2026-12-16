@@ -70,7 +70,6 @@ import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -355,7 +354,6 @@ private fun MainShell(app: AppState) {
         val wide = maxWidth >= 840.dp
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(app.snackbar) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 val ws = app.workspace
@@ -412,6 +410,12 @@ private fun MainShell(app: AppState) {
                 if (app.closedWorkspace(app.settings) == null) com.vitrinapos.ui.MainMenuOverlay(app) { SideBar(app) }
             }
         }
+        // Los avisos ("Guardado", "No se pudo…"): una pastilla arriba al centro, debajo de la barra de estado y de la barra de
+        // arriba de la pantalla. Abajo no: ahí están "Cobrar" y la barra de pestañas.
+        com.vitrinapos.ui.components.ToastHost(
+            app.snackbar,
+            Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 64.dp),
+        )
         // Ya pasó la fecha de la versión mínima: la pantalla de actualizar tapa la app (salvo en "Solo ver").
         if (gate == com.vitrinapos.data.MinVersion.Gate.BLOCKED && !app.viewOnly) com.vitrinapos.ui.screens.UpdateRequiredScreen(app)
     }

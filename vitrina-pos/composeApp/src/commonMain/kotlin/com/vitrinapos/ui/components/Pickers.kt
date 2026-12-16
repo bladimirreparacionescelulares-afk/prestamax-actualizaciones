@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,7 +74,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.data.PickSearch
 import com.vitrinapos.data.Units
@@ -81,7 +82,12 @@ import com.vitrinapos.ui.theme.AppTheme
 /**
  * Ventana pequeña al centro en la computadora y hoja que sube desde abajo en el celular (con su rayita para agarrar).
  * [width] y [maxHeight]: el tamaño de la ventana en la computadora. [phoneHeight]: la parte de la pantalla que ocupa la hoja
- * en el celular (null = lo que necesite). Esc o tocar fuera la cierran.
+ * en el celular (null = lo que necesite, hasta el 90 %). Esc o tocar fuera la cierran.
+ *
+ * En el celular la hoja respeta la barra de estado, la barra de gestos y el teclado ([sheetInsets]): el fondo llega hasta
+ * abajo, pero lo de adentro queda encima de la barra, y con el teclado abierto la hoja entera sube por encima de él.
+ * Si lo de adentro no cabe, se encoge lo que lleva `Modifier.weight(1f, fill = false)` (con su desplazamiento), y lo que
+ * va después (el botón) se ve siempre completo.
  */
 @Composable
 fun AdaptiveSheet(
@@ -92,15 +98,21 @@ fun AdaptiveSheet(
     tag: String? = null,
     content: @Composable ColumnScope.(phone: Boolean) -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        // Tocar fuera cierra (con un gesto, no un botón: así lo de adentro se lee por separado).
-        BoxWithConstraints(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }) {
+    Dialog(onDismissRequest = onDismiss, properties = sheetDialogProperties()) {
+        SheetWindowSetup()
+        val insets = sheetInsets()
+        // Tocar fuera cierra (con un gesto, no un botón: así lo de adentro se lee por separado). Arriba no se mete debajo
+        // de la barra de estado y, con el teclado abierto, todo queda encima de él.
+        BoxWithConstraints(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                .windowInsetsPadding(insets.top.only(WindowInsetsSides.Top).union(insets.ime.only(WindowInsetsSides.Bottom))),
+        ) {
             val phone = maxWidth < 600.dp
             // Tocar dentro no cierra (sin volverlo un botón: lo de adentro se sigue viendo por separado).
             val swallow = Modifier.pointerInput(Unit) { detectTapGestures { } }
             val box = if (phone) {
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .let { m -> phoneHeight?.let { m.height(this.maxHeight * it) } ?: m.heightIn(max = this.maxHeight * 0.92f) }
+                    .let { m -> phoneHeight?.let { m.height(this.maxHeight * it) } ?: m.heightIn(max = this.maxHeight * 0.9f) }
             } else {
                 Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = width).fillMaxWidth()
                     .heightIn(max = minOf(maxHeight, this.maxHeight - 48.dp))
@@ -111,7 +123,9 @@ fun AdaptiveSheet(
                 modifier = box.then(swallow).let { m -> tag?.let { m.testTag(it) } ?: m },
             ) {
                 Column(
-                    Modifier.then(if (phone) Modifier.navigationBarsPadding().imePadding() else Modifier)
+                    // La barra de gestos: el fondo de la hoja pasa por debajo, lo de adentro no (con el teclado abierto ya
+                    // se descontó arriba, así que aquí no suma).
+                    Modifier.then(if (phone) Modifier.windowInsetsPadding(insets.nav.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)) else Modifier)
                         .padding(start = if (phone) 16.dp else 18.dp, end = if (phone) 16.dp else 18.dp, top = if (phone) 10.dp else 16.dp, bottom = 16.dp),
                 ) {
                     if (phone) Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp).size(40.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
