@@ -303,8 +303,19 @@ jobs:
           VERSION=$(sed -n 's/.*VERSION = "\(.*\)".*/\1/p' vitrina-pos/core/src/commonMain/kotlin/com/vitrinapos/AppInfo.kt)
           TAG="vitrina-v$VERSION"
           if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::La versión $VERSION ya está publicada. Sube el número en AppInfo.kt."
-            exit 1
+            # Ya publicada: solo se agregan los instaladores que le faltan (por ejemplo, un Mac que GitHub canceló por
+            # falta de máquinas). Nunca se reemplaza un archivo que ya está.
+            TIENE=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[].name')
+            FALTAN=0
+            for f in entregas/*; do
+              n=$(basename "$f" | tr ' ' '.')   # GitHub guarda los espacios del nombre como puntos
+              if ! grep -qxF "$n" <<< "$TIENE"; then echo "Falta $n: se agrega."; gh release upload "$TAG" "$f"; FALTAN=$((FALTAN+1)); fi
+            done
+            if [ "$FALTAN" = 0 ]; then
+              echo "::error::La versión $VERSION ya está publicada con todos sus archivos. Sube el número en AppInfo.kt."
+              exit 1
+            fi
+            exit 0
           fi
           BODY="$NOTAS"
           if [ "$IMPORTANTE" = "true" ]; then BODY="[importante] $BODY"; fi
