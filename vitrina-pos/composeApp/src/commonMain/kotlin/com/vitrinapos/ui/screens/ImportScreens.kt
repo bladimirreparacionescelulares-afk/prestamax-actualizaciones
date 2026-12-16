@@ -166,7 +166,7 @@ fun ImportProductsScreen() {
                                 Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Bajar plantilla vacía (Excel)")
                             }
                             // Plantillas: sin archivo, una lista de productos comunes de su tipo de negocio.
-                            if (app.planHas(com.vitrinapos.data.PlanModules.SCAN)) OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.LoadTemplate()) }, shape = RoundedCornerShape(12.dp)) { Text("Cargar productos de ejemplo") }
+                            if (app.planHas(com.vitrinapos.data.PlanModules.SCAN)) OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.LoadTemplate()) }, shape = RoundedCornerShape(12.dp)) { Text("Catálogo listo") }
                         }
                         if (recent.isNotEmpty()) {
                             Text("Importaciones de las últimas 24 horas", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
