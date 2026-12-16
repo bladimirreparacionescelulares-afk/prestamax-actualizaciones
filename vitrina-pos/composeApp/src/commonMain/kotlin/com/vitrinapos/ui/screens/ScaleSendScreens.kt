@@ -115,13 +115,29 @@ object ScaleSendPreview {
     var link: com.vitrinapos.data.ScaleLink? = null
     /** Abrir "Traer de la báscula" con estos ya unidos ("Sí, unir"). */
     var importJoin: Map<Int, Long> = emptyMap()
-    fun reset() { importFile = null; job = null; ipResult = null; toggled = null; confirm = false; replace = false; menu = false; askJob = null; link = null; importJoin = emptyMap() }
+    /** Abrir "Báscula en la red" con "Buscar en la red" así (buscando, encontró o no encontró). */
+    var scan: ScaleScanState? = null
+    /** Para las pruebas: las redes de este equipo y la búsqueda (en vez de las de verdad). */
+    var scanNets: (() -> List<com.vitrinapos.data.ScaleScan.Subnet>)? = null
+    var scanHosts: (suspend (List<String>, (Int, Int) -> Unit) -> List<String>)? = null
+    fun reset() {
+        importFile = null; job = null; ipResult = null; toggled = null; confirm = false; replace = false; menu = false; askJob = null; link = null; importJoin = emptyMap()
+        scan = null; scanNets = null; scanHosts = null
+    }
 }
 
 /** Lo que se está haciendo con la báscula por la red: "Enviando 14 productos… 6/14", y cómo terminó. */
 /** [tone]: cómo terminó un envío ([result]): bien, sin poder comprobar o la báscula no guardó algo. */
 data class ScaleJob(val title: String, val done: Int = 0, val total: Int = 0, val result: String? = null, val error: String? = null, val reading: Boolean = false,
                     val tone: ScaleSend.Tone = ScaleSend.Tone.OK)
+
+/**
+ * "Buscar en la red": [running] mientras busca ([done] de [total] equipos), en qué redes ([nets], "192.168.1.x"; vacío al
+ * terminar = este equipo no está en una red del local) y las básculas que encontró ([found], null mientras busca).
+ */
+data class ScaleScanState(val running: Boolean = true, val done: Int = 0, val total: Int = 254, val nets: List<String> = emptyList(), val found: List<String>? = null) {
+    val netsText get() = nets.joinToString(", ").ifEmpty { "la red" }
+}
 
 /** Lo que se agrega al aviso cuando la caja se ajustó sola para leer las etiquetas de la báscula. */
 const val LABELS_AUTO_TEXT = "La caja ya lee las etiquetas de esta báscula (empiezan con 22, peso con 2 decimales)"
@@ -1031,8 +1047,9 @@ fun ScaleAlertCard() {
 private fun com.vitrinapos.db.Product.fullNameText() = if (variantName.isBlank()) name else "$name · $variantName"
 
 /**
- * La báscula en la red: su IP (de todo el negocio) y "Probar conexión" (abre y cierra la sesión). Con la IP puesta, los
- * productos se mandan directo, sin MKPLU.
+ * La báscula en la red: su IP (de todo el negocio), "Probar conexión" (abre y cierra la sesión) y "Buscar en la red"
+ * (pregunta a todos los equipos de la red del local y muestra las básculas que contestan, con "Usar esta"). Con la IP
+ * puesta, los productos se mandan directo, sin MKPLU.
  */
 @Composable
 fun ScaleIpCard() {
@@ -1042,49 +1059,138 @@ fun ScaleIpCard() {
     var ip by remember(s.scaleIp) { mutableStateOf(s.scaleIp) }
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(ScaleSendPreview.ipResult) }
+    var scan by remember { mutableStateOf(ScaleSendPreview.scan) }
     val problem = ScaleSend.ipProblem(ip)
     val changed = ip.trim() != s.scaleIp
+    val ex = AppTheme.extra
+    val accent = MaterialTheme.colorScheme.primary
+
+    fun test(target: String) {
+        if (testing) return
+        testing = true; result = null
+        scope.launch {
+            result = runCatching { RongtaNet(target).test() }.fold({ true to "✓ Báscula conectada" }, { false to (it.message ?: RongtaNet.NO_ANSWER) })
+            testing = false
+            if (result?.first == true && app.autoScaleLabels()) app.toast(LABELS_AUTO_TEXT)
+        }
+    }
+
+    /** Guarda la IP para todos los equipos (lo mismo que escribirla y tocar Guardar). */
+    suspend fun save(value: String): Boolean = runCatching { app.repo.updateSettings { it.copy(scaleIp = value.trim()) } }
+        .onSuccess { app.toast(if (value.isBlank()) "Sin IP: se usa el archivo para MKPLU" else "IP guardada") }
+        .onFailure { app.toast(it.message ?: "No se pudo guardar") }.isSuccess
+
+    fun search() {
+        if (scan?.running == true) return
+        result = null
+        scope.launch {
+            val nets = ScaleSendPreview.scanNets?.invoke() ?: withContext(app.platform.io) { com.vitrinapos.data.ScaleScan.localSubnets() }
+            if (nets.isEmpty()) { scan = ScaleScanState(running = false, found = emptyList()); return@launch }
+            val hosts = com.vitrinapos.data.ScaleScan.hostsOf(nets)
+            scan = ScaleScanState(total = hosts.size, nets = nets.map { it.label })
+            val found = runCatching {
+                val progress: (Int, Int) -> Unit = { d, t -> scan = scan?.copy(done = d, total = t) }
+                ScaleSendPreview.scanHosts?.invoke(hosts, progress) ?: com.vitrinapos.data.ScaleScan.scan(hosts, progress = progress)
+            }.getOrDefault(emptyList())
+            scan = scan?.copy(running = false, done = hosts.size, found = found)
+        }
+    }
+
+    /** "Usar esta": pone la IP, la guarda y prueba la conexión. */
+    fun use(found: String) {
+        ip = found
+        scope.launch { if (save(found)) test(found) }
+    }
+
     AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text("Báscula en la red", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
         Text("Con su IP, Vitrina le manda los productos directo, sin MKPLU. La báscula y este equipo deben estar en la misma red (192.168.1.x).",
-            fontSize = 12.5.sp, color = AppTheme.extra.muted)
-        Spacer(Modifier.height(8.dp))
+            fontSize = 12.5.sp, color = ex.muted)
+        // Las básculas que encontró, cada una con "Usar esta".
+        scan?.found?.forEach { f ->
+            Spacer(Modifier.height(10.dp))
+            val inUse = s.scaleIp == f
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ex.okSoft).border(1.5.dp, accent, RoundedCornerShape(14.dp)).padding(12.dp)) {
+                Text("✓ Encontré una báscula", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Text("Merkato / Rongta · $f", fontSize = 12.5.sp, color = ex.muted)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { use(f) }, enabled = !inUse, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(42.dp)) {
+                    Text(if (inUse) "En uso" else "Usar esta", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         // El campo de la IP resaltado (antes se perdía entre lo blanco de la tarjeta).
-        val accent = androidx.compose.material3.MaterialTheme.colorScheme.primary
         Column(Modifier.fillMaxWidth().background(accent.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
             .border(2.dp, accent.copy(alpha = if (ip.isBlank()) 0.85f else 0.45f), RoundedCornerShape(16.dp)).padding(12.dp)) {
             Text("IP de la báscula", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp, color = accent)
-            Text("Está en el menú de red de la báscula. Ejemplo: 192.168.1.150", fontSize = 12.sp, color = AppTheme.extra.muted)
+            Text("Está en el menú de red de la báscula, o tócale \"Buscar en la red\". Ejemplo: 192.168.1.150", fontSize = 12.sp, color = ex.muted)
             Spacer(Modifier.height(6.dp))
-            com.vitrinapos.ui.components.TextInput(ip, { v -> ip = v.filter { it.isDigit() || it == '.' }.take(15); result = null }, "Escribe la IP aquí",
-                keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, placeholder = "192.168.1.150", error = problem,
-                modifier = Modifier.fillMaxWidth().background(androidx.compose.material3.MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)))
+            com.vitrinapos.ui.components.TextInput(ip, { v ->
+                ip = v.filter { it.isDigit() || it == '.' }.take(15); result = null
+                if (scan?.running == false && scan?.found.isNullOrEmpty()) scan = null
+            }, "Escribe la IP aquí", keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, placeholder = "192.168.1.150", error = problem,
+                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)))
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (changed) Button(onClick = {
-                scope.launch {
-                    runCatching { app.repo.updateSettings { it.copy(scaleIp = ip.trim()) } }
-                        .onSuccess { app.toast(if (ip.isBlank()) "Sin IP: se usa el archivo para MKPLU" else "IP guardada") }
-                        .onFailure { app.toast(it.message ?: "No se pudo guardar") }
+        val st = scan
+        val missed = st != null && !st.running && st.found.isNullOrEmpty()
+        if (st != null && missed) {
+            // No encontró: las causas más comunes, en palabras simples.
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ex.warnSoft).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                val fg = ex.warn
+                if (st.nets.isEmpty()) {
+                    Text("Este equipo no está en una red Wi-Fi o de cable", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = fg)
+                    Text("· Conéctalo al Wi-Fi del negocio (no a los datos) o al cable del router, y busca otra vez.", fontSize = 12.5.sp, color = fg, lineHeight = 18.sp)
+                } else {
+                    Text("No encontré ninguna báscula en ${st.netsText}.", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = fg)
+                    listOf(
+                        "¿Está encendida y conectada (cable o Wi-Fi)?",
+                        "¿Este equipo está en el mismo Wi-Fi? (no en datos ni en la red de invitados)",
+                        "Algunos routers no dejan que los equipos del Wi-Fi se hablen (\"aislamiento\"): pídele al técnico que lo quite.",
+                        "Mira la IP en el menú de red de la báscula y escríbela arriba.",
+                    ).forEach { Text("· $it", fontSize = 12.5.sp, color = fg, lineHeight = 18.sp) }
                 }
-            }, enabled = problem == null, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(42.dp)) { Text("Guardar", fontWeight = FontWeight.Bold) }
-            OutlinedButton(onClick = {
-                if (testing) return@OutlinedButton
-                testing = true; result = null
-                scope.launch {
-                    result = runCatching { RongtaNet(ip.trim()).test() }.fold({ true to "✓ Báscula conectada" }, { false to (it.message ?: RongtaNet.NO_ANSWER) })
-                    testing = false
-                    if (result?.first == true && app.autoScaleLabels()) app.toast(LABELS_AUTO_TEXT)
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = ::search, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(42.dp)) {
+                Text("Buscar otra vez", fontWeight = FontWeight.Bold)
+            }
+        }
+        if (changed) {
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { scope.launch { save(ip) } }, enabled = problem == null, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().height(42.dp)) {
+                Text("Guardar", fontWeight = FontWeight.Bold)
+            }
+        }
+        if (!missed) {
+            Spacer(Modifier.height(8.dp))
+            val running = st?.running == true
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { test(ip.trim()) }, enabled = ip.isNotBlank() && problem == null && !testing && !running, shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(if (testing) "Probando…" else "Probar conexión", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
-            }, enabled = ip.isNotBlank() && problem == null && !testing, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(42.dp)) {
-                Text(if (testing) "Probando…" else "Probar conexión", fontWeight = FontWeight.Bold, maxLines = 1)
+                if (st?.found?.isNotEmpty() == true) OutlinedButton(onClick = ::search, shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).height(42.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("Buscar otra vez", fontWeight = FontWeight.Bold, maxLines = 1)
+                } else Button(onClick = ::search, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).height(42.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(if (running) "Buscando…" else "Buscar en la red", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            if (st != null && running) {
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.LinearProgressIndicator(progress = { if (st.total > 0) st.done / st.total.toFloat() else 0f },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(9.dp)))
+                Spacer(Modifier.height(6.dp))
+                Text("Buscando en ${st.netsText} · ${st.done} de ${st.total}", fontSize = 12.5.sp, color = ex.muted)
             }
         }
         result?.let { (ok, msg) ->
             Spacer(Modifier.height(8.dp))
-            Text(msg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (ok) AppTheme.extra.ok else AppTheme.extra.danger,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ok) AppTheme.extra.okSoft else AppTheme.extra.dangerSoft)
+            Text(msg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (ok) ex.ok else ex.danger,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ok) ex.okSoft else ex.dangerSoft)
                     .padding(horizontal = 12.dp, vertical = 8.dp))
         }
     }

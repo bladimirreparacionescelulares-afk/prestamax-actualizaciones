@@ -462,3 +462,107 @@ class RongtaNet(
         readTable(s, progress).mapNotNull { r -> r?.let { Rongta.parseRecord(it, 0) } }
     }
 }
+
+/**
+ * "Buscar en la red": encuentra las básculas Merkato/Rongta de la red del local sin saber su IP. A cada equipo de la red
+ * de este equipo (192.168.1.1 a .254) se le manda la trama de abrir sesión al puerto 5001 (UDP, una por una, sin
+ * multicast ni broadcast) y solo cuenta como báscula la que contesta como báscula ([Rongta.isOpenReply]). A las que
+ * contestan se les cierra la sesión enseguida. Dos vueltas con 1 segundo de espera: tarda unos 4 segundos.
+ */
+object ScaleScan {
+    /** Una red de este equipo: los 3 primeros números ("192.168.1") y su propia IP en ella. */
+    data class Subnet(val prefix: String, val own: String) {
+        val label get() = "$prefix.x"
+    }
+
+    /** Lo que encontró: en qué redes buscó ([nets] vacío = este equipo no está en una red del local) y las IP de las básculas. */
+    data class Result(val nets: List<String>, val found: List<String>)
+
+    /** Cuántas redes /24 se buscan como mucho (así no tarda de más si el equipo tiene varias). */
+    const val MAX_NETS = 3
+
+    /** Las interfaces que no son la red del local: datos del celular, VPN, máquinas virtuales. */
+    private val skipNames = listOf("rmnet", "ccmni", "pdp", "wwan", "clat", "v4-", "tun", "ppp", "dummy", "docker", "veth", "br-", "virbr", "vmnet", "vboxnet", "utun", "zt", "tailscale", "wg")
+
+    /** Una dirección del local: 10.x, 172.16 a 172.31 o 192.168.x. */
+    fun isPrivate(b: ByteArray): Boolean {
+        val a = b[0].toInt() and 0xFF; val c = b[1].toInt() and 0xFF
+        return a == 10 || (a == 172 && c in 16..31) || (a == 192 && c == 168)
+    }
+
+    /**
+     * Las redes de este equipo: cada dirección IPv4 del local de una interfaz encendida (sin la de él mismo, las 169.254 ni
+     * las de datos o VPN). Se busca en su /24 (aunque la red sea más grande, solo la parte de este equipo).
+     */
+    fun localSubnets(): List<Subnet> = try {
+        java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { runCatching { it.isUp && !it.isLoopback && !it.isVirtual }.getOrDefault(false) }
+            .filter { ni -> skipNames.none { ni.name.lowercase().startsWith(it) } }
+            .flatMap { ni -> ni.interfaceAddresses.mapNotNull { it.address as? java.net.Inet4Address } }
+            .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress && isPrivate(it.address) }
+            .map { a -> val b = a.address.map { it.toInt() and 0xFF }; Subnet("${b[0]}.${b[1]}.${b[2]}", a.hostAddress) }
+            .distinctBy { it.prefix }.take(MAX_NETS)
+    } catch (_: Exception) { emptyList() }
+
+    /** Los equipos de esas redes: del .1 al .254 de cada una, sin este equipo. */
+    fun hostsOf(nets: List<Subnet>): List<String> = nets.flatMap { n -> (1..254).map { "${n.prefix}.$it" }.filter { it != n.own } }
+
+    /** Buscar en las redes de este equipo ([localSubnets]). [progress]: cuántos van de cuántos. */
+    suspend fun find(progress: (Int, Int) -> Unit = { _, _ -> }): Result {
+        val nets = localSubnets()
+        if (nets.isEmpty()) return Result(emptyList(), emptyList())
+        return Result(nets.map { it.label }, scan(hostsOf(nets), progress = progress))
+    }
+
+    /**
+     * Pregunta a cada uno de [hosts] si es una báscula: la trama de abrir sesión al [port], de a 8 cada 40 ms (para no
+     * ahogar el Wi-Fi), y espera [timeoutMs] las respuestas; [passes] vueltas (la segunda solo a los que no contestaron).
+     * Un solo socket recibe las respuestas de cualquiera; cuenta la que viene de uno de [hosts] y contesta como báscula. A
+     * las básculas encontradas se les cierra la sesión. Devuelve sus IP en el orden de [hosts].
+     */
+    suspend fun scan(
+        hosts: List<String>, port: Int = Rongta.PORT, timeoutMs: Int = 1000, passes: Int = 2, now: () -> IntArray = RongtaNet::localNow,
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ): List<String> = withContext(Dispatchers.IO) {
+        val addrs = hosts.mapNotNull { h -> runCatching { InetAddress.getByName(h) }.getOrNull() }
+        val wanted = addrs.toSet()
+        val found = java.util.concurrent.ConcurrentHashMap.newKeySet<InetAddress>()
+        val total = addrs.size
+        if (total == 0) return@withContext emptyList()
+        DatagramSocket().use { socket ->
+            socket.soTimeout = 150
+            val listening = java.util.concurrent.atomic.AtomicBoolean(true)
+            val listener = Thread {
+                val buf = ByteArray(2048)
+                while (listening.get() && !socket.isClosed) {
+                    val p = DatagramPacket(buf, buf.size)
+                    try { socket.receive(p) } catch (_: SocketTimeoutException) { continue } catch (_: Exception) { break }
+                    if (p.address in wanted && Rongta.isOpenReply(buf.copyOf(p.length))) found += p.address
+                }
+            }.apply { isDaemon = true; start() }
+            val open = Rongta.open(now())
+            var sent = 0
+            repeat(passes) { pass ->
+                addrs.chunked(8).forEach { chunk ->
+                    for (a in chunk) {
+                        if (a !in found) runCatching { socket.send(DatagramPacket(open, open.size, a, port)) }
+                        sent++
+                    }
+                    progress((sent / passes).coerceAtMost(total), total)
+                    kotlinx.coroutines.delay(40)
+                }
+                // Esperar las respuestas (se corta antes si ya contestaron todos).
+                val until = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < until && found.size < total) kotlinx.coroutines.delay(50)
+                if (pass == passes - 1) progress(total, total)
+            }
+            // Cerrar la sesión de las que contestaron (no se queda abierta en la báscula).
+            val close = Rongta.close()
+            for (a in found) runCatching { socket.send(DatagramPacket(close, close.size, a, port)) }
+            kotlinx.coroutines.delay(150)
+            listening.set(false)
+            listener.join(500)
+        }
+        addrs.filter { it in found }.map { it.hostAddress }
+    }
+}

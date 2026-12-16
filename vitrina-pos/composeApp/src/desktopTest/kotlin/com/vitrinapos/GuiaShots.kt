@@ -1,5 +1,7 @@
 package com.vitrinapos
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import com.vitrinapos.ui.screens.addByCode
 
 import androidx.compose.foundation.layout.Box
@@ -222,7 +224,7 @@ class GuiaShots {
     }
 
     /** 4.9: Escanear y crear (el celular con un producto del catálogo Vitrina y la computadora con el lector y la lista). */
-    /** 5.7 · La báscula no guardó un producto (al comprobar) y "¿Es el mismo producto?" al traer de la báscula. */
+    /** 5.7 · La báscula no guardó un producto (al comprobar), "¿Es el mismo producto?" al traer y "Buscar en la red". */
     private fun basculaVerificar() {
         val s = BasculaEnvioShots.sample("guia-bascula-verificar")
         val g = s.g
@@ -236,6 +238,13 @@ class GuiaShots {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             com.vitrinapos.ui.screens.ScaleSendPreview.importFile = BasculaEnvioShots.twinFile()
             shoot(g, "bascula-mismo-producto-celular", 412, 900, 150..750, frames = 60) { a -> send(a) }
+            // "Buscar en la red": encontró la báscula, con "Usar esta".
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            runBlocking { g.repo.updateSettings { it.copy(scaleIp = "") } }
+            com.vitrinapos.ui.screens.ScaleSendPreview.scan = com.vitrinapos.ui.screens.ScaleScanState(running = false, done = 254, nets = listOf("192.168.1.x"), found = listOf("192.168.1.25"))
+            bare(g, "bascula-buscar-celular", 412, 520) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) { com.vitrinapos.ui.screens.ScaleIpCard() }
+            }
         } finally {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             g.repo.close()
