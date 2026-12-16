@@ -253,36 +253,27 @@ internal fun RemoveLotSheet(lot: ProductLot, product: Product?, onDismiss: () ->
     var qty by remember { mutableStateOf(lot.qty.fmtQty()) }
     val q = qty.replace(',', '.').toDoubleOrNull()
     val sym = app.settings.currencySymbol
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier.fillMaxWidth().widthIn(max = 600.dp).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(MaterialTheme.colorScheme.surface)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                    .verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
-                Text("${product?.fullName ?: ""} · lote ${lot.lot}", fontSize = 18.sp, fontWeight = FontWeight.Black)
-                Text("${expiryText(lot.expiresAt).replaceFirstChar { it.uppercase() }} · quedan ${lot.qty.fmtQty()} und · ${Money.format(Math.round(lot.qty * (product?.cost ?: 0)), sym)} al costo",
-                    fontSize = 13.sp, color = expiryColor(lot.expiresAt))
-                OutChoice("🗑", "Sacar del inventario", "Queda como merma por vencimiento (sale en el reporte de mermas)", !toSupplier, AppTheme.extra.danger) { toSupplier = false }
-                OutChoice("↩", "Devolver al proveedor", "Sale del inventario y queda anotado como devolución" + (lot.supplierName.takeIf { it.isNotBlank() }?.let { " a $it" } ?: ""), toSupplier, Blue) { toSupplier = true }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextInput(qty, { qty = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(9) }, "Unidades", Modifier.weight(1f),
-                        keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, error = if ((q ?: 0.0) > lot.qty + 1e-9) "Hay ${lot.qty.fmtQty()}" else null)
-                    TextInput(note, { note = it.take(100) }, "Nota", Modifier.weight(2f), placeholder = "Retirado del estante")
+    com.vitrinapos.ui.components.SheetDialog(onDismiss, spacing = 10.dp, tag = "hoja-sacar-lote", footer = {
+        Button(
+            onClick = {
+                scope.launch {
+                    runCatching { app.repo.removeLot(lot.id, q ?: 0.0, toSupplier, note) }
+                        .onSuccess { app.toast(if (toSupplier) "Devuelto al proveedor" else "Sacado del inventario"); onDismiss() }
+                        .onFailure { app.toast(it.message ?: "No se pudo") }
                 }
-                Button(
-                    onClick = {
-                        scope.launch {
-                            runCatching { app.repo.removeLot(lot.id, q ?: 0.0, toSupplier, note) }
-                                .onSuccess { app.toast(if (toSupplier) "Devuelto al proveedor" else "Sacado del inventario"); onDismiss() }
-                                .onFailure { app.toast(it.message ?: "No se pudo") }
-                        }
-                    },
-                    enabled = (q ?: 0.0) > 0 && (q ?: 0.0) <= lot.qty + 1e-9, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
-                ) { Text("Confirmar", fontWeight = FontWeight.Bold) }
-            }
+            },
+            enabled = (q ?: 0.0) > 0 && (q ?: 0.0) <= lot.qty + 1e-9, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+        ) { Text("Confirmar", fontWeight = FontWeight.Bold) }
+    }) {
+        Text("${product?.fullName ?: ""} · lote ${lot.lot}", fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text("${expiryText(lot.expiresAt).replaceFirstChar { it.uppercase() }} · quedan ${lot.qty.fmtQty()} und · ${Money.format(Math.round(lot.qty * (product?.cost ?: 0)), sym)} al costo",
+            fontSize = 13.sp, color = expiryColor(lot.expiresAt))
+        OutChoice("🗑", "Sacar del inventario", "Queda como merma por vencimiento (sale en el reporte de mermas)", !toSupplier, AppTheme.extra.danger) { toSupplier = false }
+        OutChoice("↩", "Devolver al proveedor", "Sale del inventario y queda anotado como devolución" + (lot.supplierName.takeIf { it.isNotBlank() }?.let { " a $it" } ?: ""), toSupplier, Blue) { toSupplier = true }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextInput(qty, { qty = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(9) }, "Unidades", Modifier.weight(1f),
+                keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, error = if ((q ?: 0.0) > lot.qty + 1e-9) "Hay ${lot.qty.fmtQty()}" else null)
+            TextInput(note, { note = it.take(100) }, "Nota", Modifier.weight(2f), placeholder = "Retirado del estante")
         }
     }
 }
@@ -319,48 +310,39 @@ internal fun EquivalentsSheet(p: Product, all: List<Product>, onAdd: (Product) -
     val list = equivalents(p, all)
     val inStock = { o: Product -> o.trackStock == 0L || o.stock > 0 }
     val cheaper = list.filter { it.id != p.id && inStock(it) && it.price < p.price }.minByOrNull { it.price }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier.fillMaxWidth().widthIn(max = 600.dp).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(MaterialTheme.colorScheme.surface)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                    .verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
-                Text("Equivalentes de ${p.fullName}", fontSize = 18.sp, fontWeight = FontWeight.Black)
-                Text("Mismo principio activo y concentración: ${listOf(p.activeIngredient, p.strength).filter { it.isNotBlank() }.joinToString(" ")}", fontSize = 13.sp, color = AppTheme.extra.muted)
-                if (list.size <= 1) Text("No hay otros productos con el mismo principio activo. Escríbelo en la ficha de cada uno para que aparezcan aquí.", fontSize = 13.sp, color = AppTheme.extra.muted)
-                list.forEachIndexed { i, o ->
-                    if (i > 0) HorizontalDivider(color = AppTheme.extra.line)
-                    val ok = inStock(o)
-                    Row(Modifier.fillMaxWidth().clickable(enabled = ok) { onAdd(o); onDismiss() }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        com.vitrinapos.ui.components.ProductImage(o.imagePath, o.name, Modifier.size(42.dp), textSize = 14)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(o.fullName, fontWeight = FontWeight.Bold, color = if (ok) Color.Unspecified else AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                Spacer(Modifier.width(6.dp))
-                                when {
-                                    o.id == p.id -> Chip("el que pidió", Blue)
-                                    ok && o.price < p.price -> Chip("ahorra ${Money.plain(p.price - o.price).substringBefore('.')}", AppTheme.extra.ok)
-                                }
-                            }
-                            Text(if (!ok) "Agotado" else listOf(o.lab, "${o.stock.fmtQty()} ${o.unit}").filter { it.isNotBlank() }.joinToString(" · "),
-                                fontSize = 12.5.sp, color = if (ok) AppTheme.extra.muted else AppTheme.extra.danger)
+    com.vitrinapos.ui.components.SheetDialog(onDismiss, spacing = 6.dp, tag = "hoja-equivalentes", footer = {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { onAdd(p); onDismiss() }, enabled = inStock(p), modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Agregar ${p.name.split(' ').first()}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (cheaper != null) Button(onClick = { onAdd(cheaper); onDismiss() }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Agregar el genérico", fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 17.sp)
+            }
+        }
+        if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) TextButton(onClick = { onDismiss(); app.open(Screen.ProductForm(p.id)) }, Modifier.fillMaxWidth()) { Text("Editar el producto") }
+    }) {
+        Text("Equivalentes de ${p.fullName}", fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text("Mismo principio activo y concentración: ${listOf(p.activeIngredient, p.strength).filter { it.isNotBlank() }.joinToString(" ")}", fontSize = 13.sp, color = AppTheme.extra.muted)
+        if (list.size <= 1) Text("No hay otros productos con el mismo principio activo. Escríbelo en la ficha de cada uno para que aparezcan aquí.", fontSize = 13.sp, color = AppTheme.extra.muted)
+        list.forEachIndexed { i, o ->
+            if (i > 0) HorizontalDivider(color = AppTheme.extra.line)
+            val ok = inStock(o)
+            Row(Modifier.fillMaxWidth().clickable(enabled = ok) { onAdd(o); onDismiss() }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                com.vitrinapos.ui.components.ProductImage(o.imagePath, o.name, Modifier.size(42.dp), textSize = 14)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(o.fullName, fontWeight = FontWeight.Bold, color = if (ok) Color.Unspecified else AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Spacer(Modifier.width(6.dp))
+                        when {
+                            o.id == p.id -> Chip("el que pidió", Blue)
+                            ok && o.price < p.price -> Chip("ahorra ${Money.plain(p.price - o.price).substringBefore('.')}", AppTheme.extra.ok)
                         }
-                        Text(Money.plain(o.price), fontWeight = FontWeight.Bold, color = if (ok) Color.Unspecified else AppTheme.extra.muted)
                     }
+                    Text(if (!ok) "Agotado" else listOf(o.lab, "${o.stock.fmtQty()} ${o.unit}").filter { it.isNotBlank() }.joinToString(" · "),
+                        fontSize = 12.5.sp, color = if (ok) AppTheme.extra.muted else AppTheme.extra.danger)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    OutlinedButton(onClick = { onAdd(p); onDismiss() }, enabled = inStock(p), modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text("Agregar ${p.name.split(' ').first()}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (cheaper != null) Button(onClick = { onAdd(cheaper); onDismiss() }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text("Agregar el genérico", fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 17.sp)
-                    }
-                }
-                if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) TextButton(onClick = { onDismiss(); app.open(Screen.ProductForm(p.id)) }, Modifier.fillMaxWidth()) { Text("Editar el producto") }
+                Text(Money.plain(o.price), fontWeight = FontWeight.Bold, color = if (ok) Color.Unspecified else AppTheme.extra.muted)
             }
         }
     }

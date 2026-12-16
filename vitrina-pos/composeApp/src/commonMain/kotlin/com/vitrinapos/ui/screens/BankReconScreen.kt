@@ -341,13 +341,7 @@ private fun ReconEntryDialog(accountId: Long, r: ReconMatch, onDismiss: () -> Un
     var note by remember { mutableStateOf(line.text.ifBlank { if (income) "Entrada del banco" else "Cargo del banco" }) }
     var category by remember { mutableStateOf<String?>(if (income) null else cats.firstOrNull { it.contains("banc", true) }) }
     var busy by remember { mutableStateOf(false) }
-    Sheet(onDismiss) {
-        Text(if (income) "Anotar como entrada" else "Anotar como gasto", style = MaterialTheme.typography.titleLarge)
-        Text("${Time.longDate(line.date)} · ${Money.format(kotlin.math.abs(line.amount), sym)}", fontWeight = FontWeight.SemiBold)
-        TextInput(note, { note = it.take(120) }, if (income) "¿De qué es?" else "¿Qué fue?")
-        if (!income) DropdownField("Categoría", category, cats, { it }, { category = it }, noneLabel = "Sin clasificar")
-        Text(if (income) "Entra al banco con la fecha del estado de cuenta (no es una venta)." else "Sale del banco con la fecha del estado de cuenta y queda en los gastos del mes.",
-            fontSize = 12.sp, color = AppTheme.extra.muted)
+    Sheet(onDismiss, footer = {
         Button(
             onClick = {
                 busy = true
@@ -361,6 +355,13 @@ private fun ReconEntryDialog(accountId: Long, r: ReconMatch, onDismiss: () -> Un
             enabled = !busy && note.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
         ) { Text(if (income) "Anotar entrada" else "Anotar gasto", fontWeight = FontWeight.Bold) }
         TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+    }) {
+        Text(if (income) "Anotar como entrada" else "Anotar como gasto", style = MaterialTheme.typography.titleLarge)
+        Text("${Time.longDate(line.date)} · ${Money.format(kotlin.math.abs(line.amount), sym)}", fontWeight = FontWeight.SemiBold)
+        TextInput(note, { note = it.take(120) }, if (income) "¿De qué es?" else "¿Qué fue?")
+        if (!income) DropdownField("Categoría", category, cats, { it }, { category = it }, noneLabel = "Sin clasificar")
+        Text(if (income) "Entra al banco con la fecha del estado de cuenta (no es una venta)." else "Sale del banco con la fecha del estado de cuenta y queda en los gastos del mes.",
+            fontSize = 12.sp, color = AppTheme.extra.muted)
     }
 }
 

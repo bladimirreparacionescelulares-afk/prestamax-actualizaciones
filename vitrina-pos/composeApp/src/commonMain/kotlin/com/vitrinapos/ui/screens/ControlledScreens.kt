@@ -126,47 +126,38 @@ internal fun ControlledSheet(what: String, onDismiss: () -> Unit) {
         runCatching { Time.startOfDay(kotlinx.datetime.LocalDate(y.toInt(), m.toInt(), d.toInt())) }.getOrNull()
     }
     val draft = ControlledRx(patient.trim(), cedula.trim(), doctor.trim(), exequatur.trim(), number.trim(), parsedDate, kept)
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier.fillMaxWidth().widthIn(max = 600.dp).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(MaterialTheme.colorScheme.surface)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                    .verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
-                Text("Receta de medicamento controlado", fontSize = 18.sp, fontWeight = FontWeight.Black)
-                Text("$what · queda en el libro de controlados", fontSize = 13.sp, color = AppTheme.extra.muted)
-                Label("PACIENTE")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextInput(patient, { patient = it.take(80) }, "Nombre", Modifier.weight(1.4f))
-                    TextInput(cedula, { cedula = it.filter { c -> c.isDigit() || c == '-' }.take(13) }, "Cédula", Modifier.weight(1f), keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
+    com.vitrinapos.ui.components.SheetDialog(onDismiss, spacing = 8.dp, tag = "hoja-controlado", footer = {
+        Controlled.missing(draft)?.let { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.warn) }
+        Button(
+            onClick = { app.cartRx = draft; onDismiss() },
+            enabled = Controlled.missing(draft) == null && parsedDate != null, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+        ) { Text("Guardar y seguir cobrando", fontWeight = FontWeight.Bold) }
+    }) {
+        Text("Receta de medicamento controlado", fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text("$what · queda en el libro de controlados", fontSize = 13.sp, color = AppTheme.extra.muted)
+        Label("PACIENTE")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextInput(patient, { patient = it.take(80) }, "Nombre", Modifier.weight(1.4f))
+            TextInput(cedula, { cedula = it.filter { c -> c.isDigit() || c == '-' }.take(13) }, "Cédula", Modifier.weight(1f), keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
+        }
+        Label("MÉDICO")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextInput(doctor, { doctor = it.take(80) }, "Nombre", Modifier.weight(1.4f))
+            TextInput(exequatur, { exequatur = it.take(20) }, "Exequátur", Modifier.weight(1f))
+        }
+        Label("RECETA")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextInput(number, { number = it.take(30) }, "Número de receta", Modifier.weight(1f))
+            TextInput(date, { date = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Fecha de la receta", Modifier.weight(1f),
+                keyboard = androidx.compose.ui.text.input.KeyboardType.Number, error = if (parsedDate == null) "dd/mm/aaaa" else null)
+        }
+        AppCard(onClick = { kept = !kept }, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Me quedo con la receta original", fontWeight = FontWeight.SemiBold)
+                    Text("Se archiva con el libro", fontSize = 12.sp, color = AppTheme.extra.muted)
                 }
-                Label("MÉDICO")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextInput(doctor, { doctor = it.take(80) }, "Nombre", Modifier.weight(1.4f))
-                    TextInput(exequatur, { exequatur = it.take(20) }, "Exequátur", Modifier.weight(1f))
-                }
-                Label("RECETA")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextInput(number, { number = it.take(30) }, "Número de receta", Modifier.weight(1f))
-                    TextInput(date, { date = it.filter { c -> c.isDigit() || c == '/' }.take(10) }, "Fecha de la receta", Modifier.weight(1f),
-                        keyboard = androidx.compose.ui.text.input.KeyboardType.Number, error = if (parsedDate == null) "dd/mm/aaaa" else null)
-                }
-                AppCard(onClick = { kept = !kept }, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Me quedo con la receta original", fontWeight = FontWeight.SemiBold)
-                            Text("Se archiva con el libro", fontSize = 12.sp, color = AppTheme.extra.muted)
-                        }
-                        Switch(kept, { kept = it })
-                    }
-                }
-                Controlled.missing(draft)?.let { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.warn) }
-                Button(
-                    onClick = { app.cartRx = draft; onDismiss() },
-                    enabled = Controlled.missing(draft) == null && parsedDate != null, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
-                ) { Text("Guardar y seguir cobrando", fontWeight = FontWeight.Bold) }
+                Switch(kept, { kept = it })
             }
         }
     }

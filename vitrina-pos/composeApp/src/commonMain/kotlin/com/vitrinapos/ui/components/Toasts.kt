@@ -40,6 +40,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.offset
 import kotlinx.coroutines.launch
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import com.vitrinapos.ui.theme.AppTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -139,3 +155,37 @@ private fun ToastPill(data: SnackbarData) {
         }
     }
 }
+
+/**
+ * "Guardando…": una pastilla chiquita y neutra arriba al centro, debajo del aviso que haya (va en la misma columna que
+ * [ToastHost]). Sale solo si guardar en la nube tarda más de [delayMs] (lo rápido nunca parpadea) y, una vez a la vista,
+ * se queda un momento para que no titile. No recibe toques: lo de debajo se sigue tocando, y nunca tapa "Cobrar".
+ */
+@Composable
+fun SavingPill(working: kotlinx.coroutines.flow.StateFlow<Int>, delayMs: Long = SAVING_DELAY_MS) {
+    val n by working.collectAsState()
+    val busy = n > 0
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        if (busy) { if (!show) { kotlinx.coroutines.delay(delayMs); show = true } }
+        else if (show) { kotlinx.coroutines.delay(400); show = false }
+    }
+    AnimatedVisibility(show, enter = fadeIn(tween(150)), exit = fadeOut(tween(200))) {
+        val ex = AppTheme.extra
+        // Sin Surface ni nada que se pueda tocar: así no se queda con los toques.
+        Row(
+            Modifier.padding(top = 6.dp).shadow(3.dp, RoundedCornerShape(99.dp)).clip(RoundedCornerShape(99.dp))
+                .background(MaterialTheme.colorScheme.surface).border(1.dp, ex.line, RoundedCornerShape(99.dp))
+                .padding(horizontal = 12.dp, vertical = 5.dp)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("guardando"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(11.dp), strokeWidth = 1.5.dp, color = ex.muted)
+            Spacer(Modifier.width(7.dp))
+            Text("Guardando…", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ex.muted)
+        }
+    }
+}
+
+/** Lo que tiene que tardar algo en guardarse para que salga "Guardando…". */
+const val SAVING_DELAY_MS = 600L

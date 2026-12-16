@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -356,90 +357,80 @@ fun WeighDialog() {
         if (!manual && canAdd && fresh && ui.settle > 0) { kotlinx.coroutines.delay(app.weighAutoMs); add() }
     }
 
-    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val phone = maxWidth < 600.dp
-            Box(
-                Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { close() },
-                contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center,
-            ) {
-                Column(
-                    Modifier.then(if (phone) Modifier.fillMaxWidth() else Modifier.width(460.dp))
-                        .clip(if (phone) RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp) else RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable(remember { MutableInteractionSource() }, null) {}
-                        .imePadding()
-                        .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 22.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        Text("${Money.format(p.price, sym)}/$unit", fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                    }
-                    if (manual) {
-                        Spacer(Modifier.height(14.dp))
-                        TextInput(typed, { v -> typed = v.filter { it.isDigit() || it == '.' || it == ',' }.take(8) }, "Peso en ${Scale.unitName(unit)}s",
-                            keyboard = KeyboardType.Decimal, placeholder = "0.000")
-                    } else {
-                        val shown = when {
-                            failed || calc == null -> "—"
-                            calc.state == LiveScale.State.MOTION && calc.gross == 0.0 -> "—"
-                            else -> Scale.fmt3(calc.net.coerceAtLeast(0.0))
-                        }
-                        Box(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
-                            if (failed) NoWeight("Sin respuesta", "Revisa el cable y que esté encendida, o escribe el peso.", AppTheme.extra.muted, size = 24, center = true)
-                            else BigWeight(shown, unit, if (phone) 60 else 64, if (canAdd) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted, unitAlpha = 1f)
-                        }
-                    }
-                    // Lo que pasa ahora, con su punto de color.
-                    val ok = AppTheme.extra.ok
-                    val (msg, color) = when {
-                        manual -> (if (belowMin) "Mínimo ${Scale.fmt3(p.weighMin)} $unit para vender" else "Escribe el peso y toca Agregar") to (if (belowMin) AppTheme.extra.warn else AppTheme.extra.muted)
-                        failed -> "La báscula no responde" to AppTheme.extra.danger
-                        ui.status == LiveScaleService.Status.CONNECTING -> "Conectando con la báscula…" to AppTheme.extra.warn
-                        ui.keyboard && ui.reading == null -> "Pon el producto y pulsa enviar en la báscula" to AppTheme.extra.warn
-                        verdict is Weigh.Verdict.Ok -> (if (fresh) "Quieto · se agrega solo" else "Quieto · toca Agregar") to ok
-                        verdict is Weigh.Verdict.Moving -> "Moviéndose… espera" to AppTheme.extra.warn
-                        verdict is Weigh.Verdict.BelowMin -> "Mínimo ${Scale.fmt3(verdict.min)} $unit para vender" to AppTheme.extra.warn
-                        verdict is Weigh.Verdict.Over -> "Pasó la capacidad de la báscula" to AppTheme.extra.danger
-                        else -> "Pon el producto en la báscula" to AppTheme.extra.warn
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        if (!manual) { Dot(if (color == ok) DotOk else color); Spacer(Modifier.width(7.dp)) }
-                        Text(msg, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Surface(shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, AppTheme.extra.line), color = MaterialTheme.colorScheme.surface) {
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            if (!manual && calc != null) {
-                                BreakRow("Peso en la báscula", "${Scale.fmt3(calc.gross.coerceAtLeast(0.0))} $unit")
-                                if (calc.tare > 0) {
-                                    val what = when (calc.tareFrom) { Weigh.TareFrom.MANUAL -> "a mano"; Weigh.TareFrom.PRODUCT -> "funda"; else -> "envase" }
-                                    BreakRow("Tara ($what)", "−${Scale.fmt3(calc.tare)} $unit")
-                                }
-                            } else if (manual && typedW != null) BreakRow("Peso escrito", "${Scale.fmt3(typedW)} $unit")
-                            else BreakRow("Peso en la báscula", "—")
-                            BreakRow("A cobrar", if (weight != null && weight > 0) Money.format(Weigh.price(weight, p.price), sym) else "—", strong = true, last = true)
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val shape = RoundedCornerShape(14.dp)
-                        val line = BorderStroke(1.5.dp, AppTheme.extra.line)
-                        OutlinedButton(onClick = { manual = !manual }, shape = shape, border = line, modifier = Modifier.weight(1.25f).height(48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text(if (manual) "Usar báscula" else "Escribir peso", fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                        }
-                        OutlinedButton(onClick = { app.toast(app.liveScale.tareNow()) }, enabled = !manual && ui.live, shape = shape, border = line,
-                            modifier = Modifier.weight(1f).height(48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text(if (ui.tare > 0) "Sin tara" else "Tara", fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                        }
-                        Button(onClick = { add() }, enabled = canAdd, shape = shape, modifier = Modifier.weight(1f).height(48.dp), contentPadding = PaddingValues(horizontal = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
-                            Text("Agregar", fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                        }
-                    }
-                    if (failed) TextButton(onClick = { app.liveScale.restart(app.settingsNow) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("⟳ Reintentar con la báscula") }
+    // En el celular, hoja de abajo (encima de la barra de gestos y del teclado); en la computadora, ventana al centro.
+    // Los botones (Escribir peso, Tara, Agregar) quedan fijos abajo; lo de arriba se desliza si no cabe.
+    com.vitrinapos.ui.components.SheetDialog(
+        ::close, centerWhenWide = true, wideWidth = 460.dp, corner = 24.dp, handle = false, spacing = 0.dp,
+        padding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 22.dp), tag = "ventana-pesar",
+        footer = {
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val shape = RoundedCornerShape(14.dp)
+                val line = BorderStroke(1.5.dp, AppTheme.extra.line)
+                OutlinedButton(onClick = { manual = !manual }, shape = shape, border = line, modifier = Modifier.weight(1.25f).height(48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text(if (manual) "Usar báscula" else "Escribir peso", fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
+                OutlinedButton(onClick = { app.toast(app.liveScale.tareNow()) }, enabled = !manual && ui.live, shape = shape, border = line,
+                    modifier = Modifier.weight(1f).height(48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text(if (ui.tare > 0) "Sin tara" else "Tara", fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+                Button(onClick = { add() }, enabled = canAdd, shape = shape, modifier = Modifier.weight(1f).height(48.dp).then(Modifier.testTag("pesar-agregar")), contentPadding = PaddingValues(horizontal = 6.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
+                    Text("Agregar", fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+            }
+            if (failed) TextButton(onClick = { app.liveScale.restart(app.settingsNow) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("⟳ Reintentar con la báscula") }
+        },
+    ) { phone ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(p.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Text("${Money.format(p.price, sym)}/$unit", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+        }
+        if (manual) {
+            Spacer(Modifier.height(14.dp))
+            TextInput(typed, { v -> typed = v.filter { it.isDigit() || it == '.' || it == ',' }.take(8) }, "Peso en ${Scale.unitName(unit)}s",
+                keyboard = KeyboardType.Decimal, placeholder = "0.000")
+        } else {
+            val shown = when {
+                failed || calc == null -> "—"
+                calc.state == LiveScale.State.MOTION && calc.gross == 0.0 -> "—"
+                else -> Scale.fmt3(calc.net.coerceAtLeast(0.0))
+            }
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 64.dp), contentAlignment = Alignment.Center) {
+                if (failed) NoWeight("Sin respuesta", "Revisa el cable y que esté encendida, o escribe el peso.", AppTheme.extra.muted, size = 24, center = true)
+                else BigWeight(shown, unit, if (phone) 60 else 64, if (canAdd) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted, unitAlpha = 1f)
+            }
+        }
+        // Lo que pasa ahora, con su punto de color.
+        val ok = AppTheme.extra.ok
+        val (msg, color) = when {
+            manual -> (if (belowMin) "Mínimo ${Scale.fmt3(p.weighMin)} $unit para vender" else "Escribe el peso y toca Agregar") to (if (belowMin) AppTheme.extra.warn else AppTheme.extra.muted)
+            failed -> "La báscula no responde" to AppTheme.extra.danger
+            ui.status == LiveScaleService.Status.CONNECTING -> "Conectando con la báscula…" to AppTheme.extra.warn
+            ui.keyboard && ui.reading == null -> "Pon el producto y pulsa enviar en la báscula" to AppTheme.extra.warn
+            verdict is Weigh.Verdict.Ok -> (if (fresh) "Quieto · se agrega solo" else "Quieto · toca Agregar") to ok
+            verdict is Weigh.Verdict.Moving -> "Moviéndose… espera" to AppTheme.extra.warn
+            verdict is Weigh.Verdict.BelowMin -> "Mínimo ${Scale.fmt3(verdict.min)} $unit para vender" to AppTheme.extra.warn
+            verdict is Weigh.Verdict.Over -> "Pasó la capacidad de la báscula" to AppTheme.extra.danger
+            else -> "Pon el producto en la báscula" to AppTheme.extra.warn
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (!manual) { Dot(if (color == ok) DotOk else color); Spacer(Modifier.width(7.dp)) }
+            Text(msg, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center)
+        }
+        Spacer(Modifier.height(14.dp))
+        Surface(shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, AppTheme.extra.line), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                if (!manual && calc != null) {
+                    BreakRow("Peso en la báscula", "${Scale.fmt3(calc.gross.coerceAtLeast(0.0))} $unit")
+                    if (calc.tare > 0) {
+                        val what = when (calc.tareFrom) { Weigh.TareFrom.MANUAL -> "a mano"; Weigh.TareFrom.PRODUCT -> "funda"; else -> "envase" }
+                        BreakRow("Tara ($what)", "−${Scale.fmt3(calc.tare)} $unit")
+                    }
+                } else if (manual && typedW != null) BreakRow("Peso escrito", "${Scale.fmt3(typedW)} $unit")
+                else BreakRow("Peso en la báscula", "—")
+                BreakRow("A cobrar", if (weight != null && weight > 0) Money.format(Weigh.price(weight, p.price), sym) else "—", strong = true, last = true)
             }
         }
     }

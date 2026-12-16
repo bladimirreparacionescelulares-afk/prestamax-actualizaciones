@@ -218,68 +218,62 @@ internal fun InsuranceSheet(total: Long, onDismiss: () -> Unit) {
     val needRx = insurer?.requireRx == 1L && !rx
     val ok = insurer != null && affiliate.isNotBlank() && auth.isNotBlank() && cov in 1..total && !needRx
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier.fillMaxWidth().widthIn(max = 600.dp).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(MaterialTheme.colorScheme.surface)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-                    .verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
-                Text("Venta con seguro", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("Pide la autorización en el portal de la ARS y copia aquí lo que te dio.", fontSize = 13.sp, color = AppTheme.extra.muted)
-                if (active.isEmpty()) {
-                    Text("Todavía no hay ARS. Agrégalas en Configuración → Seguros (ARS).", color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold)
-                    if (app.can(com.vitrinapos.data.Permission.SETTINGS)) Button(onClick = { onDismiss(); app.open(Screen.SettingsSection("seguros")) }, Modifier.fillMaxWidth()) { Text("Agregar ARS") }
-                    return@Column
-                }
-                Text("ARS del cliente", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    active.forEach { i ->
-                        val sel = insurer?.id == i.id
-                        Surface(
-                            onClick = { insurer = i; edited = false }, shape = RoundedCornerShape(12.dp),
-                            color = if (sel) BlueSoft else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.5.dp, if (sel) Blue else AppTheme.extra.line),
-                        ) { Text(i.name, Modifier.padding(horizontal = 12.dp, vertical = 9.dp), fontWeight = FontWeight.Bold, color = if (sel) Blue else MaterialTheme.colorScheme.onSurface) }
-                    }
-                }
-                insurer?.portalUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                    TextButton(onClick = { if (!app.platform.openUrl(url)) app.toast("No se pudo abrir el portal") }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                        Text("Abrir el portal de ${insurer?.name} ›", fontWeight = FontWeight.Bold)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextInput(affiliate, { affiliate = it.take(30) }, "Afiliado", Modifier.weight(1f))
-                    TextInput(auth, { auth = it.take(30) }, "Autorización", Modifier.weight(1f))
-                }
-                MoneyInput(covered, { covered = it; edited = true }, "Cubre la ARS (según la autorización)", error = error)
-                if (insurer != null) Text(
-                    if (meds > 0) "Sugerido: ${insurer!!.coveragePct} % de los medicamentos (${money(meds)}) = ${money(suggested)}." +
-                        (if (meds < total) " Lo que paga ITBIS no lo suele cubrir el seguro." else "")
-                    else "La venta no tiene medicamentos exentos de ITBIS: escribe lo que dice la autorización.",
-                    fontSize = 12.5.sp, color = Blue, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BlueSoft).padding(10.dp),
-                )
-                SplitBoxes(insurer?.name ?: "la ARS", cov.coerceIn(0, total), (total - cov).coerceAtLeast(0))
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { rx = !rx }) {
-                    Checkbox(rx, { rx = it })
-                    Text(if (rx) "📄 Receta recibida" + (doctor.trim().takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else "Recibí la receta",
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                }
-                if (rx) TextInput(doctor, { doctor = it.take(60) }, "Médico (opcional)")
-                if (needRx) Text("${insurer?.name} pide la receta: márcala para cobrar.", fontSize = 12.5.sp, color = AppTheme.extra.warn)
-                Button(
-                    onClick = {
-                        val i = insurer ?: return@Button
-                        app.cartInsurance = SaleInsurance(i.id, i.name, affiliate.trim(), auth.trim(), cov, rx, doctor.trim(), app.cartClient?.name ?: "")
-                        onDismiss()
-                    },
-                    enabled = ok, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
-                ) { Text("Listo · el cliente paga ${money((total - cov).coerceAtLeast(0))}", fontWeight = FontWeight.Bold) }
-                if (old != null) TextButton(onClick = { app.cartInsurance = null; onDismiss() }, Modifier.fillMaxWidth()) { Text("Quitar el seguro", color = AppTheme.extra.danger) }
+    com.vitrinapos.ui.components.SheetDialog(onDismiss, spacing = 10.dp, tag = "hoja-seguro", footer = {
+        // Sin ARS no hay nada que guardar (arriba dice cómo agregarlas).
+        if (active.isNotEmpty()) {
+            Button(
+                onClick = {
+                    val i = insurer ?: return@Button
+                    app.cartInsurance = SaleInsurance(i.id, i.name, affiliate.trim(), auth.trim(), cov, rx, doctor.trim(), app.cartClient?.name ?: "")
+                    onDismiss()
+                },
+                enabled = ok, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+            ) { Text("Listo · el cliente paga ${money((total - cov).coerceAtLeast(0))}", fontWeight = FontWeight.Bold) }
+            if (old != null) TextButton(onClick = { app.cartInsurance = null; onDismiss() }, Modifier.fillMaxWidth()) { Text("Quitar el seguro", color = AppTheme.extra.danger) }
+        }
+    }) {
+        Text("Venta con seguro", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text("Pide la autorización en el portal de la ARS y copia aquí lo que te dio.", fontSize = 13.sp, color = AppTheme.extra.muted)
+        if (active.isEmpty()) {
+            Text("Todavía no hay ARS. Agrégalas en Configuración → Seguros (ARS).", color = AppTheme.extra.warn, fontWeight = FontWeight.SemiBold)
+            if (app.can(com.vitrinapos.data.Permission.SETTINGS)) Button(onClick = { onDismiss(); app.open(Screen.SettingsSection("seguros")) }, Modifier.fillMaxWidth()) { Text("Agregar ARS") }
+            return@SheetDialog
+        }
+        Text("ARS del cliente", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            active.forEach { i ->
+                val sel = insurer?.id == i.id
+                Surface(
+                    onClick = { insurer = i; edited = false }, shape = RoundedCornerShape(12.dp),
+                    color = if (sel) BlueSoft else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.5.dp, if (sel) Blue else AppTheme.extra.line),
+                ) { Text(i.name, Modifier.padding(horizontal = 12.dp, vertical = 9.dp), fontWeight = FontWeight.Bold, color = if (sel) Blue else MaterialTheme.colorScheme.onSurface) }
             }
         }
+        insurer?.portalUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            TextButton(onClick = { if (!app.platform.openUrl(url)) app.toast("No se pudo abrir el portal") }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                Text("Abrir el portal de ${insurer?.name} ›", fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextInput(affiliate, { affiliate = it.take(30) }, "Afiliado", Modifier.weight(1f))
+            TextInput(auth, { auth = it.take(30) }, "Autorización", Modifier.weight(1f))
+        }
+        MoneyInput(covered, { covered = it; edited = true }, "Cubre la ARS (según la autorización)", error = error)
+        if (insurer != null) Text(
+            if (meds > 0) "Sugerido: ${insurer!!.coveragePct} % de los medicamentos (${money(meds)}) = ${money(suggested)}." +
+                (if (meds < total) " Lo que paga ITBIS no lo suele cubrir el seguro." else "")
+            else "La venta no tiene medicamentos exentos de ITBIS: escribe lo que dice la autorización.",
+            fontSize = 12.5.sp, color = Blue, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BlueSoft).padding(10.dp),
+        )
+        SplitBoxes(insurer?.name ?: "la ARS", cov.coerceIn(0, total), (total - cov).coerceAtLeast(0))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { rx = !rx }) {
+            Checkbox(rx, { rx = it })
+            Text(if (rx) "📄 Receta recibida" + (doctor.trim().takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") else "Recibí la receta",
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        }
+        if (rx) TextInput(doctor, { doctor = it.take(60) }, "Médico (opcional)")
+        if (needRx) Text("${insurer?.name} pide la receta: márcala para cobrar.", fontSize = 12.5.sp, color = AppTheme.extra.warn)
     }
 }
 

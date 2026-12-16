@@ -549,24 +549,16 @@ private fun MoveRow(c: TransferCheck, sym: String, onConfirm: () -> Unit, onMiss
 
 // ---------- Hojas: depositar, mover, cuenta, no llegó ----------
 
-/** Hoja de abajo en el celular y ventana al centro en la computadora. */
+/**
+ * Hoja de abajo en el celular y ventana al centro en la computadora. Lo de [footer] (el botón de guardar y "Cancelar")
+ * queda fijo abajo, siempre a la vista encima de la barra de gestos y del teclado; lo de arriba se desliza.
+ */
 @Composable
-internal fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().clickable(
-            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss,
-        )) {
-            val phone = maxWidth < 600.dp
-            Surface(
-                shape = if (phone) RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp) else RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.align(if (phone) Alignment.BottomCenter else Alignment.Center).let { if (phone) it.fillMaxWidth() else it.padding(24.dp).widthIn(max = 520.dp).fillMaxWidth() }
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
-            ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
-            }
-        }
-    }
+internal fun Sheet(onDismiss: () -> Unit, footer: (@Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit)? = null, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    com.vitrinapos.ui.components.SheetDialog(
+        onDismiss, centerWhenWide = true, wideWidth = 520.dp, corner = 22.dp, handle = false,
+        padding = androidx.compose.foundation.layout.PaddingValues(18.dp), tag = "hoja-banco", footer = footer,
+    ) { content() }
 }
 
 /** Depositar efectivo de la caja de este equipo en un banco, con el número de boleta (opcional). */
@@ -587,15 +579,7 @@ fun DepositCashDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
         if (amount == null) inCash?.let { c -> amount = ((c - (open?.openingAmount ?: 0)) / 10_000 * 10_000).takeIf { it > 0 } ?: c.takeIf { it > 0 } }
     }
     val left = (inCash ?: 0) - (amount ?: 0)
-    Sheet(onDismiss) {
-        Text("Depositar efectivo en el banco", style = MaterialTheme.typography.titleLarge)
-        Text(if (open == null) "La caja de este equipo está cerrada: ábrela para depositar." else "En la caja hay ${inCash?.let { Money.format(it, sym) } ?: "…"}",
-            fontSize = 13.sp, color = AppTheme.extra.muted)
-        MoneyInput(amount, { amount = it }, "Monto a depositar", error = if (left < 0) "En la caja no hay tanto" else null)
-        if (banks.isEmpty()) Text("Primero agrega una cuenta de banco en Caja y bancos.", color = AppTheme.extra.danger, fontSize = 13.sp)
-        else DropdownField("En la cuenta", account, banks, { Banks.short(it) }, { account = it ?: account }, noneLabel = null)
-        TextInput(doc, { doc = it.take(30) }, "Número de boleta (opcional)", keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
-        if (open != null && left >= 0) Text("Quedan ${Money.format(left, sym)} en la caja para mañana.", fontSize = 12.sp, color = AppTheme.extra.muted)
+    Sheet(onDismiss, footer = {
         Button(
             onClick = {
                 val a = account ?: return@Button
@@ -610,6 +594,15 @@ fun DepositCashDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
         ) { Text("Depositar ${Money.format(amount ?: 0, sym)}", fontWeight = FontWeight.Bold) }
         TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Ahora no") }
+    }) {
+        Text("Depositar efectivo en el banco", style = MaterialTheme.typography.titleLarge)
+        Text(if (open == null) "La caja de este equipo está cerrada: ábrela para depositar." else "En la caja hay ${inCash?.let { Money.format(it, sym) } ?: "…"}",
+            fontSize = 13.sp, color = AppTheme.extra.muted)
+        MoneyInput(amount, { amount = it }, "Monto a depositar", error = if (left < 0) "En la caja no hay tanto" else null)
+        if (banks.isEmpty()) Text("Primero agrega una cuenta de banco en Caja y bancos.", color = AppTheme.extra.danger, fontSize = 13.sp)
+        else DropdownField("En la cuenta", account, banks, { Banks.short(it) }, { account = it ?: account }, noneLabel = null)
+        TextInput(doc, { doc = it.take(30) }, "Número de boleta (opcional)", keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
+        if (open != null && left >= 0) Text("Quedan ${Money.format(left, sym)} en la caja para mañana.", fontSize = 12.sp, color = AppTheme.extra.muted)
     }
 }
 
@@ -627,17 +620,7 @@ fun MoveMoneyDialog(fromId: Long?, onDismiss: () -> Unit, onDone: () -> Unit) {
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val have = ov?.accounts?.firstOrNull { it.id == from?.id }?.balance
-    Sheet(onDismiss) {
-        Text("Mover entre cuentas", style = MaterialTheme.typography.titleLarge)
-        DropdownField("Sale de", from, list, { Banks.short(it) }, { from = it ?: from }, noneLabel = null)
-        if (have != null) Text("Hay ${Money.format(have, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
-        DropdownField("Entra a", to, list.filter { it.id != from?.id }, { Banks.short(it) }, { to = it ?: to }, noneLabel = null)
-        MoneyInput(amount, { amount = it }, "Monto", error = if (have != null && (amount ?: 0) > have) "En esa cuenta no hay tanto" else null)
-        TextInput(note, { note = it }, "Nota (opcional)")
-        if (from?.kind == Banks.CARDS) Text(
-            "Los cobros con tarjeta más viejos que cubre este monto quedan como depositados. Si el banco descontó comisión, mejor usa \"Registrar depósito\" en la cuenta de tarjetas.",
-            fontSize = 12.sp, color = AppTheme.extra.muted,
-        )
+    Sheet(onDismiss, footer = {
         Button(
             onClick = {
                 val f = from ?: return@Button; val t = to ?: return@Button
@@ -652,6 +635,17 @@ fun MoveMoneyDialog(fromId: Long?, onDismiss: () -> Unit, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
         ) { Text("Mover ${Money.format(amount ?: 0, sym)}", fontWeight = FontWeight.Bold) }
         TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+    }) {
+        Text("Mover entre cuentas", style = MaterialTheme.typography.titleLarge)
+        DropdownField("Sale de", from, list, { Banks.short(it) }, { from = it ?: from }, noneLabel = null)
+        if (have != null) Text("Hay ${Money.format(have, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+        DropdownField("Entra a", to, list.filter { it.id != from?.id }, { Banks.short(it) }, { to = it ?: to }, noneLabel = null)
+        MoneyInput(amount, { amount = it }, "Monto", error = if (have != null && (amount ?: 0) > have) "En esa cuenta no hay tanto" else null)
+        TextInput(note, { note = it }, "Nota (opcional)")
+        if (from?.kind == Banks.CARDS) Text(
+            "Los cobros con tarjeta más viejos que cubre este monto quedan como depositados. Si el banco descontó comisión, mejor usa \"Registrar depósito\" en la cuenta de tarjetas.",
+            fontSize = 12.sp, color = AppTheme.extra.muted,
+        )
     }
 }
 
@@ -668,7 +662,21 @@ fun BankAccountDialog(account: BankAccount?, onDismiss: () -> Unit, onDone: () -
     var active by remember { mutableStateOf(account?.active != 0L) }
     var default by remember { mutableStateOf(account?.isDefault == 1L || (account == null && app.repo.bankAccounts.value.none { it.kind == Banks.BANK && it.active == 1L })) }
     var busy by remember { mutableStateOf(false) }
-    Sheet(onDismiss) {
+    Sheet(onDismiss, footer = {
+        Button(
+            onClick = {
+                busy = true
+                scope.launch {
+                    runCatching { app.repo.saveBankAccount(account?.id, kind, name, if (kind == Banks.BANK) type else "", last4, opening ?: 0, active, default) }
+                        .onSuccess { app.toast("Cuenta guardada"); onDone() }
+                        .onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
+                }
+            },
+            enabled = !busy && (name.isNotBlank() || kind == Banks.CARDS),
+            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+        ) { Text("Guardar", fontWeight = FontWeight.Bold) }
+        TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+    }) {
         Text(if (account == null) "Nueva cuenta de banco" else "Cambiar la cuenta", style = MaterialTheme.typography.titleLarge)
         TextInput(name, { name = it }, if (kind == Banks.CARDS) "Nombre" else "Banco *", placeholder = "Banco Popular, Banreservas, BHD…")
         if (kind == Banks.BANK) {
@@ -698,19 +706,6 @@ fun BankAccountDialog(account: BankAccount?, onDismiss: () -> Unit, onDone: () -
             }
             Switch(active, { active = it })
         }
-        Button(
-            onClick = {
-                busy = true
-                scope.launch {
-                    runCatching { app.repo.saveBankAccount(account?.id, kind, name, if (kind == Banks.BANK) type else "", last4, opening ?: 0, active, default) }
-                        .onSuccess { app.toast("Cuenta guardada"); onDone() }
-                        .onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
-                }
-            },
-            enabled = !busy && (name.isNotBlank() || kind == Banks.CARDS),
-            modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
-        ) { Text("Guardar", fontWeight = FontWeight.Bold) }
-        TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
     }
 }
 

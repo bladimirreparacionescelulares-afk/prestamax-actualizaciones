@@ -472,21 +472,12 @@ private fun Modifier.dashedBorder(color: Color, radius: androidx.compose.ui.unit
 /** "¿De dónde sacas la foto?": cámara o galería, en una hoja que sube desde abajo. */
 @Composable
 fun PhotoSourceSheet(onDismiss: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit, title: String = "Agregar el comprobante") {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onDismiss() }, contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier.fillMaxWidth().widthIn(max = 560.dp).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(MaterialTheme.colorScheme.surface)
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).clip(RoundedCornerShape(9.dp)).background(AppTheme.extra.line))
-                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("¿De dónde sacas la foto?", fontSize = 13.sp, color = AppTheme.extra.muted)
-                SourceOption(Icons.Rounded.CameraAlt, "Tomar foto con la cámara", "Para el recibo en papel del banco", onCamera)
-                SourceOption(Icons.Rounded.PhotoLibrary, "Elegir de la galería", "Para la captura de la app del banco", onGallery)
-                TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Cancelar", color = AppTheme.extra.muted, fontWeight = FontWeight.Bold) }
-            }
-        }
+    com.vitrinapos.ui.components.SheetDialog(onDismiss, wideWidth = 560.dp, tag = "hoja-foto") {
+        Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text("¿De dónde sacas la foto?", fontSize = 13.sp, color = AppTheme.extra.muted)
+        SourceOption(Icons.Rounded.CameraAlt, "Tomar foto con la cámara", "Para el recibo en papel del banco", onCamera)
+        SourceOption(Icons.Rounded.PhotoLibrary, "Elegir de la galería", "Para la captura de la app del banco", onGallery)
+        TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Cancelar", color = AppTheme.extra.muted, fontWeight = FontWeight.Bold) }
     }
 }
 

@@ -654,18 +654,12 @@ internal fun giftChoices(kind: String, products: List<Product>): List<Product> =
 
 @Composable
 private fun GiftPickerDialog(kind: String, chosenIds: Set<Long>, onPick: (Product) -> Unit, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val phone = maxWidth < 600.dp
-            Box(Modifier.fillMaxSize(), contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center) {
-            Surface(
-                if (phone) Modifier.fillMaxWidth().fillMaxHeight(0.9f) else Modifier.width(760.dp).fillMaxHeight(0.85f),
-                shape = if (phone) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp) else RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-            ) { GiftPickerContent(kind, chosenIds, onPick, onDismiss, phone) }
-            }
-        }
-    }
+    // En el celular, hoja de abajo encima de la barra de gestos y del teclado ("Listo" siempre a la vista); en la
+    // computadora, ventana al centro.
+    com.vitrinapos.ui.components.SheetDialog(
+        onDismiss, centerWhenWide = true, wideWidth = 760.dp, corner = 22.dp, handle = false, scroll = false, spacing = 0.dp,
+        padding = androidx.compose.foundation.layout.PaddingValues(0.dp), phoneHeight = 0.9f, wideHeight = 0.85f, dismissOutside = false, tag = "ventana-regalo",
+    ) { phone -> GiftPickerContent(kind, chosenIds, onPick, onDismiss, phone) }
 }
 
 /** El buscador: busca por nombre o código (o escaneando), filtra por categoría y muestra los más vendidos. */

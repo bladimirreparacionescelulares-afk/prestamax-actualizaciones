@@ -199,21 +199,7 @@ fun PayPayableDialog(p: Payable, onDone: () -> Unit) {
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val ok = !busy && (amount ?: 0) in 1..p.balance && (choice.kind != PayChoice.CASH || app.repo.openCash.value != null)
-    Sheet({ if (!busy) onDone() }) {
-        Text("Pagar ${if (p.kind == Payables.PURCHASE || p.supplierName.isNotBlank()) "factura" else "cuenta"}", style = MaterialTheme.typography.titleLarge)
-        com.vitrinapos.ui.components.AppCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text(p.supplierName.ifBlank { p.concept }, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOf(if (p.supplierName.isNotBlank()) p.concept else "", p.docNumber.takeIf { it.isNotBlank() && !p.concept.contains(it) }?.let { "Factura $it" } ?: "",
-                        p.dueAt?.let { "vence ${Time.shortDate(it)}" } ?: "").filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
-                }
-                Text(Money.format(p.balance, sym), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-            }
-        }
-        MoneyInput(amount, { amount = it }, "Cuánto pagas", error = if ((amount ?: 0) > p.balance) "Es más de lo que se debe" else null)
-        PayFromPicker(amount ?: 0, choice, { choice = it }, otherMethods = listOf(PaymentMethods.TRANSFER, PaymentMethods.CARD))
-        TextInput(note, { note = it }, "Nota (opcional)")
+    Sheet({ if (!busy) onDone() }, footer = {
         Button(
             onClick = {
                 if (busy) return@Button
@@ -229,6 +215,21 @@ fun PayPayableDialog(p: Payable, onDone: () -> Unit) {
         ) { Text(if (busy) "Guardando…" else "Pagar ${Money.format(amount ?: 0, sym)}", fontWeight = FontWeight.Bold) }
         Text("Igual en los gastos y en el pago de la nómina.", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         TextButton(enabled = !busy, onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+    }) {
+        Text("Pagar ${if (p.kind == Payables.PURCHASE || p.supplierName.isNotBlank()) "factura" else "cuenta"}", style = MaterialTheme.typography.titleLarge)
+        com.vitrinapos.ui.components.AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(p.supplierName.ifBlank { p.concept }, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(if (p.supplierName.isNotBlank()) p.concept else "", p.docNumber.takeIf { it.isNotBlank() && !p.concept.contains(it) }?.let { "Factura $it" } ?: "",
+                        p.dueAt?.let { "vence ${Time.shortDate(it)}" } ?: "").filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 2)
+                }
+                Text(Money.format(p.balance, sym), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            }
+        }
+        MoneyInput(amount, { amount = it }, "Cuánto pagas", error = if ((amount ?: 0) > p.balance) "Es más de lo que se debe" else null)
+        PayFromPicker(amount ?: 0, choice, { choice = it }, otherMethods = listOf(PaymentMethods.TRANSFER, PaymentMethods.CARD))
+        TextInput(note, { note = it }, "Nota (opcional)")
     }
 }
 

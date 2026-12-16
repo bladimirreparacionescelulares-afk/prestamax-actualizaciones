@@ -399,7 +399,6 @@ private fun MainShell(app: AppState) {
                             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
                             label = "screen",
                         ) { screen -> ScreenContent(screen, wide) }
-                        WorkingBar(app)
                     }
                 }
             }
@@ -412,46 +411,16 @@ private fun MainShell(app: AppState) {
         }
         // Los avisos ("Guardado", "No se pudo…"): una pastilla arriba al centro, debajo de la barra de estado y de la barra de
         // arriba de la pantalla. Abajo no: ahí están "Cobrar" y la barra de pestañas.
-        com.vitrinapos.ui.components.ToastHost(
-            app.snackbar,
+        // "Guardando…" va ahí mismo, debajo del aviso (si hay uno): nunca se tapan entre ellos ni tapan "Cobrar".
+        Column(
             Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = 64.dp),
-        )
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            com.vitrinapos.ui.components.ToastHost(app.snackbar)
+            com.vitrinapos.ui.components.SavingPill(app.repo.working)
+        }
         // Ya pasó la fecha de la versión mínima: la pantalla de actualizar tapa la app (salvo en "Solo ver").
         if (gate == com.vitrinapos.data.MinVersion.Gate.BLOCKED && !app.viewOnly) com.vitrinapos.ui.screens.UpdateRequiredScreen(app)
-    }
-}
-
-/**
- * Mientras algo se guarda en la nube (y tarda más de un instante), se ve arriba que está trabajando:
- * la app nunca parece trabada. Sin internet avisa en pocos segundos.
- */
-@Composable
-private fun WorkingBar(app: AppState) {
-    val n by app.repo.working.collectAsState()
-    var show by remember { mutableStateOf(false) }
-    // Casi enseguida: si tarda, la persona ve que su toque sí se recibió.
-    LaunchedEffect(n > 0) { if (n > 0) { kotlinx.coroutines.delay(150); show = true } else show = false }
-    Box(Modifier.fillMaxSize()) {
-        androidx.compose.animation.AnimatedVisibility(show, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
-            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
-        }
-        // El aviso va abajo, sobre el contenido y sin tapar el título ni los botones de guardar. En una ventana flotante
-        // que no toma el foco: así se ve también encima de las ventanas pequeñas (límite de crédito, confirmar…).
-        if (show) androidx.compose.ui.window.Popup(
-            alignment = Alignment.BottomCenter, offset = androidx.compose.ui.unit.IntOffset(0, -with(androidx.compose.ui.platform.LocalDensity.current) { 104.dp.roundToPx() }),
-            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
-        ) {
-            androidx.compose.material3.Surface(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp,
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
-                    androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
-                    Text("Guardando…", fontSize = 13.sp, color = MaterialTheme.colorScheme.inverseOnSurface)
-                }
-            }
-        }
     }
 }
 

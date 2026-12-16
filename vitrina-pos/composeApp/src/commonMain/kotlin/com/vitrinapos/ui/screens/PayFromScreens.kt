@@ -237,12 +237,7 @@ fun ExpenseDialog(accountId: Long? = null, onDismiss: () -> Unit, onDone: () -> 
     val start = rememberPayChoice(preferCash = accountId == null, allowOther = false)
     var choice by remember { mutableStateOf(if (accountId != null) PayChoice(PayChoice.BANK, accountId, Banks.FORM_DEBIT) else start.value) }
     var busy by remember { mutableStateOf(false) }
-    Sheet(onDismiss) {
-        Text("Anotar un gasto", style = MaterialTheme.typography.titleLarge)
-        MoneyInput(amount, { amount = it }, "Monto")
-        TextInput(note, { note = it.take(120) }, "¿Qué se pagó? *", placeholder = "Cargo por manejo de cuenta, gasolina…")
-        DropdownField("Categoría", category, cats, { it }, { category = it }, noneLabel = "Sin clasificar")
-        PayFromPicker(amount ?: 0, choice, { choice = it }, allowCash = app.can(Permission.CASH), allowOther = false)
+    Sheet(onDismiss, footer = {
         Button(
             onClick = {
                 busy = true
@@ -259,6 +254,12 @@ fun ExpenseDialog(accountId: Long? = null, onDismiss: () -> Unit, onDone: () -> 
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
         ) { Text("Pagar ${Money.format(amount ?: 0, sym)}", fontWeight = FontWeight.Bold) }
         TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+    }) {
+        Text("Anotar un gasto", style = MaterialTheme.typography.titleLarge)
+        MoneyInput(amount, { amount = it }, "Monto")
+        TextInput(note, { note = it.take(120) }, "¿Qué se pagó? *", placeholder = "Cargo por manejo de cuenta, gasolina…")
+        DropdownField("Categoría", category, cats, { it }, { category = it }, noneLabel = "Sin clasificar")
+        PayFromPicker(amount ?: 0, choice, { choice = it }, allowCash = app.can(Permission.CASH), allowOther = false)
     }
 }
 
@@ -280,17 +281,7 @@ fun CashFromBankDialog(accountId: Long? = null, onDismiss: () -> Unit, initial: 
     var busy by remember { mutableStateOf(false) }
     val have = ov?.accounts?.firstOrNull { it.id == account?.id }?.balance
     fun label(b: com.vitrinapos.db.BankAccount) = shortName(b) + (ov?.accounts?.firstOrNull { it.id == b.id }?.balance?.let { " · ${Money.format(it, sym)}" } ?: "")
-    Sheet(onDismiss) {
-        Text("Sacar efectivo para la caja", style = MaterialTheme.typography.titleLarge)
-        Text("Para tener cambio o pagar algo en efectivo.", fontSize = 13.sp, color = ex.muted)
-        MoneyInput(amount, { amount = it }, "Monto")
-        if (banks.isEmpty()) Text("Primero agrega una cuenta de banco en Caja y bancos.", color = ex.danger, fontSize = 13.sp)
-        else DropdownField("Del banco", account, banks, ::label, { account = it ?: account }, noneLabel = null)
-        if (have != null && (amount ?: 0) > have) Text("Según Vitrina en ese banco hay ${Money.format(have, sym)}. Se anota igual: revisa el saldo al cuadrar con el estado de cuenta.",
-            fontSize = 12.sp, color = ex.warn)
-        DropdownField("A la caja", open, listOfNotNull(open), { app.repo.localDeviceName.let { n -> if (n.contains("caja", true)) n else "Caja · $n" } + " (turno abierto)" }, {}, noneLabel = "La caja de este equipo está cerrada")
-        if (open == null) Text("Abre la caja de este equipo para recibir el efectivo.", fontSize = 12.sp, color = ex.danger)
-        TextInput(note, { note = it.take(80) }, "Nota (opcional)", placeholder = "Para cambio")
+    Sheet(onDismiss, footer = {
         Button(
             onClick = {
                 val a = account ?: return@Button
@@ -305,5 +296,16 @@ fun CashFromBankDialog(accountId: Long? = null, onDismiss: () -> Unit, initial: 
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
         ) { Text("Sacar ${Money.format(amount ?: 0, sym)}", fontWeight = FontWeight.Bold) }
         TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Cancelar") }
+    }) {
+        Text("Sacar efectivo para la caja", style = MaterialTheme.typography.titleLarge)
+        Text("Para tener cambio o pagar algo en efectivo.", fontSize = 13.sp, color = ex.muted)
+        MoneyInput(amount, { amount = it }, "Monto")
+        if (banks.isEmpty()) Text("Primero agrega una cuenta de banco en Caja y bancos.", color = ex.danger, fontSize = 13.sp)
+        else DropdownField("Del banco", account, banks, ::label, { account = it ?: account }, noneLabel = null)
+        if (have != null && (amount ?: 0) > have) Text("Según Vitrina en ese banco hay ${Money.format(have, sym)}. Se anota igual: revisa el saldo al cuadrar con el estado de cuenta.",
+            fontSize = 12.sp, color = ex.warn)
+        DropdownField("A la caja", open, listOfNotNull(open), { app.repo.localDeviceName.let { n -> if (n.contains("caja", true)) n else "Caja · $n" } + " (turno abierto)" }, {}, noneLabel = "La caja de este equipo está cerrada")
+        if (open == null) Text("Abre la caja de este equipo para recibir el efectivo.", fontSize = 12.sp, color = ex.danger)
+        TextInput(note, { note = it.take(80) }, "Nota (opcional)", placeholder = "Para cambio")
     }
 }
