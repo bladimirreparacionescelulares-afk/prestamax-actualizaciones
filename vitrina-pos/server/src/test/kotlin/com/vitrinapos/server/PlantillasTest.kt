@@ -52,7 +52,8 @@ class PlantillasTest {
     @Test
     fun fotosDeLasPlantillas() {
         // Columna opcional "foto" (al final): {tipo}/{slug}.webp dentro de plantillas/fotos/ (de Open Food Facts).
-        val dir = File(Plantillas::class.java.getResource("/plantillas/fotos")!!.toURI())
+        // Las de la app (junto a colmado.csv): las de prueba de los tests viven aparte, en otra carpeta del classpath.
+        val dir = File(File(Plantillas::class.java.getResource("/plantillas/colmado.csv")!!.toURI()).parentFile, "fotos")
         val files = dir.walkTopDown().filter { it.isFile }.toList()
         assertTrue(files.all { it.extension == "webp" || it.name == "CREDITOS.txt" }, "en fotos/ solo hay webp: ${files.filter { it.extension != "webp" && it.name != "CREDITOS.txt" }}")
         files.filter { it.extension == "webp" }.forEach { assertTrue(it.length() in 1..40 * 1024, "${it.name} pesa ${it.length()} bytes") }
