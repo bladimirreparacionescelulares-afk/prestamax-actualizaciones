@@ -162,6 +162,8 @@ class PrestacionesShots {
         val fortnightStart = Attendance.fortnight(Time.now()).first
         assertEquals(fortnightStart.toString(), sv.salaryFrom)
         assertTrue(sv.bonus > 0)
+        // La TSS del mes puede traer ya la nómina de la primera quincena (después del día 15): se compara lo que suma la liquidación.
+        val tssBefore = r.govDues().firstOrNull { it.period == Gov.period(Time.now()) && it.kind == Gov.TSS }?.owed ?: 0L
         r.paySeverance(sv, Gov.OTHER)
         assertEquals(0L, r.db.appUserQueries.selectById(pedro.id).executeAsOne().active)
         assertEquals(600_000, r.db.payrollQueries.advances().executeAsList().first { it.userId == pedro.id }.paidBack)
@@ -169,7 +171,7 @@ class PrestacionesShots {
         // Ya no sale en la nómina; su TSS queda por pagar; el gasto entra a Contabilidad y el diario cuadra.
         val (a, b) = Attendance.fortnight(Time.now())
         assertTrue(r.payrollDraft(Time.startOfDay(a), Time.startOfDay(b.plus(DatePeriod(days = 1)))).none { it.userId == pedro.id })
-        assertTrue(r.govDues().any { it.period == Gov.period(Time.now()) && it.kind == Gov.TSS && it.owed == sv.afp + sv.sfs + sv.afpPat + sv.sfsPat + sv.srl })
+        assertEquals(sv.afp + sv.sfs + sv.afpPat + sv.sfsPat + sv.srl, (r.govDues().firstOrNull { it.period == Gov.period(Time.now()) && it.kind == Gov.TSS }?.owed ?: 0L) - tssBefore)
         val now = r.accountingMonth(today.year, today.monthNumber)
         assertEquals(sv.gross + sv.employer, now.expenses.first { it.text == "Liquidación de Pedro López" }.amount)
         val j2 = r.journal(today.year, today.monthNumber)
