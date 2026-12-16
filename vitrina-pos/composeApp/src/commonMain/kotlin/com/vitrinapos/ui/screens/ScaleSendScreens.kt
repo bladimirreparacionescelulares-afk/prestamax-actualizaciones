@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Scale
@@ -109,6 +111,9 @@ object ScaleSendPreview {
     var replace = false
     /** Abrir con el menú ⋮ abierto (en el celular). */
     var menu = false
+    /** Abrir con la ventana "Hoja del teclado" o "Lista de la báscula" a la vista. */
+    var keyboard = false
+    var list = false
     /** La ventana de "Enviando" de "Enviar ahora" (al guardar un producto). */
     var askJob: ScaleJob? = null
     /** Para las pruebas: una báscula de mentira en vez de la de la IP. */
@@ -122,6 +127,7 @@ object ScaleSendPreview {
     var scanHosts: (suspend (List<String>, (Int, Int) -> Unit) -> List<String>)? = null
     fun reset() {
         importFile = null; job = null; ipResult = null; toggled = null; confirm = false; replace = false; menu = false; askJob = null; link = null; importJoin = emptyMap()
+        keyboard = false; list = false
         scan = null; scanNets = null; scanHosts = null
     }
 }
@@ -274,6 +280,10 @@ fun ScaleSendScreen() {
     val canEdit = app.can(Permission.CATALOG_EDIT)
     val openProduct: ((Long) -> Unit)? = if (canEdit) { id -> app.open(Screen.ProductForm(id)) } else null
     fun newProduct() = app.open(Screen.ProductForm(weighed = true))
+    // La hoja del teclado y la lista: los productos con número, cada uno en su tecla (el número).
+    val keyItems = remember(rows, s.scaleCodeLen) { com.vitrinapos.data.ScaleKeyboard.items(rows, s.scaleCodeLen) }
+    var keyboardOpen by remember { mutableStateOf(ScaleSendPreview.keyboard) }
+    var listOpen by remember { mutableStateOf(ScaleSendPreview.list) }
 
     LaunchedEffect(Unit) {
         ScaleSendPreview.importFile?.let { importing = Txp.parse(it) }
@@ -384,6 +394,8 @@ fun ScaleSendScreen() {
 
     fun bring() = if (direct) readDirect() else pickFile()
 
+    if (keyboardOpen) ScaleKeyboardDialog(keyItems) { keyboardOpen = false; ScaleSendPreview.keyboard = false }
+    if (listOpen) ScaleListDialog(keyItems) { listOpen = false; ScaleSendPreview.list = false }
     importing?.let { parsed ->
         ScaleImportDialog(parsed, onDismiss = { importing = null; ScaleSendPreview.reset() })
     }
@@ -493,25 +505,30 @@ fun ScaleSendScreen() {
                     else if (last != null) Text(last, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 com.vitrinapos.ui.HelpButton()
-                if (!wide) {
+                run {
                     var menu by remember { mutableStateOf(ScaleSendPreview.menu) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Más") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(text = { Text("Traer de la báscula") }, enabled = canImport, onClick = { menu = false; bring() },
+                            // Imprimir lo de la báscula (en el celular y en la computadora).
+                            DropdownMenuItem(text = { Text("Hoja del teclado") }, onClick = { menu = false; keyboardOpen = true },
+                                leadingIcon = { Icon(Icons.Rounded.Keyboard, null) })
+                            DropdownMenuItem(text = { Text("Imprimir lista") }, onClick = { menu = false; listOpen = true },
+                                leadingIcon = { Icon(Icons.Rounded.Print, null) })
+                            if (!wide) DropdownMenuItem(text = { Text("Traer de la báscula") }, enabled = canImport, onClick = { menu = false; bring() },
                                 leadingIcon = { Icon(Icons.Rounded.FileDownload, null) })
-                            if (direct) DropdownMenuItem(text = { Text("Traer de un archivo") }, enabled = canImport, onClick = { menu = false; pickFile() },
+                            if (direct && !wide) DropdownMenuItem(text = { Text("Traer de un archivo") }, enabled = canImport, onClick = { menu = false; pickFile() },
                                 leadingIcon = { Icon(Icons.Rounded.Description, null) })
-                            if (direct) DropdownMenuItem(text = { Text("Compartir archivo (MKPLU)") }, enabled = !saving && sendable.isNotEmpty(), onClick = { menu = false; prepare(true) },
+                            if (direct && !wide) DropdownMenuItem(text = { Text("Compartir archivo (MKPLU)") }, enabled = !saving && sendable.isNotEmpty(), onClick = { menu = false; prepare(true) },
                                 leadingIcon = { Icon(Icons.Rounded.Share, null) })
-                            if (direct) DropdownMenuItem(text = {
+                            if (direct && !wide) DropdownMenuItem(text = {
                                 Column(Modifier.widthIn(max = 250.dp).padding(vertical = 4.dp)) {
                                     Text("Reemplazar todo en la báscula")
                                     Text(REPLACE_HINT, fontSize = 12.sp, fontWeight = FontWeight.Normal, color = AppTheme.extra.muted, lineHeight = 15.sp)
                                 }
                             }, enabled = !saving && sendable.isNotEmpty(), onClick = { menu = false; askReplace() },
                                 leadingIcon = { Icon(Icons.Rounded.Scale, null, tint = AppTheme.extra.warn) })
-                            DropdownMenuItem(text = { Text(if (sendable.isNotEmpty() && sendable.all { it.product.id in picked }) "Desmarcar todos" else "Marcar todos") },
+                            if (!wide) DropdownMenuItem(text = { Text(if (sendable.isNotEmpty() && sendable.all { it.product.id in picked }) "Desmarcar todos" else "Marcar todos") },
                                 onClick = { menu = false; markAll() }, leadingIcon = { Icon(Icons.Rounded.Check, null) })
                             DropdownMenuItem(text = { Text("Ajustes de etiquetas") }, onClick = { menu = false; app.open(Screen.ScaleLabels) },
                                 leadingIcon = { Icon(Icons.Rounded.Scale, null) })

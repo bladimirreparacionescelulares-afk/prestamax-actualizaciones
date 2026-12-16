@@ -275,7 +275,16 @@ class GuiaShots {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             val ids = g.repo.db.productQueries.selectActive().executeAsList().associate { it.name to it.id }
             com.vitrinapos.ui.screens.ScaleSendPreview.menu = true
-            shoot(g, "bascula-menu-celular", 412, 900, 0..520, frames = 60) { a -> send(a) }
+            shoot(g, "bascula-menu-celular", 412, 900, 0..640, frames = 60) { a -> send(a) }
+            // ⋮ → "Hoja del teclado" y "Imprimir lista" (5.7), y la hoja como sale en el PDF.
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            com.vitrinapos.ui.screens.ScaleSendPreview.keyboard = true
+            shoot(g, "bascula-hoja-teclado-celular", 412, 900, 60..860, frames = 60) { a -> send(a) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            com.vitrinapos.ui.screens.ScaleSendPreview.list = true
+            shoot(g, "bascula-lista-celular", 412, 900, 200..700, frames = 60) { a -> send(a) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.reset()
+            hojaTecladoPdf(g)
             // Al guardar un producto por peso: "¿Enviarlo a la báscula ahora?".
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             shoot(g, "bascula-enviarlo-ahora-celular", 412, 900, 220..680, frames = 60) { a -> send(a); a.scaleAsk = AppState.ScaleAsk(ids.getValue("Queso de freir")) }
@@ -288,6 +297,35 @@ class GuiaShots {
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             g.repo.close()
         }
+    }
+
+    /** La hoja del teclado (con los productos, sin números) y la lista en hoja, pasadas a imagen para la guía (5.7). */
+    private fun hojaTecladoPdf(g: AppGraph) {
+        val s = g.repo.currentSettings()
+        val rows = com.vitrinapos.data.ScaleSend.rows(g.repo.db.productQueries.selectActive().executeAsList(), emptyMap())
+        val items = com.vitrinapos.data.ScaleKeyboard.items(rows, s.scaleCodeLen)
+        val tmp = Files.createTempDirectory("guia-hoja-teclado").toFile()
+        val paper = com.vitrinapos.data.ScaleKeyboard.Paper.CARTA
+        val sheet = File(tmp, "hoja.pdf")
+        g.platform.writePdf(sheet, paper.wPt, paper.hPt) { c ->
+            com.vitrinapos.pdf.ScaleKeyboardPdf.drawSheet(c, com.vitrinapos.pdf.ScaleKeyboardPdf.Options(true, false, paper),
+                com.vitrinapos.data.ScaleKeyboard.byKey(items), s.currencySymbol, s.businessName, "16/12/2026")
+        }
+        val list = File(tmp, "lista.pdf")
+        val (lw, lh) = com.vitrinapos.pdf.ScaleKeyboardPdf.listSize(paper)
+        g.platform.writePdf(list, lw, lh) { c -> com.vitrinapos.pdf.ScaleKeyboardPdf.drawList(c, paper, items, s.currencySymbol, s.businessName, "16/12/2026 5:15 p. m.") }
+        fun render(f: File, dpi: Float, crop: java.awt.Rectangle?): Image = org.apache.pdfbox.Loader.loadPDF(f).use { d ->
+            var img = org.apache.pdfbox.rendering.PDFRenderer(d).renderImageWithDPI(0, dpi)
+            if (crop != null) img = img.getSubimage(crop.x, crop.y, crop.width, crop.height)
+            val bytes = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+            Image.makeFromEncoded(bytes)
+        }
+        // La hoja: solo lo que se recorta y el pie (a 150 ppp).
+        val l = com.vitrinapos.data.ScaleKeyboard.Layout(paper)
+        fun px(mm: Double) = (mm / 25.4 * 150).toInt()
+        save(render(sheet, 150f, java.awt.Rectangle(px(l.cutLeft - 6), px(l.titleY - 6), px(l.cutRight - l.cutLeft + 12), px(l.footerY - l.titleY + 10))), "bascula-hoja-teclado")
+        save(render(list, 110f, java.awt.Rectangle(0, 0, (lw / 72 * 110).toInt(), (lh / 72 * 110 * 0.62f).toInt())), "bascula-lista-hoja")
+        tmp.deleteRecursively()
     }
 
     /** 4.13 · Editar en hoja (el colmado de la maqueta: 9 cambios en 6 productos, Leche Rica por debajo del costo). */

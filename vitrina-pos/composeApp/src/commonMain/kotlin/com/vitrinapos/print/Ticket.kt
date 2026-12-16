@@ -511,6 +511,33 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             return t
         }
 
+        /**
+         * La lista de los productos de la báscula para el vendedor: Tecla · Código · Producto · precio por libra, por
+         * número. El nombre largo sigue debajo, en su columna; nada se corta. Sin tecla (número mayor de 112): "-".
+         */
+        fun forScaleList(s: AppSettings, items: List<com.vitrinapos.data.ScaleKeyboard.Item>, now: Long = Time.now()): Ticket {
+            val t = of(s)
+            t.title("PRODUCTOS DE LA BÁSCULA")
+            t.center("${s.businessName.ifBlank { "Mi Tienda" }} · ${Time.date(now)}")
+            t.separator()
+            val unit = "${s.currencySymbol.ifBlank { "$" }}/lb"
+            val keyW = 3
+            val codeW = maxOf("Código".length, items.maxOfOrNull { it.code.length } ?: 0)
+            val priceW = maxOf(unit.length, items.maxOfOrNull { Money.plain(it.price).length } ?: 0)
+            val nameW = (t.width - keyW - codeW - priceW - 3).coerceAtLeast(6)
+            fun row(k: String, c: String, n: String, p: String) = k.padEnd(keyW) + " " + c.padEnd(codeW) + " " + n.padEnd(nameW) + " " + p.padStart(priceW)
+            t.raw(row("Tec", "Código", "Producto", unit), Style.Bold)
+            for (it in items) {
+                wrap(it.name, nameW).forEachIndexed { i, part ->
+                    t.raw(if (i == 0) row(it.key?.toString() ?: "-", it.code, part, Money.plain(it.price)) else row("", "", part, ""))
+                }
+            }
+            t.separator()
+            t.center(when (items.size) { 0 -> "No hay productos con número"; 1 -> "1 producto"; else -> "${items.size} productos" })
+            if (items.any { it.key == null }) t.center("Tecla \"-\": su número pasa de 112; se llama en la báscula por su código.")
+            return t
+        }
+
         /** Tarjeta de regalo: un paquete de sesiones que alguien le regaló al cliente. */
         /** Tarjeta de regalo de un lote, en la impresora de tickets: lo que regala, su QR y su código. */
         fun forGiftCard(s: AppSettings, g: com.vitrinapos.data.GiftCardInfo, branch: com.vitrinapos.db.Branch? = null): Ticket {
