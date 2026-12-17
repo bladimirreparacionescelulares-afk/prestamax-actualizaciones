@@ -129,6 +129,11 @@ SELECT * FROM purchase WHERE id = ?;
 purchaseItems:
 SELECT * FROM purchaseItem WHERE purchaseId = ? ORDER BY id;
 
+-- Pedido sugerido (63): el costo de cada producto en sus compras, de la más vieja a la más nueva (la última es el último costo).
+lastCosts:
+SELECT pi.productId, pi.unitCost FROM purchaseItem pi JOIN purchase p ON p.id = pi.purchaseId
+WHERE p.status = 'OK' AND pi.unitCost > 0 ORDER BY p.createdAt, pi.id;
+
 purchaseByNcf:
 SELECT * FROM purchase WHERE ncf = ? AND supplierRnc = ? AND status = 'OK' LIMIT 1;
 

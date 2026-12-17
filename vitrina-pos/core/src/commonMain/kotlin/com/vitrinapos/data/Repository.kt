@@ -1322,6 +1322,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonNull
                     }
                     is Op.SavePurchase -> JsonPrimitive(savePurchaseLocal(op, now))
+                    is Op.SavePurchaseOrder -> JsonPrimitive(savePurchaseOrderLocal(op, now))
+                    is Op.DeletePurchaseOrder -> { db.purchaseOrderQueries.remove(op.id); JsonNull }
                     is Op.VoidPurchase -> { voidPurchaseLocal(op, now); JsonNull }
                     is Op.EnterEcfGoods -> JsonPrimitive(enterEcfGoodsLocal(op, now))
                     is Op.UndoEcfGoods -> { undoEcfGoodsLocal(op, now); JsonNull }
@@ -2110,7 +2112,25 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 tagBranch("payable", db.payableQueries.lastId().executeAsOne())
             }
         }
+        // Llegó lo del pedido por recibir: el pedido se quita.
+        op.orderId?.let { db.purchaseOrderQueries.remove(it) }
         return id
+    }
+
+    /** Guarda (o cambia) un pedido por recibir: no toca la existencia ni el costo. */
+    private fun savePurchaseOrderLocal(op: Op.SavePurchaseOrder, now: Long): Long {
+        val lines = SupplierOrders.check(op.lines)
+        lines.forEach { l -> db.productQueries.selectById(l.productId).executeAsOneOrNull() ?: throw RuleException("Un producto del pedido ya no existe") }
+        val supplier = op.supplierId?.let { db.supplierQueries.selectById(it).executeAsOneOrNull() }
+        val name = supplier?.name ?: op.supplierName.trim()
+        val text = SupplierOrders.encode(lines)
+        if (op.id != null) {
+            db.purchaseOrderQueries.byId(op.id).executeAsOneOrNull() ?: throw RuleException("Ese pedido ya se recibió o se quitó")
+            db.purchaseOrderQueries.update(supplier?.id, name, text, op.note.trim(), op.user, now, op.id)
+            return op.id
+        }
+        db.purchaseOrderQueries.insert(supplier?.id, name, text, op.note.trim(), opBranch, op.user, now, now)
+        return db.purchaseOrderQueries.lastId().executeAsOne()
     }
 
     // ================= Entrar mercancía desde la factura del suplidor (61) =================
@@ -3716,6 +3736,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             is Op.ApplyCount -> "Aplicó un conteo físico" to "${op.lines.size} productos"
             is Op.SavePurchase -> "Registró una compra" to join(op.supplierName, op.ncf, "${op.lines.size} productos")
+            is Op.SavePurchaseOrder -> (if (op.id == null) "Guardó un pedido por recibir" else "Cambió un pedido por recibir") to
+                join(op.supplierName.ifBlank { SupplierOrders.NO_SUPPLIER }, "${op.lines.size} ${if (op.lines.size == 1) "producto" else "productos"}")
+            is Op.DeletePurchaseOrder -> db.purchaseOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Quitó un pedido por recibir" to it.supplierName.ifBlank { SupplierOrders.NO_SUPPLIER } }
             is Op.VoidPurchase -> db.inventoryQueries.purchaseById(op.id).executeAsOneOrNull()?.let { "Anuló la compra #${it.number}" to join(m(it.total), op.reason) }
             is Op.EnterEcfGoods -> db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull()?.let { r ->
                 "Entró mercancía desde una factura" to join(r.issuerName.ifBlank { r.issuerRnc }, r.encf, "${op.lines.count { !it.skip }} productos",
@@ -5804,8 +5827,46 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun savePurchase(
         supplier: Supplier?, supplierName: String, supplierRnc: String, ncf: String, docDate: Long,
-        lines: List<PurchaseLine>, tax: Long, paymentMethod: String, note: String, dueAt: Long? = null, branchId: Long? = null,
-    ): Long = run(Op.SavePurchase(supplier?.id, supplierName, supplierRnc, ncf, docDate, lines, tax, paymentMethod, note, userName, dueAt, branchId)).asId()
+        lines: List<PurchaseLine>, tax: Long, paymentMethod: String, note: String, dueAt: Long? = null, branchId: Long? = null, orderId: Long? = null,
+    ): Long = run(Op.SavePurchase(supplier?.id, supplierName, supplierRnc, ncf, docDate, lines, tax, paymentMethod, note, userName, dueAt, branchId, orderId)).asId()
+
+    // ================= Pedidos por recibir (63) =================
+
+    /** Lo que se le pidió a los proveedores y todavía no ha llegado (el más nuevo primero). */
+    val purchaseOrders: StateFlow<List<com.vitrinapos.db.PurchaseOrder>> = screenList {
+        db.purchaseOrderQueries.all().asFlow().mapToList(io).stateIn(scope, SharingStarted.Eagerly, db.purchaseOrderQueries.all().executeAsList())
+    }
+
+    suspend fun purchaseOrderById(id: Long) = withContext(io) { db.purchaseOrderQueries.byId(id).executeAsOneOrNull() }
+
+    /** "Convertir en compra": guarda el pedido para recibirlo después. Devuelve su id. */
+    suspend fun savePurchaseOrder(id: Long?, supplierId: Long?, supplierName: String, lines: List<OrderLine>, note: String = ""): Long =
+        run(Op.SavePurchaseOrder(id, supplierId, supplierName, lines, note, userName)).asId()
+
+    suspend fun deletePurchaseOrder(id: Long) { run(Op.DeletePurchaseOrder(id, userName)) }
+
+    /** El último costo de compra de cada producto (sin las compras anuladas). */
+    suspend fun lastCosts(): Map<Long, Long> = withContext(io) {
+        val out = HashMap<Long, Long>()
+        db.inventoryQueries.lastCosts().executeAsList().forEach { out[it.productId] = it.unitCost }
+        out
+    }
+
+    /**
+     * El pedido sugerido separado por proveedor, con lo sugerido en presentaciones enteras (la que manda cada suplidor, si
+     * Vitrina la recuerda de sus facturas) y el último costo.
+     */
+    suspend fun supplierOrders(days: Int): List<SupplierOrders.Group> {
+        val list = reorderSuggestions(days)
+        val last = lastCosts()
+        return withContext(io) {
+            val suppliers = db.supplierQueries.selectAll().executeAsList()
+            val byRnc = suppliers.mapNotNull { sp -> sp.docId.filter(Char::isDigit).takeIf { it.isNotEmpty() }?.let { it to sp.id } }.toMap()
+            val packs = db.supplierItemQueries.all().executeAsList().filter { it.packQty > 1 }
+                .mapNotNull { si -> byRnc[si.supplierRnc.filter(Char::isDigit)]?.let { (it to si.productId) to si.packQty } }.toMap()
+            SupplierOrders.build(list, suppliers, last, packs)
+        }
+    }
 
     // ================= Almacenes =================
 

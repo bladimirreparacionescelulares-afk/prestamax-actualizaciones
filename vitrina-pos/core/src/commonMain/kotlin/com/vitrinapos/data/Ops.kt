@@ -394,7 +394,22 @@ sealed class Op {
         val dueAt: Long? = null,
         /** Almacén o sucursal donde entra la mercancía (null = la de este equipo). */
         val branchId: Long? = null,
+        /** El pedido por recibir de donde salió (63): al registrarla, el pedido se quita. */
+        val orderId: Long? = null,
     ) : Op()
+
+    /**
+     * Pedido por recibir (63): "Convertir en compra" en el pedido sugerido guarda lo que se le pidió al proveedor, sin
+     * tocar la existencia, para registrar la compra cuando llegue la mercancía. Con [id], lo cambia. Devuelve su id.
+     */
+    @Serializable @SerialName("purchaseOrder")
+    data class SavePurchaseOrder(
+        val id: Long?, val supplierId: Long?, val supplierName: String, val lines: List<OrderLine>, val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Quita un pedido por recibir (no llegó o ya no se quiere). */
+    @Serializable @SerialName("purchaseOrderDelete")
+    data class DeletePurchaseOrder(val id: Long, val user: String = "") : Op()
 
     /** Cuenta por pagar que se anota a mano: un gasto fijo (luz, alquiler…) u otra deuda. Devuelve su id. */
     @Serializable @SerialName("payable")

@@ -234,6 +234,7 @@ class SyncClient(
         if (com.vitrinapos.data.Ponchador.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_PONCHADOR) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Ponchador.oldPrincipalText(principalName))
         if (com.vitrinapos.data.EcfEntry.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_ECF_GOODS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.EcfEntry.oldPrincipalText(principalName))
         if (com.vitrinapos.data.ScaleSend.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < com.vitrinapos.data.ScaleSend.levelFor(op)) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.ScaleSend.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.SupplierOrders.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_PURCHASE_ORDERS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SupplierOrders.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -248,6 +249,8 @@ class SyncClient(
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.EcfEntry.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.ScaleSend.needsNewPrincipal(op) && principalLevelNow() < com.vitrinapos.data.ScaleSend.levelFor(op))
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.ScaleSend.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.SupplierOrders.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_PURCHASE_ORDERS)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SupplierOrders.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Hr.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_HR)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Hr.oldPrincipalText(principalName))
             if (e.code == 401) {

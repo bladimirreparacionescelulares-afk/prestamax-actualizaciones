@@ -204,6 +204,11 @@ sealed interface Screen {
         val supplierId: Long? = null, val rnc: String = "", val ncf: String = "", val date: Long? = null, val tax: Long? = null, val note: String = "",
         /** Desde el pedido sugerido: los productos y cuántos (id a cantidad). */
         val items: Map<Long, Double> = emptyMap(),
+        /** Un pedido por recibir (63): sus líneas (con la presentación y el último costo); al registrar la compra se quita. */
+        val orderId: Long? = null,
+        val orderLines: List<com.vitrinapos.data.OrderLine> = emptyList(),
+        val orderNote: String = "",
+        val orderAt: Long? = null,
     ) : Screen
     data object Cash : Screen
     /** Caja y bancos: la caja de cada equipo, los bancos, las tarjetas por depositar y las transferencias por confirmar. */
@@ -483,14 +488,16 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Quotes, is Screen.QuoteEditor -> "cotizaciones"
                 Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> "etiquetas"
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
-                Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn -> "inventario"
+                // El pedido sugerido es de Inventario en todos los negocios (en la farmacia, además, una parte de su plan; ver abajo).
+                Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn,
+                Screen.Reorder -> "inventario"
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
                 Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> "carwash"
                 Screen.Bookings, is Screen.BookingForm -> if (settingsNow.modCarwash) "carwash" else "spa"
                 Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> "seguros"
-                Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> "farmacia"
+                Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> "farmacia"
                 // La pantalla para clientes: con farmacia, en su módulo; en los demás negocios que venden, en todos (el candado del plan sale adentro).
                 Screen.PharmaTv -> if (settingsNow.modPharma) "farmacia" else null
                 Screen.Fiscal, Screen.FiscalEmitter, Screen.FiscalCert, Screen.FiscalDgii, is Screen.FiscalDgiiStep, Screen.PurchaseEcf, Screen.FiscalSequences,
@@ -500,7 +507,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             if (key != null && key !in p.modules) return false
             // Partes que separan los planes de cada tipo (Básico, el del medio, Pro).
             val part = when (screen) {
-                Screen.Reorder -> "pedido"
+                // Los planes de farmacia lo separan (Básica sin él); en los demás tipos viene con Inventario.
+                Screen.Reorder -> if (com.vitrinapos.ui.screens.planKindOf(settingsNow.businessType) == "PHARMACY") "pedido" else null
                 Screen.Bookings, is Screen.BookingForm -> "reservas"
                 Screen.WashTv -> "pantalla"
                 Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport, Screen.Memberships -> "membresias"
@@ -519,7 +527,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.WashVehicles, is Screen.WashVehicle, Screen.WashReports, Screen.WashMembers, Screen.WashPlans, Screen.WashMembersReport -> s.modCarwash
             Screen.Bookings, is Screen.BookingForm -> s.modCarwash || s.modSpa
             Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
-            Screen.Expiry, Screen.ControlledBook, Screen.Reorder, Screen.PharmaHome -> s.modPharma
+            Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> s.modPharma
             Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s)
             else -> true
         }

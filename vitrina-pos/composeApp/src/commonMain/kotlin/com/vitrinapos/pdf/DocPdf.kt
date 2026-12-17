@@ -29,7 +29,9 @@ object DocPdf {
 
     /** [rate]: tasa de ITBIS de la línea (18, 16) cuando se sabe; con tasas distintas en el documento sale al lado del nombre. */
     /** [unit]: "lb", "kg"… en lo que se vende por peso (la cantidad sale con 3 decimales y la unidad). */
-    class Row(val code: String, val name: String, val qty: Double, val price: Long, val amount: Long, val exempt: Boolean = false, val rate: Double? = null, val unit: String = "")
+    /** [qtyText]: la cantidad escrita ("2 fundas (200)" en un pedido); vacío = el número. */
+    class Row(val code: String, val name: String, val qty: Double, val price: Long, val amount: Long, val exempt: Boolean = false, val rate: Double? = null, val unit: String = "",
+        val qtyText: String = "")
 
     /** Bloque fiscal del e-CF: el QR de consulta de la DGII y sus datos al lado. */
     class Fiscal(val qr: String, val lines: List<String>, val warning: String? = null)
@@ -56,6 +58,10 @@ object DocPdf {
         val thanks: String = "Gracias por su preferencia.",
         /** Aviso en rojo bajo el título (por ejemplo, "ANULADA"). */
         val notice: String? = null,
+        /** Los títulos de las columnas de cantidad y precio, y lo que dice el total (un pedido: "Cantidad", "Último costo", "ESTIMADO"). */
+        val qtyHeader: String = "Cant.",
+        val priceHeader: String = "Precio",
+        val totalLabel: String = "TOTAL",
     )
 
     /**
@@ -91,20 +97,20 @@ object DocPdf {
 
     // ---------- Columnas ----------
 
-    private class Cols(c: PdfCanvas, hasCodes: Boolean) {
+    private class Cols(c: PdfCanvas, hasCodes: Boolean, qtyWidth: Float = 0f) {
         val right = c.pageWidth - M
         val num = M + 18f                       // # (alineado a la derecha)
         val code = M + 26f
         val desc = if (hasCodes) M + 92f else M + 26f
         val qty = right - 148f                   // cantidades (derecha)
         val price = right - 78f                  // precio (derecha)
-        val descMax = qty - 34f - desc
+        val descMax = qty - maxOf(34f, qtyWidth + 10f) - desc
     }
 
     fun draw(c: PdfCanvas, s: AppSettings, logo: File?, d: Doc) {
         val hasCodes = d.rows.any { it.code.isNotBlank() }
         val mixedRates = d.rows.filter { !it.exempt }.mapNotNull { it.rate }.toSet().size > 1
-        val cols = Cols(c, hasCodes)
+        val cols = Cols(c, hasCodes, d.rows.maxOfOrNull { if (it.qtyText.isNotEmpty()) c.textWidth(it.qtyText, 7.8f, false) else 0f } ?: 0f)
         val right = cols.right
         val width = right - M
         val rowsBottom = c.pageHeight - BOTTOM - FOOT
@@ -150,8 +156,8 @@ object DocPdf {
                 c.text(cols.num, y + 9f, "#", 7f, true, SOFT, TextAlign.Right)
                 if (hasCodes) c.text(cols.code, y + 9f, "Código", 7f, true, INK)
                 c.text(cols.desc, y + 9f, "Descripción", 7f, true, INK)
-                c.text(cols.qty, y + 9f, "Cant.", 7f, true, INK, TextAlign.Right)
-                c.text(cols.price, y + 9f, "Precio", 7f, true, INK, TextAlign.Right)
+                c.text(cols.qty, y + 9f, d.qtyHeader, 7f, true, INK, TextAlign.Right)
+                c.text(cols.price, y + 9f, d.priceHeader, 7f, true, INK, TextAlign.Right)
                 c.text(right, y + 9f, "Importe", 7f, true, INK, TextAlign.Right)
                 c.rect(M, y + 12.5f, width, 1.2f, BRAND)
                 y += tableHead
@@ -161,7 +167,7 @@ object DocPdf {
                     c.text(cols.num, base, "$n", 7.8f, false, SOFT, TextAlign.Right)
                     if (hasCodes) c.text(cols.code, base, ellipsize(c, r.code, 7.8f, false, cols.desc - cols.code - 6f), 7.8f, false, SOFT)
                     c.text(cols.desc, base, ellipsize(c, r.name + rateTag(r, mixedRates), 7.8f, false, cols.descMax), 7.8f, false, INK)
-                    c.text(cols.qty, base, if (r.unit.isNotEmpty()) com.vitrinapos.data.Scale.fmt3(r.qty) + " " + r.unit else r.qty.fmtQty(), 7.8f, false, INK, TextAlign.Right)
+                    c.text(cols.qty, base, if (r.qtyText.isNotEmpty()) r.qtyText else if (r.unit.isNotEmpty()) com.vitrinapos.data.Scale.fmt3(r.qty) + " " + r.unit else r.qty.fmtQty(), 7.8f, false, INK, TextAlign.Right)
                     c.text(cols.price, base, Money.plain(r.price), 7.8f, false, INK, TextAlign.Right)
                     c.text(right, base, Money.plain(r.amount), 7.8f, false, INK, TextAlign.Right)
                     y += ROW
@@ -277,7 +283,7 @@ object DocPdf {
         }
         sy += 2f
         c.rect(sx, sy - 4f, SUM_W, 26f, BRAND_SOFT, 4f)
-        c.text(sx + 8f, sy + 13f, "TOTAL", 10f, true, BRAND)
+        c.text(sx + 8f, sy + 13f, d.totalLabel, 10f, true, BRAND)
         c.text(right - 8f, sy + 13.5f, d.total, 13f, true, INK, TextAlign.Right)
     }
 

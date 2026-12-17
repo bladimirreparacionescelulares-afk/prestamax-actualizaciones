@@ -113,7 +113,7 @@ object Rules {
 
     /** Módulo que hace falta para la operación (null = incluida en todos los planes). */
     fun moduleFor(op: Op): String? = when (op) {
-        is Op.SavePurchase, is Op.VoidPurchase, is Op.StockLoss, is Op.ApplyCount, is Op.ReturnSale, is Op.MergeProducts -> Modules.INVENTORY
+        is Op.SavePurchase, is Op.VoidPurchase, is Op.SavePurchaseOrder, is Op.DeletePurchaseOrder, is Op.StockLoss, is Op.ApplyCount, is Op.ReturnSale, is Op.MergeProducts -> Modules.INVENTORY
         is Op.SaveRepair, is Op.SetRepairStatus, is Op.DeliverRepair -> Modules.WORKSHOP
         is Op.SetMembership, is Op.SetAutoPay -> Modules.MEMBERSHIPS
         is Op.UseSession, is Op.VoidSessionUse, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> Modules.SPA

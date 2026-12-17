@@ -35,6 +35,8 @@ object OpRules {
         is Op.CreateBooking, is Op.SetBookingStatus, is Op.MoveBooking, is Op.ArriveBooking -> listOf(Permission.SELL)
         is Op.AdjustStock, is Op.RegisterEntry, is Op.StockLoss, is Op.ApplyCount, is Op.AddUnits -> listOf(Permission.ADJUST_STOCK)
         is Op.SavePurchase, is Op.VoidPurchase -> listOf(Permission.PURCHASES)
+        // Pedido por recibir (63): lo guarda y lo quita quien registra las compras.
+        is Op.SavePurchaseOrder, is Op.DeletePurchaseOrder -> listOf(Permission.PURCHASES)
         // Entrar mercancía desde la factura: Compras (crear productos o cambiar precios pide además editar productos, ver deny).
         is Op.EnterEcfGoods, is Op.UndoEcfGoods -> listOf(Permission.PURCHASES)
         // "Es un gasto": quien entra las compras o quien lleva la contabilidad.
@@ -233,6 +235,8 @@ object OpRules {
             is Op.CloseCash -> op.copy(user = name)
             is Op.SetRepairStatus -> op.copy(user = name)
             is Op.SavePurchase -> op.copy(user = name)
+            is Op.SavePurchaseOrder -> op.copy(user = name)
+            is Op.DeletePurchaseOrder -> op.copy(user = name)
             is Op.VoidPurchase -> op.copy(user = name)
             is Op.EnterEcfGoods -> op.copy(user = name)
             is Op.UndoEcfGoods -> op.copy(user = name)

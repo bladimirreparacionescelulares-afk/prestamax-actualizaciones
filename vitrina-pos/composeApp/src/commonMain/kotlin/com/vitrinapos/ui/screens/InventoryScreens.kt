@@ -89,6 +89,7 @@ import com.vitrinapos.data.PurchaseLine
 import com.vitrinapos.data.ReturnLine
 import com.vitrinapos.data.SaleStatus
 import com.vitrinapos.data.Time
+import androidx.compose.ui.text.style.TextAlign
 import com.vitrinapos.data.UnitStatus
 import com.vitrinapos.data.fmtQty
 import com.vitrinapos.data.fullName
@@ -134,6 +135,7 @@ fun InventoryScreen() {
     val area = app.reportArea(st)
     val products = remember(allProducts, area, areas, st) { app.repo.inArea(allProducts, area, st) }
     val purchases by app.repo.purchases.collectAsState()
+    val pendingOrders by app.repo.purchaseOrders.collectAsState()
     var loss by remember { mutableStateOf(false) }
     val monthLosses by produceState(0L, products) {
         val ids = products.map { it.id }.toSet()
@@ -164,13 +166,15 @@ fun InventoryScreen() {
             InvActions(buildList {
                 if (canBuy) add(Triple(Icons.Rounded.MoveToInbox, "Nueva compra", "Con su NCF; actualiza el costo") to { app.open(Screen.StockEntry()) })
                 if (canStock || app.can(Permission.CATALOG_EDIT)) add(Triple(Icons.Rounded.TableChart, "Editar en hoja", "Precios y existencias como en Excel") to { app.open(Screen.ProductSheet) })
-                if (canBuy) add(Triple(Icons.Rounded.ReceiptLong, "Compras", "${purchases.count { it.status == SaleStatus.OK }} registradas") to { app.open(Screen.Purchases) })
+                if (canBuy) add(Triple(Icons.Rounded.ReceiptLong, "Compras", "${purchases.count { it.status == SaleStatus.OK }} registradas" +
+                    pendingOrders.size.let { if (it > 0) " · $it por recibir" else "" }) to { app.open(Screen.Purchases) })
                 if (canStock) add(Triple(Icons.Rounded.Warehouse, "Almacenes", "Qué hay en cada lugar y mover mercancía") to { app.open(Screen.Warehouses()) })
                 if (canStock) add(Triple(Icons.Rounded.Checklist, "Conteo físico", if (app.repo.countDraft().isNotEmpty()) "Hay un conteo en curso" else "Cuenta con el escáner") to { app.open(Screen.StockCount) })
                 if (canStock) add(Triple(Icons.Rounded.RemoveShoppingCart, "Merma", "Dañado, vencido, pérdida…") to { loss = true })
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
                 if (canStock) add(Triple(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale") to { app.open(Screen.StockMoves) })
-                if (canBuy) add(Triple(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Lo que hace falta pedir") to { app.open(Screen.Reorder) })
+                // Pedido sugerido (todos los negocios): lo que hace falta pedir, por proveedor, listo para mandar.
+                if (canBuy && app.allows(Screen.Reorder)) add(Triple(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Por proveedor, listo para mandar") to { app.open(Screen.Reorder) })
                 // Báscula (1.90): en los negocios que pesan (colmado, súper, ferretería) o que ya la usan, y si el panel la activó como
                 // módulo extra. Abre lo mismo que Configuración → Etiquetas de báscula: los productos por peso y "Enviar a la báscula"
                 // (sin el módulo en el plan, el envío sale con su candado adentro).
@@ -344,13 +348,22 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
     val places = app.repo.branches.collectAsState().value.filter { it.active == 1L }
     var target by remember { mutableStateOf(app.repo.branchId) }
     var tax by remember { mutableStateOf<Long?>(prefill?.tax ?: 0) }
-    var note by remember { mutableStateOf(prefill?.note.orEmpty()) }
+    var note by remember { mutableStateOf(prefill?.note?.ifBlank { null } ?: prefill?.orderNote.orEmpty()) }
+    // Pedido por recibir (63): la compra sale de él; al registrarla, el pedido se quita.
+    val orderId = prefill?.orderId
     var tried by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val lines = remember {
         // Desde el pedido sugerido: ya vienen los productos con lo que se pidió.
         mutableStateListOf<PurchaseDraftLine>().also { l ->
             prefill?.items?.forEach { (id, q) -> products.firstOrNull { it.id == id }?.let { p -> l += PurchaseDraftLine(p, q, p.cost) } }
+            // Un pedido por recibir: con su presentación ("2 fundas") y el último costo.
+            prefill?.orderLines?.forEach { o ->
+                val p = products.firstOrNull { it.id == o.productId } ?: return@forEach
+                val pack = if (!o.hasPack || p.serialized == 1L) null
+                    else com.vitrinapos.data.Packs.presentations(p).firstOrNull { it.qty == o.packQty } ?: com.vitrinapos.data.Pack(o.packName, o.packQty, 0)
+                l += PurchaseDraftLine(p, o.qty, o.cost.takeIf { it > 0 } ?: Math.round(p.cost * (pack?.qty ?: 1.0)), pack = pack)
+            }
         }
     }
     var picking by remember { mutableStateOf(false) }
@@ -376,7 +389,12 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
     val ncfError = ncfProblem(ncf)
     val docDate = parseDate(date)
     val missingImei = lines.firstOrNull { it.product.serialized == 1L && it.serials.isEmpty() }
-    com.vitrinapos.ui.components.TrackUnsaved(lines.isNotEmpty() || ncf.isNotBlank() || note.isNotBlank())
+    // Un pedido por recibir ya está guardado: salir no pierde nada.
+    com.vitrinapos.ui.components.TrackUnsaved(orderId == null && (lines.isNotEmpty() || ncf.isNotBlank() || note.isNotBlank()))
+    fun orderLines() = lines.mapNotNull { l ->
+        val q = l.qty ?: 0.0
+        if (q <= 0) null else com.vitrinapos.data.OrderLine(l.product.id, q, l.cost ?: 0, l.pack?.name.orEmpty(), l.pack?.qty ?: 0.0)
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Nueva compra", subtitle = "Suma existencias y recalcula el costo promedio", onBack = { app.back() })
@@ -384,6 +402,13 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
             Modifier.weight(1f).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (orderId != null) item {
+                AppCard(color = AppTheme.extra.okSoft, padding = PaddingValues(12.dp)) {
+                    Text("Pedido por recibir" + (prefill.orderAt?.let { " · del ${Time.date(it)}" } ?: ""), fontWeight = FontWeight.Bold, color = AppTheme.extra.ok)
+                    Text("Todavía no entra al inventario. Cuando llegue la mercancía, revisa las cantidades y el costo, escribe el NCF y toca Registrar compra.",
+                        fontSize = 13.sp)
+                }
+            }
             item {
                 DropdownField("Proveedor", supplier, suppliers, { it.name }, { supplier = it; if (it != null && it.docId.isNotBlank()) rnc = it.docId }, noneLabel = "Sin proveedor")
             }
@@ -500,6 +525,22 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally)) {
                 if (tried && missingImei != null) Text("${missingImei.product.fullName}: agrega los IMEI de lo que entra.", color = AppTheme.extra.danger, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Pedido por recibir: guardar lo cambiado para después (todavía no llegó).
+                if (orderId != null) OutlinedButton(
+                    onClick = {
+                        if (saving) return@OutlinedButton
+                        saving = true
+                        scope.launch {
+                            runCatching { app.repo.savePurchaseOrder(orderId, supplier?.id, supplier?.name ?: "", orderLines(), note) }
+                                .onSuccess { app.toast("Pedido guardado"); app.back() }
+                                .onFailure { app.toast(it.message ?: "No se pudo guardar") }
+                            saving = false
+                        }
+                    },
+                    enabled = orderLines().isNotEmpty() && !saving,
+                    modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(16.dp),
+                ) { Text("Guardar pedido", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 16.sp) }
                 Button(
                     onClick = {
                         tried = true
@@ -519,14 +560,16 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                                     tax ?: 0, payment, note,
                                     dueAt = if (payment == PaymentMethods.CREDIT) Time.addDays(Time.startOfDay(docDate), creditDays) + 86_399_000L else null,
                                     branchId = target.takeIf { it != app.repo.branchId },
+                                    orderId = orderId,
                                 )
                             }.onSuccess { id -> app.toast("Compra registrada"); app.replace(Screen.PurchaseDetail(id)) }
                                 .onFailure { app.toast(it.message ?: "No se pudo guardar"); saving = false }
                         }
                     },
                     enabled = lines.any { (it.qty ?: 0.0) > 0 || it.serials.isNotEmpty() } && !saving,
-                    modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
-                ) { Text("Registrar compra · ${Money.format(subtotal + (tax ?: 0), s.currencySymbol)}", fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(if (orderId != null) 1.7f else 1f).height(54.dp), shape = RoundedCornerShape(16.dp),
+                ) { Text("Registrar compra · ${Money.format(subtotal + (tax ?: 0), s.currencySymbol)}", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 16.sp) }
+                }
             }
         }
     }
@@ -572,14 +615,38 @@ fun PurchasesScreen() {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val purchases by app.repo.purchases.collectAsState()
+    val orders by app.repo.purchaseOrders.collectAsState()
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
+    var removing by remember { mutableStateOf<com.vitrinapos.db.PurchaseOrder?>(null) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Compras", subtitle = "${purchases.size} registradas", onBack = { app.back() }) {
+        ScreenHeader("Compras", subtitle = "${purchases.size} registradas" + (if (orders.isNotEmpty()) " · ${orders.size} por recibir" else ""), onBack = { app.back() }) {
             SquareIconButton(Icons.Rounded.Add, "Nueva compra", primary = true) { app.open(Screen.StockEntry()) }
         }
-        if (purchases.isEmpty()) EmptyState(Icons.Rounded.MoveToInbox, "Sin compras", "Registra la mercancía que te llega con su factura (NCF) y el costo se actualiza solo.") {
+        if (purchases.isEmpty() && orders.isEmpty()) EmptyState(Icons.Rounded.MoveToInbox, "Sin compras", "Registra la mercancía que te llega con su factura (NCF) y el costo se actualiza solo.") {
             Button(onClick = { app.open(Screen.StockEntry()) }) { Text("Nueva compra") }
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Pedidos por recibir (63): lo que se pidió desde el pedido sugerido y todavía no ha llegado.
+            if (orders.isNotEmpty()) item {
+                Text("Pedidos por recibir", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
+            }
+            items(orders, key = { "pedido-${it.id}" }) { o ->
+                val ls = com.vitrinapos.data.SupplierOrders.parse(o.lines)
+                AppCard(onClick = { app.open(purchaseOrderEntry(o)) }, padding = PaddingValues(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), color = AppTheme.extra.okSoft) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Pedido · ${o.supplierName.ifBlank { com.vitrinapos.data.SupplierOrders.NO_SUPPLIER }}", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(listOf("${ls.size} ${if (ls.size == 1) "producto" else "productos"}", "≈ ${Money.format(ls.sumOf { Math.round(it.qty * it.cost) }, sym)}",
+                                "del ${Time.date(o.createdAt)}", o.byUser).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                            Text("Toca para recibirlo cuando llegue", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppTheme.extra.ok)
+                        }
+                        IconButton(onClick = { removing = o }) { Icon(Icons.Rounded.Delete, "Quitar pedido", tint = AppTheme.extra.muted) }
+                    }
+                }
+            }
+            if (orders.isNotEmpty() && purchases.isNotEmpty()) item {
+                Text("Compras registradas", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
+            }
             items(purchases, key = { it.id }) { p ->
                 AppCard(onClick = { app.open(Screen.PurchaseDetail(p.id)) }, padding = PaddingValues(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -596,7 +663,18 @@ fun PurchasesScreen() {
             }
         }
     }
+    removing?.let { o ->
+        com.vitrinapos.ui.components.ConfirmDialog(
+            "¿Quitar el pedido?", "El pedido a ${o.supplierName.ifBlank { "este proveedor" }} se quita. No cambia nada del inventario.", "Quitar",
+            onConfirm = { removing = null; scope.launch { runCatching { app.repo.deletePurchaseOrder(o.id) }.onFailure { app.toast(it.message ?: "No se pudo") } } },
+            onDismiss = { removing = null },
+        )
+    }
 }
+
+/** Abrir un pedido por recibir: la compra ya llena con su proveedor y sus líneas. */
+fun purchaseOrderEntry(o: com.vitrinapos.db.PurchaseOrder): Screen.StockEntry =
+    Screen.StockEntry(supplierId = o.supplierId, orderId = o.id, orderLines = com.vitrinapos.data.SupplierOrders.parse(o.lines), orderNote = o.note, orderAt = o.createdAt)
 
 @Composable
 fun PurchaseDetailScreen(id: Long) {

@@ -193,7 +193,16 @@ class GuiaShots {
             "basculavender" -> basculaVender()
             "basculamejoras" -> basculaMejoras()
             "hoja" -> hoja()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVerificar(); basculaVender(); basculaMejoras(); hoja() }
+            // Solo el pedido sugerido (4.14) y su captura de la farmacia (9.4).
+            "pedido" -> {
+                pedido()
+                val keep = dir
+                dir = Files.createTempDirectory("guia-pedido").toFile()
+                parte9()
+                File(dir, "farmacia-pedido-pc.webp").copyTo(File(keep, "farmacia-pedido-pc.webp"), overwrite = true)
+                dir = keep
+            }
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVerificar(); basculaVender(); basculaMejoras(); hoja(); pedido() }
         }
     }
 
@@ -375,6 +384,22 @@ class GuiaShots {
     }
 
     /** 4.13 · Editar en hoja (el colmado de la maqueta: 9 cambios en 6 productos, Leche Rica por debajo del costo). */
+    /** 4.14 · Pedido sugerido por proveedor (el colmado de la maqueta: Distribuidora Rica, Almacenes ABC y sin proveedor). */
+    private fun pedido() {
+        val s = PedidoSugeridoUiTest.sample("guia-pedido")
+        val toReorder = { a: AppState -> a.selectTab(Screen.More); a.open(Screen.Inventory); a.open(Screen.Reorder) }
+        shoot(s.g, "pedido-proveedor-pc", 1280, 1180, frames = 70) { toReorder(it) }
+        shoot(s.g, "pedido-proveedor-celular", 412, 1150, frames = 70) { toReorder(it) }
+        val order = runBlocking {
+            s.g.repo.savePurchaseOrder(null, s.rica, "", listOf(
+                com.vitrinapos.data.SupplierOrders.orderLine(s.leche, 78.0, null, 5_800),
+                com.vitrinapos.data.SupplierOrders.orderLine(s.jugo, 30.0, null, 4_000),
+            ))
+        }
+        shoot(s.g, "pedido-compra-celular", 412, 1150, frames = 60) { a -> toReorder(a); a.open(purchaseOrderEntryFor(s.g, order)) }
+        s.g.repo.close()
+    }
+
     private fun hoja() {
         val s = HojaShots.sample("guia-hoja")
         val g = s.g
