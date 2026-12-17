@@ -100,7 +100,7 @@ fun main() {
             onPreviewKeyEvent = { e ->
                 // Lector de códigos USB (escribe como un teclado): se reconoce en cualquier pantalla.
                 if (com.vitrinapos.platform.DesktopWedge.key(e)) true
-                // F8, F9, F10 (báscula) y F12 (cobrar) en Vender.
+                // F7, F9, F10 (báscula), F8 (en espera) y F12 (cobrar) en Vender.
                 else if (e.type == KeyEventType.KeyDown && fnKey(e.key) != 0 && com.vitrinapos.ui.FunctionKeys.press(fnKey(e.key))) true
                 else if (e.type == KeyEventType.KeyDown && e.key == Key.F11) {
                     // En el ponchador no se sale de la pantalla completa con F11 (se sale con el PIN del administrador).
@@ -167,5 +167,5 @@ private fun BoxScope.FullScreenNotice(times: Int, fullscreen: Boolean) {
 
 private fun ByteArray.decodeToImageBitmap() = org.jetbrains.skia.Image.makeFromEncoded(this).toComposeImageBitmap()
 
-/** F8 → 8, F9 → 9, F10 → 10, F12 → 12; cualquier otra tecla → 0. */
-private fun fnKey(k: Key): Int = when (k) { Key.F8 -> 8; Key.F9 -> 9; Key.F10 -> 10; Key.F12 -> 12; else -> 0 }
+/** F7 → 7, F8 → 8, F9 → 9, F10 → 10, F12 → 12; cualquier otra tecla → 0. */
+private fun fnKey(k: Key): Int = when (k) { Key.F7 -> 7; Key.F8 -> 8; Key.F9 -> 9; Key.F10 -> 10; Key.F12 -> 12; else -> 0 }

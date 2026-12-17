@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
+import androidx.compose.ui.platform.testTag
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.PaymentMethods
 import com.vitrinapos.data.SaleStatus
@@ -799,6 +800,9 @@ fun CashScreen() {
     val bills = remember { androidx.compose.runtime.mutableStateMapOf<Long, Int>() }
     val billTotal = bills.entries.sumOf { it.key * it.value }
     var closeResult by remember { mutableStateOf(false) }
+    // Ventas en espera en este equipo: se decide antes de cerrar (cobrarlas o borrarlas al cerrar).
+    var heldAsk by remember { mutableStateOf(false) }
+    var dropHeld by remember { mutableStateOf(false) }
     var needAuth by remember { mutableStateOf(false) }
     var lastClose by remember { mutableStateOf<com.vitrinapos.print.Ticket?>(null) }
     // Depositar efectivo en el banco (Caja y bancos), desde la caja o al cerrarla.
@@ -895,7 +899,7 @@ fun CashScreen() {
                     Spacer(Modifier.height(8.dp))
                     TextInput(notes, { notes = it }, "Nota (opcional)")
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = { closeResult = true }, enabled = amount != null, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+                    Button(onClick = { if (app.heldSales.isNotEmpty() && !dropHeld) heldAsk = true else closeResult = true }, enabled = amount != null, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("cerrar-caja"), shape = RoundedCornerShape(14.dp)) {
                         Text(if (blind) "Ver resultado y cerrar" else "Cerrar caja", fontWeight = FontWeight.Bold)
                     }
                 }
@@ -1001,19 +1005,26 @@ fun CashScreen() {
         scope.launch {
             runCatching { app.repo.closeCashSession(session, counted, notes, authorizedBy) }
                 .onSuccess {
+                    if (dropHeld) { app.deleteAllHeld("Al cerrar la caja"); dropHeld = false }
                     lastClose = com.vitrinapos.print.Ticket.forCashClose(s, session.openedAt, Time.now(), sm, counted, who, notes, billList, branch = app.repo.branchById(session.branchId))
                     amount = null; notes = ""; bills.clear(); app.toast("Caja cerrada")
                 }
                 .onFailure { app.toast(it.message ?: "No se pudo cerrar") }
         }
     }
+    if (heldAsk) HeldCloseDialog(
+        app,
+        onCharge = { heldAsk = false; app.selectTab(Screen.Pos) },
+        onDeleteAndClose = { heldAsk = false; dropHeld = true; closeResult = true },
+        onDismiss = { heldAsk = false },
+    )
     if (closeResult) {
         val counted = amount ?: 0
         val exp = expected ?: 0
         val diff = counted - exp
         val big = kotlin.math.abs(diff) > s.cashDiffLimit
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { closeResult = false },
+            onDismissRequest = { closeResult = false; dropHeld = false },
             title = { Text(if (diff == 0L) "La caja cuadra" else if (diff > 0) "Sobran ${Money.format(diff, sym)}" else "Faltan ${Money.format(-diff, sym)}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1030,12 +1041,12 @@ fun CashScreen() {
                     if (big && app.needsAdminAuth) needAuth = true else doClose(if (big) app.repo.currentUser.value?.name ?: "Administrador" else "")
                 }) { Text("Cerrar caja") }
             },
-            dismissButton = { TextButton(onClick = { closeResult = false }) { Text("Volver a contar") } },
+            dismissButton = { TextButton(onClick = { closeResult = false; dropHeld = false }) { Text("Volver a contar") } },
         )
     }
     if (needAuth) com.vitrinapos.ui.components.AdminAuthDialog(
         "Diferencia en la caja", "Faltan o sobran más de ${Money.format(s.cashDiffLimit, sym)}.",
-        onAuthorized = { name -> needAuth = false; doClose(name) }, onDismiss = { needAuth = false },
+        onAuthorized = { name -> needAuth = false; doClose(name) }, onDismiss = { needAuth = false; dropHeld = false },
     )
     lastClose?.let { t ->
         TicketPreviewDialog(

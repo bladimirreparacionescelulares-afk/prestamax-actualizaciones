@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.SearchOff
@@ -263,7 +264,10 @@ fun PosScreen(wide: Boolean) {
     }
     // Al abrir Vender (o volver), después de agregar algo y al cerrar las ventanas: el cursor en el buscador.
     val dialogOpen = app.scaleProblem != null || app.scaleDup != null || app.scaleNoStock != null || app.weighing != null || app.packPicker != null ||
-        app.unitPicker != null || app.variantPicker != null || app.typingWeight || equiv != null || app.unknownCode != null
+        app.unitPicker != null || app.variantPicker != null || app.typingWeight || equiv != null || app.unknownCode != null || app.holdAsk || app.heldResume != null
+    // Ventas en espera: "Poner en espera" (botón o F8) y, al retomar una con precios que cambiaron, qué precio queda.
+    if (app.holdAsk) { if (app.cart.isEmpty()) app.holdAsk = false else HoldDialog(app) }
+    HeldResumeDialog(app)
     androidx.compose.runtime.LaunchedEffect(app.cart.size, dialogOpen) {
         if (dialogOpen) return@LaunchedEffect
         kotlinx.coroutines.delay(60)
@@ -275,10 +279,14 @@ fun PosScreen(wide: Boolean) {
         if (bar) app.liveScale.acquire(app.settingsNow)
         onDispose { if (bar) app.liveScale.release() }
     }
-    // Teclas de la computadora: F9 Tara, F10 Cero, F8 Escribir peso y F12 Cobrar.
+    // Teclas de la computadora: F9 Tara, F10 Cero, F7 Escribir peso, F8 En espera y F12 Cobrar.
     androidx.compose.runtime.DisposableEffect(Unit) {
         val stop = com.vitrinapos.ui.FunctionKeys.listen { n ->
-            if (n == 12) { if (app.cart.isNotEmpty() && app.weighing == null) app.open(if (app.onlySendsOrders()) Screen.OrderNew else Screen.Checkout); app.cart.isNotEmpty() } else app.scaleKey(n)
+            when (n) {
+                12 -> { if (app.cart.isNotEmpty() && app.weighing == null) app.open(if (app.onlySendsOrders()) Screen.OrderNew else Screen.Checkout); app.cart.isNotEmpty() }
+                8 -> { if (app.cart.isNotEmpty() && app.weighing == null && app.heldResume == null) app.holdAsk = true; app.cart.isNotEmpty() }
+                else -> app.scaleKey(n)
+            }
         }
         onDispose { stop() }
     }
@@ -391,7 +399,7 @@ fun PosScreen(wide: Boolean) {
                         if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) OutlinedButton(onClick = { app.open(Screen.ProductForm(presetCode = search.takeIf { q -> q.none { it == ' ' } })) }) { Text("Crear producto") }
                     }
                     listView -> LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = (if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp) + if (!wide && app.heldSales.isNotEmpty()) 46.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (bar && !wide && app.cart.isNotEmpty()) item(key = "pesado") { ScaleCartPreview() }
@@ -407,7 +415,7 @@ fun PosScreen(wide: Boolean) {
                     }
                     else -> LazyVerticalGrid(
                         columns = GridCells.Adaptive(if (wide) 170.dp else 150.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = (if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp) + if (!wide && app.heldSales.isNotEmpty()) 46.dp else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -423,8 +431,10 @@ fun PosScreen(wide: Boolean) {
                         }
                     }
                 }
-                if (!wide && app.cart.isNotEmpty()) {
-                    CartBar(app, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                // Celular: las ventas en espera en una fila arriba de la barra del carrito (se ven aunque el carrito esté vacío).
+                if (!wide && (app.cart.isNotEmpty() || app.heldSales.isNotEmpty())) Column(Modifier.align(Alignment.BottomCenter)) {
+                    if (app.heldSales.isNotEmpty()) HeldChips(app, Modifier.padding(top = 4.dp, bottom = if (app.cart.isEmpty()) 12.dp else 0.dp))
+                    if (app.cart.isNotEmpty()) CartBar(app, Modifier.padding(12.dp))
                 }
             }
         }
@@ -693,6 +703,13 @@ private fun CartBar(app: AppState, modifier: Modifier) {
                 Text("${app.cartCount.fmtQty()} artículos", color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f), fontSize = 12.sp)
                 Text(Money.format(totals.total, app.settings.currencySymbol), color = MaterialTheme.colorScheme.inverseOnSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp)
             }
+            // En espera: guarda esta venta y deja el carrito listo para el siguiente cliente.
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).border(1.5.dp, Color(0xFF5FD3B5), RoundedCornerShape(12.dp))
+                    .clickable(onClickLabel = "Poner en espera") { app.holdAsk = true }.testTag("espera-boton-cel"),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Pause, "Poner en espera", tint = Color(0xFF5FD3B5), modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(8.dp))
             Row(
                 Modifier.clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.cta).padding(horizontal = 18.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -713,6 +730,8 @@ private fun CartPanel(app: AppState) {
     val clients by app.repo.clients.collectAsState()
     val totals = app.repo.totalsFor(app.cart, app.cartDiscount, s)
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Ventas en espera: pestañas arriba del carrito ("Actual · 2", "Juan · 3 · 4 min", "+ Nueva").
+        if (app.heldSales.isNotEmpty()) { HeldTabs(app); Divider() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Venta actual", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { pickClient = true }) {
@@ -754,15 +773,29 @@ private fun CartPanel(app: AppState) {
             }
         }
         val pulse = cartPulse(app)
-        if (sends && app.cartOrderId == null) Text("Este equipo no cobra: solo prepara pedidos", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.align(Alignment.CenterHorizontally))
-        else Button(
-            onClick = { app.open(Screen.Checkout) },
-            enabled = app.cart.isNotEmpty(),
-            // Brilla un momento al agregar (en lugar del aviso).
-            modifier = Modifier.fillMaxWidth().height(54.dp).graphicsLayer { val k = 1f + 0.03f * pulse; scaleX = k; scaleY = k }.testTag("cobrar-panel"),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
-        ) { Text("Cobrar ${Money.format(totals.total, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        val holdButton: @Composable (Modifier) -> Unit = { m ->
+            OutlinedButton(
+                onClick = { app.holdAsk = true }, enabled = app.cart.isNotEmpty(), modifier = m.height(54.dp).testTag("espera-boton"), shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Icon(Icons.Rounded.Pause, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp))
+                Text("En espera" + if (app.platform.isDesktop) " (F8)" else "", fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 16.sp)
+            }
+        }
+        if (sends && app.cartOrderId == null) {
+            holdButton(Modifier.fillMaxWidth())
+            Text("Este equipo no cobra: solo prepara pedidos", fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.align(Alignment.CenterHorizontally))
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            holdButton(Modifier.weight(0.42f))
+            Button(
+                onClick = { app.open(Screen.Checkout) },
+                enabled = app.cart.isNotEmpty(),
+                // Brilla un momento al agregar (en lugar del aviso).
+                modifier = Modifier.weight(0.58f).height(54.dp).graphicsLayer { val k = 1f + 0.03f * pulse; scaleX = k; scaleY = k }.testTag("cobrar-panel"),
+                shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
+            ) { Text("Cobrar ${Money.format(totals.total, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 17.sp) }
+        }
         if (app.cart.isNotEmpty()) TextButton(onClick = { app.clearCart() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Vaciar carrito") }
     }
     if (pickClient) {

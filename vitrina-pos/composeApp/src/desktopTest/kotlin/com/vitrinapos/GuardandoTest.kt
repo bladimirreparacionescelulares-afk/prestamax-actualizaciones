@@ -64,8 +64,9 @@ class GuardandoTest {
         assertTrue(pill.right - pill.left < 200.dp, "chiquita: $pill")
         val mid = (pill.left + pill.right).value / 2
         assertEquals(180f, mid, 2f, "al centro: $pill")
-        // Mientras se ve, la barra del carrito se toca (abre el cobro).
-        onNodeWithTag("barra-carrito").performClick()
+        // Mientras se ve, la barra del carrito se toca (abre el cobro). Se toca donde dice el total: al centro, en un
+        // celular angosto, ahora está el botón de "En espera".
+        onNodeWithTag("barra-carrito").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * 0.3f, centerY)) }
         wait(400)
         assertEquals(Screen.Checkout, app.current)
         // Termina: se va sola.

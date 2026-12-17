@@ -721,7 +721,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartRx by mutableStateOf<com.vitrinapos.data.ControlledRx?>(null)
 
     /** Cuántos artículos hay: lo pesado (o con decimales) cuenta como uno, no por sus libras. */
-    val cartCount: Double get() = cart.sumOf { if (it.scale.isNotBlank() || it.qty % 1.0 != 0.0) 1.0 else it.qty }
+    val cartCount: Double get() = com.vitrinapos.data.HeldSales.itemCount(cart)
 
     /** Unidades del producto en el carrito (una funda de 300 cuenta 300). */
     fun qtyInCart(productId: Long): Double = cart.filter { it.productId == productId }.sumOf { it.units }
@@ -848,7 +848,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Cuánto espera la ventana de pesar con el peso quieto antes de agregarlo sola (para que se vea). */
     var weighAutoMs = 700L
 
-    /** Peso escrito a mano con "Escribir peso" (F8), en la unidad de la báscula: entra con el próximo producto que se toque. */
+    /** Peso escrito a mano con "Escribir peso" (F7), en la unidad de la báscula: entra con el próximo producto que se toque. */
     var typedWeight by mutableStateOf<Double?>(null)
 
     /** Se está escribiendo un peso a mano (ventana de F8). */
@@ -892,7 +892,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         when (n) {
             9 -> toast(liveScale.tareNow())
             10 -> toast(liveScale.zeroNow())
-            8 -> { if (weighing == null) typingWeight = true else return false }
+            // F8 es "En espera": escribir el peso pasó a F7.
+            7 -> { if (weighing == null) typingWeight = true else return false }
             else -> return false
         }
         return true
@@ -1138,6 +1139,116 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     fun clearCart() {
         cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
         cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""; callNameTyped = null
+    }
+
+    // ---------- Ventas en espera ----------
+
+    /** La hora para las ventas en espera (las pruebas la cambian para ver lo que lleva más de 30 minutos). */
+    var clock: () -> Long = { com.vitrinapos.data.Time.now() }
+
+    /**
+     * Ventas en espera de este equipo (no se sincronizan ni apartan mercancía). Se guardan en la base local al momento,
+     * así siguen ahí si se cierra la app o se va la luz. Son del equipo: cambiar de usuario no las borra.
+     */
+    val heldSales = mutableStateListOf<com.vitrinapos.data.HeldSale>().apply {
+        addAll(com.vitrinapos.data.HeldSales.decode(runCatching { repo.metaGet(com.vitrinapos.data.HeldSales.KEY) }.getOrNull()))
+    }
+
+    /** "Poner en espera" abierta (con el botón o F8). */
+    var holdAsk by mutableStateOf(false)
+
+    /** Se retomó una venta con precios que cambiaron: la ventana para dejar el nuevo o volver al de antes. */
+    var heldResume by mutableStateOf<HeldResume?>(null)
+
+    data class HeldResume(val sale: com.vitrinapos.data.HeldSale, val changes: List<com.vitrinapos.data.HeldPriceChange>, val missing: List<String>)
+
+    private fun saveHeld() {
+        runCatching { repo.metaPut(com.vitrinapos.data.HeldSales.KEY, com.vitrinapos.data.HeldSales.encode(heldSales.toList())) }
+    }
+
+    /** Pone el carrito en espera con [name] (vacío = "Venta N") y lo deja listo para el siguiente cliente. */
+    fun holdCart(name: String = ""): com.vitrinapos.data.HeldSale? {
+        if (cart.isEmpty()) return null
+        val byId = repo.products.value.associateBy { it.id }
+        val who = repo.currentUser.value
+        val sale = com.vitrinapos.data.HeldSale(
+            id = java.util.UUID.randomUUID().toString(),
+            name = name.replace('\n', ' ').trim().take(40).ifBlank { com.vitrinapos.data.HeldSales.nextName(heldSales) },
+            heldAt = clock(), userId = who?.id, userName = who?.name.orEmpty(),
+            lines = cart.map { com.vitrinapos.data.HeldSales.lineOf(it, it.productId?.let(byId::get)) },
+            clientId = cartClient?.id, clientName = cartClient?.name.orEmpty(), discount = cartDiscount, quoteId = cartQuoteId,
+            orderId = cartOrderId, ecfType = cartEcfType, note = cartNote,
+            callName = callNameTyped?.takeIf { it.first == cartClient?.id }?.second, priceAuth = cartPriceAuth,
+            payMethod = cartPayMethod, pays = cartPays.toList(), washId = cartWashId, washPlan = cartWashPlan, insurance = cartInsurance, rx = cartRx,
+        )
+        heldSales.add(sale)
+        saveHeld()
+        clearCart()
+        return sale
+    }
+
+    /** "+ Nueva": la venta de ahora queda en espera (si tiene algo) y el carrito queda vacío. */
+    fun newSale() { holdCart() }
+
+    /**
+     * Toca una venta en espera: pasa a ser la del carrito. La que estaba en el carrito (si tiene algo) queda en espera
+     * como "Venta N". Los productos que ya no se venden se quitan; si un precio cambió, entra el nuevo y se pregunta.
+     */
+    fun resumeHeld(id: String) {
+        val sale = heldSales.firstOrNull { it.id == id } ?: return
+        if (cart.isNotEmpty()) holdCart()
+        heldSales.removeAll { it.id == id }
+        saveHeld()
+        clearCart()
+        val r = com.vitrinapos.data.HeldSales.resume(sale, repo.products.value)
+        cart.addAll(r.lines)
+        cartDiscount = sale.discount; cartQuoteId = sale.quoteId; cartOrderId = sale.orderId; cartEcfType = sale.ecfType; cartNote = sale.note
+        cartPriceAuth = sale.priceAuth; cartPayMethod = sale.payMethod; cartPays.addAll(sale.pays)
+        cartWashId = sale.washId; cartWashPlan = sale.washPlan; cartInsurance = sale.insurance; cartRx = sale.rx
+        sale.clientId?.let { cid ->
+            val known = repo.clients.value.firstOrNull { it.id == cid }
+            if (known != null) cartClient = known
+            else scope.launch { runCatching { repo.clientById(cid) }.getOrNull()?.let { if (cart.isNotEmpty() && cartClient == null) cartClient = it } }
+        }
+        sale.callName?.let { callNameTyped = sale.clientId to it }
+        if (r.changes.isNotEmpty()) heldResume = HeldResume(sale, r.changes, r.missing)
+        else if (r.missing.isNotEmpty()) toastError(com.vitrinapos.data.HeldSales.missingText(r.missing))
+    }
+
+    /** "Dejar el precio de antes": las líneas que cambiaron vuelven al precio con que se pusieron en espera. */
+    fun keepHeldPrices() {
+        val r = heldResume ?: return
+        heldResume = null
+        if (!can(Permission.CHANGE_PRICES)) return
+        r.changes.forEach { c -> cart.getOrNull(c.index)?.takeIf { it.productId == c.productId && it.price == c.new }?.let { cart[c.index] = it.copy(price = c.old) } }
+    }
+
+    /** "1 producto · RD$540.00" de una venta en espera (con su descuento). */
+    fun heldTotal(sale: com.vitrinapos.data.HeldSale): Long = repo.totalsFor(sale.cart, sale.discount).total
+
+    /** Borra una venta en espera (ya confirmado) y lo anota en la actividad. [why]: "Al cerrar la caja", por ejemplo. */
+    fun deleteHeld(id: String, why: String = "") {
+        val sale = heldSales.firstOrNull { it.id == id } ?: return
+        heldSales.removeAll { it.id == id }
+        saveHeld()
+        logHeldDeleted(listOf(sale), why)
+    }
+
+    /** Borra todas las ventas en espera de este equipo (al cerrar la caja). */
+    fun deleteAllHeld(why: String = "") {
+        val gone = heldSales.toList()
+        if (gone.isEmpty()) return
+        heldSales.clear()
+        saveHeld()
+        logHeldDeleted(gone, why)
+    }
+
+    private fun logHeldDeleted(sales: List<com.vitrinapos.data.HeldSale>, why: String) {
+        val sym = repo.settings.value.currencySymbol
+        val texts = sales.map { s ->
+            "Borró la venta en espera '${s.name}' (${com.vitrinapos.data.HeldSales.countText(s.count)}, ${com.vitrinapos.data.Money.format(heldTotal(s), sym)})"
+        }
+        scope.launch { texts.forEach { repo.logEvent(it, why) } }
     }
 
     // ---------- Vender y cobrar en caja ----------

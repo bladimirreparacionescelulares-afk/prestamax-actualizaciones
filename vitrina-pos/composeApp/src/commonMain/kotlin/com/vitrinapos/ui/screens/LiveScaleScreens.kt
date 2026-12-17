@@ -159,7 +159,7 @@ private fun failing(ui: LiveScaleService.Ui) = ui.status == LiveScaleService.Sta
 
 /**
  * La franja oscura del peso arriba en Vender: el peso en vivo, si está quieto y los botones Tara y Cero
- * (en la computadora con sus teclas F9, F10 y F8 para escribir el peso).
+ * (en la computadora con sus teclas F9, F10 y F7 para escribir el peso).
  */
 @Composable
 fun ScaleStrip(wide: Boolean, modifier: Modifier = Modifier) {
@@ -196,7 +196,7 @@ fun ScaleStrip(wide: Boolean, modifier: Modifier = Modifier) {
             StripChip((if (wide) "F9 " else "") + if (ui.tare > 0) "Quitar tara" else "Tara") { app.toast(app.liveScale.tareNow()) }
             StripChip((if (wide) "F10 " else "") + "Cero") { app.toast(app.liveScale.zeroNow()) }
         }
-        if (wide) StripChip("F8 Escribir peso") { app.typingWeight = true }
+        if (wide) StripChip("F7 Escribir peso") { app.typingWeight = true }
     }
 }
 
@@ -436,7 +436,7 @@ fun WeighDialog() {
     }
 }
 
-/** F8 "Escribir peso": el peso entra con el próximo producto que se toque o se escanee. */
+/** F7 "Escribir peso": el peso entra con el próximo producto que se toque o se escanee. */
 @Composable
 fun TypeWeightDialog() {
     val app = LocalAppState.current

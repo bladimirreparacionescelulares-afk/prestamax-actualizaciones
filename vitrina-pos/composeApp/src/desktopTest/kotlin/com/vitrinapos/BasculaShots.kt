@@ -145,8 +145,8 @@ class BasculaShots {
         assertEquals(0.0, app.liveScale.state.value.shown!!.weight)
         // Sin nada encima, Tara no hace nada raro (avisa que falta el envase).
         assertEquals("Pon el envase en la báscula y toca Tara.", app.liveScale.tareNow())
-        // F8: escribir el peso a mano y tocar el producto.
-        assertTrue(app.scaleKey(8)); assertTrue(app.typingWeight); app.typingWeight = false
+        // F7: escribir el peso a mano y tocar el producto (F8 es "En espera").
+        assertTrue(app.scaleKey(7)); assertTrue(app.typingWeight); app.typingWeight = false
         app.typedWeight = 0.5
         app.tapProduct(p("Habichuelas"))
         assertEquals(0.5, app.cart.last().qty); assertEquals(4_500L, app.cart.last().amount); assertNull(app.typedWeight)
@@ -220,8 +220,8 @@ class BasculaShots {
         assertTrue(FunctionKeys.press(9)); assertTrue(!FunctionKeys.press(11))
         stop()
         assertTrue(!FunctionKeys.press(9))
-        // Android (tabletas con teclado): KEYCODE_F8 = 138 … KEYCODE_F12 = 142; las demás no se toman.
-        assertEquals(listOf(8, 9, 10, 12), listOf(138, 139, 140, 142).map { FunctionKeys.fromAndroid(it) })
+        // Android (tabletas con teclado): KEYCODE_F7 = 137 … KEYCODE_F12 = 142; las demás no se toman.
+        assertEquals(listOf(7, 8, 9, 10, 12), listOf(137, 138, 139, 140, 142).map { FunctionKeys.fromAndroid(it) })
         assertEquals(listOf(0, 0, 0, 0), listOf(131, 141, 66, 7).map { FunctionKeys.fromAndroid(it) })
         // El lector de códigos sigue igual: una F en medio de la ráfaga no escribe nada (en Android no tiene letra).
         ScanWedge.reset()
