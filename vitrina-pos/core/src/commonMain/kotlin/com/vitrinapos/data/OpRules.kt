@@ -29,6 +29,7 @@ object OpRules {
         // báscula crea productos y cambia precios.
         is Op.MarkScaleSent -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
         is Op.ImportScaleItems -> listOf(Permission.CATALOG_EDIT)
+        is Op.SetScaleCodes -> listOf(Permission.CATALOG_EDIT)
         is Op.SaveWashTicket, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.SetWashMemberPlates, is Op.WashMemberCard, is Op.MarkWashReminded -> listOf(Permission.SELL)
         is Op.CancelWashMember -> listOf(Permission.VOID_SALES)
         is Op.CreateBooking, is Op.SetBookingStatus, is Op.MoveBooking, is Op.ArriveBooking -> listOf(Permission.SELL)
@@ -238,6 +239,7 @@ object OpRules {
             is Op.MarkEcfExpense -> op.copy(user = name)
             is Op.MarkScaleSent -> op.copy(user = name)
             is Op.ImportScaleItems -> op.copy(user = name)
+            is Op.SetScaleCodes -> op.copy(user = name)
             is Op.StockLoss -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)

@@ -19,6 +19,17 @@ enum class ImportField(val label: String, val keys: List<String>) {
     TAXABLE("ITBIS", listOf("itbis", "impuesto", "iva", "tax", "gravado", "itbis %", "itbis%", "% itbis", "gravado s/n", "gravado (s/n)", "itbis s/n", "tasa itbis", "lleva itbis")),
     /** Áreas del negocio: el área del producto (Colmado, Ferretería…). Opcional. */
     AREA("Área", listOf("area", "área", "seccion", "sección", "division", "división")),
+    /**
+     * El número del producto en la báscula de etiquetas (PLU y tecla). Va antes de [WEIGHED]: así "PLU Balanza" o "Cod.
+     * Balanza" son el número y no "se vende por peso".
+     */
+    SCALE_CODE("Número de báscula", listOf("plu", "cod. balanza", "cod balanza", "código balanza", "codigo balanza", "codigo de balanza", "código de balanza",
+        "tecla", "n° balanza", "no. balanza", "num balanza", "num bascula", "num. bascula", "código báscula", "codigo bascula", "código de báscula", "codigo de bascula",
+        "numero de bascula", "número de báscula", "numero bascula", "nro bascula", "nro. balanza", "plu balanza", "plu bascula", "plu báscula", "codigo plu", "código plu",
+        "cod plu", "cod. plu", "tecla balanza", "tecla bascula", "plu / tecla", "plu/tecla")),
+    /** Se vende por peso (pesable, a granel): "S"/"N", "Sí"/"No", "X", 1/0. */
+    WEIGHED("Se vende por peso", listOf("pesable", "granel", "a granel", "balanza", "por peso", "peso", "pesado", "vende por peso", "se vende por peso", "es pesable",
+        "pesable s/n", "pesable (s/n)", "es pesado", "usa balanza", "usa bascula")),
     IGNORE("No importar", emptyList());
 }
 
@@ -57,6 +68,8 @@ data class ImportItem(
     val area: String = "",
     /** Un servicio (no lleva existencia). Lo usan las plantillas ("Cambio de pantalla"). */
     val service: Boolean = false,
+    /** Su número en la báscula de etiquetas (1 a 9999; "" = no trae). Solo entra si se vende por peso (su unidad es lb, kg u oz). */
+    val scaleCode: String = "",
 )
 
 enum class ImportStatus { NEW, UPDATE, SAME, ERROR }
@@ -73,6 +86,8 @@ data class ImportUndo(
     val taxable: Long? = null, val taxRate: Double? = null,
     /** Áreas: el área de antes, si la importación la cambió. */
     val areaChanged: Boolean = false, val areaId: Long? = null,
+    /** Por peso: la unidad, el número de báscula y "Mostrar en Pesables" de antes (null = la importación no los cambió). */
+    val unit: String? = null, val scaleCode: String? = null, val weighQuick: Long? = null,
 )
 
 object ProductImport {
@@ -142,7 +157,7 @@ object ProductImport {
     }
 
     /** Las filas del archivo como productos, con el problema de cada una si no se puede leer. */
-    fun items(rows: List<List<String>>, map: List<ImportField?>, header: Boolean): List<Pair<ImportItem?, String?>> =
+    fun items(rows: List<List<String>>, map: List<ImportField?>, header: Boolean, weightUnit: String = "lb"): List<Pair<ImportItem?, String?>> =
         rows.drop(if (header) 1 else 0).mapIndexedNotNull { i, r ->
             if (r.all { it.isBlank() }) return@mapIndexedNotNull null
             val n = i + (if (header) 2 else 1)
@@ -155,11 +170,15 @@ object ProductImport {
             val tax = taxCell.takeIf { it.isNotEmpty() }?.let(::parseTax)
             val e7 = if (taxCell.isNotEmpty() && tax == null) "ITBIS no válido: $taxCell (usa 18, 16 o exento)" else null
             val err = listOfNotNull(e1, e2, e3, e4, e5, e6, e7).firstOrNull()
+            // Por peso: "LIBRA", "Lbs" → lb; marcado pesable sin unidad de peso → la unidad elegida; con lb, kg u oz ya es por peso.
+            val weighedCell = cell(ImportField.WEIGHED)
+            val unit = ImportWeighed.unitFor(cell(ImportField.UNIT), ImportWeighed.parseYes(weighedCell), weighedCell, weightUnit)
             ImportItem(
                 row = n, code = cell(ImportField.CODE).removeSuffix(".0"), name = cell(ImportField.NAME).take(120), cost = cost, price = price, stock = stock,
-                category = cell(ImportField.CATEGORY).take(60), minStock = min, unit = cell(ImportField.UNIT).take(12), packQty = pq?.takeIf { it > 1 },
+                category = cell(ImportField.CATEGORY).take(60), minStock = min, unit = unit.take(12), packQty = pq?.takeIf { it > 1 },
                 packPrice = packPrice, packCode = cell(ImportField.PACK_CODE).removeSuffix(".0"),
                 taxable = tax?.first, taxRate = tax?.second, area = cell(ImportField.AREA).take(40),
+                scaleCode = ImportWeighed.scaleNumber(cell(ImportField.SCALE_CODE))?.toString().orEmpty(),
             ) to err
         }
 
@@ -182,13 +201,15 @@ object ProductImport {
     fun preview(rows: List<List<String>>, map: List<ImportField?>, header: Boolean, products: List<Product>, policy: String, sym: String,
                 business: Double = Itbis.NORMAL,
                 /** Áreas del negocio: las que existen (null = no se revisa) y el área de cada producto, por su nombre. */
-                areaNames: Set<String>? = null, areaOf: (Product) -> String = { "" }): List<ImportRowView> {
+                areaNames: Set<String>? = null, areaOf: (Product) -> String = { "" },
+                /** Los marcados "se vende por peso" que no dicen la unidad: lb o kg. */
+                weightUnit: String = "lb"): List<ImportRowView> {
         val (byCode, byName) = indexes(products)
         val packCodes = HashMap<String, Product>()
         products.filter { it.active == 1L && it.packs.isNotEmpty() }.forEach { p -> Packs.presentations(p).filter { it.code.isNotBlank() }.forEach { packCodes[it.code.lowercase()] = p } }
         val seen = HashMap<String, Int>()
         val dataRows = rows.drop(if (header) 1 else 0)
-        val parsed = items(rows, map, header)
+        val parsed = items(rows, map, header, weightUnit)
         var k = 0
         return dataRows.mapIndexedNotNull { i, cells ->
             if (cells.all { it.isBlank() }) return@mapIndexedNotNull null
@@ -230,6 +251,22 @@ object ProductImport {
         it.minStock?.takeIf { v -> v != p.minStock }?.let { add("Mínimo") }
         if (it.packQty != null && Packs.presentations(p).none { k -> k.qty == it.packQty }) add("Paquete de ${it.packQty.fmtQty()}")
         taxChange(p, it, business)?.let { (a, b) -> add("ITBIS ${Itbis.label(a)} → ${Itbis.label(b)}") }
+        unitChange(p, it)?.let { (a, b) -> add("Unidad $a → $b") }
+        scaleChange(p, it)?.let { (a, b) -> add("Báscula ${a.ifBlank { "sin número" }} → $b") }
+    }
+
+    /** La unidad de antes y la nueva, si la fila la cambia ("und" → "lb"). Se compara ya normalizada: "Libras" y "lb" son lo mismo. */
+    fun unitChange(p: Product, it: ImportItem): Pair<String, String>? {
+        if (it.unit.isBlank() || p.isService == 1L) return null
+        val old = Units.code(p.unit); val new = Units.code(it.unit)
+        return if (old != new) old to new else null
+    }
+
+    /** El número de báscula de antes y el nuevo, si la fila trae uno distinto (solo por peso). */
+    fun scaleChange(p: Product, it: ImportItem): Pair<String, String>? {
+        val n = it.scaleCode.toIntOrNull() ?: return null
+        if (!Scale.isWeight(it.unit.ifBlank { p.unit }) || p.isService == 1L) return null
+        return if (p.scaleCode.trim().toIntOrNull() != n) p.scaleCode.trim().trimStart('0') to n.toString() else null
     }
 
     /** El ITBIS de antes y el nuevo, si la fila lo cambia (0 = exento). */

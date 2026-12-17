@@ -21,8 +21,9 @@ const val PROTOCOL_VERSION = 1
  * - 7: Enviar productos a la báscula de etiquetas y traerlos de ella.
  * - 8: Traer de la báscula cambia el nombre, el precio y los días, y crea los productos sin contar existencia.
  * - 9: Traer de la báscula une un producto con el de Vitrina del mismo nombre (le pone el número de la báscula).
+ * - 10: Importar productos por peso con su número de báscula y "Ponerles número" al terminar.
  */
-const val NET_LEVEL = 9
+const val NET_LEVEL = 10
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -38,6 +39,8 @@ const val NET_LEVEL_SCALE_SEND = 7
 const val NET_LEVEL_SCALE_IMPORT = 8
 /** Desde este nivel el principal une lo traído de la báscula con un producto de otro número ("Sí, unir"). */
 const val NET_LEVEL_SCALE_JOIN = 9
+/** Desde este nivel el principal importa el número de báscula y les pone número a los pesables ("Ponerles número"). */
+const val NET_LEVEL_SCALE_CODES = 10
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

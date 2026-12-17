@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -132,7 +133,9 @@ fun ImportProductsScreen() {
         // Un archivo con todas las columnas reconocidas por su título (o recordadas) pasa directo a revisar.
         val titled = if (head) got[0].count { it.isNotBlank() } else -1
         val all = head && sure.count { it } == titled && (ImportField.NAME in map || ImportField.CODE in map)
-        step = if (src == ImportSource.FILE && (all || remembered) && extraRows.isEmpty()) 3 else 2
+        // Con productos por peso se pregunta antes si se venden por libra o por kilo (lo recordado ya lo sabe).
+        val askWeight = !remembered && ImportPrep.needsWeightUnit(got, map, head)
+        step = if (src == ImportSource.FILE && (all || remembered) && extraRows.isEmpty() && !askWeight) 3 else 2
     }
 
     fun load(bytes: ByteArray, name: String = "") {
@@ -176,7 +179,7 @@ fun ImportProductsScreen() {
         val ready = withContext(app.platform.io) { ImportPrep.prepare(r, map, header, opts, s.pricesIncludeTax, s.taxRate, products, extra) }
         prepared = ready
         view = withContext(app.platform.io) {
-            ProductImport.preview(ready, map, header, products, policy, sym, s.taxRate, areaNames) { p -> if (on) app.areaOf(p)?.name.orEmpty() else "" }
+            ProductImport.preview(ready, map, header, products, policy, sym, s.taxRate, areaNames, { p -> if (on) app.areaOf(p)?.name.orEmpty() else "" }, opts.weightUnit)
         }
     }
     val dataCount = rows?.let { (it.size - (if (header) 1 else 0)).coerceAtLeast(0) + extra.size } ?: 0
@@ -285,6 +288,7 @@ fun ImportProductsScreen() {
                                 sure = sure.mapIndexed { i, old -> if (i == c) f != null else old }
                             },
                             opts, { opts = it }, showTax = s.taxRate > 0, showUpper = ImportPrep.mostlyUpper(r, map, header), wide = wide,
+                            showWeight = ImportPrep.needsWeightUnit(r, map, header),
                         ) {
                             ImportPrep.memoryKey(if (header) r[0] else emptyList())?.let { app.repo.metaPut(it, ImportPrep.encode(map, opts)) }
                             view = null; prepared = null
@@ -297,6 +301,7 @@ fun ImportProductsScreen() {
                         if (v == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Revisando ${dataCount} filas…", color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp)); return@Column }
                         ImportReviewStep(
                             v, policy, onPolicy = { policy = it }, edits, { f -> edits = f(edits) }, removed, { f -> removed = f(removed) }, wide, progress,
+                            weightUnit = opts.weightUnit,
                             onExportErrors = { errs -> exportErrors(app, files, errs, prepared ?: rows!!, header) },
                             onFinish = { items ->
                                 if (progress == null && items.isNotEmpty()) {
@@ -366,21 +371,85 @@ private fun BottomBar(content: @Composable androidx.compose.foundation.layout.Ro
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
+/**
+ * Al terminar: cuántos entraron y, si hay productos por peso, cuántos no traían número de báscula, con "Ponerles número"
+ * (los siguientes libres, sin chocar con ningún producto), "Enviar a la báscula" y "Ver mi catálogo".
+ */
 @Composable
 private fun ImportDone(r: com.vitrinapos.data.Repository.ImportResult, wide: Boolean, onUndo: () -> Unit) {
     val app = LocalAppState.current
-    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(30.dp))
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
+    val ex = AppTheme.extra
+    val products by app.repo.products.collectAsState()
+    val categories by app.repo.categories.collectAsState()
+    val ids = remember(r) { r.weighed.toSet() }
+    val weighed = products.filter { it.id in ids && it.active == 1L }
+    val noNumber = weighed.filter { it.scaleCode.isBlank() }
+    val catName = remember(categories) { categories.associate { it.id to it.name } }
+    val plan = remember(noNumber, products) {
+        com.vitrinapos.data.ImportWeighed.assignNumbers(noNumber, products, app.settingsNow.scaleCodeLen) { p -> p.categoryId?.let { catName[it] }.orEmpty() }
+    }
+    var given by remember(r) { mutableStateOf<Map<Long, String>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun number() {
+        if (busy || plan.isEmpty()) return
+        busy = true
+        val codes = plan
+        scope.launch {
+            runCatching { app.repo.setScaleCodes(codes) }
+                .onSuccess { given = codes; app.toast("Se les puso número de báscula a ${codes.size} ${if (codes.size == 1) "producto" else "productos"}") }
+                .onFailure { app.toast(it.message ?: "No se les pudo poner número") }
+            busy = false
+        }
+    }
+    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line),
+        modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (r.created > 0) "Entraron ${miles(r.created)} ${if (r.created == 1) "producto" else "productos"}" else "Importación lista",
+                    fontWeight = FontWeight.Bold, fontSize = 19.sp)
             }
-            Text("Importación lista", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-            Text("${r.created} productos nuevos · ${r.updated} actualizados" + if (r.skipped > 0) " · ${r.skipped} sin cambios" else "", color = AppTheme.extra.muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = onUndo, shape = RoundedCornerShape(14.dp)) { Text("Deshacer") }
-                Button(onClick = { app.back() }, shape = RoundedCornerShape(14.dp)) { Text("Ver el catálogo", fontWeight = FontWeight.Bold) }
+            Text((if (r.created > 0) "Ya están en tu catálogo, listos para vender. " else "") +
+                listOfNotNull(r.updated.takeIf { it > 0 }?.let { "${miles(it)} actualizados" }, r.skipped.takeIf { it > 0 }?.let { "${miles(it)} sin cambios" }).joinToString(" · "),
+                color = ex.muted, fontSize = 14.sp)
+            if (weighed.isNotEmpty()) {
+                val (fg, bg) = (if (ex.isDark) ex.warn else Color(0xFF7A4B00)) to ex.warnSoft
+                val strip: @Composable (Modifier) -> Unit = { m ->
+                    Text(boldText("**${miles(weighed.size)} se ${if (weighed.size == 1) "vende" else "venden"} por peso** · " + when {
+                        noNumber.isNotEmpty() -> "${miles(noNumber.size)} no ${if (noNumber.size == 1) "traía" else "traían"} número de báscula"
+                        given != null -> "ya tienen su número de báscula"
+                        else -> "todos traen su número de báscula"
+                    }), color = fg, fontSize = 14.5.sp, lineHeight = 19.sp, modifier = m)
+                }
+                val numberButton: @Composable () -> Unit = {
+                    if (plan.isNotEmpty()) Button(onClick = ::number, enabled = !busy, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("poner-numero")) {
+                        Text("Ponerles número", fontWeight = FontWeight.Bold)
+                    }
+                }
+                val box = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(bg).padding(horizontal = 16.dp, vertical = 12.dp)
+                if (wide) Row(box, verticalAlignment = Alignment.CenterVertically) { strip(Modifier.weight(1f).padding(end = 10.dp)); numberButton() }
+                else Column(box, verticalArrangement = Arrangement.spacedBy(10.dp)) { strip(Modifier); numberButton() }
+                given?.let { g ->
+                    Text(boldText("Listo: se les dieron los números **${com.vitrinapos.data.ImportWeighed.numbersText(g.values, 6)}** (su tecla es su número)."),
+                        fontSize = 13.5.sp, color = ex.ok, lineHeight = 18.sp, modifier = Modifier.testTag("numeros-dados"))
+                } ?: run {
+                    if (plan.isNotEmpty()) Text("Se les dan los siguientes números libres: ${com.vitrinapos.data.ImportWeighed.numbersText(plan.values)} (su tecla es su número).",
+                        fontSize = 13.5.sp, color = ex.muted, lineHeight = 18.sp)
+                    if (noNumber.size > plan.size) Text("No quedan números libres para ${noNumber.size - plan.size} (van del 1 al 9999).", fontSize = 13.sp, color = ex.danger)
+                }
             }
-            Text("Puedes deshacerla desde Importar durante 24 horas.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 8.dp)) {
+                if (weighed.isNotEmpty()) {
+                    Button(onClick = { app.open(com.vitrinapos.Screen.ScaleSend) }, shape = RoundedCornerShape(12.dp)) { Text("Enviar a la báscula", fontWeight = FontWeight.Bold) }
+                    OutlinedButton(onClick = { app.back() }, shape = RoundedCornerShape(12.dp)) { Text("Ver mi catálogo", fontWeight = FontWeight.Bold) }
+                } else Button(onClick = { app.back() }, shape = RoundedCornerShape(12.dp)) { Text("Ver mi catálogo", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = onUndo) { Text("Deshacer") }
+            }
+            Text("Puedes deshacerla desde Importar durante 24 horas.", fontSize = 12.sp, color = ex.muted)
         }
     }
 }

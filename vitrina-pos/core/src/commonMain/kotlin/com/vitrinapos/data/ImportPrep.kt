@@ -11,8 +11,11 @@ object ImportPrep {
     /** Lo que se adivinó de una columna. [sure] = por su título (verde); si no, por lo que trae (amarillo, "¿ITBIS?"). */
     data class Guess(val field: ImportField?, val sure: Boolean)
 
-    /** Las dos opciones del paso. [pricesIncludeTax]: cómo vienen los precios en el archivo. */
-    data class Options(val pricesIncludeTax: Boolean, val normalNames: Boolean = false)
+    /**
+     * Las opciones del paso. [pricesIncludeTax]: cómo vienen los precios en el archivo. [weightUnit]: los marcados
+     * "se vende por peso" que no dicen la unidad se venden por libra ("lb") o por kilo ("kg").
+     */
+    data class Options(val pricesIncludeTax: Boolean, val normalNames: Boolean = false, val weightUnit: String = "lb")
 
     private fun norm(s: String) = java.text.Normalizer.normalize(s.trim().lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
 
@@ -95,7 +98,8 @@ object ImportPrep {
 
     /** "CODE,NAME,-,PRICE;itbis=1;normal=0" (lo que se guarda en el equipo). */
     fun encode(map: List<ImportField?>, opts: Options): String =
-        map.joinToString(",") { it?.name ?: "-" } + ";itbis=" + (if (opts.pricesIncludeTax) 1 else 0) + ";normal=" + (if (opts.normalNames) 1 else 0)
+        map.joinToString(",") { it?.name ?: "-" } + ";itbis=" + (if (opts.pricesIncludeTax) 1 else 0) + ";normal=" + (if (opts.normalNames) 1 else 0) +
+            ";peso=" + (if (opts.weightUnit == "kg") "kg" else "lb")
 
     /** Lo recordado, si es del mismo ancho. */
     fun decode(s: String?, width: Int): Pair<List<ImportField?>, Options>? {
@@ -104,7 +108,20 @@ object ImportPrep {
         val map = parts[0].split(',').map { n -> ImportField.entries.firstOrNull { it.name == n } }
         if (map.size != width) return null
         val kv = parts.drop(1).associate { it.substringBefore('=') to it.substringAfter('=') }
-        return map to Options(kv["itbis"] != "0", kv["normal"] == "1")
+        return map to Options(kv["itbis"] != "0", kv["normal"] == "1", if (kv["peso"] == "kg") "kg" else "lb")
+    }
+
+    /**
+     * ¿Se pregunta "Los pesables se venden por: Libra · Kilo"? Cuando la columna "Se vende por peso" está elegida, o cuando
+     * hay nombres que parecen por peso sin unidad de peso (en "Revisar y corregir" se pueden marcar con esa unidad).
+     */
+    fun needsWeightUnit(rows: List<List<String>>, map: List<ImportField?>, header: Boolean): Boolean {
+        if (ImportField.WEIGHED in map) return true
+        val name = map.indexOf(ImportField.NAME).takeIf { it >= 0 } ?: return false
+        val unit = map.indexOf(ImportField.UNIT).takeIf { it >= 0 }
+        return rows.drop(if (header) 1 else 0).take(2000).any { r ->
+            ImportWeighed.nameHint(r.getOrNull(name).orEmpty()) && !Scale.isWeight(unit?.let { r.getOrNull(it) }.orEmpty())
+        }
     }
 
     // ---------- Dejar las filas listas ----------

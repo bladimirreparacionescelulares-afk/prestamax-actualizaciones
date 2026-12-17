@@ -12,7 +12,16 @@ import com.vitrinapos.db.Product
  */
 object ImportReview {
     /** Lo que se corrige en la revisión. */
-    enum class Field(val title: String) { NAME("Producto"), CATEGORY("Categoría"), COST("Costo"), PRICE("Precio"), STOCK("Tengo") }
+    enum class Field(val title: String) {
+        NAME("Producto"), CATEGORY("Categoría"), COST("Costo"), PRICE("Precio"), STOCK("Tengo"),
+        /** No son celdas: "Marcarlos por peso" pone la unidad y "Darles un código nuevo de Vitrina" el código. */
+        UNIT("Unidad"), CODE("Código");
+
+        companion object {
+            /** Las que se ven y se escriben en la lista (en este orden). */
+            val cells = listOf(NAME, CATEGORY, COST, PRICE, STOCK)
+        }
+    }
 
     /** Una celda: la fila del archivo y el campo. */
     data class Cell(val row: Int, val field: Field)
@@ -53,7 +62,10 @@ object ImportReview {
     }
 
     /** Cómo queda cada fila después de corregir: qué pasa, el producto que ya existe y si el precio queda por debajo del costo. */
-    class Eval(val line: Line, val kind: Kind, val note: String, val item: ImportItem?, val existing: Product?, val belowCost: Boolean)
+    class Eval(val line: Line, val kind: Kind, val note: String, val item: ImportItem?, val existing: Product?, val belowCost: Boolean) {
+        /** Su número de báscula no se puede usar: "El número 4 ya es de Queso de freír · entra sin número" (no frena la fila). */
+        var scaleNote: String? = null
+    }
 
     private fun norm(s: String) = SheetEdit.norm(s)
 
@@ -64,7 +76,7 @@ object ImportReview {
         val t = raw.trim()
         if (t.isEmpty()) return null
         return when (field) {
-            Field.NAME, Field.CATEGORY -> null
+            Field.NAME, Field.CATEGORY, Field.UNIT, Field.CODE -> null
             Field.COST, Field.PRICE, Field.STOCK -> {
                 val n = SheetEdit.number(t.removePrefix("+")) ?: return "No es un número"
                 if (n < 0) "No puede ser negativo" else null
@@ -84,6 +96,8 @@ object ImportReview {
         edits[Cell(line.row, Field.COST)]?.let { v -> if (check(Field.COST, v) == null) it = it.copy(cost = money(v)) }
         edits[Cell(line.row, Field.PRICE)]?.let { v -> if (check(Field.PRICE, v) == null) it = it.copy(price = money(v)) }
         edits[Cell(line.row, Field.STOCK)]?.let { v -> if (check(Field.STOCK, v) == null) it = it.copy(stock = qty(v)) }
+        edits[Cell(line.row, Field.UNIT)]?.let { v -> it = it.copy(unit = v.trim().take(12)) }
+        edits[Cell(line.row, Field.CODE)]?.let { v -> it = it.copy(code = v.trim()) }
         return it
     }
 
@@ -99,6 +113,8 @@ object ImportReview {
             Field.COST -> money(t) == base.cost
             Field.PRICE -> money(t) == base.price
             Field.STOCK -> qty(t) == base.stock
+            Field.UNIT -> t == base.unit.trim()
+            Field.CODE -> t == base.code.trim()
         }
         return if (same) edits - k else edits + (k to t)
     }
@@ -106,7 +122,10 @@ object ImportReview {
     // ---------- Qué pasa con cada fila ----------
 
     /** Qué pasa con cada fila (null = se quitó de esta importación). En el mismo orden que [lines]. */
-    fun evaluate(lines: List<Line>, edits: Map<Cell, String>, removed: Set<Int>, ctx: Ctx): List<Eval?> {
+    fun evaluate(lines: List<Line>, edits: Map<Cell, String>, removed: Set<Int>, ctx: Ctx): List<Eval?> =
+        scaleNotes(evaluateRows(lines, edits, removed, ctx), ctx)
+
+    private fun evaluateRows(lines: List<Line>, edits: Map<Cell, String>, removed: Set<Int>, ctx: Ctx): List<Eval?> {
         val seen = HashMap<String, Int>()
         return lines.map { line ->
             if (line.row in removed) return@map null
@@ -137,6 +156,79 @@ object ImportReview {
         }
     }
 
+    /**
+     * Los números de báscula que no se pueden usar: el de otro producto ("El número 4 ya es de Queso de freír") o uno que
+     * se repite en el archivo. La fila entra igual, sin número (después se le pone uno libre).
+     */
+    private fun scaleNotes(evals: List<Eval?>, ctx: Ctx): List<Eval?> {
+        val byNumber = HashMap<Int, Product>()
+        for (p in ctx.products) if (p.active == 1L) p.scaleCode.trim().toIntOrNull()?.takeIf { it > 0 }?.let { byNumber.putIfAbsent(it, p) }
+        val inFile = HashMap<Int, Int>()
+        for (e in evals) {
+            if (e == null || e.kind == Kind.ERROR || !weighed(e)) continue
+            if (e.existing != null && ImportPolicy.keepsExisting(ctx.policy)) continue
+            val n = e.item?.scaleCode?.toIntOrNull() ?: continue
+            val owner = byNumber[n]?.takeIf { it.id != e.existing?.id }
+            e.scaleNote = when {
+                owner != null -> "El número $n ya es de ${owner.name} · entra sin número"
+                inFile[n] != null -> "El número $n se repite (fila ${inFile[n]}) · entra sin número"
+                else -> null
+            }
+            if (owner == null) inFile.putIfAbsent(n, e.line.row)
+        }
+        return evals
+    }
+
+    // ---------- Por peso ----------
+
+    /** La unidad con la que queda: la de la fila o, si no trae, la del producto que ya existe. */
+    fun unitOf(e: Eval): String = e.item?.unit?.trim()?.ifEmpty { null } ?: e.existing?.unit.orEmpty()
+
+    /** ¿Queda vendiéndose por peso (libra, kilo u onza)? */
+    fun weighed(e: Eval): Boolean = e.item?.service != true && e.existing?.isService != 1L && Scale.isWeight(unitOf(e))
+
+    /** ¿Entra con esta importación? (lo nuevo, lo que falta precio y lo que ya existe si se actualiza). */
+    private fun goesIn(e: Eval, ctx: Ctx) = e.kind != Kind.ERROR && !(e.existing != null && ImportPolicy.keepsExisting(ctx.policy))
+
+    /** "¿Por peso?": no se vende por peso, pero su nombre lo dice ("Jamón picado x lb", "Arroz granel"). */
+    fun hinted(e: Eval, ctx: Ctx): Boolean = goesIn(e, ctx) && !weighed(e) && e.item?.service != true && ImportWeighed.nameHint(e.item?.name.orEmpty())
+
+    /** El número de báscula que se ve en la columna "Báscula": el del archivo o el que ya tiene ("" = no tiene). */
+    fun scaleNumberOf(e: Eval): String {
+        val it = e.item ?: return ""
+        val own = it.scaleCode.takeIf { e.scaleNote == null }.orEmpty()
+        return own.ifBlank { e.existing?.scaleCode?.trim()?.trimStart('0').orEmpty() }
+    }
+
+    /** "Marcarlos por peso": la unidad ([unit], lb o kg) en esas filas (queda corregido, en amarillo). */
+    fun markWeighed(edits: Map<Cell, String>, lines: Map<Int, Line>, rows: List<Eval>, unit: String): Map<Cell, String> {
+        var out = edits
+        val u = Scale.norm(unit).takeIf { Scale.isWeight(it) } ?: "lb"
+        for (e in rows) { val l = lines[e.line.row] ?: continue; out = put(out, l, Field.UNIT, u) }
+        return out
+    }
+
+    /**
+     * Los productos nuevos (no por peso) con un código que se confunde con una etiqueta de la báscula: 13 números que
+     * empiezan con uno de los prefijos configurados ([prefixes], 20 a 29).
+     */
+    fun scaleLikeCodes(evals: List<Eval?>, prefixes: List<String>): List<Eval> =
+        evals.filterNotNull().filter { e -> e.kind == Kind.NEW && !weighed(e) && ImportWeighed.scaleLike(e.item?.code.orEmpty(), prefixes) }
+
+    /** "Darles un código nuevo de Vitrina": un código interno nuevo para cada fila, que no tenga ningún producto ni otra fila. */
+    fun newCodes(edits: Map<Cell, String>, lines: Map<Int, Line>, rows: List<Eval>, ctx: Ctx): Map<Cell, String> {
+        val taken = HashSet<String>(ctx.byCode.keys)
+        lines.values.forEach { l -> l.item?.code?.takeIf { it.isNotBlank() }?.let { taken += it.lowercase() } }
+        var out = edits
+        for (e in rows) {
+            val l = lines[e.line.row] ?: continue
+            val code = com.vitrinapos.labels.Codes.newInternalEan { it.lowercase() in taken }
+            taken += code
+            out = put(out, l, Field.CODE, code)
+        }
+        return out
+    }
+
     /** "cambia precio", "suma 12"… (lo mismo que cambia al importar). */
     fun whatChanges(p: Product, it: ImportItem, ctx: Ctx): List<String> {
         val out = ProductImport.changes(p, it, ctx.policy, ctx.sym, ctx.business).map { c ->
@@ -149,6 +241,8 @@ object ImportReview {
                 c == "Mínimo" -> "cambia mínimo"
                 c.startsWith("Paquete") -> c.lowercase()
                 c.startsWith("ITBIS") -> "cambia ITBIS"
+                c.startsWith("Unidad") -> if (Scale.isWeight(c.substringAfterLast("→ "))) "por peso" else "cambia unidad"
+                c.startsWith("Báscula") -> "número de báscula"
                 else -> c.lowercase()
             }
         }.toMutableList()
@@ -162,6 +256,7 @@ object ImportReview {
     /** ¿Se puede corregir esta celda? */
     fun editable(e: Eval?, field: Field, ctx: Ctx): Boolean {
         if (e == null || e.line.error != null || e.item == null) return false
+        if (field == Field.UNIT || field == Field.CODE) return false
         val p = e.existing
         if (field == Field.COST && !ctx.costEdit) return false
         if (p == null) return !(field == Field.STOCK && e.item.service)
@@ -187,6 +282,8 @@ object ImportReview {
                 val p = e.existing
                 if (p != null && ctx.policy == ImportPolicy.ADD_STOCK) "+" + s.fmtQty() else s.fmtQty()
             }
+            Field.UNIT -> it.unit
+            Field.CODE -> it.code
         }
     }
 
@@ -202,6 +299,7 @@ object ImportReview {
                 else if (ctx.policy == ImportPolicy.ADD_STOCK && p.trackStock == 1L && (it.stock ?: 0.0) != 0.0) "tiene " + p.stock.fmtQty() else null
             Field.NAME -> if (it.code.isNotBlank() && it.name.isNotBlank() && it.name != p.name) "antes " + p.name else null
             Field.CATEGORY -> ctx.categoryOf(p).takeIf { c -> it.category.isNotBlank() && norm(it.category) != norm(c) }?.let { "antes " + it.ifBlank { "sin categoría" } }
+            Field.UNIT, Field.CODE -> null
         }
     }
 

@@ -100,6 +100,7 @@ import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.SheetEdit
 import com.vitrinapos.data.fmtQty
+import androidx.compose.ui.platform.testTag
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,13 +109,15 @@ import kotlinx.coroutines.launch
 
 /** Los filtros de la lista. */
 private enum class ReviewFilter(val title: String) {
-    ALL("Todos"), NO_PRICE("Falta precio"), NEW("Nuevos"), EXISTING("Ya existen"), ERROR("Con error");
+    ALL("Todos"), NO_PRICE("Falta precio"), NEW("Nuevos"), EXISTING("Ya existen"), WEIGHED("Por peso"), HINT("¿Por peso?"), ERROR("Con error");
 
-    fun matches(e: Eval) = when (this) {
+    fun matches(e: Eval, ctx: ImportReview.Ctx) = when (this) {
         ALL -> true
         NO_PRICE -> e.kind == Kind.NO_PRICE
         NEW -> e.kind == Kind.NEW
         EXISTING -> e.existing != null && e.kind != Kind.ERROR
+        WEIGHED -> e.kind != Kind.ERROR && ImportReview.weighed(e)
+        HINT -> ImportReview.hinted(e, ctx)
         ERROR -> e.kind == Kind.ERROR
     }
 }
@@ -142,6 +145,8 @@ internal fun ColumnScope.ImportReviewStep(
     edits: Map<Cell, String>, onEdits: ((Map<Cell, String>) -> Map<Cell, String>) -> Unit, removed: Set<Int>, onRemoved: ((Set<Int>) -> Set<Int>) -> Unit,
     wide: Boolean, progress: Pair<Int, Int>?, onExportErrors: (List<ImportRowView>) -> Unit,
     onFinish: (List<com.vitrinapos.data.ImportItem>) -> Unit, onCancel: () -> Unit,
+    /** Los que se marcan "por peso" aquí se venden por esta unidad (la elegida en "¿Qué es cada columna?"). */
+    weightUnit: String = "lb",
 ) {
     val app = LocalAppState.current
     val products by app.repo.products.collectAsState()
@@ -162,7 +167,7 @@ internal fun ColumnScope.ImportReviewStep(
     var filter by remember { mutableStateOf(ReviewFilter.ALL) }
     // Las filas del filtro se toman al elegirlo: la que se corrige no se va de la lista mientras se escribe.
     val shownRows = remember(filter, lines, removed, ctx) {
-        val l = evals.filterNotNull().filter { filter.matches(it) }
+        val l = evals.filterNotNull().filter { filter.matches(it, ctx) }
         (if (wide) l else l.sortedBy { e -> when { e.kind == Kind.NO_PRICE -> 0; e.belowCost || e.kind == Kind.ERROR -> 1; else -> 2 } }).map { it.line.row }
     }
     val shown = shownRows.mapNotNull { byEval[it] }
@@ -171,6 +176,22 @@ internal fun ColumnScope.ImportReviewStep(
     var askNoPrice by remember { mutableStateOf(false) }
     var askCancel by remember { mutableStateOf(false) }
     val toImport = ImportReview.toImport(evals)
+    // Por peso: los que ya van por peso, los que lo parecen por su nombre y los códigos que parecen etiquetas de la báscula.
+    val weighedCount = evals.count { it != null && it.kind != Kind.ERROR && ImportReview.weighed(it) }
+    val hintRows = evals.filterNotNull().filter { ImportReview.hinted(it, ctx) }
+    val weighCols = weighedCount > 0 || hintRows.isNotEmpty()
+    // Solo si el negocio usa la báscula (etiquetas encendidas o productos por peso): si no, ningún código se confunde.
+    val usesScale = s.scaleOn || weighedCount > 0 || products.any { it.active == 1L && com.vitrinapos.data.Scale.isWeight(it.unit) }
+    val scaleLike = remember(evals, s.scalePrefixes, usesScale) { if (usesScale) ImportReview.scaleLikeCodes(evals, com.vitrinapos.data.Scale.prefixes(s)) else emptyList() }
+    // "Dejarlos así" o "Darles un código nuevo": se pregunta una sola vez (al terminar).
+    var scaleLikeDone by remember { mutableStateOf(false) }
+    var askScaleLike by remember { mutableStateOf(false) }
+    fun mark(rows: List<Eval>) {
+        if (rows.isEmpty()) return
+        onEdits { ImportReview.markWeighed(it, byRow, rows, weightUnit) }
+        val u = if (weightUnit == "kg") "kilo" else "libra"
+        app.toast(if (rows.size == 1) "${rows[0].item?.name.orEmpty()} se vende por $u" else "${rows.size} productos se venden por $u")
+    }
 
     fun put(row: Int, f: Field, raw: String) {
         val l = byRow[row] ?: return
@@ -183,7 +204,12 @@ internal fun ColumnScope.ImportReviewStep(
         app.toastAction("Se quitó «$name» de esta importación", "Deshacer") { onRemoved { it - e.line.row } }
     }
     fun finish() = onFinish(toImport)
-    val askFinish = { if (counts.noPrice > 0) askNoPrice = true else finish() }
+    /** Sigue con lo corregido en [e] (lo de recién, que todavía no llegó a la pantalla). */
+    fun proceed(e: Map<Cell, String>) {
+        val ev = ImportReview.evaluate(lines, e, removed, ctx)
+        if (ImportReview.counts(ev).noPrice > 0) askNoPrice = true else onFinish(ImportReview.toImport(ev))
+    }
+    val askFinish = { if (scaleLike.isNotEmpty() && !scaleLikeDone) askScaleLike = true else if (counts.noPrice > 0) askNoPrice = true else finish() }
     val askLeave = { if (edits.isNotEmpty() || removed.isNotEmpty()) askCancel = true else onCancel() }
 
     if (askNoPrice) AlertDialog(
@@ -193,6 +219,15 @@ internal fun ColumnScope.ImportReviewStep(
         confirmButton = { TextButton(onClick = { askNoPrice = false; finish() }) { Text(finishLabel(counts, toImport.isEmpty()) + " sin ellos") } },
         dismissButton = { TextButton(onClick = { askNoPrice = false; filter = ReviewFilter.NO_PRICE }) { Text("Ponerles precio") } },
     )
+    if (askScaleLike) ScaleLikeDialog(scaleLike, onDismiss = { askScaleLike = false },
+        onNewCodes = {
+            askScaleLike = false; scaleLikeDone = true
+            val next = ImportReview.newCodes(edits, byRow, scaleLike, ctx)
+            onEdits { next }
+            app.toast("${scaleLike.size} ${if (scaleLike.size == 1) "producto lleva" else "productos llevan"} un código nuevo de Vitrina")
+            proceed(next)
+        },
+        onKeep = { askScaleLike = false; scaleLikeDone = true; proceed(edits) })
     if (askCancel) AlertDialog(
         onDismissRequest = { askCancel = false },
         title = { Text("¿Salir sin importar?") },
@@ -240,16 +275,20 @@ internal fun ColumnScope.ImportReviewStep(
         }
     }
     Spacer(Modifier.height(10.dp))
-    val filters = ReviewFilter.entries.filter { it != ReviewFilter.ERROR || counts.error > 0 }.map { f ->
+    val filters = ReviewFilter.entries.map { f ->
         f to when (f) {
             ReviewFilter.ALL -> counts.rows - counts.removed; ReviewFilter.NO_PRICE -> counts.noPrice; ReviewFilter.NEW -> counts.new
             ReviewFilter.EXISTING -> counts.update + counts.same; ReviewFilter.ERROR -> counts.error
+            ReviewFilter.WEIGHED -> weighedCount; ReviewFilter.HINT -> hintRows.size
         }
-    }
+    }.filter { (f, n) -> n > 0 || f == filter || f == ReviewFilter.ALL || (f !in setOf(ReviewFilter.ERROR, ReviewFilter.WEIGHED, ReviewFilter.HINT) && !weighCols) }
+    // "N productos parecen por peso por su nombre": se marcan todos de una vez (o uno a uno en su fila).
+    if (hintRows.isNotEmpty()) WeighHintBanner(hintRows.size, wide) { mark(hintRows) }
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
         if (wide) ReviewTable(shown, limit, { limit += PAGE }, filters, filter, { filter = it }, edits, ctx, compact = maxWidth < 1100.dp, tools = tools,
-            errors = counts.error, onExportErrors = { onExportErrors(view.filter { v -> byEval[v.row]?.kind == Kind.ERROR }) }, onPut = ::put, onRemove = ::remove)
-        else ReviewCards(shown, limit, { limit += PAGE }, filters, filter, { filter = it }, edits, ctx, tools, onPut = ::put, onRemove = ::remove)
+            errors = counts.error, onExportErrors = { onExportErrors(view.filter { v -> byEval[v.row]?.kind == Kind.ERROR }) }, onPut = ::put, onRemove = ::remove,
+            weighCols = weighCols, onWeigh = { e -> mark(listOf(e)) })
+        else ReviewCards(shown, limit, { limit += PAGE }, filters, filter, { filter = it }, edits, ctx, tools, onPut = ::put, onRemove = ::remove, onWeigh = { e -> mark(listOf(e)) })
     }
     // Abajo: lo que falta y Terminar.
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp)) {
@@ -383,15 +422,86 @@ private fun kindChip(e: Eval): Triple<String, Color, Color> {
     }
 }
 
+// ---------------- Por peso ----------------
+
+/** "Por peso · 4" (verde) o "¿Por peso?" (amarillo: se toca para marcar la fila). Nada en las demás. */
+@Composable
+private fun WeighTag(e: Eval, ctx: ImportReview.Ctx, onWeigh: (Eval) -> Unit, number: Boolean = true) {
+    val ex = AppTheme.extra
+    val shape = RoundedCornerShape(99.dp)
+    when {
+        e.kind != Kind.ERROR && ImportReview.weighed(e) -> {
+            val n = if (number) ImportReview.scaleNumberOf(e) else ""
+            Text("Por peso" + if (n.isNotBlank()) " · $n" else "", Modifier.clip(shape).background(ex.okSoft).padding(horizontal = 8.dp, vertical = 3.dp),
+                color = ex.ok, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        }
+        ImportReview.hinted(e, ctx) -> Text("¿Por peso?", Modifier.clip(shape).background(ex.warnSoft).clickable { onWeigh(e) }
+            .padding(horizontal = 8.dp, vertical = 3.dp).testTag("por-peso-${e.line.row}"),
+            color = if (ex.isDark) ex.warn else Color(0xFF9A6700), fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+    }
+}
+
+/** La franja amarilla: "4 productos parecen por peso por su nombre (dicen "libra", "lb" o "granel")" · Marcarlos por peso. */
+@Composable
+private fun WeighHintBanner(n: Int, wide: Boolean, onMark: () -> Unit) {
+    val ex = AppTheme.extra
+    val fg = if (ex.isDark) ex.warn else Color(0xFF7A4B00)
+    val text = boldText("**$n ${if (n == 1) "producto parece" else "productos parecen"} por peso** por su nombre (dice${if (n == 1) "" else "n"} \"libra\", \"lb\" o \"granel\").")
+    val button: @Composable () -> Unit = {
+        Button(onClick = onMark, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("marcar-por-peso"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            Text("Marcarlos por peso", fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+    val m = Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(ex.warnSoft).padding(horizontal = 14.dp, vertical = 10.dp)
+    if (wide) Row(m, verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = fg, fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f).padding(end = 12.dp)); button()
+    } else Column(m) {
+        Text(text, color = fg, fontSize = 13.5.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 8.dp)); button()
+    }
+}
+
+/**
+ * Antes de terminar: los productos nuevos con un código de 13 números que empieza como las etiquetas de la báscula
+ * (20…). "Darles un código nuevo de Vitrina" o "Dejarlos así" (sirve si la báscula usa otro prefijo).
+ */
+@Composable
+private fun ScaleLikeDialog(rows: List<Eval>, onDismiss: () -> Unit, onNewCodes: () -> Unit, onKeep: () -> Unit) {
+    val ex = AppTheme.extra
+    val n = rows.size
+    val starts = rows.mapNotNull { it.item?.code?.take(2) }.distinct().sorted()
+    val first = rows.first().item
+    val other = (20..29).map { it.toString() }.firstOrNull { it !in starts } ?: "21"
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
+                Text("Antes de terminar", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.padding(bottom = 12.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ex.dangerSoft).padding(horizontal = 16.dp, vertical = 14.dp).testTag("codigos-bascula")) {
+                    Text(boldText("**$n ${if (n == 1) "producto tiene" else "productos tienen"} un código que empieza con ${andList(starts)}** (como las etiquetas de la báscula). " +
+                        "Al escanear${if (n == 1) "lo" else "los"}, Vitrina podría tomar${if (n == 1) "lo" else "los"} por una etiqueta."), color = ex.danger, fontSize = 14.sp, lineHeight = 19.sp)
+                    Text("Ej.: ${first?.name.orEmpty()} · ${first?.code.orEmpty()}", color = ex.danger, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+                }
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
+                    Button(onClick = onNewCodes, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("codigo-nuevo")) { Text("Darles un código nuevo de Vitrina", fontWeight = FontWeight.Bold) }
+                    OutlinedButton(onClick = onKeep, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("dejarlos-asi")) { Text("Dejarlos así", fontWeight = FontWeight.Bold) }
+                }
+                Text("\"Dejarlos así\" funciona si tu báscula usa otro prefijo (por ejemplo, $other).", fontSize = 12.5.sp, color = ex.muted, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+    }
+}
+
 // ---------------- Computadora: la tabla ----------------
 
-private val fields = Field.entries
+private val fields = Field.cells
 
 @Composable
 private fun ReviewTable(
     shown: List<Eval>, limit: Int, onMore: () -> Unit, filters: List<Pair<ReviewFilter, Int>>, filter: ReviewFilter, onFilter: (ReviewFilter) -> Unit,
     edits: Map<Cell, String>, ctx: ImportReview.Ctx, compact: Boolean, tools: @Composable () -> Unit, errors: Int, onExportErrors: () -> Unit,
     onPut: (Int, Field, String) -> Unit, onRemove: (Eval) -> Unit,
+    /** Con productos por peso: las columnas Unidad y Báscula, y "¿Por peso?" en la fila (se toca para marcarla). */
+    weighCols: Boolean = false, onWeigh: (Eval) -> Unit = {},
 ) {
     val ex = AppTheme.extra
     val rows = shown.take(limit)
@@ -419,6 +529,7 @@ private fun ReviewTable(
         }
     }
     val codeW = 118.dp; val catW = if (compact) 116.dp else 132.dp; val moneyW = 100.dp; val stockW = 78.dp; val whatW = if (compact) 170.dp else 220.dp
+    val unitW = 70.dp; val scaleW = 64.dp
     Surface(Modifier.fillMaxWidth().fillMaxHeight(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -442,6 +553,10 @@ private fun ReviewTable(
                 Head("Costo", Modifier.width(moneyW).padding(start = 6.dp))
                 Head("Precio", Modifier.width(moneyW).padding(start = 6.dp))
                 Head("Tengo", Modifier.width(stockW).padding(start = 6.dp))
+                if (weighCols) {
+                    Head("Unidad", Modifier.width(unitW).padding(start = 10.dp))
+                    Head("Báscula", Modifier.width(scaleW).padding(start = 6.dp))
+                }
                 Head("Qué pasa", Modifier.width(whatW).padding(start = 10.dp))
                 Spacer(Modifier.width(40.dp))
             }
@@ -462,12 +577,27 @@ private fun ReviewTable(
                         ReviewCell(e, Field.COST, edits, ctx, Modifier.width(moneyW).padding(start = 6.dp), requester(row, 2), onMove = { dr, dc -> move(row, 2, dr, dc) }) { onPut(row, Field.COST, it) }
                         ReviewCell(e, Field.PRICE, edits, ctx, Modifier.width(moneyW).padding(start = 6.dp), requester(row, 3), onMove = { dr, dc -> move(row, 3, dr, dc) }) { onPut(row, Field.PRICE, it) }
                         ReviewCell(e, Field.STOCK, edits, ctx, Modifier.width(stockW).padding(start = 6.dp), requester(row, 4), onMove = { dr, dc -> move(row, 4, dr, dc) }) { onPut(row, Field.STOCK, it) }
+                        if (weighCols) {
+                            val weighed = ImportReview.weighed(e)
+                            val unit = ImportReview.unitOf(e)
+                            Text(if (unit.isBlank()) "—" else com.vitrinapos.data.Units.label(unit).lowercase(), Modifier.width(unitW).padding(start = 10.dp), fontSize = 13.sp,
+                                fontWeight = if (weighed) FontWeight.Bold else FontWeight.Normal, color = if (ImportReview.edited(edits, row, Field.UNIT)) ex.warn else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val number = ImportReview.scaleNumberOf(e)
+                            Text(if (weighed || ImportReview.hinted(e, ctx)) number.ifBlank { "—" } else "", Modifier.width(scaleW).padding(start = 6.dp).testTag("bascula-$row"),
+                                fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (number.isBlank()) ex.muted else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        }
                         Box(Modifier.width(whatW).padding(start = 10.dp)) {
                             val (t, fg, bg) = kindChip(e)
                             Column {
-                                Text(t, Modifier.clip(RoundedCornerShape(99.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
-                                    color = fg, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(t, Modifier.clip(RoundedCornerShape(99.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+                                        color = fg, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    WeighTag(e, ctx, onWeigh, number = false)
+                                }
                                 if (e.belowCost && e.kind == Kind.UPDATE) Text(e.note, fontSize = 11.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, top = 2.dp))
+                                e.scaleNote?.let { Text(it, fontSize = 11.sp, color = ex.danger, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp, top = 2.dp)) }
                             }
                         }
                         Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
@@ -585,6 +715,7 @@ private fun ReviewCell(
 private fun ReviewCards(
     shown: List<Eval>, limit: Int, onMore: () -> Unit, filters: List<Pair<ReviewFilter, Int>>, filter: ReviewFilter, onFilter: (ReviewFilter) -> Unit,
     edits: Map<Cell, String>, ctx: ImportReview.Ctx, tools: @Composable () -> Unit, onPut: (Int, Field, String) -> Unit, onRemove: (Eval) -> Unit,
+    onWeigh: (Eval) -> Unit = {},
 ) {
     val ex = AppTheme.extra
     val rows = shown.take(limit)
@@ -614,6 +745,8 @@ private fun ReviewCards(
                             Text(it?.name?.ifBlank { null } ?: "Fila $row · falta el nombre", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val (line, bad) = cardLine(e, ctx)
                             Text(line, fontSize = 12.sp, color = if (bad) ex.danger else ex.muted, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (ImportReview.weighed(e) || ImportReview.hinted(e, ctx)) Box(Modifier.padding(top = 4.dp)) { WeighTag(e, ctx, onWeigh) }
+                            e.scaleNote?.let { Text(it, fontSize = 11.5.sp, color = ex.danger, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         }
                         ReviewCell(e, Field.PRICE, edits, ctx, Modifier.width(104.dp), requester(row), big = true, onMove = { dr, _ -> next(row, if (dr < 0) -1 else 1) }) { v -> onPut(row, Field.PRICE, v) }
                         IconButton(onClick = { onRemove(e) }, modifier = Modifier.padding(start = 2.dp).size(38.dp)) {

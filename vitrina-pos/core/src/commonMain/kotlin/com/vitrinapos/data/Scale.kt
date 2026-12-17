@@ -19,9 +19,9 @@ object Scale {
     val weightUnits = listOf("lb", "kg", "oz")
 
     /** "Libras", "lbs", "kilo", "Kg." … → lb, kg u oz (lo demás queda igual). */
-    fun norm(unit: String): String = when (unit.trim().lowercase().trimEnd('.')) {
-        "lb", "lbs", "libra", "libras" -> "lb"
-        "kg", "kgs", "kilo", "kilos", "kilogramo", "kilogramos" -> "kg"
+    fun norm(unit: String): String = when (unit.trim().lowercase().trimEnd('.').removeSuffix("(s)").removeSuffix("(es)").trim()) {
+        "lb", "lbs", "libra", "libras", "lib", "libs" -> "lb"
+        "kg", "kgs", "kilo", "kilos", "kilogramo", "kilogramos", "kgr" -> "kg"
         "oz", "onza", "onzas" -> "oz"
         else -> unit.trim().lowercase()
     }

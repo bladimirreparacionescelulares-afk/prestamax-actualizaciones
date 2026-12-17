@@ -380,7 +380,9 @@ internal fun ImportGuideStep(support: String, onFile: () -> Unit, onPaste: () ->
 internal fun ColumnsStep(
     rows: List<List<String>>, header: Boolean, onHeader: (Boolean) -> Unit,
     map: List<ImportField?>, sure: List<Boolean>, onPick: (Int, ImportField?) -> Unit,
-    opts: ImportPrep.Options, onOpts: (ImportPrep.Options) -> Unit, showTax: Boolean, showUpper: Boolean, wide: Boolean, onNext: () -> Unit,
+    opts: ImportPrep.Options, onOpts: (ImportPrep.Options) -> Unit, showTax: Boolean, showUpper: Boolean, wide: Boolean,
+    /** "Los pesables se venden por: Libra · Kilo" (con la columna "Se vende por peso" o nombres que parecen por peso). */
+    showWeight: Boolean = false, onNext: () -> Unit,
 ) {
     val ex = AppTheme.extra
     val hasName = ImportField.NAME in map || ImportField.CODE in map
@@ -426,6 +428,7 @@ internal fun ColumnsStep(
             }
         }
         if (!hasName) Text("Elige qué columna es el nombre o el código.", color = ex.warn, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        if (showWeight) WeightUnitChoice(opts.weightUnit, wide) { onOpts(opts.copy(weightUnit = it)) }
         if (showTax || showUpper) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (showTax) OptionMenu(
                 if (opts.pricesIncludeTax) "Los precios incluyen ITBIS" else "Los precios no incluyen ITBIS", on = true,
@@ -437,6 +440,33 @@ internal fun ColumnsStep(
             ) { onOpts(opts.copy(normalNames = it)) }
         }
         BigButton("Seguir a Revisar y corregir", enabled = hasName, modifier = Modifier.padding(top = 12.dp).testTag("col-seguir"), onClick = onNext)
+    }
+}
+
+/**
+ * "Los pesables se venden por: [Libra] [Kilo]": la unidad de los marcados "se vende por peso" que no la dicen. Debajo,
+ * cómo se guardan las unidades del archivo ("LIBRA", "Lbs" → libra; "KILOS" → kilo).
+ */
+@Composable
+private fun WeightUnitChoice(unit: String, wide: Boolean, onUnit: (String) -> Unit) {
+    val ex = AppTheme.extra
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        // En el celular, el título arriba y los dos botones debajo.
+        if (!wide) Text("Los pesables se venden por:", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ex.muted, modifier = Modifier.padding(bottom = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (wide) Text("Los pesables se venden por:", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ex.muted)
+            for ((code, label) in listOf("lb" to "Libra", "kg" to "Kilo")) {
+                val on = (if (unit == "kg") "kg" else "lb") == code
+                Surface(onClick = { onUnit(code) }, shape = RoundedCornerShape(99.dp),
+                    color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.5.dp, if (on) MaterialTheme.colorScheme.primary else ex.line), modifier = Modifier.testTag("peso-$code")) {
+                    Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp))
+                }
+            }
+        }
+        Text(boldText("\"LIBRA\", \"Lbs\" se guardan como **libra**; \"KILOS\" como **kilo**."), fontSize = 12.5.sp, color = ex.muted, lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 6.dp))
     }
 }
 

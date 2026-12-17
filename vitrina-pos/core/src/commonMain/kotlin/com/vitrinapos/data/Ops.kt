@@ -460,6 +460,13 @@ sealed class Op {
     data class ImportScaleItems(val items: List<ScaleImportItem>, val user: String = "") : Op()
 
     /**
+     * "Ponerles número" al terminar de importar: el número de báscula de varios productos por peso a la vez (todo o nada),
+     * con las reglas de su ficha (1 a 9999, sin repetir el de otro producto). No anota nada como enviado a la báscula.
+     */
+    @Serializable @SerialName("scaleCodes")
+    data class SetScaleCodes(val items: List<ScaleCodeItem>, val user: String = "") : Op()
+
+    /**
      * Entrar mercancía desde la factura del suplidor (61): de una vez, el suplidor (si no estaba, se crea con el RNC de la
      * factura), los productos nuevos, los precios nuevos, lo que se recuerda de cada artículo y la compra con el e-NCF de la
      * factura (para el 606), a contado o a crédito (Por pagar). La factura queda unida a la compra: entra una sola vez.

@@ -699,7 +699,8 @@ object ScaleSend {
     /** La báscula tiene IP: se manda directo por la red. */
     fun hasIp(s: AppSettings) = s.scaleIp.isNotBlank() && ipProblem(s.scaleIp) == null
 
-    fun needsNewPrincipal(op: Op) = op is Op.MarkScaleSent || op is Op.ImportScaleItems
+    fun needsNewPrincipal(op: Op) = op is Op.MarkScaleSent || op is Op.ImportScaleItems || op is Op.SetScaleCodes ||
+        (op is Op.ImportProducts && op.items.any { it.scaleCode.isNotBlank() })
 
     /**
      * Lo que tiene que entender el principal: enviar desde el nivel 7; traer desde el 8 (cambia nombres y días y crea los
@@ -708,11 +709,17 @@ object ScaleSend {
     fun levelFor(op: Op): Int = when (op) {
         is Op.ImportScaleItems -> if (op.items.any { it.setCode }) com.vitrinapos.net.NET_LEVEL_SCALE_JOIN else com.vitrinapos.net.NET_LEVEL_SCALE_IMPORT
         is Op.MarkScaleSent -> com.vitrinapos.net.NET_LEVEL_SCALE_SEND
+        // Importar con números de báscula y "Ponerles número": uno viejo no los conoce (los importaría sin número).
+        is Op.SetScaleCodes, is Op.ImportProducts -> com.vitrinapos.net.NET_LEVEL_SCALE_CODES
         else -> 0
     }
 
-    fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para enviar productos a la báscula"
+    fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para enviar productos a la báscula y ponerles número"
 }
+
+/** "Ponerles número": el número de báscula para un producto por peso. */
+@Serializable
+data class ScaleCodeItem(val productId: Long, val code: String)
 
 /** Lo que se mandó a la báscula de un producto: su número, nombre, precio por libra y días que dura. */
 @Serializable

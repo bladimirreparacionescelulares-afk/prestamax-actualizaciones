@@ -28,6 +28,8 @@ object Units {
     /** Otras formas de escribir la misma unidad (lo que llega de un Excel, de una plantilla o del catálogo). */
     private val aliases = mapOf(
         "unidad" to "und", "unidades" to "und", "u" to "und", "un" to "und", "und." to "und", "pza" to "und", "pieza" to "und",
+        "unid" to "und", "unids" to "und", "unds" to "und", "uds" to "und", "ud" to "und", "unidad(es)" to "und", "c/u" to "und", "piezas" to "und",
+        "paq" to "paquete", "pqt" to "paquete", "paqt" to "paquete", "doc" to "docena", "bot" to "botella",
         "fundas" to "funda", "paquetes" to "paquete", "pqte" to "paquete", "cajas" to "caja", "docenas" to "docena", "dz" to "docena",
         "sobres" to "sobre", "cajetillas" to "cajetilla", "botellas" to "botella", "latas" to "lata", "rollos" to "rollo", "sacos" to "saco",
         "pares" to "par", "galon" to "galón", "galones" to "galón", "gal" to "galón", "litros" to "litro", "lt" to "litro", "l" to "litro",

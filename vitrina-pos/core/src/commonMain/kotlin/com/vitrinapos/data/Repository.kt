@@ -1328,6 +1328,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.MarkEcfExpense -> { markEcfExpenseLocal(op, now); JsonNull }
                     is Op.MarkScaleSent -> JsonPrimitive(markScaleSentLocal(op, now))
                     is Op.ImportScaleItems -> importScaleLocal(op, now)
+                    is Op.SetScaleCodes -> JsonPrimitive(setScaleCodesLocal(op, now))
                     is Op.MoveStock -> JsonPrimitive(moveStockLocal(op, now))
                     is Op.SavePayable -> JsonPrimitive(savePayableLocal(op, now))
                     is Op.IssuePurchaseEcf -> JsonPrimitive(issuePurchaseLocal(op, now))
@@ -2603,6 +2604,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         fun areaOf(name: String): Long? = name.trim().lowercase().takeIf { it.isNotEmpty() }?.let { areaByName[it] }
         var created = 0; var updated = 0; var skipped = 0
         val note = "Importación ${op.fileName}".trim()
+        // Por peso: los que quedan vendiéndose por libra, kilo u onza (para "Ponerles número" al terminar).
+        val weighed = mutableListOf<Long>()
+        val scaleLen = currentSettings().scaleCodeLen.coerceIn(4, 6)
+        val scaleUsed = HashMap<Int, Long>()
+        for (x in products) x.scaleCode.trim().toIntOrNull()?.takeIf { n -> n > 0 }?.let { n -> scaleUsed.putIfAbsent(n, x.id) }
+        /** El número de báscula de la fila, si ningún otro producto lo tiene (si lo tiene, entra sin número). */
+        fun freeScale(it: ImportItem, id: Long?): String? {
+            val n = it.scaleCode.trim().toIntOrNull()?.takeIf { v -> v in ImportWeighed.MIN_NUMBER..ImportWeighed.MAX_NUMBER } ?: return null
+            val owner = scaleUsed[n]
+            return if (owner == null || owner == id) n.toString().padStart(scaleLen, '0') else null
+        }
         for (it in op.items) {
             val p = ProductImport.match(it, products, byCode, byName)
             if (p == null) {
@@ -2611,9 +2623,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 val code = it.code.ifBlank { newCode() }
                 if (db.productQueries.selectByCode(code).executeAsOneOrNull() != null) { skipped++; continue }
                 val stock = if (it.service) 0.0 else it.stock ?: 0.0
+                val unit = it.unit.trim().ifBlank { "und" }.let { u -> if (Scale.isWeight(u)) Scale.norm(u) else u }
                 db.productQueries.insert(it.name.trim(), code, category(it.category), null, it.cost ?: 0, (it.price ?: 0).coerceAtLeast(0), stock, it.minStock ?: 0.0,
-                    it.unit.ifBlank { "und" }, if (it.taxable == false) 0 else 1, if (it.service) 0 else 1, null, "", now, now)
+                    unit, if (it.taxable == false) 0 else 1, if (it.service) 0 else 1, null, "", now, now)
                 val id = db.productQueries.lastId().executeAsOne()
+                // Igual que uno creado a mano con "Se vende por peso": sale en "Pesables" y, si trae número libre, lo lleva.
+                if (Scale.isWeight(unit) && !it.service) {
+                    db.productQueries.setWeigh(0.0, 0.0, 1, id)
+                    freeScale(it, id)?.let { c -> db.productQueries.setScale(c, 0, id); scaleUsed[c.toInt()] = id }
+                    weighed += id
+                }
                 if (it.service) db.productQueries.setService(1, id)
                 if (it.taxable == true) Itbis.stored(it.taxRate, business)?.let { r -> db.productQueries.setTaxRate(r, id) }
                 db.branchQueries.ensureRow("$id:$opBranch", id, opBranch, stock)
@@ -2641,14 +2660,27 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 delta = when (op.policy) { ImportPolicy.ADD_STOCK -> it.stock; ImportPolicy.SET_STOCK -> it.stock - here; else -> 0.0 }
             }
             val newArea = areaOf(it.area)?.takeIf { a -> a != p.areaId }
-            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newRate != p.taxRate || newPacks != null || delta != 0.0 || newArea != null
-            if (!changed) { skipped++; continue }
+            // Por peso: la unidad nueva ("LIBRA" → lb) y el número de báscula que trae (si está libre).
+            val unit = ProductImport.unitChange(p, it)?.second ?: p.unit
+            val nowWeighed = Scale.isWeight(unit) && p.isService != 1L
+            val becameWeighed = nowWeighed && !Scale.isWeight(p.unit)
+            val newScale = if (nowWeighed && ProductImport.scaleChange(p, it) != null) freeScale(it, p.id) else null
+            // Deja de venderse por peso: se le quita el número (como en su ficha).
+            val dropScale = !nowWeighed && Scale.isWeight(p.unit) && p.scaleCode.isNotBlank()
+            val changed = name != p.name || price != p.price || cost != p.cost || cat != p.categoryId || min != p.minStock || taxable != p.taxable || newRate != p.taxRate || newPacks != null || delta != 0.0 || newArea != null ||
+                unit != p.unit || newScale != null
+            if (!changed) { if (nowWeighed) weighed += p.id; skipped++; continue }
             val taxChanged = taxable != p.taxable || newRate != p.taxRate
             undo += ImportUndo(p.id, created = false, name = p.name, cost = p.cost, price = p.price, categoryId = p.categoryId, minStock = p.minStock, stockDelta = delta,
                 packs = newPacks?.let { p.packs }, taxable = if (taxChanged) p.taxable else null, taxRate = if (taxChanged) p.taxRate else null,
-                areaChanged = newArea != null, areaId = p.areaId)
+                areaChanged = newArea != null, areaId = p.areaId,
+                unit = p.unit.takeIf { unit != p.unit }, scaleCode = p.scaleCode.takeIf { newScale != null || dropScale }, weighQuick = p.weighQuick.takeIf { becameWeighed })
             newArea?.let { a -> db.areaQueries.setProductArea(a, now, p.id) }
-            db.productQueries.update(name, p.code, cat, p.supplierId, cost, price, min, it.unit.ifBlank { p.unit }, taxable, p.trackStock, p.imagePath, p.description, now, p.id)
+            db.productQueries.update(name, p.code, cat, p.supplierId, cost, price, min, unit, taxable, p.trackStock, p.imagePath, p.description, now, p.id)
+            if (becameWeighed) db.productQueries.setWeigh(p.weighTare, p.weighMin, 1, p.id)
+            newScale?.let { c -> p.scaleCode.trim().toIntOrNull()?.let { o -> if (scaleUsed[o] == p.id) scaleUsed.remove(o) }; db.productQueries.setScale(c, p.shelfDays, p.id); scaleUsed[c.toInt()] = p.id }
+            if (dropScale) db.productQueries.setScale("", p.shelfDays, p.id)
+            if (nowWeighed) weighed += p.id
             newPacks?.let { v -> db.productQueries.setPacks(v, p.id) }
             if (newRate != p.taxRate) db.productQueries.setTaxRate(newRate, p.id)
             if (delta != 0.0) { addStockAt(p.id, delta, now); logMove(p.id, MoveType.ADJUST, delta, note, now, op.user) }
@@ -2656,7 +2688,37 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         db.importLogQueries.insert(op.batch, op.fileName.take(120), created.toLong(), updated.toLong(),
             Op.json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ImportUndo.serializer()), undo), op.user, now)
-        return JsonObject(mapOf("created" to JsonPrimitive(created), "updated" to JsonPrimitive(updated), "skipped" to JsonPrimitive(skipped)))
+        return JsonObject(mapOf("created" to JsonPrimitive(created), "updated" to JsonPrimitive(updated), "skipped" to JsonPrimitive(skipped),
+            "weighed" to kotlinx.serialization.json.JsonArray(weighed.distinct().map { JsonPrimitive(it) })))
+    }
+
+    /**
+     * "Ponerles número": el número de báscula de varios productos por peso a la vez (todo o nada), con las reglas de su
+     * ficha: solo números (1 a 9999), por libra, kilo u onza y sin repetir el de otro producto. Devuelve cuántos.
+     */
+    private fun setScaleCodesLocal(op: Op.SetScaleCodes, now: Long): Int {
+        if (op.items.isEmpty()) throw RuleException("Elige por lo menos un producto")
+        val len = currentSettings().scaleCodeLen.coerceIn(4, 6)
+        val active = db.productQueries.selectActive().executeAsList()
+        val owners = HashMap<Int, Long>()
+        for (x in active) x.scaleCode.trim().toIntOrNull()?.takeIf { it > 0 }?.let { owners.putIfAbsent(it, x.id) }
+        val ids = op.items.map { it.productId }.toSet()
+        // Los que cambian de número sueltan el suyo (dos productos pueden cambiarse los números en el mismo envío).
+        owners.entries.removeAll { it.value in ids }
+        var n = 0
+        for (i in op.items.distinctBy { it.productId }) {
+            val p = db.productQueries.selectById(i.productId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("Ese producto ya no existe")
+            val c = i.code.trim()
+            if (c.isEmpty() || c.any { !it.isDigit() } || c.length > 6) throw RuleException("${p.name}: el número de báscula lleva solo números")
+            val num = c.toInt()
+            if (num !in ImportWeighed.MIN_NUMBER..ImportWeighed.MAX_NUMBER) throw RuleException("${p.name}: el número de báscula va de 1 a 9999")
+            if (!Scale.isWeight(p.unit) || p.isService == 1L) throw RuleException("Para usar la báscula, ${p.name} se vende por libra, kilo u onza")
+            owners[num]?.let { o -> throw RuleException("El número de báscula $num ya lo tiene \"${active.firstOrNull { it.id == o }?.name ?: "otro producto"}\"") }
+            owners[num] = p.id
+            db.productQueries.setScale(num.toString().padStart(len, '0'), p.shelfDays, p.id)
+            n++
+        }
+        return n
     }
 
     private fun packOf(it: ImportItem, unitPrice: Long) = Pack(name = "Paquete", qty = it.packQty!!, price = it.packPrice?.takeIf { v -> v > 0 } ?: Math.round(unitPrice * it.packQty),
@@ -3538,7 +3600,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     if (here != 0.0 && p.trackStock == 1L) { addStockAt(p.id, -here, now); logMove(p.id, MoveType.ADJUST, -here, note, now, op.user) }
                     db.productQueries.deactivate(now, p.id)
                 } else {
-                    db.productQueries.update(u.name, p.code, u.categoryId, p.supplierId, u.cost, u.price, u.minStock, p.unit, p.taxable, p.trackStock, p.imagePath, p.description, now, p.id)
+                    db.productQueries.update(u.name, p.code, u.categoryId, p.supplierId, u.cost, u.price, u.minStock, u.unit ?: p.unit, p.taxable, p.trackStock, p.imagePath, p.description, now, p.id)
+                    u.scaleCode?.let { c -> db.productQueries.setScale(c, p.shelfDays, p.id) }
+                    // Vuelve a venderse por unidad: sin número de báscula (como en su ficha), aunque se le haya puesto después.
+                    if (u.scaleCode == null && u.unit != null && !Scale.isWeight(u.unit) && p.scaleCode.isNotBlank()) db.productQueries.setScale("", p.shelfDays, p.id)
+                    u.weighQuick?.let { q -> db.productQueries.setWeigh(p.weighTare, p.weighMin, q, p.id) }
                     u.packs?.let { v -> db.productQueries.setPacks(v, p.id) }
                     u.taxable?.let { t -> db.productQueries.setTax(t, u.taxRate, now, p.id) }
                     if (u.areaChanged) db.areaQueries.setProductArea(u.areaId, now, p.id)
@@ -3622,6 +3688,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 op.items.count { it.setDays }.takeIf { it > 0 }?.let { "$it con otros días" },
                 op.items.count { it.setCode }.takeIf { it > 0 }?.let { "$it ${if (it == 1) "unido" else "unidos"} con otro número" },
             ).ifBlank { "${op.items.size} productos" }
+            is Op.SetScaleCodes -> "Les puso número de báscula" to "${op.items.size} ${if (op.items.size == 1) "producto" else "productos"}: " +
+                ImportWeighed.numbersText(op.items.map { it.code })
             is Op.SetProductPhotos -> "Puso fotos" to "${op.photos.size} ${if (op.photos.size == 1) "producto" else "productos"} (Catálogo listo)"
             is Op.SetProductPrices -> "Puso precios" to "${op.prices.size} ${if (op.prices.size == 1) "producto" else "productos"}" + (op.prices.singleOrNull()?.let { c -> prod(c.id)?.let { ": ${it.fullName} ${m(it.price)} → ${m(c.price)}" } } ?: "")
             is Op.EditProductsBatch -> {
@@ -5827,22 +5895,29 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun mergeProducts(keepId: Long, mergeIds: List<Long>, name: String) { run(Op.MergeProducts(keepId, mergeIds, name)) }
 
     /** Resultado de importar: cuántos productos nuevos, cuántos cambiaron y cuántos no se tocaron. */
-    data class ImportResult(val batch: String, val created: Int, val updated: Int, val skipped: Int)
+    data class ImportResult(val batch: String, val created: Int, val updated: Int, val skipped: Int,
+        /** Los que quedaron vendiéndose por peso (vacío con un principal de antes). */
+        val weighed: List<Long> = emptyList())
 
     /** Importa las filas en partes de [ProductImport.CHUNK]; [progress] recibe cuántas van. */
     suspend fun importProducts(fileName: String, policy: String, items: List<ImportItem>, progress: (Int) -> Unit = {}): ImportResult {
         val batch = UUID.randomUUID().toString()
         var c = 0; var u = 0; var s = 0; var done = 0
+        val weighed = mutableListOf<Long>()
         for (part in items.chunked(ProductImport.CHUNK)) {
             val r = run(Op.ImportProducts(batch, fileName, policy, part, userName)) as? JsonObject
+            (r?.get("weighed") as? kotlinx.serialization.json.JsonArray)?.forEach { e -> e.jsonPrimitive.longOrNull?.let { weighed += it } }
             c += r?.get("created")?.jsonPrimitive?.intOrNull ?: 0
             u += r?.get("updated")?.jsonPrimitive?.intOrNull ?: 0
             s += r?.get("skipped")?.jsonPrimitive?.intOrNull ?: 0
             done += part.size
             progress(done)
         }
-        return ImportResult(batch, c, u, s)
+        return ImportResult(batch, c, u, s, weighed.distinct())
     }
+
+    /** "Ponerles número": el número de báscula de cada producto (id → número), todo junto. */
+    suspend fun setScaleCodes(codes: Map<Long, String>) { if (codes.isNotEmpty()) run(Op.SetScaleCodes(codes.map { (id, c) -> ScaleCodeItem(id, c) }, userName)) }
 
     suspend fun undoImport(batch: String) { run(Op.UndoImport(batch, userName)) }
 
