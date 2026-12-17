@@ -89,7 +89,7 @@ object Packs {
 
     /** Lo que se cobra por [units] sueltas de [p] (lo pesado, al precio por peso). */
     fun bestPrice(p: Product, units: Double): Long =
-        if (Scale.isWeight(p.unit)) Math.round(units * p.price) else bestPrice(units, p.price, of(p))
+        if (Scale.isWeight(p.unit)) Math.round(units * p.sellPrice) else bestPrice(units, p.sellPrice, of(p))
 
     /** El carrito reparte las sueltas de [p] (tiene ofertas o presentaciones). */
     fun autoSplits(p: Product): Boolean = p.packs.isNotEmpty() && p.serialized != 1L && of(p).isNotEmpty()
@@ -103,12 +103,12 @@ object Packs {
      */
     fun splitParts(p: Product, n: Double, sym: String): List<String>? {
         if (Scale.isWeight(p.unit)) return null
-        val (split, loose) = bestSplit(n, p.price, of(p))
+        val (split, loose) = bestSplit(n, p.sellPrice, of(p))
         if (split.none { !it.first.deal }) return null
         return split.map { (k, c) ->
             if (k.deal) "$c × (${k.qty.fmtQty()} por ${Money.format(k.price, sym)})"
             else "$c ${nameOf(k, c.toDouble())} (${Money.format(k.price * c, sym)})"
-        } + (if (loose > 1e-9) listOf("${loose.fmtQty()} × ${Money.format(p.price, sym)}") else emptyList())
+        } + (if (loose > 1e-9) listOf("${loose.fmtQty()} × ${Money.format(p.sellPrice, sym)}") else emptyList())
     }
 
     /**

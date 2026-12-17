@@ -26,6 +26,9 @@ object Money {
         return if (negative) "-$text" else text
     }
 
+    /** Sin centavos cuando son cero: 20000 → "RD$200", 16550 → "RD$165.50". */
+    fun whole(cents: Long, symbol: String = "$"): String = format(cents, symbol).let { if (cents % 100 == 0L) it.removeSuffix(".00") else it }
+
     /** Sin símbolo, útil para tickets y columnas. */
     fun plain(cents: Long): String = format(cents, "")
 

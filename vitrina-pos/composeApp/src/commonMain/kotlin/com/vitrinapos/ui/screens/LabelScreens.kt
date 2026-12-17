@@ -71,6 +71,7 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
+import com.vitrinapos.data.sellPrice
 import com.vitrinapos.data.Time
 import com.vitrinapos.db.Product
 import com.vitrinapos.labels.LabelContent
@@ -103,7 +104,7 @@ import kotlin.math.roundToInt
 
 fun AppState.labelContent(p: Product, code: String = p.code): LabelContent {
     val s = settingsNow
-    return LabelContent(name = p.name, price = Money.format(p.price, s.currencySymbol), code = code, store = s.businessName)
+    return LabelContent(name = p.name, price = Money.format(p.sellPrice, s.currencySymbol), code = code, store = s.businessName)
 }
 
 /** Copias sugeridas: una por unidad en stock (mínimo 1). */

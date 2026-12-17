@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import com.vitrinapos.data.Scale
+import com.vitrinapos.data.sellPrice
 import com.vitrinapos.data.Units
 import com.vitrinapos.ui.components.AdaptiveSheet
 import com.vitrinapos.ui.components.SheetTitle
@@ -257,8 +258,8 @@ fun PackPickerContent(p: Product, phone: Boolean = false, initial: Double? = nul
     val decimals = chosen == null && (weighed || !Units.isCount(p.unit))
     val whole = decimals || abs(n - Math.round(n)) < 1e-9
     val total = when {
-        chosen == null && weighed -> Math.round(n * p.price)
-        chosen == null -> Packs.bestPrice(n, p.price, all)
+        chosen == null && weighed -> Math.round(n * p.sellPrice)
+        chosen == null -> Packs.bestPrice(n, p.sellPrice, all)
         else -> Math.round(chosen!!.price * n)
     }
     val units = n * (chosen?.qty ?: 1.0)
@@ -298,7 +299,7 @@ fun PackPickerContent(p: Product, phone: Boolean = false, initial: Double? = nul
                                 Column(Modifier.padding(horizontal = 10.dp, vertical = if (phone) 5.dp else 8.dp)) {
                                     Text(when { k == null -> unitWord; k.deal -> "${k.qty.fmtQty()} por"; else -> "${k.name.ifBlank { "Paquete" }} (${k.qty.fmtQty()})" },
                                         fontSize = if (phone) 11.5.sp else 12.sp, lineHeight = 15.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(Money.format(k?.price ?: p.price, if (phone) "" else sym), fontWeight = FontWeight.ExtraBold, fontSize = if (phone) 14.sp else 15.sp, lineHeight = 18.sp, maxLines = 1)
+                                    Text(Money.format(k?.price ?: p.sellPrice, if (phone) "" else sym), fontWeight = FontWeight.ExtraBold, fontSize = if (phone) 14.sp else 15.sp, lineHeight = 18.sp, maxLines = 1)
                                 }
                             }
                         }
@@ -389,8 +390,8 @@ internal fun summary(p: Product, chosen: Pack?, n: Double, total: Long, sym: Str
                 if (parts.size > 1) { append(" = "); bold(money) }
                 return@buildAnnotatedString
             }
-            val (split, loose) = if (Scale.isWeight(p.unit)) emptyList<Pair<Pack, Int>>() to n else Packs.bestSplit(n, p.price, Packs.deals(p))
-            if (split.isEmpty()) { append(Units.count(n, p.unit)); append(" × ${Money.format(p.price, sym)} = "); bold(money) }
+            val (split, loose) = if (Scale.isWeight(p.unit)) emptyList<Pair<Pack, Int>>() to n else Packs.bestSplit(n, p.sellPrice, Packs.deals(p))
+            if (split.isEmpty()) { append(Units.count(n, p.unit)); append(" × ${Money.format(p.sellPrice, sym)} = "); bold(money) }
             else {
                 // "20 con la oferta 3 por RD$5 (18) + 2 sueltas = RD$35.00": cuántas entran en cada oferta y cuántas
                 // quedan al precio normal (lo mismo que reparte el carrito).

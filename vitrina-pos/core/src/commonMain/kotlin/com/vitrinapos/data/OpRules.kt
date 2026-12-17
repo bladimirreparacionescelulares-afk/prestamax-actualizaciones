@@ -54,6 +54,8 @@ object OpRules {
         // Anotarse en la lista de equipos: cualquier usuario activo (solo agrega el equipo; cambiar su papel pide Configuración).
         is Op.RegisterStation -> null
         is Op.ReceiveCreditPayment -> listOf(Permission.COLLECT)
+        // Saldo a favor: darlo y devolverlo en efectivo es de quien tiene "Saldo a favor de clientes" (usarlo al cobrar, de quien vende).
+        is Op.GiveClientCredit, is Op.CashOutClientCredit -> listOf(Permission.CLIENT_CREDIT)
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
@@ -183,6 +185,8 @@ object OpRules {
             is Op.AdjustStock -> op.copy(user = name)
             is Op.RegisterEntry -> op.copy(user = name)
             is Op.CashMove -> op.copy(user = name, deviceId = deviceId)
+            is Op.GiveClientCredit -> op.copy(user = name, deviceId = deviceId)
+            is Op.CashOutClientCredit -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidSale -> op.copy(user = name, deviceId = deviceId)
             is Op.ReceiveCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.UseSession -> op.copy(user = name, deviceId = deviceId)

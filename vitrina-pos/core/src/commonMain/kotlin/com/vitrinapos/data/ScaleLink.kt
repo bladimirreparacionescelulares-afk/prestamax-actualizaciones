@@ -247,9 +247,9 @@ object ScaleSend {
 
     /** El precio por libra (la báscula pesa en libras): los productos por kilo u onza se pasan a libra. */
     fun lbPrice(p: Product): Long = when (Scale.norm(p.unit)) {
-        "kg" -> (p.price / 2.2046226218).roundToLong()
-        "oz" -> p.price * 16
-        else -> p.price
+        "kg" -> (p.sellPrice / 2.2046226218).roundToLong()
+        "oz" -> p.sellPrice * 16
+        else -> p.sellPrice
     }
 
     /** Al revés: el precio por libra de la báscula en la unidad del producto. */

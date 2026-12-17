@@ -27,6 +27,11 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.datetime.plus
+import kotlinx.datetime.minus
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -429,6 +434,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var supplierId by remember { mutableStateOf<Long?>(null) }
     var cost by remember { mutableStateOf<Long?>(null) }
     var price by remember { mutableStateOf<Long?>(null) }
+    // Ofertas: precio de oferta (vacío = sin oferta) y el último día ("31/12/2026"; vacío = sin fecha).
+    var offerPrice by remember { mutableStateOf<Long?>(null) }
+    var offerUntil by remember { mutableStateOf("") }
     var stock by remember { mutableStateOf<Double?>(null) }
     var minStock by remember { mutableStateOf<Double?>(null) }
     // "+ Nuevo producto para la báscula": ya viene por peso (en la unidad de la báscula) con el siguiente número libre.
@@ -469,6 +477,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 original = p
                 name = p.name; code = p.code; categoryId = p.categoryId; supplierId = p.supplierId; areaId = p.areaId
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
+                offerPrice = p.offerPrice.takeIf { it > 0 }; offerUntil = com.vitrinapos.data.Offers.day(p.offerUntil)?.let { com.vitrinapos.data.Offers.input(it) } ?: ""
                 scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
                 weigh = com.vitrinapos.data.WeighInfo(p.weighTare, p.weighMin, p.weighQuick == 1L)
                 taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
@@ -514,7 +523,18 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val priceError = if (showErrors && price == null) "Escribe el precio" else if (price != null && price!! <= 0) "El precio debe ser mayor que cero" else null
     val codeError = if (duplicate) "Ya existe otro producto con este código" else null
 
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh)
+    val offerDay = com.vitrinapos.data.Offers.parseInput(offerUntil)
+    val offer = com.vitrinapos.data.OfferInfo(offerPrice ?: 0, offerDay?.toString() ?: "")
+    val offerError = when {
+        (offerPrice ?: 0) > 0 && (price ?: 0) > 0 && offerPrice!! >= price!! -> "Debe ser menor que el precio normal"
+        else -> null
+    }
+    val offerDateError = when {
+        offerUntil.isNotBlank() && offerDay == null -> "Usa día/mes/año"
+        offerDay != null && (offerPrice ?: 0) > 0 && offerDay < com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date -> "Esa fecha ya pasó"
+        else -> null
+    }
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil)
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -524,7 +544,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var saving by remember { mutableStateOf(false) }
     fun save(another: Boolean) {
         showErrors = true
-        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || saving || packProblem != null) return
+        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || saving || packProblem != null || offerError != null || offerDateError != null) return
         saving = true
         scope.launch {
             val newId = try { app.repo.saveProduct(
@@ -547,6 +567,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     weigh = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) weigh else com.vitrinapos.data.WeighInfo(),
                     // Con las áreas apagadas no se toca (0 = sin área).
                     areaId = if (app.areasOn()) areaId ?: 0 else null,
+                    offer = offer,
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -721,6 +742,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     Text(Money.format(profit, s.currencySymbol) + (pct?.let { " · ${it.toInt()} %" } ?: ""), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.Bold)
                 }
             }
+            if (!(isService && (sessions ?: 0.0) > 0)) ProductOfferCard(price, offerPrice, { offerPrice = it }, offerUntil, { offerUntil = it }, offerError, offerDateError)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ProductCategoryField(categoryId, { c -> categoryId = c?.id; if (id == null) c?.areaId?.let { areaId = it } }, Modifier.weight(1f))
                 DropdownField("Proveedor", suppliers.firstOrNull { it.id == supplierId }, suppliers, { it.name }, { supplierId = it?.id }, Modifier.weight(1f))
@@ -1026,3 +1048,55 @@ fun StockMovesScreen() {
 
 @Composable
 fun SmallPill(text: String) = Pill(text, AppTheme.extra.muted, MaterialTheme.colorScheme.surfaceContainer)
+
+
+/**
+ * "Precio y oferta" en la ficha: el precio de oferta y hasta cuándo (los dos opcionales). Debajo, en verde, cuánto se
+ * ahorra el cliente y cuándo vuelve al precio normal. Mientras vale, se vende a ese precio en todas partes y el de antes
+ * sale tachado; al pasar el día vuelve solo al normal.
+ */
+@Composable
+private fun ProductOfferCard(
+    price: Long?, offerPrice: Long?, onOffer: (Long?) -> Unit, until: String, onUntil: (String) -> Unit, error: String?, dateError: String?,
+) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val ex = AppTheme.extra
+    AppCard {
+        Text("Precio y oferta", fontWeight = FontWeight.Bold)
+        Text("Opcional. Mientras dure, se vende a este precio y el de antes sale tachado en Vender, en la TV y en el ticket.",
+            fontSize = 12.sp, color = ex.muted, lineHeight = 16.sp)
+        Spacer(Modifier.height(8.dp))
+        BoxWithConstraints {
+            val narrow = maxWidth < 420.dp
+            val offerField: @Composable (Modifier) -> Unit = { m ->
+                MoneyInput(offerPrice, onOffer, "Precio de oferta", m.testTag("oferta-precio"), error = error, accent = if ((offerPrice ?: 0) > 0 && error == null) ex.cta else null)
+            }
+            val dateField: @Composable (Modifier) -> Unit = { m ->
+                TextInput(until, { t -> onUntil(t.filter { c -> c.isDigit() || c == '/' }.take(10)) }, "Oferta hasta (opcional)", m.testTag("oferta-hasta"),
+                    keyboard = KeyboardType.Number, placeholder = "dd/mm/aaaa", error = dateError)
+            }
+            if (narrow) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { offerField(Modifier.fillMaxWidth()); dateField(Modifier.fillMaxWidth()) }
+            else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { offerField(Modifier.weight(1f)); dateField(Modifier.weight(1f)) }
+        }
+        // Atajos para la fecha: una semana, quince días o hasta fin de mes.
+        if ((offerPrice ?: 0) > 0) {
+            val today = com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date
+            val endOfMonth = kotlinx.datetime.LocalDate(today.year, today.monthNumber, 1).plus(1, kotlinx.datetime.DateTimeUnit.MONTH).minus(1, kotlinx.datetime.DateTimeUnit.DAY)
+            Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Sin fecha" to null, "1 semana" to today.plus(6, kotlinx.datetime.DateTimeUnit.DAY), "15 días" to today.plus(14, kotlinx.datetime.DateTimeUnit.DAY),
+                    "Fin de mes" to endOfMonth).forEach { (label, d) ->
+                    val text = d?.let { com.vitrinapos.data.Offers.input(it) } ?: ""
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = until == text, onClick = { onUntil(text) }, label = { Text(label) }, shape = RoundedCornerShape(10.dp))
+                }
+            }
+        }
+        val summary = price?.let { p -> com.vitrinapos.data.Offers.summary(p, com.vitrinapos.data.OfferInfo(offerPrice ?: 0,
+            com.vitrinapos.data.Offers.parseInput(until)?.toString() ?: ""), sym) }
+        if (summary != null && error == null && dateError == null) {
+            Spacer(Modifier.height(8.dp))
+            Text(summary, color = ex.ok, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 17.sp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ex.okSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("oferta-resumen"))
+        }
+    }
+}

@@ -78,11 +78,12 @@ object Scale {
             if (p.price <= 0) return Read.Bad("${p.name} no tiene precio en Vitrina.", item)
             val dec = s.scaleDecimals.coerceIn(0, 2)
             val total = v * 10.0.pow(2 - dec).roundToLong()
-            // El cliente paga lo que dice la etiqueta; las libras salen del precio de Vitrina (para el inventario).
-            val w = round3(total.toDouble() / p.price)
+            // El cliente paga lo que dice la etiqueta; las libras salen del precio de Vitrina (para el inventario). En oferta,
+            // la báscula imprimió con el precio de oferta (el que se le envía).
+            val w = round3(total.toDouble() / p.sellPrice)
             if (w <= 0) return Read.Bad("La etiqueta de ${p.name} no trae peso.", item)
             val line = CartLine.of(p, 1.0).copy(name = "${p.fullName} · ${fmt3(w)} $unit", price = total, cost = (p.cost * w).roundToLong(),
-                packQty = w, scale = c)
+                packQty = w, scale = c, listPrice = if (p.onOffer) (p.price * w).roundToLong() else 0)
             Read.Ok(p, w, total, true, item, value, line)
         } else {
             if (p.price <= 0) return Read.Bad("${p.name} no tiene precio en Vitrina.", item)

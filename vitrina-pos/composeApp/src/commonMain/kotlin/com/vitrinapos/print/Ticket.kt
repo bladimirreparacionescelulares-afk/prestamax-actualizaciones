@@ -304,6 +304,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             area: String = "",
             /** Áreas del negocio: la caja que cobró ("Caja 2"), al pie con quién atendió; vacío = no sale. */
             station: String = "",
+            /** Saldo a favor: los movimientos del saldo del cliente con esta venta (lo usado y el cambio guardado). */
+            credits: List<com.vitrinapos.db.ClientCredit> = emptyList(),
         ): Ticket {
             val t = of(s)
             val modern = t.design == Design.MODERN
@@ -352,6 +354,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE. Las columnas se ensanchan si una cantidad (1.255 lb) o un importe
             // grande no caben, para no cortar ningún número.
             fun amountOf(it: SaleItem) = Money.plain(Math.round(it.qty * it.price)) + mark(it)
+            // Ofertas: debajo de cada artículo en oferta, el precio de antes ("Antes 200.00 · oferta").
+            fun before(it: SaleItem) = if (it.listPrice > it.price && it.price > 0) "Antes ${Money.plain(it.listPrice)} · oferta" else null
             val qtyW = (items.maxOfOrNull { it.qty.fmtQty().length } ?: 0).coerceAtLeast(4)
             val amountW = (items.maxOfOrNull { amountOf(it).length } ?: 0).coerceAtLeast(if (mixed) 14 else 12)
             val nameW = t.width - qtyW - 2 - amountW
@@ -365,6 +369,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                     names.drop(1).forEach { n -> t.raw(pad + n) }
                     val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
                     if (detail.isNotEmpty()) t.indented(qtyW + 2, detail.joinToString(" · "))
+                    before(it)?.let { b -> t.indented(qtyW + 2, b) }
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(qtyW + 2, "IMEI: ${sn.trim()}") }
                 }
             } else {
@@ -373,6 +378,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 items.forEach {
                     t.left(itemName(it), if (modern) Style.Bold else Style.Normal, hang = 0)
                     t.pair("  " + (byWeight(it) ?: "${it.qty.fmtQty()} x ${Money.plain(it.price)}"), Money.plain(Math.round(it.qty * it.price)) + mark(it))
+                    before(it)?.let { b -> t.indented(2, b) }
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(2, "IMEI: ${sn.trim()}") }
                 }
             }
@@ -386,6 +392,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                 if (diff != 0L) byRate.maxByOrNull { it.value }?.key?.let { k -> byRate[k] = byRate.getValue(k) + diff }
                 totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, byRate, calc.exempt)
             } else totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, rate = items.firstOrNull()?.let(::rateOf)?.takeIf { it > 0 })
+            // Ofertas: lo que se ahorró el cliente con todas las ofertas de la venta.
+            val saved = items.sumOf { if (it.listPrice > it.price && it.price > 0) Math.round((it.listPrice - it.price) * it.qty) else 0L }
+            if (saved > 0) t.pair("Ahorraste", Money.plain(saved), Style.Bold)
             // Farmacia: lo que cubre el seguro y lo que paga el cliente (1.72).
             val ins = insurance?.takeIf { sale.insured > 0 }
             if (ins != null) {
@@ -398,6 +407,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             // Pago.
             val units = items.sumOf { it.qty }
             val parts = pays.filter { it.amount > 0 }
+            // Saldo a favor: lo que se pagó con el saldo del cliente y el cambio que se quedó como saldo.
+            val kept = credits.filter { it.kind == com.vitrinapos.data.ClientCredits.CHANGE }.sumOf { it.amount }
+            if (sale.creditPaid > 0) t.pair("Pagado con saldo a favor", Money.plain(sale.creditPaid))
             if (parts.size > 1) {
                 // Pago combinado: cada forma con su monto; el vuelto sale solo del efectivo.
                 t.pair("Forma de pago", "Combinado")
@@ -405,7 +417,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                     t.pair(p.method + (if (p.method == PaymentMethods.TRANSFER && p.ref.isNotBlank()) " ref ${p.ref}" else ""), Money.plain(p.amount))
                     if (p.method == PaymentMethods.CASH) {
                         t.pair("  Recibido", Money.plain(p.received.coerceAtLeast(p.amount)))
-                        t.pair(if (modern) "  Su cambio" else "  Vuelto", Money.plain((p.received - p.amount).coerceAtLeast(0)), Style.Bold)
+                        t.pair(if (modern) "  Su cambio" else "  Vuelto", Money.plain((p.received - p.amount - kept).coerceAtLeast(0)), Style.Bold)
+                        if (kept > 0) t.pair("  Cambio a saldo a favor", Money.plain(kept))
                     }
                 }
                 if (sale.balance > 0) {
@@ -415,6 +428,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             } else if (sale.paymentMethod == PaymentMethods.CASH) {
                 t.pair(if (modern) "Pago en efectivo" else "Efectivo", Money.plain(sale.received))
                 t.pair(if (modern) "Su cambio" else "Cambio", Money.plain(sale.changeDue), Style.Bold)
+                if (kept > 0) t.pair("Cambio a saldo a favor", Money.plain(kept))
             } else if (sale.paymentMethod == PaymentMethods.CREDIT) {
                 t.pair("Forma de pago", "A crédito")
                 if (sale.received > 0) t.pair("Abono inicial", Money.plain(sale.received))
@@ -423,6 +437,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             } else {
                 t.pair("Forma de pago", sale.paymentMethod)
             }
+            // Lo que le queda de saldo a favor al cliente después de esta venta.
+            if (sale.creditPaid > 0 || kept > 0) credits.maxByOrNull { it.id }?.let { t.pair("Saldo a favor restante", Money.plain(it.balance), Style.Bold) }
             t.pair("Artículos", units.fmtQty())
             if (!modern) t.separator('=')
             if (ecf != null) fiscalFoot(t, s, ecf)
@@ -488,7 +504,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             t.pair("Efectivo inicial", Money.plain(sm.opening))
             t.pair("Ventas en efectivo", Money.plain(sm.cashSales))
             if (sm.ins > 0) t.pair("Entradas", Money.plain(sm.ins))
+            if (sm.creditIn > 0) t.pair("Saldo a favor recibido", Money.plain(sm.creditIn))
             if (sm.outs > 0) t.pair("Gastos y retiros", "-" + Money.plain(sm.outs))
+            if (sm.creditOut > 0) t.pair("Saldo a favor devuelto", "-" + Money.plain(sm.creditOut))
             if (sm.collected > 0) t.pair("Abonos en efectivo", Money.plain(sm.collected))
             if (sm.refunds > 0) t.pair("Devoluciones", "-" + Money.plain(sm.refunds))
             if (sm.deposits > 0) t.pair("Depositado al banco", "-" + Money.plain(sm.deposits))

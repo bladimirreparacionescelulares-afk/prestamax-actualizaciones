@@ -73,6 +73,7 @@ import com.vitrinapos.LiveScaleService
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.AppSettings
+import com.vitrinapos.data.sellPrice
 import com.vitrinapos.data.CartLine
 import com.vitrinapos.data.LiveScale
 import com.vitrinapos.data.Money
@@ -385,7 +386,7 @@ fun WeighDialog() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(p.name, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Text("${Money.format(p.price, sym)}/$unit", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+            Text("${Money.format(p.sellPrice, sym)}/$unit", fontSize = 12.5.sp, color = AppTheme.extra.muted)
         }
         if (manual) {
             Spacer(Modifier.height(14.dp))
@@ -430,7 +431,7 @@ fun WeighDialog() {
                     }
                 } else if (manual && typedW != null) BreakRow("Peso escrito", "${Scale.fmt3(typedW)} $unit")
                 else BreakRow("Peso en la báscula", "—")
-                BreakRow("A cobrar", if (weight != null && weight > 0) Money.format(Weigh.price(weight, p.price), sym) else "—", strong = true, last = true)
+                BreakRow("A cobrar", if (weight != null && weight > 0) Money.format(Weigh.price(weight, p.sellPrice), sym) else "—", strong = true, last = true)
             }
         }
     }

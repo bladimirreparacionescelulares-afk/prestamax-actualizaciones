@@ -87,7 +87,7 @@ object HeldSales {
      */
     fun catalogPrice(line: CartLine, p: Product?): Long? {
         if (p == null || line.productId != p.id || line.giftCode.isNotEmpty() || line.scale.isNotEmpty()) return null
-        if (line.packQty == 1.0 && !line.deal) return p.price
+        if (line.packQty == 1.0 && !line.deal) return p.sellPrice
         val k = Packs.forLine(p, line.name) ?: Packs.of(p).filter { it.qty == line.packQty }.let { same -> same.singleOrNull() ?: same.firstOrNull { it.deal == line.deal } }
         return k?.price
     }

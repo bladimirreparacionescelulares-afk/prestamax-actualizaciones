@@ -95,7 +95,15 @@ data class CartLine(
      * área del producto al guardarse).
      */
     val areaId: Long? = null,
+    /**
+     * Ofertas: el precio normal del producto cuando la línea se vende al precio de oferta (0 = sin oferta). Sale tachado en
+     * el carrito y como "Antes" en el ticket.
+     */
+    val listPrice: Long = 0,
 ) {
+    /** Lo que el cliente se ahorra con la oferta en esta línea (0 si no está en oferta o le cambiaron el precio). */
+    val offerSaving: Long get() = if (listPrice > price && price > 0) Math.round((listPrice - price) * qty) else 0
+
     /** Unidades del inventario que lleva la línea. */
     val units: Double get() = qty * packQty
 
@@ -108,10 +116,11 @@ data class CartLine(
     fun rate(business: Double): Double = Itbis.lineRate(taxable, taxRate, business)
 
     companion object {
-        fun of(p: Product, qty: Double = 1.0, serials: List<String> = emptyList()) = CartLine(
-            productId = p.id, name = p.fullName, code = p.code, qty = qty, price = p.price, cost = p.cost,
+        /** Una línea del producto al precio de venta de ahora (el de la oferta mientras vale, con el normal en [listPrice]). */
+        fun of(p: Product, qty: Double = 1.0, serials: List<String> = emptyList(), now: Long = Time.now()) = CartLine(
+            productId = p.id, name = p.fullName, code = p.code, qty = qty, price = Offers.effectivePrice(p, now), cost = p.cost,
             taxable = p.taxable == 1L, imagePath = p.imagePath, trackStock = p.trackStock == 1L, service = p.isService == 1L,
-            serials = serials, taxRate = p.taxRate,
+            serials = serials, taxRate = p.taxRate, listPrice = Offers.listPrice(p, now),
         )
 
         /**
@@ -233,6 +242,8 @@ data class ProductDraft(
     val taxRate: Double? = null,
     /** Áreas del negocio: el área del producto. null = no se toca (pantallas y equipos anteriores); 0 = sin área. */
     val areaId: Long? = null,
+    /** Ofertas: precio de oferta y hasta qué día. null = no se toca (pantallas y equipos anteriores). */
+    val offer: OfferInfo? = null,
 )
 
 @Serializable
@@ -248,6 +259,8 @@ object PaymentMethods {
     const val GIFT = "Tarjeta de regalo"
     /** Pago combinado: varias formas en un mismo cobro (cada una con su monto en salePay). */
     const val COMBINED = "Combinado"
+    /** Toda la venta se pagó con el saldo a favor del cliente (o una devolución que va a su saldo). */
+    const val SALDO = "Saldo a favor"
     val all = listOf(CASH, CARD, TRANSFER)
 }
 
@@ -819,6 +832,30 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         .stateIn(scope, SharingStarted.Eagerly, db.clientQueries.selectAll().executeAsList())
     }
 
+    /** Saldo a favor de cada cliente que tiene (cliente → saldo). La suma es lo que el negocio les debe. */
+    val creditBalances: StateFlow<Map<Long, Long>> = if (!keepLists) MutableStateFlow(emptyMap()) else
+        db.clientCreditQueries.balances().asFlow().mapToList(io).map { l -> l.associate { it.clientId to (it.balance ?: 0L) } }
+            .stateIn(scope, SharingStarted.Eagerly, db.clientCreditQueries.balances().executeAsList().associate { it.clientId to (it.balance ?: 0L) })
+
+    /** El historial del saldo a favor de un cliente (lo más nuevo primero). */
+    fun clientCreditFlow(clientId: Long) = db.clientCreditQueries.byClient(clientId).asFlow().mapToList(io)
+
+    /** Los movimientos del saldo a favor de una venta (lo usado, el cambio guardado y lo que volvió), para el ticket. */
+    suspend fun creditOfSale(saleId: Long) = withContext(io) { db.clientCreditQueries.bySale(saleId).executeAsList() }
+
+    /** El saldo a favor de un cliente ahora. */
+    suspend fun clientCreditBalance(clientId: Long): Long = withContext(io) { creditBalanceSync(clientId) }
+
+    /** "Dar saldo" a un cliente (con su motivo). */
+    suspend fun giveClientCredit(clientId: Long, amount: Long, note: String) {
+        run(Op.GiveClientCredit(clientId, amount, note.trim(), userName, deviceId, at = Time.now()))
+    }
+
+    /** "Devolver en efectivo" el saldo de un cliente: sale de la caja abierta de este equipo. */
+    suspend fun cashOutClientCredit(clientId: Long, amount: Long, note: String = "") {
+        run(Op.CashOutClientCredit(clientId, amount, note.trim(), deviceId, userName, at = Time.now()))
+    }
+
     val suppliers: StateFlow<List<Supplier>> = screenList {
         db.supplierQueries.selectAll().asFlow().mapToList(io)
         .stateIn(scope, SharingStarted.Eagerly, db.supplierQueries.selectAll().executeAsList())
@@ -1145,6 +1182,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     }
                     is Op.VoidSessionUse -> { voidSessionUseLocal(op); JsonNull }
                     is Op.ReceiveCreditPayment -> JsonPrimitive(receivePaymentLocal(op, now))
+                    is Op.GiveClientCredit -> JsonPrimitive(giveCreditLocal(op, now))
+                    is Op.CashOutClientCredit -> JsonPrimitive(cashOutCreditLocal(op, deviceTime(op.at, now)))
                     is Op.VoidCreditPayment -> { voidPaymentLocal(op, now); JsonNull }
                     is Op.VoidSale -> {
                         val sale = db.saleQueries.selectById(op.saleId).executeAsOneOrNull()
@@ -1168,6 +1207,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             // Lo que entró a los bancos y a las tarjetas con esta venta ya no cuenta.
                             db.bankQueries.voidBySale(op.saleId)
                             voidSaleGiftCards(op.saleId, now); db.paymentQueries.releaseSale(now, op.saleId)
+                            // Saldo a favor: lo que se pagó con saldo vuelve al saldo del cliente (no a la caja). El cambio que se
+                            // guardó como saldo sigue siendo del cliente.
+                            restoreSaleCredit(sale, "Anulación venta #${sale.number}", op.user, op.deviceId, now)
                             // Paquetes de sesiones: si ya se usaron, no se anula; si no, quedan anulados.
                             val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
                             packs.firstOrNull { it.used > 0 }?.let { throw RuleException("${it.name}: el cliente ya usó ${it.used} sesiones. No se puede anular la venta.") }
@@ -1870,6 +1912,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** IMEI y variante del producto. Al crear una variante de otro producto, este entra al grupo. */
     private fun saveExtras(d: ProductDraft, id: Long) {
+        d.offer?.let { o ->
+            Offers.problem(d.price, o)?.let { throw RuleException(it) }
+            db.productQueries.setOffer(o.price.coerceAtLeast(0), if (o.price > 0) o.until.trim() else "", id)
+        }
         d.taxRate?.let { r -> db.productQueries.setTaxRate(if (d.taxable) Itbis.stored(r, settings.value.taxRate) else null, id) }
         d.drug?.let { g ->
             val c = g.controlled.takeIf { it in Controlled.all } ?: ""
@@ -2549,7 +2595,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Venta a crédito: lo devuelto baja primero lo que se debe; solo lo ya pagado se reembolsa.
         val owedOff = minOf(sale.balance, total).coerceAtLeast(0)
         if (owedOff > 0) db.saleQueries.setBalance(sale.balance - owedOff, sale.id)
-        val refund = total - owedOff
+        // Saldo a favor: lo que se pagó con saldo vuelve primero al saldo del cliente; solo el resto se devuelve con la forma elegida.
+        val (backToCredit, refund) = ClientCredits.returnSplit(sale.creditPaid - creditRestored(sale.id), total - owedOff)
         // Reembolso repartido (venta con pago combinado): cada forma con su monto, y la suma es lo que se devuelve.
         var parts = if (op.refunds.isEmpty()) listOf(PayPart(op.refundMethod, refund)) else op.refunds.filter { it.amount > 0 }
         // La pantalla calcula lo devuelto antes de la nota de crédito: unos centavos de redondeo van a la primera forma.
@@ -2557,9 +2604,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.refunds.isNotEmpty() && cents != 0L && kotlin.math.abs(cents) <= 100 && parts.isNotEmpty() && parts[0].amount + cents > 0)
             parts = parts.toMutableList().also { it[0] = it[0].copy(amount = it[0].amount + cents) }
         if (op.refunds.isNotEmpty()) {
-            if (parts.any { it.method !in PaymentMethods.all }) throw RuleException("Se devuelve en efectivo, tarjeta o transferencia")
+            if (parts.any { it.method !in PaymentMethods.all && it.method != PaymentMethods.SALDO }) throw RuleException("Se devuelve en efectivo, tarjeta, transferencia o como saldo a favor")
             if (parts.sumOf { it.amount } != refund) throw RuleException("Lo que se devuelve suma ${Money.format(parts.sumOf { it.amount }, rules.currencySymbol)} y deben ser ${Money.format(refund, rules.currencySymbol)}")
         }
+        // "Devolver como saldo a favor": va al saldo del cliente de la venta (no sale dinero).
+        val toCredit = parts.filter { it.method == PaymentMethods.SALDO }.sumOf { it.amount }
+        if ((toCredit > 0 || backToCredit > 0) && sale.clientId == null) throw RuleException("Para devolver como saldo a favor, la venta debe tener cliente")
+        if (backToCredit > 0) addClientCredit(sale.clientId!!, backToCredit, ClientCredits.RESTORE, sale.id, sale.number, "Devolución venta #${sale.number}", op.user, op.deviceId, now)
+        if (toCredit > 0 && refund > 0) addClientCredit(sale.clientId!!, toCredit, ClientCredits.RETURN, sale.id, sale.number, op.reason.trim(), op.user, op.deviceId, now)
+        parts = parts.filter { it.method != PaymentMethods.SALDO }
         // Reembolso en efectivo: sale de la caja abierta de este equipo.
         val cashBack = parts.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
         if (cashBack > 0 && refund > 0) {
@@ -2570,7 +2623,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         // Por transferencia o tarjeta: sale de la cuenta a donde había entrado.
         if (refund > 0) bankRefunds(sale, parts.filter { it.method != PaymentMethods.CASH }, op.reason.trim(), op.deviceId, op.user, now)
-        db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, if (op.refunds.isEmpty()) op.refundMethod else Banks.methodOf(parts), op.reason.trim(), op.deviceId, op.user, now, owedOff)
+        val credited = listOfNotNull(PayPart(PaymentMethods.SALDO, backToCredit + toCredit).takeIf { it.amount > 0 })
+        val method = when {
+            op.refunds.isEmpty() && backToCredit == 0L -> op.refundMethod
+            else -> Banks.methodOf((parts + credited).filter { it.amount > 0 }.ifEmpty { listOf(PayPart(op.refundMethod, 0)) })
+        }
+        db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, method, op.reason.trim(), op.deviceId, op.user, now, owedOff)
         val id = db.inventoryQueries.lastId().executeAsOne()
         tagBranch("saleReturn", id)
         for (r in rows) {
@@ -3689,11 +3747,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 val d = op.draft
                 val old = d.id?.let { prod(it) }
                 when {
-                    old == null -> "Creó un producto" to join(d.name.trim(), m(d.price))
+                    old == null -> "Creó un producto" to join(d.name.trim(), m(d.price), d.offer?.takeIf { it.price > 0 }?.let { "oferta ${m(it.price)}" })
                     old.price != d.price && old.cost != d.cost -> "Cambió precio y costo" to "${old.fullName}: precio ${m(old.price)} → ${m(d.price)}, costo ${m(old.cost)} → ${m(d.cost)}"
                     old.price != d.price -> "Cambió el precio" to "${old.fullName}: ${m(old.price)} → ${m(d.price)}"
                     old.cost != d.cost -> "Cambió el costo" to "${old.fullName}: ${m(old.cost)} → ${m(d.cost)}"
                     old.name != d.name.trim() -> "Cambió el nombre" to "${old.name} → ${d.name.trim()}"
+                    d.offer != null && (d.offer.price != old.offerPrice || (d.offer.price > 0 && d.offer.until.trim() != old.offerUntil)) ->
+                        if (d.offer.price > 0) "Puso una oferta" to join(old.fullName, "${m(old.price)} → ${m(d.offer.price)}",
+                            Offers.day(d.offer.until)?.let { "hasta el ${Offers.dayText(it)}" } ?: "sin fecha")
+                        else "Quitó la oferta" to old.fullName
                     else -> null
                 }
             }
@@ -3851,6 +3913,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.MarkReminded -> null
             is Op.SaveAppointment -> (if (op.id == null) "Agendó una cita" else "Cambió una cita") to "${op.clientName.trim()} · ${op.service} · ${Time.dateTime(op.startAt)}"
             is Op.SetAppointmentStatus -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let { "Cita: ${AppointmentStatus.label(op.status)}" to "${it.clientName} · ${it.service}" }
+            is Op.GiveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Dio saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }
+            is Op.CashOutClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Devolvió saldo a favor en efectivo" to join(it.name, m(op.amount), op.note.trim()) }
             is Op.ReceiveCreditPayment -> "Recibió un abono" to Money.format(op.amount, currentSettings().currencySymbol) + " · " + op.method
             is Op.VoidCreditPayment -> "Anuló un recibo de abono" to "#${op.number} · ${op.reason.trim()}"
             is Op.DeleteSupplier -> db.supplierQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró un proveedor" to it.name }
@@ -4285,6 +4349,23 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         return sum
     }
 
+    /** Revisa el saldo a favor con que se paga (dentro de la transacción) y devuelve cuánto cubre. [left]: lo que falta de la venta. */
+    private fun checkCreditPay(op: Op.RecordSale, left: Long): Long {
+        val sym = currentSettings().currencySymbol
+        if (op.creditPay <= 0) {
+            if (op.paymentMethod == PaymentMethods.SALDO) throw RuleException("Elige cuánto se paga con el saldo a favor")
+            return 0
+        }
+        val client = op.clientId ?: throw RuleException("Para pagar con saldo a favor elige el cliente")
+        val has = creditBalanceSync(client)
+        if (op.creditPay > has) throw RuleException("El cliente solo tiene ${Money.format(has, sym)} de saldo a favor")
+        if (op.creditPay > left) throw RuleException("El saldo a favor paga más que el total")
+        if (op.creditPay == left && op.paymentMethod != PaymentMethods.SALDO && op.insurance == null && op.prepaid.isEmpty())
+            throw RuleException("Toda la venta se paga con el saldo a favor: la forma de pago es Saldo a favor")
+        if (op.creditPay < left && op.paymentMethod == PaymentMethods.SALDO) throw RuleException("Falta cobrar ${Money.format(left - op.creditPay, sym)}")
+        return op.creditPay
+    }
+
     /** Revisa las tarjetas con que se paga (dentro de la transacción) y devuelve cuánto cubren. */
     private fun checkGiftPays(op: Op.RecordSale, total: Long, now: Long): Long {
         if (op.giftPays.isEmpty()) return 0
@@ -4322,6 +4403,16 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.giftQueries.setCardState(if (left <= 0) GiftCards.USED else GiftCards.ACTIVE, left.coerceAtLeast(0), if (left <= 0) now else null, now, g.card.id)
             db.giftQueries.insertUse(g.card.id, saleId, p.amount, op.userName, now)
         }
+    }
+
+    /** Lo pagado con saldo a favor en una venta que ya volvió al saldo del cliente (por devoluciones o la anulación). */
+    private fun creditRestored(saleId: Long): Long =
+        db.clientCreditQueries.bySale(saleId).executeAsList().filter { it.kind == ClientCredits.RESTORE }.sumOf { it.amount }
+
+    /** Al anular una venta: lo que se pagó con saldo a favor (y no ha vuelto con una devolución) vuelve al saldo del cliente. */
+    private fun restoreSaleCredit(sale: Sale, note: String, user: String, device: String, now: Long) {
+        val left = sale.creditPaid - creditRestored(sale.id)
+        if (left > 0 && sale.clientId != null) addClientCredit(sale.clientId, left, ClientCredits.RESTORE, sale.id, sale.number, note, user, device, now)
     }
 
     /** Al anular una venta: las tarjetas que se vendieron vuelven a quedar sin vender y lo pagado con tarjetas vuelve a ellas. */
@@ -5025,22 +5116,30 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val cost = lines.sumOf { (it.qty * it.cost).roundToLong() }
         // Lo que se paga con tarjetas de regalo no entra a la caja: el resto es lo que se cobra.
         val giftPaid = checkGiftPays(op, totals.total, op.createdAt)
+        // Lo que se paga con el saldo a favor del cliente tampoco entra a la caja.
+        val creditPaid = checkCreditPay(op, totals.total - giftPaid)
         // Lo pagado en línea (depósito de la reserva) tampoco entra a la caja.
-        val prepaid = checkPrepaid(op, totals.total - giftPaid)
+        val prepaid = checkPrepaid(op, totals.total - giftPaid - creditPaid)
         // Farmacia: lo que cubre la ARS no entra a la caja; el cliente paga el resto (copago).
-        val insured = checkInsurance(op, totals.total, giftPaid + prepaid)
+        val insured = checkInsurance(op, totals.total, giftPaid + creditPaid + prepaid)
         // Farmacia: un controlado no se vende sin los datos de su receta (quedan en el libro de controlados).
         val controlled = lines.mapNotNull { l -> l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } }.filter { it.controlled.isNotEmpty() }
         // Sin conexión el equipo ya pidió la receta al cobrar: no se rechaza al llegar (se anota lo que vino).
         if (controlled.isNotEmpty() && !op.offline) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
-        val due = totals.total - giftPaid - prepaid - insured
+        val due = totals.total - giftPaid - creditPaid - prepaid - insured
         // Pago combinado: varias formas, cada una con su monto (Caja y bancos).
         val plan = if (op.pays.size > 1) payPlan(op, due) else null
         val cash = op.paymentMethod == PaymentMethods.CASH && plan == null
         val credit = op.paymentMethod == PaymentMethods.CREDIT && plan == null
         if (credit) checkCredit(op, due)
         plan?.takeIf { it.credit > 0 }?.let { checkCreditPart(op, it.credit, insured) }
-        val change = plan?.change ?: if (cash) (op.received - due).coerceAtLeast(0) else 0
+        val fullChange = plan?.change ?: if (cash) (op.received - due).coerceAtLeast(0) else 0
+        // Saldo a favor: el cambio se queda como saldo del cliente (entra a la caja como "Saldo a favor recibido").
+        val kept = if (op.keepChange && fullChange > 0) {
+            if (op.clientId == null) throw RuleException("Para dejar el cambio como saldo a favor elige el cliente")
+            fullChange
+        } else 0L
+        val change = fullChange - kept
         val paid = plan?.received ?: if (cash) op.received else if (credit) op.received.coerceIn(0, due) else due
         db.saleQueries.insert(
             number, op.clientId, op.clientName, totals.gross, totals.discount, totals.tax, totals.total, cost,
@@ -5055,6 +5154,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Cada forma de pago queda con su monto (y cada transferencia o tarjeta, en su cuenta).
         savePays(op, saleId, plan?.parts ?: singlePart(op, due, paid), number)
         if (giftPaid > 0) db.saleQueries.setGiftPaid(giftPaid, saleId)
+        // Saldo a favor: lo usado sale del saldo del cliente; el cambio guardado entra a su saldo y a la caja.
+        if (creditPaid > 0) {
+            db.saleQueries.setCreditPaid(creditPaid, saleId)
+            addClientCredit(op.clientId!!, -creditPaid, ClientCredits.USED, saleId, number, "", op.userName, op.deviceId, op.createdAt)
+        }
+        if (kept > 0) {
+            addClientCredit(op.clientId!!, kept, ClientCredits.CHANGE, saleId, number, "", op.userName, op.deviceId, op.createdAt)
+            creditCashIn(op.deviceId, kept, "Saldo a favor de ${op.clientName} · venta #$number", op.userName, op.createdAt)
+        }
         if (controlled.isNotEmpty()) op.rx?.let { rx ->
             db.controlledQueries.insertRx(saleId, rx.patient.trim().take(80), rx.cedula.trim().take(20), rx.doctor.trim().take(80), rx.exequatur.trim().take(20),
                 rx.number.trim().take(30), rx.date, if (rx.kept) 1 else 0, op.createdAt)
@@ -5082,7 +5190,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         for ((li, l) in lines.withIndex()) {
             db.saleQueries.insertItem(saleId, l.productId, l.name, l.code, l.qty, l.price, l.cost, if (l.taxable) 1 else 0, l.serials.joinToString(","), l.packQty,
                 Itbis.used(l.taxable, l.taxRate, rate))
-            areasOfLines[li]?.let { db.areaQueries.setItemArea(it, lastRowId()) }
+            val itemId = lastRowId()
+            areasOfLines[li]?.let { db.areaQueries.setItemArea(it, itemId) }
+            // Ofertas: el precio normal queda en la línea (el ticket reimpreso dice "Antes").
+            if (l.listPrice > l.price && l.price > 0) db.saleQueries.setItemListPrice(l.listPrice, itemId)
             if (l.productId != null && l.trackStock) {
                 consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
@@ -5232,6 +5343,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "serials" to JsonPrimitive(l.serials.joinToString(",")), "packQty" to JsonPrimitive(l.packQty),
                         "taxRate" to JsonPrimitive(Itbis.used(l.taxable, l.taxRate, rules.taxRate)),
                         "areaId" to (offAreas[i]?.let { JsonPrimitive(it) } ?: JsonNull),
+                        "listPrice" to JsonPrimitive(if (l.listPrice > l.price && l.price > 0) l.listPrice else 0),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
@@ -6078,13 +6190,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         pays: List<PayPart> = emptyList(),
         orderId: Long? = null,
         priceAuthBy: String = "",
+        creditPay: Long = 0,
+        keepChange: Boolean = false,
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
             lines, client?.id, client?.name ?: "Consumidor final", discount, if (pays.size > 1) Banks.methodOf(pays) else paymentMethod, received, quoteId,
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
-            insurance = insurance, rx = rx, pays = pays, orderId = orderId, priceAuthBy = priceAuthBy,
+            insurance = insurance, rx = rx, pays = pays, orderId = orderId, priceAuthBy = priceAuthBy, creditPay = creditPay, keepChange = keepChange,
         )
         pays.firstOrNull { it.method == PaymentMethods.TRANSFER }?.accountId?.let(::rememberTransferAccount)
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
@@ -6157,8 +6271,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val r = remote ?: return withContext(io) { applyLocal(op) }.asId()
         val opId = UUID.randomUUID().toString()
         // Las tarjetas de regalo se revisan en la nube (o en el principal): sin conexión no se pueden vender ni usar.
-        val gifts = giftPays.isNotEmpty() || lines.any { it.giftCode.isNotBlank() }
-        val noGiftOffline = "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
+        // El saldo a favor también: se revisa y se anota en la nube (dos cajas sin internet podrían gastar el mismo saldo).
+        val credit = op.creditPay > 0 || op.keepChange
+        val gifts = giftPays.isNotEmpty() || lines.any { it.giftCode.isNotBlank() } || credit
+        val noGiftOffline = if (credit) "Sin conexión no se puede usar ni guardar saldo a favor. Quítalo del cobro o espera a que vuelva el internet."
+            else "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
         if (r.knownOffline && gifts) throw RuleException(noGiftOffline)
         if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
         // Con cambios esperando en la cola (hechos sin internet), la venta va detrás de ellos para llegar en orden
@@ -7096,7 +7213,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     suspend fun openCashSession(amount: Long) { run(Op.OpenCash(amount, deviceId, userName, at = Time.now())) }
 
-    private fun expectedCashSync(session: CashSession): Long {
+    internal fun expectedCashSync(session: CashSession): Long {
         val to = session.closedAt ?: Long.MAX_VALUE
         val sales = db.saleQueries.selectBetween(session.openedAt, to).executeAsList()
             .filter { it.status == SaleStatus.OK && (session.deviceId.isBlank() || it.deviceId == session.deviceId) }
@@ -7113,7 +7230,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Lo que entró en efectivo con una venta: su parte en efectivo; una venta de antes (sin filas), su total si fue en efectivo. */
     private fun cashPart(sale: Sale, pays: List<com.vitrinapos.db.SalePay>?): Long = when {
         !pays.isNullOrEmpty() -> pays.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
-        sale.paymentMethod == PaymentMethods.CASH -> sale.total - sale.giftPaid - sale.insured
+        sale.paymentMethod == PaymentMethods.CASH -> sale.total - sale.giftPaid - sale.creditPaid - sale.insured
         else -> 0
     }
 
@@ -7128,8 +7245,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val rows = pays[s.id]
             // Áreas: de una venta de dos áreas, a cada una le toca su parte de lo cobrado.
             val k = shares[s.id] ?: 1.0
-            if (rows.isNullOrEmpty()) add(s.paymentMethod, s.total - s.giftPaid - s.insured)
+            if (rows.isNullOrEmpty()) { if (s.paymentMethod != PaymentMethods.SALDO) add(s.paymentMethod, s.total - s.giftPaid - s.creditPaid - s.insured) }
             else rows.groupBy { it.method }.forEach { (m, l) -> add(m, Math.round(l.sumOf { it.amount } * k)) }
+            // Lo pagado con el saldo a favor del cliente, aparte (no entró dinero).
+            if (s.creditPaid > 0) add(PaymentMethods.SALDO, Math.round(s.creditPaid * k))
         }
         return out
     }
@@ -7156,6 +7275,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val creditSales: Long = 0, val collected: Long = 0,
         /** Efectivo depositado en el banco (Caja y bancos). */
         val deposits: Long = 0,
+        /** Saldo a favor: el cambio que los clientes dejaron como saldo (entró a la caja) y lo devuelto en efectivo (salió). */
+        val creditIn: Long = 0, val creditOut: Long = 0,
     )
 
     suspend fun cashSummary(session: CashSession): CashSummary = withContext(io) {
@@ -7166,11 +7287,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         fun by(m: String) = methods[m]?.first ?: 0L
         CashSummary(
             session.openingAmount, by(PaymentMethods.CASH), by(PaymentMethods.CARD), by(PaymentMethods.TRANSFER),
-            moves.filter { it.type == CashMoveType.IN }.sumOf { it.amount },
-            moves.filter { it.type == CashMoveType.OUT || it.type == CashMoveType.EXPENSE }.sumOf { it.amount },
+            moves.filter { it.type == CashMoveType.IN && !ClientCredits.isCashMove(it.ref) }.sumOf { it.amount },
+            moves.filter { (it.type == CashMoveType.OUT && !ClientCredits.isCashMove(it.ref)) || it.type == CashMoveType.EXPENSE }.sumOf { it.amount },
             moves.filter { it.type == CashMoveType.REFUND }.sumOf { it.amount },
             expectedCashSync(session), moves, by(PaymentMethods.CREDIT), cashCollected(session),
             moves.filter { it.type == CashMoveType.DEPOSIT }.sumOf { it.amount },
+            creditIn = moves.filter { it.type == CashMoveType.IN && ClientCredits.isCashMove(it.ref) }.sumOf { it.amount },
+            creditOut = moves.filter { it.type == CashMoveType.OUT && ClientCredits.isCashMove(it.ref) }.sumOf { it.amount },
         )
     }
 

@@ -158,6 +158,10 @@ sealed class Op {
         val orderId: Long? = null,
         /** Vender y cobrar en caja: el administrador que puso su PIN para cambiar precios del pedido (regla "Con PIN"). */
         val priceAuthBy: String = "",
+        /** Saldo a favor: lo que se paga con el saldo del cliente (no entra a la caja). 0 = no se usa. */
+        val creditPay: Long = 0,
+        /** Saldo a favor: el cambio del efectivo queda como saldo del cliente (entra a la caja, no sale como vuelto). */
+        val keepChange: Boolean = false,
     ) : Op()
 
     /**
@@ -508,6 +512,17 @@ sealed class Op {
     /** Conteo físico: ajusta cada producto contado a lo que se contó (descontando lo vendido mientras se contaba). */
     @Serializable @SerialName("count")
     data class ApplyCount(val lines: List<CountLine>, val note: String, val user: String) : Op()
+
+    /** Saldo a favor: "Dar saldo" a un cliente (un regalo, una compensación…), sin dinero de por medio. Devuelve el id del movimiento. */
+    @Serializable @SerialName("clientCreditGive")
+    data class GiveClientCredit(val clientId: Long, val amount: Long, val note: String, val user: String = "", val deviceId: String = "", val at: Long? = null) : Op()
+
+    /**
+     * Saldo a favor: "Devolver en efectivo" (hasta lo que tiene). Sale de la caja abierta de este equipo como un retiro y
+     * se ve en el cierre como "Saldo a favor devuelto". Devuelve el id del movimiento.
+     */
+    @Serializable @SerialName("clientCreditCash")
+    data class CashOutClientCredit(val clientId: Long, val amount: Long, val note: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null) : Op()
 
     /** Devolución de una venta, total o parcial. */
     @Serializable @SerialName("saleReturn")
@@ -1086,6 +1101,7 @@ enum class Permission(val title: String, val detail: String) {
     ORDER_PREPARE("Preparar pedidos", "Armar el pedido y enviarlo a la caja (Vender y cobrar en caja)"),
     ORDER_CHARGE("Cobrar pedidos", "Ver los pedidos por cobrar, cobrarlos, llamarlos y anularlos"),
     ORDER_DELIVER("Entregar pedidos", "Despacho: marcar como entregados los pedidos pagados"),
+    CLIENT_CREDIT("Saldo a favor de clientes", "Dar saldo a un cliente y devolverle su saldo en efectivo"),
 }
 
 object Permissions {

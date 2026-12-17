@@ -83,9 +83,13 @@ fun ClientsScreen() {
     val list = clients.filter { c -> query.isBlank() || listOf(c.name, c.phone, c.docId, c.email).any { it.contains(query.trim(), true) } }
     // Resumen de compras por cliente (ventas recientes)
     val byClient = recent.filter { it.status == SaleStatus.OK && it.clientId != null }.groupBy { it.clientId }
+    // Saldo a favor: lo que el negocio les debe a sus clientes (se les debe en mercancía o en efectivo).
+    val balances by app.repo.creditBalances.collectAsState()
+    val owed = balances.values.sum()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Clientes", subtitle = "${clients.size} registrados", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
+            ScreenHeader("Clientes", subtitle = "${clients.size} registrados" + if (owed > 0) " · les debes ${Money.format(owed, app.settings.currencySymbol)} en saldo a favor" else "",
+                onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
             SearchBox(query, { query = it }, "Buscar por nombre, teléfono o documento", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             if (clients.isEmpty()) {
                 EmptyState(Icons.Rounded.People, "Sin clientes todavía", "Registra a tus clientes para ver lo que compran y enviarles cotizaciones.")
@@ -95,7 +99,8 @@ fun ClientsScreen() {
                     val sales = byClient[c.id].orEmpty()
                     PersonRow(
                         name = c.name,
-                        sub = listOf(c.phone, when (sales.size) { 0 -> ""; 1 -> "1 compra"; else -> "${sales.size} compras" }).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin teléfono" },
+                        sub = listOf(c.phone, when (sales.size) { 0 -> ""; 1 -> "1 compra"; else -> "${sales.size} compras" },
+                            balances[c.id]?.let { "saldo a favor ${Money.format(it, app.settings.currencySymbol)}" } ?: "").filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin teléfono" },
                         trailing = if (sales.isNotEmpty()) Money.format(sales.sumOf { it.total }, app.settings.currencySymbol) else null,
                     ) { app.open(Screen.ClientDetail(c.id)) }
                 }
@@ -255,6 +260,7 @@ fun ClientDetailScreen(id: Long) {
                     }
                 }
             }
+            item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientSaldoSection(client) } }
             item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientSpaSection(client) } }
             item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientCreditSection(client) } }
             val clientQuotes = quotes.filter { it.clientId == id }

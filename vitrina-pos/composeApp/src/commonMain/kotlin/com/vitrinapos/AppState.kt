@@ -19,6 +19,7 @@ import com.vitrinapos.data.fmtQty
 import com.vitrinapos.db.Client
 import com.vitrinapos.db.Product
 import com.vitrinapos.data.fullName
+import com.vitrinapos.data.sellPrice
 import com.vitrinapos.platform.Platform
 import com.vitrinapos.platform.PrinterDevice
 import com.vitrinapos.print.Ticket
@@ -930,7 +931,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     /** Líneas sueltas del producto (por unidad al precio normal, o una oferta o presentación que puso el carrito). */
-    private fun CartLine.isLoose(p: Product) = productId == p.id && serials.isEmpty() && giftCode.isEmpty() && scale.isEmpty() && (deal || (packQty == 1.0 && price == p.price))
+    private fun CartLine.isLoose(p: Product) = productId == p.id && serials.isEmpty() && giftCode.isEmpty() && scale.isEmpty() && (deal || (packQty == 1.0 && price == p.sellPrice))
 
     /**
      * Ofertas y presentaciones: junta las unidades sueltas del producto y las vuelve a repartir en la forma más barata
@@ -943,7 +944,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         cart.removeAll { it.isLoose(p) }
         if (units <= 1e-9) return
         val sym = settingsNow.currencySymbol
-        val (split, loose) = com.vitrinapos.data.Packs.bestSplit(units, p.price, packs)
+        val (split, loose) = com.vitrinapos.data.Packs.bestSplit(units, p.sellPrice, packs)
         val lines = split.map { (k, n) -> CartLine.ofPack(p, k, n.toDouble(), sym, auto = true) } + (if (loose > 1e-9) listOf(CartLine.of(p, loose)) else emptyList())
         cart.addAll(at.coerceAtMost(cart.size), lines)
     }
@@ -1054,7 +1055,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (cart.any { sn in it.serials }) { toast("El IMEI $sn ya está en la venta"); return false }
         val u = repo.availableUnits.value.firstOrNull { it.serial == sn }
         if (u == null || u.productId != p.id) { toast("El IMEI $sn no está en existencia"); return false }
-        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.price }
+        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.sellPrice }
         if (i >= 0) cart[i] = cart[i].copy(qty = cart[i].qty + 1, serials = cart[i].serials + sn)
         else cart.add(CartLine.of(p, 1.0, listOf(sn)))
         return true
@@ -1069,7 +1070,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         val limit = stockLimit(p.id)
         if (limit != null && qtyInCart(p.id) + qty > limit + 1e-9) { toastError(stockMessage(p.name, limit)); return false }
         if (splitsLoose(p)) { regroup(p, looseUnits(p) + qty); return true }
-        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.price && it.packQty == 1.0 && it.scale.isEmpty() }
+        val i = cart.indexOfFirst { it.productId == p.id && it.price == p.sellPrice && it.packQty == 1.0 && it.scale.isEmpty() }
         val newQty = (if (i >= 0) cart[i].qty else 0.0) + qty
         if (i >= 0) cart[i] = cart[i].copy(qty = newQty) else cart.add(CartLine.of(p, qty))
         return true

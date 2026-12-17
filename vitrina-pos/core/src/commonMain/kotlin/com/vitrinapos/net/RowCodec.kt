@@ -35,6 +35,8 @@ object RowCodec {
             "sessions" to L, "sessionDays" to L, "membership" to L, "rollover" to L, "packs" to S, "washPrices" to S, "washPlan" to S, "scaleCode" to S, "shelfDays" to L,
             "activeIngredient" to S, "strength" to S, "dosageForm" to S, "lab" to S, "rxRequired" to L, "controlled" to S, "taxRate" to D,
             "weighTare" to D, "weighMin" to D, "weighQuick" to L, "areaId" to L,
+            // Ofertas (64).
+            "offerPrice" to L, "offerUntil" to S,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -43,7 +45,7 @@ object RowCodec {
             "sale", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "costTotal" to L, "taxIncluded" to L, "paymentMethod" to S, "received" to L, "changeDue" to L, "status" to S, "quoteId" to L,
             "createdAt" to L, "deviceId" to S, "userId" to L, "userName" to S, "branchId" to L, "balance" to L, "dueAt" to L, "giftPaid" to L, "insured" to L,
-            "sellerId" to L, "sellerName" to S, "orderId" to L, "areaId" to L,
+            "sellerId" to L, "sellerName" to S, "orderId" to L, "areaId" to L, "creditPaid" to L,
         ),
         // Vender y cobrar en caja: los pedidos que arma el vendedor y cobra la caja (se ven en vivo en las cajas).
         t(
@@ -157,7 +159,7 @@ object RowCodec {
         t("bankRecon", "id" to L, "accountId" to L, "fromAt" to L, "toAt" to L, "bankBalance" to L, "appBalance" to L, "matched" to L,
             "onlyBank" to L, "onlyApp" to L, "rows" to S, "fileName" to S, "userName" to S, "branchId" to L, "createdAt" to L),
         t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D,
-            "areaId" to L),
+            "areaId" to L, "listPrice" to L),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,
@@ -249,6 +251,9 @@ object RowCodec {
         // Pedido por recibir (63): lo que se le pidió al proveedor desde el pedido sugerido, hasta que llega.
         t("purchaseOrder", "id" to L, "supplierId" to L, "supplierName" to S, "lines" to S, "note" to S, "branchId" to L, "byUser" to S,
             "createdAt" to L, "updatedAt" to L),
+        // Saldo a favor de los clientes (64): cada entrada y salida con el saldo que quedó.
+        t("clientCredit", "id" to L, "clientId" to L, "amount" to L, "kind" to S, "saleId" to L, "saleNumber" to L, "note" to S, "balance" to L,
+            "userName" to S, "deviceId" to S, "createdAt" to L),
         // Enviar productos a la báscula de etiquetas (62): lo último que se mandó de cada producto.
         t("scaleSent", "productId" to L, "code" to S, "name" to S, "price" to L, "shelfDays" to L, "sentAt" to L, "byUser" to S, key = "productId"),
         // Áreas del negocio (58): colmado y ferretería en el mismo local, con un solo RNC.

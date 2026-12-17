@@ -590,8 +590,10 @@
     return el("div", "pr", [s]);
   }
   function filaPrecio(o, g) {
+    // Con precio de oferta: el letrero con el por ciento y, debajo, el precio de antes tachado.
+    var abajo = o.was ? el("small", "", ["Antes ", el("s", "", [o.was])].concat(o.note ? [" · " + o.note] : [])) : (o.note ? el("small", "", [o.note]) : null);
     return el("div", "row" + (o.offer ? " hot" : ""), [cuadrito(o, "ic", g.color),
-      el("div", "nm", [el("div", "t", [o.name, o.offer ? el("span", "badge", ["OFERTA"]) : null]), o.note ? el("small", "", [o.note]) : null]),
+      el("div", "nm", [el("div", "t", [o.name, o.offer ? el("span", "badge", [o.badge || "OFERTA"]) : null]), abajo]),
       precioMenu(o.price)]);
   }
   function cabeza(g, sigue) {

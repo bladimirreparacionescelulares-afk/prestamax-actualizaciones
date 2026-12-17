@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.data.AppSettings
+import com.vitrinapos.data.sellPrice
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Scale
 import com.vitrinapos.data.Sheets
@@ -264,7 +265,7 @@ fun ScaleLabelsScreen() {
                             Text("✓ ${r.product.name} · ${Scale.fmt3(r.weight)} $u", fontWeight = FontWeight.Bold)
                             Text(
                                 if (r.fromPrice) "Precio de la etiqueta: ${Money.format(r.amount, s.currencySymbol)}"
-                                else "× ${Money.format(r.product.price, s.currencySymbol)} = ${Money.format(r.amount, s.currencySymbol)}",
+                                else "× ${Money.format(r.product.sellPrice, s.currencySymbol)} = ${Money.format(r.amount, s.currencySymbol)}",
                             )
                             Text("Prefijo ${test.take(2)} · producto ${r.item} · ${if (r.fromPrice) "precio" else "peso"} ${r.value}", fontSize = 12.sp, color = AppTheme.extra.muted)
                         }
@@ -296,7 +297,7 @@ fun ScaleLabelsScreen() {
                     Text(p.scaleCode, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.width(64.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, maxLines = 1)
-                        Text("${Money.format(p.price, s.currencySymbol)} / ${p.unit}" + if (p.shelfDays > 0) " · dura ${p.shelfDays} días" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Text("${Money.format(p.sellPrice, s.currencySymbol)} / ${p.unit}" + if (p.shelfDays > 0) " · dura ${p.shelfDays} días" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
                     val st = com.vitrinapos.data.ScaleSend.status(p, sent[p.id])
                     if (sent.isNotEmpty() && st == com.vitrinapos.data.ScaleSend.Status.NEW) Pill("Nuevo", AppTheme.extra.warn, AppTheme.extra.warn.copy(alpha = 0.14f))

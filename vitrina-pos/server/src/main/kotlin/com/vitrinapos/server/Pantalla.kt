@@ -73,7 +73,9 @@ import java.util.concurrent.ConcurrentHashMap
  * [cat]: su categoría (los productos se agrupan por categoría en columnas).
  */
 @Serializable data class TvPrice(val name: String, val price: String, val note: String = "", val photo: String = "", val emoji: String = "", val offer: Boolean = false,
-    val cat: String = "")
+    val cat: String = "",
+    /** Ofertas: el precio de antes (tachado) y el letrero "OFERTA −17 %". Vacíos = sin oferta de precio. */
+    val was: String = "", val badge: String = "")
 @Serializable data class TvData(
     val name: String, val initials: String, val logo: String, val address: String, val phone: String, val template: Int, val sound: Boolean,
     val media: List<TvMediaOut>, val hours: List<TvRow>, val open: Boolean? = null, val openText: String = "",
@@ -240,7 +242,10 @@ class PantallaTv(private val s: VitrinaServer) {
         fun total(p: com.vitrinapos.db.Product, price: Long) = Totals.compute(listOf(LineInput(1.0, price, p.taxable == 1L, p.taxRate)), 0, st.taxRate, st.pricesIncludeTax).total
         fun photoOf(p: com.vitrinapos.db.Product) = p.imagePath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty()
         fun offerOf(p: com.vitrinapos.db.Product): TvOffer {
-            val (price, was) = CustomerTv.offerPrice(total(p, p.price), Packs.deals(p).map { it.qty to total(p, it.price) }, st.currencySymbol)
+            // Con precio de oferta: el de la oferta y el normal tachado; si no, la oferta por cantidad que le convenga al cliente.
+            val (price, was) = if (com.vitrinapos.data.Offers.active(p)) CustomerTv.priceText(total(p, p.offerPrice), st.currencySymbol, freeWord = false) to
+                CustomerTv.priceText(total(p, p.price), st.currencySymbol, freeWord = false)
+            else CustomerTv.offerPrice(total(p, p.price), Packs.deals(p).map { it.qty to total(p, it.price) }, st.currencySymbol)
             return TvOffer(p.fullName.take(60), price, photoOf(p), was, if (pharmacy) "" else CustomerTv.emojiFor(p.fullName),
                 p.categoryId?.let(catName::get).orEmpty().take(40), if (p.isService == 1L) "servicio" else CustomerTv.unitNote(p.unit, null))
         }
@@ -259,11 +264,15 @@ class PantallaTv(private val s: VitrinaServer) {
         val star = cards.firstOrNull { it.type == CustomerTv.Card.STAR.name }
         val prices = if (template != CustomerTv.PRICES) emptyList() else ex.prices.take(CustomerTv.MAX_PRICES).mapNotNull { pid ->
             val p = product(pid) ?: return@mapNotNull null
-            val unit = total(p, p.price)
+            // Ofertas: mientras vale, el precio de la oferta con el normal tachado.
+            val onOffer = com.vitrinapos.data.Offers.active(p)
+            val unit = total(p, com.vitrinapos.data.Offers.effectivePrice(p))
             val deal = Packs.deals(p).map { it.qty to total(p, it.price) }.filter { (dq, dp) -> dq >= 2 && dp > 0 && dp < (unit * dq).toLong() }.minByOrNull { it.first }
             val note = ex.priceNotes[pid.toString()]?.trim()?.takeIf { it.isNotEmpty() } ?: if (p.isService == 1L) "servicio" else CustomerTv.unitNote(p.unit, deal)
             TvPrice(p.fullName.take(40), CustomerTv.priceText(unit, st.currencySymbol, freeWord = false), note.take(40), photoOf(p), CustomerTv.emojiFor(p.fullName),
-                offersOn && pid in offerIds, p.categoryId?.let(catName::get).orEmpty().take(40))
+                (offersOn && pid in offerIds) || onOffer, p.categoryId?.let(catName::get).orEmpty().take(40),
+                was = if (onOffer) CustomerTv.priceText(total(p, p.price), st.currencySymbol, freeWord = false) else "",
+                badge = if (onOffer) "OFERTA −${com.vitrinapos.data.Offers.pct(p.price, p.offerPrice)} %" else "")
         }
         val cart = if (pharmacy) st.tvLiveCart && liveOn else liveOn && (CustomerTv.Card.LIVE in on || CustomerTv.Card.SCALE in on)
         val data = TvData(

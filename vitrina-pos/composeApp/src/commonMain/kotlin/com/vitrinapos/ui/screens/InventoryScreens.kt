@@ -1276,10 +1276,13 @@ fun SaleReturnScreen(saleId: Long) {
     val sym = s.currencySymbol
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     data class Data(val sale: com.vitrinapos.db.Sale, val items: List<com.vitrinapos.db.SaleItem>, val returned: List<com.vitrinapos.db.SaleReturnItem>, val hasEcf: Boolean,
-                    val pays: List<com.vitrinapos.db.SalePay>)
+                    val pays: List<com.vitrinapos.db.SalePay>, val creditLeft: Long, val client: String)
     val data by produceState<Data?>(null, saleId) {
         val sale = app.repo.saleById(saleId) ?: return@produceState
-        value = Data(sale, app.repo.saleItems(saleId), app.repo.returnItemsBySale(saleId), app.repo.ecfForSale(saleId).any { it.type != 34L }, app.repo.salePays(saleId))
+        // Saldo a favor: lo pagado con saldo que todavía no ha vuelto al cliente (vuelve primero a su saldo).
+        val restored = app.repo.creditOfSale(saleId).filter { it.kind == com.vitrinapos.data.ClientCredits.RESTORE }.sumOf { it.amount }
+        value = Data(sale, app.repo.saleItems(saleId), app.repo.returnItemsBySale(saleId), app.repo.ecfForSale(saleId).any { it.type != 34L }, app.repo.salePays(saleId),
+            (sale.creditPaid - restored).coerceAtLeast(0), sale.clientId?.let { app.repo.clientById(it)?.name } ?: sale.clientName)
     }
     val d = data ?: run { Column { ScreenHeader("Devolución", onBack = { app.back() }) }; return }
     val qty = remember { mutableStateMapOf<Long, Double>() }
@@ -1297,8 +1300,9 @@ fun SaleReturnScreen(saleId: Long) {
     fun left(it: com.vitrinapos.db.SaleItem) = it.qty - d.returned.filter { r -> r.saleItemId == it.id }.sumOf { r -> r.qty }
     val amount = d.items.sumOf { (((qty[it.id] ?: 0.0) * it.price * ratio)).roundToLong() }
     val anything = qty.values.any { it > 0 }
-    // Lo que se devuelve en dinero: lo de crédito primero baja lo que se debe.
-    val refundNow = (amount - minOf(d.sale.balance, amount)).coerceAtLeast(0)
+    // Lo que se devuelve en dinero: lo de crédito primero baja lo que se debe y lo pagado con saldo a favor vuelve a su saldo.
+    val (backToCredit, refundNow) = com.vitrinapos.data.ClientCredits.returnSplit(d.creditLeft, (amount - minOf(d.sale.balance, amount)).coerceAtLeast(0))
+    val hasClient = d.sale.clientId != null
     androidx.compose.runtime.LaunchedEffect(refundNow, method) {
         if (method == PaymentMethods.COMBINED && !splitTouched) { split.clear(); split.addAll(com.vitrinapos.data.Banks.proposeRefund(d.pays, refundNow)) }
     }
@@ -1366,7 +1370,17 @@ fun SaleReturnScreen(saleId: Long) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (combined) CategoryChip("Como se pagó", method == PaymentMethods.COMBINED) { method = PaymentMethods.COMBINED }
                 PaymentMethods.all.forEach { m -> CategoryChip(m, method == m) { method = m } }
+                // Con cliente: en vez de dinero, queda en su saldo a favor (para su próxima compra).
+                if (hasClient) CategoryChip("Devolver como saldo a favor", method == PaymentMethods.SALDO) { method = PaymentMethods.SALDO }
             }
+            if (backToCredit > 0) {
+                val (blue, soft) = creditBlue()
+                Text("${Money.format(backToCredit, sym)} vuelven al saldo a favor de ${d.client} (lo pagó con su saldo)." +
+                    if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
+                    fontSize = 13.sp, color = blue, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(soft).padding(horizontal = 12.dp, vertical = 9.dp))
+            }
+            if (method == PaymentMethods.SALDO) Text("Queda en el saldo a favor de ${d.client} para su próxima compra: no sale dinero de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
             if (method == PaymentMethods.COMBINED) AppCard {
                 Text("Se devuelve por las mismas formas con que pagó. Puedes cambiar los montos.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 split.forEachIndexed { i, p ->

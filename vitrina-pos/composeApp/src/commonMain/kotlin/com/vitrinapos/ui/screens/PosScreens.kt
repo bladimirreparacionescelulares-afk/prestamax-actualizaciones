@@ -1,6 +1,7 @@
 package com.vitrinapos.ui.screens
 
 import com.vitrinapos.data.mainEcf
+import com.vitrinapos.data.onOffer
 import com.vitrinapos.data.Itbis
 import com.vitrinapos.data.percentText
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -81,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -558,11 +560,11 @@ fun ProductTile(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Uni
                 ProductImage(p.imagePath, p.name, Modifier.fillMaxWidth().aspectRatio(1.15f), RoundedCornerShape(13.dp), textSize = 28)
                 StockPill(p, Modifier.align(Alignment.TopStart).padding(6.dp))
                 if (inCart > 0) CountBadge(inCart.fmtQty())
+                if (p.onOffer) OfferBadge(p, Modifier.align(Alignment.BottomStart).padding(6.dp))
             }
             Text(p.fullName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp, modifier = Modifier.height(34.dp))
-            // El precio va solo en su línea (completo aunque aparezcan los botones de quitar y agregar).
-            Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.secondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // El precio va solo en su línea (completo aunque aparezcan los botones de quitar y agregar). En oferta, el de antes tachado.
+            ProductPrice(p, 16.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(p.code, fontSize = 11.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 // Si ya está en el carrito, se puede quitar uno sin ir al cobro.
@@ -586,6 +588,34 @@ fun ProductTile(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Uni
             if (inCart > 0 && !canAdd && limit != null) Text("Máximo: ${limit.fmtQty()} en stock", fontSize = 11.sp, color = AppTheme.extra.warn)
         }
     }
+}
+
+/**
+ * El precio de un producto en Vender. En oferta: el precio de antes tachado y el de la oferta en naranja; el de la oferta
+ * nunca se corta (si no cabe, se acorta el de antes).
+ */
+@Composable
+fun ProductPrice(p: Product, size: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier) {
+    val sym = LocalAppState.current.settings.currencySymbol
+    if (!p.onOffer) {
+        Text(Money.format(p.price, sym), fontWeight = FontWeight.Bold, fontSize = size, color = MaterialTheme.colorScheme.secondary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+        return
+    }
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        Text(Money.format(p.price, sym), fontSize = size * 0.75f, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = androidx.compose.ui.text.TextStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough),
+            modifier = Modifier.weight(1f, fill = false))
+        Spacer(Modifier.width(5.dp))
+        Text(com.vitrinapos.data.Money.whole(p.offerPrice, sym), fontWeight = FontWeight.ExtraBold, fontSize = size, color = AppTheme.extra.cta, maxLines = 1, softWrap = false)
+    }
+}
+
+/** El letrero naranja "Oferta −17 %" de un producto en oferta. */
+@Composable
+fun OfferBadge(p: Product, modifier: Modifier = Modifier) {
+    Text("Oferta −${com.vitrinapos.data.Offers.pct(p.price, p.offerPrice)} %", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(AppTheme.extra.cta).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
 /** Botón para ver los productos de Vender en cuadrícula (con fotos) o en lista (más a la vista). Se guarda en este equipo. */
@@ -629,8 +659,11 @@ fun ProductListRow(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> 
                     p.lab.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} und" else null).joinToString(" · ")
                 else -> listOfNotNull(p.code.takeIf { it.isNotBlank() }, if (p.trackStock == 1L) "${p.stock.fmtQty()} ${if (p.stock == 1.0) "unidad" else "und"}" else null).joinToString(" · ")
             }
-            // El precio bajo el nombre: así el nombre usa todo el ancho aunque aparezcan − cantidad +.
-            Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+            // El precio bajo el nombre: así el nombre usa todo el ancho aunque aparezcan − cantidad +. En oferta, el de antes tachado y el letrero.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProductPrice(p, 14.5.sp, Modifier.weight(1f, fill = false))
+                if (p.onOffer) { Spacer(Modifier.width(6.dp)); OfferBadge(p) }
+            }
             if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, color = if (p.trackStock == 1L && p.stock <= 0 && variants == 0) AppTheme.extra.danger else AppTheme.extra.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -845,6 +878,16 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
             // Con productos de distinta tasa (18 %, 16 %, exento) cada línea dice la suya.
             val rateTag = if (Itbis.mixed(app.cart.map { it.rate(s.taxRate) })) line.rate(s.taxRate) else null
             if (scale) Text(scaleLineText(app, line), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            else if (line.offerSaving > 0) Text(
+                // En oferta: el precio de antes tachado y el de la oferta en naranja.
+                androidx.compose.ui.text.buildAnnotatedString {
+                    withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { append(Money.format(line.listPrice, s.currencySymbol)) }
+                    append(" ")
+                    withStyle(androidx.compose.ui.text.SpanStyle(color = AppTheme.extra.cta, fontWeight = FontWeight.Bold)) { append(Money.format(line.price, s.currencySymbol) + " oferta") }
+                    append(" · ${Money.format(line.amount, s.currencySymbol)}")
+                },
+                fontSize = 12.sp, color = AppTheme.extra.muted,
+            )
             else Text(
                 "${Money.format(line.price, s.currencySymbol)} · ${Money.format(line.amount, s.currencySymbol)}",
                 fontSize = 12.sp, color = AppTheme.extra.muted,
@@ -870,7 +913,8 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
     fun apply(qty: Double, price: Long) {
         if (qty <= 0) { app.setLineQty(index, 0.0); return }
         // Con otro precio, la oferta o la funda que puso el carrito queda fija (ya no se vuelve a repartir).
-        if (index in app.cart.indices) { app.cart[index] = line.copy(price = price, deal = line.deal && price == line.price); app.setLineQty(index, qty) }
+        // Un precio puesto a mano ya no es "la oferta": el ticket no dice "Antes".
+        if (index in app.cart.indices) { app.cart[index] = line.copy(price = price, deal = line.deal && price == line.price, listPrice = if (price == line.price) line.listPrice else 0); app.setLineQty(index, qty) }
     }
     // Vender y cobrar en caja: los precios del pedido los cambia la caja según la regla (Sí, Con PIN o No).
     val orderRule = if (app.cartOrderId != null) s.orderPrices else null
@@ -999,8 +1043,16 @@ fun CheckoutScreen() {
     val prepaidOver = prepaidTotal > totals.total - giftTotal
     // Farmacia: lo que cubre el seguro (ARS) no lo paga el cliente (1.72).
     val insured = app.cartInsurance?.covered?.coerceIn(0, totals.total) ?: 0L
-    val due = (totals.total - giftTotal - prepaidTotal - insured).coerceAtLeast(0)
-    val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
+    // Saldo a favor del cliente: con "Usar" paga lo que alcance (como una forma de pago más; el resto se cobra con otra).
+    val balances by app.repo.creditBalances.collectAsState()
+    val creditHas = app.cartClient?.id?.let { balances[it] } ?: 0L
+    var useCredit by remember(app.cartClient?.id) { mutableStateOf(false) }
+    val creditTotal = if (useCredit) minOf(creditHas, totals.total - giftTotal - prepaidTotal - insured).coerceAtLeast(0) else 0L
+    // Saldo a favor: el cambio del efectivo se queda como saldo del cliente.
+    var keepChange by remember(app.cartClient?.id) { mutableStateOf(false) }
+    val due = (totals.total - giftTotal - creditTotal - prepaidTotal - insured).coerceAtLeast(0)
+    val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (creditTotal > 0 && due == 0L) PaymentMethods.SALDO
+        else if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
     // Caja y bancos: pago combinado (varias formas) y el banco de una transferencia.
     val combo = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.PayPart>().also { it.addAll(app.cartPays) } }
     val combined = payMethod == PaymentMethods.COMBINED
@@ -1085,6 +1137,8 @@ fun CheckoutScreen() {
                     pays = pays,
                     orderId = app.cartOrderId,
                     priceAuthBy = app.cartPriceAuth,
+                    creditPay = creditTotal,
+                    keepChange = keepChange && app.cartClient != null && !combined && method == PaymentMethods.CASH && change > 0,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -1108,7 +1162,8 @@ fun CheckoutScreen() {
                 val sale = app.repo.saleById(saleId)
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
                 if (sale != null) app.repo.saleItems(saleId).let { items -> app.print(Ticket.forSale(app.settingsNow, sale, items, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
-                    pays = app.repo.salePays(saleId), units = app.weightUnits(), area = app.repo.ticketArea(sale, items), station = app.repo.ticketStation(sale))) }
+                    pays = app.repo.salePays(saleId), units = app.weightUnits(), area = app.repo.ticketArea(sale, items), station = app.repo.ticketStation(sale),
+                    credits = app.repo.creditOfSale(saleId))) }
             }
             busy = false
             if (app.current != Screen.Checkout) { app.toast("Venta guardada"); return@launch }
@@ -1206,12 +1261,14 @@ fun CheckoutScreen() {
             // Si hay un controlado en el carrito, la receta se pide siempre (también si la farmacia se apagó): si no, no deja cobrar.
             if (app.pharmaOn(s) || !rxOk) CheckoutControlled()
             if (app.insuranceOn(s)) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
+            if (creditHas > 0 && app.cartClient != null) CheckoutClientCredit(app.cartClient!!.name, creditHas, creditTotal, useCredit) { useCredit = it }
             if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)
             if (due == 0L && prepaidTotal > 0) Text("Toda la venta ya está pagada en línea.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
-            else Text(if (insured > 0) "El cliente paga ${Money.format(due, s.currencySymbol)} con" else "Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
-            if (payMethod != PaymentMethods.GIFT) {
+            else if (payMethod == PaymentMethods.SALDO) Text("Toda la venta se paga con el saldo a favor.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
+            else Text(if (insured > 0) "El cliente paga ${Money.format(due, s.currencySymbol)} con" else "Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0 || creditTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
+            if (payMethod != PaymentMethods.GIFT && payMethod != PaymentMethods.SALDO) {
             val canCredit = app.can(com.vitrinapos.data.Permission.SELL_CREDIT) && insured == 0L
             // Combinado: varias formas en un mismo cobro (no con tarjetas de regalo ni pagos en línea que ya cubran todo).
             val methods = (if (canCredit) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all) + PaymentMethods.COMBINED
@@ -1243,11 +1300,14 @@ fun CheckoutScreen() {
                         Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (change >= 0) AppTheme.extra.okSoft else AppTheme.extra.dangerSoft)
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        Text(if (change >= 0) "Cambio" else "Falta", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Text(if (change > 0 && keepChange && app.cartClient != null) "Cambio · queda de saldo" else if (change >= 0) "Cambio" else "Falta", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
                         Text(Money.format(kotlin.math.abs(change), s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 20.sp,
                             color = if (change >= 0) AppTheme.extra.ok else AppTheme.extra.danger)
                     }
                 }
+                // Saldo a favor: con cliente elegido y cambio, el cambio se puede quedar como saldo (se cobra igual; el cambio no sale).
+                val client = app.cartClient
+                if (client != null && change > 0) CheckoutKeepChange(client.name, creditHas - creditTotal + change, keepChange) { keepChange = it }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(quickAmounts(due)) { amount ->
                         com.vitrinapos.ui.components.FlatFilterChip(
@@ -1329,6 +1389,48 @@ fun CheckoutScreen() {
             discountDialog = false
             if (amount > maxFree) pendingDiscount = amount else app.cartDiscount = amount
         }
+    }
+}
+
+/** El azul del saldo a favor (en oscuro, más claro sobre un fondo oscuro). */
+@Composable
+internal fun creditBlue(): Pair<Color, Color> = if (AppTheme.extra.isDark) Color(0xFF8DB8F2) to Color(0xFF1B2A3D) else Color(0xFF1E5BB8) to Color(0xFFE6F0FC)
+
+/** Cobrar: "Saldo a favor · RD$165.00 disponibles" con "Usar" (o "Quitar"); usado, cuánto paga. */
+@Composable
+private fun CheckoutClientCredit(client: String, has: Long, used: Long, on: Boolean, onChange: (Boolean) -> Unit) {
+    val sym = LocalAppState.current.settings.currencySymbol
+    val (blue, soft) = creditBlue()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(soft).padding(horizontal = 14.dp, vertical = 10.dp).testTag("cobro-saldo")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Saldo a favor", fontWeight = FontWeight.Bold, color = blue, fontSize = 16.sp)
+                Text("${Money.format(has, sym)} disponibles · $client", color = blue, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(onClick = { onChange(!on) }, shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, AppTheme.extra.ok)) {
+                Text(if (on) "Quitar" else "Usar", fontWeight = FontWeight.Bold, color = AppTheme.extra.ok)
+            }
+        }
+        if (on && used > 0) {
+            Spacer(Modifier.height(6.dp))
+            Row { Text("Paga con saldo a favor", Modifier.weight(1f), fontSize = 13.sp); Text("−" + Money.format(used, sym), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            if (has > used) Text("Le quedan ${Money.format(has - used, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+        }
+    }
+}
+
+/** Cobrar en efectivo con cambio: "Dejar el cambio como saldo a favor · María Gómez tendrá RD$165.00". */
+@Composable
+private fun CheckoutKeepChange(client: String, after: Long, on: Boolean, onChange: (Boolean) -> Unit) {
+    val sym = LocalAppState.current.settings.currencySymbol
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp))
+        .clickable { onChange(!on) }.padding(horizontal = 14.dp, vertical = 8.dp).testTag("cobro-dejar-cambio"), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Dejar el cambio como saldo a favor", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("$client tendrá ${Money.format(after, sym)}", fontSize = 12.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        androidx.compose.material3.Switch(on, onChange)
     }
 }
 

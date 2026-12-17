@@ -31,7 +31,9 @@ CREATE TABLE sale (
   sellerName TEXT NOT NULL DEFAULT '',
   orderId INTEGER,
   -- Áreas del negocio (58): el área de la venta (0 = de varias áreas; NULL = sin áreas).
-  areaId INTEGER
+  areaId INTEGER,
+  -- Lo que se pagó con el saldo a favor del cliente (64): no entra a la caja.
+  creditPaid INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX sale_created ON sale(createdAt);
@@ -54,7 +56,9 @@ CREATE TABLE saleItem (
   packQty REAL NOT NULL DEFAULT 1,
   taxRate REAL,
   -- Áreas del negocio (58): el área del producto al venderlo (los reportes no cambian si después lo mueven).
-  areaId INTEGER
+  areaId INTEGER,
+  -- Ofertas (64): el precio normal cuando se vendió en oferta (0 = sin oferta).
+  listPrice INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX saleItem_sale ON saleItem(saleId);
@@ -148,6 +152,12 @@ SELECT * FROM sale WHERE clientId = ? AND createdAt < ? ORDER BY createdAt DESC,
 
 setGiftPaid:
 UPDATE sale SET giftPaid = ? WHERE id = ?;
+
+setCreditPaid:
+UPDATE sale SET creditPaid = ? WHERE id = ?;
+
+setItemListPrice:
+UPDATE saleItem SET listPrice = ? WHERE id = ?;
 
 setInsured:
 UPDATE sale SET insured = ? WHERE id = ?;

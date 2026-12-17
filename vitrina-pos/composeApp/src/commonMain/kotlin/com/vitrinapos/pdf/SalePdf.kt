@@ -33,7 +33,9 @@ object SalePdf {
             val imei = it.serials.split(',').filter { sn -> sn.isNotBlank() }
             // Venta por peso: "1.250 lb" en la cantidad.
             val unit = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }.orEmpty()
-            DocPdf.Row(it.code, it.name + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,
+            // Ofertas: el precio de antes al lado del nombre ("antes 200.00 · oferta").
+            val offer = if (it.listPrice > it.price && it.price > 0) "  ·  antes ${Money.plain(it.listPrice)} · oferta" else ""
+            DocPdf.Row(it.code, it.name + offer + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,
                 (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = rateOf(s, it.taxable, it.taxRate), unit = unit)
         }
         val byRate = byRate(s, items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }, sale.discount, sale.taxIncluded == 1L)
@@ -52,6 +54,11 @@ object SalePdf {
             }
         } else if (sale.paymentMethod == PaymentMethods.CASH)
             "Efectivo: recibido ${Money.plain(sale.received)}  ·  cambio ${Money.plain(sale.changeDue)}" else "Pagado con ${sale.paymentMethod.lowercase()}."
+        val saved = items.sumOf { if (it.listPrice > it.price && it.price > 0) ((it.listPrice - it.price) * it.qty).roundToLong() else 0L }
+        val extra = listOfNotNull(
+            if (sale.creditPaid > 0 && sale.paymentMethod != PaymentMethods.SALDO) "Pagado con saldo a favor: ${Money.plain(sale.creditPaid)}" else null,
+            if (saved > 0) "Ahorraste ${Money.plain(saved)} con las ofertas." else null,
+        ).joinToString("") { "\n" + it }
         val fiscal = ecf?.let { d ->
             val issued = EcfIssued(d.type.toInt(), d.encf, "", d.securityCode, d.signedAt, d.total, d.buyerRnc)
             DocPdf.Fiscal(
@@ -86,7 +93,7 @@ object SalePdf {
             amounts = DocPdf.amounts(s, sale.gross, sale.discount, sale.tax, sale.total, exempt, byRate),
             total = Money.format(sale.total, s.currencySymbol),
             notesTitle = "Pago",
-            notes = payment + if (exempt > 0) "\n(E) Exento de ${s.taxName}." else "",
+            notes = payment + extra + if (exempt > 0) "\n(E) Exento de ${s.taxName}." else "",
             fiscal = fiscal,
             thanks = s.ticketFooter.trim().lineSequence().firstOrNull()?.ifBlank { null } ?: "Gracias por su compra.",
             notice = if (sale.status != "OK") "VENTA ANULADA" else null,

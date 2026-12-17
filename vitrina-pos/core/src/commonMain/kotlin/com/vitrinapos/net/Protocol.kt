@@ -22,8 +22,10 @@ const val PROTOCOL_VERSION = 1
  * - 8: Traer de la báscula cambia el nombre, el precio y los días, y crea los productos sin contar existencia.
  * - 9: Traer de la báscula une un producto con el de Vitrina del mismo nombre (le pone el número de la báscula).
  * - 10: Importar productos por peso con su número de báscula y "Ponerles número" al terminar.
+ * - 11: Pedidos por recibir ("Convertir en compra" en el pedido sugerido).
+ * - 12: Ofertas (precio de antes tachado) y saldo a favor de los clientes (cobrar con saldo, guardar el cambio, darlo y devolverlo).
  */
-const val NET_LEVEL = 11
+const val NET_LEVEL = 12
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -43,6 +45,8 @@ const val NET_LEVEL_SCALE_JOIN = 9
 const val NET_LEVEL_SCALE_CODES = 10
 /** Desde este nivel el principal guarda los pedidos por recibir ("Convertir en compra" en el pedido sugerido). */
 const val NET_LEVEL_PURCHASE_ORDERS = 11
+/** Desde este nivel el principal entiende las ofertas y el saldo a favor de los clientes. */
+const val NET_LEVEL_CREDIT = 12
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

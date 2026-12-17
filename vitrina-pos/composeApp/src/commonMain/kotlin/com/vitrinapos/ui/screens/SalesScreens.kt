@@ -212,9 +212,11 @@ fun SaleDetailScreen(id: Long) {
     val missing by app.repo.missingTransferSales.collectAsState()
     val pending by app.repo.pendingTransfers.collectAsState()
     val pays by produceState(emptyList<com.vitrinapos.db.SalePay>(), id, refresh, sale.balance, missing, pending) { value = app.repo.salePays(id) }
+    // Saldo a favor: lo usado y el cambio guardado con esta venta (salen en el ticket).
+    val credits by produceState(emptyList<com.vitrinapos.db.ClientCredit>(), id, refresh) { value = if (sale.clientId != null) app.repo.creditOfSale(id) else emptyList() }
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId), units = app.weightUnits())
         else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
-            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s))
+            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits)
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
     val returns by produceState(emptyList<com.vitrinapos.db.SaleReturn>(), id, refresh) { value = app.repo.returnsBySale(id) }
@@ -331,7 +333,7 @@ fun SaleDetailScreen(id: Long) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
                         app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
-                            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s))) { app.open(Screen.Settings) }
+                            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits)) { app.open(Screen.Settings) }
                     }
                     SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
                     if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))
@@ -842,7 +844,10 @@ fun CashScreen() {
                         KeyValue("Ventas en efectivo", Money.format(sm.cashSales, sym))
                         if (sm.collected > 0) KeyValue("Abonos a crédito en efectivo", Money.format(sm.collected, sym))
                         if (sm.ins > 0) KeyValue("Entradas de efectivo", Money.format(sm.ins, sym))
+                        // Saldo a favor: el cambio que los clientes dejaron como saldo entró aquí; el que se les devolvió, salió.
+                        if (sm.creditIn > 0) KeyValue("Saldo a favor recibido", Money.format(sm.creditIn, sym))
                         if (sm.outs > 0) KeyValue("Gastos y retiros", "−" + Money.format(sm.outs, sym), valueColor = AppTheme.extra.danger)
+                        if (sm.creditOut > 0) KeyValue("Saldo a favor devuelto", "−" + Money.format(sm.creditOut, sym), valueColor = AppTheme.extra.danger)
                         if (sm.refunds > 0) KeyValue("Devoluciones", "−" + Money.format(sm.refunds, sym), valueColor = AppTheme.extra.danger)
                         if (sm.deposits > 0) KeyValue("Depositado al banco", "−" + Money.format(sm.deposits, sym), valueColor = AppTheme.extra.danger)
                         Divider()
@@ -867,7 +872,8 @@ fun CashScreen() {
                             if (i > 0) Divider()
                             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("${com.vitrinapos.data.CashMoveType.label(m.type)} · ${m.note}", fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                    // Saldo a favor: la nota ya lo dice ("Saldo a favor de María Gómez · venta #12").
+                                    Text(if (com.vitrinapos.data.ClientCredits.isCashMove(m.ref)) m.note else "${com.vitrinapos.data.CashMoveType.label(m.type)} · ${m.note}", fontWeight = FontWeight.SemiBold, maxLines = 2)
                                     Text("${Time.time(m.createdAt)}" + (if (m.userName.isNotBlank()) " · ${m.userName}" else ""), fontSize = 12.sp, color = AppTheme.extra.muted)
                                 }
                                 val sign = com.vitrinapos.data.CashMoveType.sign(m.type)

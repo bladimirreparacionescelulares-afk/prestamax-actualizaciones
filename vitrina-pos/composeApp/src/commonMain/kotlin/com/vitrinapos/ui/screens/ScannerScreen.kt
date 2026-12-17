@@ -45,6 +45,7 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.Money
+import com.vitrinapos.data.sellPrice
 import com.vitrinapos.data.Time
 import com.vitrinapos.db.Product
 import com.vitrinapos.platform.ContinuousScanner
@@ -175,7 +176,7 @@ fun ScannerScreen(mode: String) {
                             Text(p.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${p.code} · ${session[p.id] ?: 0} escaneadas", fontSize = 13.sp, color = AppTheme.extra.muted)
                         }
-                        Text(Money.format(p.price, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.secondary)
+                        Text(Money.format(p.sellPrice, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.secondary)
                     }
                     else -> Text(
                         if (scannerUsesCamera) "Cada código que pase frente a la cámara se agrega solo. Para sumar otra unidad del mismo producto, retíralo y vuelve a pasarlo."

@@ -57,6 +57,7 @@ import com.vitrinapos.AppState
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.CodeLink
+import com.vitrinapos.data.sellPrice
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Pack
 import com.vitrinapos.data.Packs
@@ -273,7 +274,7 @@ private fun CodePill(code: String, modifier: Modifier = Modifier) {
  * "¿Es el código de…?", la unidad o la presentación ("Funda (100)") con su precio.
  */
 @Composable
-private fun ProductLine(p: Product, sym: String, note: String?, modifier: Modifier = Modifier, label: String = p.fullName, price: Long = p.price) {
+private fun ProductLine(p: Product, sym: String, note: String?, modifier: Modifier = Modifier, label: String = p.fullName, price: Long = p.sellPrice) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         ProductImage(p.imagePath, p.name, Modifier.size(38.dp), shape = RoundedCornerShape(10.dp), maxSide = 120, textSize = 13)
         Spacer(Modifier.width(10.dp))
