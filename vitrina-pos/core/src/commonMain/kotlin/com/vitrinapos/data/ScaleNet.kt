@@ -144,6 +144,26 @@ object Rongta {
         add(frame(BEGIN, 1))
         addAll(pluFrames(items, prefix))
         addAll(hotkeyFrames(hotkeyPages(items)))
+        addAll(replaceEnd())
+    }
+
+    /**
+     * "Devolver la báscula a como estaba": como [replaceFrames], pero con los lugares de una copia tal cual, byte por byte
+     * ([slots]: la página i lleva los lugares 2i y 2i+1; uno vacío va en ceros, como en MKPLU) y sus 3 páginas de teclas.
+     */
+    fun restoreFrames(slots: List<ByteArray?>, keys: List<ByteArray>): List<ByteArray> = buildList {
+        add(frame(BEGIN, 1))
+        slots.chunked(2).forEachIndexed { i, pair ->
+            val body = ByteArray(BODY)
+            pair.forEachIndexed { k, r -> r?.takeUnless(::emptySlot)?.copyInto(body, k * RECORD, 0, RECORD) }
+            add(frame(PLU, i, body))
+        }
+        addAll(hotkeyFrames(List(3) { i -> keys.getOrNull(i)?.copyOf(BODY) ?: ByteArray(BODY) }))
+        addAll(replaceEnd())
+    }
+
+    /** Lo que cierra "Descargar PLU" después de las teclas: d2 07 x2, d2 05 y d2 0c (copiado de MKPLU tal cual). */
+    private fun replaceEnd(): List<ByteArray> = buildList {
         add(frame(SEVEN, 0x03f6, ByteArray(BODY).also { it[0] = 0xff.toByte() }))
         add(frame(SEVEN, 0x03f7, ByteArray(BODY).also { it[0] = 0xff.toByte() }))
         add(frame(FIVE, 0, ByteArray(BODY).also { it[0] = 0xff.toByte() }))
@@ -417,6 +437,46 @@ class RongtaNet(
             }
         } catch (_: ScaleNetException) { return ScaleOutput.Sent(items.size, unverified = true) }
         return ScaleOutput.Sent(items.size, failed = failed.first, unverified = failed.second && failed.first.isEmpty())
+    }
+
+    /**
+     * "Copia de la báscula" (antes de reemplazar todo): lee su tabla de productos, lugar por lugar y tal cual, y sus 3
+     * páginas de teclas, en una sesión. Si no deja leer las teclas, la copia va sin ellas (al devolverla se arman con la
+     * tabla). Lanza [ScaleNetException] si no contesta o no deja leer la tabla.
+     */
+    suspend fun backup(takenAt: Long = Time.now()): ScaleBackup = session { s ->
+        val table = readTable(s)
+        ScaleBackup.of(takenAt, host, table, readHotkeys(s))
+    }
+
+    /**
+     * "Devolver la báscula a como estaba": reemplaza todo con la copia [b] (sus lugares byte por byte y sus teclas) y
+     * después, en otra sesión, lee la tabla y las teclas para comprobar, como "Reemplazar todo". [progress]: lugares
+     * mandados de cuántos.
+     */
+    suspend fun restore(b: ScaleBackup, progress: (Int, Int) -> Unit = { _, _ -> }): ScaleOutput {
+        val slots = b.slotBytes()
+        val keys = b.keyBytes() ?: Rongta.hotkeyPages(keysFromTable(slots))
+        val items = b.rows().map { ScaleItem(it.code, it.name, it.price, it.shelfDays, lf = it.plu) }
+        val total = items.size
+        session { s ->
+            progress(0, total)
+            var done = 0
+            for (f in Rongta.restoreFrames(slots, keys)) {
+                s.ack(f)
+                if (f[1] == Rongta.PLU.toByte()) {
+                    val index = (f[3].toInt() and 0xFF) or ((f[4].toInt() and 0xFF) shl 8)
+                    done = slots.take(2 * index + 2).count { it != null }.coerceAtMost(total)
+                    progress(done, total)
+                }
+            }
+        }
+        progress(total, total)
+        val (failed, read) = try {
+            session { s -> val table = readTable(s); items.filter { !Rongta.stored(table, it) } to readHotkeys(s) }
+        } catch (_: ScaleNetException) { return ScaleOutput.Sent(total, unverified = true) }
+        val keysOk = read?.let { r -> (0 until 3).all { i -> r[i].copyOf(255).contentEquals(keys[i].copyOf(255)) } }
+        return ScaleOutput.Sent(total, failed = failed, unverified = keysOk == null && failed.isEmpty(), keysFailed = keysOk == false && failed.isEmpty())
     }
 
     /** Las teclas según la tabla (la tecla es el número del producto): cuando la báscula no deja leer sus teclas. */

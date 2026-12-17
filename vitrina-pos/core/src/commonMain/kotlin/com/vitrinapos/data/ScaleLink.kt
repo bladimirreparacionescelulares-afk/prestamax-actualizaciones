@@ -47,7 +47,9 @@ sealed class ScaleOutput {
      * Llegaron a la báscula. [failed]: se volvió a leer la báscula y estos no quedaron (o su tecla no llama a su código).
      * [unverified]: no se pudo leer la báscula para comprobarlo.
      */
-    data class Sent(val count: Int, val failed: List<ScaleItem> = emptyList(), val unverified: Boolean = false) : ScaleOutput()
+    data class Sent(val count: Int, val failed: List<ScaleItem> = emptyList(), val unverified: Boolean = false,
+                    /** Al devolver una copia: los productos quedaron, pero las teclas leídas no son las de la copia. */
+                    val keysFailed: Boolean = false) : ScaleOutput()
 }
 
 /** El archivo .txp para MKPLU (el único camino probado con la báscula). */
@@ -65,8 +67,31 @@ object Txp {
     const val FILE_NAME = "vitrina-bascula.txp"
     const val MIME = "application/octet-stream"
     const val FIELDS = 58
-    /** Lo que cabe del nombre en la etiqueta. */
+    /** Lo que cabe del nombre en la etiqueta, si no se ajustó otra cosa en este equipo ([nameMax]). */
     const val NAME_MAX = 24
+    /** El campo del nombre en la báscula: 36 letras (más no cabe aunque la etiqueta lo imprimiera). */
+    const val NAME_FIELD = 36
+    /** Lo menos que se deja escoger en "Letras del nombre en la etiqueta". */
+    const val NAME_MIN = 8
+
+    /**
+     * Las letras del nombre que caben en la etiqueta: lo ajusta el dueño en este equipo ("Letras del nombre en la
+     * etiqueta", después de imprimir una etiqueta de prueba). Lo que se manda a la báscula se corta aquí ([cleanName]).
+     */
+    @Volatile
+    var nameMax: Int = NAME_MAX
+        set(v) { field = v.coerceIn(NAME_MIN, NAME_FIELD) }
+
+    /** Cuántas letras tiene el nombre ([letters], ya limpio), cuántas caben ([max]) y cómo sale en la etiqueta ([shown]). */
+    data class NameFit(val letters: Int, val max: Int, val shown: String) {
+        val fits: Boolean get() = letters <= max
+    }
+
+    /** El nombre frente a lo que cabe en la etiqueta: "18 de 24 letras" o, si no cabe, cómo sale cortado. */
+    fun nameFit(name: String, max: Int = nameMax): NameFit {
+        val m = max.coerceIn(NAME_MIN, NAME_FIELD)
+        return NameFit(cleanName(name, NAME_FIELD * 4).length, m, cleanName(name, m))
+    }
     /** El código de "libra" en la báscula (el único probado). */
     const val UNIT_LB = "6"
     /** El número más alto que cabe en los 5 números del código de la etiqueta. */
@@ -142,11 +167,11 @@ object Txp {
     }
 
     /**
-     * El nombre para la etiqueta: sin tabuladores ni saltos de línea, sin espacios de más y de [NAME_MAX] letras como mucho
-     * (cortado en un espacio si se puede). Los acentos se quedan; lo que no existe en windows-1252 se cambia por su letra
-     * sin adorno o por "?".
+     * El nombre para la etiqueta: sin tabuladores ni saltos de línea, sin espacios de más y de [max] letras como mucho
+     * ([nameMax]: lo que cabe en la etiqueta; cortado en un espacio si se puede). Los acentos se quedan; lo que no existe
+     * en windows-1252 se cambia por su letra sin adorno o por "?".
      */
-    fun cleanName(name: String): String {
+    fun cleanName(name: String, max: Int = nameMax): String {
         val plain = buildString {
             // Por letra completa (un emoji son dos "char" y va como un solo "?").
             name.codePoints().forEach { cp ->
@@ -162,10 +187,10 @@ object Txp {
                 }
             }
         }.replace(Regex(" +"), " ").trim()
-        if (plain.length <= NAME_MAX) return plain
-        val cut = plain.take(NAME_MAX + 1)
+        if (plain.length <= max) return plain
+        val cut = plain.take(max + 1)
         val space = cut.lastIndexOf(' ')
-        return (if (space >= NAME_MAX / 2) cut.take(space) else plain.take(NAME_MAX)).trimEnd(' ', ',', '.', '-', '·', '/')
+        return (if (space >= max / 2) cut.take(space) else plain.take(max)).trimEnd(' ', ',', '.', '-', '·', '/')
     }
 }
 
@@ -206,6 +231,8 @@ object ScaleSend {
     data class Row(val product: Product, val weighed: Boolean, val code: String, val name: String, val price: Long, val sent: ScaleSent?, val status: Status) {
         val codeNumber: Int? get() = code.toIntOrNull()?.takeIf { it in 1..Txp.MAX_CODE }
         val oldPrice: Long? get() = sent?.price?.takeIf { status == Status.PRICE }
+        /** El nombre no cabe en la etiqueta ([Txp.nameMax]): sale cortado ("Nombre largo"). */
+        val longName: Boolean get() = weighed && !Txp.nameFit(product.fullName).fits
         /** Por qué no se puede enviar (null si se puede). */
         val problem: String? get() = when {
             !weighed -> "no se pesa en la báscula"
@@ -304,8 +331,11 @@ object ScaleSend {
      * Solo ese producto (con número si no tenía), o vacío si no se puede enviar: lo que manda "Enviar ahora" al guardar
      * un producto por peso, con [ScaleMode.UPDATE] (no borra nada de la báscula).
      */
-    fun oneItem(products: List<Product>, productId: Long, len: Int): List<Pair<Row, ScaleItem>> {
-        val rows = rows(products, emptyMap()).filter { it.product.id == productId }
+    fun oneItem(products: List<Product>, productId: Long, len: Int): List<Pair<Row, ScaleItem>> = itemsFor(products, setOf(productId), len)
+
+    /** Solo esos productos (con número si no tenían), los que se pueden enviar: lo que se manda sin abrir la pantalla. */
+    fun itemsFor(products: List<Product>, ids: Set<Long>, len: Int): List<Pair<Row, ScaleItem>> {
+        val rows = rows(products, emptyMap()).filter { it.product.id in ids }
         val picked = defaultPicked(rows)
         return items(rows, picked, assignCodes(rows, picked, products, len))
     }
@@ -380,15 +410,69 @@ object ScaleSend {
      * se recuerda enviarlo. [before]: como estaba antes de guardar (null si es nuevo).
      */
     fun afterSave(before: Product?, after: Product, s: AppSettings): AfterSave {
-        if (after.active != 1L || after.isService == 1L || !Scale.isWeight(after.unit)) return AfterSave.NONE
-        val changed = before == null || !Scale.isWeight(before.unit) || before.isService == 1L || scaleName(before) != scaleName(after) ||
-            lbPrice(before) != lbPrice(after) || before.shelfDays != after.shelfDays ||
-            before.scaleCode.trim().toIntOrNull() != after.scaleCode.trim().toIntOrNull() || before.scaleCode.isBlank() != after.scaleCode.isBlank()
         return when {
-            !changed -> AfterSave.NONE
+            !scaleChanged(before, after) -> AfterSave.NONE
             hasIp(s) -> AfterSave.ASK
             s.scaleOn -> AfterSave.REMIND
             else -> AfterSave.NONE
+        }
+    }
+
+    /**
+     * Al guardar: [after] se pesa y le cambió algo de lo que imprime la báscula (nombre, precio, días o número), o es nuevo
+     * para ella ([before] = como estaba; null si es nuevo).
+     */
+    fun scaleChanged(before: Product?, after: Product): Boolean {
+        if (after.active != 1L || after.isService == 1L || !Scale.isWeight(after.unit)) return false
+        return before == null || !Scale.isWeight(before.unit) || before.isService == 1L || scaleName(before) != scaleName(after) ||
+            lbPrice(before) != lbPrice(after) || before.shelfDays != after.shelfDays ||
+            before.scaleCode.trim().toIntOrNull() != after.scaleCode.trim().toIntOrNull() || before.scaleCode.isBlank() != after.scaleCode.isBlank()
+    }
+
+    /** "Editar en hoja": de los que se guardaron, los que se pesan y les cambió lo que imprime la báscula (por número). */
+    fun changedForScale(before: Map<Long, Product>, after: List<Product>): List<Long> =
+        after.filter { p -> before[p.id]?.let { scaleChanged(it, p) } == true }
+            .sortedWith(compareBy<Product>({ it.scaleCode.toIntOrNull() ?: Int.MAX_VALUE }, { it.name.lowercase() })).map { it.id }
+
+    /**
+     * En Vender, una etiqueta de la báscula salió con un precio viejo (se cobra el de Vitrina igual):
+     * - el producto está "Precio cambió": la báscula tiene anotado ([sent]) otro precio por libra que el de Vitrina (sirve
+     *   para las etiquetas que traen el peso y para las que traen el precio);
+     * - o la etiqueta trae el precio total ([Scale.Read.Ok.fromPrice]) y ese total no sale con el precio de Vitrina: la
+     *   báscula pesa de 0.01 lb (o 0.005) en 0.01 lb, así que el total es un número de esos pasos por el precio por libra,
+     *   con un centavo de redondeo (o medio peso, si el total viene en pesos redondos).
+     * Si la etiqueta solo trae el peso, queda lo primero.
+     */
+    fun staleLabel(r: Scale.Read.Ok, sent: ScaleSent?): Boolean {
+        val lb = lbPrice(r.product)
+        if (sent != null && sent.price != lb) return true
+        if (!r.fromPrice || lb <= 0) return false
+        return !totalFits(r.amount, lb)
+    }
+
+    /**
+     * El total de una etiqueta (centavos) sale con [lbPrice] (centavos por libra) pesando en pasos de 0.005 lb: se busca
+     * el paso más cercano y se deja un centavo de redondeo (medio peso si el total viene en pesos redondos).
+     */
+    fun totalFits(total: Long, lbPrice: Long): Boolean {
+        if (lbPrice <= 0 || total <= 0) return true
+        val step = lbPrice * 0.005
+        val n = kotlin.math.round(total / step)
+        val slack = if (total % 100 == 0L) 50.0 else 1.0
+        return kotlin.math.abs(total - n * step) <= slack + 1e-6
+    }
+
+    /**
+     * "Devolver la báscula a como estaba": lo que se anota como enviado = lo que queda en la báscula ([rows], leídos de la
+     * copia) de los productos de Vitrina con ese número. Los productos de Vitrina no cambian; los que no están en la copia
+     * se quitan de lo anotado (como "Reemplazar todo").
+     */
+    fun restoredSent(rows: List<Txp.Row>, products: List<Product>): List<ScaleSentItem> {
+        val byCode = products.filter { it.active == 1L && it.isService == 0L }
+            .mapNotNull { p -> p.scaleCode.trim().toIntOrNull()?.takeIf { it in 1..Txp.MAX_CODE }?.let { it to p } }.toMap()
+        return rows.distinctBy { it.code }.mapNotNull { r ->
+            val p = byCode[r.code] ?: return@mapNotNull null
+            ScaleSentItem(p.id, p.scaleCode.trim(), r.name, r.price, r.shelfDays)
         }
     }
 
@@ -428,6 +512,7 @@ object ScaleSend {
                 (if (others > 0) " ${if (others == 1) "El otro sí quedó" else "Los otros $others sí quedaron"}." else "") +
                 if (mode == ScaleMode.UPDATE) " Usa \"Reemplazar todo en la báscula\"." else " Prueba otra vez o usa el archivo para MKPLU.")
         }
+        if (sent.keysFailed) return SendNote(Tone.WARN, "Los productos quedaron, pero las teclas no quedaron igual que en la copia. Revisa las teclas en la báscula.")
         if (sent.unverified) return SendNote(Tone.WARN, "Se envió, pero no se pudo comprobar: la báscula no dejó leer lo que tiene. Revisa en la báscula" +
             if (mode == ScaleMode.UPDATE) "; si algo no quedó, usa \"Reemplazar todo en la báscula\"." else " que todo esté bien.")
         return SendNote(Tone.OK, when {

@@ -189,7 +189,7 @@ class BasculaFinalTest {
 
     /** "Reemplazar todo en la báscula": antes dice qué se borra (lo que Vitrina sabe que tiene y ya no va) y manda todo. */
     @Test
-    fun reemplazarTodoAvisaYMandaTodo() = runDesktopComposeUiTest(width = 1440, height = 1000) {
+    fun reemplazarTodoAvisaYMandaTodo() = runDesktopComposeUiTest(width = 1440, height = 1400) {
         val s = BasculaEnvioShots.sample("bascula-final-reemplazar")
         BasculaEnvioShots.withIp(s.g)
         runBlocking { s.g.repo.deleteProduct(id(s.g, "Tomate")) }

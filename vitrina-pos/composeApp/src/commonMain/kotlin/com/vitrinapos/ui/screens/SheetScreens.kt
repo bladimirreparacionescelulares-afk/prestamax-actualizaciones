@@ -1142,9 +1142,18 @@ private fun SaveDialog(st: SheetState, issues: Map<CellKey, SheetEdit.Issue>, on
         if (c.isNotEmpty()) { conflicts = c; return }
         val changes = SheetEdit.changes(st.base, pending, st.ctx)
         saving = true
+        // Como estaban antes de guardar: para ver después si a uno por peso le cambió lo que imprime la báscula.
+        val before = changes.mapNotNull { c -> (st.base[c.id] ?: st.live[c.id])?.let { c.id to it } }.toMap()
         scope.launch {
             runCatching { app.repo.editProductsBatch(changes, SheetEdit.reason(reason, other)) }
-                .onSuccess { st.saved(); app.toast("Listo: se guardaron ${sum.total} ${if (sum.total == 1) "cambio" else "cambios"}"); onDismiss() }
+                .onSuccess {
+                    val saved = "Listo: se guardaron ${sum.total} ${if (sum.total == 1) "cambio" else "cambios"}"
+                    val after = before.keys.mapNotNull { id -> runCatching { app.repo.productById(id) }.getOrNull() }
+                    st.saved()
+                    // Con productos por peso que cambiaron: "Enviar 3 cambios a la báscula" (o se mandan solos).
+                    app.offerScaleSend(com.vitrinapos.data.ScaleSend.changedForScale(before, after), saved)
+                    onDismiss()
+                }
                 .onFailure { app.toast(it.message ?: "No se pudo guardar") }
             saving = false
         }

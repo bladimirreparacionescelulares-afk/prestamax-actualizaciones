@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -397,6 +398,18 @@ private fun TaxGuideCard() {
 // ================= Formulario de producto =================
 
 @OptIn(ExperimentalLayoutApi::class)
+/** "18 de 24 letras caben en la etiqueta" o, si no cabe, en amarillo "En la etiqueta saldrá: Queso de freir blanco". */
+@Composable
+internal fun ScaleNameFit(fit: com.vitrinapos.data.Txp.NameFit) {
+    if (fit.fits) Text("${fit.letters} de ${fit.max} letras caben en la etiqueta", fontSize = 12.sp, color = AppTheme.extra.muted,
+        modifier = Modifier.padding(start = 4.dp).testTag("letras-nombre"))
+    else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AppTheme.extra.warnSoft).padding(horizontal = 12.dp, vertical = 8.dp)
+        .testTag("nombre-largo")) {
+        Text("${fit.letters} letras: en la etiqueta caben ${fit.max}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+        Text("En la etiqueta saldrá: ${fit.shown}", fontSize = 13.sp, color = AppTheme.extra.warn)
+    }
+}
+
 @Composable
 fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weighed: Boolean = false) {
     val app = LocalAppState.current
@@ -549,7 +562,10 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             // "Guardar y crear otro" (entrando varios): sin la pregunta, solo el recordatorio.
             if (another && scaleNext != com.vitrinapos.data.ScaleSend.AfterSave.NONE) app.toast(REMIND_SCALE_TEXT)
             else when (scaleNext) {
-                com.vitrinapos.data.ScaleSend.AfterSave.ASK -> app.scaleAsk = com.vitrinapos.AppState.ScaleAsk(newId, thenLabels = askLabels)
+                // Ya estaba y cambió (precio, nombre…) con "Enviar solo al cambiar un precio": se manda sin preguntar.
+                com.vitrinapos.data.ScaleSend.AfterSave.ASK ->
+                    if (original != null && app.settingsNow.scaleAutoSend) app.sendToScaleQuietly(listOf(newId))
+                    else app.scaleAsk = com.vitrinapos.AppState.ScaleAsk(newId, thenLabels = askLabels)
                 com.vitrinapos.data.ScaleSend.AfterSave.REMIND -> {
                     if (askLabels) app.labelPrompt = newId
                     if (app.current == Screen.ScaleSend) app.toast(REMIND_SCALE_TEXT)
@@ -649,6 +665,11 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 TextInput(variantName, { variantName = it }, "Variante (color, capacidad…)", placeholder = "Ej.: Azul 128 GB")
                 val siblings = products.filter { variantGroup.isNotBlank() && it.variantGroup == variantGroup && it.id != id }
                 if (siblings.isNotEmpty()) Text("Otras variantes: " + siblings.joinToString(", ") { it.variantName.ifBlank { it.name } }, fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+            // Por peso: cuánto del nombre cabe en la etiqueta de la báscula (el nombre con la variante, como va a la báscula).
+            if (!isService && com.vitrinapos.data.Scale.isWeight(unit) && name.isNotBlank()) {
+                val full = if (variantName.isBlank()) name else "$name · ${variantName.trim()}"
+                ScaleNameFit(com.vitrinapos.data.Txp.nameFit(full, s.scaleNameMax))
             }
             TextInput(
                 code, { code = it }, "Código de barras o referencia", error = codeError, placeholder = "Vacío: se asigna uno para su etiqueta",

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -63,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +82,9 @@ import com.vitrinapos.data.MkpluFile
 import com.vitrinapos.data.Permission
 import com.vitrinapos.data.Scale
 import com.vitrinapos.data.RongtaNet
+import com.vitrinapos.data.Rongta
+import com.vitrinapos.data.ScaleBackup
+import com.vitrinapos.data.ScaleBackups
 import com.vitrinapos.data.ScaleMode
 import com.vitrinapos.data.ScaleOutput
 import com.vitrinapos.data.ScaleSend
@@ -93,7 +98,9 @@ import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.infoColors
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // ================= Enviar productos a la báscula de etiquetas (Merkato MK-LPS1 / Rongta RLS1000) =================
@@ -125,17 +132,83 @@ object ScaleSendPreview {
     /** Para las pruebas: las redes de este equipo y la búsqueda (en vez de las de verdad). */
     var scanNets: (() -> List<com.vitrinapos.data.ScaleScan.Subnet>)? = null
     var scanHosts: (suspend (List<String>, (Int, Int) -> Unit) -> List<String>)? = null
+    /**
+     * Para las pruebas: el puerto de una báscula de mentira en este equipo (con la IP 127.0.0.1). Este, [dotEveryMs] y
+     * [dotCheck] no se borran con [reset] (la pantalla lo llama al cerrar sus ventanas): las pruebas los quitan al final.
+     */
+    var port: Int? = null
+    /** Para las pruebas: cada cuánto se vuelve a probar la conexión (la bolita de la IP) y cómo (en vez de la red). */
+    var dotEveryMs: Long? = null
+    var dotCheck: (suspend (String) -> Boolean)? = null
+    /** Abrir con "Copias de la báscula" a la vista (y con la pregunta de devolver la primera). */
+    var backups = false
+    var restoreAsk = false
+    /** Abrir con "No pude leer la báscula para guardar una copia" a la vista. */
+    var backupFailed = false
     fun reset() {
         importFile = null; job = null; ipResult = null; toggled = null; confirm = false; replace = false; menu = false; askJob = null; link = null; importJoin = emptyMap()
         keyboard = false; list = false
-        scan = null; scanNets = null; scanHosts = null
+        scan = null; scanNets = null; scanHosts = null; backups = false; restoreAsk = false; backupFailed = false
     }
+}
+
+/**
+ * La báscula hace una cosa a la vez: enviar, guardar una copia, devolverla o probar la conexión van de a uno ([lock]).
+ * [sending]: cuántos envíos hay (o esperan): mientras tanto no se prueba la conexión en segundo plano.
+ */
+object ScaleBusy {
+    val lock = kotlinx.coroutines.sync.Mutex()
+    val sending = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    suspend fun <T> run(block: suspend () -> T): T {
+        sending.update { it + 1 }
+        try { return lock.withLock { block() } } finally { sending.update { it - 1 } }
+    }
+}
+
+/** La báscula de la IP guardada (o la de mentira de las pruebas, en [ScaleSendPreview.port]). */
+fun com.vitrinapos.AppState.scaleNet(ip: String = settingsNow.scaleIp.trim(), timeoutMs: Int = 1000, retries: Int = 3): RongtaNet =
+    RongtaNet(ip, ScaleSendPreview.port ?: Rongta.PORT, timeoutMs, retries)
+
+/** Las copias de la báscula de este equipo (no van a la nube). */
+fun com.vitrinapos.AppState.scaleBackups(): ScaleBackups = ScaleBackups(java.io.File(platform.dataDir, "bascula-copias"))
+
+/**
+ * Antes de "Reemplazar todo" (y de devolver una copia): lee la báscula tal cual y guarda la copia en este equipo (las
+ * últimas 5). Con una báscula de mentira que no sabe copiar (pruebas viejas) no se guarda nada. Lanza un error si la
+ * báscula no deja leer su tabla.
+ */
+suspend fun com.vitrinapos.AppState.backupScale(): ScaleBackup? {
+    val fake = ScaleSendPreview.link
+    if (fake != null && fake !is RongtaNet) return null
+    return ScaleBusy.run {
+        val b = ((fake as? RongtaNet) ?: scaleNet()).backup()
+        withContext(platform.io) { scaleBackups().save(b) }
+        b
+    }
+}
+
+/**
+ * "Devolver la báscula a como estaba": manda la copia [b] tal cual (reemplaza todo), comprueba y anota lo que quedó en la
+ * báscula como enviado ([ScaleSend.restoredSent]); los productos de Vitrina no cambian.
+ */
+suspend fun com.vitrinapos.AppState.restoreScale(b: ScaleBackup, progress: (Int, Int) -> Unit): ScaleSend.SendNote {
+    val out = ScaleBusy.run {
+        val link = ScaleSendPreview.link as? RongtaNet ?: scaleNet()
+        link.restore(b, progress)
+    }
+    val failed = (out as? ScaleOutput.Sent)?.failed.orEmpty().map { it.code }.toSet()
+    val items = ScaleSend.restoredSent(b.rows().filter { it.code !in failed }, repo.products.value)
+    if (items.isNotEmpty() || repo.scaleSent.value.isNotEmpty()) repo.markScaleSent(items, replace = true)
+    val note = ScaleSend.sentNote(out, ScaleMode.REPLACE)
+    return if (note.tone == ScaleSend.Tone.OK) note.copy(text = "Listo: la báscula quedó como estaba ${whenText(b.takenAt)}") else note
 }
 
 /** Lo que se está haciendo con la báscula por la red: "Enviando 14 productos… 6/14", y cómo terminó. */
 /** [tone]: cómo terminó un envío ([result]): bien, sin poder comprobar o la báscula no guardó algo. */
+/** [noFile]: si falla, no se ofrece el archivo para MKPLU (al guardar o devolver una copia no sirve). */
 data class ScaleJob(val title: String, val done: Int = 0, val total: Int = 0, val result: String? = null, val error: String? = null, val reading: Boolean = false,
-                    val tone: ScaleSend.Tone = ScaleSend.Tone.OK)
+                    val tone: ScaleSend.Tone = ScaleSend.Tone.OK, val noFile: Boolean = false)
 
 /**
  * "Buscar en la red": [running] mientras busca ([done] de [total] equipos), en qué redes ([nets], "192.168.1.x"; vacío al
@@ -175,9 +248,87 @@ fun com.vitrinapos.AppState.scaleAfterSave(before: com.vitrinapos.db.Product?, a
 suspend fun com.vitrinapos.AppState.sendToScale(items: List<Pair<ScaleSend.Row, com.vitrinapos.data.ScaleItem>>, mode: ScaleMode, single: Boolean = false,
                                                 progress: (Int, Int) -> Unit): ScaleSend.SendNote {
     val s = settingsNow
-    val out = ScaleSend.sendAndMark(repo, ScaleSendPreview.link ?: RongtaNet(s.scaleIp.trim()), items, ScaleSend.prefix(s), mode, progress)
+    // Una báscula de mentira (pruebas) no es la de la red: no espera su turno.
+    val fake = ScaleSendPreview.link
+    val out = if (fake != null && fake !is RongtaNet) ScaleSend.sendAndMark(repo, fake, items, ScaleSend.prefix(s), mode, progress)
+    else ScaleBusy.run { ScaleSend.sendAndMark(repo, fake ?: scaleNet(), items, ScaleSend.prefix(s), mode, progress) }
     val note = ScaleSend.sentNote(out, mode, single)
     return if (autoScaleLabels()) note.copy(text = note.text + ".\n$LABELS_AUTO_TEXT.") else note
+}
+
+/**
+ * Manda [ids] a la báscula sin abrir ninguna ventana (con "Actualizar": lo demás se queda igual) y dice cómo terminó en
+ * una pastilla arriba. Lo usan el aviso de precio viejo en Vender, "Enviar solo al cambiar un precio" y "Editar en hoja".
+ */
+fun com.vitrinapos.AppState.sendToScaleQuietly(ids: Collection<Long>) {
+    scope.launch {
+        val items = ScaleSend.itemsFor(repo.products.value, ids.toSet(), settingsNow.scaleCodeLen)
+        if (items.isEmpty()) { toastError("No se pudo enviar a la báscula: ese producto no se puede enviar"); return@launch }
+        val what = if (items.size == 1) items.single().first.name else "${items.size} productos"
+        runCatching { sendToScale(items, ScaleMode.UPDATE, single = items.size == 1) { _, _ -> } }
+            .onSuccess { note ->
+                when (note.tone) {
+                    ScaleSend.Tone.OK -> toast("Listo: $what ya ${if (items.size == 1) "está" else "están"} en la báscula")
+                    ScaleSend.Tone.WARN -> toastError("Se envió $what, pero no se pudo comprobar. Revísalo en la báscula")
+                    ScaleSend.Tone.FAIL -> toastError(note.text.substringBefore(" Usa \"").substringBefore(" Prueba otra"))
+                }
+            }
+            .onFailure { e ->
+                toastError(if (e.message == null || e.message == RongtaNet.NO_ANSWER) "No se pudo enviar a la báscula: no responde. Revisa que esté encendida y en la misma red"
+                    else "No se pudo enviar a la báscula: ${e.message}")
+            }
+    }
+}
+
+/** Se puede mandar a la báscula desde aquí: el plan la trae y este usuario puede enviarle productos. */
+fun com.vitrinapos.AppState.canSendToScale(): Boolean = planLock(Screen.ScaleSend) == null && allows(Screen.ScaleSend)
+
+/**
+ * Después de guardar productos por peso que cambiaron (nombre, precio, días o número) sin la ficha, como en "Editar en
+ * hoja": con la IP, "Enviar 3 cambios a la báscula" en la pastilla (o se mandan solos con "Enviar solo al cambiar un
+ * precio"); sin IP y leyendo etiquetas, el recordatorio. [saved]: lo que se dice de lo guardado.
+ */
+fun com.vitrinapos.AppState.offerScaleSend(ids: List<Long>, saved: String) {
+    val s = settingsNow
+    if (ids.isEmpty() || !canSendToScale()) { toast(saved); return }
+    when {
+        ScaleSend.hasIp(s) && s.scaleAutoSend -> { toast(saved); sendToScaleQuietly(ids) }
+        ScaleSend.hasIp(s) -> toastAction(saved, "Enviar ${ids.size} ${if (ids.size == 1) "cambio" else "cambios"} a la báscula", ms = 10_000) { sendToScaleQuietly(ids) }
+        s.scaleOn -> toast("$saved. $REMIND_SCALE_TEXT", "Abrir") { if (current != Screen.ScaleSend) open(Screen.ScaleSend) }
+        else -> toast(saved)
+    }
+}
+
+/**
+ * Los avisos de precio viejo en Vender: uno por producto cada [WINDOW_MS] (10 minutos), para no repetirlo con cada
+ * etiqueta del mismo producto.
+ */
+object ScaleOldPriceAlerts {
+    const val WINDOW_MS = 10 * 60_000L
+    private val last = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    fun allow(productId: Long, now: Long): Boolean {
+        val prev = last[productId]
+        if (prev != null && now - prev < WINDOW_MS) return false
+        last[productId] = now
+        return true
+    }
+    fun reset() = last.clear()
+}
+
+/**
+ * En Vender, al escanear una etiqueta de la báscula ([r], ya agregada y cobrada con el precio de Vitrina): si la báscula
+ * tiene un precio viejo de ese producto ([ScaleSend.staleLabel]), "La báscula tiene un precio viejo en … · Actualizar".
+ * Actualizar manda solo ese producto en segundo plano (sin IP, abre "Enviar a la báscula").
+ */
+fun com.vitrinapos.AppState.scaleOldPriceAlert(r: com.vitrinapos.data.Scale.Read.Ok) {
+    val sent = repo.scaleSent.value.firstOrNull { it.productId == r.product.id }
+    if (!ScaleSend.staleLabel(r, sent)) return
+    if (!ScaleOldPriceAlerts.allow(r.product.id, Time.now())) return
+    val name = r.product.fullNameText()
+    if (!canSendToScale()) { toastError("La báscula tiene un precio viejo en $name. Se cobra el de Vitrina"); return }
+    toastAction("La báscula tiene un precio viejo en $name", "Actualizar", ms = 8_000) {
+        if (!ScaleSend.hasIp(settingsNow)) { if (current != Screen.ScaleSend) open(Screen.ScaleSend) } else sendToScaleQuietly(listOf(r.product.id))
+    }
 }
 
 /** Lo que dice "Reemplazar todo en la báscula" debajo (en el menú y en su tarjeta). */
@@ -277,6 +428,11 @@ fun ScaleSendScreen() {
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     // "Reemplazar todo en la báscula": lo que se manda y lo que se borra.
     var replaceAsk by remember { mutableStateOf<String?>(null) }
+    // "No pude leer la báscula para guardar una copia. ¿Reemplazar igual?": lo que se hace si sigue.
+    var backupFailed by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // "Copias de la báscula" y la copia que se va a devolver (pregunta antes).
+    var backupsOpen by remember { mutableStateOf(false) }
+    var restoreAsk by remember { mutableStateOf<ScaleBackup?>(null) }
     val canEdit = app.can(Permission.CATALOG_EDIT)
     val openProduct: ((Long) -> Unit)? = if (canEdit) { id -> app.open(Screen.ProductForm(id)) } else null
     fun newProduct() = app.open(Screen.ProductForm(weighed = true))
@@ -291,6 +447,9 @@ fun ScaleSendScreen() {
         ScaleSendPreview.toggled?.let { ids -> toggled = ids }
         if (ScaleSendPreview.confirm) ScaleSend.dropWarning(rows, ScaleSend.picked(rows, toggled, base))?.let { confirm = it to {} }
         if (ScaleSendPreview.replace) replaceAsk = ScaleSend.replaceWarning(rows, sentList)
+        if (ScaleSendPreview.backups) backupsOpen = true
+        if (ScaleSendPreview.restoreAsk) restoreAsk = withContext(app.platform.io) { app.scaleBackups().list().firstOrNull() }
+        if (ScaleSendPreview.backupFailed) backupFailed = {}
     }
 
     // Se lee lo marcado en el momento del toque (no lo que había al dibujar): Compose puede guardar el toque viejo de una
@@ -341,6 +500,35 @@ fun ScaleSendScreen() {
     }
 
     /**
+     * Antes de reemplazar todo (o de devolver una copia): guarda una copia de lo que tiene la báscula en este equipo y
+     * sigue con [then]. Si no puede leerla, pregunta "¿Reemplazar igual?".
+     */
+    fun backupThen(then: () -> Unit) {
+        if (saving) return
+        saving = true
+        job = ScaleJob("Guardando una copia de la báscula…", reading = true, noFile = true)
+        scope.launch {
+            val ok = runCatching { app.backupScale() }.isSuccess
+            saving = false
+            job = null
+            if (ok) then() else backupFailed = then
+        }
+    }
+
+    /** "Devolver la báscula a como estaba": manda la copia tal cual y comprueba. */
+    fun restore(b: ScaleBackup) {
+        if (saving) return
+        saving = true
+        job = ScaleJob("Devolviendo la báscula a como estaba…", 0, b.rows().size, noFile = true)
+        scope.launch {
+            runCatching { app.restoreScale(b) { d, t -> job = job?.copy(done = d, total = t) } }
+                .onSuccess { note -> job = job?.copy(done = job?.total ?: 0, result = note.text, tone = note.tone); toggled = emptySet() }
+                .onFailure { job = job?.copy(error = it.message ?: RongtaNet.NO_ANSWER) }
+            saving = false
+        }
+    }
+
+    /**
      * Prepara el archivo para MKPLU: le pone número a los que no tienen, anota lo enviado y lo deja en Descargas (o lo
      * comparte). Sin IP lleva lo marcado (como siempre); con IP es el respaldo y lleva todo, como un archivo completo.
      */
@@ -385,7 +573,7 @@ fun ScaleSendScreen() {
         saving = true
         job = ScaleJob("Leyendo los productos de la báscula…", reading = true)
         scope.launch {
-            runCatching { RongtaNet(s.scaleIp.trim()).read { n -> job = job?.copy(done = n) } }
+            runCatching { ScaleBusy.run { app.scaleNet().read { n -> job = job?.copy(done = n) } } }
                 .onSuccess { rows -> if (rows.isEmpty()) job = job?.copy(error = "La báscula no tiene productos") else { job = null; importing = Txp.Parsed(rows, 0) } }
                 .onFailure { job = job?.copy(error = it.message ?: RongtaNet.NO_ANSWER) }
             saving = false
@@ -402,6 +590,42 @@ fun ScaleSendScreen() {
     job?.let { j ->
         ScaleJobDialog(j, onClose = { job = null; ScaleSendPreview.reset() }, onFile = { job = null; if (j.reading) pickFile() else prepare(app.platform.downloadsDir() == null) },
             onReplace = { job = null; replaceAsk = ScaleSend.replaceWarning(rowsNow, sentList) })
+    }
+    if (backupsOpen) ScaleBackupsDialog(onDismiss = { backupsOpen = false; ScaleSendPreview.reset() }, onRestore = { b -> restoreAsk = b })
+    restoreAsk?.let { b ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { restoreAsk = null },
+            icon = { Icon(Icons.Rounded.Restore, null, tint = AppTheme.extra.warn) },
+            title = { Text("Devolver la báscula a como estaba") },
+            text = {
+                Column {
+                    Text("Copia de ${whenText(b.takenAt)}: la báscula vuelve a quedar con ${if (b.count == 1) "el producto" else "los ${b.count} productos"} y las teclas que tenía. " +
+                        "Lo que tiene ahora se borra (antes se guarda una copia).", fontSize = 15.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Los productos de Vitrina no cambian.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    Spacer(Modifier.height(10.dp))
+                    Text("¿Seguir?", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                Button(onClick = { restoreAsk = null; backupsOpen = false; backupThen { restore(b) } }, shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AppTheme.extra.warn, contentColor = Color.White)) { Text("Sí, devolverla") }
+            },
+            dismissButton = { TextButton(onClick = { restoreAsk = null }) { Text("Cancelar") } },
+        )
+    }
+    backupFailed?.let { then ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { backupFailed = null; ScaleSendPreview.reset() },
+            icon = { Icon(Icons.Rounded.Scale, null, tint = AppTheme.extra.warn) },
+            title = { Text("No se guardó la copia") },
+            text = { Text("No pude leer la báscula para guardar una copia. ¿Reemplazar igual?", fontSize = 15.sp) },
+            confirmButton = {
+                Button(onClick = { backupFailed = null; then() }, shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AppTheme.extra.warn, contentColor = Color.White)) { Text("Sí, reemplazar igual") }
+            },
+            dismissButton = { TextButton(onClick = { backupFailed = null; ScaleSendPreview.reset() }) { Text("Cancelar") } },
+        )
     }
     confirm?.let { (text, action) ->
         androidx.compose.material3.AlertDialog(
@@ -434,7 +658,7 @@ fun ScaleSendScreen() {
                 }
             },
             confirmButton = {
-                Button(onClick = { replaceAsk = null; sendDirect(ScaleMode.REPLACE) }, shape = RoundedCornerShape(12.dp),
+                Button(onClick = { replaceAsk = null; backupThen { sendDirect(ScaleMode.REPLACE) } }, shape = RoundedCornerShape(12.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = AppTheme.extra.warn, contentColor = Color.White)) { Text("Sí, reemplazar todo") }
             },
             dismissButton = { TextButton(onClick = { replaceAsk = null; ScaleSendPreview.reset() }) { Text("Cancelar") } },
@@ -528,6 +752,8 @@ fun ScaleSendScreen() {
                                 }
                             }, enabled = !saving && sendable.isNotEmpty(), onClick = { menu = false; askReplace() },
                                 leadingIcon = { Icon(Icons.Rounded.Scale, null, tint = AppTheme.extra.warn) })
+                            if (direct) DropdownMenuItem(text = { Text("Copias de la báscula") }, enabled = !saving, onClick = { menu = false; backupsOpen = true },
+                                leadingIcon = { Icon(Icons.Rounded.Restore, null) })
                             if (!wide) DropdownMenuItem(text = { Text(if (sendable.isNotEmpty() && sendable.all { it.product.id in picked }) "Desmarcar todos" else "Marcar todos") },
                                 onClick = { menu = false; markAll() }, leadingIcon = { Icon(Icons.Rounded.Check, null) })
                             DropdownMenuItem(text = { Text("Ajustes de etiquetas") }, onClick = { menu = false; app.open(Screen.ScaleLabels) },
@@ -565,7 +791,7 @@ fun ScaleSendScreen() {
                         DeskTable(rows, picked, prefix, lastBy, Modifier.weight(1.6f), ::toggle, ::markAll, openProduct)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             ScaleIpCard()
-                            if (direct) ReplaceCard(enabled = !saving && sendable.isNotEmpty(), onClick = ::askReplace)
+                            if (direct) ReplaceCard(enabled = !saving && sendable.isNotEmpty(), onClick = ::askReplace, onBackups = { if (!saving) backupsOpen = true })
                             StepsCard(direct)
                             AlertSwitchCard(priceCount)
                             OtherUnitsNote(otherUnits)
@@ -646,9 +872,13 @@ private fun DeskTable(rows: List<ScaleSend.Row>, picked: Set<Long>, prefix: Stri
                     Checkbox(r.product.id in picked && can, { onToggle(r.product.id) }, enabled = can)
                 }
                 Box(Modifier.width(46.dp)) { CodeChip(r.code) }
-                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(r.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    (r.problem ?: ScaleSend.hotkeyText(r.codeNumber))?.let { Text(" · $it", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1) }
+                Column(Modifier.weight(1f).padding(end = 8.dp, top = if (r.longName) 4.dp else 0.dp, bottom = if (r.longName) 4.dp else 0.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        (r.problem ?: ScaleSend.hotkeyText(r.codeNumber))?.let { Text(" · $it", fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1) }
+                    }
+                    // Debajo del nombre, para no apretarlo.
+                    if (r.longName) Box(Modifier.padding(top = 2.dp)) { LongNameTag() }
                 }
                 Box(Modifier.width(140.dp).padding(end = 12.dp), contentAlignment = Alignment.CenterEnd) { PriceText(r) }
                 Text(daysText(r.product.shelfDays), Modifier.width(76.dp), fontSize = 13.5.sp, maxLines = 1)
@@ -692,6 +922,8 @@ private fun PhoneList(rows: List<ScaleSend.Row>, picked: Set<Long>, onToggle: (L
                     Text(r.problem ?: listOfNotNull(ScaleSend.hotkeyText(r.codeNumber),
                         if (r.product.shelfDays > 0) daysText(r.product.shelfDays) else "sin días").joinToString(" · ").replaceFirstChar { it.uppercase() },
                         fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Debajo, para no apretar el nombre.
+                    if (r.longName) Box(Modifier.padding(top = 3.dp)) { LongNameTag() }
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
@@ -703,6 +935,60 @@ private fun PhoneList(rows: List<ScaleSend.Row>, picked: Set<Long>, onToggle: (L
             }
         }
     }
+}
+
+/** "Nombre largo": el nombre no cabe en la etiqueta y sale cortado (lo que cabe se ajusta en "Báscula en la red"). */
+@Composable
+private fun LongNameTag() = Pill("Nombre largo", AppTheme.extra.warn, AppTheme.extra.warnSoft)
+
+/**
+ * "Copias de la báscula": las copias que Vitrina guardó en este equipo antes de cada "Reemplazar todo" (las últimas 5),
+ * cada una con cuándo y qué productos tenía, y "Devolver" (pregunta antes).
+ */
+@Composable
+private fun ScaleBackupsDialog(onDismiss: () -> Unit, onRestore: (ScaleBackup) -> Unit) {
+    val app = LocalAppState.current
+    var list by remember { mutableStateOf<List<ScaleBackup>?>(null) }
+    LaunchedEffect(Unit) { list = withContext(app.platform.io) { runCatching { app.scaleBackups().list() }.getOrDefault(emptyList()) } }
+    val muted = AppTheme.extra.muted
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Restore, null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("Copias de la báscula") },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text("Antes de cada \"Reemplazar todo\", Vitrina guarda en este equipo lo que tenía la báscula (las últimas ${ScaleBackups.KEEP}).",
+                    fontSize = 13.sp, color = muted)
+                Spacer(Modifier.height(10.dp))
+                val l = list
+                when {
+                    l == null -> {}
+                    l.isEmpty() -> Text("Todavía no hay copias.", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)).padding(12.dp))
+                    else -> AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
+                        l.forEachIndexed { i, b ->
+                            if (i > 0) Divider()
+                            val names = remember(b) { b.rows().map { it.name.ifBlank { "Producto ${it.code}" } } }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(whenText(b.takenAt).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                                    Text((if (b.count == 1) "1 producto" else "${b.count} productos") + (if (names.isNotEmpty()) " · " + ScaleSend.namesText(names) else ""),
+                                        fontSize = 12.sp, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                OutlinedButton(onClick = { onRestore(b) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.height(36.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Devolver", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("\"Devolver\" deja la báscula como estaba en esa copia: sus productos y sus teclas. Los productos de Vitrina no cambian.",
+                    fontSize = 12.5.sp, color = muted)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
 }
 
 @Composable
@@ -748,7 +1034,7 @@ private fun StepsCard(direct: Boolean) {
 
 /** En la computadora, con la IP: "Reemplazar todo en la báscula", aparte del botón principal (borra lo que no esté aquí). */
 @Composable
-private fun ReplaceCard(enabled: Boolean, onClick: () -> Unit) {
+private fun ReplaceCard(enabled: Boolean, onClick: () -> Unit, onBackups: () -> Unit) {
     AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text("Dejar la báscula igual a Vitrina", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
         Text(REPLACE_HINT + " Manda todos los productos por peso.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
@@ -758,6 +1044,12 @@ private fun ReplaceCard(enabled: Boolean, onClick: () -> Unit) {
             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = AppTheme.extra.warn)) {
             Icon(Icons.Rounded.Scale, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
             Text("Reemplazar todo en la báscula", fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Spacer(Modifier.height(4.dp))
+        // Antes de reemplazar se guarda una copia de lo que tenía la báscula (las últimas 5, en este equipo).
+        TextButton(onClick = onBackups, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Icon(Icons.Rounded.Restore, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+            Text("Copias de la báscula", fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -1082,11 +1374,30 @@ fun ScaleIpCard() {
     val ex = AppTheme.extra
     val accent = MaterialTheme.colorScheme.primary
 
+    // La bolita al lado de la IP: true = conectada, false = no responde, null = buscando. Se prueba sola al abrir y cada
+    // 30 segundos mientras se ve (nunca mientras se envía), sin avisos de error.
+    var dot by remember { mutableStateOf<Boolean?>(null) }
+    val savedIp = s.scaleIp.trim().takeIf { ScaleSend.hasIp(s) }
+    LaunchedEffect(savedIp) {
+        dot = null
+        if (savedIp == null) return@LaunchedEffect
+        while (true) {
+            if (ScaleBusy.sending.value == 0 && ScaleBusy.lock.tryLock()) {
+                val ok = try {
+                    ScaleSendPreview.dotCheck?.invoke(savedIp) ?: runCatching { app.scaleNet(savedIp, timeoutMs = ScaleDot.TIMEOUT_MS, retries = 1).test() }.isSuccess
+                } finally { ScaleBusy.lock.unlock() }
+                dot = ok
+            }
+            kotlinx.coroutines.delay(ScaleSendPreview.dotEveryMs ?: ScaleDot.EVERY_MS)
+        }
+    }
+
     fun test(target: String) {
         if (testing) return
         testing = true; result = null
         scope.launch {
-            result = runCatching { RongtaNet(target).test() }.fold({ true to "✓ Báscula conectada" }, { false to (it.message ?: RongtaNet.NO_ANSWER) })
+            result = runCatching { ScaleBusy.run { app.scaleNet(target).test() } }.fold({ true to "✓ Báscula conectada" }, { false to (it.message ?: RongtaNet.NO_ANSWER) })
+            if (target == s.scaleIp.trim()) dot = result?.first
             testing = false
             if (result?.first == true && app.autoScaleLabels()) app.toast(LABELS_AUTO_TEXT)
         }
@@ -1148,6 +1459,10 @@ fun ScaleIpCard() {
                 if (scan?.running == false && scan?.found.isNullOrEmpty()) scan = null
             }, "Escribe la IP aquí", keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal, placeholder = "192.168.1.150", error = problem,
                 modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)))
+            if (savedIp != null && !changed) {
+                Spacer(Modifier.height(8.dp))
+                ScaleDotRow(dot, onSearch = ::search)
+            }
         }
         val st = scan
         val missed = st != null && !st.running && st.found.isNullOrEmpty()
@@ -1210,6 +1525,83 @@ fun ScaleIpCard() {
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ok) ex.okSoft else ex.dangerSoft)
                     .padding(horizontal = 12.dp, vertical = 8.dp))
         }
+        ScaleDeviceOptions()
+    }
+}
+
+/** La bolita de la conexión: cada cuánto se prueba y cuánto se espera la respuesta (sin reintentos de más). */
+object ScaleDot {
+    const val EVERY_MS = 30_000L
+    const val TIMEOUT_MS = 800
+}
+
+/** "● Conectada", "● Buscando…" o "● No responde · Buscar en la red" (lo último busca la báscula en la red). */
+@Composable
+private fun ScaleDotRow(dot: Boolean?, onSearch: () -> Unit) {
+    val ex = AppTheme.extra
+    val (color, text) = when (dot) {
+        true -> ex.ok to "Conectada"
+        false -> ex.danger to "No responde"
+        null -> ex.muted to "Buscando…"
+    }
+    Row(Modifier.fillMaxWidth().testTagDot(dot), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (dot == null) ex.muted else color, maxLines = 1)
+        if (dot == false) {
+            Text(" · ", fontSize = 13.sp, color = ex.muted)
+            Text("Buscar en la red", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onSearch).padding(horizontal = 2.dp, vertical = 4.dp))
+        }
+    }
+}
+
+private fun Modifier.testTagDot(dot: Boolean?) = testTag(when (dot) { true -> "bascula-conectada"; false -> "bascula-no-responde"; null -> "bascula-buscando" })
+
+/**
+ * Lo de este equipo en la tarjeta de la báscula: "Enviar solo al cambiar un precio (sin preguntar)" (con la IP) y
+ * "Letras del nombre en la etiqueta" (cuántas caben; las que no, salen cortadas).
+ */
+@Composable
+private fun ScaleDeviceOptions() {
+    val app = LocalAppState.current
+    val s = app.settings
+    val scope = rememberSafeScope()
+    val ex = AppTheme.extra
+    fun save(change: (com.vitrinapos.data.AppSettings) -> com.vitrinapos.data.AppSettings) {
+        scope.launch { runCatching { app.repo.updateSettings(change) }.onFailure { app.toast(it.message ?: "No se pudo guardar") } }
+    }
+    Spacer(Modifier.height(12.dp))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(ex.line))
+    Spacer(Modifier.height(10.dp))
+    Text("En este equipo", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ex.muted)
+    val direct = ScaleSend.hasIp(s)
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Enviar solo al cambiar un precio (sin preguntar)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(if (direct) "Al guardar un producto por peso con otro precio o nombre, se manda a la báscula y sale el resultado arriba."
+                else "Necesita la IP de la báscula.", fontSize = 12.5.sp, color = ex.muted)
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(s.scaleAutoSend && direct, { on -> save { it.copy(scaleAutoSend = on) } }, enabled = direct,
+            modifier = Modifier.testTag("enviar-solo"))
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Letras del nombre en la etiqueta", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Imprime una etiqueta de prueba y cuenta las letras que salen. Los nombres más largos se cortan.", fontSize = 12.5.sp, color = ex.muted)
+        }
+        Spacer(Modifier.width(8.dp))
+        val n = s.scaleNameMax
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, ex.line, RoundedCornerShape(12.dp))) {
+            TextButton(onClick = { save { it.copy(scaleNameMax = (n - 1).coerceAtLeast(Txp.NAME_MIN)) } }, enabled = n > Txp.NAME_MIN,
+                contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) { Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            Text(n.toString(), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.widthIn(min = 28.dp)
+                .testTag("letras-etiqueta"), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            TextButton(onClick = { save { it.copy(scaleNameMax = (n + 1).coerceAtMost(Txp.NAME_FIELD)) } }, enabled = n < Txp.NAME_FIELD,
+                contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) { Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        }
     }
 }
 
@@ -1233,7 +1625,8 @@ private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Uni
         title = {
             Text(job.result?.let {
                 when (tone) { ScaleSend.Tone.OK -> "Listo"; ScaleSend.Tone.WARN -> "Enviado sin comprobar"; ScaleSend.Tone.FAIL -> "La báscula no guardó todo" }
-            } ?: if (job.error != null) "No se pudo" else if (job.reading) "Traer de la báscula" else "Enviar a la báscula")
+            } ?: if (job.error != null) "No se pudo" else if (job.noFile) (if (job.reading) "Copia de la báscula" else "Devolver la báscula")
+            else if (job.reading) "Traer de la báscula" else "Enviar a la báscula")
         },
         text = {
             Column(Modifier.fillMaxWidth()) {
@@ -1242,7 +1635,7 @@ private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Uni
                     job.error != null -> {
                         Text(job.error, fontSize = 15.sp)
                         Spacer(Modifier.height(6.dp))
-                        Text(if (job.reading) "También puedes traerlos del archivo guardado en MKPLU." else "Mientras tanto, puedes usar el archivo para MKPLU.",
+                        if (!job.noFile) Text(if (job.reading) "También puedes traerlos del archivo guardado en MKPLU." else "Mientras tanto, puedes usar el archivo para MKPLU.",
                             fontSize = 13.sp, color = AppTheme.extra.muted)
                     }
                     else -> {
@@ -1260,7 +1653,7 @@ private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Uni
             if (!running) Button(onClick = onClose, shape = RoundedCornerShape(12.dp)) { Text(if (job.result != null) "Entendido" else "Cerrar") }
         },
         dismissButton = {
-            if (job.error != null) TextButton(onClick = onFile) { Text(fileText ?: if (job.reading) "Abrir un archivo" else "Preparar archivo") }
+            if (job.error != null && !job.noFile) TextButton(onClick = onFile) { Text(fileText ?: if (job.reading) "Abrir un archivo" else "Preparar archivo") }
             else if (tone == ScaleSend.Tone.FAIL && onReplace != null && job.result?.contains("Reemplazar todo") == true) TextButton(onClick = onReplace) { Text("Reemplazar todo…") }
         },
     )

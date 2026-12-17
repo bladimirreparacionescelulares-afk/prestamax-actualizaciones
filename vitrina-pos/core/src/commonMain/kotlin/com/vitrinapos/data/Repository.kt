@@ -6521,7 +6521,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     private fun markScaleSentLocal(op: Op.MarkScaleSent, now: Long): Int {
-        if (op.items.isEmpty()) throw RuleException("Marca por lo menos un producto")
+        // Vacío solo al reemplazar todo (devolver una copia sin productos de Vitrina: ya no queda ninguno en la báscula).
+        if (op.items.isEmpty() && !op.replace) throw RuleException("Marca por lo menos un producto")
         val active = db.productQueries.selectActive().executeAsList()
         var n = 0
         for (i in op.items.distinctBy { it.productId }) {

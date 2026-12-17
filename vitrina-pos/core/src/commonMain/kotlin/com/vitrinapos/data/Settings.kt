@@ -170,6 +170,10 @@ data class AppSettings(
     val scaleAlertOn: Boolean = true,
     /** La IP de la báscula de etiquetas en la red del local (vacía = se usa el archivo para MKPLU). */
     val scaleIp: String = "",
+    /** De este equipo: al cambiar el precio o el nombre de un producto por peso, se manda solo a la báscula (sin preguntar). */
+    val scaleAutoSend: Boolean = false,
+    /** De este equipo: cuántas letras del nombre caben en la etiqueta de la báscula (de 8 a 36; ver [Txp.nameMax]). */
+    val scaleNameMax: Int = Txp.NAME_MAX,
     /** Báscula conectada a la caja (1.69), propia de este equipo: puerto, idioma, velocidad, formato y unidad. */
     val liveScaleOn: Boolean = false,
     val liveScalePort: String = "",
@@ -443,6 +447,8 @@ data class AppSettings(
         "scaleDecimals" to scaleDecimals.toString(),
         "scaleAlertOn" to scaleAlertOn.toString(),
         "scaleIp" to scaleIp,
+        "scaleAutoSend" to scaleAutoSend.toString(),
+        "scaleNameMax" to scaleNameMax.toString(),
         "liveScaleOn" to liveScaleOn.toString(),
         "liveScalePort" to liveScalePort,
         "liveScalePortName" to liveScalePortName,
@@ -554,6 +560,8 @@ data class AppSettings(
             "themeMode", "posView",
             "liveScaleOn", "liveScalePort", "liveScalePortName", "liveScaleProto", "liveScaleBaud", "liveScaleFormat", "liveScaleUnit", "liveScaleDecimals",
             "liveScaleLink", "liveScaleNet", "liveScaleTare", "liveScaleBar", "liveScaleTv",
+            // Báscula de etiquetas: mandar sola al cambiar un precio y las letras del nombre que caben en su etiqueta.
+            "scaleAutoSend", "scaleNameMax",
             // Modo ponchador (60): si este equipo está de ponchador y si muestra quién está trabajando.
             "kioskOn", "kioskShowWorking",
         )
@@ -692,6 +700,8 @@ data class AppSettings(
                 scaleDecimals = i("scaleDecimals", d.scaleDecimals).coerceIn(0, 3),
                 scaleAlertOn = b("scaleAlertOn", d.scaleAlertOn),
                 scaleIp = s("scaleIp", d.scaleIp).trim(),
+                scaleAutoSend = b("scaleAutoSend", d.scaleAutoSend),
+                scaleNameMax = i("scaleNameMax", d.scaleNameMax).coerceIn(Txp.NAME_MIN, Txp.NAME_FIELD),
                 liveScaleOn = b("liveScaleOn", d.liveScaleOn),
                 liveScalePort = s("liveScalePort", d.liveScalePort),
                 liveScalePortName = s("liveScalePortName", d.liveScalePortName),

@@ -715,4 +715,137 @@ class BasculaRedTest {
         assertEquals("sin tecla", ScaleSend.hotkeyText(256))
         assertNull(ScaleSend.hotkeyText(null))
     }
+
+    // ---------- Copias de la báscula (antes de "Reemplazar todo") ----------
+
+    /**
+     * Una báscula cargada a mano o con MKPLU: con un hueco en la tabla, bytes que Vitrina no escribe (el "nombre 2" y los
+     * de reserva) y teclas que no siguen "la tecla es el número" (la 1 llama al 52 y la 9 al 50).
+     */
+    private fun handLoadedScale(): Pair<List<ByteArray?>, List<ByteArray>> {
+        val a = Rongta.record(threeNow[0], "22").also { r -> "Blanco".encodeToByteArray().copyInto(r, 36); r[100] = 0x33; r[121] = 0x7f }
+        val b = Rongta.record(threeNow[1], "21").also { r -> r[80] = 0x15 }
+        val c = Rongta.record(ScaleItem(7, "Chuleta ahumada de cerdo", 29_900, 0, lf = 7), "22")
+        val keys = List(3) { ByteArray(Rongta.BODY) }.also { k ->
+            Rongta.bcd(52, 3).copyInto(k[0], 0); Rongta.bcd(50, 3).copyInto(k[0], 8 * 3); Rongta.bcd(7, 3).copyInto(k[1], 3); k[2][255] = 0x11
+        }
+        return listOf(a, null, b, c) to keys
+    }
+
+    @Test
+    fun laCopiaDevuelveLaBasculaByteAByte(): Unit = runBlocking {
+        val (table, keys) = handLoadedScale()
+        FakeScale(stored = table, keys = keys).use { scale ->
+            // 1. La copia: los lugares tal cual (con el hueco) y las 3 páginas de teclas, en una sola sesión de lectura.
+            val backup = net(scale.port).backup(takenAt = 1_000)
+            assertEquals(listOf("0e 01", "d2 1a", "d2 1a", "d2 1a", "d2 1a", "d2 1b", "d2 1b", "d2 1b", "0e 02"), scale.cmds())
+            assertEquals(3, backup.count)
+            assertNull(backup.slots[1])
+            table.forEachIndexed { i, r -> if (r == null) assertNull(backup.slotBytes()[i]) else assertContentEquals(r, backup.slotBytes()[i]) }
+            keys.indices.forEach { i -> assertContentEquals(keys[i], backup.keyBytes()!![i]) }
+            // 2. Se reemplaza todo con otra cosa.
+            net(scale.port).send(listOf(ScaleItem(1, "Otra cosa", 10_000, 0)), "22", ScaleMode.REPLACE)
+            assertEquals(listOf("Otra cosa"), scale.table().values.map { it.name })
+            // 3. Devolver: d2 01, las páginas con los lugares tal cual (el hueco en ceros), sus teclas y lo demás de "Descargar PLU".
+            scale.got.clear()
+            val progress = ArrayList<Pair<Int, Int>>()
+            val out = net(scale.port).restore(backup) { d, t -> progress += d to t }
+            assertIs<ScaleOutput.Sent>(out)
+            assertEquals(3, out.count); assertTrue(out.failed.isEmpty()); assertFalse(out.unverified); assertFalse(out.keysFailed)
+            val (send, check) = sessions(scale.got)
+            assertEquals(listOf("0e 01", "d2 01", "d2 02", "d2 02", "d2 04", "d2 04", "d2 04", "d2 07", "d2 07", "d2 05", "d2 0c", "0e 02"), send)
+            assertEquals(listOf("0e 01", "d2 1a", "d2 1a", "d2 1a", "d2 1a", "d2 1b", "d2 1b", "d2 1b", "0e 02"), check)
+            assertEquals(3, progress.last().first)
+            // La báscula quedó byte por byte como estaba: mismos lugares, mismo hueco y mismas teclas.
+            assertEquals(setOf(0, 2, 3), scale.slots.keys)
+            table.forEachIndexed { i, r -> if (r != null) assertContentEquals(r, scale.slots[i], "lugar $i") }
+            keys.indices.forEach { i -> assertContentEquals(keys[i], scale.keyPages!![i], "teclas $i") }
+            // Las tramas de "Reemplazar todo" que no son productos ni teclas, iguales a las de MKPLU.
+            val replace = Rongta.replaceFrames(threeNow, "22")
+            assertContentEquals(replace.takeLast(4).map { it.toList() }.flatten().toByteArray(), Rongta.restoreFrames(table, keys).takeLast(4).map { it.toList() }.flatten().toByteArray())
+        }
+    }
+
+    @Test
+    fun devolverAvisaSiLaBasculaNoGuardaOCambiaLasTeclas(): Unit = runBlocking {
+        val (table, keys) = handLoadedScale()
+        val backup = FakeScale(stored = table, keys = keys).use { net(it.port).backup() }
+        // No guarda la página 1 (Salami y la chuleta): esos dos no quedaron.
+        FakeScale(dropPages = setOf(1)).use { scale ->
+            val out = net(scale.port).restore(backup) as ScaleOutput.Sent
+            assertEquals(listOf(2, 7), out.failed.map { it.code })
+            assertEquals(ScaleSend.Tone.FAIL, ScaleSend.sentNote(out, ScaleMode.REPLACE).tone)
+        }
+        // Guarda los productos pero no las teclas.
+        FakeScale(dropKeys = true).use { scale ->
+            val out = net(scale.port).restore(backup) as ScaleOutput.Sent
+            assertTrue(out.failed.isEmpty()); assertTrue(out.keysFailed)
+            assertEquals(ScaleSend.Tone.WARN, ScaleSend.sentNote(out, ScaleMode.REPLACE).tone)
+        }
+        // Una copia sin teclas (la báscula no dejó leerlas): se arman con la tabla (la tecla es el número).
+        FakeScale(stored = table, keys = null).use { scale ->
+            val noKeys = net(scale.port, timeout = 80).backup()
+            assertNull(noKeys.keys)
+            assertEquals(3, noKeys.count)
+        }
+        // No contesta: no hay copia (la pantalla pregunta "¿Reemplazar igual?").
+        FakeScale(silent = true).use { scale -> assertFailsWith<ScaleNetException> { net(scale.port, timeout = 60).backup() } }
+    }
+
+    @Test
+    fun seGuardanLasUltimasCincoCopias() {
+        val dir = java.nio.file.Files.createTempDirectory("bascula-copias").toFile()
+        val store = com.vitrinapos.data.ScaleBackups(dir)
+        assertTrue(store.list().isEmpty())
+        val (table, keys) = handLoadedScale()
+        fun copy(at: Long, name: String) = com.vitrinapos.data.ScaleBackup.of(at, "192.168.1.150", listOf(Rongta.record(ScaleItem(1, name, 100, 0), "22")), keys)
+        (1..7).forEach { store.save(copy(it * 1000L, "Producto $it")) }
+        assertEquals(listOf(7000L, 6000L, 5000L, 4000L, 3000L), store.list().map { it.takenAt })
+        // Una igual a la más nueva no se repite: solo queda con la hora nueva.
+        store.save(copy(8000, "Producto 7"))
+        assertEquals(listOf(8000L, 6000L, 5000L, 4000L, 3000L), store.list().map { it.takenAt })
+        // Se lee igual que se guardó (byte por byte, con el hueco al medio y sin los vacíos del final).
+        val full = com.vitrinapos.data.ScaleBackup.of(9000, "192.168.1.150", table + listOf(null, null), keys)
+        store.save(full)
+        val back = store.list().first()
+        assertEquals(4, back.slots.size)
+        assertTrue(back.sameAs(full))
+        assertEquals(listOf(1, 2, 7), back.rows().map { it.code })
+        assertEquals(5, dir.listFiles()!!.count { it.name.endsWith(".json") })
+    }
+
+    /**
+     * Al devolver una copia, lo anotado como enviado queda como la báscula: los de Vitrina con ese número, con el nombre y el
+     * precio de la copia (salen "Precio cambió" si Vitrina tiene otro). Los productos de Vitrina no cambian.
+     */
+    @Test
+    fun devolverAnotaLoQueQuedaEnLaBascula(): Unit = runBlocking {
+        val r = repo()
+        val queso = r.weighed("Queso de freir", 27_000, "00001", 15)
+        val salami = r.weighed("Salami Induveca", 18_000, "00002", 15)
+        val tomate = r.weighed("Tomate", 5_000, "00009")
+        ScaleSend.sendAndMark(r, MkpluLike, ScaleSend.allItems(r.db.productQueries.selectActive().executeAsList(), 5), "22", ScaleMode.REPLACE)
+        val backup = com.vitrinapos.data.ScaleBackup.of(1, "x", handLoadedScale().first, handLoadedScale().second)
+        val items = ScaleSend.restoredSent(backup.rows(), r.db.productQueries.selectActive().executeAsList())
+        assertEquals(listOf(queso, salami), items.map { it.productId })
+        r.markScaleSent(items, replace = true)
+        val sent = r.db.scaleSentQueries.all().executeAsList().associateBy { it.productId }
+        assertEquals(setOf(queso, salami), sent.keys)
+        assertEquals(26_000, sent.getValue(queso).price)
+        val rows = ScaleSend.rows(r.db.productQueries.selectActive().executeAsList(), sent)
+        assertEquals(ScaleSend.Status.PRICE, rows.first { it.product.id == queso }.status)
+        assertEquals(ScaleSend.Status.NEW, rows.first { it.product.id == tomate }.status)
+        assertEquals(27_000, r.productById(queso)!!.price)
+        // Una copia sin productos de Vitrina: lo anotado se quita (vacío solo al reemplazar todo).
+        r.markScaleSent(emptyList(), replace = true)
+        assertTrue(r.db.scaleSentQueries.all().executeAsList().isEmpty())
+        assertTrue(runCatching { r.markScaleSent(emptyList()) }.isFailure, "vacío sin reemplazar todo no se anota")
+        r.close()
+    }
+
+    /** Un envío que "llega" sin red (para anotar en las pruebas). */
+    private object MkpluLike : com.vitrinapos.data.ScaleLink {
+        override val title = "prueba"
+        override suspend fun send(items: List<ScaleItem>, prefix: String, mode: ScaleMode, hotkeys: List<ScaleItem>?, progress: (Int, Int) -> Unit) = ScaleOutput.Sent(items.size)
+    }
 }

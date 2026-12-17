@@ -190,8 +190,9 @@ class GuiaShots {
             "basculaenvio" -> basculaEnvio()
             "basculaverificar" -> basculaVerificar()
             "basculavender" -> basculaVender()
+            "basculamejoras" -> basculaMejoras()
             "hoja" -> hoja()
-            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVerificar(); basculaVender(); hoja() }
+            else -> { crearLaCuenta(); negocio(); bascula(); pantalla(); caja(); areas(); rrhh(); ponchador(); parte4(); escanear(); parte6(); parte7(); parte9(); parte10(); plantillas(); ecfcompra(); basculaEnvio(); basculaVerificar(); basculaVender(); basculaMejoras(); hoja() }
         }
     }
 
@@ -251,6 +252,48 @@ class GuiaShots {
         }
     }
 
+    /**
+     * 5.7 · Las mejoras antes de entregar la báscula: la IP con su bolita (Conectada) y lo de este equipo, "Copias de la
+     * báscula", el aviso de precio viejo en Vender y lo que cabe del nombre en la etiqueta.
+     */
+    private fun basculaMejoras() {
+        val s = BasculaEnvioShots.sample("guia-bascula-mejoras")
+        val g = s.g
+        val p = com.vitrinapos.ui.screens.ScaleSendPreview
+        fun send(a: AppState) { a.selectTab(Screen.More); a.open(Screen.Inventory); a.open(Screen.ScaleSend) }
+        try {
+            BasculaEnvioShots.withIp(g)
+            runBlocking {
+                g.repo.saveProduct(com.vitrinapos.data.ProductDraft(null, "Queso de freir blanco tipo campesino", "", null, null, 0, 30_000, 10.0, 0.0, "lb", true, true, null, "",
+                    scale = com.vitrinapos.data.ScaleInfo("00019", 10)))
+            }
+            val ids = g.repo.db.productQueries.selectActive().executeAsList().associate { it.name to it.id }
+            val store = com.vitrinapos.data.ScaleBackups(File(g.platform.dataDir, "bascula-copias"))
+            val day = com.vitrinapos.data.Time.startOfDay()
+            val all = com.vitrinapos.data.ScaleSend.allItems(g.repo.db.productQueries.selectActive().executeAsList(), 5)
+            store.save(com.vitrinapos.data.ScaleBackup.of(com.vitrinapos.data.Time.addDays(day, -2) + 10 * 3_600_000L, "192.168.1.150",
+                all.take(3).map { com.vitrinapos.data.Rongta.record(it.second.copy(price = it.second.price - 500), "22") }, null))
+            store.save(com.vitrinapos.data.ScaleBackup.of(day + 9 * 3_600_000L + 15 * 60_000L, "192.168.1.150", all.map { com.vitrinapos.data.Rongta.record(it.second, "22") }, null))
+            p.reset(); p.dotCheck = { true }
+            p.ipResult = true to "✓ Báscula conectada"
+            shoot(g, "bascula-ip-pc", 1440, 900, 0..700, frames = 60) { a -> send(a) }
+            p.reset(); p.backups = true
+            shoot(g, "bascula-copias-celular", 412, 900, 150..760, frames = 60) { a -> send(a) }
+            p.reset()
+            com.vitrinapos.ui.screens.ScaleOldPriceAlerts.reset()
+            shoot(g, "bascula-precio-viejo-celular", 412, 900, 0..420, frames = 60) { a ->
+                a.selectTab(Screen.Pos)
+                val d12 = "22000010012" + "7"
+                a.addScaleCode(d12 + com.vitrinapos.data.Scale.checkDigit(d12), a.repo.db.productQueries.selectActive().executeAsList())
+            }
+            shoot(g, "bascula-nombre-largo-celular", 412, 900, 120..620, frames = 60) { a -> a.open(Screen.ProductForm(ids.getValue("Queso de freir blanco tipo campesino"))) }
+        } finally {
+            p.reset(); p.dotCheck = null
+            com.vitrinapos.ui.screens.ScaleOldPriceAlerts.reset()
+            g.repo.close()
+        }
+    }
+
     /** 5.7 · Enviar los productos a la báscula de etiquetas (el colmado de la maqueta: 4 precios cambiaron y 2 nuevos). */
     private fun basculaEnvio() {
         val s = BasculaEnvioShots.sample("guia-bascula-envio")
@@ -267,7 +310,9 @@ class GuiaShots {
             BasculaEnvioShots.withIp(g)
             shoot(g, "bascula-directo-pc", 1440, 900, frames = 60) { a -> send(a) }
             com.vitrinapos.ui.screens.ScaleSendPreview.ipResult = true to "✓ Báscula conectada"
+            com.vitrinapos.ui.screens.ScaleSendPreview.dotCheck = { true }
             shoot(g, "bascula-ip-pc", 1440, 900, 0..700, frames = 60) { a -> send(a) }
+            com.vitrinapos.ui.screens.ScaleSendPreview.dotCheck = null
             com.vitrinapos.ui.screens.ScaleSendPreview.reset()
             com.vitrinapos.ui.screens.ScaleSendPreview.job = com.vitrinapos.ui.screens.ScaleJob("Enviando 14 productos…", 6, 14)
             shoot(g, "bascula-enviando-celular", 412, 900, 160..700, frames = 60) { a -> send(a) }

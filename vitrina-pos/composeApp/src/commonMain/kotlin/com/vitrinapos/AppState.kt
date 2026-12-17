@@ -1,5 +1,6 @@
 package com.vitrinapos
 
+import com.vitrinapos.ui.screens.scaleOldPriceAlert
 import com.vitrinapos.data.Permission
 
 import androidx.compose.material3.SnackbarHostState
@@ -594,6 +595,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     init { com.vitrinapos.data.CrashLog.screen = { current::class.simpleName.orEmpty() } }
 
+    // Las letras del nombre que caben en la etiqueta de la báscula (ajuste de este equipo): así se corta lo que se le manda.
+    init { scope.launch { repo.settings.collect { com.vitrinapos.data.Txp.nameMax = it.scaleNameMax } } }
+
     fun open(s: Screen) { stack.add(s) }
 
     /** La pantalla actual tiene cambios sin guardar: al volver se pregunta antes de perderlos. */
@@ -953,7 +957,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return when (val r = com.vitrinapos.data.Scale.readScan(code, s, products, exact)) {
             com.vitrinapos.data.Scale.Read.NotScale -> false
             is com.vitrinapos.data.Scale.Read.Bad -> { platform.scanFeedback(false); scaleProblem = r.message; true }
-            is com.vitrinapos.data.Scale.Read.Ok -> { addScaleLine(r.line); true }
+            // Se cobra con el precio de Vitrina; si la báscula tiene un precio viejo, se avisa (con "Actualizar").
+            is com.vitrinapos.data.Scale.Read.Ok -> { if (addScaleLine(r.line)) scaleOldPriceAlert(r); true }
         }
     }
 
