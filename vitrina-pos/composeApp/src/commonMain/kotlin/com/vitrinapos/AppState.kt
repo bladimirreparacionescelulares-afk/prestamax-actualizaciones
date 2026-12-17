@@ -728,6 +728,12 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     /** Archivo de productos que se abre en Importar (por ejemplo, el que se compartió con la app). */
     var pendingImport by mutableStateOf<ByteArray?>(null)
+    /** El nombre de ese archivo (para el PDF: "Inventario_marzo.pdf"). */
+    var pendingImportName by mutableStateOf("")
+    /** Importar desde "Pegar desde Excel" con este texto ya pegado (o "" para abrir la caja vacía). */
+    var pendingPaste by mutableStateOf<String?>(null)
+    /** Importar abre la guía "¿Vienes de otro programa?". */
+    var pendingImportGuide by mutableStateOf(false)
 
     /** Catálogo Vitrina de mentira para las pruebas (sin él, el de la nube si el equipo está conectado). */
     var catalogApi: com.vitrinapos.data.CatalogApi? = null

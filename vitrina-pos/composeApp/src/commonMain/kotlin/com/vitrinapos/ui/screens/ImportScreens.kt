@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
 import com.vitrinapos.data.ImportField
 import com.vitrinapos.data.ImportPolicy
+import com.vitrinapos.data.ImportPrep
 import com.vitrinapos.data.ImportRowView
 import com.vitrinapos.data.ImportStatus
 import com.vitrinapos.data.ProductImport
@@ -71,7 +73,16 @@ import kotlinx.coroutines.withContext
 
 private const val MIMES_SHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-/** Importar en 3 pasos: el archivo, sus columnas (reconocidas solas) y la revisión antes de guardar. */
+/** De dónde vienen las filas: un archivo, lo pegado o un PDF. */
+private enum class ImportSource { FILE, PASTE, PDF }
+
+/** Lo que se ve en el paso 1: las formas de traerlos, pegar, el PDF leído o la guía. */
+private enum class ImportMode { HOME, PASTE, PDF, GUIDE }
+
+/**
+ * Importar en 3 pasos: cómo traerlos (archivo, pegar desde Excel o el PDF del reporte de inventario), "¿Qué es cada
+ * columna?" (se adivina sola y se recuerda) y "Revisar y corregir" antes de guardar.
+ */
 @Composable
 fun ImportProductsScreen() {
     val app = LocalAppState.current
@@ -82,10 +93,19 @@ fun ImportProductsScreen() {
     var rows by remember { mutableStateOf<List<List<String>>?>(null) }
     var fileLabel by remember { mutableStateOf("") }
     var map by remember { mutableStateOf<List<ImportField?>>(emptyList()) }
+    var sure by remember { mutableStateOf<List<Boolean>>(emptyList()) }
     var header by remember { mutableStateOf(true) }
+    var opts by remember { mutableStateOf(ImportPrep.Options(app.settingsNow.pricesIncludeTax)) }
+    var source by remember { mutableStateOf(ImportSource.FILE) }
+    var mode by remember { mutableStateOf(ImportMode.HOME) }
+    var extra by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pdf by remember { mutableStateOf<PdfState?>(null) }
+    var pasteText by remember { mutableStateOf("") }
+    var pasted by remember { mutableStateOf<com.vitrinapos.data.PasteTable.Parsed?>(null) }
     var policy by remember { mutableStateOf(ImportPolicy.PRICES) }
     var step by remember { mutableStateOf(1) }
     var view by remember { mutableStateOf<List<ImportRowView>?>(null) }
+    var prepared by remember { mutableStateOf<List<List<String>>?>(null) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var result by remember { mutableStateOf<com.vitrinapos.data.Repository.ImportResult?>(null) }
     // "Revisar y corregir": lo corregido (fila y campo → texto) y las filas quitadas. Nada se guarda hasta Terminar.
@@ -93,132 +113,191 @@ fun ImportProductsScreen() {
     var removed by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val recent by remember { app.repo.recentImports() }.collectAsState(emptyList())
 
-    fun load(bytes: ByteArray) {
+    /** Las columnas: lo recordado de este programa o lo que se adivina. */
+    fun guessColumns(got: List<List<String>>, head: Boolean): Boolean {
+        val g = ImportPrep.guess(got, head)
+        map = g.map { it.field }; sure = g.map { it.sure }
+        opts = ImportPrep.Options(app.settingsNow.pricesIncludeTax)
+        val key = if (head) ImportPrep.memoryKey(got[0]) else null
+        val saved = key?.let { ImportPrep.decode(app.repo.metaGet(it), map.size) } ?: return false
+        map = saved.first; sure = saved.first.map { it != null }; opts = saved.second
+        return true
+    }
+
+    /** Las filas ya leídas pasan a "¿Qué es cada columna?" (o directo a revisar si todo se reconoció). */
+    fun accept(got: List<List<String>>, label: String, src: ImportSource, head: Boolean = ImportPrep.detectHeader(got), extraRows: List<String> = emptyList()) {
+        fileLabel = label; source = src; rows = got; header = head; extra = extraRows
+        result = null; view = null; prepared = null; edits = emptyMap(); removed = emptySet()
+        val remembered = guessColumns(got, head)
+        // Un archivo con todas las columnas reconocidas por su título (o recordadas) pasa directo a revisar.
+        val titled = if (head) got[0].count { it.isNotBlank() } else -1
+        val all = head && sure.count { it } == titled && (ImportField.NAME in map || ImportField.CODE in map)
+        step = if (src == ImportSource.FILE && (all || remembered) && extraRows.isEmpty()) 3 else 2
+    }
+
+    fun load(bytes: ByteArray, name: String = "") {
         scope.launch {
-            val r = withContext(app.platform.io) { runCatching { Sheets.read("archivo", bytes) } }
+            if (Sheets.isPdf(bytes)) {
+                mode = ImportMode.PDF; step = 1
+                pdf = PdfState(name.ifBlank { "Reporte en PDF" })
+                val r = withContext(app.platform.io) {
+                    runCatching { app.platform.pdfText(bytes).let { com.vitrinapos.data.PdfTable.build(it.runs, it.pages) } }
+                }
+                pdf = r.fold({ PdfState(name.ifBlank { "Reporte en PDF" }, it) }, { PdfState(name.ifBlank { "Reporte en PDF" }, error = it.message ?: "No se pudo leer el PDF") })
+                return@launch
+            }
+            val r = withContext(app.platform.io) { runCatching { Sheets.read(name.ifBlank { "archivo" }, bytes) } }
             r.onFailure { app.toast("No se pudo leer el archivo: ${it.message}") }
             val got = r.getOrNull()?.takeIf { it.isNotEmpty() } ?: run { if (r.isSuccess) app.toast("El archivo está vacío"); return@launch }
-            val zip = bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
-            fileLabel = if (zip) "Excel (.xlsx)" else "Texto (CSV o TXT)"
-            rows = got
-            header = ProductImport.hasHeader(got)
-            map = if (header) ProductImport.guess(got[0]) else List(got[0].size) { null }
-            result = null; view = null; edits = emptyMap(); removed = emptySet()
-            // Si todas las columnas con título se reconocieron solas, se pasa directo a revisar.
-            val titled = if (header) got[0].count { it.isNotBlank() } else -1
-            step = if (header && map.count { it != null } == titled && (ImportField.NAME in map || ImportField.CODE in map)) 3 else 2
+            mode = ImportMode.HOME
+            accept(got, Sheets.kind(bytes), ImportSource.FILE)
         }
     }
-    app.pendingImport?.let { bytes -> LaunchedEffect(bytes) { app.pendingImport = null; load(bytes) } }
+    fun pickFile() = files.openNamed(arrayOf(MIMES_SHEET, "text/csv", "text/plain", "text/comma-separated-values", "application/vnd.ms-excel", "application/pdf", "*/*"),
+        read = { name, input -> val b = input.readBytes(); scope.launch { load(b, name) } }, onDone = { ok -> if (!ok) app.toast("No se abrió el archivo") })
+    app.pendingImport?.let { bytes -> LaunchedEffect(bytes) { val n = app.pendingImportName; app.pendingImport = null; app.pendingImportName = ""; load(bytes, n) } }
+    app.pendingPaste?.let { text -> LaunchedEffect(text) { app.pendingPaste = null; pasteText = text; mode = ImportMode.PASTE; step = 1 } }
+    if (app.pendingImportGuide) LaunchedEffect(Unit) { app.pendingImportGuide = false; mode = ImportMode.GUIDE; step = 1 }
+    // Lo pegado se cuenta al instante (fuera de la pantalla: miles de filas sin trabarse).
+    LaunchedEffect(pasteText) {
+        pasted = null
+        if (pasteText.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(120)
+        pasted = withContext(kotlinx.coroutines.Dispatchers.Default) { com.vitrinapos.data.PasteTable.parse(pasteText) }
+    }
     // La revisión se calcula fuera de la pantalla (miles de filas sin trabarse).
-    LaunchedEffect(rows, map, header, policy, products, step) {
+    LaunchedEffect(rows, map, header, policy, products, step, opts, extra) {
         val r = rows ?: return@LaunchedEffect
         if (step < 3) return@LaunchedEffect
         // Áreas del negocio: la columna "Área" pone cada producto en su área (si el área existe).
         val on = app.areasOn()
         val areaNames = if (on) app.repo.areas.value.map { it.name }.toSet() else null
+        val s = app.settingsNow
+        val ready = withContext(app.platform.io) { ImportPrep.prepare(r, map, header, opts, s.pricesIncludeTax, s.taxRate, products, extra) }
+        prepared = ready
         view = withContext(app.platform.io) {
-            ProductImport.preview(r, map, header, products, policy, sym, app.settingsNow.taxRate, areaNames) { p -> if (on) app.areaOf(p)?.name.orEmpty() else "" }
+            ProductImport.preview(ready, map, header, products, policy, sym, s.taxRate, areaNames) { p -> if (on) app.areaOf(p)?.name.orEmpty() else "" }
         }
     }
-    val dataCount = rows?.let { (it.size - if (header) 1 else 0).coerceAtLeast(0) } ?: 0
+    val dataCount = rows?.let { (it.size - (if (header) 1 else 0)).coerceAtLeast(0) + extra.size } ?: 0
     val recognized = map.count { it != null && it != ImportField.IGNORE }
-    val hasName = ImportField.NAME in map || ImportField.CODE in map
+
+    fun goBack() {
+        when {
+            progress != null -> {}
+            step == 3 -> step = 2
+            step == 2 -> { step = 1; mode = when (source) { ImportSource.PASTE -> ImportMode.PASTE; ImportSource.PDF -> ImportMode.PDF; else -> ImportMode.HOME } }
+            mode != ImportMode.HOME -> mode = ImportMode.HOME
+            else -> app.back()
+        }
+    }
+    com.vitrinapos.platform.PlatformBackHandler(enabled = step > 1 || mode != ImportMode.HOME) { goBack() }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Importar productos", subtitle = "Excel (.xlsx), CSV o TXT · lo que ya existe se reconoce por el código", onBack = { if (step > 1 && progress == null) step-- else app.back() }) {
-            // Exportar lo que ya hay (en el mismo formato: se edita en Excel y se vuelve a subir).
-            TextButton(onClick = { app.open(com.vitrinapos.Screen.ExportProducts) }) {
-                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Exportar", fontWeight = FontWeight.Bold)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val phone = maxWidth < 600.dp
+            val (title, sub) = when {
+                step > 1 -> "Importar productos" to (if (step == 2) "Paso 2 de 3 · ${fileLabel.ifBlank { "archivo" }} · ${miles(dataCount)} filas" else "Excel, CSV, PDF o pegado · lo que ya existe se reconoce por el código")
+                mode == ImportMode.PASTE -> "Pegar desde Excel" to (if (phone) "Copia las filas en el otro programa o en Excel y pégalas aquí" else "Selecciona las filas en el otro programa o en Excel, copia (Ctrl+C) y pega aquí (Ctrl+V)")
+                mode == ImportMode.PDF -> (pdf?.name ?: "Reporte en PDF") to "Reporte de inventario en PDF"
+                mode == ImportMode.GUIDE -> if (phone) "Saca tus productos" to "De tu programa anterior, paso a paso" else "Saca tus productos de tu programa anterior" to "Los pasos para traerlos a Vitrina"
+                else -> "Importar productos" to "Trae tus productos de otro programa o de un Excel"
+            }
+            ScreenHeader(title, subtitle = sub, onBack = { goBack() }) {
+                // Exportar lo que ya hay (en el mismo formato: se edita en Excel y se vuelve a subir).
+                if (step == 1 && mode == ImportMode.HOME && !phone) TextButton(onClick = { app.open(com.vitrinapos.Screen.ExportProducts) }) {
+                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Exportar", fontWeight = FontWeight.Bold)
+                }
             }
         }
-        BoxWithConstraints(Modifier.weight(1f)) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth > 900.dp
-            Column(Modifier.fillMaxSize().widthIn(max = 1280.dp).align(Alignment.TopCenter).padding(horizontal = 16.dp)) {
-                StepBar(
-                    listOf(
-                        "Archivo" to (rows?.let { "$fileLabel · ${dataCount} filas" } ?: "Elige el archivo"),
-                        "Columnas" to (if (rows != null) "$recognized de ${map.size} reconocidas" else "Se reconocen solas"),
-                        (if (wide) "Revisar y corregir" else "Revisar") to "Se corrige aquí · nada se guarda hasta Terminar",
-                    ), step, wide,
-                ) { s -> if (s == 1 || rows != null) step = s }
+            val narrowStep = step == 2 || (step == 1 && mode != ImportMode.HOME)
+            Column((if (narrowStep) Modifier.align(Alignment.TopCenter).fillMaxHeight().width(minOf(maxWidth, 860.dp)) else Modifier.fillMaxSize().widthIn(max = 1280.dp).align(Alignment.TopCenter)).padding(horizontal = 16.dp)) {
+                if (step == 3) {
+                    StepBar(
+                        listOf(
+                            "Archivo" to (rows?.let { "$fileLabel · ${dataCount} filas" } ?: "Elige el archivo"),
+                            "Columnas" to (if (rows != null) "$recognized de ${map.size} reconocidas" else "Se reconocen solas"),
+                            (if (wide) "Revisar y corregir" else "Revisar") to "Se corrige aquí · nada se guarda hasta Terminar",
+                        ), step, wide,
+                    ) { s -> if (s == 1) { step = 1; mode = ImportMode.HOME } else if (rows != null) step = s }
+                }
                 Spacer(Modifier.height(12.dp))
                 when (step) {
-                    1 -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Surface(onClick = { files.open(arrayOf(MIMES_SHEET, "text/csv", "text/plain", "text/comma-separated-values", "application/vnd.ms-excel", "*/*"),
-                            read = { input -> val b = input.readBytes(); scope.launch { load(b) } }, onDone = { ok -> if (!ok) app.toast("No se abrió el archivo") }) },
-                            shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.UploadFile, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
+                    1 -> Box(Modifier.weight(1f)) {
+                        when (mode) {
+                            ImportMode.PASTE -> PasteStep(pasteText, { pasteText = it }, pasted, wide) {
+                                val p = pasted ?: return@PasteStep
+                                accept(p.rows, "Pegado", ImportSource.PASTE, p.header)
+                            }
+                            ImportMode.PDF -> PdfStep(pdf, onNext = {
+                                val t = pdf?.table ?: return@PdfStep
+                                accept(t.rows, "PDF", ImportSource.PDF, t.header, t.bad.map { it.text })
+                            }, onOther = { pickFile() }, onPaste = { mode = ImportMode.PASTE })
+                            ImportMode.GUIDE -> {
+                                val support = app.minVersion?.support.orEmpty()
+                                ImportGuideStep(support, onFile = { pickFile() }, onPaste = { mode = ImportMode.PASTE },
+                                    onWrite = { if (!app.platform.openUrl(support)) app.toast("No se pudo abrir WhatsApp") })
+                            }
+                            ImportMode.HOME -> ImportHome(
+                                wide, onFile = { pickFile() }, onPaste = { mode = ImportMode.PASTE },
+                                onScan = { app.open(com.vitrinapos.Screen.ScanCreate) }, onGuide = { mode = ImportMode.GUIDE },
+                            ) {
+                                Text("Otras opciones", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = if (wide) 0.dp else 4.dp))
+                                ChipsRow {
+                                    OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.ExportProducts) }, shape = RoundedCornerShape(12.dp)) {
+                                        Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Exportar los productos que ya tengo")
+                                    }
+                                    OutlinedButton(onClick = { exportTemplate(app, files) }, shape = RoundedCornerShape(12.dp)) {
+                                        Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Bajar plantilla vacía (Excel)")
+                                    }
+                                    // Plantillas: sin archivo, una lista de productos comunes de su tipo de negocio.
+                                    if (app.planHas(com.vitrinapos.data.PlanModules.SCAN)) OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.LoadTemplate()) }, shape = RoundedCornerShape(12.dp)) { Text("Catálogo listo") }
                                 }
-                                Text("Elegir el archivo", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
-                                Text("Excel (.xlsx), CSV o TXT separado por tabulador. La primera fila puede tener los títulos.", fontSize = 13.sp, color = AppTheme.extra.muted)
-                            }
-                        }
-                        Hint("Columnas que se reconocen: código, nombre o descripción, costo, precio, existencia o cantidad, categoría, mínimo, unidad, unidades por paquete, precio y código del paquete, ITBIS. Los nombres pueden variar (\"Descripción\", \"Cant.\", \"PVP\"…).")
-                        ChipsRow {
-                            OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.ExportProducts) }, shape = RoundedCornerShape(12.dp)) {
-                                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Exportar los productos que ya tengo")
-                            }
-                            OutlinedButton(onClick = { exportTemplate(app, files) }, shape = RoundedCornerShape(12.dp)) {
-                                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Bajar plantilla vacía (Excel)")
-                            }
-                            // Plantillas: sin archivo, una lista de productos comunes de su tipo de negocio.
-                            if (app.planHas(com.vitrinapos.data.PlanModules.SCAN)) OutlinedButton(onClick = { app.open(com.vitrinapos.Screen.LoadTemplate()) }, shape = RoundedCornerShape(12.dp)) { Text("Catálogo listo") }
-                        }
-                        if (recent.isNotEmpty()) {
-                            Text("Importaciones de las últimas 24 horas", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-                            recent.forEach { r ->
-                                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
-                                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            val tpl = com.vitrinapos.data.ProductTemplates.isTemplateImport(r.fileName.orEmpty()) || com.vitrinapos.data.ReadyCatalog.isReadyImport(r.fileName.orEmpty())
-                                            Text((if (tpl) r.fileName.orEmpty() + " · " else "") + "${r.created ?: 0} nuevos" + if (tpl) "" else " · ${r.updated ?: 0} actualizados", fontWeight = FontWeight.SemiBold)
-                                            Text("${Time.dateTime(r.createdAt ?: 0)} · ${r.userName.orEmpty()}" + if (r.status == "UNDONE") " · se deshizo" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
+                                Hint("Vitrina reconoce sola las columnas: código, nombre o descripción, costo, precio, existencia, categoría, mínimo, unidad, ITBIS y las presentaciones. Los nombres pueden variar (\"Descripción\", \"P.Venta\", \"Exist.\", \"Depto\"…).")
+                                if (recent.isNotEmpty()) {
+                                    Text("Importaciones de las últimas 24 horas", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                                    recent.forEach { r ->
+                                        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    val tpl = com.vitrinapos.data.ProductTemplates.isTemplateImport(r.fileName.orEmpty()) || com.vitrinapos.data.ReadyCatalog.isReadyImport(r.fileName.orEmpty())
+                                                    Text((if (tpl) r.fileName.orEmpty() + " · " else "") + "${r.created ?: 0} nuevos" + if (tpl) "" else " · ${r.updated ?: 0} actualizados", fontWeight = FontWeight.SemiBold)
+                                                    Text("${Time.dateTime(r.createdAt ?: 0)} · ${r.userName.orEmpty()}" + if (r.status == "UNDONE") " · se deshizo" else "", fontSize = 12.sp, color = AppTheme.extra.muted)
+                                                }
+                                                if (r.status == "OK") TextButton(onClick = { scope.launch { app.repo.undoImport(r.batch); app.toast("Importación deshecha") } }) { Text("Deshacer") }
+                                            }
                                         }
-                                        if (r.status == "OK") TextButton(onClick = { scope.launch { app.repo.undoImport(r.batch); app.toast("Importación deshecha") } }) { Text("Deshacer") }
                                     }
                                 }
                             }
                         }
                     }
-                    2 -> Column(Modifier.weight(1f)) {
-                        val r = rows ?: return@Column
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-                            Checkbox(header, { header = it; map = if (it) ProductImport.guess(r[0]) else map })
-                            Text("La primera fila son los títulos", modifier = Modifier.weight(1f))
-                        }
-                        if (!hasName) Text("Elige qué columna es el nombre o el código.", color = AppTheme.extra.warn, fontSize = 13.sp)
-                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                            items(map.size) { c ->
-                                val samples = r.drop(if (header) 1 else 0).take(3).map { it.getOrNull(c).orEmpty() }.filter { it.isNotBlank() }
-                                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
-                                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(if (header) r[0].getOrNull(c).orEmpty().ifBlank { "Columna ${c + 1}" } else "Columna ${c + 1}", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(samples.joinToString(" · ").ifBlank { "(vacía)" }, fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Spacer(Modifier.width(10.dp))
-                                        DropdownField("Es", map[c], ImportField.entries.filter { f -> f == ImportField.IGNORE || f == map[c] || f !in map }, { it.label },
-                                            { f -> map = map.toMutableList().also { it[c] = f } }, Modifier.width(if (wide) 260.dp else 170.dp), noneLabel = "No importar")
-                                    }
-                                }
-                            }
-                        }
-                        BottomBar {
-                            Text("$recognized columnas se van a usar", color = AppTheme.extra.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            Button(enabled = hasName, onClick = { step = 3 }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp)) { Text("Revisar  →", fontWeight = FontWeight.Bold) }
+                    2 -> Box(Modifier.weight(1f)) {
+                        val r = rows ?: return@Box
+                        val s = app.settingsNow
+                        ColumnsStep(
+                            r, header, onHeader = { h -> header = h; guessColumns(r, h) }, map, sure,
+                            onPick = { c, f ->
+                                // Lo mismo no puede ir en dos columnas: la otra queda en "No importar".
+                                map = map.mapIndexed { i, old -> if (i == c) f else if (f != null && old == f) null else old }
+                                sure = sure.mapIndexed { i, old -> if (i == c) f != null else old }
+                            },
+                            opts, { opts = it }, showTax = s.taxRate > 0, showUpper = ImportPrep.mostlyUpper(r, map, header), wide = wide,
+                        ) {
+                            ImportPrep.memoryKey(if (header) r[0] else emptyList())?.let { app.repo.metaPut(it, ImportPrep.encode(map, opts)) }
+                            view = null; prepared = null
+                            step = 3
                         }
                     }
                     else -> Column(Modifier.weight(1f)) {
                         val v = view
-                        if (result != null) { ImportDone(result!!, wide) { scope.launch { app.repo.undoImport(result!!.batch); app.toast("Importación deshecha"); result = null; step = 1 } }; return@Column }
+                        if (result != null) { ImportDone(result!!, wide) { scope.launch { app.repo.undoImport(result!!.batch); app.toast("Importación deshecha"); result = null; step = 1; mode = ImportMode.HOME } }; return@Column }
                         if (v == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Revisando ${dataCount} filas…", color = AppTheme.extra.muted, modifier = Modifier.padding(top = 8.dp)); return@Column }
                         ImportReviewStep(
                             v, policy, onPolicy = { policy = it }, edits, { f -> edits = f(edits) }, removed, { f -> removed = f(removed) }, wide, progress,
-                            onExportErrors = { errs -> exportErrors(app, files, errs, rows!!, header) },
+                            onExportErrors = { errs -> exportErrors(app, files, errs, prepared ?: rows!!, header) },
                             onFinish = { items ->
                                 if (progress == null && items.isNotEmpty()) {
                                     progress = 0 to items.size
@@ -230,7 +309,7 @@ fun ImportProductsScreen() {
                                     }
                                 }
                             },
-                            onCancel = { rows = null; view = null; edits = emptyMap(); removed = emptySet(); step = 1 },
+                            onCancel = { rows = null; view = null; prepared = null; edits = emptyMap(); removed = emptySet(); step = 1; mode = ImportMode.HOME },
                         )
                     }
                 }

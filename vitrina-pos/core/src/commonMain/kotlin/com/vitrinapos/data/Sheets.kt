@@ -7,18 +7,56 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Hojas de cálculo sin librerías externas (2.9b): lee Excel (.xlsx), CSV y TXT, y escribe .xlsx y CSV/TXT.
+ * Hojas de cálculo sin librerías externas (2.9b): lee Excel (.xlsx y el viejo .xls), CSV y TXT, y escribe .xlsx y CSV/TXT.
  * Lo justo para listas de productos: la primera hoja, texto y números.
  */
 object Sheets {
     /** Lee el archivo como filas de texto (la primera fila suele ser el encabezado). */
     fun read(fileName: String, bytes: ByteArray): List<List<String>> {
         val isZip = bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
-        val rows = if (isZip || fileName.endsWith(".xlsx", true)) readXlsx(bytes) else readText(decode(bytes))
+        val rows = when {
+            Xls.isOle(bytes) -> Xls.read(bytes)
+            isZip || fileName.endsWith(".xlsx", true) -> readXlsx(bytes)
+            else -> decode(bytes).let { t -> if (isHtmlTable(t)) readHtml(t) else readText(t) }
+        }
         // Sin filas vacías al final y todas del mismo ancho.
         val clean = rows.map { r -> r.map { it.trim() } }.dropLastWhile { r -> r.all { it.isEmpty() } }
         val w = clean.maxOfOrNull { it.size } ?: 0
         return clean.map { if (it.size < w) it + List(w - it.size) { "" } else it }
+    }
+
+    /** ¿Qué es el archivo? Para decirlo en pantalla ("Excel (.xls)", "Texto (CSV o TXT)"…). */
+    fun kind(bytes: ByteArray): String = when {
+        Xls.isOle(bytes) -> "Excel viejo (.xls)"
+        bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() -> "Excel (.xlsx)"
+        isPdf(bytes) -> "PDF"
+        else -> "Texto (CSV o TXT)"
+    }
+
+    fun isPdf(bytes: ByteArray): Boolean {
+        val head = String(bytes, 0, minOf(bytes.size, 1024), Charsets.ISO_8859_1)
+        return head.contains("%PDF-")
+    }
+
+    // ---------- Tabla HTML (programas que "exportan a Excel" una página web con .xls) ----------
+
+    private fun isHtmlTable(t: String): Boolean {
+        val head = t.take(4000).lowercase()
+        return (head.trimStart().startsWith("<") || head.contains("<html")) && t.contains("<td", true)
+    }
+
+    fun readHtml(t: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        for (tr in Regex("<tr[^>]*>(.*?)</tr>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(t)) {
+            val cells = Regex("<t([dh])([^>]*)>(.*?)</t[dh]>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(tr.groupValues[1]).flatMap { m ->
+                val text = m.groupValues[3].replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), " ").replace(Regex("<[^>]+>"), "")
+                    .let(::unescape).replace("&nbsp;", " ").replace(Regex("&#(\\d+);")) { it.groupValues[1].toInt().toChar().toString() }.replace(Regex("\\s+"), " ").trim()
+                val span = Regex("colspan=\"?(\\d+)", RegexOption.IGNORE_CASE).find(m.groupValues[2])?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1, 50) ?: 1
+                listOf(text) + List(span - 1) { "" }
+            }.toList()
+            rows += cells
+        }
+        return rows
     }
 
     // ---------- Texto (CSV y TXT) ----------

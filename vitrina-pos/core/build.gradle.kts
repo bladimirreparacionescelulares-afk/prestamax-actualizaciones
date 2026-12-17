@@ -35,6 +35,8 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(kotlin("test"))
+            // Solo en las pruebas: PDF de reportes de inventario hechos a mano para leerlos sin librerías.
+            implementation("org.apache.pdfbox:pdfbox:3.0.3")
         }
     }
 }

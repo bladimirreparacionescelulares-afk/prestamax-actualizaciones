@@ -59,6 +59,9 @@ interface Platform : CorePlatform {
     /** Abre un PDF para el visor de la app. Null si no se pudo leer. */
     fun openPdf(file: File): PdfPages?
 
+    /** El texto con su posición de un PDF (importar el reporte de inventario de otro programa). */
+    fun pdfText(bytes: ByteArray): com.vitrinapos.data.PdfText.Result = com.vitrinapos.data.PdfText.read(bytes)
+
     /** Imprime el PDF en hojas con el cuadro de impresión del sistema. Devuelve un aviso si no se pudo (null si se envió). */
     suspend fun printPdf(file: File, title: String): String?
 

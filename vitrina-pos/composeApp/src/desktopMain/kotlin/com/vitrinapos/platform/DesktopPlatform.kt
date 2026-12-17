@@ -196,6 +196,9 @@ class DesktopPlatform : Platform {
 
     override fun openPdf(file: File): PdfPages? = runCatching { PdfBoxPages(file) }.getOrNull()
 
+    /** En la computadora el PDF lo lee PDFBox (ya viene con la app): cualquier letra, con contraseña vacía. */
+    override fun pdfText(bytes: ByteArray): com.vitrinapos.data.PdfText.Result = PdfBoxText.read(bytes)
+
     override suspend fun printPdf(file: File, title: String): String? = runCatching {
         kotlinx.coroutines.withContext(io) { org.apache.pdfbox.Loader.loadPDF(file) }.use { doc ->
             val job = java.awt.print.PrinterJob.getPrinterJob()

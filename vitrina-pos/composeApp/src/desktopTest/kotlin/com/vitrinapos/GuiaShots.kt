@@ -158,7 +158,8 @@ class GuiaShots {
                 val keep = dir
                 dir = Files.createTempDirectory("guia-importar").toFile()
                 parte4()
-                File(dir, "importar-pc.webp").copyTo(File(keep, "importar-pc.webp"), overwrite = true)
+                listOf("importar-pc", "importar-inicio-pc", "importar-pegar-pc", "importar-columnas-pc", "importar-guia-celular")
+                    .forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
                 dir = keep
             }
             // Solo las capturas de la categoría, "¿Cómo lo vendes?" y vender varios de una vez (4.1, 4.2 y 2.1).
@@ -1383,6 +1384,19 @@ class GuiaShots {
         )
         val xlsx = Sheets.writeXlsx(listOf("Productos" to rows))
         shoot(g, "importar-pc", 1280, 800) { it.selectTab(Screen.Catalog); it.pendingImport = xlsx; it.open(Screen.ImportProducts) }
+        // 4.4 De otro programa: la entrada, lo pegado de Excel, "¿Qué es cada columna?" y la guía en el celular.
+        val pegado = listOf(
+            listOf("Código", "Descripción", "P.Venta", "Costo", "Exist.", "", "Usuario"),
+            listOf("7460170330018", "CAFE SANTO DOMINGO 1LB", "335.00", "235.00", "10", "S", "MARIA"),
+            listOf("7460170303012", "ARROZ SELECTO 5LB", "245.00", "185.00", "20", "N", "MARIA"),
+            listOf("7460170311208", "HABICHUELAS ROJAS LA FAMOSA", "70.00", "50.00", "12", "N", "JUAN"),
+            listOf("7460170309019", "SALSA DE TOMATE LINDA 8OZ", "40.00", "28.00", "36", "S", "MARIA"),
+            listOf("7501055301003", "AGUA PLANETA AZUL 20OZ", "20.00", "12.00", "120", "S", "JUAN"),
+        )
+        shoot(g, "importar-inicio-pc", 1280, 760) { it.selectTab(Screen.Catalog); it.open(Screen.ImportProducts) }
+        shoot(g, "importar-pegar-pc", 1280, 640) { it.selectTab(Screen.Catalog); it.pendingPaste = pegado.joinToString("\n") { r -> r.joinToString("\t") }; it.open(Screen.ImportProducts) }
+        shoot(g, "importar-columnas-pc", 1280, 820) { it.selectTab(Screen.Catalog); it.pendingImport = Sheets.writeText(pegado, '\t'); it.open(Screen.ImportProducts) }
+        shoot(g, "importar-guia-celular", 412, 860) { it.selectTab(Screen.Catalog); it.pendingImportGuide = true; it.open(Screen.ImportProducts) }
         // 4.5 Una compra nueva con la funda de menta (10 fundas: se toca "Funda (100)"), huevos y café.
         shoot(g, "compra-celular", 412, 1300, 0..1160, taps = listOf(291 to 527)) { it.selectTab(Screen.More); it.open(Screen.Inventory); it.open(Screen.StockEntry(supplierId = caribe, items = compraItems)) }
         // 4.6 Inventario y conteo.

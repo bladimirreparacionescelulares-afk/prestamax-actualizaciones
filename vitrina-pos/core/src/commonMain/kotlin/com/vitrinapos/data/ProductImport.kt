@@ -5,18 +5,18 @@ import kotlinx.serialization.Serializable
 
 /** Qué es cada columna del archivo al importar productos (2.9b). */
 enum class ImportField(val label: String, val keys: List<String>) {
-    CODE("Código", listOf("codigo", "código", "cod", "code", "barcode", "codigo de barras", "código de barras", "ean", "upc", "sku", "referencia", "ref")),
-    NAME("Nombre", listOf("nombre", "descripcion", "descripción", "producto", "articulo", "artículo", "name", "description", "detalle")),
-    COST("Costo", listOf("costo", "coste", "cost", "precio de compra", "costo unitario", "p. compra", "compra")),
-    PRICE("Precio", listOf("precio", "precio de venta", "pvp", "venta", "price", "p. venta", "precio venta", "precio unitario")),
-    STOCK("Existencia", listOf("existencia", "existencias", "cantidad", "cant", "cant.", "stock", "inventario", "qty", "unidades")),
-    CATEGORY("Categoría", listOf("categoria", "categoría", "departamento", "familia", "grupo", "category", "linea", "línea")),
+    CODE("Código", listOf("codigo", "código", "cod", "code", "barcode", "codigo de barras", "código de barras", "ean", "upc", "sku", "referencia", "ref", "barra", "barras", "cod. barra", "cod barra", "cod. barras", "codigo barra", "cod. de barra", "codigo interno", "cod. interno", "clave")),
+    NAME("Nombre", listOf("nombre", "descripcion", "descripción", "producto", "articulo", "artículo", "name", "description", "detalle", "nombre del producto", "descripcion del producto", "desc", "desc.")),
+    COST("Costo", listOf("costo", "coste", "cost", "precio de compra", "costo unitario", "p. compra", "compra", "costo prom", "costo prom.", "costo promedio", "ult. costo", "ultimo costo", "último costo", "pcompra", "costo1")),
+    PRICE("Precio", listOf("precio", "precio de venta", "pvp", "venta", "price", "p. venta", "precio venta", "precio unitario", "pventa", "p.venta", "precio1", "precio 1", "precio detalle", "precio al detalle", "precio publico", "precio público", "pv")),
+    STOCK("Existencia", listOf("existencia", "existencias", "cantidad", "cant", "cant.", "stock", "inventario", "qty", "unidades", "exist", "exist.", "cant. disp", "cant disp", "cant. disp.", "cantidad disponible", "disponible", "existencia actual", "en existencia")),
+    CATEGORY("Categoría", listOf("categoria", "categoría", "departamento", "familia", "grupo", "category", "linea", "línea", "depto", "depto.", "dpto", "dpto.", "departamento")),
     MIN_STOCK("Mínimo", listOf("minimo", "mínimo", "stock minimo", "stock mínimo", "existencia minima", "min", "reorden")),
     UNIT("Unidad", listOf("unidad", "unidad de medida", "um", "u/m", "medida")),
     PACK_QTY("Unid. por paquete", listOf("unidades por paquete", "unid. por paquete", "unid por paquete", "pqte", "paquete", "por paquete", "caja", "fardo", "funda", "bulto", "presentacion", "presentación")),
     PACK_PRICE("Precio del paquete", listOf("precio paquete", "precio del paquete", "precio caja", "precio fardo", "precio funda", "precio bulto")),
     PACK_CODE("Código del paquete", listOf("codigo paquete", "código paquete", "codigo del paquete", "código del paquete", "codigo caja", "código caja")),
-    TAXABLE("ITBIS", listOf("itbis", "impuesto", "iva", "tax", "gravado")),
+    TAXABLE("ITBIS", listOf("itbis", "impuesto", "iva", "tax", "gravado", "itbis %", "itbis%", "% itbis", "gravado s/n", "gravado (s/n)", "itbis s/n", "tasa itbis", "lleva itbis")),
     /** Áreas del negocio: el área del producto (Colmado, Ferretería…). Opcional. */
     AREA("Área", listOf("area", "área", "seccion", "sección", "division", "división")),
     IGNORE("No importar", emptyList());
@@ -87,6 +87,8 @@ object ProductImport {
     private fun norm(s: String) = java.text.Normalizer.normalize(s.trim().lowercase(), java.text.Normalizer.Form.NFD)
         .replace(Regex("\\p{M}"), "").replace(Regex("\\s+"), " ")
 
+    private fun compact(s: String) = s.replace(Regex("[^a-z0-9%]"), "")
+
     /** La columna que mejor corresponde a cada encabezado (null = no se reconoció). */
     fun guess(header: List<String>): List<ImportField?> {
         val used = HashSet<ImportField>()
@@ -94,7 +96,10 @@ object ProductImport {
             val n = norm(h).trim(' ', ':', '.')
             if (n.isEmpty()) return@map null
             // Exacto primero; luego "contiene" (para "Precio de venta RD$").
+            // Sin puntos ni espacios: "P.Venta", "PVenta" y "P. Venta" son lo mismo.
+            val cn = compact(n)
             val f = ImportField.entries.firstOrNull { f -> f !in used && f.keys.any { norm(it) == n } }
+                ?: ImportField.entries.firstOrNull { f -> f !in used && cn.isNotEmpty() && f.keys.any { compact(norm(it)) == cn } }
                 ?: ImportField.entries.firstOrNull { f -> f !in used && f != ImportField.IGNORE && f.keys.any { k -> norm(k).length >= 4 && n.contains(norm(k)) } }
             f?.also { used += it }
         }
