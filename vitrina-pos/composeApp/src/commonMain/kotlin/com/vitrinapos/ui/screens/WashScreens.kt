@@ -160,7 +160,8 @@ private fun StartWashDialog(app: AppState, t: WashTicket, board: List<WashTicket
     val s = app.settings
     val scope = rememberSafeScope()
     val busyBays = board.filter { it.id != t.id && (it.status == WashStatus.WASHING || it.status == WashStatus.DETAIL) }.map { it.bay.toInt() }.toSet()
-    val washers = Therapists.parse(s.washers).map { it.name }
+    // Un lavador que es un usuario desactivado no sale para elegir.
+    val washers = com.vitrinapos.data.Bajas.withoutInactive(Therapists.parse(s.washers).map { it.name }, app.repo.users.value) { it }
     val busyWashers = board.filter { it.id != t.id && it.status == WashStatus.WASHING }.map { it.washer }.toSet()
     var bay by remember { mutableStateOf(t.bay.toInt().takeIf { it > 0 } ?: (1..s.washBays).firstOrNull { it !in busyBays } ?: 1) }
     var washer by remember { mutableStateOf(t.washer.ifBlank { washers.firstOrNull { it !in busyWashers } ?: washers.firstOrNull() ?: "" }) }

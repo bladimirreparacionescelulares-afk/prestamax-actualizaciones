@@ -25,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +59,7 @@ fun ClientSaldoSection(client: Client) {
     val canManage = app.can(Permission.CLIENT_CREDIT)
     var give by remember { mutableStateOf(false) }
     var cashOut by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
     var showAll by remember(client.id) { mutableStateOf(false) }
     if (history.isEmpty() && !canManage) return
     val (blue, soft) = creditBlue()
@@ -72,9 +76,12 @@ fun ClientSaldoSection(client: Client) {
             Row(Modifier.fillMaxWidth().clickable(enabled = m.saleId != null && m.saleId!! > 0) { m.saleId?.let { app.open(Screen.SaleDetail(it)) } }
                 .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(listOfNotNull(ClientCredits.label(m.kind), m.saleNumber?.takeIf { it > 0 }?.let { "venta #$it" }).joinToString(" · "),
+                    // Lo quitado lleva su motivo a la vista: "Quitado · “Se puso por error”".
+                    val removed = m.kind == ClientCredits.REMOVED
+                    Text(listOfNotNull(ClientCredits.label(m.kind), m.saleNumber?.takeIf { it > 0 }?.let { "venta #$it" },
+                        m.note.takeIf { removed && it.isNotBlank() }?.let { "“$it”" }).joinToString(" · "),
                         fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(Time.dateTime(m.createdAt), m.note.takeIf { it.isNotBlank() }, m.userName.takeIf { it.isNotBlank() }).joinToString(" · "),
+                    Text(listOfNotNull(Time.dateTime(m.createdAt), m.note.takeIf { !removed && it.isNotBlank() }, m.userName.takeIf { it.isNotBlank() }).joinToString(" · "),
                         fontSize = 11.5.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text((if (m.amount > 0) "+" else "−") + Money.plain(kotlin.math.abs(m.amount)), fontWeight = FontWeight.Bold,
@@ -94,15 +101,86 @@ fun ClientSaldoSection(client: Client) {
                         lineHeight = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
+            // Quitar saldo (se puso por error, se le devolvió por fuera, venció): no toca la caja.
+            if (balance > 0) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { remove = true }, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("saldo-quitar"), shape = RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AppTheme.extra.danger.copy(alpha = 0.45f))) {
+                    Text("− Quitar saldo", fontWeight = FontWeight.Bold, color = AppTheme.extra.danger)
+                }
+            }
         }
     }
     if (give) SaldoDialog(client, balance, cash = false) { give = false }
     if (cashOut) SaldoDialog(client, balance, cash = true) { cashOut = false }
+    if (remove) RemoveSaldoDialog(client, balance) { remove = false }
+}
+
+/**
+ * "Quitar saldo a favor": cuánto (Todo u otra cantidad, nunca más de lo que tiene) y el motivo (obligatorio, con atajos).
+ * No sale dinero de la caja; queda en el historial del cliente y en la actividad con el nombre de quien lo quitó.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun RemoveSaldoDialog(client: Client, balance: Long, onDone: () -> Unit) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val scope = rememberSafeScope()
+    var amount by remember { mutableStateOf<Long?>(balance.takeIf { it > 0 }) }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val tooMuch = (amount ?: 0) > balance
+    val ok = (amount ?: 0) > 0 && !tooMuch && note.isNotBlank() && !busy
+    val ex = AppTheme.extra
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDone() },
+        title = {
+            Column {
+                Text("Quitar saldo a favor")
+                Text("${client.name} · tiene ${Money.format(balance, sym)}", fontSize = 13.sp, color = ex.muted)
+            }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MoneyInput(amount, { amount = it }, "Cuánto quitar", Modifier.fillMaxWidth().testTag("quitar-monto"),
+                    error = if (tooMuch) "Solo tiene ${Money.format(balance, sym)}" else null)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = amount == balance, onClick = { amount = balance }, label = { Text("Todo", fontWeight = FontWeight.Bold) },
+                        shape = RoundedCornerShape(50))
+                    com.vitrinapos.ui.components.FlatFilterChip(selected = amount != balance, onClick = { if (amount == balance) amount = null }, label = { Text("Otra cantidad", fontWeight = FontWeight.Bold) },
+                        shape = RoundedCornerShape(50))
+                }
+                TextInput(note, { note = it.take(200) }, "Motivo (obligatorio)", Modifier.fillMaxWidth().testTag("quitar-motivo"),
+                    placeholder = "Se puso por error en la venta #0012")
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ClientCredits.removeReasons.forEach { r ->
+                        com.vitrinapos.ui.components.FlatFilterChip(selected = note == r, onClick = { note = r }, label = { Text(r, fontWeight = FontWeight.SemiBold) },
+                            shape = RoundedCornerShape(50))
+                    }
+                }
+                Text("No sale dinero de la caja. Queda anotado en el historial del cliente y en la actividad, con tu nombre.",
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ex.warnSoft).padding(12.dp),
+                    color = ex.warn, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 17.sp)
+                Button(enabled = ok, onClick = {
+                    busy = true
+                    scope.launch {
+                        runCatching { app.repo.removeClientCredit(client.id, amount ?: 0, note) }
+                            .onSuccess { app.toast("Saldo quitado"); onDone() }
+                            .onFailure { busy = false; app.toast(it.message ?: "No se pudo guardar") }
+                    }
+                }, shape = RoundedCornerShape(12.dp), colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ex.danger, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("quitar-ok")) {
+                    com.vitrinapos.ui.components.SavingLabel("Quitar ${Money.format(amount?.takeIf { it > 0 && !tooMuch } ?: 0, sym)}", busy)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone, enabled = !busy) { Text("Cancelar") } },
+    )
 }
 
 /** "+ Dar saldo" (monto y motivo) o "Devolver en efectivo" (hasta lo que tiene; sale de la caja de este equipo). */
 @Composable
-private fun SaldoDialog(client: Client, balance: Long, cash: Boolean, onDone: () -> Unit) {
+internal fun SaldoDialog(client: Client, balance: Long, cash: Boolean, onDone: () -> Unit) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val scope = rememberSafeScope()

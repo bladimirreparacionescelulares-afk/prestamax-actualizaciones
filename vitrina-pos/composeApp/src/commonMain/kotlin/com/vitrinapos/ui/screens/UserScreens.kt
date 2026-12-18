@@ -69,6 +69,8 @@ import com.vitrinapos.data.whatsappNumber
 import com.vitrinapos.db.AppUser
 import com.vitrinapos.platform.rememberImagePicker
 import com.vitrinapos.ui.components.AppCard
+import com.vitrinapos.ui.components.ConfirmDialog
+import androidx.compose.ui.platform.testTag
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ScreenHeader
@@ -442,9 +444,8 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
         Divider()
         AccessRow("PIN", "Para entrar en este y otros equipos. Nunca se muestra.", "Cambiar PIN")
         Divider()
-        AccessRow("Activo", if (u.active == 1L) "Puede entrar con su PIN" else "No puede entrar", null) {
-            Pill(if (u.active == 1L) "Activo" else "Inactivo", if (u.active == 1L) AppTheme.extra.ok else AppTheme.extra.muted, MaterialTheme.colorScheme.surfaceContainer)
-        }
+        // Acceso a Vitrina (67): activo o desactivado, con "Desactivar usuario" / "Reactivar usuario".
+        UserActiveSection(app, u)
         // Liquidar (prestaciones) a quien sale de la empresa; si ya se liquidó, su recibo.
         val severed by produceState<com.vitrinapos.db.Severance?>(null, u.id, u.active) { value = app.repo.severanceOf(u.id) }
         if (app.can(Permission.USERS) && (u.active == 1L || severed != null) && u.id != app.repo.currentUser.value?.id) {
@@ -458,6 +459,7 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
                 Text(if (severed != null) "Ver" else "Liquidar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             }
         }
+        UserDeleteRow(app, u)
     }
     // Sucursales donde trabaja (solo si el negocio tiene más de una).
     val branchList = app.repo.branches.collectAsState().value.filter { it.active == 1L }
@@ -529,4 +531,115 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
         Text("Los cambios se aplican al momento, también en los otros equipos conectados.", fontSize = 12.sp, color = AppTheme.extra.muted)
     }
     if (editing) UserDialog(u, firstUser = false, users = users, onDismiss = { editing = false })
+}
+
+/**
+ * "Acceso a Vitrina": verde si entra con su PIN, gris si está desactivado; abajo "Desactivar usuario" (rojo, con su
+ * confirmación) o "Reactivar usuario" (verde). Nadie se desactiva a sí mismo ni al único administrador.
+ */
+@Composable
+private fun UserActiveSection(app: AppState, u: AppUser) {
+    val scope = rememberSafeScope()
+    val ex = AppTheme.extra
+    val on = u.active == 1L
+    var confirm by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val me = app.repo.currentUser.value?.id == u.id
+    val users = app.repo.users.collectAsState().value
+    val lastAdmin = u.role == Roles.ADMIN && users.none { it.id != u.id && com.vitrinapos.data.Hr.canEnter(it) && it.role == Roles.ADMIN }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(if (on) ex.okSoft.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, if (on) ex.ok.copy(alpha = 0.25f) else ex.line, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("usuario-acceso"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Acceso a Vitrina", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(if (on) "Puede entrar con su PIN" else "No puede entrar en ningún equipo", fontSize = 13.sp, color = ex.muted)
+        }
+        Pill(if (on) "Activo" else "Inactivo", if (on) ex.ok else ex.warn, if (on) ex.okSoft else ex.warnSoft)
+    }
+    if (!app.can(Permission.USERS)) return
+    fun set(active: Boolean) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching { app.repo.setUserActive(u.id, active) }
+                .onSuccess { app.toast(if (active) "${u.name} puede entrar otra vez" else "${u.name} ya no puede entrar") }
+                .onFailure { app.toast(cloudError(it)) }
+            busy = false
+        }
+    }
+    when {
+        on && me -> Text("No puedes desactivarte a ti mismo.", fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+        on && lastAdmin -> Text("Es el único administrador: crea otro antes de desactivarlo.", fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
+        on -> OutlinedButton(onClick = { confirm = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp).height(48.dp).testTag("usuario-desactivar"),
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, ex.danger.copy(alpha = 0.45f))) {
+            Text("Desactivar usuario", color = ex.danger, fontWeight = FontWeight.Bold)
+        }
+        else -> OutlinedButton(onClick = { set(true) }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp).height(48.dp).testTag("usuario-reactivar"),
+            shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, ex.ok.copy(alpha = 0.45f))) {
+            Text("Reactivar usuario", color = ex.ok, fontWeight = FontWeight.Bold)
+        }
+    }
+    if (confirm) DeactivateUserDialog(u.name, onDismiss = { confirm = false }) { confirm = false; set(false) }
+}
+
+/** "¿Desactivar a Ana Martínez?" con lo que pasa (y lo que no). */
+@Composable
+internal fun DeactivateUserDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val ex = AppTheme.extra
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Desactivar a $name?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("desactivar-dialogo")) {
+                Text("• No podrá entrar en ningún equipo.", fontSize = 15.sp)
+                Text("• Sale de las listas (vendedor, técnico, ponchador).", fontSize = 15.sp)
+                Text(androidx.compose.ui.text.buildAnnotatedString {
+                    append("• Sus ventas, cierres y comisiones ")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append("se quedan"); pop()
+                    append(".")
+                }, fontSize = 15.sp)
+                Text("• Puedes reactivar su acceso cuando quieras.", fontSize = 15.sp)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("desactivar-ok"),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ex.danger, contentColor = Color.White)) {
+                Text("Desactivar", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(12.dp)) { Text("Cancelar", fontWeight = FontWeight.Bold) } },
+    )
+}
+
+/** "Eliminar usuario": solo si nunca vendió, ni ponchó, ni hizo nada en Vitrina; si no, la nota de por qué no sale. */
+@Composable
+private fun UserDeleteRow(app: AppState, u: AppUser) {
+    if (!app.can(Permission.USERS)) return
+    val scope = rememberSafeScope()
+    val me = app.repo.currentUser.value?.id == u.id
+    val history by produceState<List<String>?>(null, u.id, u.name, u.active) { value = app.repo.userHistory(u.id) }
+    var confirm by remember { mutableStateOf(false) }
+    val h = history ?: return
+    Divider()
+    if (h.isEmpty() && !me) {
+        Row(Modifier.fillMaxWidth().clickable { confirm = true }.padding(vertical = 10.dp).testTag("usuario-eliminar"), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Eliminar usuario")
+                Text("Nunca hizo nada en Vitrina: se puede borrar del todo.", fontSize = 12.sp, color = AppTheme.extra.muted)
+            }
+            Text("Eliminar", color = AppTheme.extra.danger, fontWeight = FontWeight.SemiBold)
+        }
+    } else {
+        Text("\"Eliminar\" solo sale si nunca vendió, ni ponchó, ni hizo nada en Vitrina." + if (h.isNotEmpty()) " ${u.name} ya tiene ${com.vitrinapos.data.Bajas.list(h)}." else "",
+            fontSize = 12.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(vertical = 10.dp))
+    }
+    if (confirm) ConfirmDialog("¿Eliminar a ${u.name}?", "Nunca hizo nada en Vitrina, así que no se pierde ningún historial. Esto no se puede deshacer.", "Eliminar",
+        onConfirm = {
+            scope.launch {
+                runCatching { app.repo.deleteUser(u.id) }.onSuccess { app.toast("Usuario eliminado"); app.back() }.onFailure { app.toast(cloudError(it)) }
+            }
+        }, onDismiss = { confirm = false }, destructive = true)
 }

@@ -876,6 +876,35 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         run(Op.GiveClientCredit(clientId, amount, note.trim(), userName, deviceId, at = Time.now()))
     }
 
+    /** "Quitar saldo" a favor de un cliente (con su motivo): no toca la caja. */
+    suspend fun removeClientCredit(clientId: Long, amount: Long, note: String) {
+        run(Op.RemoveClientCredit(clientId, amount, note.trim(), userName, deviceId, at = Time.now()))
+    }
+
+    // ---------- Bajas (67): archivar clientes y desactivar o eliminar usuarios ----------
+
+    /** Archivar (o recuperar) un cliente. */
+    suspend fun setClientArchived(clientId: Long, archived: Boolean) { run(Op.SetClientArchived(clientId, archived)) }
+
+    /** Saldo a favor y deuda de un cliente: con alguno de los dos no se archiva ni se elimina. */
+    suspend fun clientBlock(clientId: Long): Bajas.ClientBlock = withContext(io) { clientBlockSync(clientId) }
+
+    /** Lo que el cliente ya tiene en Vitrina (vacío = se puede eliminar). */
+    suspend fun clientHistory(clientId: Long): List<String> = withContext(io) { clientHistorySync(clientId) }
+
+    /** Lo que el usuario ya hizo en Vitrina (vacío = se puede eliminar). */
+    suspend fun userHistory(userId: Long): List<String> = withContext(io) {
+        db.appUserQueries.selectById(userId).executeAsOneOrNull()?.let { userHistorySync(it) } ?: emptyList()
+    }
+
+    /** Desactivar o reactivar un usuario (su historial se queda). */
+    suspend fun setUserActive(userId: Long, active: Boolean) {
+        run(Op.SetUserActive(userId, active, userName, currentUser.value?.id))
+    }
+
+    /** Eliminar un usuario que nunca hizo nada en Vitrina. */
+    suspend fun deleteUser(userId: Long) { run(Op.DeleteUser(userId, currentUser.value?.id)) }
+
     /** "Devolver en efectivo" el saldo de un cliente: sale de la caja abierta de este equipo. */
     suspend fun cashOutClientCredit(clientId: Long, amount: Long, note: String = "") {
         run(Op.CashOutClientCredit(clientId, amount, note.trim(), deviceId, userName, at = Time.now()))
@@ -1160,10 +1189,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             op.consentNotes?.let { db.clientQueries.setConsent(op.consentAt ?: now, it.trim(), id) }
                         },
                     )
-                    is Op.DeleteClient -> {
-                        if (db.saleQueries.balanceOfClient(op.id).executeAsOne() > 0) throw RuleException("Este cliente tiene ventas a crédito pendientes: no se puede borrar")
-                        db.clientQueries.delete(op.id); JsonNull
-                    }
+                    // Eliminar solo a quien nunca compró nada (sin saldo ni deuda); lo demás se archiva (Bajas, 67).
+                    is Op.DeleteClient -> { deleteClientLocal(op); JsonNull }
+                    is Op.SetClientArchived -> { setClientArchivedLocal(op); JsonNull }
                     is Op.SaveSupplier -> JsonPrimitive(
                         if (op.id == null) {
                             db.supplierQueries.insert(op.name.trim(), op.contact.trim(), op.phone.trim(), op.email.trim(), op.docId.trim(), op.address.trim(), op.notes.trim(), now)
@@ -1209,6 +1237,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.ReceiveCreditPayment -> JsonPrimitive(receivePaymentLocal(op, now))
                     is Op.GiveClientCredit -> JsonPrimitive(giveCreditLocal(op, now))
                     is Op.CashOutClientCredit -> JsonPrimitive(cashOutCreditLocal(op, deviceTime(op.at, now)))
+                    is Op.RemoveClientCredit -> JsonPrimitive(removeCreditLocal(op, now))
+                    is Op.SetUserActive -> { setUserActiveLocal(op, now); JsonNull }
+                    is Op.DeleteUser -> { deleteUserLocal(op); JsonNull }
                     is Op.VoidCreditPayment -> { voidPaymentLocal(op, now); JsonNull }
                     is Op.VoidSale -> {
                         val sale = db.saleQueries.selectById(op.saleId).executeAsOneOrNull()
@@ -1635,6 +1666,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             db.appUserQueries.insert(op.name.trim(), op.pinHash ?: "", op.role, if (op.active) 1 else 0, now)
                             db.appUserQueries.lastId().executeAsOne()
                         } else {
+                            // No se puede dejar el negocio sin un administrador que entre.
+                            val old = db.appUserQueries.selectById(op.id).executeAsOneOrNull()
+                            if (old != null && old.role == Roles.ADMIN && Hr.canEnter(old) && (!op.active || op.role != Roles.ADMIN) &&
+                                db.appUserQueries.selectAll().executeAsList().none { it.id != old.id && Hr.canEnter(it) && it.role == Roles.ADMIN })
+                                throw RuleException("${old.name} es el único administrador: crea otro antes de quitarle el rol o desactivarlo")
                             db.appUserQueries.update(op.name.trim(), op.role, if (op.active) 1 else 0, op.id)
                             if (op.pinHash != null) db.appUserQueries.setPin(op.pinHash, op.id)
                             op.id
@@ -4024,6 +4060,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (keys.isEmpty()) null else "Cambió la configuración" to keys.map { settingLabel(it) }.distinct().joinToString(", ")
             }
             is Op.DeleteClient -> db.clientQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró un cliente" to it.name }
+            is Op.SetClientArchived -> db.clientQueries.selectById(op.id).executeAsOneOrNull()?.takeIf { (it.archived == 1L) != op.archived }
+                ?.let { (if (op.archived) "Archivó un cliente" else "Recuperó un cliente") to it.name }
+            is Op.RemoveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Quitó saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }
+            is Op.SetUserActive -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.takeIf { (it.active == 1L) != op.active }
+                ?.let { (if (op.active) "Reactivó un usuario" else "Desactivó un usuario") to join(it.name, Roles.label(it.role)) }
+            is Op.DeleteUser -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Eliminó un usuario" to join(it.name, Roles.label(it.role)) }
             is Op.UseSession -> db.spaQueries.packageById(op.packageId).executeAsOneOrNull()?.let { p ->
                 "Usó una sesión" to "${p.name} · ${db.clientQueries.selectById(p.clientId).executeAsOneOrNull()?.name ?: ""} · ${p.used + 1} de ${p.sessions}"
             }
@@ -6886,7 +6928,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Terapeutas: los de Configuración, o los usuarios activos (sin comisión) si no se han configurado. */
     fun therapists(): List<Therapist> {
         val listed = Therapists.parse(settings.value.spaTherapists)
-        return listed.ifEmpty { users.value.filter { it.active == 1L }.map { Therapist(it.name, 0) } }
+        // Un terapeuta que es un usuario desactivado no sale para elegir (Bajas, 67).
+        return Bajas.withoutInactive(listed, users.value) { it.name }.ifEmpty { users.value.filter { it.active == 1L }.map { Therapist(it.name, 0) } }
     }
 
     /** Sesiones y comisiones de cada terapeuta entre [from] y [to]. */
@@ -8171,6 +8214,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val key = "u" + user.id
         // Recursos Humanos: un empleado sin entrada al programa nunca entra (no tiene PIN).
         if (user.usesApp == 0L) return if (final) registerPinFailure(key) else PinResult.Wrong(5)
+        // Desactivado (Bajas, 67): con su PIN correcto tampoco entra (se mira la copia más nueva del usuario).
+        val fresh = db.appUserQueries.selectById(user.id).executeAsOneOrNull() ?: user
+        if (fresh.active != 1L) return PinResult.Wrong(5)
         pinLockedUntil(key).takeIf { it > 0 }?.let { return PinResult.Locked(it) }
         if (checkPin(user, pin)) {
             metaPut(failKey(key), "0:0")

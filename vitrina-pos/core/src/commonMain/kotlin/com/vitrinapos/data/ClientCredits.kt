@@ -19,6 +19,11 @@ object ClientCredits {
     const val USED = "USADO"
     const val CASH = "EFECTIVO"
     const val RESTORE = "ANULACION"
+    /** "Quitar saldo": se puso por error, se le devolvió por fuera, venció… No sale dinero de la caja. */
+    const val REMOVED = "QUITADO"
+
+    /** Motivos rápidos de "Quitar saldo". */
+    val removeReasons = listOf("Se puso por error", "Se le devolvió por fuera", "Venció")
 
     /** La marca de los movimientos de caja del saldo a favor (cashMove.ref). */
     const val CASH_REF = "saldo"
@@ -30,6 +35,7 @@ object ClientCredits {
         USED -> "Usado"
         CASH -> "Devuelto en efectivo"
         RESTORE -> "Vuelve a su saldo"
+        REMOVED -> "Quitado"
         else -> kind
     }
 
@@ -78,7 +84,7 @@ internal fun Repository.addClientCredit(
     db.clientCreditQueries.insert(clientId, amount, kind, saleId, saleNumber, note.trim().take(200), after, user.take(60), device.take(80), at)
     val id = db.clientCreditQueries.lastId().executeAsOne()
     // Lo que pasa al cobrar o devolver queda también en la actividad ("Dar saldo" y "Devolver en efectivo" ya se anotan con su operación).
-    if (kind != ClientCredits.GIVEN && kind != ClientCredits.CASH) {
+    if (kind != ClientCredits.GIVEN && kind != ClientCredits.CASH && kind != ClientCredits.REMOVED) {
         val sym = currentSettings().currencySymbol
         val who = db.clientQueries.selectById(clientId).executeAsOneOrNull()?.name.orEmpty()
         val action = when (kind) {
@@ -109,6 +115,17 @@ internal fun Repository.giveCreditLocal(op: Op.GiveClientCredit, now: Long): Lon
     if (op.amount <= 0) throw RuleException("El monto debe ser mayor que cero")
     if (op.note.isBlank()) throw RuleException("Escribe el motivo")
     return addClientCredit(op.clientId, op.amount, ClientCredits.GIVEN, null, null, op.note, op.user, op.deviceId, now)
+}
+
+/**
+ * "Quitar saldo": sale del saldo del cliente sin tocar la caja (nunca más de lo que tiene) y con su motivo, que queda en
+ * el historial del cliente y en la actividad con el nombre de quien lo quitó.
+ */
+internal fun Repository.removeCreditLocal(op: Op.RemoveClientCredit, now: Long): Long {
+    if (op.amount <= 0) throw RuleException("El monto debe ser mayor que cero")
+    if (op.note.isBlank()) throw RuleException("Escribe el motivo")
+    db.clientQueries.selectById(op.clientId).executeAsOneOrNull() ?: throw RuleException("Ese cliente no existe")
+    return addClientCredit(op.clientId, -op.amount, ClientCredits.REMOVED, null, null, op.note, op.user, op.deviceId, now)
 }
 
 /** "Devolver en efectivo": sale del saldo del cliente y de la caja abierta de este equipo (como un retiro). */

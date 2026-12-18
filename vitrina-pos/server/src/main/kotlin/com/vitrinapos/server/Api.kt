@@ -388,11 +388,21 @@ class VitrinaServer(
         runCatching { tenants.use(businessId) { it.applyLocal(Op.SaveSettings(mapOf(key to "true")), "Administración", "Nube") } }
     }
 
-    /** Los negocios de la cuenta, para elegir con cuál trabajar. */
+    /**
+     * Negocios donde la cuenta trabaja como empleado (negocio → usuario), solo si su usuario sigue activo y entra al
+     * programa: a un empleado desactivado su correo no le abre el negocio en ningún equipo.
+     */
+    fun activeMemberships(accountId: Long): Map<Long, Long> = control.memberships(accountId).filter { (biz, user) -> memberCanEnter(biz, user) }
+
+    /** El usuario de un empleado con correo puede entrar (existe, está activo y usa el programa). */
+    fun memberCanEnter(businessId: Long, userId: Long): Boolean = runCatching {
+        tenants.repo(businessId).db.appUserQueries.selectById(userId).executeAsOneOrNull()?.let { com.vitrinapos.data.Hr.canEnter(it) } == true
+    }.getOrDefault(false)
+
     /** Los negocios de la cuenta: los suyos (dueño) y donde trabaja como empleado. */
     fun businessChoices(acc: Account): List<BusinessChoice> {
         val own = control.businessesOf(acc.id)
-        val member = control.memberships(acc.id).keys.filter { id -> own.none { it.id == id } }.mapNotNull { control.business(it) }
+        val member = activeMemberships(acc.id).keys.filter { id -> own.none { it.id == id } }.mapNotNull { control.business(it) }
         return (own.map { it to "Dueño" } + member.map { it to "Empleado" }).map { (b, role) ->
             val e = entitlements(b.id)
             BusinessChoice(b.id, b.name, e.planName, e.state, control.activeDeviceCount(b.id), role = role)
@@ -405,7 +415,7 @@ class VitrinaServer(
      */
     fun accessibleBusiness(acc: Account, requested: Long?): Pair<Business, Long?> {
         val own = control.businessesOf(acc.id)
-        val member = control.memberships(acc.id)
+        val member = activeMemberships(acc.id)
         requested?.let { id ->
             own.firstOrNull { it.id == id }?.let { return it to null }
             member[id]?.let { u -> return (control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "El negocio no existe")) to u }
@@ -874,6 +884,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 val r = call.receive<TokenRequest>()
                 val (d, hash) = s.control.deviceSecretHash(r.deviceId) ?: throw ApiError(HttpStatusCode.Unauthorized, "Este equipo no está autorizado")
                 if (d.revoked || !Secure.same(Secure.sha256(r.deviceSecret), hash)) throw ApiError(HttpStatusCode.Unauthorized, "Este equipo ya no tiene acceso")
+                // El celular de un empleado desactivado no trabaja (si lo reactivan, vuelve a funcionar sin hacer nada).
+                d.memberUserId?.let { m -> if (!s.memberCanEnter(d.businessId, m)) throw ApiError(HttpStatusCode.Unauthorized, "Tu usuario en este negocio está desactivado. Pídele al administrador que te reactive.") }
                 // La versión de la app de este equipo (la dice en cada llamada): el panel cuenta los equipos por versión.
                 s.control.touchDevice(d.id, com.vitrinapos.data.MinVersion.fromUserAgent(call.request.header("User-Agent")))
                 val exp = System.currentTimeMillis() + VitrinaServer.DEVICE_TTL
@@ -991,6 +1003,10 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 if (op is Op.SaveUser && op.id == null && op.active && ent.maxUsers > 0 && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios activos")
+                // Reactivar a un usuario que entra al programa cuenta como uno más del plan.
+                if (op is Op.SetUserActive && op.active && ent.maxUsers > 0 && active.none { it.id == op.id } && active.size >= ent.maxUsers &&
+                    repo.db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.usesApp == 1L)
+                    throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios activos: desactiva otro o cambia de plan para reactivarlo")
                 // Recursos Humanos: dar entrada al programa a un empleado cuenta como un usuario más del plan.
                 if (op is Op.SaveEmployee && op.e.usesApp && op.e.active && ent.maxUsers > 0 && active.none { it.id == op.e.id } && active.size >= ent.maxUsers)
                     throw ApiError(HttpStatusCode.Forbidden, "Tu plan permite ${ent.maxUsers} usuarios que entran al programa. Puedes registrarlo sin entrada al programa.")
@@ -1027,6 +1043,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 }
                 // Recursos Humanos: al pagar la nómina, cada empleado con correo recibe su volante (sin que haya que hacer nada más).
                 if (op is Op.PayPayroll && !repeated) runCatching { s.sendPayslips(biz, repo, op) }
+                // Un usuario eliminado ya no tiene acceso con su correo ni sus celulares.
+                if (op is Op.DeleteUser && !repeated) runCatching { s.control.revokeMember(biz, op.id) }
                 call.respond(ApiResponse(result = result, last = repo.maxSeq(), orphanEncf = if (repeated) repo.voidOrphan(op) else ""))
             }
             get("/cambios") {

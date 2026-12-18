@@ -20,6 +20,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -77,9 +84,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun ClientsScreen() {
     val app = LocalAppState.current
-    val clients by app.repo.clients.collectAsState()
+    val all by app.repo.clients.collectAsState()
     val recent by app.repo.recentSales.collectAsState()
     var query by remember { mutableStateOf("") }
+    // Archivados (67): no salen en la lista; "Ver archivados" los muestra para recuperarlos.
+    var showArchived by remember { mutableStateOf(false) }
+    val archived = all.filter { it.archived == 1L }
+    if (archived.isEmpty() && showArchived) showArchived = false
+    val clients = if (showArchived) archived else all.filter { it.archived == 0L }
     val list = clients.filter { c -> query.isBlank() || listOf(c.name, c.phone, c.docId, c.email).any { it.contains(query.trim(), true) } }
     // Resumen de compras por cliente (ventas recientes)
     val byClient = recent.filter { it.status == SaleStatus.OK && it.clientId != null }.groupBy { it.clientId }
@@ -88,8 +100,17 @@ fun ClientsScreen() {
     val owed = balances.values.sum()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Clientes", subtitle = "${clients.size} registrados" + if (owed > 0) " · les debes ${Money.format(owed, app.settings.currencySymbol)} en saldo a favor" else "",
+            if (showArchived) ScreenHeader("Clientes archivados", subtitle = "${archived.size} archivados · no salen al buscar en Vender", onBack = { showArchived = false })
+            else ScreenHeader("Clientes", subtitle = "${clients.size} registrados" + if (owed > 0) " · les debes ${Money.format(owed, app.settings.currencySymbol)} en saldo a favor" else "",
                 onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
+            if (!showArchived && archived.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Archive, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 4.dp).width(16.dp))
+                Text("Ver archivados (${archived.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showArchived = true; query = "" }.padding(horizontal = 2.dp, vertical = 2.dp)
+                        .testTag("ver-archivados"))
+            }
+            if (showArchived) Text("Un archivado no sale al buscar en Vender ni al elegir cliente; sus ventas siguen con su nombre. Tócalo para recuperarlo.",
+                fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
             SearchBox(query, { query = it }, "Buscar por nombre, teléfono o documento", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             if (clients.isEmpty()) {
                 EmptyState(Icons.Rounded.People, "Sin clientes todavía", "Registra a tus clientes para ver lo que compran y enviarles cotizaciones.")
@@ -106,7 +127,7 @@ fun ClientsScreen() {
                 }
             }
         }
-        ExtendedFloatingActionButton(
+        if (!showArchived) ExtendedFloatingActionButton(
             onClick = { app.open(Screen.ClientForm()) },
             containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta, shape = RoundedCornerShape(18.dp),
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -145,6 +166,8 @@ fun ClientFormScreen(id: Long?) {
     var birthday by remember { mutableStateOf("") }
     var showErrors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Eliminar (67): solo quien nunca compró nada, sin saldo a favor ni deuda; lo demás se archiva desde su ficha.
+    var deleteCheck by remember { mutableStateOf<ClientDeleteCheck?>(null) }
     LaunchedEffect(id) {
         if (id != null) app.repo.clientById(id)?.let { c ->
             name = c.name; phone = c.phone; email = c.email; docId = c.docId; address = c.address; notes = c.notes; health = c.healthNotes; birthday = com.vitrinapos.data.Birthday.input(c.birthday)
@@ -163,7 +186,9 @@ fun ClientFormScreen(id: Long?) {
             app.back()
         }
     }
-    FormScaffold(if (id == null) "Nuevo cliente" else "Editar cliente", onSave = ::save, onDelete = if (id != null && app.can(com.vitrinapos.data.Permission.DELETE_RECORDS)) ({ confirmDelete = true }) else null) {
+    FormScaffold(if (id == null) "Nuevo cliente" else "Editar cliente", onSave = ::save, onDelete = if (id != null && app.can(com.vitrinapos.data.Permission.DELETE_RECORDS)) ({
+        scope.launch { deleteCheck = clientDeleteCheck(app, id); confirmDelete = true }
+    }) else null) {
         TextInput(name, { name = it }, "Nombre *", error = if (showErrors && name.isBlank()) "Escribe el nombre" else null)
         TextInput(phone, { phone = it }, "Teléfono", keyboard = KeyboardType.Phone)
         val taxCheck = com.vitrinapos.fiscal.TaxId.check(docId)
@@ -183,11 +208,79 @@ fun ClientFormScreen(id: Long?) {
             Text("Se muestran al terapeuta antes de cada sesión.", fontSize = 12.sp, color = AppTheme.extra.muted)
         }
     }
-    if (confirmDelete && id != null) {
-        ConfirmDialog("Eliminar cliente", "Se borra \"$name\". Sus ventas anteriores se conservan con su nombre.", "Eliminar",
-            onConfirm = { scope.launch { app.repo.deleteClient(id); app.toast("Cliente eliminado"); while (app.stack.isNotEmpty() && app.stack.last() !is Screen.Clients) app.stack.removeAt(app.stack.lastIndex) } },
-            onDismiss = { confirmDelete = false }, destructive = true)
+    val check = deleteCheck
+    if (confirmDelete && id != null && check != null) {
+        val c = app.repo.clients.collectAsState().value.firstOrNull { it.id == id }
+        when {
+            c != null && check.block.blocked -> ClientBlockedDialog(c, check.block, deleting = true, onDismiss = { confirmDelete = false })
+            check.history.isNotEmpty() -> androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("No se puede eliminar") },
+                text = { Text("\"$name\" ya tiene ${com.vitrinapos.data.Bajas.list(check.history)}. Archívalo desde su ficha (⋮): sale de las listas y sus ventas se quedan con su nombre.") },
+                confirmButton = { TextButton(onClick = { confirmDelete = false }) { Text("Entendido") } },
+            )
+            else -> ConfirmDialog("Eliminar cliente", "Se borra \"$name\". Nunca compró nada, así que no se pierde ningún historial.", "Eliminar",
+                onConfirm = { scope.launch { runCatching { app.repo.deleteClient(id) }.onSuccess { app.toast("Cliente eliminado"); while (app.stack.isNotEmpty() && app.stack.last() !is Screen.Clients) app.stack.removeAt(app.stack.lastIndex) }
+                    .onFailure { app.toast(it.message ?: "No se pudo eliminar") } } },
+                onDismiss = { confirmDelete = false }, destructive = true)
+        }
     }
+}
+
+/** Lo que se revisa antes de archivar o eliminar un cliente: saldo y deuda (lo bloquean) y su historial (eliminar o archivar). */
+internal data class ClientDeleteCheck(val block: com.vitrinapos.data.Bajas.ClientBlock, val history: List<String>)
+
+internal suspend fun clientDeleteCheck(app: com.vitrinapos.AppState, id: Long) = ClientDeleteCheck(app.repo.clientBlock(id), app.repo.clientHistory(id))
+
+/**
+ * "No se puede archivar todavía": con saldo a favor, primero se devuelve en efectivo o se quita; con ventas a crédito
+ * pendientes, primero se cobra.
+ */
+@Composable
+internal fun ClientBlockedDialog(client: Client, block: com.vitrinapos.data.Bajas.ClientBlock, deleting: Boolean, onDismiss: () -> Unit,
+                                 onCashOut: (() -> Unit)? = null, onRemove: (() -> Unit)? = null, onCollect: (() -> Unit)? = null) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val first = client.name.trim().substringBefore(' ')
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (deleting) "No se puede eliminar todavía" else "No se puede archivar todavía") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("cliente-bloqueado")) {
+                if (block.credit > 0) {
+                    Text(androidx.compose.ui.text.buildAnnotatedString {
+                        append("$first tiene ")
+                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append("${Money.format(block.credit, sym)} de saldo a favor"); pop()
+                        append(". Antes, devuélveselo o quítalo:")
+                    }, fontSize = 15.sp, lineHeight = 21.sp)
+                    if (onCashOut != null && onRemove != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = onCashOut, modifier = Modifier.weight(1f).height(48.dp).testTag("bloqueo-devolver"), shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("Devolver en efectivo", fontWeight = FontWeight.Bold, color = AppTheme.extra.ok, maxLines = 2, lineHeight = 16.sp, fontSize = 14.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                        OutlinedButton(onClick = onRemove, modifier = Modifier.weight(1f).height(48.dp).testTag("bloqueo-quitar"), shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("Quitar saldo", fontWeight = FontWeight.Bold, color = AppTheme.extra.ok, maxLines = 1, fontSize = 14.sp)
+                        }
+                    }
+                }
+                if (block.debt > 0) {
+                    Text(androidx.compose.ui.text.buildAnnotatedString {
+                        append("$first debe ")
+                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append("${Money.format(block.debt, sym)} en ventas a crédito"); pop()
+                        append(". Primero se cobra.")
+                    }, fontSize = 15.sp, lineHeight = 21.sp)
+                    if (onCollect != null) OutlinedButton(onClick = onCollect, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                        Text("Cobrar", fontWeight = FontWeight.Bold, color = AppTheme.extra.ok)
+                    }
+                }
+                if (block.debt == 0L) Text("Lo mismo si debe ventas a crédito: primero se cobra.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                if (onCashOut == null) Text("Hazlo desde su ficha (Clientes → ${client.name}).", fontSize = 13.sp, color = AppTheme.extra.muted)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
 }
 
 @Composable
@@ -221,20 +314,84 @@ fun ClientDetailScreen(id: Long) {
     val client = clients.firstOrNull { it.id == id }
     val sales by produceState(emptyList<Sale>(), id, client) { value = app.repo.salesByClient(id) }
     var shownSales by remember(id) { mutableStateOf(50) }
+    val scope = com.vitrinapos.ui.components.rememberSafeScope()
+    // Menú ⋮ (67): Editar, Archivar o Recuperar y Eliminar (solo si nunca compró nada).
+    var menu by remember { mutableStateOf(false) }
+    var blocked by remember { mutableStateOf<com.vitrinapos.data.Bajas.ClientBlock?>(null) }
+    var confirmArchive by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var cashOut by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val history by produceState<List<String>?>(null, id, client, sales.size) { value = app.repo.clientHistory(id) }
     if (client == null) {
         Column { ScreenHeader("Cliente", onBack = { app.back() }) }
         return
     }
     val ok = sales.filter { it.status == SaleStatus.OK }
     val s = app.settings
+    val canDelete = app.can(com.vitrinapos.data.Permission.DELETE_RECORDS)
+    val isArchived = client.archived == 1L
+    fun archive() = scope.launch {
+        val b = app.repo.clientBlock(id)
+        if (b.blocked) blocked = b else confirmArchive = true
+    }
+    fun recover() = scope.launch {
+        runCatching { app.repo.setClientArchived(id, false) }.onSuccess { app.toast("Cliente recuperado") }.onFailure { app.toast(it.message ?: "No se pudo recuperar") }
+    }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(client.name, subtitle = client.phone.ifBlank { null }, onBack = { app.back() }) {
-            SquareIconButton(Icons.Rounded.Edit, "Editar") { app.open(Screen.ClientForm(id)) }
+        ScreenHeader(client.name, subtitle = listOf(client.phone, when (ok.size) { 0 -> ""; 1 -> "1 compra"; else -> "${ok.size} compras" })
+            .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null }, onBack = { app.back() }) {
+            Box(Modifier.testTag("cliente-menu")) {
+                SquareIconButton(Icons.Rounded.MoreVert, "Más opciones") { menu = true }
+                androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }, modifier = Modifier.widthIn(min = 260.dp)) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Editar") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                        onClick = { menu = false; app.open(Screen.ClientForm(id)) })
+                    if (canDelete || (isArchived && app.can(com.vitrinapos.data.Permission.CLIENTS))) {
+                        HorizontalDivider(color = AppTheme.extra.line)
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(if (isArchived) "Recuperar cliente" else "Archivar cliente") },
+                            leadingIcon = { Icon(if (isArchived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, null) },
+                            onClick = { menu = false; if (isArchived) recover() else archive() },
+                        )
+                    }
+                    if (canDelete) {
+                        HorizontalDivider(color = AppTheme.extra.line)
+                        val free = history?.isEmpty() == true
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Eliminar", Modifier.weight(1f))
+                                    if (!free && history != null) Text("(tiene ${history!!.first()})", fontSize = 13.sp, color = AppTheme.extra.muted)
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                            enabled = free,
+                            onClick = {
+                                menu = false
+                                scope.launch { val b = app.repo.clientBlock(id); if (b.blocked) blocked = b else confirmDelete = true }
+                            },
+                        )
+                    }
+                }
+            }
         }
         LazyColumn(
             Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            state = listState,
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isArchived) item {
+                AppCard(color = AppTheme.extra.warnSoft) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Cliente archivado", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
+                            Text("No sale en Clientes ni al elegir cliente en Vender. Sus ventas siguen con su nombre.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                        }
+                        if (app.can(com.vitrinapos.data.Permission.CLIENTS) || canDelete) TextButton(onClick = { recover() }) { Text("Recuperar", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard("Compras", ok.size.toString(), Modifier.weight(1f))
@@ -262,7 +419,7 @@ fun ClientDetailScreen(id: Long) {
             }
             item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientSaldoSection(client) } }
             item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientSpaSection(client) } }
-            item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientCreditSection(client) } }
+            item(key = "credito") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientCreditSection(client) } }
             val clientQuotes = quotes.filter { it.clientId == id }
             if (clientQuotes.isNotEmpty()) {
                 item { SectionTitle("Cotizaciones") }
@@ -286,6 +443,34 @@ fun ClientDetailScreen(id: Long) {
             }
         }
     }
+    blocked?.let { b ->
+        ClientBlockedDialog(client, b, deleting = false, onDismiss = { blocked = null },
+            onCashOut = { blocked = null; cashOut = true }, onRemove = { blocked = null; remove = true },
+            onCollect = {
+                blocked = null
+                scope.launch {
+                    val i = listState.layoutInfo.totalItemsCount
+                    if (i > 0) listState.animateScrollToItem((if (isArchived) 6 else 5).coerceAtMost(i - 1))
+                }
+            })
+    }
+    val balance by produceState(0L, client.id, cashOut, remove) { value = app.repo.clientCreditBalance(client.id) }
+    if (cashOut) SaldoDialog(client, balance, cash = true) { cashOut = false }
+    if (remove) RemoveSaldoDialog(client, balance) { remove = false }
+    if (confirmArchive) ConfirmDialog("¿Archivar a ${client.name}?",
+        "Ya no sale en Clientes, al elegir cliente en Vender ni en las búsquedas. Sus ventas siguen con su nombre. Lo puedes recuperar en Clientes → Ver archivados.",
+        "Archivar", onConfirm = {
+            scope.launch {
+                runCatching { app.repo.setClientArchived(id, true) }.onSuccess { app.toast("Cliente archivado"); app.back() }
+                    .onFailure { app.toast(it.message ?: "No se pudo archivar") }
+            }
+        }, onDismiss = { confirmArchive = false })
+    if (confirmDelete) ConfirmDialog("¿Eliminar a ${client.name}?", "Nunca compró nada, así que no se pierde ningún historial. Esto no se puede deshacer.", "Eliminar",
+        onConfirm = {
+            scope.launch {
+                runCatching { app.repo.deleteClient(id) }.onSuccess { app.toast("Cliente eliminado"); app.back() }.onFailure { app.toast(it.message ?: "No se pudo eliminar") }
+            }
+        }, onDismiss = { confirmDelete = false }, destructive = true)
 }
 
 @Composable

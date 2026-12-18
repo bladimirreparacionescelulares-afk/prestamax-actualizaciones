@@ -95,6 +95,13 @@ sealed class Op {
     @Serializable @SerialName("clientDel")
     data class DeleteClient(val id: Long) : Op()
 
+    /**
+     * Archivar un cliente (o recuperarlo): no sale en Clientes, al elegir cliente en Vender ni en las búsquedas; sus ventas
+     * siguen con su nombre. No se archiva con saldo a favor ni con ventas a crédito pendientes.
+     */
+    @Serializable @SerialName("clientArchive")
+    data class SetClientArchived(val id: Long, val archived: Boolean) : Op()
+
     @Serializable @SerialName("supplier")
     data class SaveSupplier(
         val id: Long?, val name: String, val contact: String, val phone: String, val email: String,
@@ -556,6 +563,13 @@ sealed class Op {
     data class GiveClientCredit(val clientId: Long, val amount: Long, val note: String, val user: String = "", val deviceId: String = "", val at: Long? = null) : Op()
 
     /**
+     * Saldo a favor: "Quitar saldo" (se puso por error, se le devolvió por fuera, venció…). No sale dinero de la caja; el
+     * motivo es obligatorio y nunca se quita más de lo que tiene. Devuelve el id del movimiento.
+     */
+    @Serializable @SerialName("clientCreditRemove")
+    data class RemoveClientCredit(val clientId: Long, val amount: Long, val note: String, val user: String = "", val deviceId: String = "", val at: Long? = null) : Op()
+
+    /**
      * Saldo a favor: "Devolver en efectivo" (hasta lo que tiene). Sale de la caja abierta de este equipo como un retiro y
      * se ve en el cierre como "Saldo a favor devuelto". Devuelve el id del movimiento.
      */
@@ -873,6 +887,17 @@ sealed class Op {
     @Serializable @SerialName("user")
     data class SaveUser(val id: Long?, val name: String, val pinHash: String?, val role: String, val active: Boolean) : Op()
 
+    /**
+     * Desactivar un usuario (o reactivarlo): no entra en ningún equipo ni sale en las listas; su historial se queda.
+     * [byId]: quien lo hace (lo pone el principal o la nube): nadie se desactiva a sí mismo.
+     */
+    @Serializable @SerialName("userActive")
+    data class SetUserActive(val id: Long, val active: Boolean, val by: String = "", val byId: Long? = null) : Op()
+
+    /** Eliminar un usuario que nunca hizo nada en Vitrina (sin ventas, ponches, cajas, actividad…). */
+    @Serializable @SerialName("userDel")
+    data class DeleteUser(val id: Long, val byId: Long? = null) : Op()
+
     /** Ponchar: entrada, almuerzo, vuelta o salida (con la hora del equipo, por si estaba sin internet). */
     @Serializable @SerialName("clock")
     data class ClockPunch(val userId: Long, val kind: String, val at: Long, val device: String = "") : Op()
@@ -1139,7 +1164,7 @@ enum class Permission(val title: String, val detail: String) {
     ORDER_PREPARE("Preparar pedidos", "Armar el pedido y enviarlo a la caja (Vender y cobrar en caja)"),
     ORDER_CHARGE("Cobrar pedidos", "Ver los pedidos por cobrar, cobrarlos, llamarlos y anularlos"),
     ORDER_DELIVER("Entregar pedidos", "Despacho: marcar como entregados los pedidos pagados"),
-    CLIENT_CREDIT("Saldo a favor de clientes", "Dar saldo a un cliente y devolverle su saldo en efectivo"),
+    CLIENT_CREDIT("Saldo a favor de clientes", "Dar saldo a un cliente, devolverle su saldo en efectivo o quitárselo"),
 }
 
 object Permissions {

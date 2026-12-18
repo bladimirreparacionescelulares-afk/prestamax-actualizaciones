@@ -20,6 +20,8 @@ object OpRules {
         is Op.CreateInsuranceClaim, is Op.PayInsuranceClaim, is Op.VoidInsuranceClaim -> listOf(Permission.REPORTS)
         is Op.SaveCategory, is Op.SaveProduct, is Op.AddProductCode -> listOf(Permission.CATALOG_EDIT)
         is Op.DeleteCategory, is Op.DeleteProduct, is Op.DeleteClient, is Op.DeleteSupplier, is Op.DeleteQuote -> listOf(Permission.DELETE_RECORDS)
+        // Archivar un cliente es como borrarlo (sale de las listas): "Borrar registros". Recuperarlo, de quien registra clientes.
+        is Op.SetClientArchived -> if (op.archived) listOf(Permission.DELETE_RECORDS) else listOf(Permission.CLIENTS, Permission.DELETE_RECORDS)
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
         is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductPrices, is Op.SetProductPhotos -> listOf(Permission.CATALOG_EDIT)
         // Editar en hoja: cada parte con su permiso (los productos, las existencias y el costo; ver deny).
@@ -57,7 +59,7 @@ object OpRules {
         is Op.RegisterStation -> null
         is Op.ReceiveCreditPayment -> listOf(Permission.COLLECT)
         // Saldo a favor: darlo y devolverlo en efectivo es de quien tiene "Saldo a favor de clientes" (usarlo al cobrar, de quien vende).
-        is Op.GiveClientCredit, is Op.CashOutClientCredit -> listOf(Permission.CLIENT_CREDIT)
+        is Op.GiveClientCredit, is Op.CashOutClientCredit, is Op.RemoveClientCredit -> listOf(Permission.CLIENT_CREDIT)
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
@@ -80,6 +82,8 @@ object OpRules {
         // Un equipo solo libera sus propios números (se le pone su equipo al recibirla).
         is Op.ReleaseFiscalBlocks -> null
         is Op.SetUserPermissions, is Op.SaveUser, is Op.SetUserBranches -> listOf(Permission.USERS)
+        // Desactivar, reactivar y eliminar usuarios: "Usuarios y permisos".
+        is Op.SetUserActive, is Op.DeleteUser -> listOf(Permission.USERS)
         // Recursos Humanos (59): cada parte con su permiso; "Usuarios y permisos" sigue pudiéndolo todo (como antes).
         is Op.SetUserProfile, is Op.ClockFix -> listOf(Permission.HR_STAFF, Permission.USERS)
         is Op.SaveVacation -> listOf(Permission.HR_LEAVE, Permission.USERS)
@@ -193,6 +197,9 @@ object OpRules {
             is Op.CashMove -> op.copy(user = name, deviceId = deviceId)
             is Op.GiveClientCredit -> op.copy(user = name, deviceId = deviceId)
             is Op.CashOutClientCredit -> op.copy(user = name, deviceId = deviceId)
+            is Op.RemoveClientCredit -> op.copy(user = name, deviceId = deviceId)
+            is Op.SetUserActive -> op.copy(by = name, byId = id)
+            is Op.DeleteUser -> op.copy(byId = id)
             is Op.VoidSale -> op.copy(user = name, deviceId = deviceId)
             is Op.ReceiveCreditPayment -> op.copy(user = name, deviceId = deviceId)
             is Op.UseSession -> op.copy(user = name, deviceId = deviceId)

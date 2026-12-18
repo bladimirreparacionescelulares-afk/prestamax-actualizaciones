@@ -526,7 +526,7 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
     var role by remember { mutableStateOf(existing?.role ?: if (firstUser) Roles.ADMIN else Roles.SELLER) }
     var pin by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
-    var active by remember { mutableStateOf(existing?.active != 0L) }
+    val active = existing?.active != 0L
     val otherAdmins = users.count { it.active == 1L && it.role == Roles.ADMIN && it.id != existing?.id }
     val lastAdmin = existing != null && existing.role == Roles.ADMIN && otherAdmins == 0
     val pinOk = if (existing == null) pin.length in 4..8 else pin.isEmpty() || pin.length in 4..8
@@ -559,12 +559,7 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
                     keyboard = KeyboardType.NumberPassword,
                     error = if (pinTaken) "Otro usuario ya usa ese PIN" else null,
                 )
-                if (existing != null && !lastAdmin) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Activo", Modifier.weight(1f))
-                        Switch(active, { active = it })
-                    }
-                }
+                // Desactivar o reactivar: en su ficha, "Acceso a Vitrina" (con su confirmación).
             }
         },
         confirmButton = {

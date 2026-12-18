@@ -14,7 +14,9 @@ CREATE TABLE client (
   -- Cumpleaños (MM-DD) y consentimiento firmado con las respuestas del cuestionario de salud.
   birthday TEXT NOT NULL DEFAULT '',
   consentAt INTEGER,
-  consentNotes TEXT NOT NULL DEFAULT ''
+  consentNotes TEXT NOT NULL DEFAULT '',
+  -- Bajas (67): 1 = archivado (no sale en las listas ni al elegir cliente; se puede recuperar).
+  archived INTEGER NOT NULL DEFAULT 0
 );
 
 selectAll:
@@ -46,6 +48,9 @@ UPDATE client SET creditLimit = ? WHERE id = ?;
 
 delete:
 DELETE FROM client WHERE id = ?;
+
+setArchived:
+UPDATE client SET archived = ? WHERE id = ?;
 
 lastId:
 SELECT last_insert_rowid();

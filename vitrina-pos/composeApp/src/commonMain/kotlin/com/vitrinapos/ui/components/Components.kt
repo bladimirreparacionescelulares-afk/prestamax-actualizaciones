@@ -665,8 +665,9 @@ fun ClientPickerDialog(clients: List<Client>, onPick: (Client?) -> Unit, onNew: 
                 }
             }
         }
+        // Los archivados (67) no salen al elegir cliente.
         val list = clients.filter { c ->
-            q.isBlank() || listOf(c.name, c.phone, c.docId).any { it.contains(q.trim(), ignoreCase = true) }
+            c.archived == 0L && (q.isBlank() || listOf(c.name, c.phone, c.docId).any { it.contains(q.trim(), ignoreCase = true) })
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(list, key = { it.id }) { c ->
