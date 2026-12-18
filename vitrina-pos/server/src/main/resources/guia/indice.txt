@@ -58,7 +58,7 @@ fecha = Diciembre 2026
 - 4.13-editar-en-hoja.md
 - 4.14-pedido-sugerido.md
 
-5 | #b86e00 | Báscula y venta por peso | conectar, pesar, etiquetas
+5 | #b86e00 | Báscula y carnicería | conectar, pesar, etiquetas, carnicería
 - 5.1-productos-por-peso.md
 - 5.2-etiquetas-de-bascula.md
 - 5.3-bascula-conectada.md

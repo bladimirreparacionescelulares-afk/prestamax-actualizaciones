@@ -197,14 +197,18 @@ object Guia {
 """)
         sb.append("<div class=\"marco\">")
         if (!print) {
+            // Índice de la izquierda por partes: cada parte es un título con su número de color y se abre con un toque;
+            // sus secciones van debajo, más pequeñas, con una línea guía. Sin JavaScript salen todas abiertas.
             sb.append("<nav class=\"lateral\" aria-label=\"Contenido\"><a class=\"arriba\" href=\"#contenido\">Contenido</a>")
             parts.forEach { p ->
-                sb.append("<div class=\"lp${if (p.soon) " pronto" else ""}\" style=\"--c:${c(p)}\"><a href=\"${if (p.soon) "#contenido" else "#parte-${p.n}"}\"><i>${p.n}</i>${esc(p.title)}</a>")
+                sb.append("<div class=\"lp${if (p.soon) " pronto" else ""}\" data-p=\"${p.n}\" style=\"--c:${c(p)};--s:${p.soft}\">")
+                sb.append("<button type=\"button\" class=\"lh\" aria-expanded=\"true\"><i>${p.n}</i><span>${esc(p.title)}</span><em class=\"ct\" hidden></em><b class=\"ar\" aria-hidden=\"true\"></b></button>")
+                sb.append("<div class=\"lsub\">")
                 if (p.soon) sb.append("<small>Próximamente</small>")
-                p.sections.forEach { s -> sb.append("<a class=\"ls\" href=\"#${s.num}\">${s.num} ${esc(s.title)}</a>") }
-                sb.append("</div>")
+                p.sections.forEach { s -> sb.append("<a class=\"ls\" href=\"#${s.num}\"><b>${s.num}</b>${esc(s.title)}</a>") }
+                sb.append("</div></div>")
             }
-            sb.append("</nav>")
+            sb.append("<div class=\"todas\"><button type=\"button\" id=\"abrir-todas\">Abrir todas</button> · <button type=\"button\" id=\"cerrar-todas\">Cerrar todas</button></div></nav>")
         }
         sb.append("<main>")
         // Portada.
@@ -222,7 +226,7 @@ object Guia {
             if (p.sections.isNotEmpty()) sb.append("<div class=\"secs\">" + p.sections.joinToString("") { "<a href=\"#${it.num}\"><i>${it.num}</i>${esc(it.title)}</a>" } + "</div>")
             sb.append("</div>")
         }
-        sb.append("</section>\n<p id=\"sin-resultados\" class=\"sin\" hidden>No encontramos nada con esas palabras. Prueba con otra, por ejemplo: <b>caja</b>, <b>PIN</b> o <b>transferencia</b>.</p>\n")
+        sb.append("</section>\n<div id=\"resultados\" class=\"resultados\" hidden></div><p id=\"sin-resultados\" class=\"sin\" hidden>No encontramos nada con esas palabras. Prueba con otra, por ejemplo: <b>caja</b>, <b>PIN</b> o <b>transferencia</b>.</p>\n")
         // Las partes y sus secciones.
         parts.filter { !it.soon }.forEach { p ->
             sb.append("<div class=\"parte parte-${p.n}\" id=\"parte-${p.n}\" style=\"--c:${c(p)};--s:${p.soft}\">")
