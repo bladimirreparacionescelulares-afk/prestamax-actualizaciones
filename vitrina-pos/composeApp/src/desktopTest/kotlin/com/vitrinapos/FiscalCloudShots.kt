@@ -58,7 +58,7 @@ class FiscalCloudShots {
     private fun scene(dir: File, name: String, h: Int, w: Int, content: @Composable () -> Unit) {
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
             var t = 0L
-            repeat(40) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+            repeat(40) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }

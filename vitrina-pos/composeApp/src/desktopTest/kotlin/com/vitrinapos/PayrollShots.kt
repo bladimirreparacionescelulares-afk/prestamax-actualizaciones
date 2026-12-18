@@ -131,7 +131,7 @@ class PayrollShots {
                 App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }; act(app) }
             }.use { sc ->
                 var t = 0L
-                repeat(60) { sc.render(t); t += 50_000_000L; Thread.sleep(40) }
+                repeat(60) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(40) }
                 File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }

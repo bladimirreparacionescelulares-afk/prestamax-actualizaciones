@@ -168,7 +168,7 @@ class EmployeeShots {
                 App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first { it.role == Roles.ADMIN }; act(app) }
             }.use { sc ->
                 var t = 0L
-                repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                repeat(50) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
                 File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }
@@ -178,7 +178,7 @@ class EmployeeShots {
             "emp-ponchar-cel" to { app -> com.vitrinapos.ui.screens.EmployeesPreview.punch = true; app.repo.currentUser.value = null },
         )) ImageComposeScene(412 * 2, 880 * 2, Density(2f)) { App(g) { act(it) } }.use { sc ->
             var t = 0L
-            repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+            repeat(50) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }

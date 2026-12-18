@@ -29,7 +29,7 @@ class EscanearShots {
     private fun scene(dir: File, name: String, w: Int, h: Int, frames: Int = 60, content: @Composable () -> Unit) =
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
             var t = 0L
-            repeat(frames) { sc.render(t); t += 50_000_000L; Thread.sleep(40) }
+            repeat(frames) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(40) }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
 
@@ -115,7 +115,7 @@ class EscanearShots {
         ScanWedge.reset()
         ImageComposeScene(900, 1600, Density(2f)) { App(g) { a -> app = a; a.enter(s, null) } }.use { sc ->
             var t = 0L
-            fun spin(n: Int) = repeat(n) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+            fun spin(n: Int) = repeat(n) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
             spin(15)
             fun wedge(c: String) { var at = 1_000_000L + t / 1_000_000; c.forEach { ch -> ScanWedge.char(ch, at); at += 5 }; assertTrue(ScanWedge.enter(at)) }
             wedge(code)

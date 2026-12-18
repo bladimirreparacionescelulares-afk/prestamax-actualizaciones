@@ -131,7 +131,7 @@ class PayShots {
             App(st.g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first(); app.lockNow() }
         }.use { sc ->
             var t = 0L
-            repeat(40) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+            repeat(40) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
             File(dir, "bloqueo.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }
@@ -164,7 +164,7 @@ class PayShots {
                 App(st.g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first(); setup(app) }
             }.use { sc ->
                 var t = 0L
-                repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                repeat(50) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
                 File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }

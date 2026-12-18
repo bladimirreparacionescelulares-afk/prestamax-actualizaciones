@@ -135,7 +135,7 @@ class BasculaBuscarShots {
                 }
             }.use { sc ->
                 var t = 0L
-                repeat(30) { sc.render(t); t += 50_000_000L; Thread.sleep(20) }
+                repeat(30) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(20) }
                 File(dir, "$name-celular.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
             // En la computadora: la pantalla de la báscula completa.
@@ -147,7 +147,7 @@ class BasculaBuscarShots {
                 }
             }.use { sc ->
                 var t = 0L
-                repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                repeat(50) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
                 File(dir, "$name-pc.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }

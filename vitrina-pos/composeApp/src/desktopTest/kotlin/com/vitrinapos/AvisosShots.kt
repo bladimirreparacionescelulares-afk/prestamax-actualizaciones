@@ -18,7 +18,7 @@ class AvisosShots {
     private fun shot(dir: File, name: String, w: Int, h: Int, d: Float, frames: Int = 30, content: @Composable () -> Unit) {
         ImageComposeScene((w * d).toInt(), (h * d).toInt(), Density(d)) { content() }.use { sc ->
             var t = 0L
-            repeat(frames) { sc.render(t); t += 20_000_000L; Thread.sleep(15) }
+            repeat(frames) { sc.render(t).close(); t += 20_000_000L; Thread.sleep(15) }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }

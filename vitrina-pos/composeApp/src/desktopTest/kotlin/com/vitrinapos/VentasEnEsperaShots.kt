@@ -401,7 +401,7 @@ class VentasEnEsperaShots {
         val guia = System.getProperty("guia")?.let(::File)?.also { it.mkdirs() }
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
             var t = 0L
-            repeat(60) { sc.render(t); t += 50_000_000L; Thread.sleep(25) }
+            repeat(60) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(25) }
             val img = sc.render(t)
             dir?.let { File(it, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
             guia?.let { d -> img.encodeToData(EncodedImageFormat.WEBP, 80)?.let { File(d, "$name.webp").writeBytes(it.bytes) } }

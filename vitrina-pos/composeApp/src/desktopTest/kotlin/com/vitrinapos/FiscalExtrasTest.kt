@@ -138,7 +138,7 @@ class FiscalExtrasTest {
                     App(g) { app -> repo.db.appUserQueries.selectAll().executeAsList().firstOrNull()?.let { app.repo.currentUser.value = it }; app.selectTab(Screen.Reports); app.open(screen) }
                 }.use { sc ->
                     var t = 0L
-                    repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                    repeat(50) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
                     File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
                 }
             }

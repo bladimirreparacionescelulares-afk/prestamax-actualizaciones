@@ -284,7 +284,7 @@ class PedidoSugeridoUiTest {
                 }
             }.use { sc ->
                 var t = 0L
-                repeat(90) { sc.render(t); t += 50_000_000L; Thread.sleep(35) }
+                repeat(90) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(35) }
                 File(dir, "${sh.name}.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }

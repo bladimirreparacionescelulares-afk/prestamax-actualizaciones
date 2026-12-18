@@ -89,13 +89,13 @@ class GuiaShots {
         val d = if (name.endsWith("-celular")) 1.5f else 1.25f
         ImageComposeScene((w * d).toInt(), (h * d).toInt(), Density(d)) { content() }.use { sc ->
             var t = 0L
-            repeat(frames) { sc.render(t); t += 50_000_000L; Thread.sleep(35) }
+            repeat(frames) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(35) }
             // [taps]: toques (en dp) cuando la pantalla ya está lista, por ejemplo elegir "Funda (100)" en una compra.
             taps.forEach { (x, y) ->
                 val at = androidx.compose.ui.geometry.Offset(x * d, y * d)
                 sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at)
                 sc.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at)
-                repeat(15) { sc.render(t); t += 50_000_000L; Thread.sleep(35) }
+                repeat(15) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(35) }
             }
             var img = sc.render(t)
             if (crop != null) {

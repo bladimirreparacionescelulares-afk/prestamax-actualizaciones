@@ -32,7 +32,7 @@ class HojaCortadaShots {
         val pw = (w * d).toInt(); val ph = (h * d).toInt()
         val img = ImageComposeScene(pw, ph, Density(d)) { content() }.use { sc ->
             var t = 0L
-            repeat(40) { sc.render(t); t += 50_000_000L; Thread.sleep(20) }
+            repeat(40) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(20) }
             sc.render(t)
         }
         // Lo que el sistema pinta encima de la app.

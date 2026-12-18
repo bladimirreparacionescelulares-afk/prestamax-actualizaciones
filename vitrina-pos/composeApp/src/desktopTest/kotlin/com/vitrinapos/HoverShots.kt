@@ -50,7 +50,7 @@ class HoverShots {
                 sc.sendPointerEvent(PointerEventType.Enter, at * 2f)
                 sc.sendPointerEvent(PointerEventType.Move, at * 2f)
                 var t = 0L
-                repeat(20) { sc.render(t); t += 50_000_000L; Thread.sleep(20) }
+                repeat(20) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(20) }
                 File(dir, "hover-$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }

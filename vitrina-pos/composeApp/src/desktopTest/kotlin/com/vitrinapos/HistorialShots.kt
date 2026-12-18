@@ -52,7 +52,7 @@ class HistorialShots {
             }
         }.use { sc ->
             var t = 0L
-            repeat(40) { sc.render(t); t += 50_000_000L; Thread.sleep(40) }
+            repeat(40) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(40) }
             File(dir, "historial-celular.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
         repo.remote = null

@@ -41,7 +41,7 @@ class Propuesta25Oscuro {
     private fun shot(dir: File, name: String, w: Int, h: Int, content: @Composable () -> Unit) {
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
             var t = 0L
-            repeat(10) { sc.render(t); t += 50_000_000L }
+            repeat(10) { sc.render(t).close(); t += 50_000_000L }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }

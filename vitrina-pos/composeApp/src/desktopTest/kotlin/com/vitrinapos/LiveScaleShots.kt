@@ -109,7 +109,7 @@ class LiveScaleShots {
             }.use { sc ->
                 var t = 0L
                 // "No responde" tarda unas lecturas en salir.
-                repeat(if (s.answer == null) 220 else 70) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                repeat(if (s.answer == null) 220 else 70) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
                 File(dir, "${s.name}.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }

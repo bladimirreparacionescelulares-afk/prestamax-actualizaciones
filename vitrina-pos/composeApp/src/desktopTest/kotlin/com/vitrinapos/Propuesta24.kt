@@ -46,7 +46,7 @@ class Propuesta24 {
             VitrinaTheme(dark = false) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() } }
         }.use { sc ->
             var t = 0L
-            repeat(10) { sc.render(t); t += 50_000_000L }
+            repeat(10) { sc.render(t).close(); t += 50_000_000L }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
     }

@@ -51,7 +51,7 @@ class Bancos2Shots {
     private fun scene(dir: File, name: String, w: Int, h: Int, content: @Composable () -> Unit) =
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
             var t = 0L
-            repeat(50) { sc.render(t); t += 50_000_000L; Thread.sleep(40) }
+            repeat(50) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(40) }
             File(dir, "$name.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         }
 

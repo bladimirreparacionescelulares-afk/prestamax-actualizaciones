@@ -110,7 +110,7 @@ class ImportarRevisarShots {
     private fun scene(dir: File?, name: String, w: Int, h: Int, content: @Composable () -> Unit) =
         ImageComposeScene(w * 2, h * 2, Density(2f)) { content() }.use { sc ->
             var t = 0L
-            repeat(70) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+            repeat(70) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
             val img = sc.render(t)
             dir?.let { File(it, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
         }

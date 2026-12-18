@@ -201,7 +201,7 @@ class BasculaShots {
             App(g) { a -> a.repo.currentUser.value = a.repo.db.appUserQueries.selectAll().executeAsList().first(); a.weighAutoMs = 200; a.weighing = salami.id; app = a }
         }.use { sc ->
             var t = 0L
-            fun spin(n: Int) = repeat(n) { sc.render(t); t += 50_000_000L; Thread.sleep(25) }
+            fun spin(n: Int) = repeat(n) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(25) }
             spin(30)
             val a = assertNotNull(app)
             // Moviéndose: no se agrega.
@@ -269,7 +269,7 @@ class BasculaShots {
                 App(g) { app -> app.repo.currentUser.value = app.repo.db.appUserQueries.selectAll().executeAsList().first(); app.cart.clear(); s.act(app) }
             }.use { sc ->
                 var t = 0L
-                repeat(if (s.frame == null) 220 else 70) { sc.render(t); t += 50_000_000L; Thread.sleep(30) }
+                repeat(if (s.frame == null) 220 else 70) { sc.render(t).close(); t += 50_000_000L; Thread.sleep(30) }
                 File(dir, "bascula-${s.name}.png").writeBytes(sc.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
             }
         }
