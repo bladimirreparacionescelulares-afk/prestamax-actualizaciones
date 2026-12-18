@@ -376,7 +376,11 @@ class VentasEnEsperaShots {
     /** Ventas en espera como en la maqueta: Juan (4 min), Señora de rojo (9 min) y Venta 3 (34 min). */
     private fun seed(g: AppGraph) {
         val r = g.repo
-        val ps = r.products.value.associateBy { it.name }
+        // La lista de productos se refresca aparte: se espera a que estén todos (en GitHub a veces faltaba uno).
+        val names = listOf("Arroz Selecto", "Aceite Crisol", "Salami", "Leche Rica 1 L", "Pan sobao", "Menta Halls")
+        var ps = r.products.value.associateBy { it.name }
+        val until = System.currentTimeMillis() + 10_000
+        while (!names.all { it in ps } && System.currentTimeMillis() < until) { Thread.sleep(50); ps = r.products.value.associateBy { it.name } }
         val now = Time.now()
         fun line(n: String, q: Double) = HeldSales.lineOf(CartLine.of(ps.getValue(n), q), ps.getValue(n))
         val ana = admin(g)
