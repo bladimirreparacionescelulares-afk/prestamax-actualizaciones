@@ -193,6 +193,10 @@ tasks.withType<Test>().configureEach {
     // En GitHub se ve el motivo exacto de una prueba que falla.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed") }
     systemProperty("vitrina.noUpdates", "true")
+    // Las pruebas de pantalla dibujan con Skia (memoria fuera del heap) y se acumula de una clase a otra: con todas en
+    // una sola JVM, el sistema la mataba por memoria (código 137). Un heap acotado y una JVM nueva cada tanto lo evitan.
+    maxHeapSize = "2g"
+    forkEvery = 30
     System.getProperty("screenshots")?.let { systemProperty("screenshots", it) }
     // Prueba de la app con un servidor de la nube corriendo: -DcloudUrl=http://127.0.0.1:8080
     System.getProperty("cloudUrl")?.let { systemProperty("cloudUrl", it) }
