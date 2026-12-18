@@ -2,6 +2,7 @@ package com.vitrinapos
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -159,7 +160,9 @@ class VentaRapidaColmadoTest {
     fun comoLoVendes() = runDesktopComposeUiTest(width = 1440, height = 1700) {
         val g = sample("colmado-unidad")
         start(g) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm()) }
-        onNodeWithTag("campo-¿Cómo lo vendes?").performClick()
+        // ② ¿Cómo lo vendes?: Por unidad de entrada y, debajo, la unidad exacta ("Lo cuentas por").
+        onNodeWithTag("vende-unidad").assertIsSelected()
+        onNodeWithTag("unidad-exacta").performClick()
         settle()
         onNodeWithTag("ventana-unidad").assertExists()
         listOf("POR UNIDAD", "POR PESO (BÁSCULA)", "POR MEDIDA", "OTROS", "Funda", "Docena", "Cajetilla", "Onza", "Galón", "Yarda", "+ Otra unidad").forEach { onNodeWithText(it).assertExists() }
@@ -168,15 +171,18 @@ class VentaRapidaColmadoTest {
         settle()
         onNodeWithTag("ventana-unidad").assertDoesNotExist()
         assertTrue(onAllNodesWithText("Funda").fetchSemanticsNodes().isNotEmpty())
-        // Libra: queda por peso, con su número de báscula (igual que "Se vende por peso").
-        onNodeWithTag("campo-¿Cómo lo vendes?").performClick()
+        // Libra: queda por peso (la tarjeta "Por peso"), con su número de báscula.
+        onNodeWithTag("unidad-exacta").performClick()
         settle()
         onNodeWithText("Libra").performClick()
         settle()
-        onNodeWithText("Número en la báscula (PLU y tecla)").assertExists()
+        onNodeWithTag("vende-peso").assertIsSelected()
+        onNodeWithText("Número de báscula").assertExists()
         onAllNodesWithText("Libra").fetchSemanticsNodes().isNotEmpty().let { assertTrue(it) }
-        // Una unidad propia.
-        onNodeWithTag("campo-¿Cómo lo vendes?").performClick()
+        // Una unidad propia: de vuelta a "Por unidad" y "+ Otra unidad".
+        onNodeWithTag("vende-unidad").performClick()
+        settle()
+        onNodeWithTag("unidad-exacta").performClick()
         settle()
         onNodeWithText("+ Otra unidad").performClick()
         settle()
@@ -185,8 +191,9 @@ class VentaRapidaColmadoTest {
         settle()
         onNodeWithTag("ventana-unidad").assertDoesNotExist()
         assertTrue(onAllNodesWithText("Bulto").fetchSemanticsNodes().isNotEmpty())
+        onNodeWithTag("vende-unidad").assertIsSelected()
         // Ya no es por peso.
-        onNodeWithText("Número en la báscula (PLU y tecla)").assertDoesNotExist()
+        onNodeWithText("Número de báscula").assertDoesNotExist()
     }
 
     @Test

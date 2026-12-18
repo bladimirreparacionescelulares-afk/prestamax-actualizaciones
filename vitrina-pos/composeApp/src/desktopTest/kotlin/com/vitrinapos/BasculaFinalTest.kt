@@ -92,10 +92,10 @@ class BasculaFinalTest {
         assertEquals(Screen.ProductForm(weighed = true), app().current)
         // Ya viene por peso, con el siguiente número libre y lo que dice ahora la ficha.
         onNodeWithText("00019").assertExists()
-        onNodeWithText("Número en la báscula (PLU y tecla)").assertExists()
+        onNodeWithText("Número de báscula").assertExists()
         onNodeWithText("Al guardar, envíalo a la báscula desde Inventario → Báscula.").assertExists()
         onNodeWithText("Nombre del producto *").performTextInput("Chicharrón")
-        onNodeWithText("Precio de venta por libra *").performTextInput("320")
+        onNodeWithText("Precio por libra *").performTextInput("320")
         settle()
         onNodeWithText("Guardar").performClick()
         until { app().scaleAsk != null }

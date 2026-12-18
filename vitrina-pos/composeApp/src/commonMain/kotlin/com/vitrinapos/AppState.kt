@@ -60,7 +60,7 @@ sealed interface Screen {
     data object WorkshopReport : Screen
 
     // Pantallas secundarias
-    /** [weighed]: uno nuevo que ya viene "Se vende por peso" con el siguiente número de báscula (desde "Enviar a la báscula"). */
+    /** [weighed]: uno nuevo que ya viene "Por peso" con el siguiente número de báscula (desde "Enviar a la báscula"). */
     data class ProductForm(val id: Long? = null, val presetCode: String? = null, val key: Long = 0, val copyOf: Long? = null, val weighed: Boolean = false) : Screen
     data object Inventory : Screen
     data object Activity : Screen

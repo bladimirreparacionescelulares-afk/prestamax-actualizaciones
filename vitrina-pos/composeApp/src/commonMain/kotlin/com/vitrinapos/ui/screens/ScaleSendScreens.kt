@@ -847,7 +847,7 @@ private fun DeskTable(rows: List<ScaleSend.Row>, picked: Set<Long>, prefix: Stri
             TextButton(onClick = onAll, contentPadding = PaddingValues(horizontal = 6.dp)) { Text(if (all) "Desmarcar todos" else "Marcar todos", fontWeight = FontWeight.Bold) }
         }
         if (rows.isEmpty()) {
-            Text("Todavía no hay productos por peso. En un producto, enciende \"Se vende por peso\" (libra, kilo u onza).", fontSize = 13.sp, color = AppTheme.extra.muted,
+            Text("Todavía no hay productos por peso. En la ficha de un producto, en \"¿Cómo lo vendes?\", toca \"Por peso\" (libra, kilo u onza).", fontSize = 13.sp, color = AppTheme.extra.muted,
                 modifier = Modifier.padding(vertical = 12.dp))
             return@AppCard
         }
@@ -904,7 +904,7 @@ private fun PhoneList(rows: List<ScaleSend.Row>, picked: Set<Long>, onToggle: (L
     // En el celular, lo que cambió primero.
     val order = remember(rows) { rows.sortedBy { when (it.status) { ScaleSend.Status.PRICE -> 0; ScaleSend.Status.NEW -> 1; ScaleSend.Status.OTHER -> 2; ScaleSend.Status.SAME -> 3 } } }
     AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-        if (order.isEmpty()) Text("Todavía no hay productos por peso. En un producto, enciende \"Se vende por peso\".", fontSize = 13.sp, color = AppTheme.extra.muted,
+        if (order.isEmpty()) Text("Todavía no hay productos por peso. En la ficha de un producto, en \"¿Cómo lo vendes?\", toca \"Por peso\".", fontSize = 13.sp, color = AppTheme.extra.muted,
             modifier = Modifier.padding(vertical = 12.dp))
         order.forEachIndexed { i, r ->
             if (i > 0) Divider()

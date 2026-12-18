@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -271,7 +272,7 @@ fun ScaleLabelsScreen() {
                         }
                         is Scale.Read.Bad -> {
                             Text("✕ " + r.message, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
-                            if (r.item.isNotEmpty()) Text("Ponle ese código al producto (Editar producto → Se vende por peso) o cambia el de la báscula.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+                            if (r.item.isNotEmpty()) Text("Ponle ese código al producto (Editar producto → Por peso → Número de báscula) o cambia el de la báscula.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer)
                         }
                         Scale.Read.NotScale -> Text(
                             if (test.length != 13) "Las etiquetas de báscula tienen 13 números (este tiene ${test.length})."
@@ -369,38 +370,33 @@ fun ScaleLabelsScreen() {
 }
 
 /**
- * En el producto: "Se vende por peso". Precio por libra o kilo, tara del envase, peso mínimo para vender, si sale en
- * "Pesables" (la fila de Vender) y, para las etiquetas de báscula, su código y los días que dura.
+ * En la ficha, con "¿Cómo lo vendes?" → Por peso: el número en la báscula (su PLU y su tecla) y los días que dura (para
+ * las etiquetas), la tara del envase, el peso mínimo para vender y si sale en "Pesables" (la fila de Vender).
  */
 @Composable
-fun ProductScaleSection(
-    unit: String, onUnit: (String) -> Unit,
+fun ProductScaleFields(
+    unit: String,
     scaleCode: String, onScaleCode: (String) -> Unit,
     days: String, onDays: (String) -> Unit,
-    otherProducts: List<Product>, price: Long?,
-    weigh: com.vitrinapos.data.WeighInfo = com.vitrinapos.data.WeighInfo(), onWeigh: (com.vitrinapos.data.WeighInfo) -> Unit = {},
+    otherProducts: List<Product>,
+    weigh: com.vitrinapos.data.WeighInfo, onWeigh: (com.vitrinapos.data.WeighInfo) -> Unit,
+    /** Lo que va justo debajo del número y los días (lo que cabe del nombre en la etiqueta). */
+    afterNumbers: @Composable () -> Unit = {},
 ) {
     val app = LocalAppState.current
     val s = app.settings
-    val byWeight = Scale.isWeight(unit)
     val u = Scale.norm(unit)
     val taken = scaleCode.toIntOrNull()?.let { n -> otherProducts.firstOrNull { it.active == 1L && it.scaleCode.toIntOrNull() == n } }
-    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Se vende por peso", fontWeight = FontWeight.ExtraBold)
-                Text("El precio es por libra o por kilo", fontSize = 12.sp, color = AppTheme.extra.muted)
-            }
-            Switch(byWeight, { on ->
-                if (on) {
-                    onUnit(if (Scale.isWeight(unit)) Scale.norm(unit) else s.liveScaleUnit.takeIf { s.liveScaleOn } ?: s.scaleUnit)
-                    if (scaleCode.isBlank()) onScaleCode(Scale.nextCode(otherProducts, s.scaleCodeLen))
-                    onWeigh(weigh.copy(quick = true))
-                } else { onUnit("und"); onScaleCode("") }
-            })
-        }
+    val key = scaleCode.trimStart('0').ifEmpty { scaleCode }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        TextInput(scaleCode, { onScaleCode(it.filter(Char::isDigit).take(6)) }, "Número de báscula", Modifier.weight(1f).testTag("numero-bascula"),
+            keyboard = KeyboardType.Number, placeholder = "Opcional",
+            error = taken?.let { "El número $key ya lo tiene ${it.name}" },
+            hint = com.vitrinapos.data.ScaleSend.hotkeyText(scaleCode.toIntOrNull())?.let { "Su PLU · $it" }, hintColor = AppTheme.extra.muted)
+        TextInput(days, { onDays(it.filter(Char::isDigit).take(3)) }, "Días que dura", Modifier.weight(1f).testTag("dias-dura"),
+            keyboard = KeyboardType.Number, placeholder = "—", hint = "Sale en la etiqueta", hintColor = AppTheme.extra.muted)
     }
-    if (!byWeight) return
+    afterNumbers()
     AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
         @Composable
         fun RowLine(label: String, last: Boolean = false, control: @Composable () -> Unit) {
@@ -409,20 +405,10 @@ fun ProductScaleSection(
             }
             if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
         }
-        RowLine("Precio por") { InlinePick(u, listOf("lb", "kg", "oz"), { when (it) { "kg" -> "Kilo"; "oz" -> "Onza"; else -> "Libra" } }, onUnit) }
-        RowLine("Precio") {
-            Text(if (price != null && price > 0) "${Money.format(price, s.currencySymbol)} / $u" else "Escríbelo arriba", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
-                color = if (price != null && price > 0) MaterialTheme.colorScheme.onSurface else AppTheme.extra.muted)
-        }
         RowLine("Tara del envase") { InlineNumber(weigh.tare, { onWeigh(weigh.copy(tare = it)) }, u) }
         RowLine("Peso mínimo para vender") { InlineNumber(weigh.min, { onWeigh(weigh.copy(min = it)) }, u) }
-        RowLine("Mostrar en \"Pesables\"") { Switch(weigh.quick, { onWeigh(weigh.copy(quick = it)) }) }
-        RowLine("Número en la báscula (PLU y tecla)") {
-            InlineDigits(scaleCode, { onScaleCode(it.filter(Char::isDigit).take(6)) }, "Opcional")
-        }
-        RowLine("Días que dura (etiqueta)", last = true) { InlineDigits(days, { onDays(it.filter(Char::isDigit).take(3)) }, "—") }
+        RowLine("Mostrar en \"Pesables\"", last = true) { Switch(weigh.quick, { onWeigh(weigh.copy(quick = it)) }) }
     }
-    taken?.let { Text("El número ${scaleCode.trimStart('0').ifEmpty { scaleCode }} ya lo tiene ${it.name}", fontSize = 12.sp, color = AppTheme.extra.danger) }
     val other = if (u == "kg") "libras" else "kilos"
     val mine = when (u) { "kg" -> "kilos"; "oz" -> "onzas"; else -> "libras" }
     Text("Si la báscula pesa en $other, la caja lo convierte sola a $mine.", fontSize = 12.5.sp, color = AppTheme.extra.muted)

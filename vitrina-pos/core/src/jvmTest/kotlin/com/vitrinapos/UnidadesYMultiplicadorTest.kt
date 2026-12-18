@@ -34,6 +34,9 @@ class UnidadesYMultiplicadorTest {
         // Una unidad propia se queda y se ve.
         assertFalse(Units.known("bulto")); assertEquals("bulto", Units.code("bulto")); assertEquals("Bulto", Units.label("bulto"))
         assertNull(Units.groupOf("bulto")); assertEquals("Por peso (báscula)", Units.groupOf("lb")?.title)
+        // "Por medida" en la ficha: galón, litro, metro, pie y yarda (escritos de cualquier forma); lo demás no.
+        listOf("galón", "galon", "Litros", "metros", "m", "pie", "yarda").forEach { assertTrue(Units.isMeasure(it), it) }
+        listOf("und", "funda", "lb", "kg", "servicio", "bulto").forEach { assertFalse(Units.isMeasure(it), it) }
     }
 
     @Test

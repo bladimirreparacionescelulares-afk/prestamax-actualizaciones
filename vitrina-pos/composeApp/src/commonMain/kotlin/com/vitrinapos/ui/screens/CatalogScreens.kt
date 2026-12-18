@@ -1,6 +1,17 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -336,7 +347,8 @@ fun BulkTaxDialog(count: Int, onDismiss: () -> Unit, initial: com.vitrinapos.dat
 fun ProductTaxSection(choice: com.vitrinapos.data.Itbis.Choice, onChange: (com.vitrinapos.data.Itbis.Choice) -> Unit, price: Long?) {
     val app = LocalAppState.current
     val s = app.settings
-    SectionTitle(s.taxName)
+    var help by remember { mutableStateOf(false) }
+    Text(s.taxName, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
     TaxChoiceRow(choice, onChange)
     val (taxable, rate) = com.vitrinapos.data.Itbis.draftOf(choice)
     val r = com.vitrinapos.data.Itbis.lineRate(taxable, rate, s.taxRate)
@@ -355,7 +367,10 @@ fun ProductTaxSection(choice: com.vitrinapos.data.Itbis.Choice, onChange: (com.v
         } else "El ${s.taxName} ($pct) se suma al precio al cobrar."
     }
     com.vitrinapos.ui.components.InfoNote(note)
-    TaxGuideCard()
+    // "¿Cuál le toca?": la guía de qué productos van con cada tasa, plegada para no alargar la ficha.
+    Text(if (help) "¿Cuál le toca? ▴" else "¿Cuál le toca? ›", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { help = !help }.testTag("itbis-cual").padding(vertical = 4.dp, horizontal = 2.dp))
+    if (help) TaxGuideCard()
 }
 
 /** Selector de 3 opciones: 18 % Normal, 16 % Tasa reducida, Exento Sin ITBIS. */
@@ -415,6 +430,7 @@ internal fun ScaleNameFit(fit: com.vitrinapos.data.Txp.NameFit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weighed: Boolean = false) {
     val app = LocalAppState.current
@@ -476,6 +492,21 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var adjust by remember { mutableStateOf(false) }
     var moves by remember { mutableStateOf<List<StockMove>>(emptyList()) }
     val createdImages = remember { mutableStateListOf<String>() }
+    // "Por funda o caja" (suelto y en paquete): la unidad sigue siendo la suelta; con esto salen las presentaciones.
+    var packMode by remember { mutableStateOf(false) }
+    // Lo plegado: se abre solo si ya tiene algo (una oferta, una descripción, otros códigos) para que nada parezca perdido.
+    var offerOpen by remember { mutableStateOf(false) }
+    var descOpen by remember { mutableStateOf(false) }
+    var codesOpen by remember { mutableStateOf(false) }
+    var movesOpen by remember { mutableStateOf(false) }
+    // Al tocar Guardar con algo que falta: se abre lo plegado y se lleva la pantalla hasta el error.
+    val formScroll = rememberScrollState()
+    val nameView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val codeView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val priceView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val packsView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val offerView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var errorTry by remember { mutableStateOf(0) }
 
     LaunchedEffect(id) {
         if (id != null) {
@@ -494,6 +525,10 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
                 packs.clear(); packs.addAll(com.vitrinapos.data.Packs.of(p))
                 drug = com.vitrinapos.data.DrugInfo(p.activeIngredient, p.strength, p.dosageForm, p.lab, p.rxRequired == 1L, p.controlled)
+                packMode = packs.isNotEmpty()
+                offerOpen = offerPrice != null || offerUntil.isNotBlank()
+                descOpen = description.isNotBlank()
+                codesOpen = p.altCodes.isNotBlank()
             }
             moves = app.repo.movesByProduct(id)
             unitsWithImei = app.repo.unitsOf(id).count { it.status == com.vitrinapos.data.UnitStatus.AVAILABLE }
@@ -506,6 +541,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 trackStock = p.trackStock == 1L; imagePath = p.imagePath; description = p.description
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup.ifBlank { "g${p.id}" }
                 drug = com.vitrinapos.data.DrugInfo(p.activeIngredient, p.strength, p.dosageForm, p.lab, p.rxRequired == 1L, p.controlled)
+                descOpen = description.isNotBlank()
             }
         }
     }
@@ -553,7 +589,12 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var saving by remember { mutableStateOf(false) }
     fun save(another: Boolean) {
         showErrors = true
-        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || saving || packProblem != null || offerError != null || offerDateError != null) return
+        if (saving) return
+        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || packProblem != null || offerError != null || offerDateError != null) {
+            if (offerError != null || offerDateError != null) offerOpen = true
+            errorTry++
+            return
+        }
         saving = true
         scope.launch {
             val newId = try { app.repo.saveProduct(
@@ -608,6 +649,19 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         }
     }
 
+    LaunchedEffect(errorTry) {
+        if (errorTry == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(80)
+        val target = when {
+            name.isBlank() -> nameView
+            duplicate -> codeView
+            price == null || (price ?: 0) <= 0 -> priceView
+            packProblem != null -> packsView
+            else -> offerView
+        }
+        runCatching { target.bringIntoView() }
+    }
+
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             when { copyOf != null && id == null -> "Nueva variante"; id == null && isService -> "Nuevo servicio"; id == null -> "Nuevo producto"; isService -> "Editar servicio"; else -> "Editar producto" },
@@ -620,257 +674,380 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             TextButton(onClick = { save(false) }, enabled = !saving) { Text(if (saving) "Guardando…" else "Guardar", fontWeight = FontWeight.Bold) }
         }
         if (!loaded) return@Column
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
-                .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Producto o servicio
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(selected = !isService, onClick = { isService = false; if (unit == "servicio") unit = "und" }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Producto") }
-                SegmentedButton(selected = isService, onClick = { isService = true; trackStock = false; if (unit == "und") unit = "servicio" }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Servicio") }
-            }
-            Text(
-                if (isService) "Mano de obra, instalación, reparación o cualquier trabajo. No lleva existencias y en la factura electrónica sale como servicio."
-                else "Un artículo físico que se vende y se cuenta en el inventario.",
-                fontSize = 12.sp, color = AppTheme.extra.muted,
-            )
-            // Centro de masajes: un servicio puede ser un paquete de varias sesiones que el cliente va usando.
-            if (isService && s.modSpa) AppCard {
-                Text("Paquete de sesiones", fontWeight = FontWeight.Bold)
-                Text("Si lo llenas, al venderlo las sesiones quedan en la ficha del cliente y se van usando con ticket.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    com.vitrinapos.ui.components.QtyInput(sessions, { sessions = it }, "Sesiones", Modifier.weight(1f))
-                    com.vitrinapos.ui.components.QtyInput(sessionDays, { sessionDays = it }, "Vence en días (0 = no)", Modifier.weight(1f))
-                }
-                (sessions ?: 0.0).toInt().takeIf { it > 0 && (price ?: 0) > 0 }?.let { n ->
-                    Text("${Money.format((price ?: 0) / n, s.currencySymbol)} por sesión", fontSize = 12.sp, color = AppTheme.extra.ok)
-                }
-                if ((sessions ?: 0.0) > 0) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Membresía mensual", fontWeight = FontWeight.SemiBold)
-                        Text("Las sesiones son del mes (vence a los 30 días) y en la ficha del cliente sale “Renovar”.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                    androidx.compose.material3.Switch(checked = membership, onCheckedChange = { membership = it; if (it) sessionDays = 30.0 })
-                }
-                if (membership && (sessions ?: 0.0) > 0) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Las sesiones que sobran pasan al mes siguiente", fontWeight = FontWeight.SemiBold)
-                        Text("Si no, cada mes empieza con las sesiones del plan.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                    androidx.compose.material3.Switch(checked = rollover, onCheckedChange = { rollover = it })
-                }
-            }
-            // Foto
-            if (imagePath != null) {
-                Box(Modifier.fillMaxWidth().height(220.dp)) {
-                    ProductImage(imagePath, name.ifBlank { "Producto" }, Modifier.fillMaxSize(), RoundedCornerShape(20.dp), maxSide = 1080)
-                    Row(Modifier.align(Alignment.BottomCenter).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (picker.canTakePhoto) PhotoAction(Icons.Rounded.CameraAlt, "Repetir") { picker.takePhoto() }
-                        PhotoAction(Icons.Rounded.PhotoLibrary, "Galería") { picker.pickFromGallery() }
-                        PhotoAction(Icons.Rounded.Delete, "Quitar") { imagePath = null }
-                    }
-                }
-            } else {
-                Column(
-                    Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                        .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
-                        .clickable { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                        Icon(if (picker.canTakePhoto) Icons.Rounded.CameraAlt else Icons.Rounded.PhotoLibrary, null, tint = Color.White, modifier = Modifier.size(30.dp))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(if (picker.canTakePhoto) "Tomar foto del producto" else "Elegir foto del producto", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    if (picker.canTakePhoto) {
-                        TextButton(onClick = { picker.pickFromGallery() }) { Text("o elegir de la galería") }
-                    }
-                }
-            }
+        // El costo: lo cambia quien tiene "Cambiar costos" (el dueño y el administrador siempre); con "Reportes y ganancias"
+        // solo se ve; sin ninguno de los dos no sale (ni la ganancia).
+        val costEdit = app.can(com.vitrinapos.data.Permission.COST_EDIT)
+        val costSee = costEdit || app.can(com.vitrinapos.data.Permission.REPORTS)
+        // ② ¿Cómo lo vendes?: por unidad, por peso, por funda o caja (suelto y en paquete) o por medida.
+        val mode = when {
+            isService -> null
+            com.vitrinapos.data.Scale.isWeight(unit) -> SaleMode.WEIGHT
+            com.vitrinapos.data.Units.isMeasure(unit) -> SaleMode.MEASURE
+            packMode -> SaleMode.PACK
+            else -> SaleMode.UNIT
+        }
+        val byWeight = mode == SaleMode.WEIGHT
+        val unitWord = if (byWeight) com.vitrinapos.data.Scale.unitName(com.vitrinapos.data.Scale.norm(unit)) else com.vitrinapos.data.Units.label(unit).lowercase()
+        // Las presentaciones salen con "Por funda o caja" y también si el producto ya tiene alguna (que no parezca perdida).
+        val showPacks = sellsByPack && (mode == SaleMode.PACK || packs.isNotEmpty())
+        val showOffer = !(isService && (sessions ?: 0.0) > 0) && !asks
+        val pharma = app.pharmaOn(s) && !isService
+        // Los números de los pasos (el de Medicamento y el de Existencias salen solo cuando aplican).
+        val nDrug = if (pharma) 5 else null
+        val nStock = if (!isService) (nDrug ?: 4) + 1 else null
+        val nMore = (nStock ?: nDrug ?: 4) + 1
+        val showCodes = id != null && ((original?.altCodes ?: "").isNotBlank() || app.can(com.vitrinapos.data.Permission.CATALOG_EDIT))
+        val showMoves = id != null && moves.isNotEmpty()
 
-            TextInput(name, { name = it }, if (isService) "Nombre del servicio *" else "Nombre del producto *", error = nameError)
-            if (!isService && (variantGroup.isNotBlank() || variantName.isNotBlank())) {
-                TextInput(variantName, { variantName = it }, "Variante (color, capacidad…)", placeholder = "Ej.: Azul 128 GB")
-                val siblings = products.filter { variantGroup.isNotBlank() && it.variantGroup == variantGroup && it.id != id }
-                if (siblings.isNotEmpty()) Text("Otras variantes: " + siblings.joinToString(", ") { it.variantName.ifBlank { it.name } }, fontSize = 12.sp, color = AppTheme.extra.muted)
+        fun setUnit(u: String) {
+            val was = com.vitrinapos.data.Scale.isWeight(unit)
+            val now = com.vitrinapos.data.Scale.isWeight(u)
+            unit = u
+            // Al pasar a libra, kilo u onza queda igual que con "Por peso" (su número de báscula y en "Pesables").
+            if (now && !was && !isService) {
+                if (scaleCode.isBlank()) scaleCode = com.vitrinapos.data.Scale.nextCode(products.filter { it.id != id }, s.scaleCodeLen)
+                weigh = weigh.copy(quick = true)
             }
-            // Por peso: cuánto del nombre cabe en la etiqueta de la báscula (el nombre con la variante, como va a la báscula).
-            if (!isService && com.vitrinapos.data.Scale.isWeight(unit) && name.isNotBlank()) {
-                val full = if (variantName.isBlank()) name else "$name · ${variantName.trim()}"
-                ScaleNameFit(com.vitrinapos.data.Txp.nameFit(full, s.scaleNameMax))
+            if (!now && was) scaleCode = ""
+            if (now || com.vitrinapos.data.Units.isMeasure(u)) packMode = false
+        }
+        fun pickMode(m: SaleMode) {
+            when (m) {
+                SaleMode.WEIGHT -> if (!com.vitrinapos.data.Scale.isWeight(unit)) setUnit(
+                    com.vitrinapos.data.Scale.norm(s.liveScaleUnit.takeIf { s.liveScaleOn } ?: s.scaleUnit).takeIf { com.vitrinapos.data.Scale.isWeight(it) } ?: "lb")
+                SaleMode.MEASURE -> if (!com.vitrinapos.data.Units.isMeasure(unit)) setUnit(com.vitrinapos.data.Units.groups[2].options.first().code)
+                else -> if (com.vitrinapos.data.Scale.isWeight(unit) || com.vitrinapos.data.Units.isMeasure(unit)) setUnit("und")
             }
-            TextInput(
-                code, { code = it }, "Código de barras o referencia", error = codeError, placeholder = "Vacío: se asigna uno para su etiqueta",
-                trailing = {
-                    Row {
-                        if (scanner != null) IconButton(onClick = scanner) { Icon(Icons.Rounded.QrCodeScanner, "Escanear", tint = MaterialTheme.colorScheme.primary) }
-                        IconButton(onClick = { code = com.vitrinapos.labels.Codes.newInternalEan { c -> products.any { it.code == c } } }) { Icon(Icons.Rounded.AutoAwesome, "Generar código", tint = MaterialTheme.colorScheme.primary) }
-                    }
-                },
-            )
-            // Una etiqueta de la báscula guardada como código (pasa al escanearla en "Crear"): cambia con cada peso, no sirve.
-            // Avisa si es la etiqueta de este mismo producto (lleva su número de báscula) o si se acaba de escanear la de otro.
-            val labelOwner = remember(code, products) {
-                if (!com.vitrinapos.data.Scale.looksLikeLabel(code)) null
-                else com.vitrinapos.data.Scale.labelOwner(code.trim(), products)?.takeIf { o -> o.id == id || products.firstOrNull { it.id == id }?.code != code.trim() }
-            }
-            if (labelOwner != null) {
-                val fg = AppTheme.extra.warn
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.warnSoft).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Text("Este código es una etiqueta de la báscula", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
-                    Text("Cambia con cada peso, así que no sirve como código del producto. En Vender, la etiqueta se lee por el número de báscula" +
-                        (labelOwner?.let { " (es de ${it.name})" } ?: "") + ".", fontSize = 12.5.sp, color = fg)
-                    TextButton(onClick = { code = "" }, contentPadding = PaddingValues(0.dp)) { Text("Quitar este código ›", fontWeight = FontWeight.Bold, color = fg) }
+            packMode = m == SaleMode.PACK
+        }
+
+        // ---------- Producto o servicio ----------
+        val kind: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(selected = !isService, onClick = { isService = false; if (unit == "servicio") unit = "und" }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Producto") }
+                    SegmentedButton(selected = isService, onClick = { isService = true; trackStock = false; if (unit == "und") unit = "servicio" }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Servicio") }
                 }
-            }
-            // El costo: lo cambia quien tiene "Cambiar costos" (el dueño y el administrador siempre); con "Reportes y ganancias"
-            // solo se ve; sin ninguno de los dos no sale (ni la ganancia).
-            val costEdit = app.can(com.vitrinapos.data.Permission.COST_EDIT)
-            val costSee = costEdit || app.can(com.vitrinapos.data.Permission.REPORTS)
-            // Servicio con precio y costo al vender: lo de la ficha queda como referencia.
-            if (isService && (sessions ?: 0.0) <= 0) AskPriceSwitch(askPrice) { askPrice = it }
-            // Por peso (carnicería, quesos…): "La compro por" y "La vendo por", el costo por kilo y el precio sugerido por libra.
-            val byWeight = !isService && com.vitrinapos.data.Scale.isWeight(unit)
-            if (byWeight) MeatPriceFields(
-                unit, { u -> unit = u; if (com.vitrinapos.data.Scale.norm(buyUnit) == u) buyUnit = "" },
-                buyUnit, { buyUnit = it }, carcass, { carcass = it; if (it) { trackStock = true; buyUnit = "" } }, carcass || app.meatShown(s),
-                cost, { cost = it }, price, { price = it }, costEdit, costSee, priceError,
-            )
-            if (!byWeight) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (costEdit) MoneyInput(cost, { cost = it }, if (asks) "Costo de referencia" else "Costo", Modifier.weight(1f))
-                else if (costSee) Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.line.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 9.dp)) {
-                    Text("Costo", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    Text(Money.format(cost ?: 0, s.currencySymbol), fontWeight = FontWeight.Bold)
-                    Text("Sin permiso para cambiarlo", fontSize = 11.sp, color = AppTheme.extra.muted)
-                }
-                MoneyInput(price, { price = it }, if (asks) "Precio de referencia *" else "Precio de venta *", Modifier.weight(1f), error = priceError)
-            }
-            val c = cost; val p = price
-            if (!byWeight && costSee && c != null && p != null && p > 0) {
-                val profit = p - c
-                // Sobre el costo, igual que en Catálogo listo y en Editar en hoja (costo 88, precio 110 = 25 %).
-                val pct = if (c > 0) profit * 100.0 / c else null
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(if (profit >= 0) AppTheme.extra.okSoft else AppTheme.extra.dangerSoft).padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    Text("Ganancia por unidad", Modifier.weight(1f), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.SemiBold)
-                    Text(Money.format(profit, s.currencySymbol) + (pct?.let { " · ${it.toInt()} %" } ?: ""), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (asks) {
-                TextInput(askDetail, { askDetail = it.take(com.vitrinapos.data.AskPrices.MAX_LABEL) }, "Pedir un detalle (opcional)", placeholder = "Ej.: Modelo / IMEI")
                 Text(
-                    "Ideal para liberaciones, servicios de páginas o trabajos que cambian según el modelo.",
-                    color = AppTheme.extra.ok, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 14.dp, vertical = 10.dp),
+                    if (isService) "Mano de obra, instalación, reparación o cualquier trabajo. No lleva existencias y en la factura electrónica sale como servicio."
+                    else "Un artículo físico que se vende y se cuenta en el inventario.",
+                    fontSize = 12.sp, color = AppTheme.extra.muted,
                 )
             }
-            if (!(isService && (sessions ?: 0.0) > 0) && !asks) ProductOfferCard(price, offerPrice, { offerPrice = it }, offerUntil, { offerUntil = it }, offerError, offerDateError)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProductCategoryField(categoryId, { c -> categoryId = c?.id; if (id == null) c?.areaId?.let { areaId = it } }, Modifier.weight(1f))
-                DropdownField("Proveedor", suppliers.firstOrNull { it.id == supplierId }, suppliers, { it.name }, { supplierId = it?.id }, Modifier.weight(1f))
+        }
+
+        // ---------- ① Foto y nombre ----------
+        val photoAndName: @Composable () -> Unit = {
+            FormStep(1, "Foto y nombre") {
+                if (imagePath != null) {
+                    Box(Modifier.fillMaxWidth().height(220.dp)) {
+                        ProductImage(imagePath, name.ifBlank { "Producto" }, Modifier.fillMaxSize(), RoundedCornerShape(20.dp), maxSide = 1080)
+                        Row(Modifier.align(Alignment.BottomCenter).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (picker.canTakePhoto) PhotoAction(Icons.Rounded.CameraAlt, "Repetir") { picker.takePhoto() }
+                            PhotoAction(Icons.Rounded.PhotoLibrary, "Galería") { picker.pickFromGallery() }
+                            PhotoAction(Icons.Rounded.Delete, "Quitar") { imagePath = null }
+                        }
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                            .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                            .clickable { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(Modifier.size(58.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                            Icon(if (picker.canTakePhoto) Icons.Rounded.CameraAlt else Icons.Rounded.PhotoLibrary, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(if (picker.canTakePhoto) "Tomar foto del producto" else "Elegir foto del producto", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        if (picker.canTakePhoto) {
+                            TextButton(onClick = { picker.pickFromGallery() }) { Text("o elegir de la galería") }
+                        }
+                    }
+                }
+                TextInput(name, { name = it }, if (isService) "Nombre del servicio *" else "Nombre del producto *",
+                    Modifier.fillMaxWidth().bringIntoViewRequester(nameView), error = nameError)
+                if (!isService && (variantGroup.isNotBlank() || variantName.isNotBlank())) {
+                    TextInput(variantName, { variantName = it }, "Variante (color, capacidad…)", placeholder = "Ej.: Azul 128 GB")
+                    val siblings = products.filter { variantGroup.isNotBlank() && it.variantGroup == variantGroup && it.id != id }
+                    if (siblings.isNotEmpty()) Text("Otras variantes: " + siblings.joinToString(", ") { it.variantName.ifBlank { it.name } }, fontSize = 12.sp, color = AppTheme.extra.muted)
+                }
+                TextInput(
+                    code, { code = it }, "Código de barras o referencia", Modifier.fillMaxWidth().bringIntoViewRequester(codeView), error = codeError,
+                    placeholder = "Vacío: se asigna uno para su etiqueta",
+                    trailing = {
+                        Row {
+                            if (scanner != null) IconButton(onClick = scanner) { Icon(Icons.Rounded.QrCodeScanner, "Escanear", tint = MaterialTheme.colorScheme.primary) }
+                            IconButton(onClick = { code = com.vitrinapos.labels.Codes.newInternalEan { c -> products.any { it.code == c } } }) { Icon(Icons.Rounded.AutoAwesome, "Generar código", tint = MaterialTheme.colorScheme.primary) }
+                        }
+                    },
+                )
+                // Una etiqueta de la báscula guardada como código (pasa al escanearla en "Crear"): cambia con cada peso, no sirve.
+                // Avisa si es la etiqueta de este mismo producto (lleva su número de báscula) o si se acaba de escanear la de otro.
+                val labelOwner = remember(code, products) {
+                    if (!com.vitrinapos.data.Scale.looksLikeLabel(code)) null
+                    else com.vitrinapos.data.Scale.labelOwner(code.trim(), products)?.takeIf { o -> o.id == id || products.firstOrNull { it.id == id }?.code != code.trim() }
+                }
+                if (labelOwner != null) {
+                    val fg = AppTheme.extra.warn
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.warnSoft).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text("Este código es una etiqueta de la báscula", fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
+                        Text("Cambia con cada peso, así que no sirve como código del producto. En Vender, la etiqueta se lee por el número de báscula" +
+                            (labelOwner?.let { " (es de ${it.name})" } ?: "") + ".", fontSize = 12.5.sp, color = fg)
+                        TextButton(onClick = { code = "" }, contentPadding = PaddingValues(0.dp)) { Text("Quitar este código ›", fontWeight = FontWeight.Bold, color = fg) }
+                    }
+                }
             }
+        }
 
-            if (app.areasOn(s)) ProductAreaChips(areaId) { areaId = it }
+        // ---------- ② ¿Cómo lo vendes? ----------
+        val howSold: @Composable () -> Unit = {
+            FormStep(2, if (isService) "¿Cómo lo cobras?" else "¿Cómo lo vendes?") {
+                if (!isService) {
+                    SaleModeCards(mode) { pickMode(it) }
+                    // La unidad exacta (Unidad, Funda, Botella… o Metro, Galón…): todas las de "¿Cómo lo vendes?".
+                    when (mode) {
+                        SaleMode.UNIT -> UnitPickRow("Lo cuentas por", unit) { setUnit(it) }
+                        SaleMode.PACK -> UnitPickRow("La suelta se cuenta por", unit) { setUnit(it) }
+                        SaleMode.MEASURE -> UnitPickRow("Lo mides por", unit) { setUnit(it) }
+                        else -> {}
+                    }
+                    if (byWeight) RevealBlock("Sale solo con \"Por peso\"", "bloque-peso") {
+                        MeatUnitFields(unit, { u -> unit = u; if (com.vitrinapos.data.Scale.norm(buyUnit) == u) buyUnit = "" }, buyUnit, { buyUnit = it }, carcass)
+                        ProductScaleFields(unit, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it }, products.filter { it.id != id }, weigh, { weigh = it }) {
+                            // Cuánto del nombre cabe en la etiqueta de la báscula (el nombre con la variante, como va a la báscula).
+                            if (name.isNotBlank()) {
+                                val full = if (variantName.isBlank()) name else "$name · ${variantName.trim()}"
+                                ScaleNameFit(com.vitrinapos.data.Txp.nameFit(full, s.scaleNameMax))
+                            }
+                        }
+                        if (carcass || app.meatShown(s)) MeatCarcassSwitch(unit, buyUnit, carcass) { carcass = it; if (it) { trackStock = true; buyUnit = "" } }
+                    }
+                    if (mode == SaleMode.PACK && !sellsByPack) Text("Lo que lleva IMEI o número de serie se vende de uno en uno: no lleva fundas ni cajas.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                    if (showPacks) Box(Modifier.bringIntoViewRequester(packsView)) {
+                        RevealBlock(if (mode == SaleMode.PACK) "Sale solo con \"Por funda o caja\"" else "Presentaciones y ofertas", "bloque-funda") {
+                            PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null, unitCost = cost, title = null)
+                        }
+                    }
+                } else {
+                    // Centro de masajes: un servicio puede ser un paquete de varias sesiones que el cliente va usando.
+                    if (s.modSpa) AppCard {
+                        Text("Paquete de sesiones", fontWeight = FontWeight.Bold)
+                        Text("Si lo llenas, al venderlo las sesiones quedan en la ficha del cliente y se van usando con ticket.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            com.vitrinapos.ui.components.QtyInput(sessions, { sessions = it }, "Sesiones", Modifier.weight(1f))
+                            com.vitrinapos.ui.components.QtyInput(sessionDays, { sessionDays = it }, "Vence en días (0 = no)", Modifier.weight(1f))
+                        }
+                        (sessions ?: 0.0).toInt().takeIf { it > 0 && (price ?: 0) > 0 }?.let { n ->
+                            Text("${Money.format((price ?: 0) / n, s.currencySymbol)} por sesión", fontSize = 12.sp, color = AppTheme.extra.ok)
+                        }
+                        if ((sessions ?: 0.0) > 0) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Membresía mensual", fontWeight = FontWeight.SemiBold)
+                                Text("Las sesiones son del mes (vence a los 30 días) y en la ficha del cliente sale “Renovar”.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                            }
+                            androidx.compose.material3.Switch(checked = membership, onCheckedChange = { membership = it; if (it) sessionDays = 30.0 })
+                        }
+                        if (membership && (sessions ?: 0.0) > 0) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Las sesiones que sobran pasan al mes siguiente", fontWeight = FontWeight.SemiBold)
+                                Text("Si no, cada mes empieza con las sesiones del plan.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                            }
+                            androidx.compose.material3.Switch(checked = rollover, onCheckedChange = { rollover = it })
+                        }
+                    }
+                    // Servicio con precio y costo al vender: lo de la ficha queda como referencia.
+                    if ((sessions ?: 0.0) <= 0) AskPriceSwitch(askPrice) { askPrice = it }
+                    if (asks) {
+                        TextInput(askDetail, { askDetail = it.take(com.vitrinapos.data.AskPrices.MAX_LABEL) }, "Pedir un detalle (opcional)", placeholder = "Ej.: Modelo / IMEI")
+                        Text(
+                            "Ideal para liberaciones, servicios de páginas o trabajos que cambian según el modelo.",
+                            color = AppTheme.extra.ok, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                    // Un servicio que ya tenía otra unidad (hora, visita…) la sigue mostrando.
+                    if (unit != "servicio" && unit != "und") UnitPickRow("Lo cobras por", unit) { setUnit(it) }
+                }
+            }
+        }
 
-            if (sellsByPack) PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null, unitCost = cost)
+        // ---------- ③ Precio ----------
+        val priceStep: @Composable () -> Unit = {
+            FormStep(3, when (mode) { SaleMode.WEIGHT, SaleMode.MEASURE -> "Precio por $unitWord"; else -> "Precio" }, Modifier.bringIntoViewRequester(priceView)) {
+                // Por peso (carnicería, quesos…): el costo por la unidad de compra, el precio por la de venta y el sugerido.
+                if (byWeight) MeatPriceFields(unit, buyUnit, carcass, cost, { cost = it }, price, { price = it }, costEdit, costSee, priceError)
+                else {
+                    val measure = mode == SaleMode.MEASURE
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                        if (costEdit) MoneyInput(cost, { cost = it }, if (asks) "Costo de referencia" else if (measure) "Costo por $unitWord" else "Costo", Modifier.weight(1f))
+                        else if (costSee) Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.line.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                            Text("Costo", fontSize = 12.sp, color = AppTheme.extra.muted)
+                            Text(Money.format(cost ?: 0, s.currencySymbol), fontWeight = FontWeight.Bold)
+                            Text("Sin permiso para cambiarlo", fontSize = 11.sp, color = AppTheme.extra.muted)
+                        }
+                        MoneyInput(price, { price = it }, if (asks) "Precio de referencia *" else if (measure) "Precio por $unitWord *" else "Precio de venta *", Modifier.weight(1f), error = priceError)
+                    }
+                    val c = cost; val p = price
+                    if (costSee && c != null && p != null && p > 0) {
+                        val profit = p - c
+                        // Sobre el costo, igual que en Catálogo listo y en Editar en hoja (costo 88, precio 110 = 25 %).
+                        val pct = if (c > 0) profit * 100.0 / c else null
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(if (profit >= 0) AppTheme.extra.okSoft else AppTheme.extra.dangerSoft).padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Text(if (measure) "Ganancia por $unitWord" else "Ganancia por unidad", Modifier.weight(1f), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.SemiBold)
+                            Text(Money.format(profit, s.currencySymbol) + (pct?.let { " · ${it.toInt()} %" } ?: ""), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.Bold)
+                        }
+                        if (profit < 0) Text("El precio está por debajo del costo: pierdes ${Money.format(-profit, s.currencySymbol)} en cada venta.",
+                            fontSize = 12.5.sp, color = AppTheme.extra.danger, modifier = Modifier.padding(start = 2.dp))
+                    }
+                }
+                ProductTaxSection(taxChoice, { taxChoice = it }, price)
+                if (showOffer) {
+                    val hasOffer = (offerPrice ?: 0) > 0
+                    FoldRow(
+                        "Precio de oferta", offerOpen, { offerOpen = !offerOpen }, "oferta-abrir", Icons.Rounded.LocalOffer,
+                        trailing = when {
+                            offerOpen -> null
+                            hasOffer -> Money.format(offerPrice ?: 0, s.currencySymbol) + (offerDay?.let { " · hasta " + com.vitrinapos.data.Offers.input(it) } ?: "")
+                            else -> "Agregar"
+                        },
+                        modifier = Modifier.bringIntoViewRequester(offerView),
+                    ) {
+                        ProductOfferCard(price, offerPrice, { offerPrice = it }, offerUntil, { offerUntil = it }, offerError, offerDateError, framed = false)
+                    }
+                }
+            }
+        }
 
-            if (app.pharmaOn(s) && !isService) DrugFields(drug) { drug = it }
+        // ---------- ④ Dónde va ----------
+        val whereStep: @Composable () -> Unit = {
+            FormStep(4, "Dónde va") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ProductCategoryField(categoryId, { c -> categoryId = c?.id; if (id == null) c?.areaId?.let { areaId = it } }, Modifier.weight(1f))
+                    DropdownField("Proveedor", suppliers.firstOrNull { it.id == supplierId }, suppliers, { it.name }, { supplierId = it?.id }, Modifier.weight(1f))
+                }
+                if (app.areasOn(s)) ProductAreaChips(areaId) { areaId = it }
+            }
+        }
 
-            if (!isService) SectionTitle("Inventario")
-            if (!isService && !serialized) AppCard(onClick = { trackStock = !trackStock }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        // ---------- Medicamento (farmacias) ----------
+        val drugStep: @Composable () -> Unit = {
+            if (nDrug != null) FormStep(nDrug, "Medicamento") { DrugFields(drug, { drug = it }, showTitle = false) }
+        }
+
+        // ---------- ⑤ Existencias ----------
+        val stockStep: @Composable () -> Unit = {
+            if (nStock != null) FormStep(nStock, "Existencias") {
+                if (!serialized) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { trackStock = !trackStock }.testTag("controlar-existencias").padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Text("Controlar existencias", fontWeight = FontWeight.SemiBold)
                         Text("Desactívalo para productos que no cuentas uno por uno", fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
                     Switch(trackStock, { trackStock = it })
                 }
-            }
-            if (!isService && (s.modImei || serialized)) AppCard(onClick = { serialized = !serialized; if (serialized) trackStock = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Con IMEI o número de serie", fontWeight = FontWeight.SemiBold)
-                        Text("Celulares y equipos: cada unidad se registra y se vende por su IMEI", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    }
-                    Switch(serialized, { serialized = it; if (it) trackStock = true })
-                }
-            }
-            if (serialized && !isService && id != null) {
-                val stockNow = (original?.stock ?: 0.0)
-                val missing = (stockNow - unitsWithImei).coerceAtLeast(0.0)
-                AppCard(onClick = { app.open(Screen.ProductUnits(id)) }, color = if (missing > 0) AppTheme.extra.warnSoft else MaterialTheme.colorScheme.surface) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("$unitsWithImei con IMEI en existencia", fontWeight = FontWeight.SemiBold)
-                            Text(if (missing > 0) "Faltan ${missing.fmtQty()} por registrar: sin IMEI no se pueden vender" else "Toca para ver, agregar o buscar los IMEI",
-                                fontSize = 12.sp, color = AppTheme.extra.muted)
+                if (trackStock) RevealBlock(null, "bloque-existencias") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (id == null && !serialized) {
+                            QtyInput(stock, { stock = it }, "Hay ahora", Modifier.weight(1f))
+                        } else if (id != null) {
+                            Column(
+                                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .clickable(enabled = app.can(com.vitrinapos.data.Permission.ADJUST_STOCK)) { if (serialized) app.open(Screen.ProductUnits(id)) else adjust = true }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text("Hay ahora", fontSize = 12.sp, color = AppTheme.extra.muted)
+                                Text(com.vitrinapos.data.Units.count(original?.stock ?: 0.0, unit) + " · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                original?.let { o -> com.vitrinapos.data.Packs.stockText(o.copy(packs = com.vitrinapos.data.Packs.encode(packs.toList()))) }?.let {
+                                    Text(it, fontSize = 12.sp, color = AppTheme.extra.muted)
+                                }
+                            }
                         }
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
+                        QtyInput(minStock, { minStock = it }, "Avisar cuando queden", Modifier.weight(1f))
                     }
-                }
-            }
-            if (serialized && !isService && id == null) Text("Las unidades entran con una compra (Más → Inventario) o registrando sus IMEI después de guardar.", fontSize = 12.sp, color = AppTheme.extra.muted)
-            if (trackStock && !isService) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (id == null && !serialized) {
-                        QtyInput(stock, { stock = it }, "Stock inicial", Modifier.weight(1f))
-                    } else if (id != null) {
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-                                .clickable(enabled = app.can(com.vitrinapos.data.Permission.ADJUST_STOCK)) { if (serialized) app.open(Screen.ProductUnits(id)) else adjust = true }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Text("Stock actual", fontSize = 12.sp, color = AppTheme.extra.muted)
-                            Text(com.vitrinapos.data.Units.count(original?.stock ?: 0.0, unit) + " · " + (if (serialized) "IMEI" else "Ajustar"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            original?.let { o -> com.vitrinapos.data.Packs.stockText(o.copy(packs = com.vitrinapos.data.Packs.encode(packs.toList()))) }?.let {
-                                Text(it, fontSize = 12.sp, color = AppTheme.extra.muted)
+                    if (s.modImei || serialized) Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { serialized = !serialized; if (serialized) trackStock = true }.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Con IMEI o número de serie", fontWeight = FontWeight.SemiBold)
+                            Text("Celulares y equipos: cada unidad se registra y se vende por su IMEI", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        }
+                        Switch(serialized, { serialized = it; if (it) trackStock = true })
+                    }
+                    if (serialized && id != null) {
+                        val stockNow = (original?.stock ?: 0.0)
+                        val missing = (stockNow - unitsWithImei).coerceAtLeast(0.0)
+                        AppCard(onClick = { app.open(Screen.ProductUnits(id)) }, color = if (missing > 0) AppTheme.extra.warnSoft else MaterialTheme.colorScheme.surface) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("$unitsWithImei con IMEI en existencia", fontWeight = FontWeight.SemiBold)
+                                    Text(if (missing > 0) "Faltan ${missing.fmtQty()} por registrar: sin IMEI no se pueden vender" else "Toca para ver, agregar o buscar los IMEI",
+                                        fontSize = 12.sp, color = AppTheme.extra.muted)
+                                }
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
-                    QtyInput(minStock, { minStock = it }, "Avisar cuando queden", Modifier.weight(1f))
+                    if (serialized && id == null) Text("Las unidades entran con una compra (Más → Inventario) o registrando sus IMEI después de guardar.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    if (app.pharmaOn(s) && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
                 }
             }
-            if (app.pharmaOn(s) && !isService && trackStock && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
-            // "¿Cómo lo vendes?": por unidad, funda, caja… por peso (va a la báscula) o por medida. Al elegir libra, kilo u onza
-            // queda igual que con "Se vende por peso" (su número de báscula y en "Pesables").
-            com.vitrinapos.ui.components.UnitField(unit, { u ->
-                val was = com.vitrinapos.data.Scale.isWeight(unit)
-                val now = com.vitrinapos.data.Scale.isWeight(u)
-                unit = u
-                if (now && !was && !isService) {
-                    if (scaleCode.isBlank()) scaleCode = com.vitrinapos.data.Scale.nextCode(products.filter { it.id != id }, s.scaleCodeLen)
-                    weigh = weigh.copy(quick = true)
-                }
-                if (!now && was) scaleCode = ""
-            })
-            if (!isService) ProductScaleSection(unit, { unit = it }, scaleCode, { scaleCode = it }, shelfDays, { shelfDays = it },
-                products.filter { it.id != id }, price, weigh, { weigh = it })
-            ProductTaxSection(taxChoice, { taxChoice = it }, price)
-            TextInput(description, { description = it }, "Descripción (opcional)", singleLine = false, minLines = 2)
+        }
 
-            if (id != null && !isService && s.modVariants && app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {
-                OutlinedButton(onClick = { app.open(Screen.ProductForm(copyOf = id)) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Crear otra variante")
+        // ---------- ⑥ Más opciones ----------
+        val moreStep: @Composable () -> Unit = {
+            FormStep(nMore, "Más opciones") {
+                FoldRow("Descripción", descOpen, { descOpen = !descOpen }, "mas-descripcion",
+                    trailing = if (!descOpen && description.isNotBlank()) (description.lines().first().take(28) + (if (description.length > 28) "…" else "")) else null) {
+                    TextInput(description, { description = it }, "Descripción (opcional)", singleLine = false, minLines = 2)
                 }
-            }
-            if (id != null && (original?.altCodes ?: "").isNotBlank()) Text("También responde a: ${original?.altCodes?.replace(",", ", ")}", fontSize = 12.sp, color = AppTheme.extra.muted)
-            if (id != null && app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {
-                OutlinedButton(onClick = { app.open(Screen.MergeProducts(id)) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                    Text("Unir con un producto repetido")
+                if (showCodes && id != null) FoldRow(if (s.modVariants && !isService) "Otros códigos y variantes" else "Otros códigos y repetidos", codesOpen, { codesOpen = !codesOpen }, "mas-codigos") {
+                    if ((original?.altCodes ?: "").isNotBlank()) Text("También responde a: ${original?.altCodes?.replace(",", ", ")}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    if (!isService && s.modVariants && app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {
+                        OutlinedButton(onClick = { app.open(Screen.ProductForm(copyOf = id)) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Crear otra variante")
+                        }
+                    }
+                    if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) {
+                        OutlinedButton(onClick = { app.open(Screen.MergeProducts(id)) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                            Text("Unir con un producto repetido")
+                        }
+                    }
                 }
-            }
-            if (id != null && moves.isNotEmpty()) {
-                SectionTitle("Últimos movimientos", action = if (app.can(com.vitrinapos.data.Permission.ADJUST_STOCK)) "Kardex" else null, onAction = { app.open(Screen.Kardex(id)) })
-                AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+                if (showMoves && id != null) FoldRow("Últimos movimientos", movesOpen, { movesOpen = !movesOpen }, "mas-movimientos") {
+                    if (app.can(com.vitrinapos.data.Permission.ADJUST_STOCK)) Text("Ver el kardex completo ›", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.5.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.Kardex(id)) }.padding(vertical = 4.dp))
                     moves.take(8).forEachIndexed { i, m ->
                         if (i > 0) Divider()
                         MoveRow(m.type, m.qty, m.note, m.createdAt, null)
+                    }
+                }
+            }
+        }
+
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // En la computadora (ancha): ① ② a la izquierda y ③ ④ ⑤ a la derecha; ⑥ debajo de la izquierda o, si lo de la
+            // báscula o las fundas ya alargan la izquierda, debajo de la derecha (así no queda un lado largo y el otro vacío).
+            val wide = maxWidth >= 900.dp
+            val moreRight = byWeight || showPacks
+            Column(Modifier.fillMaxSize().verticalScroll(formScroll)) {
+                Column(
+                    Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = if (wide) 1180.dp else 720.dp).align(Alignment.CenterHorizontally),
+                ) {
+                    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) { kind(); photoAndName(); howSold(); if (!moreRight) moreStep() }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) { priceStep(); whereStep(); drugStep(); stockStep(); if (moreRight) moreStep() }
+                    } else Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        kind(); photoAndName(); howSold(); priceStep(); whereStep(); drugStep(); stockStep(); moreStep()
                     }
                 }
             }
@@ -1086,12 +1263,14 @@ fun SmallPill(text: String) = Pill(text, AppTheme.extra.muted, MaterialTheme.col
 @Composable
 private fun ProductOfferCard(
     price: Long?, offerPrice: Long?, onOffer: (Long?) -> Unit, until: String, onUntil: (String) -> Unit, error: String?, dateError: String?,
+    framed: Boolean = true,
 ) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val ex = AppTheme.extra
-    AppCard {
-        Text("Precio y oferta", fontWeight = FontWeight.Bold)
+    // [framed] = en su propia tarjeta con título; sin él va dentro de la fila "Precio de oferta" de la ficha.
+    val body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        if (framed) Text("Precio y oferta", fontWeight = FontWeight.Bold)
         Text("Opcional. Mientras dure, se vende a este precio y el de antes sale tachado en Vender, en la TV y en el ticket.",
             fontSize = 12.sp, color = ex.muted, lineHeight = 16.sp)
         Spacer(Modifier.height(8.dp))
@@ -1127,6 +1306,7 @@ private fun ProductOfferCard(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ex.okSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("oferta-resumen"))
         }
     }
+    if (framed) AppCard(content = body) else Column(content = body)
 }
 
 /** "Precio y costo al vender" en la ficha de un servicio (liberaciones, desbloqueos…). */
@@ -1144,4 +1324,130 @@ fun AskPriceSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
         Spacer(Modifier.width(10.dp))
         androidx.compose.material3.Switch(checked = on, onCheckedChange = onChange)
     }
+}
+
+
+// ================= Piezas de la ficha del producto =================
+
+/** "¿Cómo lo vendes?": las cuatro formas, con su ícono y un ejemplo corto. */
+private enum class SaleMode(val title: String, val hint: String, val tag: String) {
+    UNIT("Por unidad", "Una botella, un paquete", "unidad"),
+    WEIGHT("Por peso", "Libra, kilo u onza · báscula", "peso"),
+    PACK("Por funda o caja", "Suelto y en paquete", "funda"),
+    MEASURE("Por medida", "Metro, galón, yarda", "medida");
+
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+        get() = when (this) {
+            UNIT -> Icons.Rounded.Inventory2
+            WEIGHT -> Icons.Rounded.Scale
+            PACK -> Icons.Rounded.ShoppingBag
+            MEASURE -> Icons.Rounded.Straighten
+        }
+}
+
+/** El título de un paso de la ficha: el número en un círculo verde y el nombre en negrita; debajo, lo del paso. */
+@Composable
+private fun FormStep(n: Int, title: String, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(top = 4.dp).testTag("paso-$n"), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Text("$n", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        }
+        content()
+    }
+}
+
+/** Las cuatro tarjetas de "¿Cómo lo vendes?" en 2 × 2; la elegida, en verde. */
+@Composable
+private fun SaleModeCards(selected: SaleMode?, onPick: (SaleMode) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SaleMode.entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { m ->
+                    val on = m == selected
+                    val shape = RoundedCornerShape(14.dp)
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().clip(shape)
+                            .background(if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface)
+                            .border(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line, shape)
+                            .selectable(selected = on, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(m) }
+                            .testTag("vende-${m.tag}")
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Icon(m.icon, null, tint = if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.muted, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.height(4.dp))
+                        Text(m.title, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        Text(m.hint, fontSize = 12.5.sp, lineHeight = 16.sp, color = AppTheme.extra.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Lo que sale al elegir algo (Por peso, las existencias…): con una raya verde a la izquierda y, si hay, su nota. */
+@Composable
+private fun RevealBlock(caption: String?, tag: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val green = MaterialTheme.colorScheme.primary
+    Column(
+        Modifier.fillMaxWidth().drawBehind {
+            drawRoundRect(green, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+        }.padding(start = 14.dp).testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (caption != null) Text(caption, color = green, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+        content()
+    }
+}
+
+/** Una fila plegada ("Descripción ›", "Precio de oferta · Agregar ›") que al tocarla se abre con lo suyo debajo. */
+@Composable
+private fun FoldRow(
+    title: String, open: Boolean, onToggle: () -> Unit, tag: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null, trailing: String? = null, modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val ex = AppTheme.extra
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line), modifier = modifier.fillMaxWidth()) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onToggle).testTag(tag).padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (trailing != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(trailing, color = ex.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 200.dp))
+                }
+                Icon(if (open) Icons.Rounded.ExpandLess else Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = ex.muted)
+            }
+            if (open) Column(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
+            )
+        }
+    }
+}
+
+/** La unidad exacta bajo las tarjetas ("Lo cuentas por: Unidad ▾"); al tocarla, la ventana de "¿Cómo lo vendes?". */
+@Composable
+private fun UnitPickRow(label: String, unit: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable { open = true }.testTag("unidad-exacta").padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = AppTheme.extra.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(com.vitrinapos.data.Units.label(unit), fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
+        Icon(Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+    }
+    if (open) com.vitrinapos.ui.components.UnitPickerDialog(unit, onPick = { onPick(it); open = false }, onDismiss = { open = false })
 }

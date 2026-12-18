@@ -280,8 +280,8 @@ class CarniceriaShots {
     fun capturas() {
         val g = graph("carne-shots", secondPig = true)
         val molida = g.p("Carne molida de res")
-        app(g, "carne-ficha-pc", 1280, 1500) { it.open(Screen.ProductForm(id = molida.id)) }
-        app(g, "carne-ficha-celular", 412, 1650) { it.open(Screen.ProductForm(id = molida.id)) }
+        app(g, "carne-ficha-pc", 1280, 1350) { it.open(Screen.ProductForm(id = molida.id)) }
+        app(g, "carne-ficha-celular", 412, 2500) { it.open(Screen.ProductForm(id = molida.id)) }
         app(g, "carne-inventario-pc", 1280, 900) { it.areaFilter = g.area("Carnicería"); it.open(Screen.Inventory) }
         app(g, "carne-inventario-celular", 412, 1100) { it.areaFilter = g.area("Carnicería"); it.open(Screen.Inventory) }
         app(g, "carne-movimientos-pc", 1280, 800) { it.open(Screen.StockMoves) }

@@ -108,8 +108,8 @@ internal fun expiryText(expiresAt: Long): String {
 // ================= Ficha del medicamento =================
 
 @Composable
-internal fun DrugFields(info: DrugInfo, onChange: (DrugInfo) -> Unit) {
-    SectionTitle("Medicamento")
+internal fun DrugFields(info: DrugInfo, onChange: (DrugInfo) -> Unit, showTitle: Boolean = true) {
+    if (showTitle) SectionTitle("Medicamento")
     TextInput(info.active, { onChange(info.copy(active = it.take(80))) }, "Principio activo", placeholder = "Losartán potásico")
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TextInput(info.strength, { onChange(info.copy(strength = it.take(30))) }, "Concentración", Modifier.weight(1f), placeholder = "50 mg")

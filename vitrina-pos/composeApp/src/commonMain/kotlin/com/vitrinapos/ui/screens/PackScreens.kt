@@ -102,8 +102,8 @@ import com.vitrinapos.ui.theme.AppTheme
  * presentación u oferta que se vende por debajo del costo (no impide guardar).
  */
 @Composable
-fun PacksEditor(packs: SnapshotStateList<Pack>, unitPrice: Long?, unit: String, stock: Double?, sym: String, error: String?, unitCost: Long? = null) {
-    SectionTitle("Cómo se vende")
+fun PacksEditor(packs: SnapshotStateList<Pack>, unitPrice: Long?, unit: String, stock: Double?, sym: String, error: String?, unitCost: Long? = null, title: String? = "Cómo se vende") {
+    title?.let { SectionTitle(it) }
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // La unidad (su precio es el de arriba).

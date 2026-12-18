@@ -125,6 +125,10 @@ class OfertasYSaldoShots {
         val g = graph("oferta-ficha")
         val leche = g.repo.products.value.first { it.name == "Leche Rica 1 L" }
         start(g) { it.open(Screen.ProductForm(id = leche.id)) }
+        // Sin oferta, "Precio de oferta · Agregar" está plegado: se abre al tocarlo.
+        waitTag("oferta-abrir")
+        assertTrue(!has(hasTestTag("oferta-precio")))
+        onNodeWithTag("oferta-abrir").performScrollTo().performClick(); settle()
         waitTag("oferta-precio")
         onNodeWithTag("oferta-precio").performScrollTo().performTextInput("95")
         val until = Time.local(Time.now()).date.plus(6, DateTimeUnit.DAY)
@@ -142,6 +146,10 @@ class OfertasYSaldoShots {
         val g = graph("oferta-mayor")
         val leche = g.repo.products.value.first { it.name == "Leche Rica 1 L" }
         start(g) { it.open(Screen.ProductForm(id = leche.id)) }
+        // Sin oferta, "Precio de oferta · Agregar" está plegado: se abre al tocarlo.
+        waitTag("oferta-abrir")
+        assertTrue(!has(hasTestTag("oferta-precio")))
+        onNodeWithTag("oferta-abrir").performScrollTo().performClick(); settle()
         waitTag("oferta-precio")
         onNodeWithTag("oferta-precio").performScrollTo().performTextInput("120")
         waitText("Debe ser menor que el precio normal")
@@ -385,7 +393,7 @@ class OfertasYSaldoShots {
         }
         val lastSale = r.db.saleQueries.selectRecent(1).executeAsList().first().id
         app(g, "oferta-ficha-pc", 1280, 1250) { it.selectTab(Screen.Pos); it.open(Screen.ProductForm(id = aceite.id)) }
-        app(g, "oferta-ficha-celular", 412, 1500) { it.selectTab(Screen.Pos); it.open(Screen.ProductForm(id = aceite.id)) }
+        app(g, "oferta-ficha-celular", 412, 2400) { it.selectTab(Screen.Pos); it.open(Screen.ProductForm(id = aceite.id)) }
         for ((suffix, w, h) in listOf(Triple("pc", 1280, 800), Triple("celular", 412, 880))) {
             app(g, "oferta-vender-$suffix", w, h) { it.clearCart(); it.selectTab(Screen.Pos); it.cart += CartLine.of(it.p("Aceite Crisol 1 gl")) }
             app(g, "saldo-ficha-$suffix", w, if (suffix == "pc") 900 else 1300) { it.clearCart(); it.selectTab(Screen.More); it.open(Screen.ClientDetail(m.id)) }

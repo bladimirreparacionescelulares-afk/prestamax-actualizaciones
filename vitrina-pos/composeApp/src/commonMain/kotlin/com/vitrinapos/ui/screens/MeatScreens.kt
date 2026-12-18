@@ -124,19 +124,51 @@ internal fun MeatTag(text: String, warn: Boolean) {
     )
 }
 
-// ---------------- 1 · En la ficha: "La compro por" / "La vendo por" ----------------
+// ---------------- 1 · En la ficha: "La vendo por" / "La compro por" ----------------
 
 /**
- * Costo y precio de un producto por peso en la ficha: "La compro por" y "La vendo por"; si son distintas, el costo se
- * escribe por la unidad de compra ("Me cuesta el kilo") y se ve lo que sale la de venta ("Te sale a RD$190.51 la libra").
- * El costo que se guarda es siempre por la unidad de venta. Precio sugerido con 20, 30 y 40 % y la ganancia.
+ * En "¿Cómo lo vendes?" → Por peso: "La vendo por" y "La compro por" (Libra, Kilo u Onza). Una pieza para despiezar se
+ * compra y se guarda por la misma ("La compro y la guardo por").
+ */
+@Composable
+fun MeatUnitFields(unit: String, onUnit: (String) -> Unit, buyUnit: String, onBuyUnit: (String) -> Unit, carcass: Boolean) {
+    val sell = Scale.norm(unit)
+    val buy = if (carcass) sell else Butcher.buyUnitOf(sell, buyUnit)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DropdownField(if (carcass) "La compro y la guardo por" else "La vendo por", sell, WEIGHT_UNITS, { Units.label(it) }, { it?.let(onUnit) }, Modifier.weight(1f).testTag("vendo-por"), noneLabel = null)
+        if (!carcass) DropdownField("La compro por", buy, WEIGHT_UNITS, { Units.label(it) }, { onBuyUnit(if (it == null || it == sell) "" else it) }, Modifier.weight(1f).testTag("compro-por"), noneLabel = null)
+    }
+}
+
+/** "Es una pieza para despiezar" (cerdo entero, cuarto de res…): entra en su unidad de compra y se despieza después. */
+@Composable
+fun MeatCarcassSwitch(unit: String, buyUnit: String, carcass: Boolean, onCarcass: (Boolean) -> Unit) {
+    val ex = AppTheme.extra
+    val sell = Scale.norm(unit)
+    val buyName = Scale.unitName(if (carcass) sell else Butcher.buyUnitOf(sell, buyUnit))
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, ex.line, RoundedCornerShape(14.dp)).clickable { onCarcass(!carcass) }
+            .padding(horizontal = 14.dp, vertical = 6.dp).testTag("pieza-despiezar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Es una pieza para despiezar", fontWeight = FontWeight.SemiBold)
+            Text("Cerdo entero, cuarto de res…: entra en ${buyName}s y en Inventario → Recibir carne se despieza en sus cortes.", fontSize = 12.sp, color = ex.muted)
+        }
+        Switch(carcass, { onCarcass(it) })
+    }
+}
+
+/**
+ * El precio de un producto por peso en la ficha (③ Precio por libra): el costo por la unidad de compra ("Me cuesta el
+ * kilo") y el precio por la de venta ("Precio por libra"). Si son distintas se ve lo que sale la de venta ("Te sale a
+ * RD$190.51 la libra"). El costo que se guarda es siempre por la unidad de venta. La ganancia y el precio sugerido con
+ * 20, 30 y 40 %.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MeatPriceFields(
-    unit: String, onUnit: (String) -> Unit,
-    buyUnit: String, onBuyUnit: (String) -> Unit,
-    carcass: Boolean, onCarcass: (Boolean) -> Unit, showCarcass: Boolean,
+    unit: String, buyUnit: String, carcass: Boolean,
     cost: Long?, onCost: (Long?) -> Unit,
     price: Long?, onPrice: (Long?) -> Unit,
     costEdit: Boolean, costSee: Boolean, priceError: String?,
@@ -148,7 +180,6 @@ fun MeatPriceFields(
     val buy = if (carcass) sell else Butcher.buyUnitOf(sell, buyUnit)
     val differs = buy != sell
     val sellName = Scale.unitName(sell)
-    val buyName = Scale.unitName(buy)
     // Lo escrito en "Me cuesta el kilo" (así no se reescribe mientras se teclea); el costo guardado es por la unidad de venta.
     var typed by remember { mutableStateOf<Long?>(cost?.let { if (differs) Butcher.buyCost(it, buy, sell) else it }) }
     var units by remember { mutableStateOf(buy to sell) }
@@ -158,49 +189,35 @@ fun MeatPriceFields(
         units = buy to sell
         typed?.let { onCost(if (differs) Butcher.sellCost(it, buy, sell) else it) }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (!carcass) DropdownField("La compro por", buy, WEIGHT_UNITS, { Units.label(it) }, { onBuyUnit(if (it == null || it == sell) "" else it) }, Modifier.weight(1f).testTag("compro-por"), noneLabel = null)
-        DropdownField(if (carcass) "La compro y la guardo por" else "La vendo por", sell, WEIGHT_UNITS, { Units.label(it) }, { it?.let(onUnit) }, Modifier.weight(1f).testTag("vendo-por"), noneLabel = null)
-    }
     val stored = if (differs) typed?.let { Butcher.sellCost(it, buy, sell) } else cost
-    if (costEdit) MoneyInput(
-        if (differs) typed else cost,
-        { v -> typed = v; onCost(if (differs) v?.let { Butcher.sellCost(it, buy, sell) } else v) },
-        "Me cuesta ${if (buy == "lb") "la libra" else if (buy == "oz") "la onza" else "el kilo"}",
-        Modifier.fillMaxWidth().testTag("costo-compra"),
-        accent = if (differs) MaterialTheme.colorScheme.primary else null,
-    ) else if (costSee) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ex.line.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 9.dp)) {
-        Text("Costo por $sellName", fontSize = 12.sp, color = ex.muted)
-        Text(Money.format(cost ?: 0, sym), fontWeight = FontWeight.Bold)
-        Text("Sin permiso para cambiarlo", fontSize = 11.sp, color = ex.muted)
+    val per = if (sell == "kg") "el kilo" else "la $sellName"
+    val priceLabel = if (carcass) "Precio si la vendes entera, por $sellName *" else "Precio por $sellName *"
+    val costField: @Composable (Modifier) -> Unit = { m ->
+        if (costEdit) MoneyInput(
+            if (differs) typed else cost,
+            { v -> typed = v; onCost(if (differs) v?.let { Butcher.sellCost(it, buy, sell) } else v) },
+            "Me cuesta ${if (buy == "lb") "la libra" else if (buy == "oz") "la onza" else "el kilo"}",
+            m.testTag("costo-compra"),
+            accent = if (differs) MaterialTheme.colorScheme.primary else null,
+        ) else if (costSee) Column(m.clip(RoundedCornerShape(14.dp)).background(ex.line.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Text("Costo por $sellName", fontSize = 12.sp, color = ex.muted)
+            Text(Money.format(cost ?: 0, sym), fontWeight = FontWeight.Bold)
+            Text("Sin permiso para cambiarlo", fontSize = 11.sp, color = ex.muted)
+        }
     }
+    val priceField: @Composable (Modifier) -> Unit = { m -> MoneyInput(price, onPrice, priceLabel, m.testTag("precio-venta"), error = priceError) }
+    // El costo y el precio lado a lado (como en la maqueta); el de la pieza entera lleva un título largo y va debajo.
+    if (carcass || !costSee) { costField(Modifier.fillMaxWidth()); priceField(Modifier.fillMaxWidth()) }
+    else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) { costField(Modifier.weight(1f)); priceField(Modifier.weight(1f)) }
     if (costSee && differs && (stored ?: 0) > 0) {
         val (fg, bg) = infoColors()
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(horizontal = 16.dp, vertical = 11.dp).testTag("te-sale-a"), verticalAlignment = Alignment.CenterVertically) {
             Text("Te sale a", color = fg, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            Text("${Money.format(stored ?: 0, sym)} la $sellName".replace("la kilo", "el kilo"), color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text("${Money.format(stored ?: 0, sym)} $per", color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
         }
         Text(Butcher.factorText(buy, sell), fontSize = 12.5.sp, color = ex.muted, modifier = Modifier.padding(start = 2.dp))
     }
     val c = if (costSee) stored ?: 0 else 0
-    if (c > 0) {
-        Text("Precio sugerido por $sellName", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-        val chosen = price?.let { Butcher.suggestedPct(c, it) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Butcher.SUGGESTED.forEach { pct ->
-                val on = chosen == pct
-                val p = Butcher.suggested(c, pct)
-                Text(
-                    "$pct % · ${whole(p, sym)}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
-                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) ex.okSoft else MaterialTheme.colorScheme.surface)
-                        .border(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else ex.line, RoundedCornerShape(50))
-                        .clickable { onPrice(p) }.padding(horizontal = 14.dp, vertical = 7.dp).testTag("sugerido-$pct"),
-                )
-            }
-        }
-    }
-    MoneyInput(price, onPrice, if (carcass) "Precio si la vendes entera, por $sellName *" else "Precio de venta por $sellName *", Modifier.fillMaxWidth().testTag("precio-venta"), error = priceError)
     val p = price ?: 0
     if (c > 0 && p > 0) {
         val gain = p - c
@@ -213,16 +230,22 @@ fun MeatPriceFields(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (good) ex.okSoft else ex.dangerSoft).padding(horizontal = 14.dp, vertical = 10.dp),
         )
     }
-    if (showCarcass || carcass) Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, ex.line, RoundedCornerShape(14.dp)).clickable { onCarcass(!carcass) }
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Es una pieza para despiezar", fontWeight = FontWeight.SemiBold)
-            Text("Cerdo entero, cuarto de res…: entra en ${buyName}s y en Inventario → Recibir carne se despieza en sus cortes.", fontSize = 12.sp, color = ex.muted)
+    if (c > 0) {
+        Text("Precio sugerido por $sellName", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+        val chosen = price?.let { Butcher.suggestedPct(c, it) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Butcher.SUGGESTED.forEach { pct ->
+                val on = chosen == pct
+                val sp = Butcher.suggested(c, pct)
+                Text(
+                    "$pct % · ${whole(sp, sym)}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
+                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) ex.okSoft else MaterialTheme.colorScheme.surface)
+                        .border(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else ex.line, RoundedCornerShape(50))
+                        .clickable { onPrice(sp) }.padding(horizontal = 14.dp, vertical = 7.dp).testTag("sugerido-$pct"),
+                )
+            }
         }
-        Switch(carcass, { onCarcass(it) })
     }
 }
 

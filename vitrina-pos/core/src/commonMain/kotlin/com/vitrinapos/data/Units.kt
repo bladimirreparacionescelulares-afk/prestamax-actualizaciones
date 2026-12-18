@@ -57,6 +57,9 @@ object Units {
     /** El grupo de la unidad ("Por peso (báscula)"…); null si es una unidad escrita a mano. */
     fun groupOf(unit: String): Group? = code(unit).let { c -> groups.firstOrNull { g -> g.options.any { it.code == c } } }
 
+    /** Del grupo "Por medida": galón, litro, metro, pie o yarda. */
+    fun isMeasure(unit: String): Boolean = code(unit).let { c -> groups[2].options.any { it.code == c } }
+
     /** Se cuenta entera: "und", funda, caja, docena… (los pesos y las medidas aceptan 1.5). */
     fun isCount(unit: String): Boolean = code(unit) in countCodes
 
