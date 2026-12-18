@@ -37,6 +37,8 @@ object RowCodec {
             "weighTare" to D, "weighMin" to D, "weighQuick" to L, "areaId" to L,
             // Ofertas (64).
             "offerPrice" to L, "offerUntil" to S,
+            // Servicios con precio y costo al vender (65).
+            "askPrice" to L, "askDetail" to S,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -159,7 +161,7 @@ object RowCodec {
         t("bankRecon", "id" to L, "accountId" to L, "fromAt" to L, "toAt" to L, "bankBalance" to L, "appBalance" to L, "matched" to L,
             "onlyBank" to L, "onlyApp" to L, "rows" to S, "fileName" to S, "userName" to S, "branchId" to L, "createdAt" to L),
         t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D,
-            "areaId" to L, "listPrice" to L),
+            "areaId" to L, "listPrice" to L, "detail" to S),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,
@@ -221,8 +223,11 @@ object RowCodec {
             "deviceType" to S, "brand" to S, "model" to S, "serial" to S, "color" to S, "unlockType" to S, "unlockCode" to S,
             "problem" to S, "conditionText" to S, "accessories" to S, "photos" to S, "estimate" to L, "deposit" to L, "diagnosisFee" to L,
             "estimatedAt" to L, "technician" to S, "status" to S, "notes" to S, "receivedBy" to S, "total" to L, "warrantyDays" to L,
-            "deliveredAt" to L, "saleId" to L, "createdAt" to L, "updatedAt" to L, "branchId" to L,
+            "deliveredAt" to L, "saleId" to L, "createdAt" to L, "updatedAt" to L, "branchId" to L, "labor" to L,
         ),
+        // Piezas y servicios de cada orden del taller (65).
+        t("repairLine", "id" to L, "repairId" to L, "productId" to L, "kind" to S, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L,
+            "free" to L, "detail" to S, "taxable" to L, "taxRate" to D, "branchId" to L, "userName" to S, "createdAt" to L),
         t("repairEvent", "id" to L, "repairId" to L, "status" to S, "note" to S, "userName" to S, "createdAt" to L),
         t("fiscalSequence", "id" to L, "type" to L, "fromNo" to L, "toNo" to L, "expiresAt" to L, "deviceId" to S, "parentId" to L, "createdAt" to L, "env" to S),
         t(

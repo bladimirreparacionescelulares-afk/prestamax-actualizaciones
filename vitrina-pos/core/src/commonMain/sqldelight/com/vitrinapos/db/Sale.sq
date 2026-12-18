@@ -58,7 +58,9 @@ CREATE TABLE saleItem (
   -- Áreas del negocio (58): el área del producto al venderlo (los reportes no cambian si después lo mueven).
   areaId INTEGER,
   -- Ofertas (64): el precio normal cuando se vendió en oferta (0 = sin oferta).
-  listPrice INTEGER NOT NULL DEFAULT 0
+  listPrice INTEGER NOT NULL DEFAULT 0,
+  -- Servicios con precio y costo al vender (65): el detalle que se escribió ("Samsung A15 · 356789…").
+  detail TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX saleItem_sale ON saleItem(saleId);
@@ -155,6 +157,14 @@ UPDATE sale SET giftPaid = ? WHERE id = ?;
 
 setCreditPaid:
 UPDATE sale SET creditPaid = ? WHERE id = ?;
+
+setItemDetail:
+UPDATE saleItem SET detail = ? WHERE id = ?;
+
+-- La última vez que se vendió un producto (para "Último: …" al venderlo otra vez).
+lastItemOfProduct:
+SELECT saleItem.*, sale.createdAt AS soldAt FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE saleItem.productId = ? AND sale.status = 'OK' ORDER BY sale.createdAt DESC, saleItem.id DESC LIMIT 1;
 
 setItemListPrice:
 UPDATE saleItem SET listPrice = ? WHERE id = ?;

@@ -100,6 +100,11 @@ data class CartLine(
      * el carrito y como "Antes" en el ticket.
      */
     val listPrice: Long = 0,
+    /**
+     * Servicios con "Precio y costo al vender" (65): lo que se escribió al venderlo ("Samsung A15 · 356789…"). Sale debajo
+     * de la línea en el carrito y en el ticket. Una línea así nunca se junta con otra.
+     */
+    val detail: String = "",
 ) {
     /** Lo que el cliente se ahorra con la oferta en esta línea (0 si no está en oferta o le cambiaron el precio). */
     val offerSaving: Long get() = if (listPrice > price && price > 0) Math.round((listPrice - price) * qty) else 0
@@ -244,6 +249,8 @@ data class ProductDraft(
     val areaId: Long? = null,
     /** Ofertas: precio de oferta y hasta qué día. null = no se toca (pantallas y equipos anteriores). */
     val offer: OfferInfo? = null,
+    /** Servicios: "Precio y costo al vender" y el detalle que se pide. null = no se toca (pantallas y equipos anteriores). */
+    val askPrice: AskPrice? = null,
 )
 
 @Serializable
@@ -368,7 +375,10 @@ object MoveType {
     const val TRANSFER_OUT = "TRASLADO_SALIDA"
     const val TRANSFER_IN = "TRASLADO_ENTRADA"
     const val GIFT = "CANJE_REGALO"
+    /** Piezas del taller (65): salen al agregarlas a una orden y vuelven si no se usaron. */
+    const val WORKSHOP = "TALLER"
     fun label(t: String) = when (t) {
+        WORKSHOP -> "Taller"
         GIFT -> "Entregado por tarjeta de regalo"
         TRANSFER_OUT -> "Enviado a otra sucursal"; TRANSFER_IN -> "Recibido de otra sucursal"
         SALE -> "Venta"; ENTRY -> "Entrada"; ADJUST -> "Ajuste"; VOID -> "Anulación"; INITIAL -> "Stock inicial"
@@ -1341,6 +1351,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonNull
                     }
                     is Op.DeliverRepair -> JsonPrimitive(deliverRepairLocal(op, now))
+                    is Op.AddRepairLine -> JsonPrimitive(addRepairLineLocal(op, now))
+                    is Op.RemoveRepairLine -> { removeRepairLineLocal(op, now); JsonNull }
+                    is Op.SetRepairLabor -> {
+                        val r = db.repairQueries.selectById(op.repairId).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+                        if (RepairStatus.isClosed(r.status)) throw RuleException("La orden ${r.code} ya fue entregada")
+                        if ((op.amount ?: 0) < 0) throw RuleException("La mano de obra no puede ser negativa")
+                        db.repairQueries.setLabor(op.amount, now, op.repairId); JsonNull
+                    }
                     is Op.ReserveFiscalBlock -> {
                         val id = fiscal.reserveLocal(op.ecfType, op.deviceId, op.size.coerceIn(10, 1000), now)
                             ?: throw FiscalException("No quedan números e-NCF E${op.ecfType} autorizados en el equipo principal.")
@@ -1912,6 +1930,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** IMEI y variante del producto. Al crear una variante de otro producto, este entra al grupo. */
     private fun saveExtras(d: ProductDraft, id: Long) {
+        d.askPrice?.let { a ->
+            val on = a.on && d.isService && d.sessions <= 0
+            db.productQueries.setAskPrice(if (on) 1 else 0, if (on) AskPrices.cleanLabel(a.detail) else "", id)
+        }
         d.offer?.let { o ->
             Offers.problem(d.price, o)?.let { throw RuleException(it) }
             db.productQueries.setOffer(o.price.coerceAtLeast(0), if (o.price > 0) o.until.trim() else "", id)
@@ -3793,6 +3815,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.ReturnSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let {
                 "Devolución de la venta #${it.number}" to join(op.refundMethod, op.reason, op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
+            // Taller (65): la pieza sale del inventario con la orden; si vuelve o se daña, también queda.
+            is Op.AddRepairLine -> prod(op.productId)?.let { p ->
+                val code = db.repairQueries.selectById(op.repairId).executeAsOneOrNull()?.code
+                (if (p.isService == 1L) "Agregó un servicio a una orden" else "Usó una pieza en el taller") to
+                    join(code, "${op.qty.fmtQty()} ${p.fullName}", if (op.free) "sin cobrar" else m(Math.round(op.qty * op.price)))
+            }
+            is Op.RemoveRepairLine -> db.repairQueries.lineById(op.id).executeAsOneOrNull()?.let { l ->
+                val code = db.repairQueries.selectById(l.repairId).executeAsOneOrNull()?.code
+                when {
+                    l.kind != RepairLines.PART -> "Quitó un servicio de una orden" to join(code, l.name)
+                    op.back -> "Devolvió una pieza del taller al inventario" to join(code, "${l.qty.fmtQty()} ${l.name}")
+                    else -> "Pieza dañada en el taller (merma)" to join(code, "${l.qty.fmtQty()} ${l.name}", m(Math.round(l.qty * l.cost)))
+                }
+            }
             is Op.StockLoss -> prod(op.productId)?.let {
                 "Registró una merma" to join("${op.qty.fmtQty()} ${it.fullName}", op.reason, m((op.qty * it.cost).roundToLong()), op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
@@ -4145,12 +4181,21 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val r = db.repairQueries.selectById(op.id).executeAsOneOrNull() ?: throw IllegalStateException("La orden no existe")
         if (RepairStatus.isClosed(r.status)) throw IllegalStateException("La orden ${r.code} ya fue entregada")
         val code = r.code
-        val charged = totalsFor(op.lines, 0).total
+        // Piezas y servicios de la orden (65): las piezas ya salieron del inventario; en la venta no se descuentan otra vez.
+        // Sin reparar no se cobran: cada pieza vuelve al inventario o va a mermas (lo que se eligió al entregar).
+        val orderLines = db.repairQueries.linesOf(op.id).executeAsList()
+        val fromOrder = if (op.repaired) orderLines.map { RepairLines.cartLine(it) } else {
+            val back = op.fates.associate { it.lineId to it.back }
+            orderLines.forEach { l -> releaseRepairLine(l, r, back[l.id] ?: true, op.userName, now) }
+            emptyList()
+        }
+        val all = op.lines + fromOrder
+        val charged = totalsFor(all, 0).total
         if (r.deposit > charged) throw IllegalStateException("El abono es mayor que el total a cobrar")
         // El abono ya se facturó al recibir: se descuenta del servicio (y lo que sobre, como descuento),
         // sin líneas negativas, para que la factura de entrega sea válida como e-CF.
         var left = r.deposit
-        val lines = op.lines.map { l ->
+        val lines = all.map { l ->
             if (left > 0 && l.productId == null && l.qty == 1.0 && l.price > 0) {
                 val cut = minOf(left, l.price)
                 left -= cut
@@ -4171,6 +4216,67 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         ).filter { it.isNotBlank() }.joinToString(" · ")
         db.repairQueries.insertEvent(op.id, RepairStatus.DELIVERED, note, op.userName, now)
         return saleId
+    }
+
+    /** "+ Pieza del inventario" o "+ Servicio" en la orden (dentro de una transacción). Devuelve el id de la línea. */
+    private fun addRepairLineLocal(op: Op.AddRepairLine, now: Long): Long {
+        val r = db.repairQueries.selectById(op.repairId).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        if (RepairStatus.isClosed(r.status)) throw RuleException("La orden ${r.code} ya fue entregada")
+        val p = db.productQueries.selectById(op.productId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("Ese producto ya no existe")
+        if (op.qty <= 0) throw RuleException("La cantidad debe ser mayor que cero")
+        if (op.price < 0) throw RuleException("El precio no puede ser negativo")
+        if ((op.cost ?: 0) < 0) throw RuleException("El costo no puede ser negativo")
+        val service = p.isService == 1L
+        if (!service && p.serialized == 1L) throw RuleException("${p.fullName} lleva IMEI: se agrega al entregar el equipo")
+        if (!service && p.trackStock == 1L) {
+            val here = stockAt(p.id)
+            if (op.qty > here + 1e-9) throw RuleException(if (here <= 0) "${p.fullName}: no hay existencias en esta sucursal" else "${p.fullName}: solo quedan ${here.fmtQty()}")
+            // La pieza sale del inventario ahora, con la orden en el kárdex ("Taller REP-0142").
+            consumeLots(p.id, op.qty, null, opBranch, now)
+            addStockAt(p.id, -op.qty, now)
+            logMove(p.id, MoveType.WORKSHOP, -op.qty, "Taller ${r.code}", now, op.user)
+        }
+        val cost = if (service) (op.cost ?: p.cost) else p.cost
+        val free = op.free && !service
+        db.repairQueries.insertLine(
+            r.id, p.id, if (service) RepairLines.SERVICE else RepairLines.PART, p.fullName, p.code, op.qty, if (free) 0 else op.price, cost,
+            if (free) 1 else 0, SaleDetail.clean(op.detail), p.taxable, p.taxRate, opBranch, op.user, now,
+        )
+        val id = lastRowId()
+        tagBranch("repairLine", id)
+        db.repairQueries.setStatus(r.status, now, r.id)
+        db.repairQueries.insertEvent(r.id, r.status, (if (service) "Servicio: " else "Pieza: ") + "${op.qty.fmtQty()} × ${p.fullName}" + (if (free) " (sin cobrar)" else ""), op.user, now)
+        return id
+    }
+
+    /** Quitar una pieza o un servicio de la orden (dentro de una transacción). */
+    private fun removeRepairLineLocal(op: Op.RemoveRepairLine, now: Long) {
+        val l = db.repairQueries.lineById(op.id).executeAsOneOrNull() ?: throw RuleException("Eso ya no está en la orden")
+        val r = db.repairQueries.selectById(l.repairId).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        if (RepairStatus.isClosed(r.status)) throw RuleException("La orden ${r.code} ya fue entregada")
+        releaseRepairLine(l, r, op.back, op.user, now)
+        db.repairQueries.setStatus(r.status, now, r.id)
+    }
+
+    /**
+     * Saca una línea de la orden. Una pieza [back] vuelve al inventario ("no se usó"); si no, se dañó: vuelve y sale otra
+     * vez como merma (así está en el reporte de mermas a su costo). En el kárdex, con la orden.
+     */
+    private fun releaseRepairLine(l: com.vitrinapos.db.RepairLine, r: com.vitrinapos.db.RepairOrder, back: Boolean, user: String, now: Long) {
+        val p = l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() }
+        val part = l.kind == RepairLines.PART
+        if (part && p != null && p.trackStock == 1L && p.serialized != 1L) {
+            val branch = l.branchId
+            addStockAt(p.id, l.qty, now, branch)
+            logMove(p.id, MoveType.WORKSHOP, l.qty, "Taller ${r.code} · no se usó", now, user, l.cost, branch)
+            if (!back) {
+                addStockAt(p.id, -l.qty, now, branch)
+                logMove(p.id, MoveType.LOSS, -l.qty, "Se dañó en el taller · ${r.code}", now, user, l.cost, branch)
+            }
+        }
+        db.repairQueries.deleteLine(l.id)
+        val what = if (part) (if (back) "vuelve al inventario" else "se dañó, va a mermas") else "quitado"
+        db.repairQueries.insertEvent(r.id, r.status, "${if (part) "Pieza" else "Servicio"}: ${l.name} · $what", user, now)
     }
 
     /** Inserta la venta (dentro de una transacción). Devuelve su id. */
@@ -5194,6 +5300,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             areasOfLines[li]?.let { db.areaQueries.setItemArea(it, itemId) }
             // Ofertas: el precio normal queda en la línea (el ticket reimpreso dice "Antes").
             if (l.listPrice > l.price && l.price > 0) db.saleQueries.setItemListPrice(l.listPrice, itemId)
+            // Servicios con precio y costo al vender: el detalle que se escribió ("Samsung A15 · 356789…").
+            SaleDetail.clean(l.detail).takeIf { it.isNotEmpty() }?.let { db.saleQueries.setItemDetail(it, itemId) }
             if (l.productId != null && l.trackStock) {
                 consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
@@ -5344,6 +5452,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "taxRate" to JsonPrimitive(Itbis.used(l.taxable, l.taxRate, rules.taxRate)),
                         "areaId" to (offAreas[i]?.let { JsonPrimitive(it) } ?: JsonNull),
                         "listPrice" to JsonPrimitive(if (l.listPrice > l.price && l.price > 0) l.listPrice else 0),
+                        "detail" to JsonPrimitive(SaleDetail.clean(l.detail)),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
@@ -7579,6 +7688,44 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun repairByNumber(n: Long) = withContext(io) { db.repairQueries.selectByNumber(n).executeAsOneOrNull() }
 
     suspend fun repairEvents(id: Long) = withContext(io) { db.repairQueries.eventsByRepair(id).executeAsList() }
+
+    /** Piezas y servicios de todas las órdenes (65), en vivo: la ficha de la orden y la entrega los leen de aquí. */
+    val repairLines: StateFlow<List<com.vitrinapos.db.RepairLine>> = screenList {
+        db.repairQueries.allLines().asFlow().mapToList(io)
+            .stateIn(scope, SharingStarted.Eagerly, db.repairQueries.allLines().executeAsList())
+    }
+
+    suspend fun repairLinesOf(id: Long) = withContext(io) { db.repairQueries.linesOf(id).executeAsList() }
+
+    /** "+ Pieza del inventario" o "+ Servicio" en la orden. La pieza sale del inventario al momento. Devuelve el id de la línea. */
+    suspend fun addRepairLine(repairId: Long, productId: Long, qty: Double, price: Long, cost: Long? = null, free: Boolean = false, detail: String = ""): Long =
+        run(Op.AddRepairLine(repairId, productId, qty, price, cost, free, detail, userName)).asId()
+
+    /** Quita una línea de la orden: la pieza vuelve al inventario ([back]) o se dañó y va a mermas. */
+    suspend fun removeRepairLine(id: Long, back: Boolean) { run(Op.RemoveRepairLine(id, back, userName)) }
+
+    /** Mano de obra de la orden (null = lo que queda del presupuesto). */
+    suspend fun setRepairLabor(repairId: Long, amount: Long?) { run(Op.SetRepairLabor(repairId, amount, userName)) }
+
+    /** Entrega el equipo "Sin reparar" diciendo qué pasó con cada pieza de la orden. */
+    suspend fun deliverRepair(id: Long, lines: List<CartLine>, repaired: Boolean, paymentMethod: String, received: Long, note: String, fates: List<PartFate>): Long =
+        run(Op.DeliverRepair(id, lines, repaired, paymentMethod, received, note, deviceId, currentUser.value?.id, userName, fates)).asId()
+
+    /** La última vez que se vendió un producto (para "Último: …" en los servicios con precio al vender). */
+    suspend fun lastSoldOf(productId: Long) = withContext(io) { db.saleQueries.lastItemOfProduct(productId).executeAsOneOrNull() }
+
+    /** Reporte del taller del mes de [ms]: piezas usadas y la ganancia de lo entregado. */
+    suspend fun workshopReport(ms: Long): WorkshopReport = withContext(io) {
+        val (from, to) = WorkshopReport.month(ms)
+        val orders = db.repairQueries.deliveredBetween(from, to).executeAsList().filter { RepairStatus.isClosed(it.status) }.map { r ->
+            val ls = db.repairQueries.linesOf(r.id).executeAsList()
+            // El ITBIS de lo cobrado: el de la venta de entrega, en proporción al total de la orden (el abono va aparte).
+            val sale = r.saleId?.let { db.saleQueries.selectById(it).executeAsOneOrNull() }
+            val tax = if (sale != null && sale.total > 0) (r.total.toDouble() * sale.tax / sale.total).roundToLong() else 0L
+            Triple(r, ls, tax)
+        }
+        WorkshopReport.of(db.repairQueries.linesBetween(from, to).executeAsList(), orders)
+    }
 
     // ================= Usuarios =================
 

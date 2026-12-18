@@ -450,6 +450,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var taxChoice by remember { mutableStateOf(com.vitrinapos.data.Itbis.Choice.NORMAL) }
     var trackStock by remember { mutableStateOf(true) }
     var isService by remember { mutableStateOf(false) }
+    // Servicios con "Precio y costo al vender" (liberaciones…): al venderlo se pregunta cuánto se cobra y cuánto costó.
+    var askPrice by remember { mutableStateOf(false) }
+    var askDetail by remember { mutableStateOf("") }
     var serialized by remember { mutableStateOf(false) }
     // Centro de masajes: paquete de sesiones.
     var sessions by remember { mutableStateOf<Double?>(null) }
@@ -482,6 +485,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 weigh = com.vitrinapos.data.WeighInfo(p.weighTare, p.weighMin, p.weighQuick == 1L)
                 taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
                 trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
+                askPrice = p.askPrice == 1L; askDetail = p.askDetail
                 serialized = p.serialized == 1L; variantGroup = p.variantGroup; variantName = p.variantName
                 sessions = p.sessions.takeIf { it > 0 }?.toDouble(); sessionDays = p.sessionDays.takeIf { it > 0 }?.toDouble(); membership = p.membership == 1L; rollover = p.rollover == 1L
                 packs.clear(); packs.addAll(com.vitrinapos.data.Packs.of(p))
@@ -534,7 +538,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         offerDay != null && (offerPrice ?: 0) > 0 && offerDay < com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date -> "Esa fecha ya pasó"
         else -> null
     }
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil)
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail)
+    val asks = isService && askPrice && (sessions ?: 0.0) <= 0
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
     var baseline by remember { mutableStateOf<List<Any?>?>(null) }
@@ -567,7 +572,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     weigh = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) weigh else com.vitrinapos.data.WeighInfo(),
                     // Con las áreas apagadas no se toca (0 = sin área).
                     areaId = if (app.areasOn()) areaId ?: 0 else null,
-                    offer = offer,
+                    offer = if (asks) com.vitrinapos.data.OfferInfo(0, "") else offer,
+                    askPrice = com.vitrinapos.data.AskPrice(asks, if (asks) askDetail else ""),
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -720,14 +726,16 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             // solo se ve; sin ninguno de los dos no sale (ni la ganancia).
             val costEdit = app.can(com.vitrinapos.data.Permission.COST_EDIT)
             val costSee = costEdit || app.can(com.vitrinapos.data.Permission.REPORTS)
+            // Servicio con precio y costo al vender: lo de la ficha queda como referencia.
+            if (isService && (sessions ?: 0.0) <= 0) AskPriceSwitch(askPrice) { askPrice = it }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (costEdit) MoneyInput(cost, { cost = it }, "Costo", Modifier.weight(1f))
+                if (costEdit) MoneyInput(cost, { cost = it }, if (asks) "Costo de referencia" else "Costo", Modifier.weight(1f))
                 else if (costSee) Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.line.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 9.dp)) {
                     Text("Costo", fontSize = 12.sp, color = AppTheme.extra.muted)
                     Text(Money.format(cost ?: 0, s.currencySymbol), fontWeight = FontWeight.Bold)
                     Text("Sin permiso para cambiarlo", fontSize = 11.sp, color = AppTheme.extra.muted)
                 }
-                MoneyInput(price, { price = it }, "Precio de venta *", Modifier.weight(1f), error = priceError)
+                MoneyInput(price, { price = it }, if (asks) "Precio de referencia *" else "Precio de venta *", Modifier.weight(1f), error = priceError)
             }
             val c = cost; val p = price
             if (costSee && c != null && p != null && p > 0) {
@@ -742,7 +750,15 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     Text(Money.format(profit, s.currencySymbol) + (pct?.let { " · ${it.toInt()} %" } ?: ""), color = if (profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger, fontWeight = FontWeight.Bold)
                 }
             }
-            if (!(isService && (sessions ?: 0.0) > 0)) ProductOfferCard(price, offerPrice, { offerPrice = it }, offerUntil, { offerUntil = it }, offerError, offerDateError)
+            if (asks) {
+                TextInput(askDetail, { askDetail = it.take(com.vitrinapos.data.AskPrices.MAX_LABEL) }, "Pedir un detalle (opcional)", placeholder = "Ej.: Modelo / IMEI")
+                Text(
+                    "Ideal para liberaciones, servicios de páginas o trabajos que cambian según el modelo.",
+                    color = AppTheme.extra.ok, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            if (!(isService && (sessions ?: 0.0) > 0) && !asks) ProductOfferCard(price, offerPrice, { offerPrice = it }, offerUntil, { offerUntil = it }, offerError, offerDateError)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ProductCategoryField(categoryId, { c -> categoryId = c?.id; if (id == null) c?.areaId?.let { areaId = it } }, Modifier.weight(1f))
                 DropdownField("Proveedor", suppliers.firstOrNull { it.id == supplierId }, suppliers, { it.name }, { supplierId = it?.id }, Modifier.weight(1f))
@@ -1098,5 +1114,22 @@ private fun ProductOfferCard(
             Text(summary, color = ex.ok, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 17.sp,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ex.okSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("oferta-resumen"))
         }
+    }
+}
+
+/** "Precio y costo al vender" en la ficha de un servicio (liberaciones, desbloqueos…). */
+@Composable
+fun AskPriceSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onChange(!on) }
+            .testTag("precio-al-vender-switch").padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Precio y costo al vender", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("Cada vez que lo vendas, Vitrina te pregunta cuánto cobras y cuánto te costó", fontSize = 13.sp, color = AppTheme.extra.muted)
+        }
+        Spacer(Modifier.width(10.dp))
+        androidx.compose.material3.Switch(checked = on, onCheckedChange = onChange)
     }
 }

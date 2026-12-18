@@ -377,6 +377,7 @@ private fun MainShell(app: AppState) {
                     )
                 }
                 app.unitPicker?.let { com.vitrinapos.ui.screens.UnitPickerDialog(it) }
+                app.askPricePicker?.let { pid -> com.vitrinapos.ui.screens.AskPriceCartSheet(pid) }
                 app.variantPicker?.let { com.vitrinapos.ui.screens.VariantPickerDialog(it) }
                 com.vitrinapos.ui.screens.ScaleDialogs()
                 app.packPicker?.let { com.vitrinapos.ui.screens.PackPickerDialog(it, app.packPickerQty) { app.packPicker = null; app.packPickerQty = null } }
@@ -477,6 +478,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.EcfGoods -> com.vitrinapos.ui.screens.EcfGoodsScreen(screen.id)
         is Screen.UserDetail -> UserDetailScreen(screen.id)
         is Screen.RepairDetail -> RepairDetailScreen(screen.id)
+        Screen.WorkshopReport -> com.vitrinapos.ui.screens.WorkshopReportScreen()
         is Screen.ProductForm -> ProductFormScreen(screen.id, screen.presetCode, screen.copyOf, screen.weighed)
         Screen.Checkout -> CheckoutScreen()
         Screen.OrderNew -> OrderNewScreen()

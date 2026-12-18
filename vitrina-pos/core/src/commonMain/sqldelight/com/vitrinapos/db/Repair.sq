@@ -30,7 +30,9 @@ CREATE TABLE repairOrder (
   saleId INTEGER,
   createdAt INTEGER NOT NULL,
   updatedAt INTEGER NOT NULL,
-  branchId INTEGER NOT NULL DEFAULT 1
+  branchId INTEGER NOT NULL DEFAULT 1,
+  -- Mano de obra puesta a mano (65). NULL = lo que queda del presupuesto después de las piezas y servicios.
+  labor INTEGER
 );
 
 CREATE INDEX repair_status ON repairOrder(status);
@@ -94,3 +96,50 @@ UPDATE repairOrder SET status = ?, deliveredAt = ?, total = ?, saleId = ?, warra
 
 countByStatus:
 SELECT count(*) FROM repairOrder WHERE status = ?;
+
+setLabor:
+UPDATE repairOrder SET labor = ?, updatedAt = ? WHERE id = ?;
+
+-- Piezas y servicios de la orden (65). kind: PIEZA (sale del inventario al agregarla) o SERVICIO.
+CREATE TABLE repairLine (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  repairId INTEGER NOT NULL,
+  productId INTEGER,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL DEFAULT '',
+  qty REAL NOT NULL DEFAULT 1,
+  price INTEGER NOT NULL DEFAULT 0,
+  cost INTEGER NOT NULL DEFAULT 0,
+  free INTEGER NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT '',
+  taxable INTEGER NOT NULL DEFAULT 1,
+  taxRate REAL,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX repairLine_repair ON repairLine(repairId);
+
+insertLine:
+INSERT INTO repairLine(repairId, productId, kind, name, code, qty, price, cost, free, detail, taxable, taxRate, branchId, userName, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+linesOf:
+SELECT * FROM repairLine WHERE repairId = ? ORDER BY id;
+
+lineById:
+SELECT * FROM repairLine WHERE id = ?;
+
+deleteLine:
+DELETE FROM repairLine WHERE id = ?;
+
+allLines:
+SELECT * FROM repairLine ORDER BY id;
+
+linesBetween:
+SELECT * FROM repairLine WHERE createdAt >= ? AND createdAt < ? ORDER BY id;
+
+deliveredBetween:
+SELECT * FROM repairOrder WHERE deliveredAt >= ? AND deliveredAt < ? ORDER BY deliveredAt;

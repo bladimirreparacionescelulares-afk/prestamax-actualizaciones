@@ -69,6 +69,8 @@ object OpRules {
         // Desde la caja se clasifican sus gastos; las cuentas por pagar, solo con Reportes.
         is Op.SetExpenseCategory -> if (op.source == "cash") listOf(Permission.REPORTS, Permission.CASH) else listOf(Permission.REPORTS)
         is Op.SaveRepair, is Op.SetRepairStatus -> listOf(Permission.WORKSHOP)
+        // Piezas y servicios de la orden (65): quien trabaja en el taller (la pieza sale del inventario con la orden).
+        is Op.AddRepairLine, is Op.RemoveRepairLine, is Op.SetRepairLabor -> listOf(Permission.WORKSHOP)
         is Op.DeliverRepair -> listOf(Permission.WORKSHOP_DELIVER)
         is Op.ReserveFiscalBlock -> listOf(Permission.SELL, Permission.FISCAL)
         is Op.SaveFiscalRange, is Op.DeleteFiscalRange, is Op.AnswerReceivedEcf, is Op.RetryEcfVoid -> listOf(Permission.FISCAL)
@@ -238,6 +240,10 @@ object OpRules {
             is Op.OpenCash -> op.copy(user = name, deviceId = deviceId)
             is Op.CloseCash -> op.copy(user = name)
             is Op.SetRepairStatus -> op.copy(user = name)
+            // El costo de un servicio con precio al vender solo lo pone quien ve los costos (si no, el de la ficha).
+            is Op.AddRepairLine -> op.copy(user = name, cost = op.cost.takeIf { user == null || can(user, Permission.REPORTS) || can(user, Permission.COST_EDIT) })
+            is Op.RemoveRepairLine -> op.copy(user = name)
+            is Op.SetRepairLabor -> op.copy(user = name)
             is Op.SavePurchase -> op.copy(user = name)
             is Op.SavePurchaseOrder -> op.copy(user = name)
             is Op.DeletePurchaseOrder -> op.copy(user = name)

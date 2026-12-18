@@ -23,7 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,15 +108,22 @@ fun RepairDeliverScreen(id: Long) {
     val scope = rememberSafeScope()
     val repairs by app.repo.repairs.collectAsState()
     val products by app.repo.products.collectAsState()
+    val allLines by app.repo.repairLines.collectAsState()
     val r = repairs.firstOrNull { it.id == id }
     if (r == null || RepairStatus.isClosed(r.status)) {
         Column { ScreenHeader("Entregar", onBack = { app.back() }) }
         return
     }
+    // Piezas y servicios que ya se pusieron en la orden (las piezas ya salieron del inventario): van solas en el cobro.
+    val orderLines = allLines.filter { it.repairId == r.id }
+    val orderParts = orderLines.filter { it.kind == com.vitrinapos.data.RepairLines.PART }
+    val labor = com.vitrinapos.data.RepairCharge.of(r.estimate, r.labor, orderLines).labor
     var repaired by remember { mutableStateOf(RepairStatus.kind(r.status) != StatusKind.NOT_REPAIRED) }
     val taxService = remember { mutableStateOf(s.pricesIncludeTax && s.taxRate > 0) }
     // Servicio (mano de obra) y repuestos del inventario.
-    val service = remember { mutableStateOf(serviceLine(r, repaired, taxService.value)) }
+    val service = remember { mutableStateOf(serviceLine(r, repaired, taxService.value, labor)) }
+    // Sin reparar: qué pasó con cada pieza de la orden (vuelve al inventario, o se dañó y va a mermas).
+    val fates = remember { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
     val parts = remember { mutableStateListOf<CartLine>() }
     var method by remember { mutableStateOf(PaymentMethods.CASH) }
     var received by remember { mutableStateOf<Long?>(null) }
@@ -124,12 +134,14 @@ fun RepairDeliverScreen(id: Long) {
 
     fun setRepaired(v: Boolean) {
         repaired = v
-        service.value = serviceLine(r, v, taxService.value)
+        service.value = serviceLine(r, v, taxService.value, labor)
         if (!v) parts.clear()
     }
 
+    // Lo que se manda: la mano de obra y los repuestos de aquí (las líneas de la orden las pone quien guarda la entrega).
     val lines = listOf(service.value).filter { it.price > 0 } + parts
-    val totals = app.repo.totalsFor(lines, 0)
+    val fromOrder = if (repaired) orderLines.map { com.vitrinapos.data.RepairLines.cartLine(it) } else emptyList()
+    val totals = app.repo.totalsFor(lines + fromOrder, 0)
     val balance = totals.total - r.deposit
     val cashIn = received ?: balance.coerceAtLeast(0)
     val change = if (method == PaymentMethods.CASH) cashIn - balance else 0
@@ -163,10 +175,53 @@ fun RepairDeliverScreen(id: Long) {
                 }
             }
 
+            if (repaired && orderLines.isNotEmpty()) {
+                SectionTitle("Piezas y servicios de la orden")
+                AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp), modifier = Modifier.testTag("entrega-piezas-orden")) {
+                    orderLines.forEachIndexed { i, l ->
+                        if (i > 0) Divider()
+                        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(l.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(
+                                        if (l.kind == com.vitrinapos.data.RepairLines.PART) "${l.qty.fmtQty()} × · ya salió del inventario" else "Servicio",
+                                        "sin cobrar".takeIf { l.free == 1L },
+                                        com.vitrinapos.data.SaleDetail.mask(l.detail).ifBlank { null },
+                                    ).joinToString(" · "),
+                                    fontSize = 12.sp, color = AppTheme.extra.muted,
+                                )
+                            }
+                            Text(Money.format(com.vitrinapos.data.RepairLines.amount(l), sym), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+            if (!repaired && orderParts.isNotEmpty()) {
+                SectionTitle("¿Qué pasó con las piezas?")
+                Text("No se cobran. Cada pieza vuelve al inventario o, si se dañó, va a mermas.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                orderParts.forEach { l ->
+                    val back = fates[l.id] ?: true
+                    AppCard(padding = PaddingValues(12.dp), modifier = Modifier.testTag("entrega-destino-${l.id}")) {
+                        Text("${l.qty.fmtQty()} × ${l.name}", fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        FateOption(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Undo, "Vuelve al inventario (no se usó)", back) { fates[l.id] = true }
+                        Spacer(Modifier.height(6.dp))
+                        FateOption(androidx.compose.material.icons.Icons.Rounded.Close, "Se dañó · va a mermas", !back, danger = true) { fates[l.id] = false }
+                    }
+                }
+            }
+            if (!repaired && orderLines.any { it.kind != com.vitrinapos.data.RepairLines.PART })
+                Text("Los servicios de la orden no se cobran al entregarlo sin reparar.", fontSize = 13.sp, color = AppTheme.extra.muted)
+
             if (repaired) {
-                SectionTitle("Repuestos del inventario", action = "Agregar") { picking = true }
+                SectionTitle(if (orderLines.isEmpty()) "Repuestos del inventario" else "Otros repuestos del inventario", action = "Agregar") { picking = true }
                 if (parts.isEmpty()) {
-                    Text("Si usaste piezas de tu inventario (pantalla, batería, puerto), agrégalas para descontarlas del stock.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    Text(
+                        if (orderLines.isEmpty()) "Si usaste piezas de tu inventario (pantalla, batería, puerto), agrégalas para descontarlas del stock."
+                        else "Si usaste otra pieza que no está en la orden, agrégala aquí para descontarla del stock.",
+                        fontSize = 13.sp, color = AppTheme.extra.muted,
+                    )
                 } else AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
                     parts.forEachIndexed { i, l ->
                         if (i > 0) Divider()
@@ -222,7 +277,8 @@ fun RepairDeliverScreen(id: Long) {
                     busy = true
                     scope.launch {
                         try {
-                            val saleId = app.repo.deliverRepair(r.id, lines, repaired, method, if (method == PaymentMethods.CASH) cashIn else balance, note)
+                            val saleId = app.repo.deliverRepair(r.id, lines, repaired, method, if (method == PaymentMethods.CASH) cashIn else balance, note,
+                                if (repaired) emptyList() else orderParts.map { com.vitrinapos.data.PartFate(it.id, fates[it.id] ?: true) }.filter { !it.back })
                             if (printIt) printDelivery(app, saleId, r.id)
                             app.toast("${r.code} entregado")
                             app.back()
@@ -247,8 +303,9 @@ fun RepairDeliverScreen(id: Long) {
     }, onDismiss = { picking = false }, title = "Repuesto usado")
 }
 
-private fun serviceLine(r: RepairOrder, repaired: Boolean, taxable: Boolean) =
-    if (repaired) CartLine(null, "Reparación ${r.deviceName} (${r.code})", r.code, 1.0, (r.estimate).coerceAtLeast(0), 0, taxable, null, false)
+/** La mano de obra (reparado: lo que queda del presupuesto después de las piezas y servicios de la orden, [labor]) o el diagnóstico. */
+private fun serviceLine(r: RepairOrder, repaired: Boolean, taxable: Boolean, labor: Long = r.estimate) =
+    if (repaired) CartLine(null, "Reparación ${r.deviceName} (${r.code})", r.code, 1.0, labor.coerceAtLeast(0), 0, taxable, null, false)
     else CartLine(null, "Diagnóstico ${r.deviceName} (${r.code})", r.code, 1.0, r.diagnosisFee, 0, taxable, null, false)
 
 /** Imprime el comprobante de entrega (venta + garantía). */

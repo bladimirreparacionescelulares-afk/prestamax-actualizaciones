@@ -24,8 +24,9 @@ const val PROTOCOL_VERSION = 1
  * - 10: Importar productos por peso con su número de báscula y "Ponerles número" al terminar.
  * - 11: Pedidos por recibir ("Convertir en compra" en el pedido sugerido).
  * - 12: Ofertas (precio de antes tachado) y saldo a favor de los clientes (cobrar con saldo, guardar el cambio, darlo y devolverlo).
+ * - 13: Servicios con precio y costo al vender y piezas y servicios dentro de la orden del taller.
  */
-const val NET_LEVEL = 12
+const val NET_LEVEL = 13
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -47,6 +48,8 @@ const val NET_LEVEL_SCALE_CODES = 10
 const val NET_LEVEL_PURCHASE_ORDERS = 11
 /** Desde este nivel el principal entiende las ofertas y el saldo a favor de los clientes. */
 const val NET_LEVEL_CREDIT = 12
+/** Desde este nivel el principal entiende las piezas del taller y los servicios con precio y costo al vender. */
+const val NET_LEVEL_WORKSHOP = 13
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

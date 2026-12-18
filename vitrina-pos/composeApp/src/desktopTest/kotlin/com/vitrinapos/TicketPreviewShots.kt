@@ -55,7 +55,7 @@ class TicketPreviewShots {
     private val r = RepairOrder(
         1, 3, null, "Andrés Nuñez", "", "", "TELEFONO", "Apple", "XS Max", "", "Dorado", "NONE", "", "Batería mala (realizar cambio)",
         "Pantalla=mal;Enciende=ok;Sin humedad=ok;Táctil=ok;Carga=ok;Cámara=ok;Audio=ok;Botones=ok;Señal / Wi-Fi=ok", "SIM", "",
-        120_000, 0, 15_000, now + 6 * 86_400_000L, "Bladimir Rodriguez", "RECIBIDO", "", "Bladimir Rodriguez", 0, 30, null, null, now - 86_400_000L, now, 1L,
+        120_000, 0, 15_000, now + 6 * 86_400_000L, "Bladimir Rodriguez", "RECIBIDO", "", "Bladimir Rodriguez", 0, 30, null, null, now - 86_400_000L, now, 1L, null,
     )
 
     private fun logo(paper: Int): MonoBitmap {

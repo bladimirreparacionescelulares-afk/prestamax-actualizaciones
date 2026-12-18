@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
@@ -269,6 +270,7 @@ fun TallerScreen() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Reparaciones", subtitle = "Taller") {
+                if (app.allows(Screen.WorkshopReport)) SquareIconButton(Icons.Rounded.BarChart, "Reporte del taller") { app.open(Screen.WorkshopReport) }
                 if (scanner != null) SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear etiqueta del equipo", primary = true) { scanner() }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -852,12 +854,18 @@ fun RepairDetailScreen(id: Long) {
             sale?.let { Ticket.forSale(s, it, app.repo.saleItems(sid), repair = r, ecf = app.repo.ecfForSale(sid).mainEcf(), branch = app.repo.branchById(it.branchId)) }
         } else null
     }
+    // Piezas y servicios de la orden (65).
+    val allLines by app.repo.repairLines.collectAsState()
+    val products by app.repo.products.collectAsState()
     if (r == null) {
         Column { ScreenHeader("Orden", onBack = { app.back() }) }
         return
     }
     val late = r.daysLate()
     val sym = s.currencySymbol
+    val lines = allLines.filter { it.repairId == r.id }
+    val charge = com.vitrinapos.data.RepairCharge.of(r.estimate, r.labor, lines)
+    val due = r.due(charge.dueTotal.takeIf { RepairStatus.kind(r.status) != StatusKind.NOT_REPAIRED })
 
     // Celular: una columna. Computadora: el equipo, lo que debe pagar y en qué va a la izquierda; el dinero, los
     // botones y el historial a la derecha.
@@ -880,7 +888,7 @@ fun RepairDetailScreen(id: Long) {
                 }
             }
         }
-        RepairDueCard(r.due(), sym)
+        RepairDueCard(due, sym, fromLines = charge.dueTotal != null)
         StatusTrack(r.status)
         if (RepairStatus.isReady(r.status)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -901,6 +909,8 @@ fun RepairDetailScreen(id: Long) {
                 OutlinedButton(onClick = { changeStatus = true }, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Otro estado") }
             }
         }
+
+        if (!RepairStatus.isClosed(r.status) || lines.isNotEmpty()) RepairLinesCard(r, lines, products)
 
         AppCard(onClick = r.clientId?.let { cid -> { app.open(Screen.ClientDetail(cid)) } }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1053,7 +1063,7 @@ fun RepairDetailScreen(id: Long) {
  * dónde sale y lo del diagnóstico si no se repara. Ya pagó todo: en verde. Entregado: lo que pagó, en gris.
  */
 @Composable
-fun RepairDueCard(due: RepairDue, sym: String) {
+fun RepairDueCard(due: RepairDue, sym: String, fromLines: Boolean = false) {
     val ex = AppTheme.extra
     val muted = ex.muted
     if (due.kind == RepairDue.Kind.DELIVERED) {
@@ -1078,7 +1088,7 @@ fun RepairDueCard(due: RepairDue, sym: String) {
             val from = when (due.kind) {
                 RepairDue.Kind.NOT_REPAIRED -> "No se reparó: diagnóstico ${Money.format(due.price, sym)} − abonado ${Money.format(due.deposit, sym)}"
                 RepairDue.Kind.NO_ESTIMATE -> if (due.deposit > 0) "Abonado ${Money.format(due.deposit, sym)}" else null
-                else -> "Presupuesto ${Money.format(due.price, sym)} − abonado ${Money.format(due.deposit, sym)}"
+                else -> (if (fromLines) "Piezas, servicios y mano de obra" else "Presupuesto") + " ${Money.format(due.price, sym)} − abonado ${Money.format(due.deposit, sym)}"
             }
             from?.let { Text(it, fontSize = 13.sp, color = muted) }
             if (due.diagnosisFee > 0 && due.kind != RepairDue.Kind.NOT_REPAIRED) Text("Si no se repara, solo el diagnóstico: ${Money.format(due.diagnosisFee, sym)}", fontSize = 13.sp, color = muted)

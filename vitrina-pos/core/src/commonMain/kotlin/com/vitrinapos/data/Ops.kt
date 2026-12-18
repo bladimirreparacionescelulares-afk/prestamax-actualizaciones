@@ -382,7 +382,37 @@ sealed class Op {
         val deviceId: String,
         val userId: Long?,
         val userName: String,
+        /**
+         * Entregado "Sin reparar": qué pasó con cada pieza que ya salió del inventario para la orden (vuelve o se dañó).
+         * Las que no están aquí vuelven al inventario.
+         */
+        val fates: List<PartFate> = emptyList(),
     ) : Op()
+
+    /**
+     * Piezas y servicios de la orden (65): una pieza del inventario (sale del inventario al momento) o un servicio, con lo
+     * que se le cobra al cliente. [free]: la pieza sale, pero no se cobra (garantía o regalo). [cost]: lo que costó (un
+     * servicio con "Precio y costo al vender"); null = el costo del producto. Devuelve el id de la línea.
+     */
+    @Serializable @SerialName("repairLineAdd")
+    data class AddRepairLine(
+        val repairId: Long,
+        val productId: Long,
+        val qty: Double,
+        val price: Long,
+        val cost: Long? = null,
+        val free: Boolean = false,
+        val detail: String = "",
+        val user: String = "",
+    ) : Op()
+
+    /** Quita una línea de la orden. Una pieza [back] vuelve al inventario (no se usó); si no, se dañó y va a mermas. */
+    @Serializable @SerialName("repairLineDel")
+    data class RemoveRepairLine(val id: Long, val back: Boolean = true, val user: String = "") : Op()
+
+    /** Mano de obra de la orden. null = lo que queda del presupuesto después de las piezas y servicios. */
+    @Serializable @SerialName("repairLabor")
+    data class SetRepairLabor(val repairId: Long, val amount: Long?, val user: String = "") : Op()
 
     @Serializable @SerialName("userPermissions")
     data class SetUserPermissions(val id: Long, val permissions: String) : Op()

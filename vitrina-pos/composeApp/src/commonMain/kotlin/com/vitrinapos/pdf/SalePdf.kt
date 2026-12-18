@@ -35,7 +35,9 @@ object SalePdf {
             val unit = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }.orEmpty()
             // Ofertas: el precio de antes al lado del nombre ("antes 200.00 · oferta").
             val offer = if (it.listPrice > it.price && it.price > 0) "  ·  antes ${Money.plain(it.listPrice)} · oferta" else ""
-            DocPdf.Row(it.code, it.name + offer + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,
+            // Servicios con precio y costo al vender: el detalle ("Samsung A15 · IMEI …4567").
+            val detail = com.vitrinapos.data.SaleDetail.mask(it.detail).takeIf { d -> d.isNotBlank() }?.let { d -> "  ·  $d" } ?: ""
+            DocPdf.Row(it.code, it.name + offer + detail + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,
                 (it.qty * it.price).roundToLong(), exempt = it.taxable == 0L, rate = rateOf(s, it.taxable, it.taxRate), unit = unit)
         }
         val byRate = byRate(s, items.map { com.vitrinapos.data.LineInput(it.qty, it.price, it.taxable == 1L, it.taxRate) }, sale.discount, sale.taxIncluded == 1L)

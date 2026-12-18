@@ -356,6 +356,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
             fun amountOf(it: SaleItem) = Money.plain(Math.round(it.qty * it.price)) + mark(it)
             // Ofertas: debajo de cada artículo en oferta, el precio de antes ("Antes 200.00 · oferta").
             fun before(it: SaleItem) = if (it.listPrice > it.price && it.price > 0) "Antes ${Money.plain(it.listPrice)} · oferta" else null
+            // Servicios con precio y costo al vender: el detalle debajo ("Samsung A15 · IMEI …4567"; el IMEI con sus 4 últimos).
+            fun detailOf(it: SaleItem) = com.vitrinapos.data.SaleDetail.mask(it.detail).ifBlank { null }
             val qtyW = (items.maxOfOrNull { it.qty.fmtQty().length } ?: 0).coerceAtLeast(4)
             val amountW = (items.maxOfOrNull { amountOf(it).length } ?: 0).coerceAtLeast(if (mixed) 14 else 12)
             val nameW = t.width - qtyW - 2 - amountW
@@ -370,6 +372,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                     val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
                     if (detail.isNotEmpty()) t.indented(qtyW + 2, detail.joinToString(" · "))
                     before(it)?.let { b -> t.indented(qtyW + 2, b) }
+                    detailOf(it)?.let { d -> t.indented(qtyW + 2, d) }
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(qtyW + 2, "IMEI: ${sn.trim()}") }
                 }
             } else {
@@ -379,6 +382,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC) {
                     t.left(itemName(it), if (modern) Style.Bold else Style.Normal, hang = 0)
                     t.pair("  " + (byWeight(it) ?: "${it.qty.fmtQty()} x ${Money.plain(it.price)}"), Money.plain(Math.round(it.qty * it.price)) + mark(it))
                     before(it)?.let { b -> t.indented(2, b) }
+                    detailOf(it)?.let { d -> t.indented(2, d) }
                     it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(2, "IMEI: ${sn.trim()}") }
                 }
             }

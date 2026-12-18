@@ -266,7 +266,7 @@ fun PosScreen(wide: Boolean) {
     }
     // Al abrir Vender (o volver), después de agregar algo y al cerrar las ventanas: el cursor en el buscador.
     val dialogOpen = app.scaleProblem != null || app.scaleDup != null || app.scaleNoStock != null || app.weighing != null || app.packPicker != null ||
-        app.unitPicker != null || app.variantPicker != null || app.typingWeight || equiv != null || app.unknownCode != null || app.holdAsk || app.heldResume != null
+        app.unitPicker != null || app.askPricePicker != null || app.variantPicker != null || app.typingWeight || equiv != null || app.unknownCode != null || app.holdAsk || app.heldResume != null
     // Ventas en espera: "Poner en espera" (botón o F8) y, al retomar una con precios que cambiaron, qué precio queda.
     if (app.holdAsk) { if (app.cart.isEmpty()) app.holdAsk = false else HoldDialog(app) }
     HeldResumeDialog(app)
@@ -898,6 +898,8 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
                 ?.let { com.vitrinapos.data.Packs.autoNote(line, it, s.currencySymbol) }
                 ?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.ok, maxLines = 2, modifier = Modifier.testTag("carrito-funda-sola")) }
             if (line.serials.isNotEmpty()) Text("IMEI " + line.serials.joinToString(", "), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 3)
+            // Servicio con precio y costo al vender: lo que se escribió ("Samsung A15 · 356789…").
+            if (line.detail.isNotBlank()) Text(line.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             CartPharmaNotes(line.productId)
         }
         if (scale) Text(Money.format(line.amount, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -920,7 +922,9 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
     val orderRule = if (app.cartOrderId != null) s.orderPrices else null
     var orderPrice by remember { mutableStateOf<Pair<Double, Long>?>(null) }
     val canChange = when (orderRule) {
-        null -> app.can(com.vitrinapos.data.Permission.CHANGE_PRICES)
+        // Un servicio con precio y costo al vender: el precio se escribe cada vez (no pide el permiso).
+        null -> app.can(com.vitrinapos.data.Permission.CHANGE_PRICES) ||
+            app.repo.products.value.firstOrNull { it.id == line.productId }?.let { it.askPrice == 1L && it.isService == 1L } == true
         com.vitrinapos.data.Orders.PRICES_NO -> false
         else -> true
     }

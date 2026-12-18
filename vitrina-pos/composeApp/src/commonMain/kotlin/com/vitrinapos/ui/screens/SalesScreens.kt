@@ -491,6 +491,16 @@ fun ReportsScreen() {
                     Text("Ver ›", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
+            // Taller (65): piezas usadas por mes y la ganancia del taller.
+            if (s.modTaller && app.allows(Screen.WorkshopReport)) AppCard(onClick = { app.open(Screen.WorkshopReport) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Taller: piezas usadas y ganancia", fontWeight = FontWeight.Bold)
+                        Text("Las piezas que salieron para las reparaciones y lo que dejó el taller cada mes", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    }
+                    Text("Ver ›", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
             // Pérdidas: mermas a costo y devoluciones. La ganancia neta les resta las pérdidas.
             val losses = returned + (extra?.second ?: 0)
             val grossProfit = profit + (extra?.second ?: 0) + returns.sumOf { it.total - it.tax - it.cost }

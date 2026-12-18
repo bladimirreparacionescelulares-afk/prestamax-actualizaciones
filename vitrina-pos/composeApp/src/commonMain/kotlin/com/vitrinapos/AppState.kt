@@ -56,6 +56,8 @@ sealed interface Screen {
     data class EcfGoods(val id: Long) : Screen
     data class UserDetail(val id: Long) : Screen
     data class RepairDetail(val id: Long) : Screen
+    /** Taller: piezas usadas por mes y la ganancia del taller. */
+    data object WorkshopReport : Screen
 
     // Pantallas secundarias
     /** [weighed]: uno nuevo que ya viene "Se vende por peso" con el siguiente número de báscula (desde "Enviar a la báscula"). */
@@ -485,7 +487,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         // En la nube, además, el plan del negocio dice qué módulos tiene.
         graph.cloud?.plan?.value?.let { p ->
             val key = when (screen) {
-                Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses -> "taller"
+                Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses, Screen.WorkshopReport -> "taller"
                 Screen.Quotes, is Screen.QuoteEditor -> "cotizaciones"
                 Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> "etiquetas"
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
@@ -519,7 +521,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         }
         val s = repo.settings.value
         return when (screen) {
-            Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses -> s.modTaller
+            Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses, Screen.WorkshopReport -> s.modTaller
             Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
@@ -1061,10 +1063,26 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return true
     }
 
+    /**
+     * Servicio con "Precio y costo al vender" que se está agregando (abre la ventana de cuánto se cobra y cuánto costó).
+     * No pide el permiso "Cambiar precios al vender": el precio se escribe cada vez.
+     */
+    var askPricePicker by mutableStateOf<Long?>(null)
+
+    /** Agrega el servicio con lo que se escribió en la ventana: siempre una línea nueva (con su detalle). */
+    fun addAskPriced(p: Product, price: Long, cost: Long, detail: String): Boolean {
+        lastActivity = com.vitrinapos.data.Time.now()
+        if (areaBlocked(p.id)) return false
+        cart.add(com.vitrinapos.data.AskPrices.line(p, price, cost, detail))
+        return true
+    }
+
     /** Agrega al carrito sin pasar del stock. Devuelve false si no se pudo. */
     fun addToCart(p: Product, qty: Double = 1.0): Boolean {
         lastActivity = com.vitrinapos.data.Time.now()
         if (areaBlocked(p.id)) return false
+        // Precio y costo al vender: primero se pregunta cuánto se cobra y cuánto costó.
+        if (p.askPrice == 1L && p.isService == 1L) { askPricePicker = p.id; return false }
         // Con IMEI se elige la unidad exacta.
         if (p.serialized == 1L) { unitPicker = p.id; return false }
         val limit = stockLimit(p.id)
@@ -1757,6 +1775,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.BankAccount, is Screen.CardDeposit, is Screen.BankRecon, Screen.MoneyFlow -> listOf(Permission.BANKS)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)
         is Screen.RepairDeliver -> listOf(Permission.WORKSHOP_DELIVER)
+        // Piezas usadas: quien trabaja en el taller; la ganancia, solo quien ve los costos.
+        Screen.WorkshopReport -> listOf(Permission.WORKSHOP, Permission.REPORTS)
         Screen.RepairStatuses -> listOf(Permission.SETTINGS)
         Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> listOf(Permission.LABELS)
         Screen.Network -> listOf(Permission.NETWORK)
