@@ -505,7 +505,7 @@ class Billing(private val s: VitrinaServer) {
         if (!control.resolvePayment(id, false, note, null)) return p
         ownerEmail(p.businessId)?.let { to ->
             s.mailer.send(to, "Vitrina POS · No pudimos confirmar tu pago",
-                "No pudimos confirmar el comprobante de ${money(p.amount)} de ${p.businessName}.\n${if (note.isNotBlank()) "Motivo: $note\n" else ""}Puedes enviar otro desde la app: Más → Trabajo en red → Pagar.")
+                "No pudimos confirmar el comprobante de ${money(p.amount)} de ${p.businessName}.\n${if (note.isNotBlank()) "Motivo: $note\n" else ""}Puedes enviar otro desde la app: Más → Mi plan → Pagar el plan.")
         }
         return control.payment(id)!!
     }
@@ -547,8 +547,8 @@ class Billing(private val s: VitrinaServer) {
             val what = if (trial) "Tu prueba gratis de Vitrina POS" else "Tu plan de Vitrina POS"
             val subject = if (step == 0) "$what venció" else "$what vence en $left ${if (left == 1) "día" else "días"}"
             val body = if (step == 0)
-                "$what de ${b.name} venció el ${date(until)}. Puedes seguir vendiendo ${graceDays()} días más; después solo podrás consultar.\nPaga desde la app: Más → Trabajo en red → Pagar (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
-            else "$what de ${b.name} vence el ${date(until)}.\nPaga desde la app para seguir sin cortes: Más → Trabajo en red → Pagar (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
+                "$what de ${b.name} venció el ${date(until)}. Puedes seguir vendiendo ${graceDays()} días más; después solo podrás consultar.\nPaga desde la app: Más → Mi plan → Pagar el plan (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
+            else "$what de ${b.name} vence el ${date(until)}.\nPaga desde la app para seguir sin cortes: Más → Mi plan → Pagar el plan (${money(runCatching { amount(b.id, 1) }.getOrDefault(0))} al mes)."
             // Se anota solo si salió: si el correo falló, se intenta otra vez en la revisión del día siguiente.
             if (s.mailer.send(to, "Vitrina POS · $subject", body)) { if (control.markReminder(b.id, until, step)) sent++ }
             else failed++
