@@ -51,7 +51,17 @@ object Butcher {
     fun sellCost(buyCost: Long, buy: String, sell: String): Long = Math.round(buyCost / factor(buy, sell))
 
     /** Lo que cuesta la unidad de compra: RD$190.51 la libra → RD$420 el kilo (centavos). */
-    fun buyCost(sellCost: Long, buy: String, sell: String): Long = Math.round(sellCost * factor(buy, sell))
+    fun buyCost(sellCost: Long, buy: String, sell: String): Long {
+        val f = factor(buy, sell)
+        val exact = Math.round(sellCost * f)
+        // El costo se guarda por la unidad de venta (en centavos), así que al volver al kilo puede salir 330.01 en vez
+        // del 330 que se escribió. Entre los costos por kilo que dan el mismo costo por libra, se prefiere el redondo.
+        if (f <= 1.0) return exact
+        val lo = Math.ceil((sellCost - 0.5) * f).toLong()
+        val hi = Math.floor((sellCost + 0.5) * f).toLong()
+        val same = (lo..hi).filter { sellCost(it, buy, sell) == sellCost }
+        return same.firstOrNull { it % 100 == 0L } ?: same.firstOrNull { it % 10 == 0L } ?: exact
+    }
 
     /** Lo que entra al inventario, en la unidad de venta: 10 kg → 22.05 lb (con tres decimales, como la báscula). */
     fun sellQty(buyQty: Double, buy: String, sell: String): Double = Scale.round3(Scale.convert(buyQty, buy, sell))

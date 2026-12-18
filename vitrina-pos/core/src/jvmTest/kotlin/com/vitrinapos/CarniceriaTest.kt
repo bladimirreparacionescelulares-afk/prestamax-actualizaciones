@@ -66,6 +66,9 @@ class CarniceriaTest {
         // RD$420 el kilo → te sale a RD$190.51 la libra (1 kilo = 2.2046 libras).
         assertEquals(19_051, Butcher.sellCost(42_000, "kg", "lb"))
         assertEquals(42_000, Butcher.buyCost(19_051, "kg", "lb"))
+        // RD$330 el kilo se guarda como 149.69 la libra; al volver al kilo sale 330, no 330.01.
+        assertEquals(14_969, Butcher.sellCost(33_000, "kg", "lb"))
+        assertEquals(33_000, Butcher.buyCost(14_969, "kg", "lb"))
         assertEquals("1 kilo = 2.2046 libras", Butcher.factorText("kg", "lb"))
         near(2.2046, Butcher.factor("kg", "lb"), 0.0001)
         // 10 kg entran como 22.05 lb.
