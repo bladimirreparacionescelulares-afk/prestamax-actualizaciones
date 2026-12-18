@@ -159,6 +159,14 @@ data class AppSettings(
     /** Contabilidad: categorías de gastos (separadas por ;) y correo del contador. */
     val expenseCats: String = "Alquiler;Luz, agua e internet;Nómina y comisiones;Transporte;Mantenimiento;Publicidad;Otros",
     val accountantEmail: String = "",
+    /**
+     * Cierre del año (68): lo que tenía el negocio al empezar cada año ("2026:14000000", en centavos; un año que no está =
+     * no se escribió y el balance lo calcula), si declara como persona física (IR1) o empresa (IR2) y los anticipos del
+     * ISR ya pagados de cada año ("2026:150000").
+     */
+    val openingCapital: String = "",
+    val taxpayerKind: String = "IR1",
+    val taxAdvances: String = "",
     /** Regalía pascual: salario mínimo que le aplica al negocio (para el tope de 5), si se cuentan las comisiones y el aviso del 10 de diciembre. */
     val minWage: Long = 0,
     /** Nómina: tasas de la TSS, topes y escala del ISR (JSON de PayrollRates; vacío = las de siempre). */
@@ -441,6 +449,9 @@ data class AppSettings(
         "payAutoMembers" to payAutoMembers.toString(),
         "expenseCats" to expenseCats,
         "accountantEmail" to accountantEmail,
+        "openingCapital" to openingCapital,
+        "taxpayerKind" to taxpayerKind,
+        "taxAdvances" to taxAdvances,
         "minWage" to minWage.toString(),
         "payrollRates" to payrollRates,
         "bonusCommissions" to bonusCommissions.toString(),
@@ -556,6 +567,8 @@ data class AppSettings(
     companion object {
         /** Lo que guarda quien recibe equipos en el taller sin permiso de Configuración: los "+ Otro" que se recuerdan. */
         val WORKSHOP_KEYS = setOf("repairCustomChecks", "repairCustomAccessories")
+        /** Cierre del año: lo que anota quien lleva la contabilidad (sin ser de Configuración). */
+        val YEAR_END_KEYS = setOf("openingCapital", "taxpayerKind", "taxAdvances")
 
         /** Los diseños del ticket, en el orden de la galería (los nombres que se guardan en "ticketDesign"). */
         val TICKET_DESIGNS = listOf("MODERN", "CLASSIC", "DASHED", "COMPACT", "BOXED", "ELEGANT", "LARGE", "MINIMAL", "SAVINGS", "SOCIAL")
@@ -706,6 +719,9 @@ data class AppSettings(
                 payAutoMembers = b("payAutoMembers", d.payAutoMembers),
                 expenseCats = s("expenseCats", d.expenseCats).ifBlank { d.expenseCats },
                 accountantEmail = s("accountantEmail", d.accountantEmail),
+                openingCapital = s("openingCapital", d.openingCapital).take(2000),
+                taxpayerKind = s("taxpayerKind", d.taxpayerKind).takeIf { it == YearEnd.PERSON || it == YearEnd.COMPANY } ?: d.taxpayerKind,
+                taxAdvances = s("taxAdvances", d.taxAdvances).take(2000),
                 minWage = (m["minWage"]?.toLongOrNull() ?: d.minWage).coerceAtLeast(0),
                 payrollRates = s("payrollRates", d.payrollRates),
                 bonusCommissions = b("bonusCommissions", d.bonusCommissions),

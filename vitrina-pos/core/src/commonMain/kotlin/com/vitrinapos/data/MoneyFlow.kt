@@ -126,6 +126,8 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
                     Banks.EXPENSE -> add(m.createdAt, MoneyFlow.EXPENSES, m.amount, m.note)
                     Banks.INCOME -> add(m.createdAt, MoneyFlow.OTHER_IN, m.amount, m.note)
                     Banks.FEE -> add(m.createdAt, MoneyFlow.CARD_FEES, m.amount, m.note)
+                    // Cierre del año: lo que sacó el dueño y las cuotas de los préstamos que salieron del banco.
+                    Banks.DRAW, Banks.LOAN -> add(m.createdAt, MoneyFlow.OTHER_OUT, m.amount, m.note)
                 }
             }
             db.payrollQueries.payrollsPaidBetween(from, to).executeAsList().forEach { add(it.paidAt, MoneyFlow.PAYROLL, -it.net, "Nómina ${Time.date(it.fromAt)} al ${Time.date(it.toAt - 1)}") }

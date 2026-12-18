@@ -185,6 +185,8 @@ sealed interface Screen {
     data object ScaleSend : Screen
     data object Employees : Screen
     data object Accounting : Screen
+    /** Cierre del año (68): un paso del año [year] ([part] 2 equipos, 3 préstamos y retiros, 5 balance, 6 declaración). */
+    data class YearClose(val year: Int, val part: Int) : Screen
     data object EmployeeAdvances : Screen
     data object EmployeeVacations : Screen
     data class EmployeeAttendance(val id: Long) : Screen
@@ -1806,7 +1808,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.PunchPhotos -> listOf(Permission.HR_STAFF, Permission.USERS)
         Screen.PonchadorSettings -> listOf(Permission.SETTINGS, Permission.HR_STAFF, Permission.USERS)
         is Screen.Severance -> listOf(Permission.HR_PAY, Permission.USERS)
-        Screen.Accounting -> listOf(Permission.REPORTS)
+        Screen.Accounting, is Screen.YearClose -> listOf(Permission.REPORTS)
         Screen.EmployeeAdvances -> listOf(Permission.HR_PAY, Permission.USERS)
         Screen.EmployeeVacations -> listOf(Permission.HR_LEAVE, Permission.USERS)
         Screen.PaymentsReceived -> listOf(Permission.SALES_HISTORY, Permission.SETTINGS)

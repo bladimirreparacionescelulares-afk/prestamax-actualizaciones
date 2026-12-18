@@ -459,6 +459,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.ScaleSend -> com.vitrinapos.ui.screens.ScaleSendScreen()
         Screen.Employees -> EmployeesScreen()
         Screen.Accounting -> AccountingScreen()
+        is Screen.YearClose -> com.vitrinapos.ui.screens.YearCloseScreen(screen.year, screen.part)
         Screen.EmployeeAdvances -> AdvancesScreen()
         Screen.EmployeeVacations -> VacationsScreen()
         is Screen.EmployeeAttendance -> EmployeeAttendanceScreen(screen.id)

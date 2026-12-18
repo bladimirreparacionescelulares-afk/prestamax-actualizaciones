@@ -1103,6 +1103,70 @@ sealed class Op {
     @Serializable @SerialName("lotOut")
     data class RemoveLot(val lotId: Long, val qty: Double, val toSupplier: Boolean, val note: String = "", val user: String = "") : Op()
 
+    // ---------- Cierre del año (68) ----------
+
+    /**
+     * Un equipo del negocio (nuevo con [id] null, o cambiado). [boughtOn] AAAA-MM-DD; [cost] sin ITBIS; [kind] uno de
+     * [YearEnd.kinds] (de ahí sale la categoría de la DGII). Con [fromCash] lo que costó sale de la caja de este equipo
+     * (se pagó ahí mismo, en vez de anotarlo como gasto). Devuelve su id.
+     */
+    @Serializable @SerialName("asset")
+    data class SaveAsset(
+        val id: Long?, val name: String, val kind: String, val boughtOn: String, val cost: Long, val disposedOn: String? = null,
+        val note: String = "", val fromCash: Boolean = false, val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Quita un equipo (se marca como quitado; no se borra). */
+    @Serializable @SerialName("assetDelete")
+    data class DeleteAsset(val id: Long, val user: String = "") : Op()
+
+    /** Un préstamo del negocio (nuevo con [id] null, o cambiado). [principal]: lo que se debía al empezar a anotarlo. Devuelve su id. */
+    @Serializable @SerialName("loan")
+    data class SaveLoan(
+        val id: Long?, val lender: String, val principal: Long, val rate: Double, val installment: Long, val dueDay: Int, val startOn: String,
+        val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Quita un préstamo que no tiene cuotas pagadas. */
+    @Serializable @SerialName("loanDelete")
+    data class DeleteLoan(val id: Long, val user: String = "") : Op()
+
+    /**
+     * Paga una cuota: el [interest] es gasto ("Intereses") y el [capital] baja la deuda. [source]: CASH (sale de la caja de
+     * este equipo), BANK (con [bank]) u OTHER (por fuera). Devuelve el id del pago.
+     */
+    @Serializable @SerialName("loanPay")
+    data class PayLoan(
+        val loanId: Long, val interest: Long, val capital: Long, val source: String, val bank: PayFrom? = null, val paidAt: Long = 0,
+        val note: String = "", val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Anula una cuota anotada por error (si salió de la caja, el efectivo vuelve a la caja abierta de este equipo). */
+    @Serializable @SerialName("loanPayVoid")
+    data class VoidLoanPayment(val id: Long, val deviceId: String = "", val user: String = "") : Op()
+
+    /**
+     * Lo que el dueño saca para él: no es gasto, baja lo que es suyo (capital). [source]: CASH (sale de la caja de este
+     * equipo, como un retiro) o BANK (con [bank]). Devuelve el id del retiro.
+     */
+    @Serializable @SerialName("ownerDraw")
+    data class AddOwnerDraw(
+        val amount: Long, val source: String, val bank: PayFrom? = null, val note: String = "", val at: Long? = null,
+        val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Anula un retiro anotado por error (si salió de la caja, el efectivo vuelve a la caja abierta de este equipo). */
+    @Serializable @SerialName("ownerDrawVoid")
+    data class VoidOwnerDraw(val id: Long, val deviceId: String = "", val user: String = "") : Op()
+
+    /** Cierra el año: lo de ese año (ventas, compras, gastos, caja, bancos, nómina, equipos, préstamos y retiros) ya no se cambia. */
+    @Serializable @SerialName("yearClose")
+    data class CloseYear(val year: Int, val note: String = "", val user: String = "") : Op()
+
+    /** Reabre un año cerrado (solo el dueño; queda en la actividad). */
+    @Serializable @SerialName("yearReopen")
+    data class ReopenYear(val year: Int, val reason: String = "", val user: String = "") : Op()
+
     companion object {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "op" }
     }

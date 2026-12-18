@@ -51,6 +51,9 @@ object OfflineQueue {
         // Áreas del negocio: poner productos o una categoría en un área y el área de un equipo esperan en la cola;
         // crear un área y las áreas de un empleado piden internet (como las sucursales y los usuarios).
         is Op.SetProductsArea, is Op.SetCategoryArea, is Op.SetDeviceAreas, is Op.RegisterAreaDevice,
+        // Cierre del año: anotar equipos, préstamos, cuotas y retiros espera en la cola (como un gasto o un pago); cerrar y
+        // reabrir el año piden internet (deben ver lo último de todos los equipos).
+        is Op.SaveAsset, is Op.DeleteAsset, is Op.SaveLoan, is Op.PayLoan, is Op.AddOwnerDraw,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.

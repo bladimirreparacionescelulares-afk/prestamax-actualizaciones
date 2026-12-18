@@ -12,6 +12,8 @@ object OpRules {
     fun permissionFor(op: Op): List<Permission>? = when (op) {
         // Los "+ Otro" que se recuerdan en Recibir equipo los guarda también quien trabaja en el taller.
         is Op.SaveSettings -> if (op.values.isNotEmpty() && op.values.keys.all { it in AppSettings.WORKSHOP_KEYS }) listOf(Permission.SETTINGS, Permission.WORKSHOP)
+            // Cierre del año: lo que tenías al empezar, persona o empresa y los anticipos los anota quien lleva la contabilidad.
+            else if (op.values.isNotEmpty() && op.values.keys.all { it in AppSettings.YEAR_END_KEYS }) listOf(Permission.SETTINGS, Permission.REPORTS)
             else listOf(Permission.SETTINGS)
         is Op.SaveInsurer -> listOf(Permission.SETTINGS)
         is Op.SaveLot -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
@@ -117,6 +119,11 @@ object OpRules {
         is Op.DepositCash -> listOf(Permission.BANKS, Permission.CASH)
         // Fase 2: gastos del banco, sacar efectivo para la caja, el depósito de las tarjetas y el cuadre, con "Caja y bancos".
         is Op.BankEntry, is Op.CashFromBank, is Op.SettleCards, is Op.FinishRecon -> listOf(Permission.BANKS)
+        // Cierre del año: quien lleva la contabilidad (Contabilidad pide "Reportes y ganancias"). Cerrar y reabrir, además,
+        // solo el dueño (un administrador; ver deny). Un retiro de la caja, también quien maneja la caja.
+        is Op.SaveAsset, is Op.DeleteAsset, is Op.SaveLoan, is Op.DeleteLoan, is Op.PayLoan, is Op.VoidLoanPayment, is Op.VoidOwnerDraw -> listOf(Permission.REPORTS)
+        is Op.AddOwnerDraw -> if (op.source == YearEnd.CASH) listOf(Permission.REPORTS, Permission.CASH) else listOf(Permission.REPORTS)
+        is Op.CloseYear, is Op.ReopenYear -> listOf(Permission.REPORTS)
     }
 
     /**
@@ -131,6 +138,8 @@ object OpRules {
         is Op.PayGovernment -> op.bank
         is Op.PaySeverance -> op.bank
         is Op.RepayAdvance -> op.bank
+        is Op.PayLoan -> op.bank
+        is Op.AddOwnerDraw -> op.bank
         else -> null
     }
 
@@ -152,6 +161,9 @@ object OpRules {
         // Recursos Humanos: un empleado sin entrada al programa no hace nada en el programa (no tiene PIN ni sesión).
         if (user.usesApp == 0L) return "Ese empleado no entra al programa"
         if (op is Op.SaveUser && op.id == user.id && op.role == user.role && op.active && op.name.trim() == user.name) return null
+        // Cerrar y reabrir el año: solo el dueño (un administrador).
+        if ((op is Op.CloseYear || op is Op.ReopenYear) && user.role != Roles.ADMIN)
+            return if (op is Op.CloseYear) "Solo el dueño puede cerrar el año" else "Solo el dueño puede reabrir el año"
         // Ponchar: cada quien por sí mismo (con su PIN); por otro, solo quien maneja los usuarios o Recursos Humanos.
         if (op is Op.ClockPunch && op.userId != user.id && !can(user, Permission.USERS) && !can(user, Permission.HR_STAFF)) return "Cada quien poncha con su propio PIN"
         if (op is Op.HrOp) HrBook.deny(op, user)?.let { return it }
@@ -267,6 +279,16 @@ object OpRules {
             is Op.SetScaleCodes -> op.copy(user = name)
             is Op.StockLoss -> op.copy(user = name)
             is Op.BreakDown -> op.copy(user = name)
+            is Op.SaveAsset -> op.copy(user = name, deviceId = deviceId)
+            is Op.DeleteAsset -> op.copy(user = name)
+            is Op.SaveLoan -> op.copy(user = name)
+            is Op.DeleteLoan -> op.copy(user = name)
+            is Op.PayLoan -> op.copy(user = name, deviceId = deviceId)
+            is Op.VoidLoanPayment -> op.copy(user = name, deviceId = deviceId)
+            is Op.AddOwnerDraw -> op.copy(user = name, deviceId = deviceId)
+            is Op.VoidOwnerDraw -> op.copy(user = name, deviceId = deviceId)
+            is Op.CloseYear -> op.copy(user = name)
+            is Op.ReopenYear -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)
             is Op.AddUnits -> op.copy(user = name)

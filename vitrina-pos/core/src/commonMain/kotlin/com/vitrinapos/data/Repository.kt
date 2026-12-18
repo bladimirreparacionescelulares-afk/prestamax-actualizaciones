@@ -1,5 +1,6 @@
 package com.vitrinapos.data
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import kotlinx.datetime.daysUntil
 
@@ -1087,6 +1088,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 if (opId.isNotBlank()) db.syncQueries.appliedGet(opId).executeAsOneOrNull()?.let { repeated = true; return@transactionWithResult Json.parseToJsonElement(it) }
                 // Se describe antes de aplicar, para ver los valores anteriores (precio viejo, nombre de lo que se borra…).
                 val audit = runCatching { describe(op) }.getOrNull()
+                // Cierre del año: lo de un año cerrado no se cambia.
+                yearLock(op, now)
                 val r = when (op) {
                     is Op.SaveSettings -> {
                         // Cambio de ambiente de la DGII: no con comprobantes sin enviar, y lo de antes queda en su ambiente.
@@ -1507,6 +1510,23 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SaveInsurer -> JsonPrimitive(saveInsurerLocal(op, now))
                     is Op.SaveLot -> JsonPrimitive(saveLotLocal(op, now))
                     is Op.RemoveLot -> { removeLotLocal(op, now); JsonNull }
+                    is Op.SaveAsset -> JsonPrimitive(saveAssetLocal(op, now))
+                    is Op.DeleteAsset -> {
+                        db.yearEndQueries.assetById(op.id).executeAsOneOrNull()?.takeIf { it.deleted == 0L } ?: throw RuleException("Ese equipo no existe")
+                        db.yearEndQueries.assetDelete(now, op.id); JsonNull
+                    }
+                    is Op.SaveLoan -> JsonPrimitive(saveLoanLocal(op, now))
+                    is Op.DeleteLoan -> {
+                        db.yearEndQueries.loanById(op.id).executeAsOneOrNull()?.takeIf { it.deleted == 0L } ?: throw RuleException("Ese préstamo no existe")
+                        if (db.yearEndQueries.loanPays(op.id).executeAsList().any { it.status == Banks.OK }) throw RuleException("Ese préstamo tiene cuotas pagadas: anúlalas primero")
+                        db.yearEndQueries.loanDelete(now, op.id); JsonNull
+                    }
+                    is Op.PayLoan -> JsonPrimitive(payLoanLocal(op, now))
+                    is Op.VoidLoanPayment -> { voidLoanPayLocal(op, now); JsonNull }
+                    is Op.AddOwnerDraw -> JsonPrimitive(addDrawLocal(op, now))
+                    is Op.VoidOwnerDraw -> { voidDrawLocal(op, now); JsonNull }
+                    is Op.CloseYear -> { closeYearLocal(op, now); JsonNull }
+                    is Op.ReopenYear -> { reopenYearLocal(op, now); JsonNull }
                     is Op.SetInsuranceRx -> { db.insuranceQueries.setAuthRx(if (op.rx) 1 else 0, op.doctor.trim().take(80), now, op.authId); JsonNull }
                     is Op.CreateInsuranceClaim -> JsonPrimitive(createClaimLocal(op, now))
                     is Op.PayInsuranceClaim -> { payClaimLocal(op, now); JsonNull }
@@ -3140,6 +3160,203 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.bank != null && net > 0) bankOut(op.bank, net, Banks.PAYROLL, "payroll:${lastRowId()}", "Nómina ${Time.date(op.from)} al ${Time.date(op.to - 1)}", op.deviceId, op.by, now)
     }
 
+    // ================= Cierre del año (68) =================
+
+    /** Los años cerrados (sin reabrir). */
+    internal fun closedYearsSync(): Set<Int> = db.yearEndQueries.closedYears().executeAsList().map { it.toInt() }.toSet()
+
+    /**
+     * Lo de un año cerrado no se cambia: ventas, compras, gastos, caja, bancos, nómina, equipos, préstamos y retiros con
+     * fecha de ese año (lo nuevo, por la fecha que lleva; lo que se anula o se cambia, por la fecha que tenía). Se revisa
+     * aquí, en un solo lugar, al aplicar cada operación (también en la nube y en el principal de la red).
+     */
+    private fun yearLock(op: Op, now: Long) {
+        val closed = closedYearsSync()
+        if (closed.isEmpty()) return
+        fun at(t: Long?) { val y = Time.local(t ?: now).date.year; if (y in closed) throw RuleException(YearEnd.lockedText(y)) }
+        fun day(iso: String?) { iso?.let(YearEnd::yearOf)?.takeIf { it in closed }?.let { throw RuleException(YearEnd.lockedText(it)) } }
+        when (op) {
+            is Op.RecordSale -> at(op.createdAt.takeIf { it > 0 })
+            is Op.VoidSale -> at(db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.createdAt)
+            is Op.ReturnSale, is Op.ReceiveCreditPayment, is Op.PayPayable, is Op.PayPayroll, is Op.GiveAdvance, is Op.MarkCommissionPaid,
+            is Op.PaySeverance, is Op.IssueDebitNote, is Op.IssuePurchaseEcf, is Op.ApplyCount -> at(now)
+            is Op.VoidCreditPayment -> at(db.creditQueries.byNumber(op.number).executeAsList().firstOrNull()?.createdAt)
+            is Op.CashMove -> at(deviceTime(op.at, now))
+            is Op.SavePurchase -> at(op.docDate.takeIf { it > 0 })
+            is Op.VoidPurchase -> at(db.inventoryQueries.purchaseById(op.id).executeAsOneOrNull()?.docDate)
+            is Op.SavePayable -> { at(now); op.id?.let { id -> at(db.payableQueries.byId(id).executeAsOneOrNull()?.createdAt) } }
+            is Op.VoidPayable -> at(db.payableQueries.byId(op.id).executeAsOneOrNull()?.createdAt)
+            is Op.VoidPayablePayment -> at(db.payableQueries.paymentById(op.id).executeAsOneOrNull()?.createdAt)
+            is Op.BankEntry -> at(op.at)
+            is Op.CashFromBank -> at(op.at)
+            is Op.DepositCash -> at(op.at)
+            is Op.MoveMoney -> at(op.at)
+            is Op.SettleCards -> at(op.at)
+            is Op.PayGovernment -> at(op.paidAt.takeIf { it > 0 })
+            is Op.VoidGovPayment -> at(db.payrollQueries.govById(op.id).executeAsOneOrNull()?.paidAt)
+            is Op.SetExpenseCategory -> at(when (op.source) {
+                "cash" -> db.yearEndQueries.cashMoveAt(op.id).executeAsOneOrNull()
+                "payable" -> db.payableQueries.byId(op.id).executeAsOneOrNull()?.createdAt
+                Accounting.BANK -> db.bankQueries.moveById(op.id).executeAsOneOrNull()?.createdAt
+                else -> null
+            })
+            is Op.SaveAsset -> {
+                day(op.boughtOn); day(op.disposedOn)
+                op.id?.let { db.yearEndQueries.assetById(it).executeAsOneOrNull() }?.let { day(it.boughtOn); day(it.disposedOn) }
+            }
+            is Op.DeleteAsset -> db.yearEndQueries.assetById(op.id).executeAsOneOrNull()?.let { day(it.boughtOn) }
+            is Op.SaveLoan -> { day(op.startOn); op.id?.let { db.yearEndQueries.loanById(it).executeAsOneOrNull() }?.let { day(it.startOn) } }
+            is Op.DeleteLoan -> db.yearEndQueries.loanById(op.id).executeAsOneOrNull()?.let { day(it.startOn) }
+            is Op.PayLoan -> at(op.paidAt.takeIf { it > 0 })
+            is Op.VoidLoanPayment -> at(db.yearEndQueries.loanPayById(op.id).executeAsOneOrNull()?.paidAt)
+            is Op.AddOwnerDraw -> at(op.at)
+            is Op.VoidOwnerDraw -> at(db.yearEndQueries.drawById(op.id).executeAsOneOrNull()?.drawnAt)
+            else -> Unit
+        }
+    }
+
+    private fun saveAssetLocal(op: Op.SaveAsset, now: Long): Long {
+        val name = op.name.trim().take(80).ifBlank { throw RuleException("Escribe el nombre del equipo") }
+        val k = YearEnd.kinds.firstOrNull { it.key == op.kind } ?: throw RuleException("Elige el tipo de equipo")
+        val bought = runCatching { LocalDate.parse(op.boughtOn) }.getOrNull() ?: throw RuleException("Revisa la fecha de compra")
+        if (bought > Time.local(now).date.plus(kotlinx.datetime.DatePeriod(days = 1))) throw RuleException("La fecha de compra no puede ser después de hoy")
+        if (op.cost <= 0 || op.cost > 100_000_000_000L) throw RuleException("Escribe lo que costó (sin ITBIS)")
+        val disposed = op.disposedOn?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: throw RuleException("Revisa la fecha en que salió") }
+        if (disposed != null && disposed < bought) throw RuleException("Salió antes de comprarlo: revisa las fechas")
+        val by = op.user.ifBlank { userName }
+        return if (op.id == null) {
+            if (op.fromCash) cashOut(op.deviceId, op.cost, "Equipo: $name", by, "asset")
+            db.yearEndQueries.assetInsert(name, k.category.toLong(), k.key, bought.toString(), op.cost, disposed?.toString(), op.note.trim().take(200), by, now, now)
+            lastRowId()
+        } else {
+            val a = db.yearEndQueries.assetById(op.id).executeAsOneOrNull()?.takeIf { it.deleted == 0L } ?: throw RuleException("Ese equipo no existe")
+            db.yearEndQueries.assetUpdate(name, k.category.toLong(), k.key, bought.toString(), op.cost, disposed?.toString(), op.note.trim().take(200), now, a.id)
+            a.id
+        }
+    }
+
+    private fun saveLoanLocal(op: Op.SaveLoan, now: Long): Long {
+        val lender = op.lender.trim().take(80).ifBlank { throw RuleException("Escribe a quién le debes (el banco o la persona)") }
+        if (op.principal <= 0 || op.principal > 100_000_000_000L) throw RuleException("Escribe cuánto debías")
+        if (op.rate !in 0.0..200.0) throw RuleException("Revisa la tasa de interés")
+        if (op.installment < 0 || op.installment > op.principal * 2) throw RuleException("Revisa la cuota")
+        if (op.dueDay !in 0..31) throw RuleException("Revisa el día de pago")
+        val start = runCatching { LocalDate.parse(op.startOn) }.getOrNull() ?: throw RuleException("Revisa la fecha del préstamo")
+        return if (op.id == null) {
+            db.yearEndQueries.loanInsert(lender, op.principal, op.rate, op.installment, op.dueDay.toLong(), start.toString(), op.note.trim().take(200), op.user.ifBlank { userName }, now, now)
+            lastRowId()
+        } else {
+            val l = db.yearEndQueries.loanById(op.id).executeAsOneOrNull()?.takeIf { it.deleted == 0L } ?: throw RuleException("Ese préstamo no existe")
+            val paid = db.yearEndQueries.loanPays(l.id).executeAsList().filter { it.status == Banks.OK }.sumOf { it.capital }
+            if (op.principal < paid) throw RuleException("Ya pagaste ${Money.format(paid, currentSettings().currencySymbol)} de capital: lo que debías no puede ser menos")
+            db.yearEndQueries.loanUpdate(lender, op.principal, op.rate, op.installment, op.dueDay.toLong(), start.toString(), op.note.trim().take(200), now, l.id)
+            l.id
+        }
+    }
+
+    /** Lo que se debe hoy de un préstamo: lo que se debía menos el capital de las cuotas pagadas. */
+    internal fun loanBalanceSync(id: Long, until: Long = Long.MAX_VALUE): Long {
+        val l = db.yearEndQueries.loanById(id).executeAsOneOrNull() ?: return 0
+        return l.principal - db.yearEndQueries.loanPays(id).executeAsList().filter { it.status == Banks.OK && it.paidAt < until }.sumOf { it.capital }
+    }
+
+    private fun payLoanLocal(op: Op.PayLoan, now: Long): Long {
+        val l = db.yearEndQueries.loanById(op.loanId).executeAsOneOrNull()?.takeIf { it.deleted == 0L } ?: throw RuleException("Ese préstamo no existe")
+        if (op.interest < 0 || op.capital < 0 || op.interest + op.capital <= 0) throw RuleException("Escribe el interés y el capital de la cuota")
+        val left = loanBalanceSync(l.id)
+        if (op.capital > left) throw RuleException("El capital es más de lo que debes (${Money.format(left, currentSettings().currencySymbol)})")
+        if (op.source !in listOf(YearEnd.CASH, YearEnd.BANK, YearEnd.OTHER)) throw RuleException("Elige de dónde salió el dinero")
+        if (op.bank != null && op.source != YearEnd.BANK) throw RuleException("Elige de dónde sale: de la caja o del banco")
+        if (op.source == YearEnd.BANK && op.bank == null) throw RuleException("Elige el banco de donde salió")
+        val total = op.interest + op.capital
+        val at = if (op.paidAt in 1..(now + 86_400_000L)) op.paidAt else now
+        val text = "Cuota del préstamo · ${l.lender}"
+        if (op.source == YearEnd.CASH) cashOut(op.deviceId, total, text, op.user, "loan")
+        db.yearEndQueries.loanPayInsert(l.id, at, op.interest, op.capital, op.source, op.bank?.accountId, op.note.trim().take(200), op.user.ifBlank { userName }, op.deviceId, now, now)
+        val id = lastRowId()
+        if (op.bank != null) bankOut(op.bank, total, Banks.LOAN, "loanPay:$id", text, op.deviceId, op.user, at)
+        return id
+    }
+
+    private fun voidLoanPayLocal(op: Op.VoidLoanPayment, now: Long) {
+        val p = db.yearEndQueries.loanPayById(op.id).executeAsOneOrNull() ?: throw RuleException("Esa cuota no existe")
+        if (p.status != Banks.OK) throw RuleException("Esa cuota ya está anulada")
+        db.bankQueries.voidByLink("loanPay:${p.id}")
+        if (p.source == YearEnd.CASH) {
+            val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
+                ?: throw RuleException("Esa cuota salió de la caja: abre la caja para devolver el efectivo")
+            db.cashSessionQueries.insertMove(session.id, CashMoveType.IN, p.interest + p.capital, "Anulación de una cuota del préstamo", op.user.ifBlank { userName }, now)
+            db.cashSessionQueries.setLastMove("", "loan")
+        }
+        db.yearEndQueries.loanPayVoid(now, p.id)
+    }
+
+    private fun addDrawLocal(op: Op.AddOwnerDraw, now: Long): Long {
+        if (op.amount <= 0 || op.amount > 100_000_000_000L) throw RuleException("Escribe cuánto sacaste")
+        if (op.source != YearEnd.CASH && op.source != YearEnd.BANK) throw RuleException("Elige de dónde salió: de la caja o del banco")
+        if (op.source == YearEnd.BANK && op.bank == null) throw RuleException("Elige el banco de donde salió")
+        if (op.bank != null && op.source != YearEnd.BANK) throw RuleException("Elige de dónde sale: de la caja o del banco")
+        val at = deviceTime(op.at, now)
+        val note = op.note.trim().take(120)
+        val text = "Retiro del dueño" + if (note.isNotBlank()) " · $note" else ""
+        var cashMoveId: Long? = null
+        if (op.source == YearEnd.CASH) {
+            val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull() ?: throw RuleException("La caja de este equipo está cerrada")
+            if (op.amount > expectedCashSync(session)) throw RuleException("No hay tanto efectivo en la caja")
+            db.cashSessionQueries.insertMove(session.id, CashMoveType.OUT, op.amount, text, op.user.ifBlank { userName }, at)
+            cashMoveId = lastRowId()
+            db.cashSessionQueries.setLastMove("", "draw")
+        }
+        db.yearEndQueries.drawInsert(at, op.amount, op.source, op.bank?.accountId, cashMoveId, null, note, op.user.ifBlank { userName }, op.deviceId, now, now)
+        val id = lastRowId()
+        if (op.bank != null) bankOut(op.bank, op.amount, Banks.DRAW, "draw:$id", text, op.deviceId, op.user, at)
+        return id
+    }
+
+    private fun voidDrawLocal(op: Op.VoidOwnerDraw, now: Long) {
+        val d = db.yearEndQueries.drawById(op.id).executeAsOneOrNull() ?: throw RuleException("Ese retiro no existe")
+        if (d.status != Banks.OK) throw RuleException("Ese retiro ya está anulado")
+        db.bankQueries.voidByLink("draw:${d.id}")
+        if (d.source == YearEnd.CASH) {
+            val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
+                ?: throw RuleException("Ese retiro salió de la caja: abre la caja para devolver el efectivo")
+            db.cashSessionQueries.insertMove(session.id, CashMoveType.IN, d.amount, "Anulación de un retiro del dueño", op.user.ifBlank { userName }, now)
+            db.cashSessionQueries.setLastMove("", "draw")
+        }
+        db.yearEndQueries.drawVoid(now, d.id)
+    }
+
+    private fun closeYearLocal(op: Op.CloseYear, now: Long) {
+        val today = Time.local(now).date
+        if (op.year < 2000 || op.year > today.year) throw RuleException("Ese año todavía no ha empezado")
+        val c = db.yearEndQueries.closeGet(op.year.toLong()).executeAsOneOrNull()
+        if (c != null && c.closedAt != null && c.reopenedAt == null) throw RuleException("El año ${op.year} ya está cerrado")
+        val by = op.user.ifBlank { userName }
+        if (c == null) db.yearEndQueries.closeInsert(op.year.toLong(), now, by, op.note.trim().take(200), now, now)
+        else db.yearEndQueries.closeSet(now, by, now, op.year.toLong())
+    }
+
+    private fun reopenYearLocal(op: Op.ReopenYear, now: Long) {
+        val c = db.yearEndQueries.closeGet(op.year.toLong()).executeAsOneOrNull()
+        if (c == null || c.closedAt == null || c.reopenedAt != null) throw RuleException("El año ${op.year} no está cerrado")
+        db.yearEndQueries.reopen(now, op.user.ifBlank { userName }, now, op.year.toLong())
+    }
+
+    suspend fun saveAsset(id: Long?, name: String, kind: String, boughtOn: LocalDate, cost: Long, disposedOn: LocalDate? = null, note: String = "", fromCash: Boolean = false): Long =
+        (run(Op.SaveAsset(id, name, kind, boughtOn.toString(), cost, disposedOn?.toString(), note, fromCash, deviceId, userName)) as JsonPrimitive).long
+    suspend fun deleteAsset(id: Long) { run(Op.DeleteAsset(id, userName)) }
+    suspend fun saveLoan(id: Long?, lender: String, principal: Long, rate: Double, installment: Long, dueDay: Int, startOn: LocalDate, note: String = ""): Long =
+        (run(Op.SaveLoan(id, lender, principal, rate, installment, dueDay, startOn.toString(), note, userName)) as JsonPrimitive).long
+    suspend fun deleteLoan(id: Long) { run(Op.DeleteLoan(id, userName)) }
+    suspend fun payLoan(loanId: Long, interest: Long, capital: Long, source: String, bank: PayFrom? = null, paidAt: Long = Time.now(), note: String = ""): Long =
+        (run(Op.PayLoan(loanId, interest, capital, source, bank, paidAt, note, deviceId, userName)) as JsonPrimitive).long
+    suspend fun voidLoanPayment(id: Long) { run(Op.VoidLoanPayment(id, deviceId, userName)) }
+    suspend fun addOwnerDraw(amount: Long, source: String, bank: PayFrom? = null, note: String = "", at: Long = Time.now()): Long =
+        (run(Op.AddOwnerDraw(amount, source, bank, note, at, deviceId, userName)) as JsonPrimitive).long
+    suspend fun voidOwnerDraw(id: Long) { run(Op.VoidOwnerDraw(id, deviceId, userName)) }
+    suspend fun closeYear(year: Int, note: String = "") { run(Op.CloseYear(year, note, userName)) }
+    suspend fun reopenYear(year: Int, reason: String = "") { run(Op.ReopenYear(year, reason, userName)) }
+
     private fun payGovLocal(op: Op.PayGovernment, now: Long) {
         if (op.kind !in Gov.kinds) throw RuleException("Pago no válido")
         val (y, m) = Gov.parse(op.period) ?: throw RuleException("Revisa el mes")
@@ -4063,6 +4280,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SetClientArchived -> db.clientQueries.selectById(op.id).executeAsOneOrNull()?.takeIf { (it.archived == 1L) != op.archived }
                 ?.let { (if (op.archived) "Archivó un cliente" else "Recuperó un cliente") to it.name }
             is Op.RemoveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Quitó saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }
+            // Cierre del año (68).
+            is Op.SaveAsset -> (if (op.id == null) "Anotó un equipo del negocio" else "Cambió un equipo del negocio") to join(op.name.trim(), m(op.cost), "de la caja".takeIf { op.fromCash })
+            is Op.DeleteAsset -> db.yearEndQueries.assetById(op.id).executeAsOneOrNull()?.let { "Quitó un equipo del negocio" to join(it.name, m(it.cost)) }
+            is Op.SaveLoan -> (if (op.id == null) "Anotó un préstamo" else "Cambió un préstamo") to join(op.lender.trim(), m(op.principal))
+            is Op.DeleteLoan -> db.yearEndQueries.loanById(op.id).executeAsOneOrNull()?.let { "Quitó un préstamo" to join(it.lender, m(it.principal)) }
+            is Op.PayLoan -> db.yearEndQueries.loanById(op.loanId).executeAsOneOrNull()?.let { "Pagó una cuota del préstamo" to join(it.lender, m(op.interest + op.capital), "interés ${m(op.interest)}", YearEnd.sourceLabel(op.source)) }
+            is Op.VoidLoanPayment -> db.yearEndQueries.loanPayById(op.id).executeAsOneOrNull()?.let { "Anuló una cuota del préstamo" to m(it.interest + it.capital) }
+            is Op.AddOwnerDraw -> "Anotó un retiro del dueño" to join(m(op.amount), YearEnd.sourceLabel(op.source), op.note.trim())
+            is Op.VoidOwnerDraw -> db.yearEndQueries.drawById(op.id).executeAsOneOrNull()?.let { "Anuló un retiro del dueño" to m(it.amount) }
+            is Op.CloseYear -> "Cerró el año ${op.year}" to join("Ventas, compras, gastos y caja de ${op.year} quedan bloqueados", op.note.trim())
+            is Op.ReopenYear -> "Reabrió el año ${op.year}" to op.reason.trim().ifBlank { "Lo de ${op.year} se puede cambiar otra vez" }
             is Op.SetUserActive -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.takeIf { (it.active == 1L) != op.active }
                 ?.let { (if (op.active) "Reactivó un usuario" else "Desactivó un usuario") to join(it.name, Roles.label(it.role)) }
             is Op.DeleteUser -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Eliminó un usuario" to join(it.name, Roles.label(it.role)) }

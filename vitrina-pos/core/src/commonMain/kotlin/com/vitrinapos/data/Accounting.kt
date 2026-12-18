@@ -21,6 +21,8 @@ object Accounting {
     /** Caja y bancos (Fase 2): un gasto pagado desde un banco y lo que se quedó el procesador de tarjetas. */
     const val BANK = "bank"
     const val SETTLE = "settle"
+    /** Cierre del año: el interés de una cuota de un préstamo del negocio (el capital no es gasto). */
+    const val LOAN = "loan"
     const val SURCHARGES = "Recargos de la TSS y la DGII"
     /** Lo que se le debe a la TSS, al INFOTEP y a la DGII por la nómina (cuenta del libro diario). */
     const val GOV_PAYABLE = "TSS, ISR e INFOTEP por pagar"
@@ -118,6 +120,7 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
         db.payrollQueries.govPaidBetween(from, to).executeAsList().filter { it.surcharge > 0 && it.source != Gov.PRIOR }
             .forEach { expenses += Accounting.Expense(Accounting.GOV, it.id, it.paidAt, "Recargos ${Gov.short(it.kind)} de ${Gov.periodName(it.period)}", Gov.sourceLabel(it.source), it.surcharge, Accounting.SURCHARGES) }
         expenses += bankExpenses(from, to, withDetail = true)
+        expenses += loanInterest(from, to, withDetail = true)
         Accounting.Month(
             year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
             dgii?.salesItbis ?: tax, dgii?.purchasesItbis ?: 0, dgii?.itbisToPay ?: tax,
@@ -144,7 +147,7 @@ suspend fun Repository.classifiedExpenses(): List<Pair<String, String>> = withCo
 }
 
 suspend fun Repository.setExpenseCategory(e: Accounting.Expense, category: String) {
-    if (e.source != Accounting.COMMISSION) setExpenseCategory(e.source, e.id, category)
+    if (e.source != Accounting.COMMISSION && e.source != Accounting.LOAN) setExpenseCategory(e.source, e.id, category)
 }
 
 /**
@@ -236,6 +239,21 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
     db.creditQueries.between(from, to).executeAsList().filter { it.status == "OK" }.forEach { c ->
         pair(c.createdAt, "Abono de cliente (recibo #${c.number})", cashAcc, "Cuentas por cobrar", c.amount)
     }
+    // Cierre del año: las cuotas de los préstamos (el interés es gasto; el capital baja la deuda), lo que sacó el dueño
+    // (baja su capital, no es gasto) y los equipos pagados desde la caja.
+    val lenders = db.yearEndQueries.loans().executeAsList().associateBy { it.id }
+    db.yearEndQueries.loanPaysBetween(from, to).executeAsList().filter { it.source != YearEnd.OTHER }.forEach { p ->
+        val name = lenders[p.loanId]?.lender ?: "préstamo"
+        if (p.interest > 0) out += Accounting.Entry(p.paidAt, "Gasto: " + YearEnd.INTEREST, "Cuota del préstamo · $name", p.interest, 0)
+        if (p.capital > 0) out += Accounting.Entry(p.paidAt, "Préstamos por pagar", if (p.interest > 0) "" else "Cuota del préstamo · $name", p.capital, 0)
+        out += Accounting.Entry(p.paidAt, cashAcc, "", 0, p.interest + p.capital)
+    }
+    db.yearEndQueries.drawsBetween(from, to).executeAsList().forEach { d ->
+        pair(d.drawnAt, "Retiro del dueño" + if (d.note.isNotBlank()) " · ${d.note}" else "", "Retiros del dueño", cashAcc, d.amount)
+    }
+    db.cashSessionQueries.movesBetween(from, to).executeAsList().filter { it.type == CashMoveType.OUT && it.ref == "asset" }.forEach { c ->
+        pair(c.createdAt, c.note, "Equipos del negocio", cashAcc, c.amount)
+    }
     // Entradas al banco que no son ventas (intereses, un depósito de otro).
     db.bankQueries.movesBetween(from, to).executeAsList().filter { it.kind == Banks.INCOME && it.status == Banks.OK }.forEach { m ->
         pair(m.createdAt, m.note, cashAcc, "Otros ingresos", m.amount)
@@ -263,6 +281,15 @@ private fun Repository.accountingMonthNoDgii(from: Long, to: Long): List<Account
         .forEach { list += Accounting.Expense(Accounting.COMMISSION, it.id, it.paidAt, (if (it.note.startsWith(Bonus.NOTE)) "Regalía pascual " else "Comisión ") + it.name, "", it.amount, Accounting.COMMISSIONS) }
     list += bankExpenses(from, to, withDetail = false)
     return list
+}
+
+/** Cierre del año: el interés de cada cuota pagada de los préstamos del negocio (es gasto; el capital solo baja la deuda). */
+private fun Repository.loanInterest(from: Long, to: Long, withDetail: Boolean): List<Accounting.Expense> {
+    val loans = db.yearEndQueries.loans().executeAsList().associateBy { it.id }
+    return db.yearEndQueries.loanPaysBetween(from, to).executeAsList().filter { it.interest > 0 }.map { p ->
+        Accounting.Expense(Accounting.LOAN, p.id, p.paidAt, "Intereses · " + (loans[p.loanId]?.lender ?: "préstamo"),
+            if (withDetail) "Préstamo · " + YearEnd.sourceLabel(p.source) else "", p.interest, YearEnd.INTEREST)
+    }
 }
 
 /**
@@ -355,6 +382,8 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
         sheets += "Gastos del mes" to listOf(listOf("Fecha", "Gasto", "De dónde", "Categoría", "Monto")) +
             m.expenses.map { listOf(Time.date(it.date), it.text, it.detail, it.category.ifBlank { "Sin clasificar" }, n(it.amount)) }
     }
+    // Cierre del año: el balance, los resultados mes por mes, los equipos, los préstamos y los retiros del año del mes elegido.
+    if ("cierre" in which) sheets += YearEnd.sheets(yearReport(year), s.businessName)
     if ("diario" in which) {
         val j = journal(year, month)
         sheets += "Libro diario" to listOf(listOf("Fecha", "Cuenta", "Detalle", "Débito", "Crédito")) +

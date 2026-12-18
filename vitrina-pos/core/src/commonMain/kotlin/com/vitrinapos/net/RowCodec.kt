@@ -179,6 +179,16 @@ object RowCodec {
         // Carnicería (66): cada despiece de una pieza en sus cortes.
         t("breakdown", "id" to L, "pieceId" to L, "pieceName" to S, "weight" to D, "unit" to S, "cost" to L, "cuts" to S, "lossQty" to D,
             "saleValue" to L, "userName" to S, "branchId" to L, "createdAt" to L),
+        // Cierre del año (68): equipos, préstamos y sus cuotas, retiros del dueño y el cierre de cada año.
+        t("asset", "id" to L, "name" to S, "category" to L, "kind" to S, "boughtOn" to S, "cost" to L, "disposedOn" to S, "note" to S,
+            "userName" to S, "deleted" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("loan", "id" to L, "lender" to S, "principal" to L, "rate" to D, "installment" to L, "dueDay" to L, "startOn" to S, "note" to S,
+            "userName" to S, "deleted" to L, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("loanPayment", "id" to L, "loanId" to L, "paidAt" to L, "interest" to L, "capital" to L, "source" to S, "accountId" to L, "note" to S,
+            "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("ownerDraw", "id" to L, "drawnAt" to L, "amount" to L, "source" to S, "accountId" to L, "cashMoveId" to L, "bankMoveId" to L, "note" to S,
+            "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,
             "note" to S, "createdAt" to L, "updatedAt" to L, "branchId" to L,

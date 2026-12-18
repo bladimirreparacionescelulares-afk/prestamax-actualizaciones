@@ -75,6 +75,7 @@ fecha = Diciembre 2026
 - 6.4-si-la-dgii-no-responde.md
 - 6.5-facturas-recibidas.md
 - 6.6-reportes-606-y-607.md
+- 6.7-cierre-del-ano.md
 
 7 | #c0336b | Clientes y crédito | límite, abonos, cobros
 - 7.1-clientes.md

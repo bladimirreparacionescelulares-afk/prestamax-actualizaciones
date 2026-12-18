@@ -80,6 +80,7 @@ object HelpLinks {
         Screen.FiscalReceived, is Screen.FiscalReceivedDetail, Screen.FiscalServices -> "6.5"
         is Screen.EcfGoods -> "4.12"
         Screen.DgiiReports, is Screen.Dgii606 -> "6.6"
+        is Screen.YearClose -> "6.7"
         // 9 · Farmacia, taller, lavadero y masajes.
         Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> "9.2"
         Screen.Expiry -> "9.3"

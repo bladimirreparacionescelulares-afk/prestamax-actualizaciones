@@ -113,15 +113,23 @@ fun AccountingScreen() {
         value = app.repo.accountingMonth(py, pm)
     }
     fun shift(d: Int) { val t = y * 12 + (m - 1) + d; ym = (t / 12) to (t % 12 + 1) }
+    // Cierre del año: en enero se propone el año que acaba de terminar.
+    var closeYear by remember { mutableIntStateOf(YearClosePreview.year ?: com.vitrinapos.data.YearEnd.suggestedYear(now)) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Contabilidad", subtitle = "Cómo va el negocio y lo del contador", onBack = { app.back() })
         // En el celular las pestañas se deslizan (no se cortan).
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Resumen", "Gastos", "TSS y DGII", "Contador").forEachIndexed { i, t -> Pill(t, i == tab) { tab = i } }
+            listOf("Resumen", "Gastos", "TSS y DGII", "Contador", "Cierre del año").forEachIndexed { i, t -> Pill(t, i == tab) { tab = i } }
+        }
+        // El cierre va por año.
+        if (tab == 4) Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { closeYear-- }) { Text("‹ ${closeYear - 1}") }
+            Text("Año $closeYear", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+            TextButton(onClick = { closeYear++ }, enabled = closeYear < now.year) { Text("${closeYear + 1} ›") }
         }
         // Lo de la TSS y la DGII va por todos los meses (no por el mes elegido).
-        if (tab != 2) Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (tab != 2 && tab != 4) Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { shift(-1) }) { Text("‹ Anterior") }
             Text(Accounting.monthName(y, m), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
             TextButton(onClick = { shift(1) }, enabled = y * 12 + m < now.year * 12 + now.monthNumber) { Text("Siguiente ›") }
@@ -136,7 +144,8 @@ fun AccountingScreen() {
                     else Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
                         PlanLockedCard(com.vitrinapos.data.PlanModules.HR, Modifier.widthIn(max = 560.dp).fillMaxWidth(), title = "TSS y DGII (IR-3) de la nómina")
                     }
-                else -> AccountantTab(y, m, wide)
+                3 -> AccountantTab(y, m, wide)
+                else -> YearCloseTab(closeYear, wide)
             }
         }
     }
@@ -298,8 +307,9 @@ private fun AccountantTab(y: Int, m: Int, wide: Boolean) {
     val options = listOf(
         "resumen" to "Resumen y estado de resultados", "ventas" to "Ventas del mes (como el 607)", "gastos" to "Compras y gastos (606)",
         "diario" to "Libro diario (asientos)", "cuentas" to "Cuentas por cobrar y por pagar", "caja" to "Caja: movimientos del mes", "inventario" to "Inventario valorado",
+        "cierre" to "Cierre del año: balance, equipos, préstamos y retiros",
     )
-    var picked by remember { mutableStateOf(options.map { it.first }.toSet() - "inventario") }
+    var picked by remember { mutableStateOf(options.map { it.first }.toSet() - "inventario" - "cierre") }
     var email by remember { mutableStateOf(s.accountantEmail) }
     var cats by remember { mutableStateOf(s.expenseCats.replace(";", ", ")) }
     var busy by remember { mutableStateOf(false) }
