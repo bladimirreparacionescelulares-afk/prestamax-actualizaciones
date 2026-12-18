@@ -127,6 +127,7 @@ import com.vitrinapos.platform.rememberImagePicker
 import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.ClientPickerDialog
+import com.vitrinapos.ui.components.CopyableText
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.EmptyState
 import com.vitrinapos.ui.components.KeyValue
@@ -833,6 +834,7 @@ private fun PatternInput(value: String, onChange: (String) -> Unit) {
 
 // ================= Orden =================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RepairDetailScreen(id: Long) {
     val app = LocalAppState.current
@@ -878,7 +880,14 @@ fun RepairDetailScreen(id: Long) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(r.deviceName + if (r.color.isNotBlank()) " · ${r.color}" else "", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    if (r.serial.isNotBlank()) Text("${if (r.deviceType == DeviceTypes.PHONE) "IMEI" else "Serie"} ${r.serial}", fontSize = 13.sp, color = AppTheme.extra.muted)
+                    // El IMEI o la serie con su icono de copiar y, si es un IMEI, "Consultar" (páginas gratis con el IMEI ya copiado).
+                    // En el celular, si no cabe todo en una línea, "Consultar" baja a la siguiente (el número no se parte).
+                    if (r.serial.isNotBlank()) FlowRow {
+                        val isImei = r.deviceType == DeviceTypes.PHONE
+                        CopyableText("${if (isImei) "IMEI" else "Serie"}\u00A0${r.serial.trim()}", if (isImei) "IMEI copiado" else "Serie copiada",
+                            Modifier.align(Alignment.CenterVertically), text = r.serial.trim())
+                        if (ImeiLookup.canLookUp(r.deviceType, r.serial)) ImeiLookupButton(r.serial, r.brand, r.model, Modifier.align(Alignment.CenterVertically))
+                    }
                     Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RepairStatusPill(r.status)
@@ -918,8 +927,13 @@ fun RepairDetailScreen(id: Long) {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(r.clientName, fontWeight = FontWeight.SemiBold)
-                    val contact = listOf(r.clientPhone.takeIf { it.isNotBlank() }?.let { Phones.display(it, s.whatsappCountry) }, r.clientEmail.takeIf { it.isNotBlank() }).filterNotNull()
-                    if (contact.isNotEmpty()) Text(contact.joinToString(" · "), fontSize = 13.sp, color = AppTheme.extra.muted)
+                    // El teléfono y el correo, cada uno en su línea con su icono de copiar (copiar no abre el cliente).
+                    val phone = r.clientPhone.takeIf { it.isNotBlank() }?.let { Phones.display(it, s.whatsappCountry) }
+                    val email = r.clientEmail.trim().takeIf { it.isNotBlank() }
+                    val contact = listOfNotNull(phone, email)
+                    if (phone != null) CopyableText(phone, "Teléfono copiado")
+                    // Un correo largo, si no cabe, baja después de la @ (no a mitad de palabra); se copia tal cual.
+                    if (email != null) CopyableText(email.replace("@", "@\u200B"), "Correo copiado", text = email)
                     // Sin teléfono no se le puede avisar: aviso suave; al tocarlo se agrega el número.
                     if (r.clientPhone.isBlank() && !RepairStatus.isClosed(r.status)) {
                         Spacer(Modifier.height(4.dp))

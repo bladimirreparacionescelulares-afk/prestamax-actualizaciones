@@ -179,6 +179,8 @@ object WorkshopPreview {
     var partQuery = ""
     var partPick: Long? = null
     var removeFirst = false
+    /** El menú "Consultar" del IMEI ya abierto (para las capturas). */
+    var lookup = false
 }
 
 private fun RepairLine.isPart() = kind == RepairLines.PART
