@@ -62,7 +62,7 @@ class TicketDesignTest {
             assertTrue(t.lines.first().logo, "El logo va arriba")
             val code = t.lines.first { it.barcode != null }.barcode!!
             assertEquals(sale.number, Ticket.parseSaleCode(code))
-            assertTrue(t.preview().contains("TOTAL"))
+            assertTrue(t.preview().contains("TOTAL", ignoreCase = true))
             // Los bytes para la impresora: logo (GS v 0), franja negra (GS B) en el total o en las secciones y Code 128 (GS k).
             val img = logoFile?.let { javax.imageio.ImageIO.read(it) } ?: java.awt.image.BufferedImage(120, 120, java.awt.image.BufferedImage.TYPE_INT_ARGB).apply {
                 createGraphics().apply { color = java.awt.Color(0x0E7C66); fillOval(0, 0, 120, 120); dispose() }
@@ -72,7 +72,7 @@ class TicketDesignTest {
             val bytes = t.escPos(ascii = false, openDrawer = false, logo = logo)
             fun has(vararg seq: Int) = bytes.toList().windowed(seq.size).any { w -> w.indices.all { w[it] == seq[it].toByte() } }
             assertTrue(has(0x1D, 0x76, 0x30), "logo")
-            assertTrue(has(0x1D, 0x42, 1), "franja negra")
+            if (design == Ticket.Design.MODERN || design == Ticket.Design.CLASSIC) assertTrue(has(0x1D, 0x42, 1), "franja negra")
             assertTrue(has(0x1D, 0x6B, 73), "código de barras")
             if (dir != null) {
                 ImageComposeScene(if (paper == 80) 760 else 560, 1800, Density(2f)) {

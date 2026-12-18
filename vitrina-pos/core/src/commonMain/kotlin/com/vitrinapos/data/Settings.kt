@@ -19,8 +19,13 @@ data class AppSettings(
     val printerLink: String = "",
     val ticketFooter: String = "¡Gracias por su compra!",
     val ticketAscii: Boolean = false,
-    /** Diseño del ticket (2.6): CLASSIC = "Ordenado" (columnas) o MODERN = "Moderno" (franjas). */
+    /**
+     * Diseño del ticket (uno de [TICKET_DESIGNS]): CLASSIC = "Ordenado" (columnas), MODERN = "Moderno" (franjas) y los
+     * demás de la galería. Es del negocio: todos los equipos imprimen igual.
+     */
     val ticketDesign: String = "CLASSIC",
+    /** Diseño "Con redes y QR": el enlace del QR al pie (WhatsApp, Instagram…). Vacío = sin QR. */
+    val ticketQrLink: String = "",
     /** Imprimir el logo del negocio arriba del ticket. */
     val ticketLogo: Boolean = true,
     /** Código de barras de la venta al final del ticket (para buscarla rápido al devolver). */
@@ -357,6 +362,7 @@ data class AppSettings(
         "ticketFooter" to ticketFooter,
         "ticketAscii" to ticketAscii.toString(),
         "ticketDesign" to ticketDesign,
+        "ticketQrLink" to ticketQrLink,
         "ticketLogo" to ticketLogo.toString(),
         "ticketBarcode" to ticketBarcode.toString(),
         "autoPrint" to autoPrint.toString(),
@@ -551,6 +557,17 @@ data class AppSettings(
         /** Lo que guarda quien recibe equipos en el taller sin permiso de Configuración: los "+ Otro" que se recuerdan. */
         val WORKSHOP_KEYS = setOf("repairCustomChecks", "repairCustomAccessories")
 
+        /** Los diseños del ticket, en el orden de la galería (los nombres que se guardan en "ticketDesign"). */
+        val TICKET_DESIGNS = listOf("MODERN", "CLASSIC", "DASHED", "COMPACT", "BOXED", "ELEGANT", "LARGE", "MINIMAL", "SAVINGS", "SOCIAL")
+
+        /** El diseño guardado; si se guardó con su nombre ("Ordenado", "Moderno"), el de ese nombre. Null = el de siempre. */
+        fun designKey(v: String?): String? = when (v?.trim()?.lowercase()) {
+            null, "" -> null
+            "ordenado" -> "CLASSIC"
+            "moderno" -> "MODERN"
+            else -> v.trim().uppercase().takeIf { it in TICKET_DESIGNS }
+        }
+
         /** Ajustes propios de cada equipo: no se comparten por la red. */
         val LOCAL_KEYS = setOf(
             "printerId", "printerName", "printerLink", "paperWidthMm", "ticketAscii", "autoPrint", "openDrawer",
@@ -597,7 +614,8 @@ data class AppSettings(
                 printerLink = linkOf(m["printerLink"], m["printerId"].orEmpty()),
                 ticketFooter = s("ticketFooter", d.ticketFooter),
                 ticketAscii = b("ticketAscii", d.ticketAscii),
-                ticketDesign = m["ticketDesign"]?.takeIf { it in setOf("CLASSIC", "MODERN") } ?: d.ticketDesign,
+                ticketDesign = designKey(m["ticketDesign"]) ?: d.ticketDesign,
+                ticketQrLink = s("ticketQrLink", d.ticketQrLink),
                 ticketLogo = b("ticketLogo", d.ticketLogo),
                 ticketBarcode = b("ticketBarcode", d.ticketBarcode),
                 autoPrint = b("autoPrint", d.autoPrint),

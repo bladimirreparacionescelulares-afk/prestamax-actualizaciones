@@ -197,7 +197,7 @@ class AndroidPlatform(private val context: Context) : Platform {
     private suspend fun printUsb(printer: PrinterDevice, bytes: ByteArray) {
         val (vid, pid) = com.vitrinapos.data.PrinterLink.parseUsb(printer.id) ?: error("Esa impresora no es USB.")
         val dev = usb.deviceList.values.firstOrNull { it.vendorId == vid && it.productId == pid && usbPrinterTarget(it) != null }
-            ?: throw com.vitrinapos.print.PrinterException("No se ve la impresora USB. Revisa que esté encendida y con el cable puesto (en un celular, con el cable OTG).")
+            ?: throw com.vitrinapos.print.PrinterOffException("No encuentro la impresora. Revisa que esté encendida y con el cable puesto (en un celular, con el cable OTG).")
         if (!usb.hasPermission(dev) && !askUsb(dev))
             throw com.vitrinapos.print.PrinterException("Android no dio permiso para usar la impresora USB. Vuelve a probar y toca Aceptar.")
         kotlinx.coroutines.withContext(Dispatchers.IO) {

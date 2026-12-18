@@ -44,6 +44,12 @@ interface Platform : CorePlatform {
     /** Manda bytes a una impresora de [listPrinters] (las de red van directo por [com.vitrinapos.print.NetworkPrinter]). */
     suspend fun printRaw(printer: PrinterDevice, bytes: ByteArray)
 
+    /**
+     * Las impresoras instaladas en la computadora con su dirección ("POS_80" → "usb://Printer/POS-80?serial=…", de
+     * `lpstat -v`; en Windows sin dirección). Sirve para encontrar otra vez la impresora guardada ([com.vitrinapos.data.PrinterQueues]).
+     */
+    suspend fun systemPrinterUris(): Map<String, String> = emptyMap()
+
     /** "Buscar en la red": las impresoras que contestan en el puerto 9100 de las redes de este equipo. */
     suspend fun scanNetworkPrinters(): com.vitrinapos.print.NetScan = com.vitrinapos.print.NetworkPrinter.scanLocal()
 

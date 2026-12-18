@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -41,22 +42,28 @@ object TicketImage {
         // El QR del mismo tamaño que lo imprime la impresora (módulos x puntos por módulo, con su margen).
         fun qrSide(data: String) = (t.qrModules(data) + 4) * t.qrModuleDots(data) * dot
 
-        fun heightOf(l: Ticket.Line): Float = when {
-            l.logo -> if (logo != null) logo.height * dot + lineH * 0.5f else 0f
-            l.qr != null -> qrSide(l.qr) + lineH * 0.6f
-            l.barcode != null -> 64 * dot + lineH * 0.3f
-            l.style == Ticket.Style.Big -> fontPx * 2.4f
-            else -> lineH
+        // La franja negra lleva negro de más arriba y abajo, como en la impresora.
+        val pad = Ticket.BAND_PAD_DOTS * dot
+        fun textH(l: Ticket.Line): Float = when (l.style) { Ticket.Style.Big -> fontPx * 2.4f; Ticket.Style.Tall -> lineH * 2; else -> if (l.tight) fontPx * 1.17f else lineH }
+        fun heightOf(i: Int): Float {
+            val l = t.lines[i]
+            val (top, bottom) = t.bandEdges(i)
+            return when {
+                l.logo -> if (logo != null) logo.height * dot + lineH * 0.5f else 0f
+                l.qr != null -> qrSide(l.qr) + lineH * 0.6f
+                l.barcode != null -> 64 * dot + lineH * 0.3f
+                else -> textH(l) + (if (top) pad else 0f) + (if (bottom) pad else 0f)
+            }
         }
         val w = (paperW + margin * 2).roundToInt()
-        val h = (t.lines.sumOf { heightOf(it).toDouble() }.toFloat() + margin * 2).roundToInt()
+        val h = (t.lines.indices.sumOf { heightOf(it).toDouble() }.toFloat() + margin * 2).roundToInt()
         val img = ImageBitmap(w, h)
         CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(img), Size(w.toFloat(), h.toFloat())) {
             drawRect(Color.White)
             var y = margin.toFloat()
             val left = margin.toFloat()
-            for (l in t.lines) {
-                val lh = heightOf(l)
+            for ((i, l) in t.lines.withIndex()) {
+                val lh = heightOf(i)
                 when {
                     l.logo -> if (logo != null) {
                         val x0 = left + (paperW - logo.width * dot) / 2
@@ -92,7 +99,12 @@ object TicketImage {
                         if (l.inverse) drawRect(ink, Offset(left, y), Size(paperW, lh))
                         val st = style(l.style != Ticket.Style.Normal, big).let { if (l.inverse) it.copy(color = Color.White) else it }
                         val laid = measurer.measure(text, st, softWrap = false, density = density)
-                        drawText(laid, topLeft = Offset(left, y + (lh - laid.size.height) / 2))
+                        val top = if (t.bandEdges(i).first) pad else 0f
+                        val th = textH(l)
+                        if (l.style == Ticket.Style.Tall) {
+                            // Doble alto, el mismo ancho: la letra se estira hacia abajo.
+                            withTransform({ scale(1f, 2f, Offset(left, y + top)) }) { drawText(laid, topLeft = Offset(left, y + top + (th / 2 - laid.size.height) / 2)) }
+                        } else drawText(laid, topLeft = Offset(left, y + top + (th - laid.size.height) / 2))
                     }
                 }
                 y += lh

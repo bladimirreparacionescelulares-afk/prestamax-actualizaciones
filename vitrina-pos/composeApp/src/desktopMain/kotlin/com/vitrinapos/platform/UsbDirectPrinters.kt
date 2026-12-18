@@ -106,16 +106,16 @@ object UsbDirectPrinters {
         val (vid, pid) = PrinterLink.parseUsb(id) ?: throw PrinterException("Esa impresora no es USB directa.")
         withDevices { devs ->
             val (dev, _) = devs.firstOrNull { (_, desc) -> desc.vid() == vid && desc.pid() == pid }
-                ?: throw PrinterException("No se ve la impresora USB. Revisa que esté encendida y con el cable USB puesto, y vuelve a probar.")
+                ?: throw com.vitrinapos.print.PrinterOffException()
             val t = target(dev, vid) ?: throw PrinterException("Ese equipo USB no recibe tickets.")
             val h = DeviceHandle()
             val opened = LibUsb.open(dev, h)
-            if (opened != LibUsb.SUCCESS) throw PrinterException(busyMessage(opened))
+            if (opened != LibUsb.SUCCESS) throw busy(opened)
             try {
                 // En Linux la toma el sistema: se le pide que la suelte mientras se imprime (en la Mac no hace falta).
                 LibUsb.setAutoDetachKernelDriver(h, true)
                 val claimed = LibUsb.claimInterface(h, t.iface)
-                if (claimed != LibUsb.SUCCESS) throw PrinterException(busyMessage(claimed))
+                if (claimed != LibUsb.SUCCESS) throw busy(claimed)
                 try {
                     if (t.alt != 0) LibUsb.setInterfaceAltSetting(h, t.iface, t.alt)
                     val sent = org.usb4java.BufferUtils.allocateIntBuffer()
@@ -139,11 +139,16 @@ object UsbDirectPrinters {
         }
     }
 
+    /** Sin el equipo: apagada o sin cable. Si no, la tiene tomada el sistema (en la Mac se imprime por su cola). */
+    private fun busy(code: Int): PrinterException =
+        if (code == LibUsb.ERROR_NO_DEVICE || code == LibUsb.ERROR_NOT_FOUND) com.vitrinapos.print.PrinterOffException()
+        else com.vitrinapos.print.PrinterBusyException(busyMessage(code))
+
     private fun busyMessage(code: Int): String = when (code) {
         LibUsb.ERROR_NO_DEVICE, LibUsb.ERROR_NOT_FOUND -> "No se ve la impresora USB. Revisa que esté encendida y con el cable USB puesto."
         else -> if (isMac)
-            "La Mac no deja usar esta impresora por USB directo (la está usando el sistema). Agrégala en Ajustes del Sistema → " +
-                "Impresoras y escáneres, toca Buscar impresoras en Vitrina y elígela en la lista (sale como Impresora de la computadora)."
+            "La Mac está usando esta impresora y no se encontró en sus impresoras. Agrégala una vez en Ajustes del Sistema → " +
+                "Impresoras y escáneres: Vitrina imprimirá por ahí sola (o elígela como Impresora de la computadora · por USB)."
         else "El sistema no deja usar esta impresora por USB directo. Instálala en el sistema y elígela en la lista."
     }
 }

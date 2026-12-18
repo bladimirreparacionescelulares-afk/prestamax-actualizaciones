@@ -374,18 +374,11 @@ fun SettingsScreen(section: String? = null) {
                     onPick = { id, name, link -> d = d.copy(printerId = id, printerName = name, printerLink = link) },
                     onTest = { app.printTest(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate)) },
                 )
-                // ---- Diseño del ticket (2.6) ----
+                // ---- Diseño del ticket: el elegido y "Cambiar diseño" (la galería con los 10) ----
+                TicketDesignRow(d) { d = d.copy(ticketDesign = it) }
                 AppCard {
-                    Text("Diseño del ticket", fontWeight = FontWeight.SemiBold)
+                    Text("Así sale tu ticket", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        Ticket.Design.entries.forEachIndexed { i, design ->
-                            SegmentedButton(selected = d.ticketDesign == design.name, onClick = { d = d.copy(ticketDesign = design.name) },
-                                shape = SegmentedButtonDefaults.itemShape(i, Ticket.Design.entries.size)) { Text(design.title) }
-                        }
-                    }
-                    Text(Ticket.Design.of(d.ticketDesign).detail, fontSize = 12.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
-                    Spacer(Modifier.height(10.dp))
                     // Muestra con el diseño, el papel, el logo y el mensaje elegidos (sin guardar todavía).
                     val sample = Ticket.test(d.copy(taxRate = taxText.toDoubleOrNull() ?: d.taxRate))
                     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.line).padding(vertical = 12.dp),
@@ -402,7 +395,15 @@ fun SettingsScreen(section: String? = null) {
                 SwitchRow("Imprimir al cobrar", "Imprime el ticket automáticamente en cada venta", d.autoPrint) { d = d.copy(autoPrint = it) }
                 SwitchRow("Abrir gaveta de dinero", "Si tienes gaveta conectada a la impresora", d.openDrawer) { d = d.copy(openDrawer = it) }
                 SwitchRow("Imprimir sin acentos", "Actívalo si tu impresora muestra símbolos raros en á, é, ñ", d.ticketAscii) { d = d.copy(ticketAscii = it) }
-                TextInput(d.ticketFooter, { d = d.copy(ticketFooter = it) }, "Mensaje al final del ticket", singleLine = false)
+                TextInput(d.ticketFooter, { d = d.copy(ticketFooter = it) }, "Texto del pie (mensaje al final del ticket)", singleLine = false)
+                // Diseño 10 "Con redes y QR": el QR al pie lleva a este enlace (un número de WhatsApp, @usuario o la dirección).
+                TextInput(d.ticketQrLink, { d = d.copy(ticketQrLink = it.take(200)) }, "Enlace del QR (WhatsApp o redes)",
+                    placeholder = "809-555-0100, @mitienda o un enlace")
+                Text(
+                    if (Ticket.Design.of(d.ticketDesign) == Ticket.Design.SOCIAL) "El QR sale al final del ticket. Vacío: sin QR."
+                    else "Sale solo con el diseño 10. Con redes y QR. Vacío: sin QR.",
+                    fontSize = 12.sp, color = AppTheme.extra.muted,
+                )
             }
             "ventas" -> {
                 if (quotesOn) {

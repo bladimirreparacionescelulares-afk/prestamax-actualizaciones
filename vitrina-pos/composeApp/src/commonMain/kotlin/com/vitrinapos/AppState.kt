@@ -1636,7 +1636,12 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                     val logo = withContext(platform.io) { ticketLogo(s) }
                     sendToPrinter(PrinterDevice(s.printerId, s.printerName), ticket.escPos(s.ticketAscii, s.openDrawer, logo = logo))
                 }
-                toast(result.fold({ "Ticket enviado a ${s.printerName.ifBlank { "la impresora" }}" }, { "No se pudo imprimir: ${it.message ?: "revisa la impresora"}" }))
+                result.fold({ toast("Ticket enviado a ${s.printerName.ifBlank { "la impresora" }}") }, { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    // Apagada o sin cable: se dice así y se reintenta desde el aviso (la impresora guardada no se toca).
+                    val msg = if (e is com.vitrinapos.print.PrinterOffException) e.message.orEmpty() else "No se pudo imprimir: ${e.message ?: "revisa la impresora"}"
+                    toastAction(msg, "Reintentar", ms = 10_000) { print(ticket, settings, onNoPrinter) }
+                })
             }
         }
     }
@@ -1663,11 +1668,38 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         return logo
     }
 
-    /** Envía bytes a una impresora: de red (IP), USB directa, Bluetooth o instalada en la computadora. */
+    /**
+     * Envía bytes a una impresora: de red (IP), USB directa, Bluetooth o instalada en la computadora.
+     *
+     * En la computadora, si la guardada no responde por donde se guardó, se busca sola (sin tocar la configuración):
+     * - "USB directo" que la Mac tomó al encenderse (la agregó en Ajustes del Sistema): se imprime por la impresora del
+     *   sistema que es esa misma ([com.vitrinapos.data.PrinterQueues.queueForUsb]);
+     * - una impresora de la computadora que el sistema volvió a agregar con otro nombre (POS_80 → POS_80_2): la de la misma
+     *   dirección ([com.vitrinapos.data.PrinterQueues.queueFor]).
+     * La que sirvió queda anotada en este equipo ("printer.queue.<id>") para probarla primero la próxima vez.
+     */
     suspend fun sendToPrinter(device: PrinterDevice, bytes: ByteArray) = withContext(platform.io) {
         val net = com.vitrinapos.print.NetworkPrinter.parse(device.id)
-        if (net != null) com.vitrinapos.print.NetworkPrinter.send(net.first, net.second, bytes)
-        else platform.printRaw(device, bytes)
+        if (net != null) return@withContext com.vitrinapos.print.NetworkPrinter.send(net.first, net.second, bytes)
+        if (!platform.isDesktop) return@withContext platform.printRaw(device, bytes)
+        val usb = device.id.startsWith(com.vitrinapos.data.PrinterLink.USB_PREFIX)
+        val queueKey = "printer.queue.${device.id}"
+        val uriKey = "printer.uri.${device.id}"
+        suspend fun viaSystem(e: com.vitrinapos.print.PrinterException, find: (Map<String, String>) -> String?) {
+            val q = find(platform.systemPrinterUris())?.takeIf { it != device.id } ?: throw e
+            platform.printRaw(PrinterDevice(q, q), bytes)
+            if (repo.metaGet(queueKey) != q) repo.metaPut(queueKey, q)
+        }
+        try {
+            platform.printRaw(device, bytes)
+            // La dirección de la impresora de la computadora (usb://…), para encontrarla si el sistema le cambia el nombre.
+            if (!usb && repo.metaGet(uriKey) == null) platform.systemPrinterUris()[device.id]?.takeIf { it.isNotBlank() }?.let { repo.metaPut(uriKey, it) }
+        } catch (e: com.vitrinapos.print.PrinterBusyException) {
+            viaSystem(e) { com.vitrinapos.data.PrinterQueues.queueForUsb(device.name, it, repo.metaGet(queueKey)) }
+        } catch (e: com.vitrinapos.print.PrinterOffException) {
+            if (usb) throw e
+            viaSystem(e) { com.vitrinapos.data.PrinterQueues.queueFor(device.id, it, repo.metaGet(uriKey)) ?: repo.metaGet(queueKey)?.takeIf { q -> q in it } }
+        }
     }
 
     /**

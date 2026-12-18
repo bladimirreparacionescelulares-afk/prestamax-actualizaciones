@@ -489,8 +489,9 @@ class SessionParityTest {
             val graph = soloGraph()
             run(graph, phone = phone, { it.open(Screen.SettingsSection("impresora")) }) {
                 onNodeWithText("Diseño del ticket").assertExists()
-                onNode(hasClickAction() and hasText("Ordenado")).assertExists()
-                onNode(hasClickAction() and hasText("Moderno")).assertExists()
+                // El elegido y "Cambiar diseño" (la galería con los 10).
+                onNodeWithText("2. Ordenado").assertExists()
+                onNode(hasClickAction() and hasText("Cambiar diseño")).assertExists()
                 onNodeWithText("Logo en el ticket").assertExists()
                 onNodeWithText("Código de barras de la venta").assertExists()
             }

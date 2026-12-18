@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -107,8 +109,11 @@ fun TicketPreview(ticket: Ticket, modifier: Modifier = Modifier, logo: MonoBitma
         val dot = charW / 12f
         val paper = @Composable {
             Column(Modifier.width(charW * ticket.width)) {
-                ticket.lines.forEach { line ->
+                ticket.lines.forEachIndexed { i, line ->
                     val big = line.style == Ticket.Style.Big
+                    val tall = line.style == Ticket.Style.Tall
+                    // La franja negra lleva negro de más arriba y abajo, como en la impresora (Ticket.BAND_PAD_DOTS puntos).
+                    val (top, bottom) = ticket.bandEdges(i)
                     when {
                         line.logo -> if (logoImg != null && logo != null) Box(Modifier.fillMaxWidth().padding(bottom = 6.dp * scale), contentAlignment = Alignment.Center) {
                             Image(logoImg, "Logo", Modifier.width(dot * logo.width).height(dot * logo.height), filterQuality = FilterQuality.None)
@@ -121,20 +126,36 @@ fun TicketPreview(ticket: Ticket, modifier: Modifier = Modifier, logo: MonoBitma
                         line.barcode != null -> Box(Modifier.fillMaxWidth().padding(top = 4.dp * scale), contentAlignment = Alignment.Center) {
                             BarcodeImage(line.barcode, dot * ticket.barcodeModuleDots(line.barcode), Modifier.height(dot * 64))
                         }
-                        else -> Text(
-                            ticket.aligned(line),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = (if (big) fontSize * 2 else fontSize).sp,
-                            lineHeight = (if (big) fontSize * 2.4f else fontSize * 1.4f).sp,
-                            fontWeight = if (line.style == Ticket.Style.Normal) FontWeight.Normal else FontWeight.Bold,
-                            // Sin el espaciado extra de la letra de la app: cada letra ocupa lo mismo que en la impresora.
-                            letterSpacing = 0.sp,
-                            color = if (line.inverse) Color.White else ink,
-                            softWrap = false,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip,
-                            modifier = if (line.inverse) Modifier.fillMaxWidth().background(ink) else Modifier,
-                        )
+                        else -> {
+                            val size = (if (big) fontSize * 2 else fontSize).sp
+                            // Las líneas pegadas (el recuadro del total) sin espacio entre ellas, como en la impresora.
+                            val lh = (if (big) fontSize * 2.4f else if (line.tight) fontSize * 1.17f else fontSize * 1.4f).sp
+                            val text = @Composable { m: Modifier ->
+                                Text(
+                                    ticket.aligned(line),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = size,
+                                    lineHeight = lh,
+                                    fontWeight = if (line.style == Ticket.Style.Normal) FontWeight.Normal else FontWeight.Bold,
+                                    // Sin el espaciado extra de la letra de la app: cada letra ocupa lo mismo que en la impresora.
+                                    letterSpacing = 0.sp,
+                                    color = if (line.inverse) Color.White else ink,
+                                    softWrap = false,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip,
+                                    modifier = m,
+                                )
+                            }
+                            val band = if (line.inverse) Modifier.fillMaxWidth().background(ink)
+                                .padding(top = if (top) dot * Ticket.BAND_PAD_DOTS else 0.dp, bottom = if (bottom) dot * Ticket.BAND_PAD_DOTS else 0.dp) else Modifier
+                            if (tall) {
+                                // Doble alto y el ancho de siempre: la letra se estira hacia abajo.
+                                val h = with(density) { lh.toDp() }
+                                Box(band.height(h * 2)) {
+                                    text(Modifier.graphicsLayer { scaleY = 2f; transformOrigin = TransformOrigin(0f, 0f) })
+                                }
+                            } else text(band)
+                        }
                     }
                 }
             }

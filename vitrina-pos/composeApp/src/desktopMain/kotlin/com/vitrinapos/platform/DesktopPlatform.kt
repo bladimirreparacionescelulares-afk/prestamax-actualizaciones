@@ -151,16 +151,17 @@ class DesktopPlatform : Platform {
         val text = p.inputStream.bufferedReader().readText()
         p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
         // "device for POS_80: usb://Printer/POS-80?serial=…"
-        text.lines().mapNotNull { line ->
-            val m = Regex("""^device for (\S+):\s+(\S+)""").find(line.trim()) ?: return@mapNotNull null
-            m.groupValues[1] to m.groupValues[2]
-        }.toMap()
+        com.vitrinapos.data.PrinterQueues.parseLpstat(text)
     }.getOrDefault(emptyMap())
+
+    override suspend fun systemPrinterUris(): Map<String, String> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        if (isWindows) PrintServiceLookup.lookupPrintServices(null, null).associate { it.name to "" } else cupsDeviceUris()
+    }
 
     override suspend fun printRaw(printer: PrinterDevice, bytes: ByteArray) = kotlinx.coroutines.withContext(Dispatchers.IO) {
         if (printer.id.startsWith(com.vitrinapos.data.PrinterLink.USB_PREFIX)) return@withContext UsbDirectPrinters.print(printer.id, bytes)
         val service = PrintServiceLookup.lookupPrintServices(null, null).firstOrNull { it.name == printer.id }
-            ?: throw com.vitrinapos.print.PrinterException("La impresora \"${printer.name}\" no está disponible. Revisa que esté encendida y conectada, y búscala otra vez.")
+            ?: throw com.vitrinapos.print.PrinterOffException()
         // En la Mac (y Linux) se manda "en crudo" (lp -o raw): así el sistema no la pasa por su controlador, que
         // convertiría los comandos de la impresora de tickets en texto o en una hoja en blanco.
         if (!isWindows && printViaLp(service.name, bytes)) return@withContext

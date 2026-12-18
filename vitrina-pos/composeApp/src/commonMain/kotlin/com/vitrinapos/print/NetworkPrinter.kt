@@ -16,7 +16,18 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Un error de la impresora con el motivo ya dicho para la persona (sale tal cual en pantalla). */
-class PrinterException(message: String) : IOException(message)
+open class PrinterException(message: String) : IOException(message)
+
+/**
+ * No se encuentra la impresora: apagada, sin el cable o (en la computadora) ya no está instalada con ese nombre. El aviso
+ * trae "Reintentar"; la impresora guardada no se borra.
+ */
+class PrinterOffException(message: String = OFF) : PrinterException(message) {
+    companion object { const val OFF = "No encuentro la impresora. Revisa que esté encendida y con el cable puesto." }
+}
+
+/** La impresora USB directa está tomada por el sistema (la Mac la agregó): se prueba por la cola del sistema. */
+class PrinterBusyException(message: String) : PrinterException(message)
 
 /** Una impresora encontrada en la red: su IP, el puerto y el nombre si lo dijo. */
 data class NetPrinterFound(val host: String, val port: Int, val model: String?, val escPos: Boolean) {
