@@ -160,7 +160,7 @@ class VentaRapidaColmadoTest {
     fun comoLoVendes() = runDesktopComposeUiTest(width = 1440, height = 1700) {
         val g = sample("colmado-unidad")
         start(g) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm()) }
-        // ② ¿Cómo lo vendes?: Por unidad de entrada y, debajo, la unidad exacta ("Lo cuentas por").
+        // ③ ¿Cómo lo vendes?: Por unidad de entrada y, debajo, la unidad exacta ("Lo cuentas por").
         onNodeWithTag("vende-unidad").assertIsSelected()
         onNodeWithTag("unidad-exacta").performClick()
         settle()

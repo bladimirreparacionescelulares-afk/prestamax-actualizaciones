@@ -153,7 +153,7 @@ fun SheetTitle(title: String, onClose: () -> Unit, subtitle: String? = null) {
 fun SelectField(label: String, shown: String, modifier: Modifier = Modifier.fillMaxWidth(), placeholder: Boolean = false, onClick: () -> Unit) {
     Box(modifier) {
         OutlinedTextField(
-            value = shown, onValueChange = {}, readOnly = true, label = { Text(label) },
+            value = shown, onValueChange = {}, readOnly = true, label = { FieldLabel(label) },
             trailingIcon = { Icon(Icons.Rounded.ExpandMore, null) },
             modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors(),
             textStyle = androidx.compose.material3.LocalTextStyle.current.copy(color = Color.Transparent),

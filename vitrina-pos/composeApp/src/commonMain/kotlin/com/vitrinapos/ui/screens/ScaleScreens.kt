@@ -406,9 +406,10 @@ fun ProductScaleFields(
             if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
         }
         RowLine("Tara del envase") { InlineNumber(weigh.tare, { onWeigh(weigh.copy(tare = it)) }, u) }
-        RowLine("Peso mínimo para vender") { InlineNumber(weigh.min, { onWeigh(weigh.copy(min = it)) }, u) }
-        RowLine("Mostrar en \"Pesables\"", last = true) { Switch(weigh.quick, { onWeigh(weigh.copy(quick = it)) }) }
+        RowLine("Peso mínimo para vender", last = true) { InlineNumber(weigh.min, { onWeigh(weigh.copy(min = it)) }, u) }
     }
+    com.vitrinapos.ui.components.ToggleRow("Mostrar en \"Pesables\"", "Sale en Vender, en la fila de Pesables, para tocarlo rápido",
+        weigh.quick, { onWeigh(weigh.copy(quick = it)) }, tag = "mostrar-pesables")
     val other = if (u == "kg") "libras" else "kilos"
     val mine = when (u) { "kg" -> "kilos"; "oz" -> "onzas"; else -> "libras" }
     Text("Si la báscula pesa en $other, la caja lo convierte sola a $mine.", fontSize = 12.5.sp, color = AppTheme.extra.muted)

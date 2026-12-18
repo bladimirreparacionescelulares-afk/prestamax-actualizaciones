@@ -149,7 +149,8 @@ class ServiciosTallerShots {
         waitText("Ideal para liberaciones")
         onAllNodes(hasSetTextAction() and hasText("Pedir un detalle (opcional)", substring = true)).onFirst().performScrollTo().performTextInput("Correo / IMEI")
         waitText("Correo / IMEI")
-        click("Guardar servicio")
+        // En la computadora, Guardar está arriba a la derecha.
+        click("Guardar", exact = true)
         until("se guardó") { g.repo.db.productQueries.selectById(other.id).executeAsOne().let { it.askPrice == 1L && it.askDetail == "Correo / IMEI" } }
         g.repo.close()
     }
@@ -280,7 +281,7 @@ class ServiciosTallerShots {
         try {
             for ((suffix, w) in listOf("pc" to 1280, "celular" to 412)) {
                 val pc = suffix == "pc"
-                app(g, "servicio-ficha-$suffix", w, if (pc) 1050 else 1500) { it.selectTab(Screen.Pos); it.open(Screen.ProductForm(id = d.lib)) }
+                app(g, "servicio-ficha-$suffix", w, if (pc) 1050 else 2000) { it.selectTab(Screen.Pos); it.open(Screen.ProductForm(id = d.lib)) }
                 app(g, "servicio-vender-$suffix", w, if (pc) 800 else 900) { it.clearCart(); it.selectTab(Screen.Pos); it.askPricePicker = d.lib }
                 app(g, "taller-piezas-orden-$suffix", w, if (pc) 1150 else 2300) { it.selectTab(Screen.Taller); it.open(Screen.RepairDetail(d.order)) }
                 WorkshopPreview.part = true; WorkshopPreview.partQuery = "pantalla a15"; WorkshopPreview.partPick = d.oled

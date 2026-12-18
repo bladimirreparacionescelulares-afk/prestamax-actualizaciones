@@ -306,7 +306,7 @@ class GuiaShots {
                 val d12 = "22000010012" + "7"
                 a.addScaleCode(d12 + com.vitrinapos.data.Scale.checkDigit(d12), a.repo.db.productQueries.selectActive().executeAsList())
             }
-            shoot(g, "bascula-nombre-largo-celular", 412, 1400, 405..1086, frames = 60) { a -> a.open(Screen.ProductForm(ids.getValue("Queso de freir blanco tipo campesino"))) }
+            shoot(g, "bascula-nombre-largo-celular", 412, 2000, 1180..1462, frames = 60) { a -> a.open(Screen.ProductForm(ids.getValue("Queso de freir blanco tipo campesino"))) }
         } finally {
             p.reset(); p.dotCheck = null
             com.vitrinapos.ui.screens.ScaleOldPriceAlerts.reset()
@@ -1321,7 +1321,7 @@ class GuiaShots {
         frame = null
         shoot(g, "bascula-sin-respuesta-celular", 412, 860, 0..130, frames = 220) { it.clearCart(); it.selectTab(Screen.Pos) }
         frame = "ST,GS,  1.250lb\r\n"
-        shoot(g, "producto-peso-celular", 412, 2000, 578..1400, frames = 50) { it.clearCart(); it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(prod("Salami").id)) }
+        shoot(g, "producto-peso-celular", 412, 2600, 1135..1893, frames = 50) { it.clearCart(); it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(prod("Salami").id)) }
         repo.close()
     }
 
@@ -1381,16 +1381,16 @@ class GuiaShots {
         }
         val ps = repo.products.value
         fun prod(id: Long) = ps.first { it.id == id }
-        // 4.1 La ficha de un producto: en el celular ① foto y nombre, ② ¿Cómo lo vendes? y el precio; en la computadora, toda.
-        shoot(g, "producto-ficha-celular", 412, 1300, 0..1072) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(cafe)) }
+        // 4.1 La ficha de un producto: en el celular ① foto y nombre y ② el precio; en la computadora, toda.
+        shoot(g, "producto-ficha-celular", 412, 1300, 0..1000) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(cafe)) }
         shoot(g, "producto-ficha-pc", 1280, 1060) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(cafe)) }
         // 4.2 Por funda o caja: la funda y las ofertas de la menta.
-        shoot(g, "presentaciones-celular", 412, 3300, 575..1635) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "presentaciones-celular", 412, 3300, 1000..2062) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
         // 4.2 La ficha de la menta en la computadora (costo, precio, la funda, la oferta y "10 fundas (1000)") y, en el
         // celular, la existencia contada en fundas.
         shoot(g, "mentas-ficha-pc", 1280, 1900) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
-        shoot(g, "mentas-precio-celular", 412, 3300, 1650..1838) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
-        shoot(g, "mentas-existencia-celular", 412, 3300, 2270..2515) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "mentas-precio-celular", 412, 3300, 570..728) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
+        shoot(g, "mentas-existencia-celular", 412, 3300, 2262..2512) { it.selectTab(Screen.Catalog); it.open(Screen.ProductForm(menta)) }
         // 4.1 La categoría con buscador ("gal": las que coinciden y "Crear") y "¿Cómo lo vendes?".
         val cats = repo.categories.value
         val catItems = cats.map { c -> com.vitrinapos.ui.components.PickItem(c.id.toString(), c.name, ps.count { it.categoryId == c.id }) }

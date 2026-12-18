@@ -179,7 +179,8 @@ class CarniceriaShots {
         onNodeWithTag("precio-venta").performTextReplacement("150"); settle()
         waitText("Pierdes RD$40.51 por libra")
         onNodeWithTag("sugerido-30").performClick(); settle()
-        click("Guardar producto")
+        // En la computadora, Guardar está arriba a la derecha (sin la barra de abajo).
+        onAllNodes(hasText("Guardar") and hasClickAction()).onFirst().performClick()
         until("se guardó") { g.repo.db.productQueries.selectActive().executeAsList().any { it.name == "Longaniza" } }
         val p = g.p("Longaniza")
         assertEquals("kg", p.buyUnit)
@@ -280,8 +281,8 @@ class CarniceriaShots {
     fun capturas() {
         val g = graph("carne-shots", secondPig = true)
         val molida = g.p("Carne molida de res")
-        app(g, "carne-ficha-pc", 1280, 1350) { it.open(Screen.ProductForm(id = molida.id)) }
-        app(g, "carne-ficha-celular", 412, 2500) { it.open(Screen.ProductForm(id = molida.id)) }
+        app(g, "carne-ficha-pc", 1280, 1500) { it.open(Screen.ProductForm(id = molida.id)) }
+        app(g, "carne-ficha-celular", 412, 3100) { it.open(Screen.ProductForm(id = molida.id)) }
         app(g, "carne-inventario-pc", 1280, 900) { it.areaFilter = g.area("Carnicería"); it.open(Screen.Inventory) }
         app(g, "carne-inventario-celular", 412, 1100) { it.areaFilter = g.area("Carnicería"); it.open(Screen.Inventory) }
         app(g, "carne-movimientos-pc", 1280, 800) { it.open(Screen.StockMoves) }

@@ -219,7 +219,8 @@ class FundasUiTest {
         onNodeWithText("Por debajo del costo: pierdes RD$5.00 por funda").assertExists()
         assertEquals(1, onAllNodesWithTag("bajo-costo").fetchSemanticsNodes().size)
         // No impide guardar.
-        onAllNodesWithText("Guardar producto")[0].performClick()
+        // En la computadora, Guardar está arriba a la derecha.
+        onAllNodesWithText("Guardar")[0].performClick()
         waitFor("se guardó") { app.current !is Screen.ProductForm }
         // Sin costo no se dice nada; con costo RD$1.00 tampoco.
         app.open(Screen.ProductForm(app.product("Menta sin costo").id)); settle()

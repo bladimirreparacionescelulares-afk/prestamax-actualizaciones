@@ -7,6 +7,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -261,7 +263,7 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val border = BorderStroke(1.dp, AppTheme.extra.line)
+    val border = BorderStroke(1.dp, formLine())
     if (onClick != null) {
         Surface(onClick = onClick, modifier = modifier, shape = shape, color = color, border = border) {
             Column(Modifier.padding(padding), content = content)
@@ -441,12 +443,88 @@ fun SearchBox(
 
 // ---------- Campos de formulario ----------
 
+/**
+ * Dentro de una ficha larga (la del producto): los campos blancos con un borde que se ve bien sobre el fondo gris y el
+ * "*" de lo obligatorio en naranja. Fuera de ahí los campos quedan como siempre.
+ */
+val LocalFormFields = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** La raya de los campos y las tarjetas: más marcada dentro de [LocalFormFields]. */
+@Composable
+fun formLine(): Color = if (!LocalFormFields.current) AppTheme.extra.line
+    else if (AppTheme.extra.isDark) Color(0xFF4A524F) else Color(0xFFC3CDC9)
+
 @Composable
 fun fieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
     focusedContainerColor = MaterialTheme.colorScheme.surface,
-    unfocusedBorderColor = AppTheme.extra.line,
+    unfocusedBorderColor = formLine(),
 )
+
+/** El título de un campo; dentro de [LocalFormFields], el " *" del final sale en naranja. */
+@Composable
+fun FieldLabel(label: String) {
+    if (LocalFormFields.current && label.endsWith(" *")) {
+        val star = AppTheme.extra.cta
+        Text(androidx.compose.ui.text.buildAnnotatedString {
+            append(label.dropLast(1))
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = star, fontWeight = FontWeight.Bold)); append("*"); pop()
+        })
+    } else Text(label)
+}
+
+/**
+ * Un encendido/apagado que no se pasa por alto ("Controlar existencias", "Con IMEI o número de serie"…): la fila entera
+ * con su título, la explicación, "Apagado"/"Encendido" y el interruptor. Apagado va en naranja suave (con el interruptor
+ * blanco de borde oscuro, que se ve) y encendido en verde suave. Se cambia tocando cualquier parte de la fila.
+ */
+@Composable
+fun ToggleRow(
+    title: String, subtitle: String?, on: Boolean, onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier, tag: String? = null,
+) {
+    val ex = AppTheme.extra
+    val cs = MaterialTheme.colorScheme
+    val dark = ex.isDark
+    val shape = RoundedCornerShape(14.dp)
+    // En el celular (fila angosta) "Apagado"/"Encendido" va debajo del texto, para que el título no se parta.
+    var narrow by remember { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val offInk = if (dark) ex.cta else Color(0xFFB94A17)
+    val bg = if (on) (if (dark) Color(0xFF1A2A25) else Color(0xFFEEF7F4)) else (if (dark) Color(0xFF2C211B) else Color(0xFFFFF6F1))
+    val line = if (on) cs.primary.copy(alpha = if (dark) 0.45f else 0.35f) else ex.cta.copy(alpha = if (dark) 0.5f else 0.45f)
+    Row(
+        modifier.fillMaxWidth().onSizeChanged { narrow = with(density) { it.width.toDp() } < 420.dp }
+            .clip(shape).background(bg).border(1.5.dp, line, shape)
+            .toggleable(value = on, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val pill: @Composable () -> Unit = {
+            Text(
+                if (on) "Encendido" else "Apagado", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                color = if (on) ex.ok else offInk,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) cs.primary.copy(alpha = 0.14f) else ex.cta.copy(alpha = 0.16f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            if (subtitle != null) Text(subtitle, fontSize = 12.5.sp, lineHeight = 16.sp, color = ex.muted)
+            if (narrow) { Spacer(Modifier.height(5.dp)); pill() }
+        }
+        Spacer(Modifier.width(if (narrow) 10.dp else 8.dp))
+        if (!narrow) { pill(); Spacer(Modifier.width(10.dp)) }
+        val knob = if (dark) Color(0xFFB4BDBA) else Color(0xFF4F5B57)
+        androidx.compose.material3.Switch(
+            checked = on, onCheckedChange = null,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                uncheckedTrackColor = cs.surface, uncheckedBorderColor = knob, uncheckedThumbColor = knob,
+            ),
+        )
+    }
+}
 
 @Composable
 fun TextInput(
@@ -474,7 +552,7 @@ fun TextInput(
         value = value,
         onValueChange = onChange,
         visualTransformation = visual,
-        label = { Text(label) },
+        label = { FieldLabel(label) },
         modifier = modifier.then(Modifier.typingField()),
         singleLine = singleLine,
         minLines = minLines,
@@ -567,7 +645,7 @@ fun <T> DropdownField(
             value = shown,
             onValueChange = {},
             readOnly = true,
-            label = { Text(label) },
+            label = { FieldLabel(label) },
             trailingIcon = { Icon(Icons.Rounded.ExpandMore, null) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,

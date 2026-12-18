@@ -146,17 +146,10 @@ fun MeatCarcassSwitch(unit: String, buyUnit: String, carcass: Boolean, onCarcass
     val ex = AppTheme.extra
     val sell = Scale.norm(unit)
     val buyName = Scale.unitName(if (carcass) sell else Butcher.buyUnitOf(sell, buyUnit))
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, ex.line, RoundedCornerShape(14.dp)).clickable { onCarcass(!carcass) }
-            .padding(horizontal = 14.dp, vertical = 6.dp).testTag("pieza-despiezar"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Es una pieza para despiezar", fontWeight = FontWeight.SemiBold)
-            Text("Cerdo entero, cuarto de res…: entra en ${buyName}s y en Inventario → Recibir carne se despieza en sus cortes.", fontSize = 12.sp, color = ex.muted)
-        }
-        Switch(carcass, { onCarcass(it) })
-    }
+    com.vitrinapos.ui.components.ToggleRow(
+        "Es una pieza para despiezar", "Cerdo entero, cuarto de res…: entra en ${buyName}s y en Inventario → Recibir carne se despieza en sus cortes.",
+        carcass, onCarcass, tag = "pieza-despiezar",
+    )
 }
 
 /**

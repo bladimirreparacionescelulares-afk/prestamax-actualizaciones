@@ -6,7 +6,10 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -42,10 +45,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * La ficha del producto por pasos (la maqueta aprobada): ① Foto y nombre, ② ¿Cómo lo vendes? (Por unidad, Por peso, Por
- * funda o caja, Por medida), ③ Precio, ④ Dónde va, ⑤ Existencias y ⑥ Más opciones. Lo que no aplica no sale; al
- * editar, lo que ya tiene algo (la oferta, las fundas, la descripción) sale abierto. Las capturas, en el celular y en la
- * computadora:
+ * La ficha del producto por pasos (la maqueta aprobada): ① Foto y nombre, ② Precio, ③ ¿Cómo lo vendes? (Por unidad,
+ * Por peso, Por funda o caja, Por medida), ④ Dónde va, ⑤ Existencias y ⑥ Más opciones. En la computadora ① y ② van a la
+ * izquierda y ③ al ⑥ a la derecha, con Guardar arriba a la derecha; en el celular, una columna y los botones abajo. Lo
+ * que no aplica no sale; al editar, lo que ya tiene algo (la oferta, las fundas, la descripción) sale abierto. Las
+ * capturas, en el celular y en la computadora (en claro y en oscuro):
  *   ./gradlew :composeApp:desktopTest --tests '*FichaProductoShots*' -Dscreenshots=CARPETA
  */
 @OptIn(ExperimentalTestApi::class)
@@ -109,6 +113,8 @@ class FichaProductoShots {
     private fun ComposeUiTest.waitText(text: String) = until(text) { has(hasText(text, substring = true)) }
     private fun ComposeUiTest.settle() { repeat(4) { mainClock.advanceTimeBy(100) } }
     private fun ComposeUiTest.tap(tag: String) { onNodeWithTag(tag).performClick(); settle() }
+    // Sin recortar por lo que se ve (lo de abajo de la ficha también cuenta).
+    private fun ComposeUiTest.box(tag: String) = onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     private fun ComposeUiTest.start(g: AppGraph, setup: (AppState) -> Unit): AppState {
         ScanWedge.reset(); TypingFocus.reset()
@@ -128,8 +134,32 @@ class FichaProductoShots {
         onNodeWithTag("vende-unidad").assertIsSelected()
         // Los pasos de la maqueta, en orden; lo de peso, funda y existencias no sale hasta que aplica.
         listOf("Foto y nombre", "¿Cómo lo vendes?", "Precio", "Dónde va", "Existencias", "Más opciones").forEach { waitText(it) }
+        // En la computadora: ① y ② a la izquierda (uno debajo del otro); ③ al ⑥ a la derecha, en orden, y ⑥ el último.
+        (1..6).forEach { waitTag("paso-$it") }
+        assertTrue(box("paso-1").bottom < box("paso-2").top, "② debajo de ①")
+        assertEquals(box("paso-1").left, box("paso-2").left)
+        assertTrue(box("paso-2").left < box("paso-3").left, "③ en la columna derecha")
+        (3..5).forEach { n ->
+            assertEquals(box("paso-3").left, box("paso-${n + 1}").left)
+            assertTrue(box("paso-$n").bottom < box("paso-${n + 1}").top, "${n + 1} debajo de $n")
+        }
+        // Guardar arriba a la derecha (con "Guardar y otro"); la barra de abajo no sale en la computadora.
+        assertTrue(has(hasText("Guardar") and hasClickAction())); assertTrue(has(hasText("Guardar y otro") and hasClickAction()))
+        waitText("Obligatorio: nombre y precio")
+        assertFalse(has(hasText("Guardar producto")))
+        waitText("Por unidad · cambia a \"por libra\" si eliges Por peso")
         assertFalse(hasTag("bloque-peso")); assertFalse(hasTag("bloque-funda"))
         assertTrue(hasTag("bloque-existencias"), "Controlar existencias viene encendido")
+        // Controlar existencias: al apagarlo sale el aviso y se esconden las casillas; al encenderlo vuelven.
+        onNodeWithTag("controlar-existencias").assertIsOn()
+        assertTrue(has(hasText("Encendido"))); assertFalse(hasTag("existencias-apagado"))
+        tap("controlar-existencias")
+        onNodeWithTag("controlar-existencias").assertIsOff()
+        waitTag("existencias-apagado"); waitText("Apagado")
+        assertFalse(hasTag("bloque-existencias"))
+        tap("controlar-existencias")
+        onNodeWithTag("controlar-existencias").assertIsOn()
+        waitTag("bloque-existencias"); assertFalse(hasTag("existencias-apagado"))
         // Lo plegado: la oferta y la descripción.
         assertFalse(hasTag("oferta-precio")); waitText("Agregar")
         onAllNodes(hasSetTextAction() and hasText("Nombre del producto", substring = true)).onFirst().performTextInput("Longaniza")
@@ -139,7 +169,10 @@ class FichaProductoShots {
         waitText("Sale solo con \"Por peso\"")
         waitTag("vendo-por"); waitTag("compro-por"); waitTag("numero-bascula")
         waitText("Precio por libra")
+        waitText("Por libra · lo cambias en el paso 3")
         waitText("9 de 24 letras caben en la etiqueta")
+        // "Mostrar en Pesables" es una fila de encender y apagar, y viene encendida.
+        onNodeWithTag("mostrar-pesables").assertIsOn()
         onNodeWithTag("vende-peso").assertIsSelected()
         // Kilo: el costo se escribe por kilo y sale lo que cuesta la libra.
         onNodeWithTag("compro-por").performClick(); settle()
@@ -208,11 +241,30 @@ class FichaProductoShots {
         settle()
         tap("oferta-abrir")
         assertFalse(hasTag("oferta-precio"))
-        onAllNodes(hasText("Guardar producto") and hasClickAction()).onFirst().performClick()
+        // En la computadora, Guardar está arriba a la derecha.
+        onAllNodes(hasText("Guardar") and hasClickAction()).onFirst().performClick()
         settle()
         waitTag("oferta-precio")
         waitText("Debe ser menor que el precio normal")
         assertEquals(0L, d.g.p(d.aceite).offerPrice)
+        d.g.repo.close()
+    }
+
+    /** En el celular: una sola columna en el orden ① → ⑥ y los botones abajo, como antes. */
+    @Test
+    fun enElCelularUnaColumnaYLosBotonesAbajo() = runDesktopComposeUiTest(412, 1000) {
+        val d = graph("ficha-celular")
+        start(d.g) { it.open(Screen.ProductForm()) }
+        waitTag("paso-1")
+        waitText("Guardar producto"); waitText("Guardar y otro")
+        assertFalse(has(hasText("Obligatorio: nombre y precio")))
+        // Arriba sigue el "Guardar" de texto.
+        assertTrue(has(hasText("Guardar") and hasClickAction()))
+        // Todos en la misma columna y uno debajo del otro (sin desplazar: la ficha entera está en el árbol).
+        (1..5).forEach { n ->
+            assertEquals(box("paso-1").left, box("paso-${n + 1}").left)
+            assertTrue(box("paso-$n").bottom < box("paso-${n + 1}").top, "${n + 1} debajo de $n")
+        }
         d.g.repo.close()
     }
 
@@ -238,15 +290,27 @@ class FichaProductoShots {
     fun capturas() {
         val d = graph("ficha-shots")
         val g = d.g
+        // Uno con "Controlar existencias" apagado: la fila en naranja y el aviso debajo.
+        val funda = runBlocking { g.repo.saveProduct(ProductDraft(null, "Funda plástica", "", null, null, 50, 500, 0.0, 0.0, "und", true, false, null, "", taxRate = 18.0)) }
         try {
             for ((suffix, w) in listOf("celular" to 412, "pc" to 1280)) {
                 val pc = suffix == "pc"
-                app(g, "ficha-unidad-$suffix", w, if (pc) 1250 else 2900) { it.open(Screen.ProductForm(d.aceite)) }
-                app(g, "ficha-peso-$suffix", w, if (pc) 1350 else 3600) { it.open(Screen.ProductForm(d.chuleta)) }
+                app(g, "ficha-unidad-$suffix", w, if (pc) 1300 else 2900) { it.open(Screen.ProductForm(d.aceite)) }
+                app(g, "ficha-peso-$suffix", w, if (pc) 1500 else 3600) { it.open(Screen.ProductForm(d.chuleta)) }
                 app(g, "ficha-servicio-$suffix", w, if (pc) 1000 else 1900) { it.open(Screen.ProductForm(d.servicio)) }
-                app(g, "ficha-funda-oferta-$suffix", w, if (pc) 1700 else 3900) { it.open(Screen.ProductForm(d.menta)) }
+                app(g, "ficha-funda-oferta-$suffix", w, if (pc) 2300 else 3900) { it.open(Screen.ProductForm(d.menta)) }
                 app(g, "ficha-nueva-$suffix", w, if (pc) 1150 else 2600) { it.open(Screen.ProductForm()) }
             }
+            // En una pantalla grande la ficha no se estira: queda al centro, con las dos columnas de unos 540 dp.
+            app(g, "ficha-apagado-pc", 1280, 1100) { it.open(Screen.ProductForm(funda)) }
+            app(g, "ficha-nueva-pc-ancha", 1600, 1000) { it.open(Screen.ProductForm()) }
+            // En oscuro: los campos, las rayas y los encendidos también se ven.
+            runBlocking { g.repo.updateSettings { it.copy(themeMode = com.vitrinapos.ui.theme.ThemeModes.DARK) } }
+            app(g, "ficha-unidad-pc-oscuro", 1280, 1300) { it.open(Screen.ProductForm(d.aceite)) }
+            app(g, "ficha-peso-pc-oscuro", 1280, 1500) { it.open(Screen.ProductForm(d.chuleta)) }
+            app(g, "ficha-apagado-pc-oscuro", 1280, 1100) { it.open(Screen.ProductForm(funda)) }
+            app(g, "ficha-nueva-pc-oscuro", 1280, 1150) { it.open(Screen.ProductForm()) }
+            app(g, "ficha-nueva-celular-oscuro", 412, 2600) { it.open(Screen.ProductForm()) }
         } finally { g.repo.close() }
     }
 }

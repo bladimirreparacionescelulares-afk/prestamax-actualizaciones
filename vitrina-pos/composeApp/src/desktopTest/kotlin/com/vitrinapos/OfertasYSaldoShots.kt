@@ -135,7 +135,8 @@ class OfertasYSaldoShots {
         onNodeWithTag("oferta-hasta").performTextInput(Offers.input(until))
         // La línea verde: cuánto ahorra y cuándo vuelve al precio normal.
         waitText("El cliente ahorra RD$15.00 (13 %) · vuelve a RD$110 el ${Offers.dayText(until.plus(1, DateTimeUnit.DAY), year = false)}")
-        click("Guardar producto")
+        // En la computadora, Guardar está arriba a la derecha.
+        onAllNodes(hasText("Guardar") and hasClickAction()).onFirst().performClick()
         until("se guardó la oferta") { g.repo.db.productQueries.selectById(leche.id).executeAsOne().offerPrice == 9_500L }
         assertEquals(until.toString(), g.repo.db.productQueries.selectById(leche.id).executeAsOne().offerUntil)
         g.repo.close()
