@@ -31,6 +31,8 @@ object OfflineQueue {
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.SetExpenseCategory, is Op.ReceiveCreditPayment,
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote,
         is Op.SavePurchase, is Op.SavePayable, is Op.PayPayable,
+        // Carnicería: despiezar espera en la cola como la compra con que entró la pieza (van en orden).
+        is Op.BreakDown,
         // Entrar mercancía desde la factura: la factura ya está en el equipo, se entra sin internet y se envía después.
         is Op.EnterEcfGoods, is Op.UndoEcfGoods, is Op.MarkEcfExpense,
         // Enviar a la báscula: lo enviado se anota sin internet (el archivo ya salió); traer de la báscula crea productos y pide internet.

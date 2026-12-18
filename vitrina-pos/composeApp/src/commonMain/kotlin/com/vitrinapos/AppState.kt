@@ -213,6 +213,10 @@ sealed interface Screen {
         val orderNote: String = "",
         val orderAt: Long? = null,
     ) : Screen
+    /** Carnicería: recibir la carne (una compra en kilos), las piezas por despiezar y despiezar una pieza en sus cortes. */
+    data object MeatIntake : Screen
+    data object MeatPieces : Screen
+    data class MeatBreakdown(val pieceId: Long) : Screen
     data object Cash : Screen
     /** Caja y bancos: la caja de cada equipo, los bancos, las tarjetas por depositar y las transferencias por confirmar. */
     data object Banks : Screen
@@ -493,7 +497,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
                 // El pedido sugerido es de Inventario en todos los negocios (en la farmacia, además, una parte de su plan; ver abajo).
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn,
-                Screen.Reorder -> "inventario"
+                Screen.Reorder, Screen.MeatIntake, Screen.MeatPieces, is Screen.MeatBreakdown -> "inventario"
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
@@ -816,6 +820,10 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     fun weighsLive(p: Product): Boolean = scaleLiveOn() && p.serialized != 1L && com.vitrinapos.data.Scale.isWeight(p.unit)
 
     /** La báscula conectada de este equipo está encendida y el plan la trae (1.87: módulo bascula). */
+    /** Carnicería: "Recibir carne" y "Despiezar" en Inventario y Compras (ver [com.vitrinapos.data.Butcher.shown]). */
+    fun meatShown(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean =
+        com.vitrinapos.data.Butcher.shown(scaleShown(s), repo.products.value, repo.areas.value.filter { it.active == 1L }.map { it.name })
+
     fun scaleLiveOn(s: com.vitrinapos.data.AppSettings = settingsNow): Boolean = s.liveScaleOn && planHas(com.vitrinapos.data.PlanModules.SCALE)
 
     /**
@@ -1719,7 +1727,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.OrderSettings, Screen.AreaSettings -> listOf(Permission.SETTINGS)
         is Screen.ProductForm, Screen.Categories -> listOf(Permission.CATALOG_EDIT)
         Screen.StockMoves, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, is Screen.ProductUnits -> listOf(Permission.ADJUST_STOCK)
-        is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail -> listOf(Permission.PURCHASES)
+        is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail, Screen.MeatIntake -> listOf(Permission.PURCHASES)
+        Screen.MeatPieces, is Screen.MeatBreakdown -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.Inventory -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.ProductSheet -> listOf(Permission.CATALOG_EDIT, Permission.ADJUST_STOCK)
         Screen.Activity -> listOf(Permission.AUDIT)

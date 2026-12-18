@@ -237,6 +237,7 @@ class SyncClient(
         if (com.vitrinapos.data.SupplierOrders.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_PURCHASE_ORDERS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SupplierOrders.oldPrincipalText(principalName))
         if (com.vitrinapos.data.ClientCredits.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CREDIT) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.ClientCredits.oldPrincipalText(principalName))
         if (com.vitrinapos.data.RepairLines.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_WORKSHOP) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairLines.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.Butcher.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_MEAT) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Butcher.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -257,6 +258,8 @@ class SyncClient(
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.ClientCredits.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.RepairLines.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_WORKSHOP)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairLines.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.Butcher.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_MEAT)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Butcher.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Hr.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_HR)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Hr.oldPrincipalText(principalName))
             if (e.code == 401) {
@@ -332,6 +335,8 @@ class SyncClient(
             // Un pedido no va a un principal con una versión vieja: espera en la cola (lo demás sigue) hasta que lo actualicen.
             if (Orders.needsNewPrincipal(op) && repo.oldPrincipal.value != null) throw KeepInQueue(Orders.oldPrincipalText(principalName))
             if (areasTooOld(op)) throw KeepInQueue(com.vitrinapos.data.Areas.oldPrincipalText(principalName))
+            // Un despiece hecho sin conexión espera a que actualicen el principal (uno viejo no lo entiende).
+            if (com.vitrinapos.data.Butcher.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_MEAT) throw KeepInQueue(com.vitrinapos.data.Butcher.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

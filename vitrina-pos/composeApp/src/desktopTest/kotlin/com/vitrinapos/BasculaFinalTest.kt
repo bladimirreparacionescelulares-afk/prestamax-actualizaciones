@@ -95,7 +95,7 @@ class BasculaFinalTest {
         onNodeWithText("Número en la báscula (PLU y tecla)").assertExists()
         onNodeWithText("Al guardar, envíalo a la báscula desde Inventario → Báscula.").assertExists()
         onNodeWithText("Nombre del producto *").performTextInput("Chicharrón")
-        onNodeWithText("Precio de venta *").performTextInput("320")
+        onNodeWithText("Precio de venta por libra *").performTextInput("320")
         settle()
         onNodeWithText("Guardar").performClick()
         until { app().scaleAsk != null }

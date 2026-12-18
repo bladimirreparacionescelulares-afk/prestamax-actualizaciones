@@ -284,7 +284,7 @@ class TallerPiezasTest {
         assertFalse(OfflineQueue.allowed(add))
         assertFalse(OfflineQueue.allowed(Op.RemoveRepairLine(1, true)))
         // Un principal viejo no las entiende: nivel de red 13.
-        assertEquals(13, NET_LEVEL)
+        assertEquals(13, NET_LEVEL_WORKSHOP)
         assertTrue(NET_LEVEL >= NET_LEVEL_WORKSHOP)
         assertTrue(RepairLines.needsNewPrincipal(add))
         assertTrue(RepairLines.needsNewPrincipal(Op.SetRepairLabor(1, null)))

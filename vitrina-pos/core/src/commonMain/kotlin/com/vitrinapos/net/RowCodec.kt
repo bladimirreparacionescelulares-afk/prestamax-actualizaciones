@@ -39,6 +39,8 @@ object RowCodec {
             "offerPrice" to L, "offerUntil" to S,
             // Servicios con precio y costo al vender (65).
             "askPrice" to L, "askDetail" to S,
+            // Carnicería (66).
+            "buyUnit" to S, "carcass" to L,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S),
@@ -172,7 +174,11 @@ object RowCodec {
             "purchase", "id" to L, "number" to L, "supplierId" to L, "supplierName" to S, "supplierRnc" to S, "ncf" to S, "docDate" to L,
             "subtotal" to L, "tax" to L, "total" to L, "paymentMethod" to S, "status" to S, "note" to S, "userName" to S, "createdAt" to L, "branchId" to L,
         ),
-        t("purchaseItem", "id" to L, "purchaseId" to L, "productId" to L, "name" to S, "qty" to D, "unitCost" to L, "serials" to S),
+        t("purchaseItem", "id" to L, "purchaseId" to L, "productId" to L, "name" to S, "qty" to D, "unitCost" to L, "serials" to S,
+            "buyQty" to D, "buyUnit" to S, "buyCost" to L),
+        // Carnicería (66): cada despiece de una pieza en sus cortes.
+        t("breakdown", "id" to L, "pieceId" to L, "pieceName" to S, "weight" to D, "unit" to S, "cost" to L, "cuts" to S, "lossQty" to D,
+            "saleValue" to L, "userName" to S, "branchId" to L, "createdAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,
             "note" to S, "createdAt" to L, "updatedAt" to L, "branchId" to L,

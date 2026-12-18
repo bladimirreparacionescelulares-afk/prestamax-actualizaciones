@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.SetMeal
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Warehouse
 import androidx.compose.material.icons.rounded.Delete
@@ -174,6 +176,13 @@ fun InventoryScreen() {
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
                 if (canStock) add(Triple(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale") to { app.open(Screen.StockMoves) })
                 // Pedido sugerido (todos los negocios): lo que hace falta pedir, por proveedor, listo para mandar.
+                // Carnicería: recibir la carne cualquier día (por kilos) y despiezar las piezas, en los negocios que pesan.
+                if (app.meatShown()) {
+                    val pieces = com.vitrinapos.data.Butcher.pending(allProducts).size
+                    if (canBuy) add(Triple(Icons.Rounded.SetMeal, "Recibir carne", "La entrada de carne del día, en kilos") to { app.open(Screen.MeatIntake) })
+                    if ((canStock || canBuy) && (pieces > 0 || allProducts.any { it.active == 1L && it.carcass == 1L }))
+                        add(Triple(Icons.Rounded.ContentCut, "Despiezar", if (pieces > 0) com.vitrinapos.data.Butcher.pendingText(pieces) else "Cortes, costo y merma") to { app.open(Screen.MeatPieces) })
+                }
                 if (canBuy && app.allows(Screen.Reorder)) add(Triple(Icons.Rounded.PlaylistAdd, "Pedido sugerido", "Por proveedor, listo para mandar") to { app.open(Screen.Reorder) })
                 // Báscula (1.90): en los negocios que pesan (colmado, súper, ferretería) o que ya la usan, y si el panel la activó como
                 // módulo extra. Abre lo mismo que Configuración → Etiquetas de báscula: los productos por peso y "Enviar a la báscula"
@@ -622,6 +631,16 @@ fun PurchasesScreen() {
         ScreenHeader("Compras", subtitle = "${purchases.size} registradas" + (if (orders.isNotEmpty()) " · ${orders.size} por recibir" else ""), onBack = { app.back() }) {
             SquareIconButton(Icons.Rounded.Add, "Nueva compra", primary = true) { app.open(Screen.StockEntry()) }
         }
+        // Carnicería: la carne que llega cualquier día se recibe por kilos (y las piezas quedan para despiezar).
+        if (app.meatShown()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { app.open(Screen.MeatIntake) }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.SetMeal, null); Spacer(Modifier.width(6.dp)); Text("Recibir carne", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            val pieces = com.vitrinapos.data.Butcher.pending(app.repo.products.collectAsState().value).size
+            if (pieces > 0) OutlinedButton(onClick = { app.open(Screen.MeatPieces) }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Despiezar · $pieces", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
         if (purchases.isEmpty() && orders.isEmpty()) EmptyState(Icons.Rounded.MoveToInbox, "Sin compras", "Registra la mercancía que te llega con su factura (NCF) y el costo se actualiza solo.") {
             Button(onClick = { app.open(Screen.StockEntry()) }) { Text("Nueva compra") }
         }
@@ -717,9 +736,12 @@ fun PurchaseDetailScreen(id: Long) {
                     Column(Modifier.padding(vertical = 9.dp)) {
                         Row {
                             Text(it.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text(Money.format((it.qty * it.unitCost).roundToLong(), sym), fontWeight = FontWeight.Bold)
+                            Text(Money.format(if (it.buyQty > 0) (it.buyQty * it.buyCost).roundToLong() else (it.qty * it.unitCost).roundToLong(), sym), fontWeight = FontWeight.Bold)
                         }
-                        Text("${it.qty.fmtQty()} × ${Money.format(it.unitCost, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        // Carnicería: cómo se compró (10 kg × RD$420) y lo que entró (22.05 lb).
+                        val unit = app.repo.products.value.firstOrNull { p -> p.id == it.productId }?.unit?.let(com.vitrinapos.data.Scale::norm).orEmpty()
+                        Text(if (it.buyQty > 0) "${kg2(it.buyQty)} ${it.buyUnit} × ${Money.format(it.buyCost, sym)}" + (if (it.buyUnit != unit && unit.isNotBlank()) " · entraron ${kg2(it.qty)} $unit" else "")
+                            else "${it.qty.fmtQty()} × ${Money.format(it.unitCost, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
                         if (it.serials.isNotBlank()) Text("IMEI " + it.serials.replace(",", ", "), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }

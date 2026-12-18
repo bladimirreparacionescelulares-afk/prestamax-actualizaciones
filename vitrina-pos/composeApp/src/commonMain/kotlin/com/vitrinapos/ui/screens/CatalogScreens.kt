@@ -446,6 +446,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var shelfDays by remember { mutableStateOf("") }
     // Venta por peso con la báscula conectada: tara del envase, peso mínimo y "Pesables".
     var weigh by remember { mutableStateOf(com.vitrinapos.data.WeighInfo(quick = preWeighed)) }
+    // Carnicería: "La compro por" (vacío = igual que "La vendo por") y si es una pieza para despiezar.
+    var buyUnit by remember { mutableStateOf("") }
+    var carcass by remember { mutableStateOf(false) }
     // ITBIS del producto: 18 % (normal), 16 % (tasa reducida) o exento.
     var taxChoice by remember { mutableStateOf(com.vitrinapos.data.Itbis.Choice.NORMAL) }
     var trackStock by remember { mutableStateOf(true) }
@@ -483,6 +486,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 offerPrice = p.offerPrice.takeIf { it > 0 }; offerUntil = com.vitrinapos.data.Offers.day(p.offerUntil)?.let { com.vitrinapos.data.Offers.input(it) } ?: ""
                 scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
                 weigh = com.vitrinapos.data.WeighInfo(p.weighTare, p.weighMin, p.weighQuick == 1L)
+                buyUnit = p.buyUnit; carcass = p.carcass == 1L
                 taxChoice = com.vitrinapos.data.Itbis.choiceOf(p.taxable == 1L, p.taxRate, s.taxRate)
                 trackStock = p.trackStock == 1L; isService = p.isService == 1L; imagePath = p.imagePath; description = p.description
                 askPrice = p.askPrice == 1L; askDetail = p.askDetail
@@ -538,7 +542,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         offerDay != null && (offerPrice ?: 0) > 0 && offerDay < com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date -> "Esa fecha ya pasó"
         else -> null
     }
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail)
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass)
     val asks = isService && askPrice && (sessions ?: 0.0) <= 0
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
@@ -574,6 +578,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     areaId = if (app.areasOn()) areaId ?: 0 else null,
                     offer = if (asks) com.vitrinapos.data.OfferInfo(0, "") else offer,
                     askPrice = com.vitrinapos.data.AskPrice(asks, if (asks) askDetail else ""),
+                    meat = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) com.vitrinapos.data.MeatInfo(buyUnit, carcass && trackStock) else com.vitrinapos.data.MeatInfo(),
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
@@ -728,7 +733,14 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             val costSee = costEdit || app.can(com.vitrinapos.data.Permission.REPORTS)
             // Servicio con precio y costo al vender: lo de la ficha queda como referencia.
             if (isService && (sessions ?: 0.0) <= 0) AskPriceSwitch(askPrice) { askPrice = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Por peso (carnicería, quesos…): "La compro por" y "La vendo por", el costo por kilo y el precio sugerido por libra.
+            val byWeight = !isService && com.vitrinapos.data.Scale.isWeight(unit)
+            if (byWeight) MeatPriceFields(
+                unit, { u -> unit = u; if (com.vitrinapos.data.Scale.norm(buyUnit) == u) buyUnit = "" },
+                buyUnit, { buyUnit = it }, carcass, { carcass = it; if (it) { trackStock = true; buyUnit = "" } }, carcass || app.meatShown(s),
+                cost, { cost = it }, price, { price = it }, costEdit, costSee, priceError,
+            )
+            if (!byWeight) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (costEdit) MoneyInput(cost, { cost = it }, if (asks) "Costo de referencia" else "Costo", Modifier.weight(1f))
                 else if (costSee) Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.line.copy(alpha = 0.35f)).padding(horizontal = 14.dp, vertical = 9.dp)) {
                     Text("Costo", fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -738,7 +750,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 MoneyInput(price, { price = it }, if (asks) "Precio de referencia *" else "Precio de venta *", Modifier.weight(1f), error = priceError)
             }
             val c = cost; val p = price
-            if (costSee && c != null && p != null && p > 0) {
+            if (!byWeight && costSee && c != null && p != null && p > 0) {
                 val profit = p - c
                 // Sobre el costo, igual que en Catálogo listo y en Editar en hoja (costo 88, precio 110 = 25 %).
                 val pct = if (c > 0) profit * 100.0 / c else null

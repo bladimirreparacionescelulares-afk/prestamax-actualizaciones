@@ -25,8 +25,9 @@ const val PROTOCOL_VERSION = 1
  * - 11: Pedidos por recibir ("Convertir en compra" en el pedido sugerido).
  * - 12: Ofertas (precio de antes tachado) y saldo a favor de los clientes (cobrar con saldo, guardar el cambio, darlo y devolverlo).
  * - 13: Servicios con precio y costo al vender y piezas y servicios dentro de la orden del taller.
+ * - 14: Carnicería: "La compro por" y "Se despieza" en la ficha y despiezar una pieza en sus cortes.
  */
-const val NET_LEVEL = 13
+const val NET_LEVEL = 14
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -50,6 +51,8 @@ const val NET_LEVEL_PURCHASE_ORDERS = 11
 const val NET_LEVEL_CREDIT = 12
 /** Desde este nivel el principal entiende las piezas del taller y los servicios con precio y costo al vender. */
 const val NET_LEVEL_WORKSHOP = 13
+/** Desde este nivel el principal entiende la carnicería (comprar por kilo, piezas para despiezar y despiezar). */
+const val NET_LEVEL_MEAT = 14
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

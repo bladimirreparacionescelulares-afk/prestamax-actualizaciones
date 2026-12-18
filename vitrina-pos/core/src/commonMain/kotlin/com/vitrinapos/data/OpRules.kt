@@ -34,6 +34,8 @@ object OpRules {
         is Op.CancelWashMember -> listOf(Permission.VOID_SALES)
         is Op.CreateBooking, is Op.SetBookingStatus, is Op.MoveBooking, is Op.ArriveBooking -> listOf(Permission.SELL)
         is Op.AdjustStock, is Op.RegisterEntry, is Op.StockLoss, is Op.ApplyCount, is Op.AddUnits -> listOf(Permission.ADJUST_STOCK)
+        // Carnicería: despiezar es de quien maneja el inventario o registra las compras (cambiar un precio pide además editar productos).
+        is Op.BreakDown -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         is Op.SavePurchase, is Op.VoidPurchase -> listOf(Permission.PURCHASES)
         // Pedido por recibir (63): lo guarda y lo quita quien registra las compras.
         is Op.SavePurchaseOrder, is Op.DeletePurchaseOrder -> listOf(Permission.PURCHASES)
@@ -154,6 +156,8 @@ object OpRules {
         if (op is Op.EditProductsBatch) SheetEdit.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.EnterEcfGoods && EcfEntry.touchesCatalog(op) && !can(user, Permission.CATALOG_EDIT))
             return "No tienes permiso para crear productos ni cambiar precios (${Permission.CATALOG_EDIT.title})"
+        if (op is Op.BreakDown && op.cuts.any { it.price > 0 } && !can(user, Permission.CATALOG_EDIT))
+            return "No tienes permiso para cambiar precios (${Permission.CATALOG_EDIT.title})"
         if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
         if (op is Op.RecordSale && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
         if (op is Op.CreateOrder && op.allowNoStock && !can(user, Permission.SELL_NO_STOCK)) return "No tienes permiso para vender sin existencias"
@@ -255,6 +259,7 @@ object OpRules {
             is Op.ImportScaleItems -> op.copy(user = name)
             is Op.SetScaleCodes -> op.copy(user = name)
             is Op.StockLoss -> op.copy(user = name)
+            is Op.BreakDown -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)
             is Op.AddUnits -> op.copy(user = name)

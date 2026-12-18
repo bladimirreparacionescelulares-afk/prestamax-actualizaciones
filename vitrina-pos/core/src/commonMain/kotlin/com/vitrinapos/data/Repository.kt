@@ -145,7 +145,17 @@ val Product.fullName: String get() = if (variantName.isBlank()) name else "$name
 val Product.isSerialized: Boolean get() = serialized == 1L
 
 @Serializable
-data class PurchaseLine(val productId: Long, val qty: Double, val unitCost: Long, val serials: List<String> = emptyList(), val lots: List<LotIn> = emptyList())
+data class PurchaseLine(
+    val productId: Long, val qty: Double, val unitCost: Long, val serials: List<String> = emptyList(), val lots: List<LotIn> = emptyList(),
+    /**
+     * Carnicería (66): cuánto, en qué unidad y a cuánto se compró (10 kg a RD$420 el kilo); [qty] y [unitCost] van en la
+     * unidad de venta (22.046 lb a RD$190.51). Con [buyQty] > 0, la línea cuesta exactamente [buyQty] × [buyCost].
+     */
+    val buyQty: Double = 0.0, val buyUnit: String = "", val buyCost: Long = 0,
+) {
+    /** Lo que cuesta la línea en la factura (centavos). */
+    val total: Long get() = if (buyQty > 0) Math.round(buyQty * buyCost) else Math.round(qty * unitCost)
+}
 
 @Serializable
 data class CountLine(val productId: Long, val counted: Double, val expected: Double)
@@ -251,6 +261,8 @@ data class ProductDraft(
     val offer: OfferInfo? = null,
     /** Servicios: "Precio y costo al vender" y el detalle que se pide. null = no se toca (pantallas y equipos anteriores). */
     val askPrice: AskPrice? = null,
+    /** Carnicería: "La compro por" y si es una pieza para despiezar. null = no se toca (pantallas y equipos anteriores). */
+    val meat: MeatInfo? = null,
 )
 
 @Serializable
@@ -377,8 +389,11 @@ object MoveType {
     const val GIFT = "CANJE_REGALO"
     /** Piezas del taller (65): salen al agregarlas a una orden y vuelven si no se usaron. */
     const val WORKSHOP = "TALLER"
+    /** Carnicería (66): sale la pieza (cerdo entero) y entran sus cortes. */
+    const val BREAKDOWN = "DESPIECE"
     fun label(t: String) = when (t) {
         WORKSHOP -> "Taller"
+        BREAKDOWN -> "Despiece"
         GIFT -> "Entregado por tarjeta de regalo"
         TRANSFER_OUT -> "Enviado a otra sucursal"; TRANSFER_IN -> "Recibido de otra sucursal"
         SALE -> "Venta"; ENTRY -> "Entrada"; ADJUST -> "Ajuste"; VOID -> "Anulación"; INITIAL -> "Stock inicial"
@@ -1399,6 +1414,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.VoidPayablePayment -> { voidPayablePaymentLocal(op, now); JsonNull }
                     is Op.VoidPayable -> { voidPayableLocal(op, now); JsonNull }
                     is Op.StockLoss -> { stockLossLocal(op, now); JsonNull }
+                    is Op.BreakDown -> JsonPrimitive(breakDownLocal(op, now))
                     is Op.ApplyCount -> JsonPrimitive(applyCountLocal(op, now))
                     is Op.ReturnSale -> JsonPrimitive(returnSaleLocal(op, now))
                     is Op.SaveBankAccount -> JsonPrimitive(saveBankAccountLocal(op, now))
@@ -1934,6 +1950,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val on = a.on && d.isService && d.sessions <= 0
             db.productQueries.setAskPrice(if (on) 1 else 0, if (on) AskPrices.cleanLabel(a.detail) else "", id)
         }
+        d.meat?.let { m ->
+            val byWeight = Scale.isWeight(d.unit) && !d.isService
+            // La pieza para despiezar se guarda en la unidad en que se compra (kilos): no lleva "La compro por".
+            val carcass = m.carcass && byWeight && d.trackStock && !d.serialized
+            val buy = Scale.norm(m.buyUnit).takeIf { byWeight && !carcass && Scale.isWeight(it) && it != Scale.norm(d.unit) } ?: ""
+            db.productQueries.setMeat(buy, if (carcass) 1 else 0, id)
+        }
         d.offer?.let { o ->
             Offers.problem(d.price, o)?.let { throw RuleException(it) }
             db.productQueries.setOffer(o.price.coerceAtLeast(0), if (o.price > 0) o.until.trim() else "", id)
@@ -2129,6 +2152,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             if (it.unitCost < 0) throw RuleException("El costo no puede ser negativo")
             if (it.lots.any { lt -> lt.qty <= 0 || lt.lot.isBlank() }) throw RuleException("Cada lote lleva su número y sus unidades")
             if (it.lots.sumOf { lt -> lt.qty } > it.qty + 1e-9) throw RuleException("Los lotes suman más de lo que entra")
+            if (it.buyQty < 0 || it.buyCost < 0) throw RuleException("Las cantidades y los costos de una compra deben ser positivos")
         }
         if (op.tax < 0) throw RuleException("El ITBIS no puede ser negativo")
         val target = op.branchId ?: opBranch
@@ -2149,7 +2173,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             l.productId to p
         }
-        val subtotal = docSubtotal ?: lines.sumOf { (it.qty * it.unitCost).roundToLong() }
+        val subtotal = docSubtotal ?: lines.sumOf { it.total }
         val number = db.inventoryQueries.nextPurchaseNumber().executeAsOne()
         db.inventoryQueries.insertPurchase(
             number, op.supplierId, op.supplierName.trim(), rnc, ncf, op.docDate, subtotal, op.tax, subtotal + op.tax,
@@ -2162,6 +2186,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val p = db.productQueries.selectById(l.productId).executeAsOne()
             val sn = if (products.getValue(l.productId).serialized == 1L) cleanSerials(l.serials) else emptyList()
             db.inventoryQueries.insertPurchaseItem(id, p.id, p.fullName, l.qty, l.unitCost, sn.joinToString(","))
+            // Carnicería: cómo se compró (10 kg a RD$420 el kilo), para la próxima entrada y el aviso de que subió.
+            if (l.buyQty > 0) db.inventoryQueries.setPurchaseItemBuy(l.buyQty, Scale.norm(l.buyUnit), l.buyCost, lastRowId())
             db.productQueries.setCost(Costs.average(p.stock, p.cost, l.qty, l.unitCost), now, p.id)
             if (p.trackStock == 1L) {
                 addStockAt(p.id, l.qty, now, target)
@@ -2523,6 +2549,59 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         addStockAt(p.id, -op.qty, now)
         logMove(p.id, MoveType.LOSS, -op.qty, text, now, op.user)
+    }
+
+    /**
+     * Carnicería: despiezar (dentro de la transacción). Sale la pieza, entra cada corte con el costo que le toca según lo
+     * que vale ([Butcher.plan]: los centavos cuadran con lo que costó la pieza), el hueso y la grasa quedan como merma
+     * (sin costo: ya se repartió en los cortes) y se guarda el despiece para "Como la última vez". Devuelve su id.
+     */
+    private fun breakDownLocal(op: Op.BreakDown, now: Long): Long {
+        val piece = db.productQueries.selectById(op.pieceId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("La pieza ya no existe")
+        if (piece.trackStock != 1L || !Scale.isWeight(piece.unit)) throw RuleException("${piece.fullName} no se pesa: no se puede despiezar")
+        val unit = Scale.norm(piece.unit)
+        if (op.weight <= 0) throw RuleException("Escribe cuánto pesa lo que vas a despiezar")
+        val here = stockAt(piece.id)
+        if (op.weight > here + 0.0005) throw RuleException("De ${piece.fullName} solo hay ${Scale.round3(here).fmtQty()} $unit")
+        val lines = op.cuts.filter { it.qty > 0 }
+        if (lines.isEmpty()) throw RuleException("Escribe lo que salió de cada corte")
+        if (lines.any { it.price < 0 }) throw RuleException("El precio no puede ser negativo")
+        if (lines.map { it.productId }.toSet().size != lines.size) throw RuleException("Un corte está dos veces")
+        val cuts = lines.map { l ->
+            if (l.productId == piece.id) throw RuleException("La pieza no puede ser uno de sus cortes")
+            val c = db.productQueries.selectById(l.productId).executeAsOneOrNull()?.takeIf { it.active == 1L } ?: throw RuleException("Un corte ya no existe")
+            if (c.trackStock != 1L || c.isService == 1L || !Scale.isWeight(c.unit)) throw RuleException("${c.fullName} no se vende por peso: no puede ser un corte")
+            val price = if (l.price > 0) l.price else c.price
+            if (price <= 0) throw RuleException("${c.fullName}: ponle el precio de venta")
+            c to Butcher.CutInput(c.id, c.fullName, l.qty, Scale.norm(c.unit), price)
+        }
+        val pieceCost = Math.round(op.weight * piece.cost)
+        val plan = Butcher.plan(pieceCost, op.weight, unit, cuts.map { it.second })
+        if (plan.over) throw RuleException("Los cortes pesan más que la pieza (${Scale.round3(plan.pieceShown).fmtQty()} ${plan.show}): revisa los pesos")
+        val names = cuts.joinToString(", ") { it.first.fullName }
+        val out = op.weight - plan.loss
+        if (out > 1e-9) {
+            addStockAt(piece.id, -out, now)
+            logMove(piece.id, MoveType.BREAKDOWN, -out, "Despiece: ${piece.fullName} → $names", now, op.user, piece.cost)
+        }
+        if (plan.loss > 1e-9) {
+            addStockAt(piece.id, -plan.loss, now)
+            logMove(piece.id, MoveType.LOSS, -plan.loss, "Hueso y grasa · Despiece de ${piece.fullName}", now, op.user, 0)
+        }
+        val saved = ArrayList<BreakdownCut>()
+        for ((i, pair) in cuts.withIndex()) {
+            val c = db.productQueries.selectById(pair.first.id).executeAsOne()
+            val cc = plan.cuts[i]
+            if (cc.cut.price != c.price) db.productQueries.setPrice(cc.cut.price, now, c.id)
+            db.productQueries.setCost(Butcher.averageTotal(c.stock, c.cost, cc.cut.qty, cc.cost), now, c.id)
+            addStockAt(c.id, cc.cut.qty, now)
+            logMove(c.id, MoveType.BREAKDOWN, cc.cut.qty, "Despiece: ${piece.fullName} → ${c.fullName}", now, op.user, cc.unitCost)
+            saved += BreakdownCut(c.id, c.fullName, cc.cut.qty, cc.cut.unit, cc.cut.price, cc.cost, cc.unitCost)
+        }
+        db.breakdownQueries.insert(piece.id, piece.fullName, op.weight, unit, pieceCost, Butcher.encodeCuts(saved), plan.loss.coerceAtLeast(0.0), plan.value, op.user, now)
+        val id = db.breakdownQueries.lastId().executeAsOne()
+        tagBranch("breakdown", id)
+        return id
     }
 
     /** Conteo físico. Devuelve el id del conteo. */
@@ -3735,6 +3814,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             for (t in listOf("saleItem", "stockMove", "purchaseItem", "productUnit", "quoteItem", "stockCountItem", "saleReturnItem")) {
                 driver.execute(null, "UPDATE $t SET productId = ? WHERE productId = ?", 2) { bindLong(0, keep.id); bindLong(1, o.id) }
             }
+            // Carnicería: los despieces de la pieza que se une pasan al que queda ("Como la última vez").
+            driver.execute(null, "UPDATE breakdown SET pieceId = ? WHERE pieceId = ?", 2) { bindLong(0, keep.id); bindLong(1, o.id) }
             // Lo que se recordaba de los suplidores (61) pasa al que queda.
             db.supplierItemQueries.moveProduct(keep.id, o.id)
             db.productQueries.deactivate(now, o.id)
@@ -3833,6 +3914,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 "Registró una merma" to join("${op.qty.fmtQty()} ${it.fullName}", op.reason, m((op.qty * it.cost).roundToLong()), op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
             is Op.ApplyCount -> "Aplicó un conteo físico" to "${op.lines.size} productos"
+            is Op.BreakDown -> prod(op.pieceId)?.let { "Despiezó ${it.fullName}" to join("${Scale.round3(op.weight).fmtQty()} ${Scale.norm(it.unit)}", "${op.cuts.count { c -> c.qty > 0 }} cortes") }
             is Op.SavePurchase -> "Registró una compra" to join(op.supplierName, op.ncf, "${op.lines.size} productos")
             is Op.SavePurchaseOrder -> (if (op.id == null) "Guardó un pedido por recibir" else "Cambió un pedido por recibir") to
                 join(op.supplierName.ifBlank { SupplierOrders.NO_SUPPLIER }, "${op.lines.size} ${if (op.lines.size == 1) "producto" else "productos"}")
@@ -6145,6 +6227,33 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     suspend fun lossesBetween(from: Long, to: Long) = withContext(io) { db.stockMoveQueries.lossesBetween(from, to).executeAsList() }
+
+    // ================= Carnicería (66) =================
+
+    /** Despieza [weight] (kilos de la pieza) en sus cortes. Devuelve el id del despiece. */
+    suspend fun breakDown(pieceId: Long, weight: Double, cuts: List<CutLine>): Long = run(Op.BreakDown(pieceId, weight, cuts, userName)).asId()
+
+    /** Los despieces de una pieza (el más nuevo primero): para "Como la última vez". */
+    suspend fun breakdownsOf(pieceId: Long, limit: Long = 6): List<com.vitrinapos.db.Breakdown> = withContext(io) { db.breakdownQueries.byPiece(pieceId, limit).executeAsList() }
+
+    /** Los últimos despieces de todas las piezas. */
+    suspend fun recentBreakdowns(limit: Long = 20): List<com.vitrinapos.db.Breakdown> = withContext(io) { db.breakdownQueries.recent(limit).executeAsList() }
+
+    suspend fun breakdownById(id: Long): com.vitrinapos.db.Breakdown? = withContext(io) { db.breakdownQueries.byId(id).executeAsOneOrNull() }
+
+    /**
+     * Lo que costó la última entrada de [p], por su unidad de compra (centavos por kilo): de cómo se compró (10 kg a RD$420)
+     * o, en una compra de antes, del costo por libra pasado a kilos. null si nunca se ha comprado.
+     */
+    suspend fun lastBuyCost(p: Product): Long? = withContext(io) {
+        val buy = Butcher.buyUnitOf(p)
+        val i = db.inventoryQueries.lastBuys(p.id, 1).executeAsList().firstOrNull() ?: return@withContext null
+        if (i.buyQty > 0 && i.buyCost > 0 && Scale.norm(i.buyUnit) == buy) i.buyCost
+        else if (i.unitCost > 0) Butcher.buyCost(i.unitCost, buy, p.unit) else null
+    }
+
+    /** La última línea de compra de [p] (cuántos kilos entraron la última vez). */
+    suspend fun lastBuy(p: Product): com.vitrinapos.db.PurchaseItem? = withContext(io) { db.inventoryQueries.lastBuys(p.id, 1).executeAsList().firstOrNull() }
 
     suspend fun applyCount(lines: List<CountLine>, note: String): Long = run(Op.ApplyCount(lines, note, userName)).asId()
 

@@ -28,7 +28,11 @@ CREATE TABLE purchaseItem (
   name TEXT NOT NULL,
   qty REAL NOT NULL,
   unitCost INTEGER NOT NULL,
-  serials TEXT NOT NULL DEFAULT ''
+  serials TEXT NOT NULL DEFAULT '',
+  -- Carnicería (66): cuánto, en qué unidad y a cuánto se compró (10 kg a RD$420 el kilo). 0 = como siempre.
+  buyQty REAL NOT NULL DEFAULT 0,
+  buyUnit TEXT NOT NULL DEFAULT '',
+  buyCost INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX purchaseItem_purchase ON purchaseItem(purchaseId);
@@ -116,6 +120,14 @@ SELECT COALESCE(MAX(number), 0) + 1 FROM purchase;
 
 insertPurchaseItem:
 INSERT INTO purchaseItem(purchaseId, productId, name, qty, unitCost, serials) VALUES (?, ?, ?, ?, ?, ?);
+
+setPurchaseItemBuy:
+UPDATE purchaseItem SET buyQty = ?, buyUnit = ?, buyCost = ? WHERE id = ?;
+
+-- Carnicería (66): las últimas compras de un producto (la más nueva primero), para avisar si subió.
+lastBuys:
+SELECT pi.* FROM purchaseItem pi JOIN purchase p ON p.id = pi.purchaseId
+WHERE pi.productId = ? AND p.status = 'OK' ORDER BY p.createdAt DESC, pi.id DESC LIMIT ?;
 
 purchases:
 SELECT * FROM purchase ORDER BY createdAt DESC LIMIT ?;

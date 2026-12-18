@@ -295,9 +295,9 @@ class BasculaMejorasUiTest {
         val fake = BasculaFinalTest.FakeLink()
         // 1. Preguntando: cambia el precio del salami.
         app().open(Screen.ProductForm(id(s.g, "Salami Induveca")))
-        waitFor { has("Precio de venta *") }
-        onNodeWithText("Precio de venta *").performTextClearance()
-        onNodeWithText("Precio de venta *").performTextInput("180")
+        waitFor { has("Precio de venta por libra *") }
+        onNodeWithText("Precio de venta por libra *").performTextClearance()
+        onNodeWithText("Precio de venta por libra *").performTextInput("180")
         settle()
         onNodeWithText("Guardar").performClick()
         waitFor { app().scaleAsk != null }
@@ -314,9 +314,9 @@ class BasculaMejorasUiTest {
         // 3. Sin preguntar: cambia el precio del jamón y se manda solo.
         ScaleSendPreview.link = fake
         app().open(Screen.ProductForm(id(s.g, "Jamón picado")))
-        waitFor { has("Precio de venta *") }
-        onNodeWithText("Precio de venta *").performTextClearance()
-        onNodeWithText("Precio de venta *").performTextInput("130")
+        waitFor { has("Precio de venta por libra *") }
+        onNodeWithText("Precio de venta por libra *").performTextClearance()
+        onNodeWithText("Precio de venta por libra *").performTextInput("130")
         settle()
         onNodeWithText("Guardar").performClick()
         waitFor { fake.got.isNotEmpty() }

@@ -539,6 +539,14 @@ sealed class Op {
     @Serializable @SerialName("stockLoss")
     data class StockLoss(val productId: Long, val qty: Double, val reason: String, val note: String, val serials: List<String>, val user: String, val authorizedBy: String = "") : Op()
 
+    /**
+     * Carnicería (66): despiezar [weight] (en la unidad de la pieza, kilos) de una pieza (cerdo entero, cuarto de res…) en
+     * sus cortes. Sale la pieza, entra cada corte con el costo que le toca según lo que vale (ver [Butcher.plan]) y lo que no
+     * se vende (hueso y grasa) queda como merma. Un corte con precio nuevo lo cambia. Devuelve el id del despiece.
+     */
+    @Serializable @SerialName("breakdown")
+    data class BreakDown(val pieceId: Long, val weight: Double, val cuts: List<CutLine>, val user: String = "") : Op()
+
     /** Conteo físico: ajusta cada producto contado a lo que se contó (descontando lo vendido mientras se contaba). */
     @Serializable @SerialName("count")
     data class ApplyCount(val lines: List<CountLine>, val note: String, val user: String) : Op()

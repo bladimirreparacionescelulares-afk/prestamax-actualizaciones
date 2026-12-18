@@ -66,6 +66,7 @@ fecha = Diciembre 2026
 - 5.5-tara-cero-y-escribir-el-peso.md
 - 5.6-el-peso-en-la-tv.md
 - 5.7-enviar-a-la-bascula.md
+- 5.8-carniceria-recibir-carne-y-despiezar.md
 
 6 | #0b7f95 | Facturación electrónica (DGII) | e-CF, notas, 606/607
 - 6.1-activar-la-facturacion-electronica.md
