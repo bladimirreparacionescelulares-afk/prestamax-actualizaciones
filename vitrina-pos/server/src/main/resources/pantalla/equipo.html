@@ -9,6 +9,7 @@
 <title>¿Cómo va tu equipo?</title>
 <style>
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;min-height:100vh;background:#f4f6f5;color:#1d2a27;font-family:system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:480px;margin:0 auto;padding:28px 16px 40px}
 .marca{display:flex;align-items:center;gap:12px;margin-bottom:22px}
@@ -31,13 +32,30 @@ button:disabled{opacity:.6}
 .estado .txt{font-size:24px;font-weight:900;margin:6px 0 4px;line-height:1.2}
 .estado.listo .txt{color:#2e7d32}
 .estado .cuando{font-size:14px;color:#6b7572}
-.pasos{display:flex;gap:6px;margin-top:16px}
-.pasos div{flex:1;text-align:center;font-size:12.5px;font-weight:700;color:#8a9592}
-.pasos div:before{content:"";display:block;height:8px;border-radius:4px;background:#e1e7e5;margin-bottom:6px}
+.pasos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:16px;align-items:start}
+.pasos div{text-align:center;font-size:12.5px;font-weight:800;color:#8a9592;min-width:0;overflow-wrap:break-word;line-height:1.2}
+.pasos div:before{content:"";display:block;height:8px;border-radius:4px;background:#e1e7e5;margin-bottom:7px}
+.pasos div span{display:inline-block;max-width:100%;padding:3px 0}
 .pasos div.si{color:#3949ab}
 .pasos div.si:before{background:#3949ab}
+.pasos div.ahora span{background:#3949ab;color:#fff;border-radius:999px;padding:3px 5px;font-size:12px}
 .estado.listo .pasos div.si{color:#2e7d32}
 .estado.listo .pasos div.si:before{background:#2e7d32}
+.estado.listo .pasos div.ahora span{background:#2e7d32;color:#fff}
+.pasado{margin-top:14px;border-top:1px solid #edf1ef;padding-top:10px}
+.pasado h2{font-size:15px;margin:0 0 4px}
+.pasado ol{list-style:none;margin:0;padding:0}
+.pasado li{display:flex;align-items:flex-start;gap:12px;padding:7px 0;font-size:15px}
+.pasado li:before{content:"";width:12px;height:12px;border-radius:50%;background:#c9d0ce;margin-top:4px;flex:none}
+.pasado li:first-child:before{background:#3949ab}
+.estado.listo .pasado li:first-child:before{background:#2e7d32}
+.pasado li b{flex:1;font-weight:400;min-width:0;overflow-wrap:anywhere}
+.pasado li:first-child b{font-weight:800}
+.pasado li span{color:#6b7572;font-size:13.5px;white-space:nowrap;margin-top:1px}
+.estado button.aldia{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 12px;border:0;border-radius:12px;background:#eef0fa;color:#3949ab;font:inherit;font-size:13px;line-height:1.35;text-align:left}
+.aldia i{font-style:normal;flex:none;font-size:12px}
+.aldia .que{flex:1;min-width:0}
+.aldia .hace{color:#6b7572;white-space:nowrap}
 video{width:100%;border-radius:14px;margin-top:12px;background:#000}
 .nota{font-size:13px;color:#8a9592;margin-top:18px;text-align:center}
 </style>
@@ -60,9 +78,14 @@ video{width:100%;border-radius:14px;margin-top:12px;background:#000}
     <div class="cod" id="cod"></div>
     <div class="txt" id="txt"></div>
     <div class="cuando" id="cuando"></div>
-    <div class="pasos"><div id="p1">En proceso</div><div id="p2">Listo</div><div id="p3">Entregado</div></div>
+    <div class="pasos"><div id="p1"><span id="p1t">En proceso</span></div><div id="p2"><span>Listo</span></div><div id="p3"><span>Entregado</span></div></div>
+    <div class="pasado" id="pasado" hidden>
+      <h2>Lo que ha pasado</h2>
+      <ol id="historial"></ol>
+    </div>
+    <button id="aldia" class="aldia" type="button"><i>●</i><span class="que"><b>Al día</b> · toca para ver si cambió</span><span class="hace" id="hace"></span></button>
   </div>
-  <div class="nota">Solo se muestra el estado y la fecha: ningún dato tuyo.</div>
+  <div class="nota">Solo se muestra el estado y las fechas: ningún dato tuyo.</div>
 </main>
 </body>
 </html>

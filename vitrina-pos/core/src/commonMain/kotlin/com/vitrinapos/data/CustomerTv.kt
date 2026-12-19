@@ -434,7 +434,13 @@ object CustomerTv {
      * nombre, ni su teléfono, ni el equipo. [step]: 1 = en proceso, 2 = listo (o no se pudo), 3 = entregado.
      */
     @Serializable
-    data class RepairOut(val business: String, val code: String, val status: String, val step: Int, val kind: String, val updated: String)
+    data class RepairOut(
+        val business: String, val code: String, val status: String, val step: Int, val kind: String, val updated: String,
+        /** Nombre del paso "En proceso" con el estado de ahora ("En reparación"…); vacío = "En proceso". */
+        val stepLabel: String = "",
+        /** Los cambios de estado, del más nuevo al más viejo (solo el nombre y la hora). */
+        val history: List<RepairHistoryItem> = emptyList(),
+    )
 
     // ---------- La compra en vivo (de la caja a la TV) ----------
 

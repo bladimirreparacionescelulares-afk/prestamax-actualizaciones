@@ -9,6 +9,7 @@
 <title>¿Cómo va tu equipo?</title>
 <style>
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;min-height:100vh;background:#f4f6f5;color:#1d2a27;font-family:system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:480px;margin:0 auto;padding:28px 16px 40px}
 .marca{display:flex;align-items:center;gap:12px;margin-bottom:22px}
@@ -24,19 +25,40 @@ h1{font-size:26px;margin:0 0 14px}
 .listo .txt{color:#2e7d32}
 .malo .txt{color:#c0392b}
 .entregado .txt{color:#55625f}
-.pasos{display:flex;gap:6px;margin-top:18px}
-.pasos div{flex:1;text-align:center;font-size:12.5px;font-weight:700;color:#8a9592;min-width:0}
-.pasos div:before{content:"";display:block;height:8px;border-radius:4px;background:#e1e7e5;margin-bottom:6px}
+.pasos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:18px;align-items:start}
+.pasos div{text-align:center;font-size:12.5px;font-weight:800;color:#8a9592;min-width:0;overflow-wrap:break-word;line-height:1.2}
+.pasos div:before{content:"";display:block;height:8px;border-radius:4px;background:#e1e7e5;margin-bottom:7px}
+.pasos div span{display:inline-block;max-width:100%;padding:3px 0}
 .pasos div.si{color:#3949ab}
 .pasos div.si:before{background:#3949ab}
+.pasos div.ahora span{background:#3949ab;color:#fff;border-radius:999px;padding:3px 5px;font-size:12px}
 .listo .pasos div.si,.entregado .pasos div.si{color:#2e7d32}
 .listo .pasos div.si:before,.entregado .pasos div.si:before{background:#2e7d32}
-.datos{margin-top:18px;border-top:1px solid #edf1ef;padding-top:12px}
+.listo .pasos div.ahora span,.entregado .pasos div.ahora span{background:#2e7d32;color:#fff}
+.malo .pasos div.ahora span{background:#c0392b;color:#fff}
+.datos{margin-top:16px;border-top:1px solid #edf1ef;padding-top:10px}
 .datos div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:15px}
-.datos div span{color:#6b7572}
+.datos div span{color:#55625f}
 .datos div b{text-align:right}
-button{width:100%;margin-top:14px;font-size:17px;font-weight:800;padding:13px;border-radius:14px;background:#fff;color:#3949ab;border:2px solid #c5cae9;cursor:pointer}
-button:disabled{opacity:.6}
+.pasado{margin-top:12px}
+.pasado h2{font-size:15px;margin:0 0 4px}
+.pasado ol{list-style:none;margin:0;padding:0}
+.pasado li{display:flex;align-items:flex-start;gap:12px;padding:7px 0;font-size:15px}
+.pasado li:before{content:"";width:12px;height:12px;border-radius:50%;background:#c9d0ce;margin-top:4px;flex:none}
+.pasado li:first-child:before{background:#3949ab}
+.listo .pasado li:first-child:before,.entregado .pasado li:first-child:before{background:#2e7d32}
+.malo .pasado li:first-child:before{background:#c0392b}
+.pasado li:first-child b{font-weight:800}
+.pasado li b{flex:1;font-weight:400;min-width:0;overflow-wrap:anywhere}
+.pasado li span{color:#6b7572;font-size:13.5px;white-space:nowrap;margin-top:1px}
+.aldia{display:flex;align-items:center;gap:10px;width:100%;margin-top:14px;padding:10px 12px;border:0;border-radius:12px;background:#eef0fa;color:#3949ab;font:inherit;font-size:13px;line-height:1.35;text-align:left;cursor:pointer}
+.aldia i{font-style:normal;flex:none;font-size:12px}
+.aldia .que{flex:1;min-width:0}
+.aldia .hace{color:#6b7572;white-space:nowrap}
+.aldia.sin{background:#f3f4f4;color:#6b7572}
+.aldia.sin i{color:#a0a9a6}
+.aldia.pide i{animation:latir 1s ease-in-out infinite}
+@keyframes latir{50%{opacity:.25}}
 .aviso{text-align:center}
 .aviso .ico{font-size:40px}
 .aviso p{margin:8px 0 0;color:#55625f;font-size:16px;line-height:1.45}
@@ -53,12 +75,16 @@ button:disabled{opacity:.6}
   <div id="estado" class="tarjeta" hidden>
     <div class="equipo"><b id="equipo"></b><span id="cod"></span></div>
     <div class="txt" id="txt"></div>
-    <div class="pasos"><div id="p0">Recibido</div><div id="p1">En proceso</div><div id="p2">Listo</div><div id="p3">Entregado</div></div>
-    <div class="datos">
+    <div class="pasos"><div id="p0"><span>Recibido</span></div><div id="p1"><span id="p1t">En proceso</span></div><div id="p2"><span>Listo</span></div><div id="p3"><span>Entregado</span></div></div>
+    <div class="datos" id="datos">
       <div id="filaEta"><span>Entrega estimada</span><b id="eta"></b></div>
-      <div><span>Última actualización</span><b id="cuando"></b></div>
+      <div id="filaCuando"><span>Última actualización</span><b id="cuando"></b></div>
     </div>
-    <button id="otra" type="button">Actualizar</button>
+    <div class="pasado" id="pasado" hidden>
+      <h2>Lo que ha pasado</h2>
+      <ol id="historial"></ol>
+    </div>
+    <button id="aldia" class="aldia" type="button" aria-live="polite"><i>●</i><span class="que" id="aldiaTxt"><b>Al día</b> · se actualiza sola mientras la tengas abierta</span><span class="hace" id="hace"></span></button>
   </div>
   <div id="aviso" class="tarjeta aviso" hidden>
     <div class="ico" id="avisoIco">🔗</div>

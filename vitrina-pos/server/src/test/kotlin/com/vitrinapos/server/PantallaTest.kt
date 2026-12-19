@@ -501,8 +501,11 @@ class PantallaTest {
         assertEquals("REP-0001", out.code)
         assertEquals("En reparación", out.status)
         assertEquals(1, out.step)
+        assertEquals("En reparación", out.stepLabel)
+        assertEquals(listOf("En reparación", "Recibido"), out.history.map { it.status })
         assertEquals("Repuestos Sánchez", out.business)
-        listOf("Juan", "Pérez", "8095551234", "Samsung", "A54", "IMEI", "Pantalla rota", "1379", "Cambio de pantalla").forEach { assertFalse(it in text, "no debe salir: $it") }
+        assertEquals("no-store", r.headers["Cache-Control"])
+        listOf("Juan", "Pérez", "8095551234", "Samsung", "A54", "IMEI", "Pantalla rota", "1379", "Cambio de pantalla", "Dueño").forEach { assertFalse(it in text, "no debe salir: $it") }
         // También solo con el número.
         assertEquals(HttpStatusCode.OK, c.get("/v1/equipo/$id/1") { header("X-Forwarded-For", "10.1.1.1") }.status)
         // Listo.
@@ -569,11 +572,33 @@ class PantallaTest {
         assertTrue(out.estimated.isNotBlank() && out.updated.isNotBlank(), text)
         listOf("Juan", "Pérez", "8095551234", "IMEI", "Pantalla rota", "1379", "Cliente difícil", "4500", "Ana").forEach { assertFalse(it in text, "no debe salir: $it") }
         System.getenv("TALLER_SHOTS")?.let { java.io.File(it).apply { mkdirs() }.resolve("orden.json").writeText(text) }
-        // Pasos: en proceso, listo y entregado.
+        assertEquals("no-store", r.headers["Cache-Control"])
+        assertEquals("", out.stepLabel)
+        assertEquals(listOf("Recibido"), out.history.map { it.status })
+        // Pasos: en proceso (con el nombre del estado de ahora en el 2.º paso), listo y entregado.
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "Revisar placa", "Técnico Pedro"))
+        repo.applyLocal(Op.SetRepairNote(rid, "Nota privada del taller", "Técnico Pedro"))
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "Aviso por WhatsApp: Cómo va", "Técnico Pedro"))
+        // Un abono (sin caja abierta aquí: el evento como lo deja el abono, con el mismo estado).
+        repo.db.repairQueries.insertEvent(rid, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "Abono RD$ 777.00 · Efectivo", "Técnico Pedro", System.currentTimeMillis())
         repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.REPAIRING, "Cambio de pantalla", "Dueño"))
-        get().body<RepairPublicOut>().let { assertEquals(1, it.step); assertEquals("En reparación", it.status) }
+        get().let { res ->
+            val t = res.bodyAsText()
+            val it = json.decodeFromString(RepairPublicOut.serializer(), t)
+            assertEquals(1, it.step); assertEquals("En reparación", it.status); assertEquals("En reparación", it.stepLabel)
+            // Lo que ha pasado: solo los cambios de estado, del más nuevo al más viejo (sin el aviso, la nota ni el abono).
+            assertEquals(listOf("En reparación", "En diagnóstico", "Recibido"), it.history.map { h -> h.status })
+            assertTrue(it.history.all { h -> h.at.startsWith("Hoy ") }, t)
+            listOf("Técnico", "Pedro", "Dueño", "Revisar placa", "Nota privada", "WhatsApp", "Cómo va", "777", "Efectivo", "Cambio de pantalla", "Juan", "8095551234")
+                .forEach { w -> assertFalse(w in t, "no debe salir: $w") }
+        }
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.PARTS, "", "Dueño"))
+        get().body<RepairPublicOut>().let { assertEquals(1, it.step); assertEquals("Esperando repuesto", it.stepLabel) }
         repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.READY, "", "Dueño"))
-        get().body<RepairPublicOut>().let { assertEquals(2, it.step); assertEquals("", it.estimated) }
+        get().body<RepairPublicOut>().let {
+            assertEquals(2, it.step); assertEquals("", it.estimated); assertEquals("", it.stepLabel)
+            assertEquals("Listo para entregar", it.history.first().status)
+        }
 
         // Otra firma, otra orden con la misma firma u otro negocio: nada (y el mismo mensaje, sin decir qué falló).
         val bad = order.dropLast(1) + (if (order.last() == '0') '1' else '0')
@@ -612,9 +637,22 @@ class PantallaTest {
         assertEquals("", repo.currentSettings().tvKey)
         assertEquals(HttpStatusCode.OK, get().status)
 
-        // Pocos intentos por dirección.
-        repeat(PantallaTv.REPAIR_TRIES) { get(ip = "10.5.5.5") }
-        assertEquals(HttpStatusCode.TooManyRequests, get(ip = "10.5.5.5").status)
+        // La página se refresca sola cada 30 s: varios clientes con el Wi-Fi del local (la misma IP) y la página abierta
+        // un buen rato no se quedan sin consultas (antes con 30 cada 10 minutos sí).
+        repeat(PantallaTv.REPAIR_TRIES + 10) { assertEquals(HttpStatusCode.OK, get(ip = "10.5.5.5").status) }
+        assertEquals(HttpStatusCode.OK, get(o = second, ip = "10.5.5.5").status)
+        // Pero un mismo enlace sin parar sí se frena (y no frena a otro cliente con otra orden en la misma IP).
+        repeat(PantallaTv.ORDER_VIEWS) { get(ip = "10.7.7.7") }
+        assertEquals(HttpStatusCode.TooManyRequests, get(ip = "10.7.7.7").status)
+        assertEquals(HttpStatusCode.OK, get(o = second, ip = "10.7.7.7").status)
+        // Probar firmas sí gasta el límite estricto: al agotarlo, esa IP no consulta nada (ni un enlace bueno).
+        repeat(PantallaTv.REPAIR_TRIES) { assertEquals(HttpStatusCode.NotFound, get(o = bad, ip = "10.8.8.8").status) }
+        assertEquals(HttpStatusCode.TooManyRequests, get(o = bad, ip = "10.8.8.8").status)
+        assertEquals(HttpStatusCode.TooManyRequests, get(ip = "10.8.8.8").status)
         assertEquals(HttpStatusCode.OK, get(ip = "10.6.6.6").status)
+        // El límite de todas las órdenes de una IP.
+        val lim = RateLimiter(3, 60_000)
+        assertFalse(lim.full("x")); repeat(3) { assertTrue(lim.allow("x")) }
+        assertTrue(lim.full("x")); assertFalse(lim.allow("x")); assertFalse(lim.full("y"))
     }
 }

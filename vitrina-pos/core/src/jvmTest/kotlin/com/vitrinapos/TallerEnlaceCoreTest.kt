@@ -55,6 +55,42 @@ class TallerEnlaceCoreTest {
     }
 
     @Test
+    fun loQueHaPasado() {
+        val defs = RepairStatus.decode("")
+        val day = 86_400_000L
+        val now = com.vitrinapos.data.Time.now()
+        val today = com.vitrinapos.data.Time.startOfDay(now)
+        var n = 0L
+        fun ev(st: String, at: Long, note: String = "", user: String = "Pedro técnico") = com.vitrinapos.db.RepairEvent(++n, 7, st, note, user, at)
+        val events = listOf(
+            ev(RepairStatus.RECEIVED, today - 3 * day + 36_000_000, "Abono: RD$ 500.00 en efectivo"),
+            ev(RepairStatus.RECEIVED, today - 3 * day + 40_000_000, "Aviso por WhatsApp: Recibimos tu equipo"),
+            ev(RepairStatus.DIAGNOSIS, today - day + 60_000_000, "Revisar placa"),
+            ev(com.vitrinapos.data.RepairDeposits.NOTE_ADDED, today - day + 61_000_000, "Cliente difícil"),
+            ev(RepairStatus.DIAGNOSIS, today - day + 62_000_000, "Pieza: 1 × Pantalla iPhone"),
+            ev(RepairStatus.DIAGNOSIS, today + 1_000, "Aviso por WhatsApp: Cómo va"),
+            ev("BORRADO", today + 2_000),
+            ev(RepairStatus.REPAIRING, today + 3_000, "Cambio de pantalla"),
+        ).shuffled()
+        val h = RepairLink.history(events, defs, RepairStatus.REPAIRING, today + 3_000)
+        assertEquals(listOf("En reparación", "En diagnóstico", "Recibido"), h.map { it.status })
+        assertTrue(h[0].at.startsWith("Hoy "), h[0].at)
+        assertTrue(h[1].at.startsWith("Ayer "), h[1].at)
+        assertTrue(h[2].at.matches(Regex("""\d{1,2} [a-z]{3} \d{1,2}:\d{2} [ap]\. m\.""")), h[2].at)
+        // De cada evento solo sale el estado y la hora: ni notas, ni quién, ni montos.
+        val all = h.joinToString { it.status + it.at }
+        listOf("Abono", "500", "Pedro", "Cliente", "Pantalla", "Cambio", "WhatsApp", "Borrado", "BORRADO").forEach { assertFalse(it in all, it) }
+        // Como mucho los últimos 8; y si el historial no llega al estado de ahora, se agrega.
+        val many = (1..12).map { ev(if (it % 2 == 0) RepairStatus.PARTS else RepairStatus.REPAIRING, today + it * 1_000L) }
+        assertEquals(RepairLink.HISTORY_MAX, RepairLink.history(many, defs, RepairStatus.PARTS, today + 12_000).size)
+        assertEquals(listOf("Listo para entregar"), RepairLink.history(emptyList(), defs, RepairStatus.READY, now).map { it.status })
+        // El 2.º paso con el nombre del estado de ahora, solo mientras se trabaja.
+        assertEquals("Esperando repuesto", RepairLink.stepLabel(1, defs.first { it.key == RepairStatus.PARTS }))
+        assertEquals("", RepairLink.stepLabel(0, defs.first { it.key == RepairStatus.RECEIVED }))
+        assertEquals("", RepairLink.stepLabel(2, defs.first { it.key == RepairStatus.READY }))
+    }
+
+    @Test
     fun otroLimpioYRecordado() {
         assertEquals("Face ID", RepairExtras.clean("  Face;ID= "))
         assertEquals("Tapa trasera rayada", RepairExtras.clean("Tapa\ntrasera,  rayada"))

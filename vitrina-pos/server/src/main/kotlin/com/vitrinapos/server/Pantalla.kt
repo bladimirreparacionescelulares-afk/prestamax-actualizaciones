@@ -424,10 +424,14 @@ class PantallaTv(private val s: VitrinaServer) {
 
     // ---------- ¿Cómo va tu equipo? (página pública del estado de una reparación) ----------
     // El QR de la TV abre dirección/equipo/<negocio>.<firma>; el cliente escribe (o escanea) el código de su ticket
-    // (REP-0001) y ve solo el estado y la fecha: nunca su nombre, su teléfono, el equipo ni lo que se le hizo.
+    // (REP-0001) y ve solo el estado, sus cambios y las fechas: nunca su nombre, su teléfono, el equipo ni lo que se le hizo.
     // La firma sale de la clave de la TV: al cambiar el código de la TV o apagarla, el enlace viejo deja de servir.
 
-    /** Pocos intentos por dirección: los códigos son seguidos y no se deben poder recorrer. */
+    /**
+     * Pocos intentos por dirección: los códigos son seguidos y no se deben poder recorrer. Este sí queda estricto
+     * (cada consulta cuenta, también las de refrescar): por eso esta página no se refresca sola con un reloj,
+     * solo al volver a ella.
+     */
     val repairLimit = RateLimiter(REPAIR_TRIES, 10 * 60_000L)
 
     private fun repairSig(tvKey: String) = Secure.sha256("equipo:$tvKey").take(16)
@@ -460,7 +464,10 @@ class PantallaTv(private val s: VitrinaServer) {
         }
         val d = Time.local(r.updatedAt)
         val when_ = "${d.dayOfMonth} de ${MONTHS[d.monthNumber - 1]}, ${Time.time(r.updatedAt)}"
-        return CustomerTv.RepairOut(name, com.vitrinapos.data.repairCode(r.number), label, step, kindOf.name, when_)
+        val defs = RepairStatus.decode(st.repairStatuses)
+        val history = RepairLink.history(repo.db.repairQueries.eventsByRepair(r.id).executeAsList(), defs, r.status, r.updatedAt)
+        return CustomerTv.RepairOut(name, com.vitrinapos.data.repairCode(r.number), label, step, kindOf.name, when_,
+            RepairLink.stepLabel(step, def), history)
     }
 
     // ---------- El enlace de cada orden (WhatsApp y QR del recibo) ----------
@@ -469,8 +476,22 @@ class PantallaTv(private val s: VitrinaServer) {
     // Muestra el negocio, el equipo (marca y modelo), el código, el estado y las fechas; nunca el nombre del cliente,
     // su teléfono, los precios ni las notas.
 
-    /** Consultas de las órdenes por enlace cada 10 minutos por dirección (como el de la TV). */
-    val orderLimit = RateLimiter(REPAIR_TRIES, 10 * 60_000L)
+    // Límites del enlace de la orden. La página se refresca sola cada 30 s mientras el cliente la tiene abierta (20
+    // consultas cada 10 minutos por cliente), y en el local varios clientes comparten la IP del Wi-Fi: con el límite
+    // de antes (30 cada 10 minutos por IP) un solo cliente con la página abierta lo agotaba. Aquí no hay nada que
+    // recorrer: el enlace lleva dos firmas HMAC (40 + 48 bits) que no se adivinan probando. Por eso:
+    //  - los enlaces que NO valen (firma mala, mal escritos) gastan el límite estricto de siempre, y al agotarse esa IP
+    //    no puede consultar nada más por 10 minutos (ni enlaces buenos): probar firmas no sirve;
+    //  - los enlaces que sí valen tienen un límite holgado por orden y por IP (pensado para refrescar, no para
+    //    adivinar), que solo frena a quien pida sin parar y cuida la base de datos.
+    // La consulta con el código escrito (repairLimit, arriba) no cambia: ahí sí se podrían recorrer los códigos.
+
+    /** Enlaces que no valen, cada 10 minutos por dirección. */
+    val orderBadLimit = RateLimiter(REPAIR_TRIES, 10 * 60_000L)
+    /** Consultas de un mismo enlace bueno cada 10 minutos por dirección (refrescar cada 30 s son 20). */
+    val orderLimit = RateLimiter(ORDER_VIEWS, 10 * 60_000L)
+    /** Consultas de enlaces buenos cada 10 minutos por dirección (todos los clientes del Wi-Fi del local juntos). */
+    val orderIpLimit = RateLimiter(ORDER_VIEWS_PER_IP, 10 * 60_000L)
 
     /** Crea la llave del taller la primera vez (solo aquí, en la nube: así todos los equipos firman con la misma). */
     fun ensureRepairKey(repo: Repository): String = synchronized(this) {
@@ -481,13 +502,17 @@ class PantallaTv(private val s: VitrinaServer) {
     }
 
     fun repairOrder(call: ApplicationCall, id: String, order: String): RepairPublicOut {
-        if (!orderLimit.allow("eqo:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiadas consultas. Espera unos minutos y vuelve a probar.")
+        val ip = call.ip()
+        val tooMany = ApiError(HttpStatusCode.TooManyRequests, "Demasiadas consultas. Espera unos minutos y vuelve a probar.")
+        if (orderBadLimit.full("eqo:$ip")) throw tooMany
         val bad = ApiError(HttpStatusCode.NotFound, "Este enlace no es válido. Revisa que esté completo o escanea otra vez el QR de tu recibo.")
-        val parsed = RepairLink.parse("equipo/$id/$order") ?: throw bad
-        if (!s.tenants.exists(parsed.biz)) throw bad
+        fun bad(): Nothing { orderBadLimit.allow("eqo:$ip"); throw bad }
+        val parsed = RepairLink.parse("equipo/$id/$order") ?: bad()
+        if (!s.tenants.exists(parsed.biz)) bad()
         val repo = s.tenants.repo(parsed.biz)
         val st = repo.currentSettings()
-        if (!RepairLink.valid(st.repairKey, parsed)) throw bad
+        if (!RepairLink.valid(st.repairKey, parsed)) bad()
+        if (!orderLimit.allow("eqo:$ip:${parsed.biz}.${parsed.number}") || !orderIpLimit.allow("eqo:$ip")) throw tooMany
         val ent = s.entitlements(parsed.biz)
         val state = PlanState.valueOf(ent.state)
         if (Modules.WORKSHOP !in ent.modules)
@@ -497,7 +522,8 @@ class PantallaTv(private val s: VitrinaServer) {
         val name = st.businessName.ifBlank { s.control.business(parsed.biz)?.name.orEmpty() }
         val r = repo.db.repairQueries.selectByNumber(parsed.number).executeAsList().firstOrNull()
             ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos esta orden. Pregunta en el negocio.")
-        val def = RepairStatus.decode(st.repairStatuses).firstOrNull { it.key == r.status }
+        val defs = RepairStatus.decode(st.repairStatuses)
+        val def = defs.firstOrNull { it.key == r.status }
         val kind = def?.kind ?: StatusKind.WORK
         val step = RepairLink.step(r.status, kind)
         val label = when (kind) {
@@ -508,7 +534,9 @@ class PantallaTv(private val s: VitrinaServer) {
         }
         val device = listOf(r.brand, r.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { com.vitrinapos.data.DeviceTypes.label(r.deviceType) }
         val eta = r.estimatedAt?.takeIf { kind == StatusKind.WORK || kind == StatusKind.WAIT }?.let { dayText(it) }.orEmpty()
-        return RepairPublicOut(name, device.take(60), repairCode(r.number), label, step, kind.name, eta, "${dayText(r.updatedAt)}, ${Time.time(r.updatedAt)}")
+        val history = RepairLink.history(repo.db.repairQueries.eventsByRepair(r.id).executeAsList(), defs, r.status, r.updatedAt)
+        return RepairPublicOut(name, device.take(60), repairCode(r.number), label, step, kind.name, eta, "${dayText(r.updatedAt)}, ${Time.time(r.updatedAt)}",
+            RepairLink.stepLabel(step, def), history)
     }
 
     private fun dayText(ms: Long): String {
@@ -596,6 +624,10 @@ class PantallaTv(private val s: VitrinaServer) {
         const val CALL_MS = 20_000L
         /** Consultas del estado de una reparación cada 10 minutos por dirección. */
         const val REPAIR_TRIES = 30
+        /** Consultas de un mismo enlace de orden (que sí vale) cada 10 minutos por dirección. */
+        const val ORDER_VIEWS = 60
+        /** Consultas de enlaces de orden (que sí valen) cada 10 minutos por dirección, todas juntas. */
+        const val ORDER_VIEWS_PER_IP = 600
         private val DAYS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
         private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
     }

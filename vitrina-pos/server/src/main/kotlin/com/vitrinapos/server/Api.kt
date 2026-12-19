@@ -516,6 +516,15 @@ class RateLimiter(private val perMinute: Int, private val windowMs: Long = 60_00
             return true
         }
     }
+
+    /** Ya no queda cupo para [key] (sin gastar un intento). */
+    fun full(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        val q = hits[key] ?: return false
+        synchronized(q) {
+            while (q.isNotEmpty() && now - q.first() > windowMs) q.removeFirst()
+            return q.size >= perMinute
+        }
+    }
 }
 
 /**

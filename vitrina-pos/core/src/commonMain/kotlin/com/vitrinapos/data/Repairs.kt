@@ -1,5 +1,6 @@
 package com.vitrinapos.data
 
+import com.vitrinapos.db.RepairEvent
 import com.vitrinapos.db.RepairOrder
 import kotlinx.datetime.daysUntil
 import kotlinx.serialization.Serializable
@@ -483,7 +484,40 @@ object RepairLink {
         StatusKind.READY, StatusKind.NOT_REPAIRED -> 2
         StatusKind.DELIVERED -> 3
     }
+
+    /** Nombre del 2.º paso: el estado de ahora ("En reparación", "Esperando repuesto"…) mientras se trabaja; si no, "". */
+    fun stepLabel(step: Int, def: StatusDef?): String = if (step == 1) def?.label.orEmpty() else ""
+
+    /** Cuándo pasó, como lo lee el cliente: "Hoy 1:03 p. m.", "Ayer 4:56 p. m." o "17 dic 10:15 a. m." (hora del negocio). */
+    fun whenText(ms: Long): String = "${Time.relativeDay(ms)} ${Time.time(ms)}"
+
+    /** Cuántos cambios de estado ve el cliente en "Lo que ha pasado". */
+    const val HISTORY_MAX = 8
+
+    /**
+     * "Lo que ha pasado" para el cliente: solo los cambios de estado de la orden, del más nuevo al más viejo.
+     * Se salta lo que no es un cambio de estado (el mismo estado otra vez: abonos, piezas, precios, avisos por WhatsApp)
+     * y las notas; de cada evento solo sale el nombre del estado y la hora: nunca la nota, quién lo hizo ni montos.
+     * Un estado que ya no existe en la lista del negocio no sale. Si el historial no llega al estado de ahora
+     * (órdenes viejas), se agrega con la fecha de la orden.
+     */
+    fun history(events: List<RepairEvent>, defs: List<StatusDef>, current: String, currentAt: Long, max: Int = HISTORY_MAX): List<RepairHistoryItem> {
+        val names = defs.associate { it.key to it.label }
+        val seen = ArrayList<Pair<String, Long>>()
+        for (e in events.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
+            if (RepairDeposits.isNoteEvent(e.status) || e.status !in names) continue
+            if (e.note.trimStart().startsWith("Aviso por WhatsApp", ignoreCase = true)) continue
+            if (seen.lastOrNull()?.first == e.status) continue
+            seen += e.status to e.createdAt
+        }
+        if (current in names && seen.lastOrNull()?.first != current) seen += current to currentAt
+        return seen.asReversed().take(max).map { (st, at) -> RepairHistoryItem(names.getValue(st), whenText(at)) }
+    }
 }
+
+/** Un cambio de estado en "Lo que ha pasado": el nombre del estado y cuándo. */
+@Serializable
+data class RepairHistoryItem(val status: String, val at: String)
 
 /**
  * Lo que ve el cliente en la página de su orden: el negocio, el equipo, el código, el estado y las fechas.
@@ -499,6 +533,10 @@ data class RepairPublicOut(
     val kind: String,
     val estimated: String = "",
     val updated: String = "",
+    /** Nombre del 2.º paso cuando va por ahí (el estado de ahora); vacío = "En proceso". */
+    val stepLabel: String = "",
+    /** Los cambios de estado, del más nuevo al más viejo (sin notas ni quién). */
+    val history: List<RepairHistoryItem> = emptyList(),
 )
 
 /** Días que lleva listo esperando que lo retiren (0 si no está listo). */
