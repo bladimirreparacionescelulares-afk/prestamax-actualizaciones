@@ -378,7 +378,7 @@ class TactilYTeclasTest {
         val src = java.io.File("src/commonMain/kotlin")
         assertTrue(src.isDirectory, "se corre desde composeApp")
         // Por cobrar la está cambiando otra tarea: se pasa a las de Vitrina al juntar los cambios.
-        val pending = setOf("CreditScreens.kt")
+        val pending = emptySet<String>()
         val raw = Regex("""\.verticalScroll\(|\.horizontalScroll\(|(?<![\w.])(LazyColumn|LazyRow|LazyVerticalGrid)\s*[({]|(?<![\w.])AlertDialog\(|material3\.AlertDialog\(""")
         val bad = src.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name !in setOf("TouchScroll.kt", "DialogKeys.kt") && it.name !in pending }
             .flatMap { f -> f.readLines().mapIndexedNotNull { i, l -> if (!l.trimStart().startsWith("import ") && !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*") && raw.containsMatchIn(l)) "${f.name}:${i + 1}: ${l.trim()}" else null } }

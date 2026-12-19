@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Print
@@ -62,6 +61,7 @@ import com.vitrinapos.ui.components.Pill
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.TextInput
+import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
@@ -109,7 +109,7 @@ fun CreditPaymentDialog(clientId: Long?, clientName: String, saleId: Long?, owed
         onDismissRequest = { if (!busy) onDone(null) },
         title = { Text("Registrar abono") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(clientName, fontWeight = FontWeight.SemiBold)
                 Text("Debe ${Money.format(owed, sym)}" + if (saleId == null) " en total. El abono se aplica a las ventas más viejas primero." else " en esta venta.",
                     fontSize = 13.sp, color = AppTheme.extra.muted)
@@ -174,7 +174,7 @@ fun CreditReceiptScreen(number: Long) {
         val ticket = Ticket.forCreditPayment(s, d.rows, d.name, d.numbers, d.balance, d.previous)
         val voided = d.rows.all { it.status == CreditStatus.VOID }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (voided) AppCard(color = AppTheme.extra.dangerSoft) { Text("Este recibo está anulado: lo abonado volvió a la cuenta del cliente.", color = AppTheme.extra.danger, fontWeight = FontWeight.SemiBold) }

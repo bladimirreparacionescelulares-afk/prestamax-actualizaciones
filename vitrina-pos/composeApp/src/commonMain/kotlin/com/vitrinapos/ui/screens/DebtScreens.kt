@@ -26,8 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +81,10 @@ import com.vitrinapos.db.Client
 import com.vitrinapos.db.Sale
 import com.vitrinapos.platform.PdfCanvas
 import com.vitrinapos.ui.components.AdaptiveSheet
+import com.vitrinapos.ui.components.AppAlertDialog
+import com.vitrinapos.ui.components.EnterButton
+import com.vitrinapos.ui.components.EnterTextButton
+import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.DropdownField
@@ -228,7 +230,7 @@ fun ReceivablesScreen() {
                 if (tab == 1) PersonalSummary(d.debts.filter { it.personal }, sym, m)
                 else BusinessSummary(d, sym, m)
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) { list(Modifier.weight(1.45f)); summary(Modifier.weight(1f)) }
                 else { list(Modifier.fillMaxWidth()); summary(Modifier.fillMaxWidth()) }
             }
@@ -355,7 +357,7 @@ fun AddDebtSheet(onDismiss: () -> Unit, onNext: (String) -> Unit) {
     AdaptiveSheet(onDismiss = onDismiss, width = 600.dp, maxHeight = 640.dp, tag = "de-donde-viene") { _ ->
         SheetTitle("Agregar deuda", onDismiss)
         Text("¿De dónde viene esta deuda? Así Vitrina sabe si es dinero del negocio o tuyo.", fontSize = 13.sp, color = AppTheme.extra.muted)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Spacer(Modifier.height(2.dp))
             options.forEach { (kind, icon, texts) ->
                 val on = choice == kind
@@ -379,7 +381,7 @@ fun AddDebtSheet(onDismiss: () -> Unit, onNext: (String) -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
             OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(12.dp)) { Text("Cancelar") }
-            Button(onClick = { choice?.let(onNext) }, enabled = choice != null, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("seguir")) { Text("Seguir ›", fontWeight = FontWeight.Bold) }
+            EnterButton(onClick = { choice?.let(onNext) }, enabled = choice != null, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("seguir")) { Text("Seguir ›", fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -609,7 +611,7 @@ fun DebtFormScreen(kind: String, clientId: Long? = null) {
                     Text("Total a cobrar", Modifier.weight(1f), fontWeight = FontWeight.ExtraBold); Text(Money.whole(calc.total, sym), fontWeight = FontWeight.ExtraBold)
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).then(if (wide) Modifier else Modifier.widthIn(max = 680.dp)).align(Alignment.CenterHorizontally),
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).then(if (wide) Modifier else Modifier.widthIn(max = 680.dp)).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val card: @Composable (Modifier, @Composable ColumnScope.() -> Unit) -> Unit = { m, content ->
                     AppCard(m) { Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content) }
@@ -635,7 +637,7 @@ private fun QuickClientDialog(onDone: (Client?) -> Unit) {
     val scope = rememberSafeScope()
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { onDone(null) },
         title = { Text("Nuevo cliente") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -643,7 +645,7 @@ private fun QuickClientDialog(onDone: (Client?) -> Unit) {
             TextInput(phone, { phone = it }, "Teléfono (para recordarle por WhatsApp)", keyboard = androidx.compose.ui.text.input.KeyboardType.Phone)
         } },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+            EnterTextButton(enabled = name.isNotBlank(), onClick = {
                 scope.launch {
                     runCatching { app.repo.saveClient(null, name.trim(), phone.trim(), "", "", "", "") }
                         .onSuccess { id -> onDone(app.repo.clientById(id)) }.onFailure { app.toast(it.message ?: "No se pudo guardar") }
@@ -779,7 +781,7 @@ fun DebtDetailScreen(id: Long) {
                     }
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).then(if (wide) Modifier else Modifier.widthIn(max = 680.dp)).align(Alignment.CenterHorizontally),
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).then(if (wide) Modifier else Modifier.widthIn(max = 680.dp)).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1.45f), verticalArrangement = Arrangement.spacedBy(12.dp)) { head(Modifier.fillMaxWidth()); cuotas(Modifier.fillMaxWidth()) }
@@ -794,7 +796,7 @@ fun DebtDetailScreen(id: Long) {
                 landscape = !wide && maxWidth < 600.dp, onSave = { strokes ->
                     scope.launch { runCatching { app.repo.signDebt(r.d.id, r.personal, strokes) }.onSuccess { app.toast("Firma guardada"); refresh++ }.onFailure { app.toast(it.message ?: "No se pudo") }; signing = false }
                 }, onDismiss = { signing = false })
-            if (photoBig) AlertDialog(onDismissRequest = { photoBig = false }, confirmButton = { TextButton(onClick = { photoBig = false }) { Text("Cerrar") } },
+            if (photoBig) AppAlertDialog(onDismissRequest = { photoBig = false }, confirmButton = { EnterTextButton(onClick = { photoBig = false }) { Text("Cerrar") } },
                 text = { com.vitrinapos.ui.components.ProductImage(r.d.guaranteePhoto, "Garantía", Modifier.fillMaxWidth().heightIn(max = 520.dp), maxSide = 1400) })
         }
     }
@@ -807,7 +809,7 @@ private fun VoidPayButton(p: com.vitrinapos.db.DebtPayment, personal: Boolean, o
     var ask by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
     TextButton(onClick = { ask = true }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Anular", color = AppTheme.extra.danger, fontSize = 12.sp) }
-    if (ask) AlertDialog(
+    if (ask) AppAlertDialog(
         onDismissRequest = { ask = false },
         title = { Text("Anular el abono") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -858,7 +860,7 @@ fun DebtPayDialog(r: Debts.Row, onDone: () -> Unit) {
     }
     AdaptiveSheet(onDismiss = { if (!busy) onDone() }, width = 560.dp, maxHeight = 700.dp, tag = "registrar-abono-ventana") { _ ->
         SheetTitle("Registrar abono · ${r.d.clientName}", { if (!busy) onDone() }, "Te debe ${Money.format(r.d.balance, sym)}" + if (personal) " (deuda personal)" else "")
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Spacer(Modifier.height(4.dp))
             MoneyInput(amount, { amount = it }, "¿Cuánto pagó?", error = if (a > r.d.balance) "Debe ${Money.format(r.d.balance, sym)}" else null)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -911,7 +913,7 @@ fun DebtPayDialog(r: Debts.Row, onDone: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
             OutlinedButton(onClick = { if (!busy) onDone() }, shape = RoundedCornerShape(12.dp)) { Text("Cancelar") }
-            Button(enabled = !busy && a in 1..r.d.balance, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("guardar-abono"), onClick = {
+            EnterButton(enabled = !busy && a in 1..r.d.balance, shape = RoundedCornerShape(12.dp), modifier = Modifier.testTag("guardar-abono"), onClick = {
                 busy = true
                 scope.launch {
                     runCatching { app.repo.payDebt(r.d.id, personal, a, method, if (method == PaymentMethods.TRANSFER) bankId else null, note) }
@@ -958,7 +960,7 @@ private fun DebtMoreSheet(r: Debts.Row, onDismiss: () -> Unit, onChanged: () -> 
     AdaptiveSheet(onDismiss = onDismiss, width = 520.dp, maxHeight = 640.dp) { _ ->
         SheetTitle(when (step) { "plan" -> "Reprogramar lo que falta"; "perdonar" -> "Perdonar lo que falta"; "borrar" -> "Borrar la deuda"; else -> "Más" }, onDismiss,
             "${r.d.clientName} · debe ${Money.format(r.d.balance, sym)}")
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (step) {
                 "plan" -> {
                     Seg(Debts.plans.map { it to Debts.planLabel(it) }, plan, "replan") { plan = it }
