@@ -1,7 +1,6 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +51,8 @@ import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Caja y bancos (Fase 2): llegó el depósito de las tarjetas =================
 
@@ -132,7 +132,7 @@ fun CardDepositScreen(id: Long, wide: Boolean) {
         Text("Si llegó otro monto, escríbelo y la diferencia queda como comisión.", fontSize = 12.sp, color = ex.muted)
         if (banks.isEmpty()) Text("Agrega primero la cuenta de banco en Caja y bancos.", color = ex.danger, fontSize = 13.sp)
         else DropdownField("Al banco", bank, banks, { Banks.short(it) }, { bank = it ?: bank }, noneLabel = null)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Procesador", fontSize = 12.sp, color = ex.muted)
             listOf("Azul", "CardNet", "Visanet").forEach { p -> FlatFilterChip(selected = processor == p, onClick = { processor = p }, label = { Text(p, fontSize = 12.sp) }) }
         }
@@ -208,7 +208,7 @@ fun CardDepositScreen(id: Long, wide: Boolean) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(cards?.name ?: "Tarjetas por depositar", onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = if (wide) 1180.dp else 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

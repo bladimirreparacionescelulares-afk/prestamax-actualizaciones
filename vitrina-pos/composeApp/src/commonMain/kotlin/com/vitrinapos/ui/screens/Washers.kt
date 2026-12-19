@@ -4,12 +4,10 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -38,6 +36,8 @@ import com.vitrinapos.ui.components.FlatFilterChip
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.initials
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /** Períodos del reporte de lavadores: (nombre, desde, hasta). */
 private fun washerPeriods(now: Long): List<Triple<String, Long, Long>> {
@@ -82,7 +82,7 @@ fun WashersScreen() {
                 }
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             periods.forEachIndexed { i, p -> FlatFilterChip(selected = period == i, onClick = { period = i; open = null }, label = { Text(p.first) }) }
         }
         val list = rows
@@ -93,7 +93,7 @@ fun WashersScreen() {
             }
             return@Column
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 1000.dp).align(Alignment.CenterHorizontally),
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 1000.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Totales del período
             AppCard(Modifier.fillMaxWidth()) {

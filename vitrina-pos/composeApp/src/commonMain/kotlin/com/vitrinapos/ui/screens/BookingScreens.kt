@@ -5,12 +5,10 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -62,6 +60,8 @@ import com.vitrinapos.ui.components.TrackUnsaved
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /** Solo para las capturas de prueba: la dirección de las reservas sin estar en la nube. */
 object BookingPreview { var base: String? = null }
@@ -111,14 +111,14 @@ fun BookingsScreen() {
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             if (maxWidth >= 900.dp) Row(Modifier.fillMaxSize().padding(horizontal = 14.dp).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) { BookingSettings(app, s) }
-                Column(Modifier.weight(1.1f).fillMaxHeight().verticalScroll(rememberScrollState())) { BookingInbox(app, list, seen) }
+                Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState())) { BookingSettings(app, s) }
+                Column(Modifier.weight(1.1f).fillMaxHeight().touchVerticalScroll(rememberScrollState())) { BookingInbox(app, list, seen) }
             } else Column(Modifier.fillMaxSize()) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Reservas" + (app.bookingsNew.takeIf { it > 0 }?.let { " · $it nuevas" } ?: "")) })
                     FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Mi página y ajustes") })
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp)) {
+                Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp)) {
                     if (tab == 0) BookingInbox(app, list, seen) else BookingSettings(app, s)
                 }
             }
@@ -301,13 +301,13 @@ private fun BookingSettings(app: AppState, s: AppSettings) {
         }
 
         Text("Con cuánto tiempo", fontWeight = FontWeight.SemiBold)
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Desde", fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp))
             listOf(0 to "ya", 1 to "1 h antes", 2 to "2 h", 24 to "1 día").forEach { (h, l) ->
                 FlatFilterChip(selected = d.bookingMinHours == h, enabled = canEdit, onClick = { d = d.copy(bookingMinHours = h) }, label = { Text(l) }, modifier = Modifier.padding(end = 6.dp))
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Hasta", fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp))
             listOf(7, 14, 30, 60).forEach { n ->
                 FlatFilterChip(selected = d.bookingMaxDays == n, enabled = canEdit, onClick = { d = d.copy(bookingMaxDays = n) }, label = { Text("$n días") }, modifier = Modifier.padding(end = 6.dp))
@@ -328,11 +328,11 @@ private fun BookingSettings(app: AppState, s: AppSettings) {
             }
             Icon(Icons.Rounded.ChevronRight, null, tint = ex.muted)
         }
-        if (pickServices) AlertDialog(
+        if (pickServices) com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { pickServices = false },
             title = { Text("Servicios que se ven en tu página") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.touchVerticalScroll(rememberScrollState())) {
                     bookable.forEach { p ->
                         val on = p.id !in hidden
                         Row(Modifier.fillMaxWidth().clickable {
@@ -345,7 +345,7 @@ private fun BookingSettings(app: AppState, s: AppSettings) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickServices = false }) { Text("Listo") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { pickServices = false }) { Text("Listo") } },
         )
         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = ex.line)
 
@@ -398,7 +398,7 @@ fun BookingDialog(app: AppState, id: Long) {
         onConfirm = { cancel = false; act { app.repo.setBookingStatus(x.id, BookingStatus.CANCELLED) } }, onDismiss = { cancel = false }, destructive = true)
     val items = WashItems.parse(x.items)
     val live = x.status in BookingStatus.live
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { app.bookingShown = null },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -457,7 +457,7 @@ fun BookingDialog(app: AppState, id: Long) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { app.bookingShown = null }) { Text("Cerrar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { app.bookingShown = null }) { Text("Cerrar") } },
     )
 }
 
@@ -500,7 +500,7 @@ fun BookingFormScreen(kindArg: String) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Nueva reserva", subtitle = "Por teléfono o en persona", onBack = { app.back() })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (kinds.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 kinds.forEach { k -> FlatFilterChip(selected = kind == k, onClick = { kind = k; chosen.clear(); slot = null }, label = { Text(if (k == BookingKind.WASH) "Lavado" else "Masajes") }) }
@@ -533,7 +533,7 @@ fun BookingFormScreen(kindArg: String) {
             }
             AppCard {
                 Text("Día y hora", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ex.muted)
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (0 until s.bookingMaxDays.coerceIn(7, 60)).forEach { i ->
                         val dms = Time.addDays(today, i)
                         FlatFilterChip(selected = day == dms, onClick = { day = dms; slot = null }, label = { Text(if (i == 0) "Hoy" else if (i == 1) "Mañana" else "${Time.weekday(dms)} ${Time.local(dms).dayOfMonth}") })

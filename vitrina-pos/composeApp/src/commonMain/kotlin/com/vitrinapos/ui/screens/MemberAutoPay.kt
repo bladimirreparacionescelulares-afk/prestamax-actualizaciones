@@ -227,7 +227,7 @@ suspend fun AppState.autoPayRetryLine(kind: String, memberId: Long): String {
 /** Ventana con la tarjeta "Cobro automático" (masajes: se abre desde el menú de cada miembro). */
 @Composable
 fun AutoPayDialog(kind: String, memberId: Long, clientName: String, phone: String, planName: String, priceText: String, dueAt: Long, live: Boolean, onDone: () -> Unit) {
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = {
             Column {
@@ -236,6 +236,6 @@ fun AutoPayDialog(kind: String, memberId: Long, clientName: String, phone: Strin
             }
         },
         text = { AutoPayCard(kind, memberId, clientName, phone, planName, dueAt, live) },
-        confirmButton = { TextButton(onClick = onDone) { Text("Cerrar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDone) { Text("Cerrar") } },
     )
 }

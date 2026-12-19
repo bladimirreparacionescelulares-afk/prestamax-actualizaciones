@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -102,6 +101,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Enviar productos a la báscula de etiquetas (Merkato MK-LPS1 / Rongta RLS1000) =================
 
@@ -593,7 +593,7 @@ fun ScaleSendScreen() {
     }
     if (backupsOpen) ScaleBackupsDialog(onDismiss = { backupsOpen = false; ScaleSendPreview.reset() }, onRestore = { b -> restoreAsk = b })
     restoreAsk?.let { b ->
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { restoreAsk = null },
             icon = { Icon(Icons.Rounded.Restore, null, tint = AppTheme.extra.warn) },
             title = { Text("Devolver la báscula a como estaba") },
@@ -615,7 +615,7 @@ fun ScaleSendScreen() {
         )
     }
     backupFailed?.let { then ->
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { backupFailed = null; ScaleSendPreview.reset() },
             icon = { Icon(Icons.Rounded.Scale, null, tint = AppTheme.extra.warn) },
             title = { Text("No se guardó la copia") },
@@ -628,7 +628,7 @@ fun ScaleSendScreen() {
         )
     }
     confirm?.let { (text, action) ->
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { confirm = null; ScaleSendPreview.reset() },
             icon = { Icon(Icons.Rounded.Scale, null, tint = AppTheme.extra.warn) },
             title = { Text("Se borrarán de la báscula") },
@@ -644,7 +644,7 @@ fun ScaleSendScreen() {
         )
     }
     replaceAsk?.let { text ->
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { replaceAsk = null; ScaleSendPreview.reset() },
             icon = { Icon(Icons.Rounded.Scale, null, tint = AppTheme.extra.warn) },
             title = { Text("Reemplazar todo en la báscula") },
@@ -779,7 +779,7 @@ fun ScaleSendScreen() {
                 }
             }
             if (wide) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     LabelsFixBanner(wide = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         StatCardTone("Productos por peso", weighed.toString(), "$toSend marcados para ${if (direct) "actualizar" else "enviar"}", null, Modifier.weight(1f))
@@ -800,7 +800,7 @@ fun ScaleSendScreen() {
                     }
                 }
             } else {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     LabelsFixBanner(wide = false)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatCardTone("Precio cambió", priceCount.toString(), "", 1, Modifier.weight(1f))
@@ -951,12 +951,12 @@ private fun ScaleBackupsDialog(onDismiss: () -> Unit, onRestore: (ScaleBackup) -
     var list by remember { mutableStateOf<List<ScaleBackup>?>(null) }
     LaunchedEffect(Unit) { list = withContext(app.platform.io) { runCatching { app.scaleBackups().list() }.getOrDefault(emptyList()) } }
     val muted = AppTheme.extra.muted
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Restore, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Copias de la báscula") },
         text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().touchVerticalScroll(rememberScrollState())) {
                 Text("Antes de cada \"Reemplazar todo\", Vitrina guarda en este equipo lo que tenía la báscula (las últimas ${ScaleBackups.KEEP}).",
                     fontSize = 13.sp, color = muted)
                 Spacer(Modifier.height(10.dp))
@@ -987,7 +987,7 @@ private fun ScaleBackupsDialog(onDismiss: () -> Unit, onRestore: (ScaleBackup) -
                     fontSize = 12.5.sp, color = muted)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
 
@@ -1195,7 +1195,7 @@ private fun ScaleImportDialog(parsed: Txp.Parsed, onDismiss: () -> Unit) {
                 BoxWithConstraints(Modifier.weight(1f, fill = false)) {
                 // En el celular la etiqueta del estado va debajo del nombre (así "Nombre y precio distintos" no aprieta el nombre).
                 val narrow = maxWidth < 520.dp
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                         plan.forEachIndexed { i, l ->
                             if (i > 0) Divider()
@@ -1613,7 +1613,7 @@ private fun ScaleDeviceOptions() {
 private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Unit, fileText: String? = null, onReplace: (() -> Unit)? = null) {
     val running = job.result == null && job.error == null
     val tone = if (job.result != null) job.tone else ScaleSend.Tone.OK
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!running) onClose() },
         icon = {
             Icon(Icons.Rounded.Scale, null, tint = when {
@@ -1650,7 +1650,7 @@ private fun ScaleJobDialog(job: ScaleJob, onClose: () -> Unit, onFile: () -> Uni
             }
         },
         confirmButton = {
-            if (!running) Button(onClick = onClose, shape = RoundedCornerShape(12.dp)) { Text(if (job.result != null) "Entendido" else "Cerrar") }
+            if (!running) com.vitrinapos.ui.components.EnterButton(onClick = onClose, shape = RoundedCornerShape(12.dp)) { Text(if (job.result != null) "Entendido" else "Cerrar") }
         },
         dismissButton = {
             if (job.error != null && !job.noFile) TextButton(onClick = onFile) { Text(fileText ?: if (job.reading) "Abrir un archivo" else "Preparar archivo") }
@@ -1700,7 +1700,7 @@ fun ScaleSendAskHost() {
         }
     }
     val muted = AppTheme.extra.muted
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = ::later,
         icon = { Icon(Icons.Rounded.Scale, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("¿Enviarlo a la báscula ahora?") },

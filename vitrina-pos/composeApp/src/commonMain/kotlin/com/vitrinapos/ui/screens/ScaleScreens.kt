@@ -24,10 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -70,6 +68,7 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Báscula: etiquetas de peso variable =================
 
@@ -80,7 +79,7 @@ fun ScaleDialogs() {
     WeighDialog()
     app.scaleDup?.let { line ->
         val unit = app.repo.products.value.firstOrNull { it.id == line.productId }?.unit ?: "lb"
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { app.scaleDup = null },
             title = { Text("Esta etiqueta ya se escaneó") },
             text = { Text("${line.name.substringBefore(" · ")} · ${Scale.fmt3(line.units)} $unit ya está en esta venta. ¿Es otro paquete igual?") },
@@ -97,7 +96,7 @@ fun ScaleDialogs() {
         val have = (prod?.stock ?: 0.0) - app.cart.filter { it.productId == line.productId }.sumOf { it.units }
         val unit = prod?.unit ?: "lb"
         val canAllow = app.sellerIsAdmin && app.can(com.vitrinapos.data.Permission.SETTINGS) && app.can(com.vitrinapos.data.Permission.SELL_NO_STOCK)
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { app.scaleNoStock = null },
             title = { Text(if (have <= 0) "$name: no hay existencias" else "$name: solo quedan ${Scale.fmt3(have)} $unit") },
             text = { Text("La etiqueta dice ${Scale.fmt3(line.units)} $unit y Vitrina cuenta la existencia de este producto. " + app.noStockHelp()) },
@@ -115,7 +114,7 @@ fun ScaleDialogs() {
         )
     }
     app.scaleProblem?.let { msg ->
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { app.scaleProblem = null },
             title = { Text("Etiqueta de báscula") },
             text = { Text(msg) },
@@ -347,12 +346,12 @@ fun ScaleLabelsScreen() {
         BoxWithConstraints(Modifier.weight(1f)) {
             if (maxWidth >= 900.dp) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(Modifier.weight(1.25f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1.25f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         LiveScaleSummaryCard()
                         if (labelsOpen) Labels()
                         ScaleIpCard()
                     }
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!labelsOpen) LabelsSummary()
                         ProductsCard()
                     }
@@ -360,7 +359,7 @@ fun ScaleLabelsScreen() {
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     Column(
-                        Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                        Modifier.widthIn(max = 720.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) { LiveScaleSummaryCard(); Labels(); ScaleIpCard(); ProductsCard() }
                 }

@@ -15,14 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -64,6 +62,7 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Inventario → Transferencias: lo que llega a esta sucursal, lo enviado que está en camino y las anteriores. */
 @Composable
@@ -79,7 +78,7 @@ fun TransfersScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Transferencias", subtitle = app.repo.thisBranch?.name, onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (!multi) AppCard(color = AppTheme.extra.warnSoft) {
@@ -157,7 +156,7 @@ private fun TransferCard(t: Transfer, canReceive: Boolean = false, canCancel: Bo
     if (receiveDiff) ReceiveDifferentDialog(t, items) { receiveDiff = false }
     if (cancel) {
         var reason by remember { mutableStateOf("") }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { cancel = false },
             title = { Text("Cancelar la transferencia #${t.number}") },
             text = {
@@ -186,7 +185,7 @@ private fun ReceiveDifferentDialog(t: Transfer, items: List<com.vitrinapos.db.Tr
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text("¿Qué llegó de la #${t.number}?") },
         text = {
@@ -205,8 +204,8 @@ private fun ReceiveDifferentDialog(t: Transfer, items: List<com.vitrinapos.db.Tr
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = {
-                if (busy) return@TextButton
+            com.vitrinapos.ui.components.EnterTextButton(enabled = !busy, onClick = {
+                if (busy) return@EnterTextButton
                 busy = true; error = null
                 scope.launch {
                     runCatching { app.repo.receiveTransfer(t.id, got.toMap(), note) }
@@ -242,7 +241,7 @@ fun NewTransferScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Transferir inventario", onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -311,11 +310,11 @@ fun NewTransferScreen() {
     imeiFor?.let { p ->
         val idx = lines.indexOfFirst { it.p.id == p.id }
         val chosen = remember(p.id) { mutableStateListOf<String>().apply { if (idx >= 0) addAll(lines[idx].serials) } }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { imeiFor = null },
             title = { Text("IMEI de ${p.fullName}") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.touchVerticalScroll(rememberScrollState())) {
                     val mine = units.filter { it.productId == p.id }
                     if (mine.isEmpty()) Text("No hay unidades con IMEI en esta sucursal.")
                     mine.forEach { u ->
@@ -327,7 +326,7 @@ fun NewTransferScreen() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                com.vitrinapos.ui.components.EnterTextButton(onClick = {
                     if (idx >= 0) lines[idx] = lines[idx].copy(qty = chosen.size.toDouble(), serials = chosen.toList())
                     imeiFor = null
                 }) { Text("Listo (${chosen.size})") }

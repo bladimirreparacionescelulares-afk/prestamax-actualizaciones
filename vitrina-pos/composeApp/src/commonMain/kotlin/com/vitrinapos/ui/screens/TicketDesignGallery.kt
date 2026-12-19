@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -54,6 +53,7 @@ import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.SheetDialog
 import com.vitrinapos.ui.components.SheetTitle
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /**
  * "Diseño del ticket" en Configuración → Impresora y ticket: el nombre del elegido y "Cambiar diseño", que abre la
@@ -161,7 +161,7 @@ fun TicketDesignGallery(s: AppSettings, onUse: (String) -> Unit, onDismiss: () -
             val big = remember(s, shown, paper) { Ticket.sample(s.copy(ticketDesign = shown.name, paperWidthMm = paper)) }
             Box(
                 Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp)).background(AppTheme.extra.line)
-                    .verticalScroll(rememberScrollState()).padding(vertical = 14.dp, horizontal = 8.dp),
+                    .touchVerticalScroll(rememberScrollState()).padding(vertical = 14.dp, horizontal = 8.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Box(Modifier.widthIn(max = if (paper == 80) 460.dp else 340.dp).fillMaxWidth().background(Color.White, RoundedCornerShape(4.dp)).testTag("muestra-grande")) {

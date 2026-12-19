@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -81,6 +80,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Cierre del año (68) =================
 
@@ -194,7 +194,7 @@ private fun TwoButtons(left: String, right: String?, leftEnabled: Boolean = true
 @Composable
 private fun YScroll(wide: Boolean, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().verticalScroll(rememberScrollState())
+        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().touchVerticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -465,7 +465,7 @@ private fun AssetsPart(r: YearReport, wide: Boolean, editing: Boolean, form: @Co
         YScroll(false) { list() }
         if (editing) AdaptiveSheet(onDismiss = { }, maxHeight = 720.dp, tag = "equipo-hoja") { _ ->
             androidx.compose.runtime.CompositionLocalProvider(LocalInSheet provides true) {
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { form() }
+                Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState())) { form() }
             }
         }
     }
@@ -629,7 +629,7 @@ private fun PayLoanSheet(l: LoanRow, onDone: (Boolean) -> Unit) {
     AdaptiveSheet(onDismiss = { onDone(false) }, width = 500.dp, maxHeight = 760.dp, tag = "cuota-hoja") {
         Text("Pagar cuota · ${l.l.lender}", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
         Text("Debes ${Money.format(l.balance, sym)}", fontSize = 13.sp, color = AppTheme.extra.muted)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MoneyInput(interest, { interest = it }, "Interés (es gasto)", Modifier.weight(1f))
@@ -669,7 +669,7 @@ private fun LoanSheet(row: LoanRow?, onDone: (Boolean) -> Unit) {
     val dueV = dueDay.toIntOrNull() ?: if (dueDay.isBlank()) 0 else null
     AdaptiveSheet(onDismiss = { onDone(false) }, width = 500.dp, maxHeight = 760.dp, tag = "prestamo-hoja") {
         Text(if (row == null) "Nuevo préstamo" else "Préstamo", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.height(4.dp))
             TextInput(lender, { lender = it.take(80) }, "¿A quién le debes?", placeholder = "Banco · capital de trabajo")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -729,7 +729,7 @@ private fun DrawSheet(onDone: (Boolean) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     AdaptiveSheet(onDismiss = { onDone(false) }, width = 480.dp, maxHeight = 700.dp, tag = "retiro-hoja") {
         Text("Anotar un retiro", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.height(4.dp))
             MoneyInput(amount, { amount = it }, "Monto")
             PayFromPicker(amount ?: 0, choice, { choice = it }, title = "¿De dónde salió?", allowOther = false)
@@ -980,7 +980,7 @@ internal fun CashOutSheet(hasBanks: Boolean, onDismiss: () -> Unit, onExpense: (
     val canDraw = app.can(Permission.REPORTS)
     AdaptiveSheet(onDismiss = onDismiss, width = 460.dp, maxHeight = 640.dp, tag = "sacar-hoja") {
         Text("Sacar dinero de la caja", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Spacer(Modifier.height(4.dp))
             MoneyInput(amount, { amount = it }, "Monto")
             Text("¿Para qué es?", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, modifier = Modifier.padding(top = 6.dp))

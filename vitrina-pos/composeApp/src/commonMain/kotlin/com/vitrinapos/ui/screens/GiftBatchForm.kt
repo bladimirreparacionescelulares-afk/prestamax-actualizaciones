@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,13 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -110,6 +107,9 @@ import com.vitrinapos.ui.gift.GiftTemplate
 import com.vitrinapos.ui.gift.GiftTemplates
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Nuevo lote de tarjetas (2.8c) =================
 // Tres bloques: qué regala (monto, servicio, paquete o uno o varios productos), cuántas y hasta cuándo, y el diseño.
@@ -295,7 +295,7 @@ fun GiftBatchFormScreen(id: Long?, from: Long? = null) {
         GiftSection(2, "Cuántas y hasta cuándo") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stepper(n, { n = it.coerceIn(1, GiftCards.MAX_BATCH) })
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(10, 20, 50, 100).forEach { v -> Chip("$v", n == v) { n = v } }
                 }
             }
@@ -319,7 +319,7 @@ fun GiftBatchFormScreen(id: Long?, from: Long? = null) {
     }
     val section3: @Composable () -> Unit = {
         GiftSection(3, "Diseño y mensaje") {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GiftTemplates.all.forEach { tp ->
                     DesignThumb(tp, template == tp.id, if (tp.id == "custom") bg else null) {
                         if (tp.id == "custom" && bg == null) imagePicker.pickFromGallery() else template = tp.id
@@ -378,11 +378,11 @@ fun GiftBatchFormScreen(id: Long?, from: Long? = null) {
                 }
                 if (wide) {
                     Row(Modifier.weight(1f).fillMaxWidth().widthIn(max = 1400.dp).align(Alignment.CenterHorizontally).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             if (!editing) { section1(true); section2(true) }
                             section3()
                         }
-                        Column(Modifier.width(420.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
+                        Column(Modifier.width(420.dp).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
                             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
                                 Column(Modifier.padding(20.dp)) {
                                     var back by remember { mutableStateOf(false) }
@@ -403,7 +403,7 @@ fun GiftBatchFormScreen(id: Long?, from: Long? = null) {
                         }
                     }
                 } else {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // La tarjeta en pequeño, con lo esencial.
                         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
                             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -707,13 +707,13 @@ fun GiftPickerContent(kind: String, chosenIds: Set<Long>, onPick: (Product) -> U
             }, onSubmit = { (all.firstOrNull { it.code.equals(query, true) } ?: list.getOrNull(hi))?.let(onPick) })
             if (scanner != null) IconButton(onClick = scanner) { Icon(Icons.Rounded.QrCodeScanner, "Escanear", tint = MaterialTheme.colorScheme.primary) }
         }
-        if (usedCats.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = pad, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (usedCats.isNotEmpty()) Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(horizontal = pad, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Todos · ${all.size}", cat == null) { cat = null }
             usedCats.forEach { c -> Chip(c.name, cat == c.id) { cat = if (cat == c.id) null else c.id } }
         } else Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(AppTheme.extra.line))
         LaunchedEffect(hi) { if (hi in list.indices) runCatching { listState.animateScrollToItem(hi + 1) } }
-        LazyColumn(Modifier.weight(1f), state = listState) {
+        TouchLazyColumn(Modifier.weight(1f), state = listState) {
             item {
                 Text(if (query.isEmpty()) (if (cat == null) "Todos (${list.size})" else "${list.size} en esta categoría") else "${list.size} ${if (list.size == 1) "resultado" else "resultados"} para “$query”",
                     fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, letterSpacing = 0.6.sp, modifier = Modifier.padding(start = pad, top = 12.dp, bottom = 4.dp))

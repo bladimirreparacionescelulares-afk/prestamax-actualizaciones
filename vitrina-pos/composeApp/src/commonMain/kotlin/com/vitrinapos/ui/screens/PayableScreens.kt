@@ -1,7 +1,6 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,11 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilterChip
@@ -65,6 +62,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Cuentas por pagar =================
 
@@ -107,7 +106,7 @@ fun PayablesScreen() {
             SquareIconButton(Icons.Rounded.Add, "Nueva cuenta", primary = true) { app.open(Screen.PayableForm()) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1000.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1000.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AreaSelector()
@@ -122,7 +121,7 @@ fun PayablesScreen() {
                     }
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Por pagar · ${open.size}", "Vencidas · ${sum.overdueCount}", "Pagadas", "Por proveedor").forEachIndexed { i, l ->
                     com.vitrinapos.ui.components.FlatFilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }, shape = RoundedCornerShape(10.dp))
                 }
@@ -257,7 +256,7 @@ fun PayableDetailScreen(id: Long) {
         }
         val x = p ?: return@Column
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppCard {
@@ -308,7 +307,7 @@ fun PayableDetailScreen(id: Long) {
         }
     }
     if (paying) p?.let { PayPayableDialog(it) { paying = false; tick++ } }
-    if (voidPay != null || voidAll) AlertDialog(
+    if (voidPay != null || voidAll) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { voidPay = null; voidAll = false },
         title = { Text(if (voidAll) "Anular la cuenta" else "Anular el pago") },
         text = {
@@ -370,7 +369,7 @@ fun PayableFormScreen(id: Long?) {
             TextButton(enabled = ok, onClick = ::save) { Text("Guardar") }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!auto) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -395,7 +394,7 @@ fun PayableFormScreen(id: Long?) {
             // Áreas del negocio: de qué área es el gasto (o de todo el negocio, como el alquiler del local).
             if (app.areasOn()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Área del gasto", fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AreaChip(null, "Todo el negocio", areaId == null) { areaId = null }
                     app.activeAreas().forEach { a -> AreaChip(a, a.name, areaId == a.id) { areaId = a.id } }
                 }

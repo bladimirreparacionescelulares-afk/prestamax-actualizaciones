@@ -98,6 +98,12 @@ interface Platform : CorePlatform {
      */
     fun hasHardwareKeyboard(): Boolean = isDesktop
 
+    /**
+     * La computadora tiene pantalla táctil (Windows lo dice). Con "Pantalla táctil: Automático" se enciende el deslizar
+     * con el dedo en las listas ([com.vitrinapos.ui.components.TouchScroll]). En el celular no hace falta: ya desliza.
+     */
+    fun hasTouchScreen(): Boolean = false
+
     /** Pitido (y vibración en el celular) al escanear: [ok] = encontrado. */
     fun scanFeedback(ok: Boolean)
 

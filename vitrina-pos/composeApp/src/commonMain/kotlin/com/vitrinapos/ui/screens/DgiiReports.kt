@@ -4,11 +4,9 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,6 +35,8 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 private val monthNames = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 private fun monthTitle(ym: YearMonth) = monthNames[ym.monthValue - 1].replaceFirstChar { it.uppercase() } + " ${ym.year}"
@@ -59,12 +59,12 @@ fun DgiiReportsScreen() {
         val wide = maxWidth >= 860.dp
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Reportes para la DGII", subtitle = "Lo que presentas cada mes en la Oficina Virtual", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 months.forEach { m -> FlatFilterChip(selected = ym == m, onClick = { ym = m }, label = { Text(monthTitle(m)) }) }
             }
             val d = data
             if (d == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Column }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 16.dp).widthIn(max = 1200.dp).align(Alignment.CenterHorizontally),
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 16.dp).widthIn(max = 1200.dp).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Las fechas: en el mes siguiente al que se declara.
                 val next = ym.plusMonths(1)
@@ -168,11 +168,11 @@ private fun Download606Button(d: DgiiMonth, ym: YearMonth, compact: Boolean = fa
     }
     OutlinedButton(onClick = { if (rnc.isEmpty()) app.toast("Pon el RNC del negocio en Facturación electrónica → Datos del negocio") else if (d.pending > 0) confirm = true else save() },
         shape = RoundedCornerShape(12.dp)) { Text(if (compact) "⬇ TXT" else "Descargar TXT", maxLines = 1) }
-    if (confirm) AlertDialog(
+    if (confirm) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Faltan ${d.pending} por revisar") },
         text = { Text("La DGII rechaza el archivo si una línea no tiene el tipo de gasto, el RNC del suplidor o el ITBIS. Revísalas primero.") },
-        confirmButton = { TextButton(onClick = { confirm = false; app.open(Screen.Dgii606(ym.year, ym.monthValue)) }) { Text("Revisar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { confirm = false; app.open(Screen.Dgii606(ym.year, ym.monthValue)) }) { Text("Revisar") } },
         dismissButton = { TextButton(onClick = { confirm = false; save() }) { Text("Descargar igual") } },
     )
 }
@@ -191,7 +191,7 @@ fun Dgii606Screen(year: Int, month: Int) {
     rncFor?.let { r ->
         var v by remember { mutableStateOf("") }
         val ok = TaxId.check(v).valid
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { rncFor = null },
             title = { Text("RNC de ${r.name}") },
             text = {
@@ -201,13 +201,13 @@ fun Dgii606Screen(year: Int, month: Int) {
                         error = if (v.isNotBlank() && !ok) "Revisa el número" else null)
                 }
             },
-            confirmButton = { TextButton(enabled = ok, onClick = { val x = v; rncFor = null; scope.launch { app.repo.setDgii606Rnc(r, x) } }) { Text("Guardar") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = ok, onClick = { val x = v; rncFor = null; scope.launch { app.repo.setDgii606Rnc(r, x) } }) { Text("Guardar") } },
             dismissButton = { TextButton(onClick = { rncFor = null }) { Text("Cancelar") } },
         )
     }
     itbisFor?.let { r ->
         var v by remember { mutableStateOf<Long?>(null) }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { itbisFor = null },
             title = { Text("ITBIS de ${r.name}") },
             text = {
@@ -216,7 +216,7 @@ fun Dgii606Screen(year: Int, month: Int) {
                     MoneyInput(v, { v = it }, "ITBIS")
                 }
             },
-            confirmButton = { TextButton(enabled = v != null, onClick = { val c = v ?: 0; itbisFor = null; scope.launch { app.repo.setDgii606Itbis(r, c) } }) { Text("Guardar") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = v != null, onClick = { val c = v ?: 0; itbisFor = null; scope.launch { app.repo.setDgii606Itbis(r, c) } }) { Text("Guardar") } },
             dismissButton = { TextButton(onClick = { itbisFor = null }) { Text("Cancelar") } },
         )
     }
@@ -236,7 +236,7 @@ fun Dgii606Screen(year: Int, month: Int) {
             val list = if (onlyPending) d.rows.filter { it.problem != null } else d.rows
             val sym = app.settings.currencySymbol
             fun m(c: Long) = if (c == 0L) "—" else Money.plain(c)
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 16.dp).widthIn(max = 1300.dp).align(Alignment.CenterHorizontally),
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 16.dp).widthIn(max = 1300.dp).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (list.isEmpty()) AppCard(Modifier.fillMaxWidth()) { Text(if (onlyPending) "Todo está completo. 👏" else "No hay compras con comprobante en este mes.", color = ex.muted) }
                 else AppCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {

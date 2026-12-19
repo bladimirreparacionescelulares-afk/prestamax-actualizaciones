@@ -20,7 +20,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -156,7 +155,7 @@ private fun RememberRow(on: Boolean, onChange: (Boolean) -> Unit) {
 /** ¿Quitar un "+ Otro" recordado solo de este equipo o también de la lista para los próximos? */
 @Composable
 fun ForgetDialog(item: String, onThisOnly: () -> Unit, onForget: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Quitar \"$item\"") },
         text = { Text("¿Quitarlo también de la lista para los próximos equipos?") },
@@ -376,7 +375,7 @@ fun WarnNote(text: String, modifier: Modifier = Modifier, action: String? = null
  */
 @Composable
 fun SameClientDialog(before: String, after: String, onFix: () -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("¿Es el mismo cliente?") },
         text = {
@@ -402,7 +401,7 @@ fun OpenCashDialog(onDismiss: () -> Unit, onOpened: () -> Unit) {
     var amount by remember { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
     val allowed = app.can(com.vitrinapos.data.Permission.CASH)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Abrir caja") },
         text = {
@@ -414,7 +413,7 @@ fun OpenCashDialog(onDismiss: () -> Unit, onOpened: () -> Unit) {
             }
         },
         confirmButton = {
-            if (allowed) TextButton(enabled = !busy, onClick = {
+            if (allowed) com.vitrinapos.ui.components.EnterTextButton(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
                     runCatching { app.repo.openCashSession(amount ?: 0) }

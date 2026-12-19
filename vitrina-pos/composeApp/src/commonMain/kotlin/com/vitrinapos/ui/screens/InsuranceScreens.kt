@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material3.Button
@@ -81,6 +79,8 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /*
  * Farmacia, fase 1 (1.72): ventas con seguro (ARS). La autorización se pide en el portal de la ARS y se copia aquí;
@@ -221,9 +221,9 @@ internal fun InsuranceSheet(total: Long, onDismiss: () -> Unit) {
     com.vitrinapos.ui.components.SheetDialog(onDismiss, spacing = 10.dp, tag = "hoja-seguro", footer = {
         // Sin ARS no hay nada que guardar (arriba dice cómo agregarlas).
         if (active.isNotEmpty()) {
-            Button(
+            com.vitrinapos.ui.components.EnterButton(
                 onClick = {
-                    val i = insurer ?: return@Button
+                    val i = insurer ?: return@EnterButton
                     app.cartInsurance = SaleInsurance(i.id, i.name, affiliate.trim(), auth.trim(), cov, rx, doctor.trim(), app.cartClient?.name ?: "")
                     onDismiss()
                 },
@@ -380,7 +380,7 @@ fun InsuranceScreen() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 900.dp
         if (wide) Row(Modifier.fillMaxSize()) {
-            Column(Modifier.width(320.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.width(320.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).touchVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { app.back() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("←", fontSize = 22.sp) }
                     Text("Seguros por cobrar", fontSize = 20.sp, fontWeight = FontWeight.Black)
@@ -415,7 +415,7 @@ fun InsuranceScreen() {
             }
         } else Column(Modifier.fillMaxSize()) {
             ScreenHeader("Seguros por cobrar", "Lo que te deben las ARS", onBack = { app.back() })
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 InsuranceOverview(rows, auths, claims)
             }
         }
@@ -614,7 +614,7 @@ internal fun InsurerClaimsBody(insurerId: Long, wide: Boolean) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (wide) 22.dp else 16.dp, vertical = if (wide) 18.dp else 0.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = if (wide) 22.dp else 16.dp, vertical = if (wide) 18.dp else 0.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (wide) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(insurer.name, fontSize = 24.sp, fontWeight = FontWeight.Black)
@@ -640,7 +640,7 @@ internal fun InsurerClaimsBody(insurerId: Long, wide: Boolean) {
             if (waiting.isNotEmpty()) Text("Esperando pago: ${money(waiting.sumOf { it.total - it.paid - it.gloss })}", fontSize = 13.sp, color = Blue, fontWeight = FontWeight.SemiBold)
         }
         Text("Período de la reclamación", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEachIndexed { i, (label, _, _) ->
                 FlatFilterChip(selected = period == i, onClick = { period = i }, label = { Text(label) }, shape = RoundedCornerShape(10.dp))
             }
@@ -757,7 +757,7 @@ private fun RxDialog(a: InsuranceAuth, onDismiss: () -> Unit) {
     val scope = rememberSafeScope()
     var rx by remember { mutableStateOf(a.rx == 1L) }
     var doctor by remember { mutableStateOf(a.doctor) }
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Receta de ${a.authCode}") },
         text = {
@@ -767,7 +767,7 @@ private fun RxDialog(a: InsuranceAuth, onDismiss: () -> Unit) {
                 TextInput(doctor, { doctor = it.take(60) }, "Médico")
             }
         },
-        confirmButton = { TextButton(onClick = { scope.launch { app.repo.setInsuranceRx(a.id, rx, doctor); onDismiss() } }) { Text("Guardar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { scope.launch { app.repo.setInsuranceRx(a.id, rx, doctor); onDismiss() } }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -796,7 +796,7 @@ fun InsuranceClaimDetailScreen(claimId: Long) {
         val pending = c.total - c.paid - c.gloss
         LaunchedEffect(c.id, pending, glosses.size) { paid = (pending - glosses.sumOf { it.amount }).coerceAtLeast(0) }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppCard {
@@ -900,11 +900,11 @@ private fun GlossDialog(auths: List<InsuranceAuth>, onDismiss: () -> Unit, onAdd
     var reason by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     val reasons = listOf("Receta vencida", "Medicamento no cubierto", "Falta la firma", "Pasó el tope del plan", "Afiliado inactivo")
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Agregar glosa") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val p = pick
                 if (p == null) {
                     TextInput(query, { query = it }, "Buscar autorización o paciente")
@@ -926,7 +926,7 @@ private fun GlossDialog(auths: List<InsuranceAuth>, onDismiss: () -> Unit, onAdd
         },
         confirmButton = {
             val p = pick
-            TextButton(
+            com.vitrinapos.ui.components.EnterTextButton(
                 onClick = { if (p != null) onAdd(InsuranceGloss(p.id, amount ?: 0, reason.trim())) },
                 enabled = p != null && (amount ?: 0) in 1..(p.covered - p.gloss) && reason.isNotBlank(),
             ) { Text("Agregar") }

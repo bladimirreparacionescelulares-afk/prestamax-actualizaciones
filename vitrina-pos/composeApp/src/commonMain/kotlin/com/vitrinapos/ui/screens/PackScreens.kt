@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -93,6 +92,7 @@ import com.vitrinapos.ui.components.QtyInput
 import com.vitrinapos.ui.components.SectionTitle
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Presentaciones y ofertas por cantidad (2.9a) =================
 
@@ -283,7 +283,7 @@ fun PackPickerContent(p: Product, phone: Boolean = false, initial: Double? = nul
     val unitWord = Units.label(p.unit)
     Column(Modifier.onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) { add(); true } else false }) {
         SheetTitle(p.fullName, onDismiss, subtitle = if (p.trackStock == 1L) "Hay " + (Packs.stockText(p) ?: Units.count(p.stock, p.unit)) else null)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("vender-cuerpo")) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()).testTag("vender-cuerpo")) {
             // Las opciones, en tarjetas de tres en fila.
             val options = listOf<Pack?>(null) + deals + all.filter { !it.deal }
             // En el celular, más apretado (que quepa sin desplazar en casi todos).

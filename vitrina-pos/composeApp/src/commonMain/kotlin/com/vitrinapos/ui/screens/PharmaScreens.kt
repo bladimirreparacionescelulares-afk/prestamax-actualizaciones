@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material3.Button
@@ -72,6 +70,8 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /*
  * Farmacia, fase 2 (1.73): ficha del medicamento, equivalentes por principio activo, lotes con su vencimiento
@@ -196,7 +196,7 @@ private fun LotDialog(product: Product, lot: ProductLot?, onDismiss: () -> Unit,
     var qty by remember { mutableStateOf(lot?.qty?.fmtQty() ?: "") }
     val exp = Lots.parseMonth(month)
     val q = qty.replace(',', '.').toDoubleOrNull()
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (lot == null) "Agregar un lote" else "Lote ${lot.lot}") },
         text = {
@@ -210,7 +210,7 @@ private fun LotDialog(product: Product, lot: ProductLot?, onDismiss: () -> Unit,
             }
         },
         confirmButton = {
-            TextButton(
+            com.vitrinapos.ui.components.EnterTextButton(
                 onClick = {
                     scope.launch {
                         runCatching { app.repo.saveLot(lot?.id, product.id, code, exp ?: return@launch, q ?: return@launch) }
@@ -426,7 +426,7 @@ fun ExpiryScreen() {
                     OutlinedButton(onClick = { export(false) }, shape = RoundedCornerShape(12.dp)) { Text("📊 Excel") }
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     buckets.forEachIndexed { i, (label, list) ->
                         val color = if (i == 0) AppTheme.extra.danger else if (i == 1) Orange else Color.Unspecified
@@ -444,7 +444,7 @@ fun ExpiryScreen() {
                         Text("al costo · ${soon.size} ${if (soon.size == 1) "lote" else "lotes"}" + buckets[0].second.size.let { if (it > 0) " · y $it ${if (it == 1) "lote ya vencido" else "lotes ya vencidos"}" else "" },
                             color = Color.White.copy(alpha = 0.85f), fontSize = 12.5.sp)
                     }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth().touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         buckets.forEachIndexed { i, (label, list) ->
                             Column(Modifier.clickable { tab = i }.padding(top = 4.dp)) {
                                 Text("$label · ${list.size}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, color = if (tab == i) MaterialTheme.colorScheme.primary else AppTheme.extra.muted)

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -95,10 +94,13 @@ fun SheetDialog(
     content: @Composable ColumnScope.(phone: Boolean) -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = sheetDialogProperties()) {
+        val keys = androidx.compose.runtime.remember { DialogKeys() }
+        androidx.compose.runtime.CompositionLocalProvider(LocalDialogKeys provides keys) {
         SheetWindowSetup()
         val insets = sheetInsets()
         BoxWithConstraints(
-            Modifier.fillMaxSize()
+            // Enter hace lo del botón principal del pie ([EnterButton]) y Esc cierra.
+            Modifier.fillMaxSize().dialogKeys(keys, onDismiss)
                 .then(if (dismissOutside) Modifier.pointerInput(Unit) { detectTapGestures { onDismiss() } } else Modifier)
                 .windowInsetsPadding(insets.top.only(WindowInsetsSides.Top).union(insets.ime.only(WindowInsetsSides.Bottom))),
         ) {
@@ -127,7 +129,7 @@ fun SheetDialog(
             ) {
                 val state = rememberScrollState()
                 Column(
-                    Modifier.weight(1f, fill = fixed != null).then(if (scroll) Modifier.verticalScroll(state) else Modifier)
+                    Modifier.weight(1f, fill = fixed != null).then(if (scroll) Modifier.touchVerticalScroll(state) else Modifier)
                         .let { m -> tag?.let { m.testTag("$it-cuerpo") } ?: m }
                         .padding(start = start, end = end, top = padding.calculateTopPadding(), bottom = if (footer != null) 0.dp else padding.calculateBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(spacing),
@@ -147,6 +149,7 @@ fun SheetDialog(
                     ) { footer() }
                 }
             }
+        }
         }
     }
 }

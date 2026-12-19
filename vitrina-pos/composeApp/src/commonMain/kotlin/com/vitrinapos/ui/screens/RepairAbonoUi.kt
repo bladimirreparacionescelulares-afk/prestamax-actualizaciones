@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -68,6 +66,7 @@ import com.vitrinapos.ui.components.infoColors
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Abono que ya estaba en la caja y nota de la orden =================
 
@@ -123,7 +122,7 @@ fun RepairNoteDialog(r: RepairOrder, onDismiss: () -> Unit) {
     val scope = rememberSafeScope()
     var text by remember(r.id) { mutableStateOf(r.notes) }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (r.notes.isBlank()) "Agregar nota" else "Cambiar la nota") },
         text = {
@@ -135,7 +134,7 @@ fun RepairNoteDialog(r: RepairOrder, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && text.trim() != r.notes.trim(), onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = !busy && text.trim() != r.notes.trim(), onClick = {
                 busy = true
                 scope.launch {
                     runCatching { app.repo.setRepairNote(r.id, text) }
@@ -234,11 +233,11 @@ fun AddRepairDepositDialog(r: RepairOrder, owed: Long?, onDismiss: () -> Unit) {
     val needsCash = method != PaymentMethods.IN_DRAWER && s.requireCash && openCash == null
     val dayOk = method != PaymentMethods.IN_DRAWER || RepairDeposits.leftOnError(leftOn, Time.local(Time.now()).date) == null
     val a = amount ?: 0
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Abono a ${r.code}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (owed != null && owed > 0) Text("Debe ${Money.format(owed, s.currencySymbol)} al retirar.", color = AppTheme.extra.muted, fontSize = 13.sp)
                 MoneyInput(amount, { amount = it }, "Monto del abono",
                     hint = if (owed != null && a > owed && owed > 0) "Es más de lo que debe (${Money.format(a - owed, s.currencySymbol)} de más)" else null,
@@ -248,7 +247,7 @@ fun AddRepairDepositDialog(r: RepairOrder, owed: Long?, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && a > 0 && dayOk && !needsCash, onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = !busy && a > 0 && dayOk && !needsCash, onClick = {
                 busy = true
                 scope.launch {
                     runCatching { app.repo.addRepairDeposit(r.id, a, method, if (method == PaymentMethods.IN_DRAWER) Payroll.parseDay(leftOn) else null) }

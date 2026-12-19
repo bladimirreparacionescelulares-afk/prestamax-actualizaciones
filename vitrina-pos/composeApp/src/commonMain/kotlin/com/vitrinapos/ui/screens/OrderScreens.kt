@@ -4,11 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -18,7 +16,6 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -78,6 +75,8 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Vender y cobrar en caja =================
 // El vendedor arma el pedido y lo envía a la caja (OrderNew → OrderSent); la caja lo cobra (OrdersToCharge);
@@ -113,7 +112,7 @@ fun OrderNewScreen() {
             return@Column
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 560.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -176,11 +175,11 @@ fun OrderNewScreen() {
     if (pickClient) ClientPickerDialog(clients, onPick = { app.cartClient = it; pickClient = false }, onNew = { pickClient = false; app.open(Screen.ClientForm()) }, onDismiss = { pickClient = false })
     if (noteDialog) {
         var text by remember { mutableStateOf(app.cartNote) }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { noteDialog = false },
             title = { Text("Nota para caja") },
             text = { TextInput(text, { text = it.take(200) }, "Por ejemplo: lleva factura con RNC", singleLine = false, minLines = 2) },
-            confirmButton = { TextButton(onClick = { app.cartNote = text.trim(); noteDialog = false }) { Text("Listo") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { app.cartNote = text.trim(); noteDialog = false }) { Text("Listo") } },
             dismissButton = { TextButton(onClick = { noteDialog = false }) { Text("Cancelar") } },
         )
     }
@@ -254,7 +253,7 @@ fun OrderSentScreen(uid: String) {
         val order = o ?: return@Column
         val qr = remember(order.uid, order.number) { Orders.qr(order) }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp)
                 .widthIn(max = 520.dp).align(Alignment.CenterHorizontally),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -372,7 +371,7 @@ fun OrdersToChargeScreen(wide: Boolean) {
                 }
             }
             if (shown.isEmpty()) EmptyState(Icons.Rounded.ReceiptLong, "No hay pedidos por cobrar", "Cuando un vendedor envíe un pedido, sale aquí al momento.")
-            else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            else TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 items(shown, key = { it.id }) { o -> OrderRow(o, s.currencySymbol, now, wide && o.id == selected) { found(o) } }
             }
         }
@@ -426,7 +425,7 @@ fun OrderDetailScreen(id: Long) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(o?.number ?: "Pedido", onBack = { app.back() })
         val order = o ?: return@Column
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             AppCard { OrderPanel(order, onDone = { app.back() }) }
         }
     }
@@ -516,7 +515,7 @@ private fun OrderPanel(o: SaleOrder, onDone: () -> Unit) {
     }
     if (askVoid) {
         var reason by remember { mutableStateOf("") }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { askVoid = false },
             title = { Text("Anular el pedido ${o.number}") },
             text = {
@@ -563,7 +562,7 @@ fun OrdersToDeliverScreen() {
             SearchBox(query, { query = it }, "Escanea el papelito pagado o escribe el número", Modifier.weight(1f), onSubmit = { open(query) })
             if (scanner != null) { Spacer(Modifier.width(8.dp)); com.vitrinapos.ui.components.SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear el papelito", primary = true) { scanner() } }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f).widthIn(max = 720.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f).widthIn(max = 720.dp)) {
             if (orders.isEmpty()) item { EmptyState(Icons.Rounded.CheckCircle, "Nada por entregar", "Los pedidos que la caja cobra salen aquí hasta que se entregan.") }
             items(orders, key = { it.id }) { o ->
                 val encf by androidx.compose.runtime.produceState("", o.saleId) { value = o.saleId?.let { runCatching { app.repo.ecfForSale(it).mainEcf()?.encf }.getOrNull() }.orEmpty() }
@@ -607,7 +606,7 @@ fun OrderSettingsScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Cobrar en caja", onBack = { app.back() }) { Switch(s.ordersOn, { on -> save { it.copy(ordersOn = on) } }, Modifier.padding(end = 8.dp)) }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp).widthIn(max = 640.dp),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp).widthIn(max = 640.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Los vendedores preparan pedidos y la caja cobra.", fontSize = 13.sp, color = ex.muted)
@@ -654,7 +653,7 @@ fun OrderSettingsScreen() {
         var sells by remember(st) { mutableStateOf(st.sells) }
         var charges by remember(st) { mutableStateOf(st.charges) }
         var delivers by remember(st) { mutableStateOf(st.delivers) }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("¿Qué hace este equipo?") },
             text = {
@@ -669,7 +668,7 @@ fun OrderSettingsScreen() {
                 }
             },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank() && (sells || charges || delivers), onClick = {
+                com.vitrinapos.ui.components.EnterTextButton(enabled = name.isNotBlank() && (sells || charges || delivers), onClick = {
                     val updated = st.copy(name = name.trim(), sells = sells, charges = charges, delivers = delivers)
                     editing = null
                     save { cur ->

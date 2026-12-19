@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -106,7 +105,7 @@ fun CreditPaymentDialog(clientId: Long?, clientName: String, saleId: Long?, owed
     var busy by remember { mutableStateOf(false) }
     val a = amount ?: 0
     val ok = !busy && a in 1..owed
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone(null) },
         title = { Text("Registrar abono") },
         text = {
@@ -133,8 +132,8 @@ fun CreditPaymentDialog(clientId: Long?, clientName: String, saleId: Long?, owed
             }
         },
         confirmButton = {
-            Button(enabled = ok, onClick = {
-                if (busy) return@Button
+            com.vitrinapos.ui.components.EnterButton(enabled = ok, onClick = {
+                if (busy) return@EnterButton
                 busy = true
                 scope.launch {
                     runCatching { app.repo.receiveCreditPayment(clientId, saleId, a, method, note) }
@@ -194,7 +193,7 @@ fun CreditReceiptScreen(number: Long) {
             }
         }
     }
-    if (askVoid) AlertDialog(
+    if (askVoid) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { askVoid = false },
         title = { Text("Anular el recibo") },
         text = {
@@ -219,7 +218,7 @@ fun CreditLimitDialog(client: Client, onDone: () -> Unit) {
     val scope = rememberSafeScope()
     val sym = app.settings.currencySymbol
     var limit by remember { mutableStateOf<Long?>(client.creditLimit.takeIf { it > 0 }) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Crédito de ${client.name}") },
         text = {

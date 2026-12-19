@@ -3,7 +3,6 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -32,7 +28,6 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -101,6 +96,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import com.vitrinapos.ui.components.TouchLazyRow
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 fun AppState.labelContent(p: Product, code: String = p.code): LabelContent {
     val s = settingsNow
@@ -144,7 +143,7 @@ fun LabelsScreen() {
             }
         }
         SearchBox(query, { query = it }, "Buscar por nombre o código", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { CategoryChip("Todos", filter == null && category == null) { filter = null; category = null } }
             item { CategoryChip("Elegidos · ${selected.size}", filter == "selected") { filter = if (filter == "selected") null else "selected" } }
             item { CategoryChip("Sin código · ${products.count { it.code.isBlank() }}", filter == "nocode") { filter = if (filter == "nocode") null else "nocode" } }
@@ -156,7 +155,7 @@ fun LabelsScreen() {
             if (selected.isNotEmpty()) TextButton(onClick = { selected.clear() }) { Text("Quitar todos") }
         }
         if (products.isEmpty()) EmptyState(Icons.Rounded.QrCode2, "Sin productos", "Crea productos para imprimir sus etiquetas.")
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TouchLazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(list, key = { it.id }) { p ->
                 val copies = selected[p.id]
                 val on = copies != null
@@ -288,7 +287,7 @@ fun LabelDesignerScreen() {
             return@Column
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -312,7 +311,7 @@ fun LabelDesignerScreen() {
             }
 
             SectionTitle("Plantilla")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LabelTemplate.entries.forEach { t ->
                     val on = opts.template == t
                     Surface(
@@ -338,7 +337,7 @@ fun LabelDesignerScreen() {
             }
             if (output == "roll") {
                 Text("Tamaño de la etiqueta (mm)", fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LabelSize.presets.forEach { sz ->
                         com.vitrinapos.ui.components.FlatFilterChip(
                             selected = opts.widthMm == sz.w && opts.heightMm == sz.h,
@@ -452,7 +451,7 @@ private fun CustomSizeDialog(w0: Float, h0: Float, onDismiss: () -> Unit, onSave
     val hv = h.replace(',', '.').toFloatOrNull()
     val wErr = if (wv == null || wv < LabelLimits.MIN_W || wv > LabelLimits.MAX_W) "Entre ${LabelLimits.MIN_W.toInt()} y ${LabelLimits.MAX_W.toInt()} mm" else null
     val hErr = if (hv == null || hv < LabelLimits.MIN_H || hv > LabelLimits.MAX_H) "Entre ${LabelLimits.MIN_H.toInt()} y ${LabelLimits.MAX_H.toInt()} mm" else null
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Tamaño de la etiqueta") },
         text = {
@@ -464,7 +463,7 @@ private fun CustomSizeDialog(w0: Float, h0: Float, onDismiss: () -> Unit, onSave
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(wv!!, hv!!) }, enabled = wErr == null && hErr == null) { Text("Usar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { onSave(wv!!, hv!!) }, enabled = wErr == null && hErr == null) { Text("Usar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -487,7 +486,7 @@ fun LabelPromptDialog(productId: Long) {
         if (dontAsk) app.scope.launch { runCatching { app.repo.updateSettings { it.copy(labelAskOnSave = false) } } }
         app.labelPrompt = null
     }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = ::close,
         icon = { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Producto guardado") },

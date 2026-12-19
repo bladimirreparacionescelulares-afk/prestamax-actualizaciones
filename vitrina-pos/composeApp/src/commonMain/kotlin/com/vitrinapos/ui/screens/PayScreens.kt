@@ -2,11 +2,9 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,6 +32,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ============================================================================
 // Cobros en línea: conectar Azul o CardNET (o la práctica), qué se cobra y lo cobrado
@@ -91,7 +91,7 @@ fun PayOnlineScreen() {
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 900.dp
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (cloud == null && !PayPreview.on) {
                     AppCard(color = ex.warnSoft) {
                         Text("Los cobros en línea funcionan con la nube", fontWeight = FontWeight.Bold)
@@ -381,11 +381,11 @@ private fun ConnectDialog(provider: String, current: Payments.Account?, onDismis
     var error by remember { mutableStateOf<String?>(null) }
     // Al cambiar solo el ambiente se pueden dejar las claves vacías (se usan las que ya estaban).
     val ok = ((current != null && fields.all { values[it.key].isNullOrBlank() }) || fields.all { !values[it.key].isNullOrBlank() }) && (!isPaypal || rateCents in 1_00..1000_00)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (current != null) "Claves de ${Payments.providerName(provider)}" else "Conectar ${Payments.providerName(provider)}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text((if (isPaypal) "Necesitas una cuenta PayPal Business. En developer.paypal.com → Apps & Credentials creas una app y copias el Client ID y el Secret."
                     else "Estos datos te los da ${Payments.providerName(provider)} al afiliarte al cobro por internet.") + " Se guardan cifrados en tu nube y no se vuelven a mostrar." +
                     (if (current != null) " Deja los campos vacíos para cambiar solo el ambiente." else ""), fontSize = 13.sp, color = AppTheme.extra.muted)
@@ -422,7 +422,7 @@ private fun ConnectDialog(provider: String, current: Payments.Account?, onDismis
             }
         },
         confirmButton = {
-            Button(enabled = ok && !busy, onClick = {
+            com.vitrinapos.ui.components.EnterButton(enabled = ok && !busy, onClick = {
                 busy = true; error = null
                 scope.launch {
                     runCatching {
@@ -473,7 +473,7 @@ fun PaymentsReceivedScreen() {
             if (Payments.linksOn(s) && (app.graph.cloud != null || PayPreview.on)) Button(onClick = { newLink = PayLinkDraft(Payments.TO_SALE, concept = "Venta a distancia") },
                 shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text(if (phoneW) "+ Enlace" else "Nuevo enlace") }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Todos") })
             FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Depósitos") })
             FlatFilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Enlaces" + if (waiting > 0) " · $waiting esperando" else "") })
@@ -483,7 +483,7 @@ fun PaymentsReceivedScreen() {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 860.dp
             SideEffect { phoneW = maxWidth < 600.dp }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (tab == 2) { LinksList(links, wide, now) { newLink = it } } else
                 if (shown.isEmpty()) AppCard {
                     Text(if (list.isEmpty()) "Todavía no hay cobros en línea." else "No hay cobros aquí.", fontWeight = FontWeight.SemiBold)
@@ -574,7 +574,7 @@ private fun RefundDialog(p: Payment, onDismiss: () -> Unit) {
     val scope = rememberSafeScope()
     var note by remember { mutableStateOf("") }
     val practice = p.provider == Payments.PRACTICE
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Devolver ${Money.format(p.amount, app.settings.currencySymbol)} a ${p.clientName}") },
         text = {
@@ -658,7 +658,7 @@ fun PayLinkDialog(draft: PayLinkDraft, onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = {
             Column {
@@ -667,7 +667,7 @@ fun PayLinkDialog(draft: PayLinkDraft, onDismiss: () -> Unit) {
             }
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (provider == null) {
                     Text("Los enlaces de pago están apagados. Enciéndelos en Más → Cobros en línea.", color = ex.warn, fontSize = 14.sp)
                     return@Column
@@ -682,7 +682,7 @@ fun PayLinkDialog(draft: PayLinkDraft, onDismiss: () -> Unit) {
                 }
                 if (!all) MoneyInput(other, { other = it }, "Monto a cobrar", error = if (over) "Pasa de ${Money.format(draft.max!!, sym)}" else null)
                 TextInput(concept, { concept = it.take(120) }, "Por qué le cobras (lo ve el cliente)")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Vence en", color = ex.muted, fontSize = 13.sp)
                     listOf(1, 3, 7, 15).forEach { d -> FlatFilterChip(selected = days == d, onClick = { days = d }, label = { Text(if (d == 1) "1 día" else "$d días") }) }
                 }

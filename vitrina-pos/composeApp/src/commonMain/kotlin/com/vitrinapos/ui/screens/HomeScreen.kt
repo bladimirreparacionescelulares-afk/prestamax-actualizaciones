@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.People
@@ -69,6 +67,8 @@ import com.vitrinapos.ui.components.StockPill
 import com.vitrinapos.ui.theme.AppTheme
 import androidx.compose.foundation.border
 import kotlin.math.roundToInt
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 data class DayStats(val total: Long, val count: Int, val profit: Long)
 
@@ -110,7 +110,7 @@ fun HomeScreen() {
                 ScreenHeader(s.businessName, subtitle = hello) {
                     SquareIconButton(Icons.Rounded.Settings, "Configuración") { app.open(Screen.Settings) }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 10.dp, bottom = 6.dp),
+                Row(Modifier.fillMaxWidth().touchHorizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 10.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BranchPill()
                     NetworkPill(onClick = onNet)
@@ -118,7 +118,7 @@ fun HomeScreen() {
             }
         }
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             OfflineBanner()

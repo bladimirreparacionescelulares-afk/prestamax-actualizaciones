@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
@@ -69,6 +68,7 @@ import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Importar y exportar productos (2.9b) =================
 
@@ -404,7 +404,7 @@ private fun ImportDone(r: com.vitrinapos.data.Repository.ImportResult, wide: Boo
     }
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line),
         modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().touchVerticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(8.dp))
@@ -510,7 +510,7 @@ fun ExportProductsScreen() {
     }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Exportar productos", subtitle = "El mismo formato que se importa: lo editas en Excel y lo vuelves a subir", onBack = { app.back() })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).widthIn(max = 820.dp).align(Alignment.CenterHorizontally).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).widthIn(max = 820.dp).align(Alignment.CenterHorizontally).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Section("Qué productos") {
                 ChipsRow {
                     PolicyChip("Todos · ${"%,d".format(active.size)}", which == "all") { which = "all" }

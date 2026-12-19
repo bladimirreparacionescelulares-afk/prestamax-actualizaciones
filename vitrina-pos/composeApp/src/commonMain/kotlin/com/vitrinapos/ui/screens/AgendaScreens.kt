@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,13 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -83,6 +80,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Centro de masajes, fase B: agenda y terapeutas =================
 
@@ -151,7 +150,7 @@ fun AgendaScreen() {
                         fontSize = 13.sp, fontWeight = if (week == w) FontWeight.Bold else FontWeight.Normal, color = if (week == w) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 }
             }
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.weight(1f).touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.vitrinapos.ui.components.FlatFilterChip(selected = who == null, onClick = { who = null }, label = { Text("Todos") }, shape = RoundedCornerShape(10.dp))
                 therapists.forEach { t -> com.vitrinapos.ui.components.FlatFilterChip(selected = who == t, onClick = { who = if (who == t) null else t }, label = { Text(t) }, shape = RoundedCornerShape(10.dp)) }
             }
@@ -183,7 +182,7 @@ fun AgendaScreen() {
                         EmptyState(Icons.Rounded.CalendarMonth, "Sin citas", "Toca + para agendar. Con un paquete, al terminar la cita se usa la sesión y sale su ticket.")
                     } else {
                         Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 720.dp).align(Alignment.TopCenter),
+                            Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 720.dp).align(Alignment.TopCenter),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             var last = -1L
@@ -264,7 +263,7 @@ private fun AgendaGrid(
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Box(Modifier.weight(1f).fillMaxWidth().touchVerticalScroll(rememberScrollState())) {
             Column {
                 hours.forEach { h ->
                     Row(Modifier.height(rowH).fillMaxWidth().border(0.5.dp, AppTheme.extra.muted.copy(alpha = 0.15f))) {
@@ -349,7 +348,7 @@ private fun AgendaSidePanel(modifier: Modifier) {
     val uses by app.repo.recentSessionUses.collectAsState()
     val t by produceState<com.vitrinapos.data.SpaToday?>(null, version, uses) { value = app.repo.spaToday() }
     val x = t ?: return
-    Column(modifier.verticalScroll(rememberScrollState()).padding(end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.touchVerticalScroll(rememberScrollState()).padding(end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AppCard(Modifier.weight(1f)) {
                 Text("Citas hoy", fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -441,7 +440,7 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
             TextButton(enabled = ok, onClick = ::save) { Text("Guardar") }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SectionTitle("Cliente")
@@ -462,7 +461,7 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
             SectionTitle("Servicio")
             if (packs.isNotEmpty()) {
                 Text("Paquetes del cliente", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     packs.forEach { p ->
                         com.vitrinapos.ui.components.FlatFilterChip(selected = pack == p.id, onClick = { pack = p.id; productId = p.productId; service = p.name; minutesIn(p.name)?.let { minutes = it } },
                             label = { Text("${p.name} · quedan ${p.sessions - p.used}") }, shape = RoundedCornerShape(10.dp))
@@ -470,14 +469,14 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
                 }
             }
             Text(if (packs.isNotEmpty()) "O un servicio suelto (se cobra al terminar)" else "Servicio (se cobra al terminar)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 services.filter { it.sessions == 0L }.forEach { p ->
                     com.vitrinapos.ui.components.FlatFilterChip(selected = pack == null && productId == p.id, onClick = { pack = null; productId = p.id; service = p.name; minutesIn(p.name)?.let { minutes = it } },
                         label = { Text("${p.name} · ${Money.format(p.price, app.settings.currencySymbol)}") }, shape = RoundedCornerShape(10.dp))
                 }
             }
             SectionTitle("Cuándo")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (0..6).forEach { i ->
                     val d = Time.addDays(Time.startOfDay(), i)
                     com.vitrinapos.ui.components.FlatFilterChip(selected = date == d, onClick = { date = d }, label = { Text(when (i) { 0 -> "Hoy"; 1 -> "Mañana"; else -> "${Time.weekday(d).take(3)} ${Time.shortDate(d)}" }) }, shape = RoundedCornerShape(10.dp))
@@ -485,15 +484,15 @@ fun AppointmentFormScreen(id: Long?, clientId: Long?, packageId: Long?, day: Lon
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextInput(time, { time = it }, "Hora (ej. 2:30 pm)", Modifier.weight(1f), error = if (parsed == null) "Escribe la hora como 10:00 o 2:30 pm" else null)
-                Row(Modifier.weight(1.4f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1.4f).touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(30, 45, 60, 90, 120).forEach { m -> com.vitrinapos.ui.components.FlatFilterChip(selected = minutes == m, onClick = { minutes = m }, label = { Text("$m min") }, shape = RoundedCornerShape(10.dp)) }
                 }
             }
             SectionTitle("Terapeuta y cabina")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 app.repo.therapists().forEach { t -> com.vitrinapos.ui.components.FlatFilterChip(selected = therapist == t.name, onClick = { therapist = if (therapist == t.name) "" else t.name }, label = { Text(t.name) }, shape = RoundedCornerShape(10.dp)) }
             }
-            if (rooms.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (rooms.isNotEmpty()) Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 rooms.forEach { r -> com.vitrinapos.ui.components.FlatFilterChip(selected = room == r, onClick = { room = if (room == r) "" else r }, label = { Text(r) }, shape = RoundedCornerShape(10.dp)) }
             }
             TextInput(note, { note = it }, "Nota (opcional)")
@@ -554,7 +553,7 @@ fun AppointmentDetailScreen(id: Long) {
         val x = a ?: return@Column
         val (fg, bg) = apptColors(x.status)
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppCard {
@@ -686,11 +685,11 @@ fun TherapistsSection() {
                 addAll(list.ifEmpty { users.filter { it.active == 1L }.map { Therapist(it.name, 0) } })
             }
         }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { edit = false },
             title = { Text("Terapeutas y comisión") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("La comisión es el % del valor de cada sesión que da (del paquete, su precio entre las sesiones).", fontSize = 12.sp, color = AppTheme.extra.muted)
                     rows.forEachIndexed { i, t ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -706,7 +705,7 @@ fun TherapistsSection() {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                com.vitrinapos.ui.components.EnterButton(onClick = {
                     scope.launch { app.repo.updateSettings { it.copy(spaTherapists = Therapists.format(rows)) }; edit = false; app.toast("Terapeutas guardados") }
                 }) { Text("Guardar") }
             },

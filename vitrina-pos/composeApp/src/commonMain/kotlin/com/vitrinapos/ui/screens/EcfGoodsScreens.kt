@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,12 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -101,6 +98,8 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // =====================================================================================================================
 // Entrar mercancía desde la factura del suplidor (61): Facturas recibidas con su columna "Inventario", la pantalla para
@@ -228,11 +227,11 @@ fun ReceivedInvoicesScreen() {
                 Segments(segments, filter, { filter = it })
             } else ScreenHeader("Facturas recibidas", subtitle = "De tus suplidores · e-CF", onBack = { app.back() })
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).widthIn(max = if (wide) 1200.dp else 720.dp).align(Alignment.CenterHorizontally)
+                Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).widthIn(max = if (wide) 1200.dp else 720.dp).align(Alignment.CenterHorizontally)
                     .padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (!wide) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!wide) Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("all" to "Todas", "pending" to "Sin entrar · ${pending.size}", "answer" to "Por aprobar · ${toAnswer.size}").forEach { (k, t) ->
                         com.vitrinapos.ui.components.FlatFilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(t, fontSize = 12.5.sp, maxLines = 1, softWrap = false) })
                     }
@@ -333,7 +332,7 @@ fun EcfExpenseDialog(r: EcfReceived, onDone: () -> Unit) {
     val text = remember(r.xml) { r.issuerName + " " + Receptor.readDetail(r.xml)?.items?.joinToString(" ") { it.name }.orEmpty() }
     var cat by remember { mutableStateOf(Accounting.suggest(text, emptyList(), cats) ?: "") }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text("Es un gasto, no mercancía") },
         text = {
@@ -346,7 +345,7 @@ fun EcfExpenseDialog(r: EcfReceived, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(enabled = cat.isNotBlank() && !busy, onClick = {
+            com.vitrinapos.ui.components.EnterButton(enabled = cat.isNotBlank() && !busy, onClick = {
                 busy = true
                 scope.launch {
                     runCatching { app.repo.markEcfExpense(r.id, cat) }.onSuccess { app.toast("Marcada como gasto · $cat"); onDone() }
@@ -475,7 +474,7 @@ fun EcfGoodsScreen(id: Long) {
             val nextNumber = remember(app.repo.purchases.value.size) { (app.repo.purchases.value.maxOfOrNull { it.number } ?: 0) + 1 }
             val warnDgii = r.dgiiCheck == "PENDING" || r.dgiiCheck == "FAILED"
             if (wide) Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).widthIn(max = 1240.dp).align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).widthIn(max = 1240.dp).align(Alignment.CenterHorizontally).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (warnDgii) DgiiWarning(r)
@@ -523,7 +522,7 @@ fun EcfGoodsScreen(id: Long) {
                     ls.indices.sortedBy { i -> val l = ls[i]; when { l.kind == EcfEntry.Kind.SIMILAR -> 0; l.packQty == null -> 1; l.kind == EcfEntry.Kind.NEW -> 3; l.kind == EcfEntry.Kind.SKIP -> 4; else -> 2 } }
                 }
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).widthIn(max = 720.dp).align(Alignment.CenterHorizontally).padding(horizontal = 14.dp).padding(bottom = 16.dp),
+                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).widthIn(max = 720.dp).align(Alignment.CenterHorizontally).padding(horizontal = 14.dp).padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     AppCard(padding = PaddingValues(14.dp)) {
@@ -916,10 +915,10 @@ private fun PaymentCard(payment: String, dueAt: Long, locked: Boolean, modifier:
 private fun ChooserHost(wide: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     if (wide) Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.background, modifier = Modifier.width(560.dp).heightIn(max = 820.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+            Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
     } else Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
@@ -1009,11 +1008,11 @@ private fun NewProductDialog(n: EcfNewProduct, l: EcfEntry.Line, categories: Lis
     val business = app.settings.taxRate
     var choice by remember { mutableStateOf(Itbis.choiceOf(n.taxable, n.rate, business)) }
     var unit by remember { mutableStateOf(n.unit) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Producto nuevo") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("La factura dice: ${l.item.name.uppercase()}", fontSize = 13.sp, color = AppTheme.extra.muted)
                 TextInput(name, { name = it.take(80) }, "Nombre *")
                 TextInput(code, { code = it.trim().take(40) }, "Código de barras", placeholder = "Vacío: se asigna uno para su etiqueta")
@@ -1023,14 +1022,14 @@ private fun NewProductDialog(n: EcfNewProduct, l: EcfEntry.Line, categories: Lis
                     Itbis.Choice.entries.forEach { c -> com.vitrinapos.ui.components.FlatFilterChip(selected = choice == c, onClick = { choice = c }, label = { Text(c.title) }, shape = RoundedCornerShape(10.dp)) }
                 }
                 Text("Se vende por", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("und", "lb", "kg", "lt", "gal").forEach { u -> com.vitrinapos.ui.components.FlatFilterChip(selected = unit == u, onClick = { unit = u }, label = { Text(com.vitrinapos.data.Scale.unitName(u)) }, shape = RoundedCornerShape(10.dp)) }
                 }
                 TextButton(onClick = onChoose) { Text("Mejor elijo uno que ya tengo") }
             }
         },
         confirmButton = {
-            Button(enabled = name.isNotBlank(), onClick = {
+            com.vitrinapos.ui.components.EnterButton(enabled = name.isNotBlank(), onClick = {
                 val (taxable, rate) = Itbis.draftOf(choice)
                 onSave(n.copy(name = name.trim(), code = code.trim(), categoryId = cat?.id, taxable = taxable, rate = Itbis.stored(rate.takeIf { taxable }, business), unit = unit))
             }) { Text("Listo") }
@@ -1046,13 +1045,13 @@ private fun PackDialog(l: EcfEntry.Line, onDismiss: () -> Unit, onSave: (String,
     var qty by remember { mutableStateOf(l.packQty?.fmtQty() ?: "") }
     var keepIt by remember { mutableStateOf(true) }
     val q = qty.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("¿Cuántas unidades trae?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(l.item.name.uppercase(), fontWeight = FontWeight.Bold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Unidad", "Caja", "Fardo", "Paquete", "Docena", "Saco").forEach { p ->
                         com.vitrinapos.ui.components.FlatFilterChip(selected = name == p, onClick = { name = p; if (p == "Unidad") qty = "1"; if (p == "Docena") qty = "12" }, label = { Text(p) }, shape = RoundedCornerShape(10.dp))
                     }
@@ -1065,14 +1064,14 @@ private fun PackDialog(l: EcfEntry.Line, onDismiss: () -> Unit, onSave: (String,
                 }
             }
         },
-        confirmButton = { Button(enabled = q != null, onClick = { onSave(name, q ?: 1.0, keepIt) }) { Text("Listo") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterButton(enabled = q != null, onClick = { onSave(name, q ?: 1.0, keepIt) }) { Text("Listo") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
 
 @Composable
 private fun DueDialog(issued: Long, dueAt: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("¿Cuándo vence?") },
         text = {
@@ -1149,7 +1148,7 @@ private fun DoneView(d: Done, supplier: String) {
     val sym = app.settings.currencySymbol
     val ex = AppTheme.extra
     val (ifg, ibg) = infoColors()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState())) {
         Column(Modifier.widthIn(max = 520.dp).align(Alignment.CenterHorizontally).padding(horizontal = 16.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF2FB463)), contentAlignment = Alignment.Center) {

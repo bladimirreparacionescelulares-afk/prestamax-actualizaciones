@@ -126,6 +126,19 @@ class DesktopPlatform : Platform {
     private val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows")
 
     /**
+     * Windows dice si hay pantalla táctil: SM_DIGITIZER (94) con NID_INTEGRATED_TOUCH (1) o NID_EXTERNAL_TOUCH (2), o
+     * SM_MAXIMUMTOUCHES (95) mayor que cero. En la Mac y Linux, no (se puede encender a mano en Más).
+     */
+    private val touchScreen: Boolean by lazy {
+        if (!isWindows) false else runCatching {
+            val u = com.sun.jna.platform.win32.User32.INSTANCE
+            (u.GetSystemMetrics(94) and 0x3) != 0 || u.GetSystemMetrics(95) > 0
+        }.getOrDefault(false)
+    }
+
+    override fun hasTouchScreen(): Boolean = touchScreen
+
+    /**
      * Impresoras de esta computadora: las instaladas en el sistema (Windows o la Mac) y, en la Mac, también las USB
      * directas (sin instalarlas). Las de red se buscan aparte ("Buscar en la red").
      */

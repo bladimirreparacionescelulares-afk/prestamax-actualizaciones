@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -46,7 +44,6 @@ import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import com.vitrinapos.ui.components.Pill
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +67,8 @@ import com.vitrinapos.data.BusinessType
 import com.vitrinapos.data.Money
 import com.vitrinapos.net.PublicPlan
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /** Un paso del asistente para crear la cuenta: título y lo que se eligió (o qué falta). */
 data class WizardStep(val title: String, val detail: String)
@@ -119,13 +118,13 @@ fun WizardFrame(
                 Text("Funciona en celular, Windows y Mac. Si se va el internet, sigues vendiendo.", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 28.dp).widthIn(max = 1100.dp)) {
+                Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 36.dp, vertical = 28.dp).widthIn(max = 1100.dp)) {
                     if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver") }
                     content(true)
                 }
             }
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 10.dp)) {
                     IconButton(onClick = { onBack?.invoke() }, enabled = onBack != null, modifier = Modifier.offset(x = (-12).dp)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Volver")
@@ -459,11 +458,11 @@ fun ComparePlansDialog(plans: List<PublicPlan>, annual: Boolean, onDismiss: () -
         "Usuarios" to { p -> if (p.maxUsers <= 0) "Sin límite" else "${p.maxUsers}" },
         "Sucursales" to { p -> if (p.maxBranches <= 0) "Sin límite" else "${p.maxBranches}" },
     ) + modules.map { m -> (FEATURES[m] ?: m) to { p: PublicPlan -> if (m in p.modules) "✓" else "—" } }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Comparar planes") },
         text = {
-            Column(Modifier.horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
+            Column(Modifier.touchHorizontalScroll(rememberScrollState()).touchVerticalScroll(rememberScrollState())) {
                 Row { Spacer(Modifier.width(150.dp)); plans.forEach { Text(it.name, Modifier.width(96.dp), fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center) } }
                 rows.forEach { (label, value) ->
                     HorizontalDivider(color = ex.line, modifier = Modifier.padding(vertical = 6.dp))
@@ -479,7 +478,7 @@ fun ComparePlansDialog(plans: List<PublicPlan>, annual: Boolean, onDismiss: () -
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
 

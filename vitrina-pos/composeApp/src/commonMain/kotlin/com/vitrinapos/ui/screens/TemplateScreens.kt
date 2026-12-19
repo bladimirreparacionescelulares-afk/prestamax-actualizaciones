@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -32,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudOff
@@ -126,6 +123,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Catálogo listo para tu negocio (plantillas) y Poner precios =================
 
@@ -184,7 +184,7 @@ internal fun KindPicker(title: String, sub: String, exclude: List<String>, avail
         Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
         Text(sub, fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
         SearchBox(query, { query = it }, "Buscar: licorería, ropa, panadería…", Modifier.fillMaxWidth())
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (options.isEmpty()) Text(if (query.isBlank()) "Ya tienes todas las listas en pantalla." else "No hay una lista con “${query.trim()}”. Usa Escanear y crear para tus productos.", color = AppTheme.extra.muted, fontSize = 13.5.sp, modifier = Modifier.padding(vertical = 8.dp))
             options.chunked(cols).forEach { row ->
                 Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -350,7 +350,7 @@ fun SetPricesScreen() {
             Column(Modifier.fillMaxSize().widthIn(max = 1100.dp).align(Alignment.TopCenter).padding(horizontal = 16.dp)) {
                 if (set == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return@Column }
                 val chips: @Composable (Modifier) -> Unit = { m ->
-                    Row(m.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(m.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("all" to "Todos · ${list.size}", "missing" to "Faltan · ${list.size - done}", "done" to "Con tu precio · $done").forEach { (k, l) ->
                             com.vitrinapos.ui.components.FlatFilterChip(filter == k, { filter = k }, { Text(l) })
                         }
@@ -374,7 +374,7 @@ fun SetPricesScreen() {
                     com.vitrinapos.ui.components.EmptyState(Icons.Rounded.Check, "No hay productos por poner precio", "Aquí salen los productos que cargaste de una plantilla y los que tienen el precio en 0.")
                     return@Column
                 }
-                LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+                TouchLazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
                     groups.forEach { (cat, items) ->
                         item(key = "h:$cat") {
                             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -57,6 +55,7 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Regalía pascual =================
 
@@ -86,7 +85,7 @@ fun BonusTab(wide: Boolean) {
     fun f(c: Long) = Money.format(c, sym)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppCard(color = AppTheme.extra.warn.copy(alpha = 0.12f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,11 +225,11 @@ private fun BonusDialog(r: Bonus.Row, year: Int, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val (amount, capped) = Bonus.amount(yearSalary ?: 0, r.commissions, s.minWage)
     fun f(c: Long) = Money.format(c, sym)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Regalía de ${r.name.substringBefore(' ')}") },
         text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.touchVerticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
                     Text(if (r.hiredAt > 0) "Entró el ${Time.date(r.hiredAt)} → ${months(r.months)} meses trabajados en $year" else "Sin fecha de entrada: se cuentan los 12 meses", fontSize = 13.sp)
                     Text("${f(r.salary)} × ${months(r.months)} = ${f(r.yearSalary)} de salario en el año", fontSize = 13.sp)

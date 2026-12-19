@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -54,6 +53,7 @@ import com.vitrinapos.AppState
 import com.vitrinapos.data.MinVersion
 import com.vitrinapos.data.Time
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // Versión mínima obligatoria: el aviso antes de la fecha, la pantalla de después y la franja de "Solo ver".
 
@@ -92,7 +92,7 @@ fun MinVersionDialog(app: AppState) {
             shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(16.dp).widthIn(max = 420.dp).fillMaxWidth(),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BadgeIcon(Icons.Rounded.SystemUpdate, ex.warn, ex.warnSoft)
                 Text("Actualiza Vitrina POS", fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 Text(
@@ -135,7 +135,7 @@ fun UpdateRequiredScreen(app: AppState) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
+                Modifier.widthIn(max = 440.dp).fillMaxWidth().touchVerticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 BadgeIcon(Icons.Rounded.Block, ex.danger, ex.dangerSoft)

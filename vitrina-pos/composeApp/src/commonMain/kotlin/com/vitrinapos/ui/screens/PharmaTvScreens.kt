@@ -4,13 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -55,6 +52,9 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import java.io.File
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 /**
  * Lo que se edita antes de tocar "Guardar" (los videos y fotos se guardan al momento). La farmacia usa sus opciones de
@@ -272,7 +272,7 @@ fun PharmaTvScreen(preview: CustomerTv.Link? = null, previewDesktop: Boolean? = 
                 ) { Text("Guardar", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                 if (dirty) TextButton(onClick = { draft = saved }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Deshacer los cambios") }
             }
-            if (wide) Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            if (wide) Row(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     kinds(); if (draft.pharmacy) { open(); design(); videos() } else { design(); cardsSide() }
@@ -281,7 +281,7 @@ fun PharmaTvScreen(preview: CustomerTv.Link? = null, previewDesktop: Boolean? = 
                     if (draft.pharmacy) pharmacySide() else { open(); videos() }
                     saveBtn()
                 }
-            } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            } else Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 kinds()
                 if (draft.pharmacy) { open(); design(); videos(); pharmacySide() } else { design(); cardsSide(); open(); videos() }
@@ -330,7 +330,7 @@ private fun Title(text: String) {
 @Composable
 private fun KindChips(selected: String, onPick: (String) -> Unit) {
     val ex = AppTheme.extra
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CustomerTv.kinds.forEach { k ->
             val on = k.key == selected
             Surface(
@@ -903,7 +903,7 @@ private fun ProductsPicker(title: String, sub: String, selected: List<Long>, max
             modifier = Modifier.padding(horizontal = 20.dp))
         SearchBox(q, { q = it }, "Buscar por nombre o código", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         val list = products.filter { it.matches(q) }.sortedByDescending { it.id in chosen }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TouchLazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(list, key = { it.id }) { p ->
                 val on = p.id in chosen
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {

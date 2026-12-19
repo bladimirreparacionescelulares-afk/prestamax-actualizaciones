@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +56,8 @@ import com.vitrinapos.ui.components.matches
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
+import com.vitrinapos.ui.components.TouchLazyRow
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Actividad =================
 
@@ -75,16 +75,16 @@ fun ActivityScreen() {
     val shown = list.filter { who == null || it.userName.ifBlank { "Sin usuario" } == who }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Actividad", subtitle = "Cambios de precio, permisos, caja, anulaciones y borrados", onBack = { app.back() })
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val names = listOf("Hoy", "7 días", "30 días")
             items(names.size) { i -> CategoryChip(names[i], range == i) { range = i } }
         }
-        if (people.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (people.size > 1) TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { CategoryChip("Todos", who == null) { who = null } }
             items(people.size) { i -> CategoryChip(people[i], who == people[i]) { who = if (who == people[i]) null else people[i] } }
         }
         if (shown.isEmpty()) EmptyState(Icons.Rounded.History, "Sin actividad", "Aquí queda anotado quién cambia precios, permisos, la caja, anula ventas o borra registros.")
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var lastDay = -1L
             shown.forEach { a ->
                 val day = Time.startOfDay(a.createdAt)
@@ -131,7 +131,7 @@ fun MergeProductsScreen(productId: Long) {
     val avg = if (units > 0) (all.sumOf { it.stock.coerceAtLeast(0.0) * it.cost } / units).roundToLong() else keep.cost
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Unir productos", subtitle = "Quedan como uno solo; el historial se conserva", onBack = { app.back() })
-        LazyColumn(
+        TouchLazyColumn(
             Modifier.weight(1f).fillMaxWidth().widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

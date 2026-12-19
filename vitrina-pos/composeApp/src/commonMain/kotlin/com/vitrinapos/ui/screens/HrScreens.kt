@@ -3,14 +3,12 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,6 +51,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Recursos Humanos =================
 // Empleados (con o sin entrada al programa), su ficha, permisos y vacaciones, préstamos, aumentos, documentos y volantes.
@@ -159,7 +159,7 @@ internal fun PillTabs(tabs: List<Pair<Int, String>>, selected: Int, modifier: Mo
     if (wrap) {
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { tabs.forEach { (i, t) -> one(i, t) } }
-    } else Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { tabs.forEach { (i, t) -> one(i, t) } }
+    } else Row(modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { tabs.forEach { (i, t) -> one(i, t) } }
 }
 
 // ---------- Campos de la ficha (como en la maqueta: la etiqueta arriba y el campo pequeño) ----------
@@ -294,7 +294,7 @@ fun HrEmployeesTab(wide: Boolean) {
     val active = staff.filter { it.active == 1L }
     val people = (if (showInactive) staff else active).filter { q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) || it.jobTitle.contains(q.trim(), ignoreCase = true) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Las cifras de arriba.
             val out = active.mapNotNull { u -> Hr.leaveOn(u.id, leaves, td)?.takeIf { it.kind != Hr.PERSONAL }?.let { u to it } }
             val bdays = active.mapNotNull { u -> Hr.birthdayDay(u)?.takeIf { it.first == td.monthNumber }?.let { u to it.second } }.sortedBy { it.second }
@@ -445,7 +445,7 @@ fun EmployeeFormScreen(id: Long?) {
             GreenButton(if (saving) "Guardando…" else "Guardar", enabled = !saving) { save() }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
                 SectionHead("DATOS PERSONALES")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(58.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).clickable(enabled = !photoBusy) { if (picker.canTakePhoto) picker.takePhoto() else picker.pickFromGallery() },
@@ -591,7 +591,7 @@ fun EmployeeFileScreen(id: Long, startTab: Int = 0) {
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { app.open(Screen.EmployeeForm(id)) }.padding(8.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Initials(u, 56.dp)
@@ -819,7 +819,7 @@ fun LeavesTab(wide: Boolean) {
     val pending = leaves.filter { it.status == Hr.REQUESTED }
     val inMonth = leaves.filter { it.status == Hr.APPROVED && it.toDay >= month.toString() && it.fromDay <= LocalDate(month.year, month.monthNumber, last).toString() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { month = month.plus(DatePeriod(months = -1)) }) { Text("‹", fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                 Text((if (wide) "Permisos y vacaciones · " else "") + monthsLong[month.monthNumber - 1].let { if (wide) it else it.replaceFirstChar { c -> c.uppercase() } } + if (month.year != td.year) " ${month.year}" else "",
@@ -966,11 +966,11 @@ fun LeaveDialog(fixedUser: Long?, request: Boolean, onDone: () -> Unit) {
     val a = parseDate(fromT); val b = parseDate(toT)
     val days = if (a != null && b != null && b >= a && u != null) Hr.leaveDays(a, b, WorkSchedule.parse(u.schedule)) else 0
     val bal = u?.let { Hr.vacationBalance(it.hiredAt, leaves.filter { l -> l.userId == it.id }) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (request) "Pedir vacaciones o permiso" else "Dar permiso", fontWeight = FontWeight.ExtraBold) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (fixedUser == null && !request) SelectField("Empleado", u?.name.orEmpty(), people.map { it.name }, Modifier.fillMaxWidth()) { n -> who = people.firstOrNull { it.name == n }?.id }
                 else u?.let { Text(it.name, fontWeight = FontWeight.Bold) }
                 Seg(listOf(Hr.VACATION to "Vacaciones", Hr.SICK to "Licencia", Hr.PERSONAL to "Personal"), kind) { kind = it; if (it != Hr.PERSONAL) half = false }
@@ -991,9 +991,9 @@ fun LeaveDialog(fixedUser: Long?, request: Boolean, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = {
-                val id = who ?: return@Button
-                if (busy || a == null || b == null) return@Button
+            com.vitrinapos.ui.components.EnterButton(onClick = {
+                val id = who ?: return@EnterButton
+                if (busy || a == null || b == null) return@EnterButton
                 busy = true
                 scope.launch {
                     runCatching { app.repo.saveLeave(id, kind, a, b, days.coerceAtLeast(1), half, note, request) }
@@ -1021,7 +1021,7 @@ fun MyLeaveScreen() {
         val mine = leaves.filter { it.userId == u.id }
         val bal = Hr.vacationBalance(u.hiredAt, mine)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Stat("Vacaciones", if (bal.entitled > 0) "${bal.left} días" else "—", if (bal.entitled > 0) "te quedan de ${bal.entitled}" else bal.nextFrom?.let { "desde el ${dayText(it)}" } ?: "falta tu fecha de entrada", modifier = Modifier.weight(1f))
                     Stat("Por aprobar", mine.count { it.status == Hr.REQUESTED }.toString(), "pedidos", Hr.Tone.WARN, Modifier.weight(1f))
@@ -1049,7 +1049,7 @@ fun LoansTab(wide: Boolean) {
     LaunchedEffect(Unit) { if (HrPreview.dialog == "prestamo") HrPreview.dialog = null }
     val open = list.filter { it.amount > it.paidBack }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Stat("Te deben", Money.format(open.sumOf { it.amount - it.paidBack }, sym).substringBefore('.'), "${open.size} ${if (open.size == 1) "préstamo o avance" else "préstamos y avances"}", Hr.Tone.WARN, Modifier.weight(1f))
@@ -1131,11 +1131,11 @@ fun LoanDialog(fixedUser: Long?, onDone: () -> Unit) {
     val n = cuotas.toIntOrNull() ?: 0
     val each = if (n > 0) Hr.installmentOf(total, n.toLong()) else 0L
     val per = when (u?.payFreq) { Hr.WEEKLY -> "semana"; Bonus.MONTHLY -> "mes"; else -> "quincena" }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Préstamo" + (u?.let { " a ${it.name.substringBefore(' ')}" } ?: ""), fontWeight = FontWeight.ExtraBold) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (fixedUser == null) SelectField("Empleado", u?.name.orEmpty(), people.map { it.name }, Modifier.fillMaxWidth()) { nm -> who = people.firstOrNull { it.name == nm }?.id }
                 Two({ m -> Field("Monto", amount, { amount = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(12) }, m, "0.00", KeyboardType.Decimal, bold = true, prefix = sym) },
                     { m -> Field("Cuotas", cuotas, { cuotas = it.filter(Char::isDigit).take(2) }, m, "6", KeyboardType.Number) })
@@ -1183,7 +1183,7 @@ private fun RepayDialog(a: Advance, onDone: () -> Unit) {
     var bank by remember { mutableStateOf(banks.firstOrNull()?.id) }
     var busy by remember { mutableStateOf(false) }
     val v = Money.parse(amount) ?: 0L
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Abonar o saldar", fontWeight = FontWeight.ExtraBold) },
         text = {
@@ -1198,8 +1198,8 @@ private fun RepayDialog(a: Advance, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = {
-                if (busy) return@Button
+            com.vitrinapos.ui.components.EnterButton(onClick = {
+                if (busy) return@EnterButton
                 busy = true
                 scope.launch {
                     runCatching { app.repo.repayAdvance(a.id, v, where == "caja", if (where == "banco") bank?.let { PayFrom(it) } else null) }
@@ -1225,7 +1225,7 @@ private fun RaiseDialog(u: AppUser, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val v = Money.parse(amount) ?: 0L
     val d = parseDate(day)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Aumento a ${u.name.substringBefore(' ')}", fontWeight = FontWeight.ExtraBold) },
         text = {
@@ -1262,11 +1262,11 @@ private fun OvertimeDialog(u: AppUser, list: List<com.vitrinapos.db.HrOvertime>,
     val d = parseDate(day)
     val min = ((hours.replace(',', '.').toDoubleOrNull() ?: 0.0) * 60).toInt()
     val r = PayrollRates.parse(app.settings.payrollRates)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Horas extras", fontWeight = FontWeight.ExtraBold) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Las del ponchado se cuentan solas. Aquí anotas las que no salen ahí.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                 if (app.hrStaff()) {
                     Two({ m -> Field("Día", day, { day = dateInput(it) }, m, "dd/mm/aaaa", KeyboardType.Number) },
@@ -1287,8 +1287,8 @@ private fun OvertimeDialog(u: AppUser, list: List<com.vitrinapos.db.HrOvertime>,
             }
         },
         confirmButton = {
-            if (app.hrStaff()) Button(onClick = {
-                if (busy || d == null) return@Button
+            if (app.hrStaff()) com.vitrinapos.ui.components.EnterButton(onClick = {
+                if (busy || d == null) return@EnterButton
                 busy = true
                 scope.launch { runCatching { app.repo.saveOvertime(u.id, d, min, note) }.onSuccess { app.toast("Horas extras anotadas"); hours = ""; note = "" }.onFailure { app.toast(it.message ?: "No se pudo") }; busy = false }
             }, enabled = !busy && d != null && min > 0, shape = RoundedCornerShape(12.dp)) { Text("Anotar") }
@@ -1317,7 +1317,7 @@ private fun DocDialog(u: AppUser, onDone: () -> Unit) {
         if (temp == null) { busy = false; return@rememberImagePicker }
         scope.launch { val f = runCatching { app.repo.importHrFile(temp, pdf = false) }.getOrNull(); temp.delete(); add(f) }
     }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Agregar documento", fontWeight = FontWeight.ExtraBold) },
         text = {
@@ -1383,10 +1383,10 @@ fun PayslipCard(slip: Hr.Payslip, sym: String, modifier: Modifier = Modifier) {
 private fun PayslipViewDialog(l: PayLine, from: Long, to: Long, paidAt: Long?, u: AppUser, onDone: () -> Unit) {
     val app = LocalAppState.current
     val slip = Hr.payslip(l, from, to, PayrollRates.parse(app.settings.payrollRates), u, paidAt != null)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PayslipCard(slip, app.settings.currencySymbol, Modifier.fillMaxWidth())
                 SendPayslipButtons(l, from, to, paidAt, u)
             }
@@ -1425,11 +1425,11 @@ fun SendPayslipButtons(l: PayLine, from: Long, to: Long, paidAt: Long?, u: AppUs
 fun SendPayslipsDialog(lines: List<PayLine>, from: Long, to: Long, paidAt: Long, onDone: () -> Unit) {
     val app = LocalAppState.current
     val people = app.repo.users.collectAsState().value.associateBy { it.id }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Enviar los volantes", fontWeight = FontWeight.ExtraBold) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val mail = lines.count { people[it.userId]?.email?.isNotBlank() == true }
                 if (app.graph.cloud != null && mail > 0) Text("$mail ${if (mail == 1) "empleado lo recibe" else "empleados lo reciben"} por correo, solo. A los demás, envíaselo por WhatsApp:", fontSize = 13.sp, color = AppTheme.extra.muted)
                 else Text("Envíale a cada uno su volante por WhatsApp o en PDF:", fontSize = 13.sp, color = AppTheme.extra.muted)
@@ -1439,7 +1439,7 @@ fun SendPayslipsDialog(lines: List<PayLine>, from: Long, to: Long, paidAt: Long,
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text("Listo") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDone) { Text("Listo") } },
     )
 }
 

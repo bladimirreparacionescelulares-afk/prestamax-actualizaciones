@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +51,8 @@ import com.vitrinapos.print.Ticket
 import com.vitrinapos.ui.components.BarcodeImage
 import com.vitrinapos.ui.components.QrCodeImage
 import com.vitrinapos.ui.components.monoImage
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /**
  * Vista previa del ticket, igual a como sale impreso: las mismas líneas que recibe la impresora, la letra grande al
@@ -160,7 +160,7 @@ fun TicketPreview(ticket: Ticket, modifier: Modifier = Modifier, logo: MonoBitma
                 }
             }
         }
-        if (zoom > 1.01f) Box(Modifier.horizontalScroll(rememberScrollState())) { paper() } else paper()
+        if (zoom > 1.01f) Box(Modifier.touchHorizontalScroll(rememberScrollState())) { paper() } else paper()
     }
 }
 
@@ -193,7 +193,7 @@ fun TicketPreviewCard(
                 Spacer(Modifier.height(12.dp))
                 Box(
                     Modifier.weight(1f, fill = false).padding(horizontal = 10.dp).fillMaxWidth()
-                        .background(Color.White, RoundedCornerShape(8.dp)).verticalScroll(rememberScrollState()),
+                        .background(Color.White, RoundedCornerShape(8.dp)).touchVerticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     TicketPreview(ticket, Modifier.padding(horizontal = 8.dp, vertical = 14.dp), logo, zoomable = true, maxScale = 1.3f)

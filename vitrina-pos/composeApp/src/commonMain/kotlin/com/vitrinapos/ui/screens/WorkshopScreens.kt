@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Build
@@ -30,7 +29,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +95,7 @@ import com.vitrinapos.ui.components.matches
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Quien ve los costos (y la ganancia): el dueño, el administrador, "Reportes y ganancias" o "Cambiar costos". */
 @Composable
@@ -129,7 +128,7 @@ fun AskPriceSheet(p: Product, button: String, onDismiss: () -> Unit, askCost: Bo
     AdaptiveSheet(onDismiss = onDismiss, width = 480.dp, maxHeight = 620.dp, tag = "precio-al-vender") {
         SheetTitle(p.fullName, onDismiss)
         Spacer(Modifier.height(8.dp))
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (label != null) TextInput(detail, { detail = it }, label, accent = MaterialTheme.colorScheme.primary, placeholder = "Ej.: Samsung A15 · 356789…")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (seeCost) MoneyInput(cost, { cost = it; touched = true }, "Te costó", Modifier.weight(1f))
@@ -152,7 +151,7 @@ fun AskPriceSheet(p: Product, button: String, onDismiss: () -> Unit, askCost: Bo
             }
         }
         Spacer(Modifier.height(12.dp))
-        Button(
+        com.vitrinapos.ui.components.EnterButton(
             onClick = { onConfirm(price ?: 0, if (seeCost) (cost ?: 0) else p.cost, detail) },
             enabled = (price ?: 0) > 0 && (cost ?: 0) >= 0,
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
@@ -356,7 +355,7 @@ fun RepairPartSheet(r: RepairOrder, products: List<Product>, onDismiss: () -> Un
         SearchBox(q, { q = it }, "Buscar o escanear la pieza", Modifier.fillMaxWidth(), trailingExtra = scanner?.let { sc ->
             { IconButton(onClick = sc) { Icon(Icons.Rounded.QrCodeScanner, "Escanear", tint = MaterialTheme.colorScheme.primary) } }
         })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             if (list.isEmpty()) Text("No hay piezas con ese nombre.", color = AppTheme.extra.muted, modifier = Modifier.padding(vertical = 12.dp))
             list.forEachIndexed { i, p ->
                 if (i > 0) Divider()
@@ -403,9 +402,9 @@ fun RepairPartSheet(r: RepairOrder, products: List<Product>, onDismiss: () -> Un
             Switch(free, { free = it })
         }
         Spacer(Modifier.height(8.dp))
-        Button(
+        com.vitrinapos.ui.components.EnterButton(
             onClick = {
-                val p = chosen ?: return@Button
+                val p = chosen ?: return@EnterButton
                 busy = true
                 scope.launch {
                     try {
@@ -446,7 +445,7 @@ fun RepairServiceSheet(r: RepairOrder, products: List<Product>, onDismiss: () ->
         SheetTitle("Servicio", onDismiss, subtitle = "Liberaciones, servicios de páginas, trabajos de otro taller…")
         Spacer(Modifier.height(8.dp))
         SearchBox(q, { q = it }, "Buscar el servicio", Modifier.fillMaxWidth())
-        Column(Modifier.weight(1f, fill = false).heightIn(min = 120.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+        Column(Modifier.weight(1f, fill = false).heightIn(min = 120.dp).touchVerticalScroll(rememberScrollState()).padding(top = 6.dp)) {
             val list = services.filter { it.matches(q) }
             if (list.isEmpty()) Text(
                 if (services.isEmpty()) "Todavía no tienes servicios. Créalos en Productos → Nuevo → Servicio." else "No hay servicios con ese nombre.",
@@ -524,7 +523,7 @@ fun RepairLaborDialog(r: RepairOrder, lines: List<RepairLine>, onDismiss: () -> 
     val sym = LocalAppState.current.settings.currencySymbol
     val auto = RepairCharge.of(r.estimate, null, lines).labor
     var amount by remember { mutableStateOf<Long?>(r.labor) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Mano de obra") },
         text = {
@@ -536,7 +535,7 @@ fun RepairLaborDialog(r: RepairOrder, lines: List<RepairLine>, onDismiss: () -> 
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(amount) }) { Text("Guardar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { onSave(amount) }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -560,7 +559,7 @@ fun WorkshopReportScreen() {
         // Computadora: los equipos entregados a la izquierda y las piezas y la ganancia a la derecha.
         val wide = maxWidth >= 900.dp
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Column(Modifier.widthIn(max = if (wide) 1180.dp else 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {

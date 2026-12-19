@@ -3,7 +3,6 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.BarChart
@@ -93,6 +91,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Caja y bancos (Fase 1) =================
 
@@ -187,7 +187,7 @@ fun BanksScreen(wide: Boolean) {
             } else if (canBanks) TextButton(onClick = { creating = true }) { Text("+ Cuenta", fontWeight = FontWeight.Bold) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = if (wide) 1180.dp else 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -453,7 +453,7 @@ fun BankAccountScreen(id: Long) {
             if (account != null) IconButton(onClick = { editing = true }) { Icon(Icons.Rounded.Edit, "Cambiar la cuenta") }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppCard {
@@ -580,9 +580,9 @@ fun DepositCashDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
     }
     val left = (inCash ?: 0) - (amount ?: 0)
     Sheet(onDismiss, footer = {
-        Button(
+        com.vitrinapos.ui.components.EnterButton(
             onClick = {
-                val a = account ?: return@Button
+                val a = account ?: return@EnterButton
                 busy = true
                 scope.launch {
                     runCatching { app.repo.depositCash(a.id, amount ?: 0, doc) }
@@ -621,9 +621,9 @@ fun MoveMoneyDialog(fromId: Long?, onDismiss: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val have = ov?.accounts?.firstOrNull { it.id == from?.id }?.balance
     Sheet(onDismiss, footer = {
-        Button(
+        com.vitrinapos.ui.components.EnterButton(
             onClick = {
-                val f = from ?: return@Button; val t = to ?: return@Button
+                val f = from ?: return@EnterButton; val t = to ?: return@EnterButton
                 busy = true
                 scope.launch {
                     runCatching { app.repo.moveMoney(f.id, t.id, amount ?: 0, note) }
@@ -663,7 +663,7 @@ fun BankAccountDialog(account: BankAccount?, onDismiss: () -> Unit, onDone: () -
     var default by remember { mutableStateOf(account?.isDefault == 1L || (account == null && app.repo.bankAccounts.value.none { it.kind == Banks.BANK && it.active == 1L })) }
     var busy by remember { mutableStateOf(false) }
     Sheet(onDismiss, footer = {
-        Button(
+        com.vitrinapos.ui.components.EnterButton(
             onClick = {
                 busy = true
                 scope.launch {
@@ -680,7 +680,7 @@ fun BankAccountDialog(account: BankAccount?, onDismiss: () -> Unit, onDone: () -
         Text(if (account == null) "Nueva cuenta de banco" else "Cambiar la cuenta", style = MaterialTheme.typography.titleLarge)
         TextInput(name, { name = it }, if (kind == Banks.CARDS) "Nombre" else "Banco *", placeholder = "Banco Popular, Banreservas, BHD…")
         if (kind == Banks.BANK) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Popular", "Banreservas", "BHD", "Scotiabank", "Santa Cruz").forEach { b ->
                     FlatFilterChip(selected = name.trim().equals(b, true) || name.trim().equals("Banco $b", true), onClick = { name = if (b == "Popular") "Banco Popular" else b }, label = { Text(b, fontSize = 12.sp) })
                 }
@@ -717,7 +717,7 @@ fun TransferMissingDialog(c: TransferCheck, onDismiss: () -> Unit, onDone: () ->
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     var note by remember { mutableStateOf("") }
     val withClient = c.clientName.isNotBlank() && c.clientName != "Consumidor final"
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("¿No llegó la transferencia?") },
         text = {
@@ -750,7 +750,7 @@ private fun TransferResolveDialog(c: TransferCheck, onDismiss: () -> Unit, onDon
     val sym = app.settings.currencySymbol
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     var note by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Resolver transferencia") },
         text = {

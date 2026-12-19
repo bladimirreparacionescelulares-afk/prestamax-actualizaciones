@@ -6,13 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
@@ -51,7 +49,6 @@ import com.vitrinapos.data.WashStatus
 import com.vitrinapos.data.Washes
 import com.vitrinapos.data.whatsappNumber
 import com.vitrinapos.data.fmtQty
-import androidx.compose.foundation.horizontalScroll
 import com.vitrinapos.db.Client
 import com.vitrinapos.db.Product
 import com.vitrinapos.db.WashTicket
@@ -72,6 +69,9 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ============================================================================
 // Piezas comunes del lavadero
@@ -165,7 +165,7 @@ private fun StartWashDialog(app: AppState, t: WashTicket, board: List<WashTicket
     val busyWashers = board.filter { it.id != t.id && it.status == WashStatus.WASHING }.map { it.washer }.toSet()
     var bay by remember { mutableStateOf(t.bay.toInt().takeIf { it > 0 } ?: (1..s.washBays).firstOrNull { it !in busyBays } ?: 1) }
     var washer by remember { mutableStateOf(t.washer.ifBlank { washers.firstOrNull { it !in busyWashers } ?: washers.firstOrNull() ?: "" }) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Empezar a lavar ${Washes.turn(t.number)}") },
         text = {
@@ -186,7 +186,7 @@ private fun StartWashDialog(app: AppState, t: WashTicket, board: List<WashTicket
             }
         },
         confirmButton = {
-            Button(onClick = {
+            com.vitrinapos.ui.components.EnterButton(onClick = {
                 scope.launch {
                     runCatching { app.repo.setWashStatus(t.id, WashStatus.WASHING, bay, washer) }
                         .onSuccess { onDone() }.onFailure { app.toast(it.message ?: "No se pudo cambiar") }
@@ -269,7 +269,7 @@ fun WashHomeScreen() {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 900.dp
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${Time.greeting()}, ${app.user?.name?.substringBefore(' ') ?: ""}".trimEnd(',', ' '), style = if (wide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -487,7 +487,7 @@ fun WashBoardScreen() {
                                 Text("${list.size}$extra", fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp, vertical = 2.dp))
                             }
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp)) {
+                            TouchLazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp)) {
                                 items(list, key = { it.id }) { card(it) }
                             }
                         }
@@ -496,14 +496,14 @@ fun WashBoardScreen() {
             } else {
                 var tab by remember { mutableStateOf(WashStatus.QUEUE) }
                 Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         stages.forEach { st ->
                             FlatFilterChip(selected = tab == st, onClick = { tab = st }, label = { Text("${when (st) { WashStatus.QUEUE -> "En cola"; WashStatus.WASHING -> "Lavando"; WashStatus.DETAIL -> "Detalles"; else -> "Listos" }} · ${open.count { it.status == st }}") })
                         }
                     }
                     val list = open.filter { it.status == tab }.sortedBy { it.createdAt }
                     if (list.isEmpty()) Text("Nada en “${WashStatus.label(tab)}”.", color = ex.muted, modifier = Modifier.padding(24.dp))
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(14.dp)) {
+                    TouchLazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(14.dp)) {
                         items(list, key = { it.id }) { card(it) }
                     }
                 }
@@ -702,7 +702,7 @@ fun WashTicketFormScreen(id: Long?, plateArg: String) {
             Text(turnLabel, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp))
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp)
                 .widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -904,7 +904,7 @@ fun WashTicketDetailScreen(id: Long) {
         onDismiss = { cancel = false }, destructive = true)
     if (tipOpen) {
         var tip by remember { mutableStateOf<Long?>(x.tip.takeIf { it > 0 }) }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { tipOpen = false },
             title = { Text("Propina para ${x.washer}") },
             text = {
@@ -914,7 +914,7 @@ fun WashTicketDetailScreen(id: Long) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                com.vitrinapos.ui.components.EnterButton(onClick = {
                     tipOpen = false
                     scope.launch { runCatching { app.repo.setWashTip(x.id, tip ?: 0) }.onSuccess { app.toast("Propina anotada") }.onFailure { app.toast(it.message ?: "No se pudo") } }
                 }) { Text("Guardar") }
@@ -949,7 +949,7 @@ fun WashTicketDetailScreen(id: Long) {
             }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 16.dp)
                 .widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1081,7 +1081,7 @@ fun WashServicesScreen() {
             }
             return@Column
         }
-        LazyColumn(Modifier.weight(1f).widthIn(max = 900.dp).align(Alignment.CenterHorizontally), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TouchLazyColumn(Modifier.weight(1f).widthIn(max = 900.dp).align(Alignment.CenterHorizontally), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(services, key = { it.id }) { p ->
                 val w = WashPrices.parse(p.washPrices) ?: WashPrices()
                 AppCard(Modifier.fillMaxWidth(), onClick = { editing = p }) {
@@ -1130,11 +1130,11 @@ private fun WashServiceDialog(app: AppState, p: Product?, onDone: () -> Unit) {
     if (delete && p != null) ConfirmDialog("Quitar “${p.name}”", "Ya no saldrá al crear turnos. Las ventas de antes no cambian.", "Quitar",
         onConfirm = { delete = false; scope.launch { runCatching { app.repo.deleteProduct(p.id) }.onSuccess { onDone() }.onFailure { app.toast(it.message ?: "No se pudo") } } },
         onDismiss = { delete = false }, destructive = true)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (p == null) "Nuevo servicio" else "Editar servicio") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextInput(name, { name = it }, "Nombre del servicio")
                 TextInput(minutes, { minutes = it.filter(Char::isDigit).take(3) }, "Minutos que tarda", keyboard = KeyboardType.Number)
                 Text("Precio por tamaño (deja en blanco el que no aplica: usa el de carro)", fontSize = 13.sp, color = AppTheme.extra.muted)
@@ -1162,7 +1162,7 @@ private fun WashServiceDialog(app: AppState, p: Product?, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(enabled = ok && !busy, onClick = {
+            com.vitrinapos.ui.components.EnterButton(enabled = ok && !busy, onClick = {
                 busy = true
                 val base = prices[VehicleType.CARRO] ?: 0
                 val map = prices.mapNotNull { (k, v) -> v?.takeIf { it > 0 }?.let { k.name to it } }.toMap()
@@ -1225,7 +1225,7 @@ fun WashSetupScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Bahías y lavadores", subtitle = "Prepara tu lavadero", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1304,7 +1304,7 @@ fun WashScanDialog(app: AppState) {
         scope.launch { if (app.openWashByCode(c)) app.washScanOpen = false else { app.platform.scanFeedback(false); app.toast("No se encontró ese ticket ni esa placa hoy") } }
     }
     val camera = com.vitrinapos.platform.rememberBarcodeScanner { go(it) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { app.washScanOpen = false },
         icon = { Icon(Icons.Rounded.QrCodeScanner, null) },
         title = { Text("Escanear ticket") },
@@ -1323,7 +1323,7 @@ fun WashScanDialog(app: AppState) {
                 }
             }
         },
-        confirmButton = { Button(onClick = { go(code) }, enabled = code.isNotBlank()) { Text("Buscar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterButton(onClick = { go(code) }, enabled = code.isNotBlank()) { Text("Buscar") } },
         dismissButton = { TextButton(onClick = { app.washScanOpen = false }) { Text("Cerrar") } },
     )
 }
@@ -1351,7 +1351,7 @@ fun SpaHomeScreen() {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 900.dp
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(if (wide) 24.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${Time.greeting()}, ${app.user?.name?.substringBefore(' ') ?: ""}".trimEnd(',', ' '), style = if (wide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -1421,7 +1421,7 @@ private fun WashPhotos(app: AppState, x: WashTicket) {
         }
     }
     big?.let { name ->
-        AlertDialog(onDismissRequest = { big = null }, confirmButton = { TextButton(onClick = { big = null }) { Text("Cerrar") } },
+        com.vitrinapos.ui.components.AppAlertDialog(onDismissRequest = { big = null }, confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { big = null }) { Text("Cerrar") } },
             dismissButton = { TextButton(onClick = {
                 big = null
                 scope.launch { runCatching { app.repo.setWashPhotos(x.id, photos - name) }.onFailure { app.toast(it.message ?: "No se pudo") } }

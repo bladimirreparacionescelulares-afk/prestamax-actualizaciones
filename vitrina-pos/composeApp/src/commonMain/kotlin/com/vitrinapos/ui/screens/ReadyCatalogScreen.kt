@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -71,7 +69,6 @@ import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Soap
 import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -156,6 +153,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Catálogo listo (2.ª versión): marcar, completar y pasar =================
 
@@ -564,7 +563,7 @@ fun LoadTemplateScreen(preset: String? = null) {
                                 Icon(Icons.Rounded.QrCodeScanner, "Escanear con la cámara", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
-                        Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(top = 8.dp).touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                             Pill("Por pasar", tab == Tab.PENDING) { tab = Tab.PENDING }
                             Pill("Ya los tengo", tab == Tab.HAVE) { tab = Tab.HAVE }
                             Pill("Todos", tab == Tab.ALL) { tab = Tab.ALL }
@@ -626,7 +625,7 @@ fun LoadTemplateScreen(preset: String? = null) {
     }
     // El código escaneado no está en la lista: ¿es del primer marcado que no tiene código?
     scanAsk?.let { (code, l) ->
-        AlertDialog(onDismissRequest = { scanAsk = null },
+        com.vitrinapos.ui.components.AppAlertDialog(onDismissRequest = { scanAsk = null },
             title = { Text("Ese código no está en la lista") },
             text = { Text("¿El código $code es de ${l.item.name}? Es el primero que marcaste sin código.") },
             confirmButton = {
@@ -773,7 +772,7 @@ private fun RowsList(
             modifier = Modifier.padding(16.dp))
         return
     }
-    LazyColumn(state = state, modifier = Modifier.fillMaxSize().testTag("lista-catalogo"), contentPadding = PaddingValues(bottom = if (wide) 8.dp else 12.dp)) {
+    TouchLazyColumn(state = state, modifier = Modifier.fillMaxSize().testTag("lista-catalogo"), contentPadding = PaddingValues(bottom = if (wide) 8.dp else 12.dp)) {
         entries.forEach { e ->
             when (e) {
                 is Entry.Head -> if (wide) stickyHeader(key = "h:${e.section}", contentType = "h") {

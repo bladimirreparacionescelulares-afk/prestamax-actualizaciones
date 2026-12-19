@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +57,7 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Liquidación de un empleado (prestaciones) =================
 
@@ -243,7 +242,7 @@ fun SeveranceScreen(userId: Long) {
                 )
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 640.dp)).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 640.dp)).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { form(Modifier.weight(1f)); result(Modifier.weight(1.25f)) }
                     else { form(Modifier.fillMaxWidth()); result(Modifier.fillMaxWidth()) }
@@ -330,11 +329,11 @@ private fun PaySeveranceDialog(sv: Severance, onDone: (Boolean) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     // Por fuera: "Transferencia" queda como banco (sin cuenta en Vitrina), como antes; "Otro", otro.
     val source = when (choice.kind) { PayChoice.CASH -> Gov.CASH; PayChoice.BANK -> Gov.BANK; else -> if (choice.otherMethod == "Otro") Gov.OTHER else Gov.BANK }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { onDone(false) },
         title = { Text("Pagar y dar de baja") },
         text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${sv.name} · ${Severances.label(sv.reason)}")
                 Text("Total a pagar: ${Money.format(sv.net, app.settings.currencySymbol)}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 PayFromPicker(sv.net, choice, { choice = it }, title = "¿De dónde sale el dinero?", otherLabel = "Por fuera de Vitrina",

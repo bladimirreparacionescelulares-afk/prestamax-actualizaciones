@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -80,6 +79,7 @@ import com.vitrinapos.ui.components.UserAvatar
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Usuarios (con su ficha de empleado) =================
 
@@ -120,7 +120,7 @@ fun UsersScreen() {
                 val sel = users.firstOrNull { it.id == picked } ?: users.first()
                 Row(Modifier.weight(1f).padding(horizontal = 16.dp).padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(
-                        Modifier.width(320.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                        Modifier.width(320.dp).fillMaxHeight().touchVerticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         AppCard(padding = PaddingValues(8.dp)) {
@@ -135,7 +135,7 @@ fun UsersScreen() {
                 }
             } else {
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                         .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -244,17 +244,17 @@ private fun UserDetailBody(id: Long, modifier: Modifier, wide: Boolean) {
     val u = users.firstOrNull { it.id == id } ?: return
     if (wide) {
         Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ProfileCard(app, u, wide = true)
             }
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AccessSection(app, u, users)
             }
         }
     } else {
         Box(modifier, contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                Modifier.widthIn(max = 720.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ProfileCard(app, u, wide = false)
@@ -589,7 +589,7 @@ private fun UserActiveSection(app: AppState, u: AppUser) {
 @Composable
 internal fun DeactivateUserDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val ex = AppTheme.extra
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("¿Desactivar a $name?") },
         text = {

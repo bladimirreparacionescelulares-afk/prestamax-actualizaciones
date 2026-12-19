@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Storefront
@@ -65,6 +64,7 @@ import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Primera vez que se abre la app: datos básicos del negocio. */
 @Composable
@@ -150,7 +150,7 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
         )
     } else if (chosen == null) EntryFrame {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -233,11 +233,11 @@ fun LoginScreen(users: List<com.vitrinapos.db.AppUser>) {
         )
     }
     punchResult?.let { msg ->
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { punchResult = null },
             title = { Text("Ponchado") },
             text = { Text(msg, fontSize = 16.sp) },
-            confirmButton = { androidx.compose.material3.Button(onClick = { punchResult = null }, shape = RoundedCornerShape(12.dp)) { Text("Listo") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterButton(onClick = { punchResult = null }, shape = RoundedCornerShape(12.dp)) { Text("Listo") } },
         )
         // Se cierra solo para el siguiente empleado.
         androidx.compose.runtime.LaunchedEffect(msg) { kotlinx.coroutines.delay(6_000); punchResult = null }

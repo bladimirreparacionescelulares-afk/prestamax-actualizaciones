@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -93,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.AppState
 import com.vitrinapos.Screen
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /**
  * Espacio de trabajo de un módulo (Lavadero, Masajes): el módulo tiene su propio menú siempre a la vista y el menú
@@ -242,7 +242,7 @@ fun ModuleSideBar(app: AppState, ws: Workspace, phone: Boolean = false) {
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
         Spacer(Modifier.height(8.dp))
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             // Las transferencias por confirmar (número de "Caja y bancos"): al cambiar, se vuelve a dibujar el menú.
             app.repo.pendingTransfers.collectAsState().value
             moduleItems(ws).filter { (it.screen == null || app.allows(it.screen)) && it.visible(app) && (closed || it.section != "ADMINISTRACIÓN" && it.screen !in ADMIN_SCREENS) }.forEach { item ->

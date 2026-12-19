@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -74,6 +73,7 @@ import com.vitrinapos.ui.components.matches
 import com.vitrinapos.ui.theme.AppTheme
 import com.vitrinapos.ui.typingField
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 /**
  * El producto elegido en "No conozco este código" entra a la venta como si se hubiera escaneado. Con [save] (y permiso
@@ -238,7 +238,7 @@ fun UnknownCodeDialog(code: String, askFirst: Product? = null, whichFirst: Produ
             Text(if (products.isEmpty()) "Aún no tienes productos." else "No hay ninguno con ese nombre.",
                 fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(vertical = 12.dp))
         } else {
-            LazyColumn(
+            TouchLazyColumn(
                 Modifier.fillMaxWidth().then(if (phone) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = 320.dp))
                     .clip(RoundedCornerShape(14.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp)).testTag("codigo-lista"),
             ) {

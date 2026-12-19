@@ -25,15 +25,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -90,6 +87,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.TouchLazyVerticalGrid
 
 // ================= Báscula conectada a la caja: cualquier conexión y venta por peso rápida =================
 
@@ -266,7 +265,7 @@ fun PesablesSection(wide: Boolean, products: List<Product>) {
                     Text("Pesables", fontWeight = FontWeight.Bold, fontSize = 19.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { all = false }) { Text("Cerrar") }
                 }
-                LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.heightIn(max = 520.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                TouchLazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.heightIn(max = 520.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(list, key = { it.id }) { p -> PesableTile(p, app.qtyInCart(p.id) > 0) { all = false; app.tapProduct(p) } }
                 }
@@ -375,7 +374,7 @@ fun WeighDialog() {
                     modifier = Modifier.weight(1f).height(48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text(if (ui.tare > 0) "Sin tara" else "Tara", fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
-                Button(onClick = { add() }, enabled = canAdd, shape = shape, modifier = Modifier.weight(1f).height(48.dp).then(Modifier.testTag("pesar-agregar")), contentPadding = PaddingValues(horizontal = 6.dp),
+                com.vitrinapos.ui.components.EnterButton(onClick = { add() }, enabled = canAdd, shape = shape, modifier = Modifier.weight(1f).height(48.dp).then(Modifier.testTag("pesar-agregar")), contentPadding = PaddingValues(horizontal = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                     Text("Agregar", fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
@@ -444,7 +443,7 @@ fun TypeWeightDialog() {
     val unit = app.settings.liveScaleUnit
     var text by remember { mutableStateOf("") }
     val w = Weigh.typed(text)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { app.typingWeight = false },
         title = { Text("Escribir el peso") },
         text = {
@@ -454,7 +453,7 @@ fun TypeWeightDialog() {
                 Text("Después toca el producto (o escanea su código) y entra con este peso.", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         },
-        confirmButton = { Button(onClick = { app.typedWeight = w; app.typingWeight = false }, enabled = w != null, shape = RoundedCornerShape(12.dp)) { Text("Usar este peso") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterButton(onClick = { app.typedWeight = w; app.typingWeight = false }, enabled = w != null, shape = RoundedCornerShape(12.dp)) { Text("Usar este peso") } },
         dismissButton = { TextButton(onClick = { app.typingWeight = false }) { Text("Cancelar") } },
     )
 }
@@ -795,12 +794,12 @@ fun ScaleDeviceScreen() {
         BoxWithConstraints(Modifier.weight(1f)) {
             if (maxWidth >= 900.dp) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Connection(); Brand() }
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Live() }
+                    Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Connection(); Brand() }
+                    Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Live() }
                 }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    Column(Modifier.widthIn(max = 620.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                    Column(Modifier.widthIn(max = 620.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
                         Connection(); Brand(); Spacer(Modifier.height(14.dp)); Live()
                     }
                 }

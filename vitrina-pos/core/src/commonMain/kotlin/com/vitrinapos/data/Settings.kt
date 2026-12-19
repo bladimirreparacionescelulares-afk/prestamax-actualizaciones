@@ -330,6 +330,11 @@ data class AppSettings(
     val themeMode: String = "SYSTEM",
     /** Vista de los productos en Vender de este equipo (2.6): GRID (cuadrícula con fotos) o LIST (lista). */
     val posView: String = "GRID",
+    /**
+     * Pantalla táctil de esta computadora: AUTO (si Windows dice que tiene), ON u OFF. Encendido, arrastrar con el dedo
+     * (o con el mouse) desliza las listas y los menús.
+     */
+    val touchMode: String = "AUTO",
 ) {
     val labelPrinter: com.vitrinapos.labels.LabelPrinterConfig
         get() = com.vitrinapos.labels.LabelPrinterConfig(
@@ -562,6 +567,7 @@ data class AppSettings(
         "labelOffY" to labelOffY.toString(),
         "themeMode" to themeMode,
         "posView" to posView,
+        "touchMode" to touchMode,
     )
 
     companion object {
@@ -587,7 +593,7 @@ data class AppSettings(
             "labelTemplate", "labelW", "labelH", "labelShowName", "labelShowPrice", "labelShowCode", "labelShowStore",
             "labelOutput", "labelSheet", "labelAskOnSave",
             "labelPrinterId", "labelPrinterName", "labelPrinterLink", "labelLanguage", "labelDpi", "labelGap", "labelDarkness", "labelOffX", "labelOffY",
-            "themeMode", "posView",
+            "themeMode", "posView", "touchMode",
             "liveScaleOn", "liveScalePort", "liveScalePortName", "liveScaleProto", "liveScaleBaud", "liveScaleFormat", "liveScaleUnit", "liveScaleDecimals",
             "liveScaleLink", "liveScaleNet", "liveScaleTare", "liveScaleBar", "liveScaleTv",
             // Báscula de etiquetas: mandar sola al cambiar un precio y las letras del nombre que caben en su etiqueta.
@@ -820,6 +826,7 @@ data class AppSettings(
                 labelOffY = m["labelOffY"]?.toFloatOrNull() ?: d.labelOffY,
                 themeMode = m["themeMode"]?.takeIf { it in setOf("SYSTEM", "LIGHT", "DARK") } ?: d.themeMode,
                 posView = m["posView"]?.takeIf { it in setOf("GRID", "LIST") } ?: d.posView,
+                touchMode = m["touchMode"]?.takeIf { it in setOf("AUTO", "ON", "OFF") } ?: d.touchMode,
             )
         }
     }

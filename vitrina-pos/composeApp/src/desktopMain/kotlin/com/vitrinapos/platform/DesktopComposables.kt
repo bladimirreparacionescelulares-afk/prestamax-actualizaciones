@@ -77,7 +77,8 @@ actual fun rememberFileExchange(): FileExchange = remember {
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
-    // En escritorio se vuelve con el botón de la pantalla o con la tecla Esc (ver main.kt).
+    // En escritorio se vuelve con el botón de la pantalla. Esc cierra las ventanas que salen encima (DialogKeys), no las
+    // pantallas completas: en una ficha a medio llenar no se pierde lo escrito por un Esc.
 }
 
 actual val scannerUsesCamera: Boolean = false

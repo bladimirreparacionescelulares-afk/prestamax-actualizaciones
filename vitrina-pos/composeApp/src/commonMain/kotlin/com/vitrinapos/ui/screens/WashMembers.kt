@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CardMembership
@@ -51,7 +50,8 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.foundation.horizontalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /** Lo que dice un plan en una línea por renglón (para la tarjeta). */
 private fun planLines(app: AppState, p: WashPlan, services: List<Product>): List<String> = buildList {
@@ -89,7 +89,7 @@ fun WashPlansScreen() {
             }
             return@Column
         }
-        FlowRow(Modifier.verticalScroll(rememberScrollState()).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(Modifier.touchVerticalScroll(rememberScrollState()).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             plans.forEach { p ->
                 val plan = WashPlan.parse(p.washPlan) ?: return@forEach
                 val count = members.count { it.productId == p.id && WashMembers.state(it, Time.now()) != WashMembers.CANCELLED && it.paidUntil >= Time.now() }
@@ -155,11 +155,11 @@ private fun WashPlanDialog(app: AppState, p: Product?, services: List<Product>, 
     if (delete && p != null) ConfirmDialog("Quitar “${p.name}”", "Ya no se podrá vender. Los socios que ya lo tienen lo siguen usando hasta que venza.", "Quitar",
         onConfirm = { delete = false; scope.launch { runCatching { app.repo.deleteProduct(p.id) }.onSuccess { onDone() }.onFailure { app.toast(it.message ?: "No se pudo") } } },
         onDismiss = { delete = false }, destructive = true)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (p == null) "Nuevo plan" else "Editar · ${p.name}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TextInput(name, { name = it }, "Nombre (por ejemplo, Club Oro)")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlatFilterChip(selected = monthly, onClick = { monthly = true }, label = { Text("Membresía mensual") })
@@ -202,7 +202,7 @@ private fun WashPlanDialog(app: AppState, p: Product?, services: List<Product>, 
             }
         },
         confirmButton = {
-            Button(enabled = ok && !busy, onClick = {
+            com.vitrinapos.ui.components.EnterButton(enabled = ok && !busy, onClick = {
                 busy = true
                 val plan = WashPlan(monthly, if (unlimited && monthly) 0 else washes.toIntOrNull() ?: 0, chosen.toList(), sizes.toList(), plates, perDay, monthly && rollover, days)
                 scope.launch {
@@ -275,7 +275,7 @@ fun WashMembersScreen() {
                 }
                 return@Column
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 1100.dp).align(Alignment.CenterHorizontally),
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 1100.dp).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val ok = live.count { WashMembers.state(it, now) in setOf("OK", "SOON") }
@@ -287,7 +287,7 @@ fun WashMembersScreen() {
                     ).forEach { (k, v, c) -> AppCard(Modifier.widthIn(min = 160.dp)) { Text(k, fontSize = 12.sp, color = ex.muted); Text(v, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c) } }
                 }
                 val due = live.filter { WashMembers.state(it, now) in setOf("SOON", "EXPIRED") }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlatFilterChip(selected = filter == "live", onClick = { filter = "live" }, label = { Text("Activas") })
                     FlatFilterChip(selected = filter == "due", onClick = { filter = "due" }, label = { Text("Por renovar y vencidas" + if (due.isNotEmpty()) " · ${due.size}" else "") })
                     FlatFilterChip(selected = filter == "all", onClick = { filter = "all" }, label = { Text("Todas") })
@@ -390,11 +390,11 @@ private fun SellPlanDialog(app: AppState, plans: List<Product>, renew: WashMembe
     if (pickClient) ClientPickerDialog(clients, onPick = { c -> if (c != null) client = c; pickClient = false },
         onNew = { pickClient = false; onDone(); app.open(Screen.ClientForm(null)) }, onDismiss = { pickClient = false })
     val ok = client != null && plan != null && plates.any { Washes.plate(it).length >= 3 }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (renew != null) "Renovar · ${renew.clientName}" else "Vender plan") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Cliente", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 OutlinedButton(onClick = { pickClient = true }, enabled = renew == null, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(client?.let { "${it.name} · ${it.phone}" } ?: "Elegir cliente", maxLines = 1)
@@ -445,11 +445,11 @@ internal fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
     if (cancel) ConfirmDialog("Cancelar la membresía de ${m.clientName}", "Ya no se podrá usar. Lo pagado no se devuelve aquí (si hace falta, anula la venta).", "Cancelar membresía",
         onConfirm = { cancel = false; scope.launch { runCatching { app.repo.cancelWashMember(m.id) }.onSuccess { onDone() }.onFailure { app.toast(it.message ?: "No se pudo") } } },
         onDismiss = { cancel = false }, destructive = true)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text(m.clientName) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${m.planName} · ${if (m.monthly == 1L) "mensual" else "paquete"}", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { WashMembers.platesOf(m).forEach { PlateTag(it) } }
                 Text(if (m.washes > 0) "Usó ${m.used} de ${m.washes} lavados${if (m.monthly == 1L) " de este mes" else ""}" else "Lavados ilimitados · usó ${m.used}")
@@ -474,6 +474,6 @@ internal fun MemberDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text("Cerrar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDone) { Text("Cerrar") } },
     )
 }

@@ -30,22 +30,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.datetime.plus
 import kotlinx.datetime.minus
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -65,7 +60,6 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -135,6 +129,11 @@ import com.vitrinapos.ui.components.matches
 import com.vitrinapos.ui.theme.AppTheme
 import com.vitrinapos.ui.theme.CategoryPalette
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.TouchLazyRow
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyVerticalGrid
 
 // ================= Catálogo =================
 
@@ -209,7 +208,7 @@ fun CatalogScreen() {
             }
             SearchBox(query, { query = it }, "Buscar por nombre o código", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             if (app.areasOn(s)) AreaSelector(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { CategoryChip("Todos", filter == "all" && category == null) { filter = "all"; category = null } }
                 item { CategoryChip("Stock bajo · $low", filter == "low") { filter = if (filter == "low") "all" else "low" } }
                 item { CategoryChip("Agotados · $out", filter == "out") { filter = if (filter == "out") "all" else "out" } }
@@ -229,7 +228,7 @@ fun CatalogScreen() {
                     if (canEdit && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) androidx.compose.material3.OutlinedButton(onClick = { app.open(Screen.LoadTemplate()) }, shape = RoundedCornerShape(14.dp)) { Text("Catálogo listo para tu negocio") }
                 }
                 list.isEmpty() -> EmptyState(Icons.Rounded.Inventory2, "Sin resultados", "Prueba con otra búsqueda o quita los filtros.")
-                grid && !selecting -> LazyVerticalGrid(
+                grid && !selecting -> TouchLazyVerticalGrid(
                     columns = GridCells.Adaptive(150.dp),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -237,7 +236,7 @@ fun CatalogScreen() {
                 ) {
                     items(list, key = { it.id }) { p -> ProductTile(p, 0.0, onAdd = { app.open(Screen.ProductForm(p.id)) }, onEdit = { app.open(Screen.ProductForm(p.id)) }) }
                 }
-                else -> LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                else -> TouchLazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(list, key = { it.id }) { p ->
                         if (selecting) ProductRow(p, catNames[p.categoryId], checked = p.id in selected) { if (p.id in selected) selected.remove(p.id) else selected.add(p.id) }
                         else ProductRow(p, catNames[p.categoryId]) { app.open(Screen.ProductForm(p.id)) }
@@ -319,7 +318,7 @@ private fun SelectionBar(count: Int, allSelected: Boolean, onAll: () -> Unit, on
 @Composable
 fun BulkTaxDialog(count: Int, onDismiss: () -> Unit, initial: com.vitrinapos.data.Itbis.Choice? = null, onConfirm: (com.vitrinapos.data.Itbis.Choice) -> Unit) {
     var choice by remember { mutableStateOf(initial) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (count == 1) "Cambiar ITBIS de 1 producto" else "Cambiar ITBIS de $count productos") },
         text = {
@@ -1063,7 +1062,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         // se estira a toda la ventana). En el celular, una sola columna en el mismo orden. Los pasos se separan con una raya
         // suave (sin tarjetas) y los campos son blancos con su borde.
         androidx.compose.runtime.CompositionLocalProvider(com.vitrinapos.ui.components.LocalFormFields provides true) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(formScroll)) {
+            Column(Modifier.weight(1f).fillMaxWidth().touchVerticalScroll(formScroll)) {
                 Column(
                     Modifier.padding(horizontal = if (wide) 24.dp else 16.dp).padding(top = 4.dp, bottom = 24.dp)
                         .widthIn(max = if (wide) 1120.dp else 720.dp).align(Alignment.CenterHorizontally),
@@ -1153,7 +1152,7 @@ private fun AdjustStockDialog(current: Double, onDismiss: () -> Unit, onSave: (D
     var qty by remember { mutableStateOf<Double?>(current) }
     var note by remember { mutableStateOf("") }
     var tried by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ajustar stock") },
         text = {
@@ -1164,7 +1163,7 @@ private fun AdjustStockDialog(current: Double, onDismiss: () -> Unit, onSave: (D
             }
         },
         confirmButton = {
-            TextButton(onClick = { tried = true; if (note.isNotBlank()) qty?.let { onSave(it, note.trim()) } }, enabled = qty != null) { Text("Guardar") }
+            com.vitrinapos.ui.components.EnterTextButton(onClick = { tried = true; if (note.isNotBlank()) qty?.let { onSave(it, note.trim()) } }, enabled = qty != null) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
@@ -1203,7 +1202,7 @@ fun CategoriesScreen() {
                 Button(onClick = { creating = true }) { Text("Nueva categoría") }
             }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(categories, key = { it.id }) { c ->
                 AppCard(onClick = { editing = c }, padding = PaddingValues(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1235,7 +1234,7 @@ fun CategoriesScreen() {
 fun CategoryDialog(existing: Category?, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var color by remember { mutableStateOf(existing?.color ?: CategoryPalette.first()) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) "Nueva categoría" else "Editar categoría") },
         text = {
@@ -1251,7 +1250,7 @@ fun CategoryDialog(existing: Category?, onDismiss: () -> Unit, onSave: (String, 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, color) }, enabled = name.isNotBlank()) { Text("Guardar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { onSave(name, color) }, enabled = name.isNotBlank()) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -1268,7 +1267,7 @@ fun StockMovesScreen() {
             SquareIconButton(Icons.Rounded.MoveToInbox, "Entrada de mercancía", primary = true) { app.open(Screen.StockEntry()) }
         }
         if (moves.isEmpty()) EmptyState(Icons.Rounded.History, "Sin movimientos", "Aquí verás cada venta, entrada y ajuste de inventario.")
-        LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             items(moves, key = { it.id }) { m ->
                 MoveRow(m.type, m.qty, m.note, m.createdAt, m.productName)
                 Divider()
@@ -1316,7 +1315,7 @@ private fun ProductOfferCard(
         if ((offerPrice ?: 0) > 0) {
             val today = com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date
             val endOfMonth = kotlinx.datetime.LocalDate(today.year, today.monthNumber, 1).plus(1, kotlinx.datetime.DateTimeUnit.MONTH).minus(1, kotlinx.datetime.DateTimeUnit.DAY)
-            Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(top = 6.dp).touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Sin fecha" to null, "1 semana" to today.plus(6, kotlinx.datetime.DateTimeUnit.DAY), "15 días" to today.plus(14, kotlinx.datetime.DateTimeUnit.DAY),
                     "Fin de mes" to endOfMonth).forEach { (label, d) ->
                     val text = d?.let { com.vitrinapos.data.Offers.input(it) } ?: ""

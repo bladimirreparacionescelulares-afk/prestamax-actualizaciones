@@ -3,7 +3,6 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
@@ -36,7 +34,6 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,6 +96,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 internal const val URL_VIAFIRMA = "https://www.viafirma.do/certificado-procesos-tributarios/"
 internal const val URL_DIGIFIRMA = "https://digi.camarasantodomingo.do/"
@@ -112,7 +111,7 @@ private fun Page(title: String, subtitle: String? = null, actions: @Composable (
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title, subtitle = subtitle, onBack = { app.back() }) { actions() }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { content() }
@@ -260,7 +259,7 @@ fun FiscalScreen() {
         }
     }
     if (confirmEnable) {
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { confirmEnable = false },
             title = { Text(if (missing.isEmpty() && ranges.isNotEmpty()) "Activar facturación electrónica" else "Falta completar") },
             text = {
@@ -674,7 +673,7 @@ fun FiscalSequencesScreen() {
         }
         EcfVoidsSection()
         SectionTitle("Registrar un rango autorizado")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(EcfType.CONSUMO, EcfType.CREDITO_FISCAL, EcfType.NOTA_CREDITO, EcfType.NOTA_DEBITO, EcfType.COMPRAS, EcfType.GASTOS_MENORES, EcfType.GUBERNAMENTAL).forEach { t ->
                 com.vitrinapos.ui.components.FlatFilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.prefix, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
             }
@@ -775,7 +774,7 @@ fun FiscalDocsScreen() {
             )
             Text(unused.joinToString(" · ") { "${it.first} (${Time.date(it.second)})" }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (docs.any { it.type == 41L || it.type == 43L || it.type == 33L }) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (docs.any { it.type == 41L || it.type == 43L || it.type == 33L }) Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             kinds.forEachIndexed { i, (label, _) -> com.vitrinapos.ui.components.FlatFilterChip(selected = kind == i, onClick = { kind = i }, label = { Text(label) }) }
         }
         if (docs.isEmpty()) Text("Todavía no hay comprobantes. Aparecen aquí al cobrar con la facturación electrónica activa.", color = AppTheme.extra.muted)
@@ -1012,7 +1011,7 @@ fun FiscalReceivedDetailScreen(id: Long) {
             app.open(stockEntryFor(r))
         }) { Text("Registrar como compra (con su NCF)") }
     }
-    if (accepting) AlertDialog(
+    if (accepting) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) accepting = false },
         title = { Text("Aceptar sin confirmar") },
         text = {
@@ -1034,7 +1033,7 @@ fun FiscalReceivedDetailScreen(id: Long) {
         },
         dismissButton = { TextButton(onClick = { accepting = false }) { Text("Cancelar") } },
     )
-    if (rejecting) AlertDialog(
+    if (rejecting) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) rejecting = false },
         title = { Text("Rechazar la factura") },
         text = {
@@ -1158,17 +1157,17 @@ fun ReissueEcfDialog(doc: com.vitrinapos.db.EcfDoc, onDone: (String?) -> Unit) {
     val check = TaxId.check(rnc)
     val needs = type != EcfType.CONSUMO
     val ok = !busy && if (needs) check.valid && name.isNotBlank() else rnc.isBlank() || check.valid
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone(null) },
         title = { Text("Volver a emitir") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("La venta recibe un comprobante nuevo, con otro número e-NCF. El ${doc.encf} queda como reemplazado.", fontSize = 13.sp)
                 if (doc.message.isNotBlank()) Surface(color = AppTheme.extra.dangerSoft, shape = RoundedCornerShape(10.dp)) {
                     Text("La DGII dijo: ${doc.message}", fontSize = 12.sp, color = AppTheme.extra.danger, modifier = Modifier.padding(10.dp))
                 }
                 Text("Revisa el tipo y los datos del cliente", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     EcfType.forSale.forEach { t ->
                         val label = if (t == EcfType.GUBERNAMENTAL) "Gobierno" else t.short
                         com.vitrinapos.ui.components.FlatFilterChip(selected = type == t, onClick = { type = t }, label = { Text("$label ${t.prefix}", fontSize = 12.sp, maxLines = 1) }, shape = RoundedCornerShape(10.dp))

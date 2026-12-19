@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -52,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 /** Abre un PDF en el visor de la app (2.6): cotizaciones, facturas A4 y etiquetas en hoja. */
 fun AppState.openPdf(file: File, title: String = file.nameWithoutExtension) = open(Screen.PdfViewer(file.path, title))
@@ -303,7 +303,7 @@ private fun PageImage(doc: PdfPages, page: Int, view: PdfViewState, quality: Int
 private fun Thumbnails(doc: PdfPages, view: PdfViewState) {
     val app = LocalAppState.current
     val current = view.currentPage()
-    LazyColumn(Modifier.width(150.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer),
+    TouchLazyColumn(Modifier.width(150.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer),
         contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         items(doc.count) { i ->
             val thumb by produceState<ImageBitmap?>(null, i) { value = withContext(app.platform.io) { runCatching { doc.render(i, 220) }.getOrNull() } }

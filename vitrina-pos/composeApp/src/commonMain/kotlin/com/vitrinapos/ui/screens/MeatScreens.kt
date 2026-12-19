@@ -26,13 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Scale
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -95,6 +93,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Carnicería (Fase 1): comprar por kilo, vender por libra, recibir la carne y despiezar =================
 
@@ -261,7 +260,7 @@ fun MeatWeighDialog(title: String, unit: String, onDismiss: () -> Unit, onWeight
     val r = ui.shown?.takeIf { ui.live }
     val w = r?.let { Scale.round3(Scale.convert(it.weight, it.unit, unit)) }
     val stable = r != null && r.state == LiveScale.State.STABLE && (w ?: 0.0) > 0
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
@@ -284,7 +283,7 @@ fun MeatWeighDialog(title: String, unit: String, onDismiss: () -> Unit, onWeight
             }
         },
         confirmButton = {
-            Button(onClick = { (if (manual) typed else w)?.takeIf { it > 0 }?.let(onWeight) }, enabled = if (manual) (typed ?: 0.0) > 0 else stable) { Text("Usar este peso") }
+            com.vitrinapos.ui.components.EnterButton(onClick = { (if (manual) typed else w)?.takeIf { it > 0 }?.let(onWeight) }, enabled = if (manual) (typed ?: 0.0) > 0 else stable) { Text("Usar este peso") }
         },
         dismissButton = { TextButton(onClick = { manual = !manual }) { Text(if (manual) "Usar báscula" else "Escribir peso") } },
     )
@@ -369,7 +368,7 @@ fun MeatIntakeScreen() {
             if (docDate != null && Time.startOfDay(docDate) == Time.startOfDay(now)) "Hoy ${Time.time(now)}" else date, areaName?.let { "Área $it" },
         ).joinToString(" · "), onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -508,7 +507,7 @@ private fun IntakeLineDialog(line: IntakeLine, scaleOn: Boolean, onDismiss: () -
     var weigh by remember { mutableStateOf(false) }
     val l = line.copy(qty = qty, cost = cost)
     val unitName = Scale.unitName(l.buy)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(line.product.fullName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
@@ -528,7 +527,7 @@ private fun IntakeLineDialog(line: IntakeLine, scaleOn: Boolean, onDismiss: () -
                 )
             }
         },
-        confirmButton = { Button(onClick = { onDone(l) }, enabled = (qty ?: 0.0) > 0, modifier = Modifier.testTag("linea-listo")) { Text("Listo") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterButton(onClick = { onDone(l) }, enabled = (qty ?: 0.0) > 0, modifier = Modifier.testTag("linea-listo")) { Text("Listo") } },
         dismissButton = { TextButton(onClick = onRemove) { Text("Quitar", color = AppTheme.extra.danger) } },
     )
     if (weigh) MeatWeighDialog("Pesar · ${line.product.fullName}", l.buy, onDismiss = { weigh = false }) { w -> qty = w; weigh = false }
@@ -559,11 +558,11 @@ private fun ReviewPricesDialog(p: Product, newBuyCost: Long, onDismiss: () -> Un
         rows?.forEach { (prod, _) -> prices[prod.id] = prod.price }
     }
     val canPrice = app.can(Permission.CATALOG_EDIT)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (p.carcass == 1L) "Precios de los cortes" else "Precio de ${p.fullName}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val list = rows
                 when {
                     list == null -> Text("Cargando…")
@@ -588,7 +587,7 @@ private fun ReviewPricesDialog(p: Product, newBuyCost: Long, onDismiss: () -> Un
         },
         confirmButton = {
             val changes = rows.orEmpty().mapNotNull { (prod, _) -> prices[prod.id]?.takeIf { it > 0 && it != prod.price }?.let { PriceChange(prod.id, it) } }
-            if (canPrice && changes.isNotEmpty()) Button(onClick = {
+            if (canPrice && changes.isNotEmpty()) com.vitrinapos.ui.components.EnterButton(onClick = {
                 scope.launch { runCatching { app.repo.setPrices(changes) }.onSuccess { app.toast("Precios guardados"); onDismiss() }.onFailure { app.toast(it.message ?: "No se pudo guardar") } }
             }) { Text("Guardar precios") } else TextButton(onClick = onDismiss) { Text("Cerrar") }
         },
@@ -627,7 +626,7 @@ fun MeatPiecesScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Piezas por despiezar", subtitle = if (pending.isEmpty()) "Todo despiezado" else Butcher.pendingText(pending.size), onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -764,7 +763,7 @@ fun MeatBreakdownScreen(pieceId: Long) {
             onBack = { app.back() },
         )
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

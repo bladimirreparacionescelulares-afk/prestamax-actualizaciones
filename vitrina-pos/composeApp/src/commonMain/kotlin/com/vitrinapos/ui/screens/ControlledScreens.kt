@@ -5,7 +5,6 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -77,6 +75,8 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToLong
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 /*
  * Farmacia, fase 3 (1.74): medicamentos controlados (la receta al cobrar y el libro de controlados) y el pedido sugerido.
@@ -128,7 +128,7 @@ internal fun ControlledSheet(what: String, onDismiss: () -> Unit) {
     val draft = ControlledRx(patient.trim(), cedula.trim(), doctor.trim(), exequatur.trim(), number.trim(), parsedDate, kept)
     com.vitrinapos.ui.components.SheetDialog(onDismiss, spacing = 8.dp, tag = "hoja-controlado", footer = {
         Controlled.missing(draft)?.let { Text(it, fontSize = 12.5.sp, color = AppTheme.extra.warn) }
-        Button(
+        com.vitrinapos.ui.components.EnterButton(
             onClick = { app.cartRx = draft; onDismiss() },
             enabled = Controlled.missing(draft) == null && parsedDate != null, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
         ) { Text("Guardar y seguir cobrando", fontWeight = FontWeight.Bold) }
@@ -202,8 +202,8 @@ fun ControlledBookScreen() {
                     OutlinedButton(onClick = { export(false) }, shape = RoundedCornerShape(12.dp)) { Text("📊 Excel") }
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val cur = Time.startOfMonth()
                     listOf(cur, Time.startOfMonth(cur - 1), Time.startOfMonth(Time.startOfMonth(cur - 1) - 1)).forEach { m ->
                         FlatFilterChip(selected = monthStart == m, onClick = { monthStart = m; picked = null },
@@ -287,11 +287,11 @@ fun ControlledBookScreen() {
     }
     if (editRegent) {
         var text by remember { mutableStateOf(s.regent) }
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { editRegent = false },
             title = { Text("Regente de la farmacia") },
             text = { TextInput(text, { text = it.take(80) }, "Nombre y exequátur", placeholder = "Lic. María Gómez (exequátur 4455-10)") },
-            confirmButton = { TextButton(onClick = { scope.launch { app.repo.updateSettings { it.copy(regent = text.trim()) }; editRegent = false } }) { Text("Guardar") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { scope.launch { app.repo.updateSettings { it.copy(regent = text.trim()) }; editRegent = false } }) { Text("Guardar") } },
             dismissButton = { TextButton(onClick = { editRegent = false }) { Text("Cancelar") } },
         )
     }

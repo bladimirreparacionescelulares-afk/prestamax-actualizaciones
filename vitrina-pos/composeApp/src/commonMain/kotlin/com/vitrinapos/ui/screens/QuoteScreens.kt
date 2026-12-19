@@ -14,12 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -79,6 +76,9 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.vitrinapos.ui.components.TouchLazyRow
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 @Composable
 fun QuoteStatusPill(status: String) {
@@ -121,14 +121,14 @@ fun QuotesScreen() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Cotizaciones", subtitle = "${quotes.count { it.status != QuoteStatus.SOLD }} pendientes", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { CategoryChip("Todas", status == null) { status = null } }
                 items(QuoteStatus.all) { st -> CategoryChip(QuoteStatus.label(st) + " · " + quotes.count { it.status == st }, status == st) { status = if (status == st) null else st } }
             }
             if (quotes.isEmpty()) {
                 EmptyState(Icons.Rounded.Description, "Sin cotizaciones", "Crea una cotización con fotos de tus productos y envíala en PDF.")
             }
-            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TouchLazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { q -> QuoteRow(q) { app.open(Screen.QuoteEditor(q.id)) } }
             }
         }
@@ -226,7 +226,7 @@ fun QuoteEditorScreen(id: Long?, presetClientId: Long?) {
             if (!sold) TextButton(onClick = { action { persist(); app.toast("Cotización guardada") } }, enabled = lines.isNotEmpty()) { Text("Guardar", fontWeight = FontWeight.Bold) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

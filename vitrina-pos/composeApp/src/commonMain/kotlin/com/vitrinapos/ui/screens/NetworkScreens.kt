@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Computer
@@ -30,7 +29,6 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -87,6 +85,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Etiqueta pequeña con el estado de la conexión (para el encabezado de Inicio). */
 @Composable
@@ -214,7 +213,7 @@ fun NetworkScreen(onClose: (() -> Unit)? = null) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Trabajo en red", subtitle = "Varios equipos con los mismos datos", onBack = { onClose?.invoke() ?: app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -249,7 +248,7 @@ fun NetworkScreen(onClose: (() -> Unit)? = null) {
         }
     }
 
-    if (cloudChoice) androidx.compose.material3.AlertDialog(
+    if (cloudChoice) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { cloudChoice = false },
         title = { Text("Trabajar en la nube") },
         text = {
@@ -365,7 +364,7 @@ private fun ServerPanel() {
     }
 
     menuFor?.let { d ->
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { menuFor = null },
             title = { Text(d.name) },
             text = { Text(if (d.revoked == 1L) "Este equipo ya no tiene acceso." else "Si quitas el acceso, este equipo dejará de ver y cambiar los datos. Úsalo si se pierde o se cambia un equipo.") },
@@ -531,7 +530,7 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
     val lastAdmin = existing != null && existing.role == Roles.ADMIN && otherAdmins == 0
     val pinOk = if (existing == null) pin.length in 4..8 else pin.isEmpty() || pin.length in 4..8
     val pinTaken = remember(pin) { pin.length >= 4 && users.any { it.id != existing?.id && it.active == 1L && app.repo.checkPin(it, pin) } }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (existing == null) (if (firstUser) "Administrador" else "Nuevo usuario") else "Editar usuario") },
         text = {
@@ -563,10 +562,10 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
             }
         },
         confirmButton = {
-            TextButton(
+            com.vitrinapos.ui.components.EnterTextButton(
                 enabled = !saving && name.isNotBlank() && (name.trim() == existing?.name || com.vitrinapos.data.userNameProblem(name) == null) && pinOk && !pinTaken,
                 onClick = {
-                    if (saving) return@TextButton
+                    if (saving) return@EnterTextButton
                     saving = true
                     scope.launch {
                         val id = try { app.repo.saveUser(existing?.id, name, pin.ifBlank { null }, if (lastAdmin) Roles.ADMIN else role, active || lastAdmin) }

@@ -3,7 +3,6 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
@@ -75,6 +72,9 @@ import com.vitrinapos.data.OtherPrograms
 import com.vitrinapos.data.PasteTable
 import com.vitrinapos.data.PdfTable
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Importar: cómo traer los productos (archivo, pegar, PDF) y "¿Qué es cada columna?" =================
 
@@ -108,9 +108,9 @@ internal fun ImportHome(wide: Boolean, onFile: () -> Unit, onPaste: () -> Unit, 
         }
     }
     if (wide) Row(Modifier.fillMaxSize().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.weight(1.15f).verticalScroll(rememberScrollState())) { options() }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) { extras() }
-    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1.15f).touchVerticalScroll(rememberScrollState())) { options() }
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) { extras() }
+    } else Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         options()
         Spacer(Modifier.height(4.dp))
         extras()
@@ -253,7 +253,7 @@ class PdfState(val name: String, val table: PdfTable.Result? = null, val error: 
 @Composable
 internal fun PdfStep(st: PdfState?, onNext: () -> Unit, onOther: () -> Unit, onPaste: () -> Unit) {
     val ex = AppTheme.extra
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val t = st?.table
         when {
             st == null || (t == null && st.error == null) -> {
@@ -303,7 +303,7 @@ private fun PreviewTable(rows: List<List<String>>, header: Boolean) {
     if (rows.isEmpty()) return
     val ex = AppTheme.extra
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
-        Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        Column(Modifier.fillMaxWidth().touchHorizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
             rows.forEachIndexed { i, r ->
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                     r.forEachIndexed { c, v ->
@@ -324,7 +324,7 @@ private fun PreviewTable(rows: List<List<String>>, header: Boolean) {
 internal fun ImportGuideStep(support: String, onFile: () -> Unit, onPaste: () -> Unit, onWrite: () -> Unit) {
     val ex = AppTheme.extra
     var chosen by remember { mutableStateOf(OtherPrograms.list.last()) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Elige tu programa", fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -406,7 +406,7 @@ internal fun ColumnsStep(
         }
         val data = rows.drop(if (header) 1 else 0)
         Surface(Modifier.fillMaxWidth().weight(1f, fill = false).padding(top = 8.dp), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
-            LazyColumn(contentPadding = PaddingValues(bottom = 4.dp)) {
+            TouchLazyColumn(contentPadding = PaddingValues(bottom = 4.dp)) {
                 item {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text("En tu archivo", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = ex.muted, modifier = Modifier.weight(1f))

@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +50,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -548,27 +553,68 @@ fun TextInput(
     capitalization: androidx.compose.ui.text.input.KeyboardCapitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
 ) {
     val base = fieldColors()
+    val dialogKeys = LocalDialogKeys.current
+    val colors = if (accent == null) base else OutlinedTextFieldDefaults.colors(
+        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+        focusedContainerColor = MaterialTheme.colorScheme.surface,
+        unfocusedBorderColor = accent, focusedBorderColor = accent,
+        unfocusedLabelColor = accent, focusedLabelColor = accent,
+    )
+    val support: (@Composable () -> Unit)? = error?.let { { Text(it) } } ?: hint?.let { { Text(it, color = hintColor) } }
+    if (!singleLine) {
+        // Nota de varias líneas: Shift+Enter baja de línea (en una ventana, Enter solo guarda: ver DialogKeys).
+        var tfv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
+        val shown = if (tfv.text == value) tfv else androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(
+            tfv.selection.start.coerceAtMost(value.length), tfv.selection.end.coerceAtMost(value.length)))
+        OutlinedTextField(
+            value = shown,
+            onValueChange = { tfv = it; if (it.text != value) onChange(it.text) },
+            visualTransformation = visual,
+            label = { FieldLabel(label) },
+            modifier = modifier.then(Modifier.typingField()).onPreviewKeyEvent { e ->
+                val shiftEnter = (e.key == Key.Enter || e.key == Key.NumPadEnter) && e.isShiftPressed
+                if (shiftEnter && e.type == KeyEventType.KeyDown) {
+                    val sel = shown.selection
+                    val t = shown.text.replaceRange(sel.min, sel.max, "\n")
+                    tfv = androidx.compose.ui.text.input.TextFieldValue(t, androidx.compose.ui.text.TextRange(sel.min + 1))
+                    onChange(t)
+                }
+                shiftEnter
+            },
+            singleLine = false,
+            minLines = minLines,
+            isError = error != null,
+            supportingText = support,
+            prefix = prefix?.let { { Text(it) } },
+            trailingIcon = trailing,
+            placeholder = placeholder?.let { { Text(it) } },
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = capitalization),
+            shape = RoundedCornerShape(14.dp),
+            colors = colors,
+        )
+        return
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         visualTransformation = visual,
         label = { FieldLabel(label) },
         modifier = modifier.then(Modifier.typingField()),
-        singleLine = singleLine,
+        singleLine = true,
         minLines = minLines,
         isError = error != null,
-        supportingText = error?.let { { Text(it) } } ?: hint?.let { { Text(it, color = hintColor) } },
+        supportingText = support,
         prefix = prefix?.let { { Text(it) } },
         trailingIcon = trailing,
         placeholder = placeholder?.let { { Text(it) } },
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = capitalization),
+        // En una ventana, la tecla "Listo" del teclado de la pantalla hace lo del botón principal (como Enter).
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = capitalization,
+            imeAction = if (dialogKeys != null) androidx.compose.ui.text.input.ImeAction.Done else androidx.compose.ui.text.input.ImeAction.Default),
+        keyboardActions = if (dialogKeys != null) androidx.compose.foundation.text.KeyboardActions(onDone = {
+            if (!dialogKeys.enter()) defaultKeyboardAction(androidx.compose.ui.text.input.ImeAction.Done)
+        }) else androidx.compose.foundation.text.KeyboardActions.Default,
         shape = RoundedCornerShape(14.dp),
-        colors = if (accent == null) base else OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedBorderColor = accent, focusedBorderColor = accent,
-            unfocusedLabelColor = accent, focusedLabelColor = accent,
-        ),
+        colors = colors,
     )
 }
 
@@ -694,15 +740,22 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     destructive: Boolean = false,
+    /**
+     * Enter confirma. Por omisión no: es la pregunta de "¿seguro?" antes de borrar, anular o cambiar algo, y ahí hay que
+     * tocar el botón (Esc sí cancela).
+     */
+    enter: Boolean = false,
 ) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(message) },
         confirmButton = {
-            TextButton(onClick = { onDismiss(); onConfirm() }) {
+            val ok = { onDismiss(); onConfirm() }
+            val label: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                 Text(confirm, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             }
+            if (enter && !destructive) EnterTextButton(onClick = ok, content = label) else TextButton(onClick = ok, content = label)
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
@@ -712,6 +765,7 @@ fun ConfirmDialog(
 @Composable
 fun PickerDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogKeysBox(onDismiss) {
         Surface(
             Modifier.fillMaxWidth(0.94f).widthIn(max = 560.dp).fillMaxHeight(0.88f),
             shape = RoundedCornerShape(24.dp),
@@ -724,6 +778,7 @@ fun PickerDialog(title: String, onDismiss: () -> Unit, content: @Composable Colu
                 }
                 content()
             }
+        }
         }
     }
 }
@@ -747,7 +802,7 @@ fun ClientPickerDialog(clients: List<Client>, onPick: (Client?) -> Unit, onNew: 
         val list = clients.filter { c ->
             c.archived == 0L && (q.isBlank() || listOf(c.name, c.phone, c.docId).any { it.contains(q.trim(), ignoreCase = true) })
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(list, key = { it.id }) { c ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(c) }.padding(8.dp),
@@ -773,7 +828,7 @@ fun ProductPickerDialog(products: List<Product>, onPick: (Product) -> Unit, onDi
     PickerDialog(title, onDismiss) {
         SearchBox(q, { q = it }, "Buscar por nombre o código", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         val list = products.filter { it.matches(q) }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(list, key = { it.id }) { p ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(p) }.padding(6.dp),
@@ -867,7 +922,7 @@ fun AdminAuthDialog(title: String, message: String, onAuthorized: (String) -> Un
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { if (!app.needsAdminAuth) onAuthorized(app.repo.currentUser.value?.name ?: "") }
-    androidx.compose.material3.AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -880,7 +935,7 @@ fun AdminAuthDialog(title: String, message: String, onAuthorized: (String) -> Un
         },
         confirmButton = {
             val authScope = androidx.compose.runtime.rememberCoroutineScope()
-            androidx.compose.material3.TextButton(enabled = pin.length >= 4, onClick = { authScope.launch {
+            EnterTextButton(enabled = pin.length >= 4, onClick = { authScope.launch {
                 val (r, name) = app.repo.authorizeAdminAnywhere(pin)
                 when (r) {
                     is com.vitrinapos.data.Repository.PinResult.Ok -> { app.toast("Autorizado por $name"); onAuthorized(name ?: "") }

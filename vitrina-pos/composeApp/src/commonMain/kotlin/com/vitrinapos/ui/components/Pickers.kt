@@ -29,13 +29,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -99,12 +97,14 @@ fun AdaptiveSheet(
     content: @Composable ColumnScope.(phone: Boolean) -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = sheetDialogProperties()) {
+        val keys = androidx.compose.runtime.remember { DialogKeys() }
+        androidx.compose.runtime.CompositionLocalProvider(LocalDialogKeys provides keys) {
         SheetWindowSetup()
         val insets = sheetInsets()
         // Tocar fuera cierra (con un gesto, no un botón: así lo de adentro se lee por separado). Arriba no se mete debajo
-        // de la barra de estado y, con el teclado abierto, todo queda encima de él.
+        // de la barra de estado y, con el teclado abierto, todo queda encima de él. Esc también cierra.
         BoxWithConstraints(
-            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            Modifier.fillMaxSize().dialogKeys(keys, onDismiss).pointerInput(Unit) { detectTapGestures { onDismiss() } }
                 .windowInsetsPadding(insets.top.only(WindowInsetsSides.Top).union(insets.ime.only(WindowInsetsSides.Bottom))),
         ) {
             val phone = maxWidth < 600.dp
@@ -132,6 +132,7 @@ fun AdaptiveSheet(
                     content(phone)
                 }
             }
+        }
         }
     }
 }
@@ -227,7 +228,7 @@ fun CategoryPickerDialog(
             Text(if (items.isEmpty()) "Aún no hay categorías. Escribe el nombre de la primera." else "No hay ninguna así.",
                 fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(vertical = 10.dp))
         } else {
-            LazyColumn(
+            TouchLazyColumn(
                 Modifier.fillMaxWidth().then(if (phone) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = 300.dp))
                     .clip(RoundedCornerShape(14.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp)).testTag("categoria-lista"),
             ) {
@@ -291,7 +292,7 @@ fun UnitPickerDialog(selected: String, onPick: (String) -> Unit, onDismiss: () -
     fun useText() { text.trim().lowercase().take(12).takeIf { it.isNotEmpty() }?.let { onPick(Units.code(it)) } }
     AdaptiveSheet(onDismiss, width = 470.dp, maxHeight = 680.dp, tag = "ventana-unidad") {
         SheetTitle("¿Cómo lo vendes?", onDismiss)
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState())) {
             Units.groups.forEach { g ->
                 Text(g.title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = AppTheme.extra.muted, letterSpacing = 0.4.sp,
                     modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))

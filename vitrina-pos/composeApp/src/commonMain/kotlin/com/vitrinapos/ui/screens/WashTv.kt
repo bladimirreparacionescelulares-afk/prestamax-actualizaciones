@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cast
@@ -32,6 +31,7 @@ import com.vitrinapos.ui.components.QrCodeImage
 import com.vitrinapos.ui.components.rememberSafeScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /**
  * Pantalla de turnos para la TV del lavadero (sin menús): lavando ahora, siguientes y listos para recoger.
@@ -80,7 +80,7 @@ fun WashTvScreen() {
             )
             if (wide) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 cols.forEachIndexed { i, c -> c(Modifier.weight(if (i == 0) 1.15f else 1f).fillMaxHeight()) }
-            } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            } else Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 cols.forEach { it(Modifier.fillMaxWidth()) }
             }
         }
@@ -138,7 +138,7 @@ private fun TvLinkDialog(app: AppState, onDone: () -> Unit) {
             busy = false
         }
     }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Poner la pantalla en una TV") },
         text = {
@@ -183,6 +183,6 @@ private fun TvLinkDialog(app: AppState, onDone: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text("Listo") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDone) { Text("Listo") } },
     )
 }

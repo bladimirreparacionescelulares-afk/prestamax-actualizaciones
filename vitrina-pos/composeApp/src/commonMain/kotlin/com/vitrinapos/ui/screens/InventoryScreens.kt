@@ -17,14 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -45,7 +41,6 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.RemoveShoppingCart
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -122,6 +117,10 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import com.vitrinapos.ui.components.TouchLazyRow
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Inventario (centro) =================
 
@@ -152,7 +151,7 @@ fun InventoryScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Inventario", subtitle = "${tracked.size} productos con existencias", onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -407,7 +406,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Nueva compra", subtitle = "Suma existencias y recalcula el costo promedio", onBack = { app.back() })
-        LazyColumn(
+        TouchLazyColumn(
             Modifier.weight(1f).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -437,7 +436,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
             }
             // Almacenes: la mercancía entra al lugar que se elija.
             if (places.size > 1) item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Entra a", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     places.forEach { b ->
                         com.vitrinapos.ui.components.FlatFilterChip(selected = target == b.id, onClick = { target = b.id },
@@ -447,7 +446,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
             }
             // A crédito: queda en Cuentas por pagar con su vencimiento.
             if (payment == PaymentMethods.CREDIT) item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Vence en", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     listOf(15, 30, 45, 60, 90).forEach { d ->
                         com.vitrinapos.ui.components.FlatFilterChip(selected = creditDays == d, onClick = { creditDays = d }, label = { Text("$d días") }, shape = RoundedCornerShape(10.dp))
@@ -479,7 +478,7 @@ fun PurchaseFormScreen(supplierId: Long?, prefill: Screen.StockEntry? = null) {
                     // Se compra por unidad o en una de sus presentaciones (al comprar fundas entran 300 cada una).
                     val pres = if (l.product.serialized == 1L) emptyList() else com.vitrinapos.data.Packs.presentations(l.product)
                     if (pres.isNotEmpty()) {
-                        Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(top = 8.dp).touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Se compra por", fontSize = 12.5.sp, color = AppTheme.extra.muted)
                             (listOf<com.vitrinapos.data.Pack?>(null) + pres).forEach { k ->
                                 com.vitrinapos.ui.components.FlatFilterChip(selected = l.pack == k, onClick = {
@@ -600,7 +599,7 @@ fun ImeiEntryDialog(title: String, initial: List<String>, onDismiss: () -> Unit,
     val list = text.lines().map { it.trim().uppercase() }.filter { it.isNotEmpty() }
     val dup = list.groupBy { it }.filter { it.value.size > 1 }.keys
     val short = list.filter { it.length < 6 }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -614,7 +613,7 @@ fun ImeiEntryDialog(title: String, initial: List<String>, onDismiss: () -> Unit,
                 }
             }
         },
-        confirmButton = { TextButton(enabled = dup.isEmpty() && short.isEmpty(), onClick = { onSave(list) }) { Text("Listo") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = dup.isEmpty() && short.isEmpty(), onClick = { onSave(list) }) { Text("Listo") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -644,7 +643,7 @@ fun PurchasesScreen() {
         if (purchases.isEmpty() && orders.isEmpty()) EmptyState(Icons.Rounded.MoveToInbox, "Sin compras", "Registra la mercancía que te llega con su factura (NCF) y el costo se actualiza solo.") {
             Button(onClick = { app.open(Screen.StockEntry()) }) { Text("Nueva compra") }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Pedidos por recibir (63): lo que se pidió desde el pedido sugerido y todavía no ha llegado.
             if (orders.isNotEmpty()) item {
                 Text("Pedidos por recibir", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted)
@@ -714,7 +713,7 @@ fun PurchaseDetailScreen(id: Long) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Compra #${p.number}", subtitle = Time.dateTime(p.createdAt) + (if (p.userName.isNotBlank()) " · ${p.userName}" else ""), onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (p.status != SaleStatus.OK) Pill("Compra anulada: la mercancía salió del inventario", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
@@ -782,7 +781,7 @@ fun PurchaseDetailScreen(id: Long) {
 @Composable
 private fun ReasonDialog(title: String, message: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var reason by remember { mutableStateOf("") }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text(message); TextInput(reason, { reason = it }, "Motivo *") } },
@@ -829,11 +828,11 @@ fun StockLossDialog(productId: Long?, serial: String?, onDone: () -> Unit) {
         )
         return
     }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Registrar merma") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = productId == null) { picking = true }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     ProductImage(p.imagePath, p.name, Modifier.size(40.dp), textSize = 12)
                     Spacer(Modifier.width(10.dp))
@@ -861,10 +860,10 @@ fun StockLossDialog(productId: Long?, serial: String?, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = n > 0 && reason != null, onClick = {
-                val r = reason ?: return@TextButton
+            com.vitrinapos.ui.components.EnterTextButton(enabled = n > 0 && reason != null, onClick = {
+                val r = reason ?: return@EnterTextButton
                 val limit = app.settingsNow.approvalAmount
-                if (limit > 0 && n * p.cost > limit && app.needsAdminAuth) { needAuth = true; return@TextButton }
+                if (limit > 0 && n * p.cost > limit && app.needsAdminAuth) { needAuth = true; return@EnterTextButton }
                 val by = if (limit > 0 && n * p.cost > limit) app.repo.currentUser.value?.name ?: "Administrador" else ""
                 scope.launch {
                     runCatching { app.repo.stockLoss(p.id, n, r, note, chosen.toList(), by) }
@@ -930,11 +929,11 @@ fun StockCountScreen() {
             SearchBox(query, { query = it }, "Buscar o escanear", Modifier.weight(1f).testTag("conteo-buscar"), onSubmit = { if (bumpCode(query)) query = "" })
             if (scanner != null) { Spacer(Modifier.width(8.dp)); SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear", primary = true, onClick = scanner) }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val names = listOf("Todos", "Contados", "Con diferencia", "Sin contar")
             items(names.size) { i -> CategoryChip(names[i], filter == i) { filter = i } }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        TouchLazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             items(list, key = { it.id }) { p ->
                 val c = counted[p.id]
                 Row(Modifier.fillMaxWidth().clickable { editing = p }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -965,11 +964,11 @@ fun StockCountScreen() {
     }
     editing?.let { p ->
         var v by remember(p.id) { mutableStateOf(counted[p.id]?.first) }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(p.fullName) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("En el sistema: ${p.stock.fmtQty()} ${p.unit}", color = AppTheme.extra.muted); QtyInput(v, { v = it }, "Cantidad contada") } },
-            confirmButton = { TextButton(enabled = v != null, onClick = { counted[p.id] = (v ?: 0.0).coerceAtLeast(0.0) to (counted[p.id]?.second ?: p.stock); save(); editing = null }) { Text("Guardar") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = v != null, onClick = { counted[p.id] = (v ?: 0.0).coerceAtLeast(0.0) to (counted[p.id]?.second ?: p.stock); save(); editing = null }) { Text("Guardar") } },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancelar") } },
         )
     }
@@ -977,7 +976,7 @@ fun StockCountScreen() {
         onConfirm = { counted.clear(); save() }, onDismiss = { discard = false }, destructive = true)
     if (confirm) {
         var note by remember { mutableStateOf("") }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Aplicar conteo") },
             text = {
@@ -1013,7 +1012,7 @@ fun StockCountDetailScreen(id: Long) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(c?.let { "Conteo #${it.number}" } ?: "Conteo", subtitle = c?.let { Time.dateTime(it.createdAt) + (if (it.userName.isNotBlank()) " · ${it.userName}" else "") }, onBack = { app.back() })
         if (c == null) return@Column
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard("Productos", c.products.toString(), Modifier.weight(1f))
@@ -1058,14 +1057,14 @@ fun KardexScreen(productId: Long) {
     val data by produceState<Pair<Double, List<com.vitrinapos.db.StockMove>>?>(null, productId, range, p?.stock) { value = app.repo.kardex(productId, from, Long.MAX_VALUE) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Kardex", subtitle = p?.fullName, onBack = { app.back() })
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val names = listOf("Este mes", "90 días", "Todo")
             items(names.size) { i -> CategoryChip(names[i], range == i) { range = i } }
         }
         val (opening, moves) = data ?: return@Column
         val ins = moves.filter { it.qty > 0 }.sumOf { it.qty }
         val outs = moves.filter { it.qty < 0 }.sumOf { -it.qty }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TouchLazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard("Existencia", (p?.stock ?: 0.0).fmtQty(), Modifier.weight(1f), accent = true)
@@ -1127,7 +1126,7 @@ fun ImeiSearchScreen() {
             if (scanner != null) { Spacer(Modifier.width(8.dp)); SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear", primary = true, onClick = scanner) }
         }
         if (searched.length >= 3 && results.isEmpty()) EmptyState(Icons.Rounded.Search, "Sin resultados", "No hay ningún equipo con \"$searched\".")
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(results, key = { it.id }) { u ->
                 AppCard(onClick = { if (u.saleId != null && u.status == UnitStatus.SOLD) app.open(Screen.SaleDetail(u.saleId!!)) else app.open(Screen.ProductUnits(u.productId)) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1171,7 +1170,7 @@ fun ProductUnitsScreen(productId: Long) {
         ScreenHeader("IMEI", subtitle = p?.fullName, onBack = { app.back() }) {
             if (app.can(Permission.ADJUST_STOCK)) SquareIconButton(Icons.Rounded.Add, "Registrar IMEI", primary = true) { adding = true }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatCard("En existencia", available.size.toString(), Modifier.weight(1f), accent = true)
@@ -1238,7 +1237,7 @@ fun UnitPickerDialog(productId: Long) {
             if (units.none { it.productId == productId }) "No hay unidades con IMEI en existencia. Regístralas en la ficha del producto o con una compra." else "No hay más unidades disponibles.",
             Modifier.padding(16.dp), color = AppTheme.extra.muted,
         )
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(mine, key = { it.id }) { u ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { if (app.addUnit(p, u.serial)) app.unitPicker = null }.padding(10.dp),
@@ -1262,7 +1261,7 @@ fun VariantPickerDialog(group: String) {
     val list = products.filter { it.variantGroup == group }
     if (list.isEmpty()) { app.variantPicker = null; return }
     PickerDialog(list.first().name, onDismiss = { app.variantPicker = null }) {
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(list, key = { it.id }) { p ->
                 val limit = app.stockLimit(p.id)
                 val can = limit == null || app.qtyInCart(p.id) < limit - 1e-9
@@ -1353,7 +1352,7 @@ fun SaleReturnScreen(saleId: Long) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Devolución", subtitle = "${d.sale.let { if (it.number < 0) "Venta pendiente" else "Venta #${it.number}" }} · ${Time.date(d.sale.createdAt)}", onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Elige qué devuelve el cliente.", color = AppTheme.extra.muted)
@@ -1389,7 +1388,7 @@ fun SaleReturnScreen(saleId: Long) {
                 }
             }
             SectionTitle("Reembolso")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (combined) CategoryChip("Como se pagó", method == PaymentMethods.COMBINED) { method = PaymentMethods.COMBINED }
                 PaymentMethods.all.forEach { m -> CategoryChip(m, method == m) { method = m } }
                 // Con cliente: en vez de dinero, queda en su saldo a favor (para su próxima compra).

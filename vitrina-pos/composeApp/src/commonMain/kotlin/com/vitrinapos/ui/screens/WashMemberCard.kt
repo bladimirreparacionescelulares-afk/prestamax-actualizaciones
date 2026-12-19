@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,6 +39,7 @@ import com.vitrinapos.ui.components.initials
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Enlace público del carnet del socio (con su clave); null sin nube o sin enlace de reservas. */
 fun AppState.washCardLink(code: String, secret: String): String? {
@@ -126,11 +126,11 @@ fun MemberCardDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
     val code = card?.first ?: ""
     val link = card?.let { app.washCardLink(it.first, it.second) }
     val qr = link ?: code
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Carnet de ${m.clientName.substringBefore(' ')}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
                     error != null -> Text(error!!, color = AppTheme.extra.danger)
                     card == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -159,7 +159,7 @@ fun MemberCardDialog(app: AppState, m: WashMember, onDone: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text("Cerrar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDone) { Text("Cerrar") } },
     )
 }
 
@@ -206,7 +206,7 @@ fun RemindAllDialog(app: AppState, queue: List<WashMember>, products: List<Produ
     var opened by remember { mutableStateOf(false) }
     val m = queue.getOrNull(i)
     if (m == null) { LaunchedEffect(Unit) { app.toast("Listo: ${queue.size} ${if (queue.size == 1) "aviso" else "avisos"}"); onDone() }; return }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (opened) "¿Se lo enviaste?" else "Avisar a ${m.clientName.substringBefore(' ')} (${i + 1} de ${queue.size})") },
         text = {
@@ -217,7 +217,7 @@ fun RemindAllDialog(app: AppState, queue: List<WashMember>, products: List<Produ
             }
         },
         confirmButton = {
-            Button(onClick = {
+            com.vitrinapos.ui.components.EnterButton(onClick = {
                 if (!opened) scope.launch { opened = app.remindMember(m, products); if (!opened) { i++ } }
                 else { opened = false; i++ }
             }) { Text(if (!opened) "Abrir WhatsApp" else if (i + 1 < queue.size) "Siguiente: ${queue[i + 1].clientName.substringBefore(' ')}" else "Terminar") }
@@ -258,7 +258,7 @@ fun WashMembersReportScreen() {
             }
             val r = report
             if (r == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Column }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 1100.dp).align(Alignment.CenterHorizontally),
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 1100.dp).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val renewBase = r.renewed + r.notRenewed.size
                 val kpis = listOf(

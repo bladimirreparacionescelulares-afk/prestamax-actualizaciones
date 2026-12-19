@@ -2,7 +2,6 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,17 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -75,6 +71,9 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Centro de masajes: paquetes de sesiones =================
 
@@ -100,14 +99,14 @@ fun SpaScreen(initialTab: Int = 0) {
         ScreenHeader("Masajes", subtitle = "Paquetes de sesiones", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
             if (app.can(Permission.CATALOG_EDIT)) SquareIconButton(Icons.Rounded.Add, "Nuevo paquete", primary = true) { app.open(Screen.ProductForm()) }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().touchHorizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Clientes · ${active.size}") }, shape = RoundedCornerShape(10.dp))
             com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Paquetes · ${packs.size}") }, shape = RoundedCornerShape(10.dp))
             com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Terapeutas") }, shape = RoundedCornerShape(10.dp))
             com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 3, onClick = { tab = 3 }, label = { Text("Reportes") }, shape = RoundedCornerShape(10.dp))
         }
         if (tab == 0) SearchBox(query, { query = it }, "Buscar cliente", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-        LazyColumn(
+        TouchLazyColumn(
             Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -324,11 +323,11 @@ private fun ConsentDialog(client: Client, onDone: () -> Unit) {
     var injuries by remember { mutableStateOf(old["Lesiones"]?.takeIf { it != "ninguna" } ?: "") }
     var signed by remember { mutableStateOf(client.consentAt != null) }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text("Cuestionario de salud") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(client.name, fontWeight = FontWeight.SemiBold)
                 yesNo.forEach { q ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -348,8 +347,8 @@ private fun ConsentDialog(client: Client, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(enabled = !busy && signed, onClick = {
-                if (busy) return@Button
+            com.vitrinapos.ui.components.EnterButton(enabled = !busy && signed, onClick = {
+                if (busy) return@EnterButton
                 busy = true
                 val notes = (yesNo.map { "$it: ${if (answers[it] == true) "sí" else "no"}" } + listOf(
                     "Medicamentos: ${meds.trim().ifBlank { "ninguno" }}", "Alergias: ${allergies.trim().ifBlank { "ninguna" }}", "Lesiones: ${injuries.trim().ifBlank { "ninguna" }}",
@@ -381,11 +380,11 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
     var tip by remember { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
     val left = pack.left()
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone(null) },
         title = { Text("Usar 1 sesión") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${client.name} · ${pack.name}", fontWeight = FontWeight.SemiBold)
                 Text("Le quedan $left. Después de esta: ${left - 1}.", fontSize = 13.sp, color = AppTheme.extra.muted)
                 if (client.healthNotes.isNotBlank()) Surface(color = AppTheme.extra.warnSoft, shape = RoundedCornerShape(10.dp)) {
@@ -393,13 +392,13 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
                 }
                 if (names.isNotEmpty()) {
                     Text("Terapeuta", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         names.forEach { n -> com.vitrinapos.ui.components.FlatFilterChip(selected = therapist == n, onClick = { therapist = n }, label = { Text(n) }, shape = RoundedCornerShape(10.dp)) }
                     }
                 } else TextInput(therapist, { therapist = it }, "Terapeuta")
                 if (rooms.isNotEmpty()) {
                     Text("Cabina", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         rooms.forEach { r -> com.vitrinapos.ui.components.FlatFilterChip(selected = room == r, onClick = { room = r }, label = { Text(r) }, shape = RoundedCornerShape(10.dp)) }
                     }
                 }
@@ -408,8 +407,8 @@ fun UseSessionDialog(pack: ClientPackage, client: Client, onDone: (Long?) -> Uni
             }
         },
         confirmButton = {
-            Button(enabled = !busy, onClick = {
-                if (busy) return@Button
+            com.vitrinapos.ui.components.EnterButton(enabled = !busy, onClick = {
+                if (busy) return@EnterButton
                 busy = true
                 scope.launch {
                     runCatching { app.repo.useSession(pack.id, therapist, room, note, tip ?: 0) }
@@ -446,7 +445,7 @@ fun SessionTicketScreen(id: Long) {
         val ticket = Ticket.forSession(s, d.use, d.pack, d.client, app.repo.thisBranch)
         val voided = d.use.status == SpaStatus.VOID
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (voided) AppCard(color = AppTheme.extra.dangerSoft) { Text("Esta sesión está anulada: volvió al paquete.", color = AppTheme.extra.danger, fontWeight = FontWeight.SemiBold) }
@@ -468,7 +467,7 @@ fun SessionTicketScreen(id: Long) {
             Text("Anular esta sesión", color = AppTheme.extra.danger)
         }
     }
-    if (askVoid) AlertDialog(
+    if (askVoid) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { askVoid = false },
         title = { Text("Anular la sesión") },
         text = {
@@ -580,7 +579,7 @@ fun GiftCardScreen(packageId: Long) {
         val x = g ?: return@Column
         val ticket = Ticket.forGift(s, x.pack, x.client, app.repo.thisBranch)
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(shape = RoundedCornerShape(8.dp), color = Color.White, shadowElevation = 2.dp, modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -635,7 +634,7 @@ fun AgendaRemindersScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Recordatorios", subtitle = "Citas de mañana · ${Time.weekday(tomorrow)} ${Time.longDate(tomorrow)}", onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (list.isEmpty()) EmptyState(Icons.Rounded.Spa, "Nada que recordar", "No hay citas por confirmar para mañana.")

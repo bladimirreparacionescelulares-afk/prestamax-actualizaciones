@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -81,6 +80,7 @@ import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
 import com.vitrinapos.ui.theme.AppTheme
 import com.vitrinapos.ui.typingField
+import com.vitrinapos.ui.components.TouchLazyRow
 
 /** "RD$165" (sin los .00), como en la maqueta de las ventas en espera. */
 private fun shortMoney(cents: Long, sym: String) = Money.format(cents, sym).removeSuffix(".00")
@@ -255,7 +255,7 @@ fun HeldTabs(app: AppState) {
 @Composable
 fun HeldChips(app: AppState, modifier: Modifier = Modifier) {
     val now = rememberHeldNow(app)
-    LazyRow(modifier.fillMaxWidth().testTag("espera-chips"), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    TouchLazyRow(modifier.fillMaxWidth().testTag("espera-chips"), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(app.heldSales, key = { it.id }) { sale -> HeldPill(app, sale, now, phone = true) }
     }
 }

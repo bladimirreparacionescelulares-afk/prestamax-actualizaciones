@@ -25,12 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -91,6 +89,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Tarjetas de regalo en lote =================
 
@@ -168,7 +167,7 @@ fun GiftCardsScreen() {
             if (canMake) SquareIconButton(Icons.Rounded.Add, "Nuevo lote", primary = true) { app.open(Screen.GiftBatchForm()) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1100.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1100.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (stats.isEmpty()) {
@@ -277,7 +276,7 @@ fun GiftBatchDetailScreen(id: Long) {
         val x = b ?: return@Column
         val t = GiftTemplates.of(x.template)
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
@@ -325,7 +324,7 @@ fun GiftBatchDetailScreen(id: Long) {
         }
     }
     voiding?.let { code ->
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { voiding = null },
             title = { Text("Anular $code") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text("Ya no se podrá vender ni usar.", fontSize = 13.sp); TextInput(reason, { reason = it }, "Motivo", placeholder = "Se perdió") } },
@@ -379,7 +378,7 @@ fun GiftRedeemScreen(initial: String) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Canjear tarjeta", onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AppCard {
@@ -453,7 +452,7 @@ fun CheckoutGiftCards(due: Long) {
         }
     }
     TextButton(onClick = { adding = true; code = "" }) { Icon(Icons.Rounded.CardGiftcard, null); Spacer(Modifier.width(6.dp)); Text("Pagar con tarjeta de regalo") }
-    if (adding) AlertDialog(
+    if (adding) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { adding = false },
         title = { Text("Tarjeta de regalo") },
         text = {
@@ -463,7 +462,7 @@ fun CheckoutGiftCards(due: Long) {
             }
         },
         confirmButton = {
-            TextButton(enabled = !checking && GiftCards.looksLikeCode(code), onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = !checking && GiftCards.looksLikeCode(code), onClick = {
                 checking = true
                 scope.launch {
                     val g = app.repo.giftCard(code)

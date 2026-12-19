@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -73,6 +72,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 internal fun monthsText(m: Int) = if (m == 12) "1 año" else if (m == 1) "1 mes" else "$m meses"
 internal fun rd(c: Long) = Money.format(c, "RD$")
@@ -159,7 +159,7 @@ fun PayPlanScreen(startTransfer: Boolean = false) {
             subtitle = view?.let { "Plan ${it.planName}" + if (transferStep) " · ${monthsText(months)}" else "" },
             onBack = { if (transferStep) transferStep = false else app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val v = view

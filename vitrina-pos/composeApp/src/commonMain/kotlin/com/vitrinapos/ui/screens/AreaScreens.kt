@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Checkroom
@@ -40,7 +39,6 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -84,6 +82,7 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Áreas del negocio =================
 // Un solo negocio (una cuenta, un plan y un RNC) dividido en partes, como el colmado y la ferretería del mismo local:
@@ -325,7 +324,7 @@ fun AreaSettingsScreen() {
                     }
                 }
             }
-            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
                 if (wide) Row(Modifier.widthIn(max = 1100.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     Box(Modifier.weight(1f)) { main() }
                     Box(Modifier.weight(1f)) { side() }
@@ -359,7 +358,7 @@ fun AreaSettingsScreen() {
         }
     }
     category?.let { c ->
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { category = null },
             title = { Text("Área de ${c.name}") },
             text = {
@@ -378,7 +377,7 @@ fun AreaSettingsScreen() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { category = null }) { Text("Cerrar") } },
+            confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { category = null }) { Text("Cerrar") } },
         )
     }
 }
@@ -438,7 +437,7 @@ private fun AreaEditDialog(area: Area?, all: List<Area>, onDismiss: () -> Unit, 
     var touchedIcon by remember(area) { mutableStateOf(area != null) }
     var active by remember(area) { mutableStateOf(area?.active != 0L) }
     LaunchedEffect(name) { if (!touchedIcon) icon = Areas.iconFor(name) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (area == null) "Agregar área" else "Editar ${area.name}") },
         text = {
@@ -473,7 +472,7 @@ private fun AreaEditDialog(area: Area?, all: List<Area>, onDismiss: () -> Unit, 
                 }
             }
         },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(area?.id, name.trim(), color, icon, active) }) { Text("Guardar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = name.isNotBlank(), onClick = { onSave(area?.id, name.trim(), color, icon, active) }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
@@ -486,7 +485,7 @@ private fun AreaMultiDialog(
 ) {
     var name by remember { mutableStateOf(currentName) }
     var picked by remember { mutableStateOf(current.filter { id -> areas.any { it.id == id } }.toSet()) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -505,7 +504,7 @@ private fun AreaMultiDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), if (picked.size == areas.size) emptyList() else picked.toList()) }) { Text("Guardar") }
+            com.vitrinapos.ui.components.EnterTextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), if (picked.size == areas.size) emptyList() else picked.toList()) }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )

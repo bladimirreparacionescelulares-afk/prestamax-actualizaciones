@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -118,6 +116,8 @@ import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Escanear y crear =================
 
@@ -377,7 +377,7 @@ private fun ScanPhone(u: ScanUi, onQuick: (Boolean) -> Unit, onSave: () -> Unit,
         ScreenHeader("Escanear y crear", onBack = { app.back() }) {
             if (counts.today > 0 && !u.editingNew) Chip("${counts.today} hoy", MaterialTheme.colorScheme.primary, AppTheme.extra.okSoft, size = 12)
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             if (u.editingNew && u.current != null) {
                 NewProductForm(u, onSave, compact = false)
                 return@Column
@@ -824,7 +824,7 @@ private fun ScanDesktop(
         Spacer(Modifier.height(14.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Surface(Modifier.width(430.dp).fillMaxHeight(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Último escaneado", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.weight(1f))
                         Text("Modo rápido", fontSize = 12.5.sp, color = ex.muted)
@@ -935,7 +935,7 @@ private fun SessionGrid(u: ScanUi, onOpen: (ScanEntry, Boolean) -> Unit, onSave:
             Box(Modifier.fillMaxWidth().height(1.dp).background(ex.line))
             if (rows.isEmpty()) Text(if (u.entries.isEmpty()) "Lo que escanees sale aquí. Los precios se ponen aquí mismo." else "Nada en este filtro.",
                 color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp))
-            LazyColumn(Modifier.weight(1f), state = list) {
+            TouchLazyColumn(Modifier.weight(1f), state = list) {
                 itemsIndexed(rows, key = { _, e -> e.code }) { i, e ->
                     val cur = e.code == u.current?.code
                     val rowFocus = requester(e.code, -1)

@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
@@ -78,6 +76,8 @@ import com.vitrinapos.ui.components.SquareIconButton
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Clientes =================
 
@@ -115,7 +115,7 @@ fun ClientsScreen() {
             if (clients.isEmpty()) {
                 EmptyState(Icons.Rounded.People, "Sin clientes todavía", "Registra a tus clientes para ver lo que compran y enviarles cotizaciones.")
             }
-            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TouchLazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { c ->
                     val sales = byClient[c.id].orEmpty()
                     PersonRow(
@@ -213,11 +213,11 @@ fun ClientFormScreen(id: Long?) {
         val c = app.repo.clients.collectAsState().value.firstOrNull { it.id == id }
         when {
             c != null && check.block.blocked -> ClientBlockedDialog(c, check.block, deleting = true, onDismiss = { confirmDelete = false })
-            check.history.isNotEmpty() -> androidx.compose.material3.AlertDialog(
+            check.history.isNotEmpty() -> com.vitrinapos.ui.components.AppAlertDialog(
                 onDismissRequest = { confirmDelete = false },
                 title = { Text("No se puede eliminar") },
                 text = { Text("\"$name\" ya tiene ${com.vitrinapos.data.Bajas.list(check.history)}. Archívalo desde su ficha (⋮): sale de las listas y sus ventas se quedan con su nombre.") },
-                confirmButton = { TextButton(onClick = { confirmDelete = false }) { Text("Entendido") } },
+                confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { confirmDelete = false }) { Text("Entendido") } },
             )
             else -> ConfirmDialog("Eliminar cliente", "Se borra \"$name\". Nunca compró nada, así que no se pierde ningún historial.", "Eliminar",
                 onConfirm = { scope.launch { runCatching { app.repo.deleteClient(id) }.onSuccess { app.toast("Cliente eliminado"); while (app.stack.isNotEmpty() && app.stack.last() !is Screen.Clients) app.stack.removeAt(app.stack.lastIndex) }
@@ -242,7 +242,7 @@ internal fun ClientBlockedDialog(client: Client, block: com.vitrinapos.data.Baja
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val first = client.name.trim().substringBefore(' ')
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (deleting) "No se puede eliminar todavía" else "No se puede archivar todavía") },
         text = {
@@ -279,7 +279,7 @@ internal fun ClientBlockedDialog(client: Client, block: com.vitrinapos.data.Baja
                 if (onCashOut == null) Text("Hazlo desde su ficha (Clientes → ${client.name}).", fontSize = 13.sp, color = AppTheme.extra.muted)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
 
@@ -293,7 +293,7 @@ fun FormScaffold(title: String, onSave: () -> Unit, onDelete: (() -> Unit)? = nu
             TextButton(onClick = onSave, enabled = !saving) { Text("Guardar", fontWeight = FontWeight.Bold) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { content() }
@@ -376,7 +376,7 @@ fun ClientDetailScreen(id: Long) {
                 }
             }
         }
-        LazyColumn(
+        TouchLazyColumn(
             Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             state = listState,
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -503,7 +503,7 @@ fun SuppliersScreen() {
                 Button(onClick = { app.open(Screen.SupplierForm()) }) { Text("Nuevo proveedor") }
             }
         }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(list, key = { it.id }) { sup ->
                 val count = products.count { it.supplierId == sup.id }
                 if (selected == sup.id) {

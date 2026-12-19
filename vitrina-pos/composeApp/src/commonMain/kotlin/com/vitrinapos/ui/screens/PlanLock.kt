@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +42,7 @@ import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /*
  * 1.87 · candado de los módulos que separan los planes (escanear, bancos, áreas, cobrar en caja, báscula, ponchador y
@@ -97,7 +96,7 @@ fun PlanLockedScreen(module: String) {
     val app = LocalAppState.current
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(PlanModules.label(module), onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.weight(1f).fillMaxWidth().touchVerticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.TopCenter) {
             PlanLockedCard(module, Modifier.widthIn(max = 560.dp).fillMaxWidth())
         }
     }
@@ -147,7 +146,7 @@ fun PlanLockedCard(module: String, modifier: Modifier = Modifier.fillMaxWidth(),
 @Composable
 fun PlanLockDialog(module: String, onDismiss: () -> Unit) {
     val app = LocalAppState.current
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Lock, null) },
         title = { Text(PlanModules.label(module), textAlign = TextAlign.Center) },
@@ -159,7 +158,7 @@ fun PlanLockDialog(module: String, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            if (app.allows(Screen.PayPlan)) Button(onClick = { onDismiss(); app.mainMenuOpen = false; app.open(Screen.PayPlan) }) { Text("Ver precio y activar") }
+            if (app.allows(Screen.PayPlan)) com.vitrinapos.ui.components.EnterButton(onClick = { onDismiss(); app.mainMenuOpen = false; app.open(Screen.PayPlan) }) { Text("Ver precio y activar") }
             else TextButton(onClick = onDismiss) { Text("Entendido") }
         },
         dismissButton = { if (app.allows(Screen.PayPlan)) TextButton(onClick = onDismiss) { Text("Ahora no") } },

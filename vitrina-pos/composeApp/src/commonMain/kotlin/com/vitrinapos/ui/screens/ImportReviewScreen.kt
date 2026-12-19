@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,19 +24,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -104,6 +100,9 @@ import androidx.compose.ui.platform.testTag
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyColumn
 
 // ================= Importar productos · paso 3 "Revisar y corregir" =================
 
@@ -212,7 +211,7 @@ internal fun ColumnScope.ImportReviewStep(
     val askFinish = { if (scaleLike.isNotEmpty() && !scaleLikeDone) askScaleLike = true else if (counts.noPrice > 0) askNoPrice = true else finish() }
     val askLeave = { if (edits.isNotEmpty() || removed.isNotEmpty()) askCancel = true else onCancel() }
 
-    if (askNoPrice) AlertDialog(
+    if (askNoPrice) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { askNoPrice = false },
         title = { Text("${counts.noPrice} sin precio no se van a crear") },
         text = { Text("Un producto sin precio no se puede vender. Si terminas ahora, ${if (counts.noPrice == 1) "ese no se crea" else "esos no se crean"} y lo demás sí. Si los quieres, ponles precio en la lista (o usa Cambiar varios).") },
@@ -228,7 +227,7 @@ internal fun ColumnScope.ImportReviewStep(
             proceed(next)
         },
         onKeep = { askScaleLike = false; scaleLikeDone = true; proceed(edits) })
-    if (askCancel) AlertDialog(
+    if (askCancel) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { askCancel = false },
         title = { Text("¿Salir sin importar?") },
         text = { Text("Nada se guardó. Se pierde lo que corregiste aquí (${edits.keys.map { it.row }.toSet().size + removed.size} filas).") },
@@ -387,7 +386,7 @@ private fun PolicyPill(policy: String, onPolicy: (String) -> Unit) {
 @Composable
 private fun FilterChips(filters: List<Pair<ReviewFilter, Int>>, selected: ReviewFilter, onPick: (ReviewFilter) -> Unit, modifier: Modifier = Modifier) {
     val ex = AppTheme.extra
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         filters.forEach { (f, n) ->
             val on = f == selected
             Text("${f.title} · ${"%,d".format(n)}", Modifier.clip(RoundedCornerShape(99.dp)).background(if (on) ex.okSoft else MaterialTheme.colorScheme.surface)
@@ -473,7 +472,7 @@ private fun ScaleLikeDialog(rows: List<Eval>, onDismiss: () -> Unit, onNewCodes:
     val other = (20..29).map { it.toString() }.firstOrNull { it !in starts } ?: "21"
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(22.dp)) {
                 Text("Antes de terminar", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.padding(bottom = 12.dp))
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ex.dangerSoft).padding(horizontal = 16.dp, vertical = 14.dp).testTag("codigos-bascula")) {
                     Text(boldText("**$n ${if (n == 1) "producto tiene" else "productos tienen"} un código que empieza con ${andList(starts)}** (como las etiquetas de la báscula). " +
@@ -561,7 +560,7 @@ private fun ReviewTable(
                 Spacer(Modifier.width(40.dp))
             }
             if (rows.isEmpty()) Text("Nada en este filtro.", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp, horizontal = 8.dp))
-            LazyColumn(Modifier.weight(1f), state = list) {
+            TouchLazyColumn(Modifier.weight(1f), state = list) {
                 itemsIndexed(rows, key = { _, e -> e.line.row }) { i, e ->
                     val row = e.line.row
                     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -734,7 +733,7 @@ private fun ReviewCards(
         FilterChips(filters, filter, onFilter)
         Spacer(Modifier.height(8.dp))
         Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, ex.line)) {
-            LazyColumn(state = list, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+            TouchLazyColumn(state = list, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                 item { Box(Modifier.padding(vertical = 8.dp)) { tools() } }
                 if (rows.isEmpty()) item { Text("Nada en este filtro.", color = ex.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 14.dp)) }
                 itemsIndexed(rows, key = { _, e -> e.line.row }) { i, e ->
@@ -804,7 +803,7 @@ private fun ReviewBulkDialog(shown: List<Eval>, ctx: ImportReview.Ctx, noPrice: 
         BoxWithConstraints {
             val narrow = maxWidth < 520.dp
             Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
+                Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(22.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
                             Text("Cambiar ${"%,d".format(shown.size)} ${if (shown.size == 1) "fila" else "filas"} a la vez", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)

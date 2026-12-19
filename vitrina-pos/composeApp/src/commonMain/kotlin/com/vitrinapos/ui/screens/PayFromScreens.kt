@@ -3,7 +3,6 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +56,7 @@ import com.vitrinapos.ui.components.MoneyInput
 import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Caja y bancos (Fase 2): ¿de dónde sale el dinero? =================
 
@@ -165,7 +165,7 @@ fun PayFromPicker(
                 )
             }
             else -> {
-                if (otherMethods.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (otherMethods.isNotEmpty()) Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     otherMethods.forEach { m -> FlatFilterChip(selected = choice.otherMethod == m, onClick = { onChange(choice.copy(otherMethod = m)) }, label = { Text(m) }, shape = RoundedCornerShape(10.dp)) }
                 }
                 Text("No sale de la caja ni de un banco de Vitrina (por ejemplo, lo pagó el dueño de su bolsillo).", fontSize = 12.sp, color = ex.muted)

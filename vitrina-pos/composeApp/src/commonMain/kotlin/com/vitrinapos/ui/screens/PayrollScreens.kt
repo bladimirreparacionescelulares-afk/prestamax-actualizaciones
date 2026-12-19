@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -69,6 +67,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Nómina quincenal =================
 
@@ -141,7 +140,7 @@ fun PayrollTab(wide: Boolean) {
     fun f(c: Long) = Money.format(c, sym)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (anyWeekly) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("Quincenal y mensual", !weekly) { weekly = false; period = if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1 }
@@ -273,11 +272,11 @@ private fun PayDialog(lines: List<PayLine>, from: Long, to: Long, onDone: (Boole
     var choice by rememberPayChoice(preferCash = false)
     var busy by remember { mutableStateOf(false) }
     val net = lines.sumOf { it.net }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { onDone(false) },
         title = { Text("Pagar la nómina") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${periodTitle(from, to)} · ${lines.size} empleado${if (lines.size > 1) "s" else ""}")
                 Text("Neto a pagar: ${Money.format(net, app.settings.currencySymbol)}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 PayFromPicker(net, choice, { choice = it }, title = "¿De dónde sale el neto?", otherLabel = "Por fuera (no sale de Vitrina)")
@@ -312,11 +311,11 @@ private fun PayslipDialog(l: PayLine, from: Long, to: Long, paid: com.vitrinapos
     var dedNote by remember { mutableStateOf(l.deductionNote) }
     var edit by remember { mutableStateOf(false) }
     fun f(c: Long) = Money.format(c, sym)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = null,
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // El volante como lo recibe el empleado, y enviarlo.
                 val u = app.repo.users.collectAsState().value.firstOrNull { it.id == l.userId }
                 PayslipCard(com.vitrinapos.data.Hr.payslip(l, from, to, r, u, paid != null), sym, Modifier.fillMaxWidth().padding(bottom = 6.dp))
@@ -422,7 +421,7 @@ fun AdvancesScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Avances y préstamos", subtitle = "Se descuentan solos en la nómina", onBack = { app.back() })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val open = list.filter { it.amount > it.paidBack }
                 AppCard {
                     if (open.isEmpty()) Text("Nadie debe avances.", color = AppTheme.extra.muted)
@@ -481,7 +480,7 @@ fun VacationsScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Vacaciones", subtitle = "14 días al cumplir un año · 18 a partir de 5 años", onBack = { app.back() })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppCard {
                     people.forEachIndexed { i, u ->
                         if (i > 0) Divider()

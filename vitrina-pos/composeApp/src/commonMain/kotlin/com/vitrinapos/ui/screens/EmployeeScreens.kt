@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +82,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Empleados: ponchado, asistencia y comisiones =================
 
@@ -169,7 +168,7 @@ fun PunchList(users: List<AppUser>, onPick: (AppUser, String) -> Unit) {
     Text("Toca tu nombre y pon tu PIN. Sirve también para quien no usa la app (lavadores, ayudantes).", fontSize = 12.sp, color = AppTheme.extra.muted, textAlign = TextAlign.Center)
     choose?.let { u ->
         val kinds = Attendance.nextKinds(app.repo.lastClock(u.id), Time.now())
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { choose = null },
             title = { Text(u.name) },
             text = {
@@ -568,10 +567,10 @@ private fun AttendanceTab(wide: Boolean, range: Int, onRange: (Int) -> Unit) {
     }
 
     if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Today() }
-        Column(Modifier.weight(1.5f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Fortnight() }
+        Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Today() }
+        Column(Modifier.weight(1.5f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(bottom = 16.dp)) { Fortnight() }
     } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) { Today(); Fortnight() }
     }
 }
@@ -665,7 +664,7 @@ private fun CommissionsTab(wide: Boolean, range: Int, onRange: (Int) -> Unit) {
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) { body() }
+        Column(Modifier.then(if (wide) Modifier else Modifier.widthIn(max = 720.dp)).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) { body() }
     }
     open?.let { c -> PayDialog(c, startMs(r.first), endMs(r.second), rangeTitle(r), onDone = { open = null; refresh++ }) }
 }
@@ -678,11 +677,11 @@ private fun PayDialog(c: CommissionRow, from: Long, to: Long, period: String, on
     val cash by app.repo.openCash.collectAsState()
     var choice by rememberPayChoice(preferCash = true)
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text(c.name) },
         text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.touchVerticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Quincena $period", color = AppTheme.extra.muted, fontSize = 13.sp)
                 @Composable fun line(a: String, b: Long) { if (b > 0) Row { Text(a, Modifier.weight(1f)); Text(Money.format(b, sym)) } }
                 line("Comisión por ventas (${c.salesPct.toString().removeSuffix(".0")} % de ${Money.format(c.sold, sym)})", c.salesCommission)
@@ -769,7 +768,7 @@ fun EmployeeAttendanceScreen(id: Long) {
         val sum = Attendance.summary(days)
         val canFix = app.can(Permission.USERS)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RangeChips(range, { range = it })
                 AppCard {
@@ -823,7 +822,7 @@ private fun FixDialog(u: AppUser, d: Attendance.Day, s: WorkSchedule, onDone: ()
     val st = hour(start)
     val en = hour(end)
     val base = Time.startOfDay(d.date)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("${dayNames[d.date.dayOfWeek.ordinal]} ${d.date.dayOfMonth} · ${u.name.substringBefore(' ')}") },
         text = {
@@ -840,7 +839,7 @@ private fun FixDialog(u: AppUser, d: Attendance.Day, s: WorkSchedule, onDone: ()
             }
         },
         confirmButton = {
-            Button(onClick = {
+            com.vitrinapos.ui.components.EnterButton(onClick = {
                 scope.launch {
                     runCatching {
                         if (off) app.repo.clockFix(u.id, d.date.toString(), null, null, 0, reason)

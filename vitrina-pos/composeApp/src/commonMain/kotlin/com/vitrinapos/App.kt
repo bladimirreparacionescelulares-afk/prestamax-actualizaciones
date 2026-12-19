@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Tv
@@ -84,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -98,6 +98,7 @@ import com.vitrinapos.ui.components.Avatar
 import com.vitrinapos.ui.screens.*
 import com.vitrinapos.ui.theme.AppTheme
 import com.vitrinapos.ui.theme.VitrinaTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 private data class NavItem(val screen: Screen, val label: String, val icon: ImageVector)
 
@@ -181,6 +182,10 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
         else -> systemDark
     }
     SideEffect { com.vitrinapos.ui.theme.ThemeState.dark = dark }
+    // Pantalla táctil de la computadora: arrastrar con el dedo desliza las listas (Automático: si Windows dice que hay).
+    val touchScreen = remember(graph) { graph.platform.hasTouchScreen() }
+    val touchOn = com.vitrinapos.ui.components.TouchScroll.resolve(app.settings.touchMode, touchScreen)
+    SideEffect { com.vitrinapos.ui.components.TouchScroll.enabled = touchOn }
     VitrinaTheme(dark) {
         CompositionLocalProvider(LocalAppState provides app) {
             val settings = app.settings
@@ -653,7 +658,7 @@ private fun SideBar(app: AppState) {
     val s = app.settings
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.width(220.dp).fillMaxHeight()) {
         Column(Modifier.fillMaxHeight()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).then(Modifier.testTag("menu-lateral")).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.padding(8.dp, 8.dp, 8.dp, 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(s.businessName, 38.dp, square = true)
                 Spacer(Modifier.width(10.dp))
@@ -744,13 +749,13 @@ private fun SideBar(app: AppState) {
                 locked.forEach { f -> com.vitrinapos.ui.LockedRow(f) { ask = f } }
                 ask?.takeIf { it.module in com.vitrinapos.data.PlanModules.NEW_187 }?.let { f -> PlanLockDialog(f.module) { ask = null } }
                 ask?.takeIf { it.module !in com.vitrinapos.data.PlanModules.NEW_187 }?.let { f ->
-                    androidx.compose.material3.AlertDialog(
+                    com.vitrinapos.ui.components.AppAlertDialog(
                         onDismissRequest = { ask = null },
                         icon = { Icon(Icons.Rounded.Lock, null) },
                         title = { Text(f.label) },
                         text = { Text("Esta función no está incluida en tu plan. Puedes ver cuánto cuesta y activarla cuando quieras.") },
                         confirmButton = {
-                            androidx.compose.material3.Button(onClick = { ask = null; app.mainMenuOpen = false; app.open(Screen.PayPlan) }) { Text("Ver precio y activar") }
+                            com.vitrinapos.ui.components.EnterButton(onClick = { ask = null; app.mainMenuOpen = false; app.open(Screen.PayPlan) }) { Text("Ver precio y activar") }
                         },
                         dismissButton = { androidx.compose.material3.TextButton(onClick = { ask = null }) { Text("Ahora no") } },
                     )
@@ -821,14 +826,14 @@ private fun NoAccessScreen() {
 fun UpdateDialog(app: AppState) {
     val u = app.update ?: return
     val busy = app.updateProgress != null
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) app.dismissUpdate() },
         title = { Text(if (u.important) "Actualización importante" else "Actualización disponible") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Vitrina POS ${u.version} ya está lista. Tienes la ${AppInfo.VERSION}.")
                 if (u.notes.isNotBlank()) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Text(u.notes, Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(12.dp), fontSize = 13.sp)
+                    Text(u.notes, Modifier.heightIn(max = 220.dp).touchVerticalScroll(rememberScrollState()).padding(12.dp), fontSize = 13.sp)
                 }
                 if (u.size > 0) Text("Descarga de ${"%.1f".format(u.size / 1_048_576.0)} MB. Tus datos no se tocan.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 app.updateProgress?.let { p ->

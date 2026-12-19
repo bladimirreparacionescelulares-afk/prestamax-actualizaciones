@@ -8,7 +8,6 @@ import com.vitrinapos.data.mainEcf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +25,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.drawText
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -97,6 +93,10 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
+import com.vitrinapos.ui.components.TouchLazyRow
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Historial =================
 
@@ -121,11 +121,11 @@ fun SalesHistoryScreen(initialRange: Int = 0) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Ventas", subtitle = "${summary.first} ventas · ${Money.format(summary.second, app.settings.currencySymbol)}",
             onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
         }
         if (sales.isEmpty()) EmptyState(Icons.AutoMirrored.Rounded.ReceiptLong, "Sin ventas en este periodo", "Las ventas que cobres aparecerán aquí.")
-        LazyColumn(contentPadding = PaddingValues(16.dp)) {
+        TouchLazyColumn(contentPadding = PaddingValues(16.dp)) {
             var lastDay = ""
             sales.forEach { sale ->
                 val day = Time.relativeDay(sale.createdAt)
@@ -233,7 +233,7 @@ fun SaleDetailScreen(id: Long) {
         // Computadora: la venta a la izquierda y el historial de la orden a la derecha.
         val twoCol = maxWidth >= 900.dp && saleRepair != null
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Row(Modifier.widthIn(max = if (twoCol) 1180.dp else 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
@@ -377,7 +377,7 @@ fun SaleDetailScreen(id: Long) {
         onAuthorized = { authVoid = false; confirmVoid = true }, onDismiss = { authVoid = false },
     )
     if (confirmVoid && ecf != null) {
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { confirmVoid = false },
             title = { Text("Anular con nota de crédito") },
             text = {
@@ -482,19 +482,19 @@ fun ReportsScreen() {
         ScreenHeader("Reportes", subtitle = "Ventas, ganancias e inventario", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
             if (app.allows(Screen.DgiiReports)) OutlinedButton(onClick = { app.open(Screen.DgiiReports) }, shape = RoundedCornerShape(12.dp)) { Text("Reportes DGII") }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
         }
         if (app.areasOn(s)) AreaSelector(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         if (multi && seeAll) {
             Spacer(Modifier.height(8.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { CategoryChip("Todas las sucursales", branchSel == null) { branchSel = null } }
                 items(activeBranches.size) { i -> val b = activeBranches[i]; CategoryChip(b.name, branchSel == b.id) { branchSel = b.id } }
             }
         } else if (multi) Text("Sucursal: ${app.repo.thisBranch?.name.orEmpty()}", fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Caja y bancos (Fase 2): el flujo de dinero, a un toque.
@@ -683,7 +683,7 @@ private fun DayChart(data: List<DayTotals>) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val best = data.maxByOrNull { it.sold }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.weight(1f).touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(profitC to "Ganancia", costC to "Costo e ITBIS", lossC to "Pérdidas", countC to "Ventas").forEach { (c, l) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(9.dp).clip(RoundedCornerShape(3.dp)).background(c)); Spacer(Modifier.width(4.dp)); Text(l, fontSize = 11.sp, color = muted)
@@ -845,7 +845,7 @@ fun CashScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Caja", subtitle = if (open != null) "Abierta" else "Cerrada", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val session = open
@@ -1004,7 +1004,7 @@ fun CashScreen() {
         val cats = com.vitrinapos.data.Accounting.categories(app.settings)
         // Vitrina aprende: sugiere la categoría por lo que se escribe (si no se eligió a mano).
         if (!catTouched) com.vitrinapos.data.Accounting.suggest(why, known, cats)?.let { if (it != cat) cat = it }
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { moveKind = null },
             title = { Text(when (kind) { com.vitrinapos.data.CashMoveType.IN -> "Entrada de efectivo"; com.vitrinapos.data.CashMoveType.EXPENSE -> "Gasto"; else -> "Retiro de efectivo" }) },
             text = {
@@ -1056,7 +1056,7 @@ fun CashScreen() {
                 }
             },
             confirmButton = {
-                TextButton(enabled = (amt ?: 0) > 0 && why.isNotBlank(), onClick = {
+                com.vitrinapos.ui.components.EnterTextButton(enabled = (amt ?: 0) > 0 && why.isNotBlank(), onClick = {
                     val a = amt ?: 0; val n = why; val withE43 = canE43 && e43; val c = if (kind == com.vitrinapos.data.CashMoveType.EXPENSE) cat else ""
                     moveKind = null
                     if (canAsset && isAsset) {
@@ -1066,7 +1066,7 @@ fun CashScreen() {
                                 .onSuccess { refresh++; app.toast("Equipo anotado en Equipos del negocio") }
                                 .onFailure { app.toast(it.message ?: "No se pudo guardar") }
                         }
-                        return@TextButton
+                        return@EnterTextButton
                     }
                     scope.launch {
                         runCatching { app.repo.cashMove(kind, a, n, withE43, c) }
@@ -1105,7 +1105,7 @@ fun CashScreen() {
         val exp = expected ?: 0
         val diff = counted - exp
         val big = kotlin.math.abs(diff) > s.cashDiffLimit
-        androidx.compose.material3.AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { closeResult = false; dropHeld = false },
             title = { Text(if (diff == 0L) "La caja cuadra" else if (diff > 0) "Sobran ${Money.format(diff, sym)}" else "Faltan ${Money.format(-diff, sym)}") },
             text = {

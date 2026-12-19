@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -84,6 +83,7 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Pedido sugerido por proveedor (todos los negocios: Inventario → Pedido sugerido) =================
 
@@ -135,7 +135,7 @@ fun ReorderScreen() {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Pedido sugerido", if (wide) "Lo que hace falta pedir a cada proveedor, según lo vendido en los últimos 60 días" else "Lo que hace falta pedir, por proveedor", onBack = { app.back() })
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                     .widthIn(max = 1180.dp).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

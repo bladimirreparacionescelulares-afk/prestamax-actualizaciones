@@ -10,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,16 +27,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
@@ -50,7 +45,6 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -117,6 +111,11 @@ import com.vitrinapos.ui.components.matches
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
+import com.vitrinapos.ui.components.TouchLazyRow
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.TouchLazyVerticalGrid
 
 /** Busca por código exacto (lector o escáner) y agrega al carrito. */
 fun AppState.addByCode(code: String, products: List<Product>): Boolean {
@@ -381,7 +380,7 @@ fun PosScreen(wide: Boolean) {
             // Solo las categorías que tienen productos a la vista: sin las vacías y, con áreas, la caja de la ferretería no ve "Víveres".
             val shownCats = remember(categories, shownProducts) { com.vitrinapos.data.Categories.withProducts(categories, shownProducts) }
             if (shownCats.isNotEmpty()) {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { CategoryChip("Todos", category == null) { category = null } }
                     items(shownCats, key = { it.id }) { c -> CategoryChip(c.name, category == c.id) { category = if (category == c.id) null else c.id } }
                 }
@@ -400,7 +399,7 @@ fun PosScreen(wide: Boolean) {
                     list.isEmpty() -> EmptyState(Icons.Rounded.SearchOff, "Sin resultados", "No hay productos que coincidan con \"$search\".") {
                         if (app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)) OutlinedButton(onClick = { app.open(Screen.ProductForm(presetCode = search.takeIf { q -> q.none { it == ' ' } })) }) { Text("Crear producto") }
                     }
-                    listView -> LazyColumn(
+                    listView -> TouchLazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = (if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp) + if (!wide && app.heldSales.isNotEmpty()) 46.dp else 0.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -415,8 +414,9 @@ fun PosScreen(wide: Boolean) {
                             )
                         }
                     }
-                    else -> LazyVerticalGrid(
+                    else -> TouchLazyVerticalGrid(
                         columns = GridCells.Adaptive(if (wide) 170.dp else 150.dp),
+                        modifier = Modifier.testTag("vender-productos"),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = (if (!wide && app.cart.isNotEmpty()) 96.dp else 16.dp) + if (!wide && app.heldSales.isNotEmpty()) 46.dp else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -506,7 +506,7 @@ private fun PosAreaBar(choices: List<com.vitrinapos.db.Area>, visible: List<Long
         else -> choices.joinToString(" y ") { it.name }
     }
     val chips: @Composable (Modifier) -> Unit = { m ->
-        Row(m.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(m.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (choices.size > 1) {
                 AreaChip(null, "Todo", selected == null) { onSelect(null) }
                 choices.forEach { a -> AreaChip(a, a.name, selected == a.id) { onSelect(if (selected == a.id) null else a.id) } }
@@ -777,7 +777,7 @@ private fun CartPanel(app: AppState) {
                 Text("Toca un producto para agregarlo", color = AppTheme.extra.muted)
             }
         } else {
-            LazyColumn(Modifier.weight(1f)) {
+            TouchLazyColumn(Modifier.weight(1f)) {
                 itemsIndexed(app.cart) { i, line -> CartLineRow(app, i, line, compact = true) }
             }
         }
@@ -957,7 +957,7 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
 fun LineEditDialog(line: CartLine, canChangePrice: Boolean = true, onDismiss: () -> Unit, onSave: (Double, Long) -> Unit) {
     var qty by remember { mutableStateOf<Double?>(line.qty) }
     var price by remember { mutableStateOf<Long?>(line.price) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(line.name, maxLines = 2) },
         text = {
@@ -967,7 +967,7 @@ fun LineEditDialog(line: CartLine, canChangePrice: Boolean = true, onDismiss: ()
                 else Text("Precio ${Money.format(line.price, LocalAppState.current.settings.currencySymbol)} · cambiarlo requiere el permiso \"Cambiar precios al vender\"", fontSize = 12.sp, color = AppTheme.extra.muted)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(qty ?: 0.0, price ?: line.price) }, enabled = qty != null && price != null && (price ?: 0) > 0) { Text("Guardar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { onSave(qty ?: 0.0, price ?: line.price) }, enabled = qty != null && price != null && (price ?: 0) > 0) { Text("Guardar") } },
         dismissButton = {
             Row {
                 TextButton(onClick = { onSave(0.0, line.price) }) {
@@ -1098,11 +1098,11 @@ fun CheckoutScreen() {
         (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
-    if (noCopy) androidx.compose.material3.AlertDialog(
+    if (noCopy) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { noCopy = false },
         title = { Text("Sin internet no se puede facturar") },
         text = { Text("Este equipo no tiene copia del certificado: el administrador no activó “Firmar sin internet”. La venta queda en el carrito; cóbrala cuando vuelva la red.") },
-        confirmButton = { TextButton(onClick = { noCopy = false }) { Text("Entendido") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { noCopy = false }) { Text("Entendido") } },
     )
 
     fun pay(print: Boolean) {
@@ -1197,7 +1197,7 @@ fun CheckoutScreen() {
             return@Column
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1227,7 +1227,7 @@ fun CheckoutScreen() {
             }
             if (s.fiscalEnabled) {
                 Text("Comprobante", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.vitrinapos.fiscal.EcfType.forSale.forEach { t ->
                         val label = if (t == com.vitrinapos.fiscal.EcfType.GUBERNAMENTAL) "Gobierno" else t.short
                         com.vitrinapos.ui.components.FlatFilterChip(selected = ecfType == t, onClick = { ecfType = t }, label = { Text("$label ${t.prefix}", fontSize = 12.sp, maxLines = 1) }, shape = RoundedCornerShape(10.dp))
@@ -1312,7 +1312,7 @@ fun CheckoutScreen() {
                 // Saldo a favor: con cliente elegido y cambio, el cambio se puede quedar como saldo (se cobra igual; el cambio no sale).
                 val client = app.cartClient
                 if (client != null && change > 0) CheckoutKeepChange(client.name, creditHas - creditTotal + change, keepChange) { keepChange = it }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TouchLazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(quickAmounts(due)) { amount ->
                         com.vitrinapos.ui.components.FlatFilterChip(
                             selected = received == amount,
@@ -1492,7 +1492,7 @@ private fun CheckoutCreditCard(
         }
         Spacer(Modifier.height(8.dp))
         Text("Plazo para pagar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(7, 15, 30, 45, 60, 90).forEach { n ->
                 com.vitrinapos.ui.components.FlatFilterChip(selected = days == n, onClick = { onDays(n) }, label = { Text("$n días", fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
             }
@@ -1520,7 +1520,7 @@ fun quickAmounts(total: Long): List<Long> {
 @Composable
 fun DiscountDialog(gross: Long, current: Long, symbol: String, maxFree: Long = gross, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
     var amount by remember { mutableStateOf<Long?>(current.takeIf { it > 0 }) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Descuento") },
         text = {
@@ -1540,7 +1540,7 @@ fun DiscountDialog(gross: Long, current: Long, symbol: String, maxFree: Long = g
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave((amount ?: 0).coerceIn(0, gross)) }) { Text("Aplicar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { onSave((amount ?: 0).coerceIn(0, gross)) }) { Text("Aplicar") } },
         dismissButton = {
             Row {
                 if (current > 0) TextButton(onClick = { onSave(0) }) { Text("Quitar") }

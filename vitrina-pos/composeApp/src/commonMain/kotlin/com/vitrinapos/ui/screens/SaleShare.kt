@@ -41,7 +41,7 @@ fun SaleShareDialog(sale: Sale, ticket: Ticket, onDismiss: () -> Unit) {
     val scope = app.scope
     val measurer = rememberTextMeasurer()
     val logo = rememberTicketLogo(app.settings)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Compartir ${sale.label.lowercase()}") },
         text = {

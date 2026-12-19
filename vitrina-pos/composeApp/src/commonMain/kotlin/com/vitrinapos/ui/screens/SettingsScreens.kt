@@ -19,12 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
@@ -68,7 +66,6 @@ import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +115,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.TouchLazyVerticalGrid
 
 // ================= Más =================
 
@@ -183,7 +182,7 @@ fun MoreScreen() {
     }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Más")
-        LazyVerticalGrid(
+        TouchLazyVerticalGrid(
             columns = GridCells.Adaptive(160.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -245,6 +244,8 @@ fun MoreScreen() {
             }
             // Tema de este equipo (2.5), igual que en la barra lateral de la computadora.
             item(span = { GridItemSpan(maxLineSpan) }) { com.vitrinapos.ui.components.ThemeSelector() }
+            // Pantalla táctil de la computadora (en el celular ya se desliza con el dedo).
+            if (app.platform.isDesktop) item(span = { GridItemSpan(maxLineSpan) }) { com.vitrinapos.ui.components.TouchScreenSelector() }
             // Cuenta del negocio en la nube: correo, plan y "Cerrar sesión de la cuenta".
             val cloud = app.graph.cloud
             if (cloud != null) {
@@ -580,7 +581,7 @@ fun SettingsScreen(section: String? = null) {
             // Computadora: el menú a la izquierda y la parte elegida a la derecha.
             var selected by remember { mutableStateOf(section ?: visible.firstOrNull { it.target == null }?.key ?: "impresora") }
             Row(Modifier.fillMaxSize()) {
-                Column(Modifier.width(300.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(14.dp)) {
+                Column(Modifier.width(300.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).touchVerticalScroll(rememberScrollState()).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (app.stack.isNotEmpty()) TextButton(onClick = { app.back() }, contentPadding = PaddingValues(0.dp)) { Text("←", fontSize = 20.sp) }
                         Text("Configuración", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp, top = 4.dp))
@@ -598,7 +599,7 @@ fun SettingsScreen(section: String? = null) {
                         if (dirty) TextButton(onClick = ::save) { Text("Guardar", fontWeight = FontWeight.Bold) }
                     }
                     Column(
-                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).widthIn(max = 760.dp),
+                        Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp).widthIn(max = 760.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) { Body(selected) }
                 }
@@ -609,7 +610,7 @@ fun SettingsScreen(section: String? = null) {
             Column(Modifier.fillMaxSize()) {
                 ScreenHeader("Configuración", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                         .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -642,7 +643,7 @@ fun SettingsScreen(section: String? = null) {
                     if (dirty) TextButton(onClick = ::save) { Text("Guardar", fontWeight = FontWeight.Bold) }
                 }
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                         .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) { Body(section) }
@@ -732,7 +733,7 @@ fun LockedSwitchRow(title: String, sub: String, planName: String, onClick: () ->
 @Composable
 fun PharmaPlanDialog(onDismiss: () -> Unit) {
     val app = LocalAppState.current
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.LocalPharmacy, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Plan Farmacia") },
@@ -743,7 +744,7 @@ fun PharmaPlanDialog(onDismiss: () -> Unit) {
                     "Equivalentes por principio activo", "Pedido sugerido al proveedor").forEach { Text("✓  $it") }
             }
         },
-        confirmButton = { Button(onClick = { onDismiss(); app.open(Screen.PayPlan) }) { Text("Ver precio y cambiar de plan") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterButton(onClick = { onDismiss(); app.open(Screen.PayPlan) }) { Text("Ver precio y cambiar de plan") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Ahora no") } },
     )
 }
@@ -766,7 +767,7 @@ private fun PinDialog(hasPin: Boolean, onDismiss: () -> Unit, onSave: (String) -
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     val valid = pin.length in 4..8 && pin == confirm
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (hasPin) "Cambiar PIN" else "Activar PIN") },
         text = {
@@ -777,7 +778,7 @@ private fun PinDialog(hasPin: Boolean, onDismiss: () -> Unit, onSave: (String) -
                     error = if (confirm.isNotEmpty() && confirm != pin) "No coincide" else null)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(pin) }, enabled = valid) { Text("Guardar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { onSave(pin) }, enabled = valid) { Text("Guardar") } },
         dismissButton = {
             Row {
                 if (hasPin) TextButton(onClick = { onSave("") }) { Text("Desactivar", color = MaterialTheme.colorScheme.error) }
@@ -793,7 +794,7 @@ private fun BackupPasswordDialog(title: String, message: String, confirm: Boolea
     var pw by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
     val ok = if (confirm) pw.length >= 6 && pw == pw2 else true
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -805,7 +806,7 @@ private fun BackupPasswordDialog(title: String, message: String, confirm: Boolea
                     error = if (pw2.isNotEmpty() && pw != pw2) "No coinciden" else null)
             }
         },
-        confirmButton = { TextButton(enabled = ok, onClick = { onOk(pw) }) { Text(if (confirm) "Crear respaldo" else "Elegir archivo") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = ok, onClick = { onOk(pw) }) { Text(if (confirm) "Crear respaldo" else "Elegir archivo") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }

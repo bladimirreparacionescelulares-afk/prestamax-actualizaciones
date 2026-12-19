@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -141,6 +138,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.vitrinapos.data.SheetEdit.Key as CellKey
 import androidx.compose.ui.input.key.Key as KeyCode
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Editar en hoja (18-B) =================
 
@@ -576,7 +576,7 @@ private fun DeskSheet(
                     if (rows.isEmpty()) {
                         Text(if (products.isEmpty()) "Todavía no tienes productos." else "Ningún producto con esa búsqueda.", Modifier.padding(20.dp), color = AppTheme.extra.muted)
                     }
-                    LazyColumn(state = list) {
+                    TouchLazyColumn(state = list) {
                         itemsIndexed(rows, key = { _, p -> p.id }) { i, p ->
                             val isMarked = st.marked[p.id] == true
                             Row(Modifier.fillMaxWidth().height(44.dp).background(if (isMarked) infoColors().second.copy(alpha = 0.35f) else Color.Transparent), verticalAlignment = Alignment.CenterVertically) {
@@ -612,7 +612,7 @@ private fun DeskSheet(
                 val selTip = current()?.let { st.cell(it, selCol, issues).tip }
                 if (selTip != null && (issues.containsKey(current()?.let { CellKey(it.id, selCol) }) || current()?.let { !st.editable(it, selCol) } == true)) {
                     Text(selTip, Modifier.weight(1f), fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                } else Row(Modifier.weight(1f).touchHorizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     KeyHint("Enter"); HintText(" baja · "); KeyHint("Tab"); HintText(" a la derecha · flechas para moverte · ")
                     KeyHint("Ctrl"); HintText(" + "); KeyHint("V"); HintText(" pega una columna copiada de Excel · ")
                     KeyHint("Ctrl"); HintText(" + "); KeyHint("Z"); HintText(" deshace")
@@ -829,7 +829,7 @@ private fun PhoneSheet(st: SheetState, products: List<Product>, issues: Map<Cell
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             SearchBox(query, { query = it }, "Buscar…", Modifier.fillMaxWidth())
             Text("¿Qué quieres cambiar?", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppTheme.extra.muted, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 choices.forEach { c ->
                     val on = c == col
                     Surface(onClick = { col = c }, shape = RoundedCornerShape(20.dp), color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
@@ -841,7 +841,7 @@ private fun PhoneSheet(st: SheetState, products: List<Product>, issues: Map<Cell
             }
             Spacer(Modifier.height(10.dp))
             Surface(Modifier.weight(1f, fill = false).fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, AppTheme.extra.line)) {
-                LazyColumn {
+                TouchLazyColumn {
                     itemsIndexed(rows, key = { _, p -> p.id }) { i, p ->
                         if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(AppTheme.extra.line))
                         PhoneRow(st, p, col, issues, sym, marked = st.marked[p.id] == true) { if (st.marked[p.id] == true) st.marked.remove(p.id) else st.marked[p.id] = true }
@@ -975,7 +975,7 @@ private fun BulkDialog(st: SheetState, ids: List<Long>, categories: List<com.vit
         BoxWithConstraints {
             val narrow = maxWidth < 520.dp
             Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(22.dp)) {
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         Text("Cambiar ${prods.size} ${if (prods.size == 1) "producto" else "productos"} a la vez", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -987,7 +987,7 @@ private fun BulkDialog(st: SheetState, ids: List<Long>, categories: List<com.vit
                 Segments(fields.map { it.title }, fields.indexOf(col), wrap = narrow) { col = fields[it] }
                 Spacer(Modifier.height(14.dp))
                 when (col) {
-                    Col.CATEGORY -> Column(Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp)).heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                    Col.CATEGORY -> Column(Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(14.dp)).heightIn(max = 280.dp).touchVerticalScroll(rememberScrollState())) {
                         (listOf<Pair<Long?, String>>(null to "Sin categoría") + categories.map { it.id to it.name }).forEach { (id, name) ->
                             Row(Modifier.fillMaxWidth().clickable { catPick = id; catChosen = true }.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(catChosen && catPick == id, { catPick = id; catChosen = true }); Text(name)
@@ -1075,7 +1075,7 @@ private fun Segments(labels: List<String>, selected: Int, wrap: Boolean = false,
         }
         return
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(10.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(10.dp))) {
+    Row(Modifier.touchHorizontalScroll(rememberScrollState()).clip(RoundedCornerShape(10.dp)).border(1.dp, AppTheme.extra.line, RoundedCornerShape(10.dp))) {
         labels.forEachIndexed { i, l ->
             val on = i == selected
             if (i > 0) Box(Modifier.width(1.dp).height(38.dp).background(AppTheme.extra.line))
@@ -1172,7 +1172,7 @@ private fun SaveDialog(st: SheetState, issues: Map<CellKey, SheetEdit.Issue>, on
         BoxWithConstraints {
             val narrow = maxWidth < 520.dp
             Surface(Modifier.widthIn(max = 540.dp).fillMaxWidth(0.94f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(22.dp)) {
                 Text("¿Guardar ${sum.total} ${if (sum.total == 1) "cambio" else "cambios"}?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 val (blue, blueSoft) = infoColors()

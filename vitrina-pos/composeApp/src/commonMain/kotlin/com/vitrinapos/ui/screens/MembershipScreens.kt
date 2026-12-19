@@ -1,7 +1,6 @@
 package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,12 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,6 +66,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Membresías =================
 
@@ -122,7 +121,7 @@ fun MembershipsScreen() {
             if (app.can(Permission.SELL)) com.vitrinapos.ui.components.SquareIconButton(Icons.Rounded.Add, "Inscribir cliente", primary = true) { enrolling = true }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1000.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 1000.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             BoxWithConstraints {
@@ -149,7 +148,7 @@ fun MembershipsScreen() {
                 }
                 if (now < 0) Unit
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tabs.forEachIndexed { i, (l, _) -> com.vitrinapos.ui.components.FlatFilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(l) }, shape = RoundedCornerShape(10.dp)) }
             }
             val list = tabs[tab].second.sortedWith(compareBy<MemberRow> { !it.overdue }.thenBy { !it.due }.thenBy { it.client.name.lowercase() })
@@ -174,11 +173,11 @@ fun MembershipsScreen() {
         }
     }
     if (enrolling) EnrollDialog(plans, clients, onDone = { enrolling = false })
-    if (showPlans) AlertDialog(
+    if (showPlans) com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { showPlans = false },
         title = { Text("Planes de membresía") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (plans.isEmpty()) Text("No hay planes. Un plan es un servicio con “Paquete de sesiones” y “Membresía mensual” encendido.", fontSize = 13.sp)
                 plans.forEach { p ->
                     Row(Modifier.fillMaxWidth().clickable { showPlans = false; app.open(Screen.ProductForm(p.id)) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -205,7 +204,7 @@ fun MembershipsScreen() {
     }
     pausing?.let { (r, status) ->
         var note by remember { mutableStateOf("") }
-        AlertDialog(
+        com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { pausing = null },
             title = { Text(if (status == Memberships.PAUSED) "Pausar la membresía" else "Cancelar la membresía") },
             text = {
@@ -332,7 +331,7 @@ private fun EnrollDialog(plans: List<Product>, clients: List<Client>, onDone: ()
     var plan by remember { mutableStateOf(plans.singleOrNull()) }
     var client by remember { mutableStateOf<Client?>(null) }
     var pick by remember { mutableStateOf(false) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Inscribir cliente") },
         text = {

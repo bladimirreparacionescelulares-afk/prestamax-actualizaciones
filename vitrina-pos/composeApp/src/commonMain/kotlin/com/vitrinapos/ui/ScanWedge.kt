@@ -79,8 +79,12 @@ object TypingFocus {
 /** Marca un campo de texto: mientras tiene el cursor, lo que escribe el lector es suyo ([TypingFocus]). */
 fun Modifier.typingField(): Modifier = composed {
     val token = remember { Any() }
-    DisposableEffect(token) { onDispose { TypingFocus.lost(token) } }
-    onFocusChanged { if (it.isFocused) TypingFocus.got(token) else TypingFocus.lost(token) }
+    // Dentro de una ventana: Enter guarda desde este campo ([com.vitrinapos.ui.components.DialogKeys]).
+    val keys = com.vitrinapos.ui.components.LocalDialogKeys.current
+    DisposableEffect(token, keys) { onDispose { TypingFocus.lost(token); keys?.typing?.remove(token) } }
+    onFocusChanged {
+        if (it.isFocused) { TypingFocus.got(token); keys?.typing?.add(token) } else { TypingFocus.lost(token); keys?.typing?.remove(token) }
+    }
 }
 
 /**

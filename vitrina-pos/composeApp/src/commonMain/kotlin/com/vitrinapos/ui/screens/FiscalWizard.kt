@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -61,6 +60,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 private const val REVIEW_KEY = "cert.review"
 private val reviewJson = Json { ignoreUnknownKeys = true }
@@ -123,18 +123,18 @@ fun FiscalWizardScreen(start: Int? = null) {
             )
             if (wide) Row(Modifier.fillMaxSize()) {
                 WizSidebar(steps, current ?: 1, done) { sel = it }
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().touchVerticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp)) {
                     Column(Modifier.widthIn(max = 980.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { StepBody(w, current ?: 1) }
                 }
             } else if (current == null) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                         if (done > 0) Box(Modifier.fillMaxWidth(done / 9f).fillMaxHeight().clip(RoundedCornerShape(99.dp)).background(MaterialTheme.colorScheme.primary))
                     }
                     steps.forEach { st -> PhoneStepCard(st) { sel = st.n } }
                 }
             } else {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     StepBody(w, current)
                 }
             }
@@ -147,7 +147,7 @@ fun FiscalWizardScreen(start: Int? = null) {
 @Composable
 private fun WizSidebar(steps: List<CertWizard.Step>, current: Int, done: Int, onPick: (Int) -> Unit) {
     val brand = MaterialTheme.colorScheme.primary
-    Column(Modifier.width(280.dp).fillMaxHeight().background(brand).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 18.dp)) {
+    Column(Modifier.width(280.dp).fillMaxHeight().background(brand).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 18.dp)) {
         Text("Paso $current de 9", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.25f))) {

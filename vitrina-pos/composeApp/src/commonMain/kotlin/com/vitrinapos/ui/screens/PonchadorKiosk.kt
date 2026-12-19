@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -71,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Modo ponchador (60) =================
 // La pantalla de la tableta en la pared: reloj, PIN de ponchar (o carnet con QR a la cámara), la cuenta 3-2-1 de la foto
@@ -494,7 +494,7 @@ private fun WaitingScreen(
             }
         } else {
             val keyH = ((maxHeight - 520.dp) / 4).coerceIn(50.dp, 68.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Top(true)
                 Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.Bottom) {
                     Text(time, color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp, lineHeight = 74.sp, maxLines = 1)
@@ -709,7 +709,7 @@ private fun KioskAdminDialog(title: String, message: String, onDismiss: () -> Un
         if (u != null) { lock.ok(); onOk(u) }
         else { val (until, left) = lock.fail(t); error = if (until > 0) "Demasiados intentos. Espera un minuto." else "PIN incorrecto. Quedan $left intentos."; pin = "" }
     }
-    androidx.compose.material3.AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -722,7 +722,7 @@ private fun KioskAdminDialog(title: String, message: String, onDismiss: () -> Un
                     keyboard = androidx.compose.ui.text.input.KeyboardType.NumberPassword, visual = androidx.compose.ui.text.input.PasswordVisualTransformation(), error = error)
             }
         },
-        confirmButton = { androidx.compose.material3.TextButton(enabled = pin.length >= 4, onClick = { check() }, modifier = Modifier.testTag("ponchador-admin-aceptar")) { Text("Aceptar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = pin.length >= 4, onClick = { check() }, modifier = Modifier.testTag("ponchador-admin-aceptar")) { Text("Aceptar") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }

@@ -45,7 +45,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cloud
@@ -53,7 +52,6 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -104,6 +102,7 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Qué se hace en la pantalla de cuenta de la nube. */
 enum class CloudMode { LOGIN, SIGNUP, MIGRATE, FORGOT, CHOOSE, NEW_BUSINESS, BRANCH, INVITE }
@@ -514,7 +513,7 @@ fun CloudAccountScreen(initial: CloudMode, entry: Boolean = false, onLan: (() ->
         if (showCompare && o != null) ComparePlansDialog(plansFor(type, o.plans), annual) { showCompare = false }
     } else EntryFrame {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
+            Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (!(entry && mode == CloudMode.LOGIN)) {
@@ -710,7 +709,7 @@ fun ChangePasswordDialog(email: String, current: String?, title: String = "Cambi
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val problem = passwordProblem(new1) ?: if (new1 != new2) "Las dos contraseñas no coinciden" else null
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { onDismiss?.invoke() },
         title = { Text(title) },
         text = {
@@ -723,10 +722,10 @@ fun ChangePasswordDialog(email: String, current: String?, title: String = "Cambi
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = !busy, onClick = {
                 tried = true
-                if (problem != null || old.isBlank()) return@TextButton
-                if (busy) return@TextButton
+                if (problem != null || old.isBlank()) return@EnterTextButton
+                if (busy) return@EnterTextButton
                 busy = true
                 scope.launch {
                     runCatching { withContext(app.platform.io) { CloudClient.changePassword(app.graph.cloudUrl, ChangePasswordRequest(email, old, new1)) } }
@@ -966,7 +965,7 @@ fun CloseAccountDialog() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     fun close() { app.askCloseAccount = false }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) close() },
         title = { Text(if (pending > 0) "Primero hay que enviar $pending ${if (pending == 1L) "cambio" else "cambios"}" else "¿Cerrar la sesión de la cuenta?") },
         text = {

@@ -2,7 +2,6 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Warehouse
@@ -65,6 +63,8 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.touchHorizontalScroll
 
 // ================= Almacenes =================
 
@@ -118,11 +118,11 @@ fun WarehousesScreen(initialTab: Int = 0) {
         }
         BoxWithConstraints(Modifier.weight(1f)) {
             val wide = maxWidth > 900.dp
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Una tarjeta por lugar: si vende o solo guarda, cuántos productos y cuánto vale.
                 val cols = if (wide) 3 else places.size
                 places.chunked(cols.coerceAtLeast(1)).forEach { row ->
-                    Row(if (wide) Modifier else Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(if (wide) Modifier else Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { b ->
                             val items = stock.mapNotNull { (pid, m) -> (m[b.id] ?: 0.0).takeIf { it > 1e-9 }?.let { pid to it } }
                             val byId = products.associateBy { it.id }
@@ -145,7 +145,7 @@ fun WarehousesScreen(initialTab: Int = 0) {
                     Text("Un depósito o bodega donde guardas mercancía. No vende ni tiene caja, y no cuenta como sucursal de tu plan.", fontSize = 13.sp)
                 }
                 // Una sola lista a la vez: las existencias o lo que hay que pasar a la tienda.
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Existencias · ${tracked.size}") }, shape = RoundedCornerShape(10.dp))
                     com.vitrinapos.ui.components.FlatFilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Para pasar a la tienda · ${hint.size}") }, shape = RoundedCornerShape(10.dp))
                 }
@@ -264,15 +264,15 @@ fun MoveStockScreen(fromId: Long?, toId: Long?, productId: Long?, qty: Double?) 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Mover mercancía", onBack = { app.back() }) { TextButton(enabled = ok, onClick = ::save) { Text("Mover") } }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("De", fontWeight = FontWeight.Bold)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 places.forEach { b -> com.vitrinapos.ui.components.FlatFilterChip(selected = from == b.id, onClick = { from = b.id; if (to == b.id) to = null }, label = { Text(b.name) }, shape = RoundedCornerShape(10.dp)) }
             }
             Text("A", fontWeight = FontWeight.Bold)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 places.filter { it.id != from }.forEach { b -> com.vitrinapos.ui.components.FlatFilterChip(selected = to == b.id, onClick = { to = b.id }, label = { Text(b.name) }, shape = RoundedCornerShape(10.dp)) }
             }
             SectionTitle("Productos")

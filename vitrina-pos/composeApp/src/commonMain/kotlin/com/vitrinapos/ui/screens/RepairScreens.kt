@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
@@ -46,7 +43,6 @@ import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -145,6 +141,9 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Ayudas =================
 
@@ -308,7 +307,7 @@ fun TallerScreen() {
             } else if (list.isEmpty()) {
                 Text("No hay órdenes aquí.", color = AppTheme.extra.muted, modifier = Modifier.padding(horizontal = 16.dp))
             }
-            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TouchLazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { r -> RepairRow(r) { app.open(Screen.RepairDetail(r.id)) } }
             }
         }
@@ -543,7 +542,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
         // Paso 3 en la computadora: el presupuesto y el abono con el resumen al lado.
         val wideReceive = step == 2 && maxWidth >= 900.dp
         Column(
-            Modifier.fillMaxSize().verticalScroll(stepScroll).padding(16.dp),
+            Modifier.fillMaxSize().touchVerticalScroll(stepScroll).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Column(Modifier.widthIn(max = if (wideReceive) 1180.dp else 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -585,7 +584,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                     if (d.clientId == null && d.clientName.isNotBlank()) Text("Se registrará como cliente nuevo.", fontSize = 12.sp, color = AppTheme.extra.muted)
 
                     SectionTitle("Equipo")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DeviceTypes.all.forEach { t ->
                             val on = d.deviceType == t
                             Surface(
@@ -601,7 +600,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                         }
                     }
                     TextInput(d.brand, { d = d.copy(brand = it) }, "Marca")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DeviceTypes.brands[d.deviceType].orEmpty().forEach { b ->
                             com.vitrinapos.ui.components.FlatFilterChip(selected = d.brand == b, onClick = { d = d.copy(brand = b) }, label = { Text(b, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
                         }
@@ -662,7 +661,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                         onForget = { t -> saveExtras { it.copy(repairCustomAccessories = RepairExtras.forget(it.repairCustomAccessories, t)) } },
                     )
                     SectionTitle("Fotos del equipo al recibirlo")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         d.photos.split(',').filter { it.isNotBlank() }.forEach { ph ->
                             Box {
                                 ProductImage(ph, "Foto", Modifier.size(84.dp), RoundedCornerShape(12.dp))
@@ -742,7 +741,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                       Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(12.dp)) { summary() }
                   } else money()
                     SectionTitle("Entrega estimada")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0 to "Hoy", 1 to "Mañana", 2 to "2 días", 3 to "3 días", 7 to "1 semana", 15 to "15 días").forEach { (n, t) ->
                             com.vitrinapos.ui.components.FlatFilterChip(selected = etaDays == n, onClick = { etaDays = n }, label = { Text(t) }, shape = RoundedCornerShape(10.dp))
                         }
@@ -750,7 +749,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                     val eta = etaDays?.let { Time.addDays(Time.startOfDay(), it) } ?: d.estimatedAt
                     eta?.let { Text("${Time.weekday(it).replaceFirstChar { c -> c.uppercase() }} ${Time.longDate(it)}", fontSize = 13.sp, color = AppTheme.extra.muted) }
                     SectionTitle("Técnico")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.vitrinapos.ui.components.FlatFilterChip(selected = d.technician.isBlank(), onClick = { d = d.copy(technician = "") }, label = { Text("Sin asignar") }, shape = RoundedCornerShape(10.dp))
                         techs.forEach { u -> com.vitrinapos.ui.components.FlatFilterChip(selected = d.technician == u.name, onClick = { d = d.copy(technician = u.name) }, label = { Text(u.name) }, shape = RoundedCornerShape(10.dp)) }
                         // Al editar: el técnico que ya no trabaja (o no está en la lista) sigue saliendo elegido.
@@ -1030,7 +1029,7 @@ fun RepairDetailScreen(id: Long) {
             }
         }
         if (r.photoList.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 r.photoList.forEach { ph -> ProductImage(ph, "Foto", Modifier.size(110.dp), RoundedCornerShape(12.dp), maxSide = 640) }
             }
         }
@@ -1091,7 +1090,7 @@ fun RepairDetailScreen(id: Long) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 900.dp
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+                Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (wide) Row(Modifier.widthIn(max = 1180.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
@@ -1187,7 +1186,7 @@ private fun AddPhoneDialog(r: RepairOrder, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val hint = Phones.hint(phone, s.whatsappCountry, withLink = app.graph.inCloud && s.repairOnline)
     val tone = if (phone.isEmpty()) null else hintColor(hint.tone)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Teléfono de ${r.clientName}") },
         text = {
@@ -1197,7 +1196,7 @@ private fun AddPhoneDialog(r: RepairOrder, onDismiss: () -> Unit) {
             )
         },
         confirmButton = {
-            TextButton(enabled = phone.isNotEmpty() && !busy, onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = phone.isNotEmpty() && !busy, onClick = {
                 busy = true
                 scope.launch {
                     try {
@@ -1253,11 +1252,11 @@ private fun StatusTrack(status: String) {
 private fun StatusDialog(current: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var st by remember { mutableStateOf(current) }
     var note by remember { mutableStateOf("") }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Cambiar estado") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState())) {
                 // "Entregado" solo se pone con el botón "Entregar y cobrar".
                 RepairStatus.all.filter { !RepairStatus.isClosed(it) }.forEach { s ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { st = s }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1269,7 +1268,7 @@ private fun StatusDialog(current: String, onDismiss: () -> Unit, onSave: (String
                 TextInput(note, { note = it }, "Nota (opcional)", singleLine = false)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(st, note) }, enabled = st != current || note.isNotBlank()) { Text("Guardar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(onClick = { onSave(st, note) }, enabled = st != current || note.isNotBlank()) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }

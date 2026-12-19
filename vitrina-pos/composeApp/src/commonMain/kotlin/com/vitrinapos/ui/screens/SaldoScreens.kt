@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
@@ -27,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +43,7 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /**
  * Saldo a favor en la ficha del cliente: cuánto tiene, de dónde salió cada peso (cambio guardado, devolución, usado en
@@ -132,7 +131,7 @@ internal fun RemoveSaldoDialog(client: Client, balance: Long, onDone: () -> Unit
     val tooMuch = (amount ?: 0) > balance
     val ok = (amount ?: 0) > 0 && !tooMuch && note.isNotBlank() && !busy
     val ex = AppTheme.extra
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = {
             Column {
@@ -141,7 +140,7 @@ internal fun RemoveSaldoDialog(client: Client, balance: Long, onDone: () -> Unit
             }
         },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MoneyInput(amount, { amount = it }, "Cuánto quitar", Modifier.fillMaxWidth().testTag("quitar-monto"),
                     error = if (tooMuch) "Solo tiene ${Money.format(balance, sym)}" else null)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,7 +188,7 @@ internal fun SaldoDialog(client: Client, balance: Long, cash: Boolean, onDone: (
     var busy by remember { mutableStateOf(false) }
     val tooMuch = cash && (amount ?: 0) > balance
     val ok = (amount ?: 0) > 0 && !tooMuch && (cash || note.isNotBlank()) && !busy
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text(if (cash) "Devolver en efectivo" else "Dar saldo a favor") },
         text = {

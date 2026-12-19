@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +54,7 @@ import com.vitrinapos.ui.components.AppCard
 import com.vitrinapos.ui.components.Divider
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Caja y bancos (Fase 2): flujo de dinero =================
 
@@ -124,7 +124,7 @@ fun MoneyFlowScreen(wide: Boolean) {
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = if (wide) 1180.dp else 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

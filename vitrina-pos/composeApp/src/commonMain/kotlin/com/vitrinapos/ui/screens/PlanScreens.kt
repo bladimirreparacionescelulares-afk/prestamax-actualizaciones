@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
@@ -49,6 +48,7 @@ import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Días que faltan hasta [until] (0 si ya pasó). */
 internal fun daysLeft(until: Long?): Int = until?.let { kotlin.math.ceil((it - Time.now()) / 86_400_000.0).toInt().coerceAtLeast(0) } ?: 0
@@ -76,7 +76,7 @@ fun MyPlanScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Mi plan", subtitle = app.settings.businessName, onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 640.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (cloud == null || plan == null) {

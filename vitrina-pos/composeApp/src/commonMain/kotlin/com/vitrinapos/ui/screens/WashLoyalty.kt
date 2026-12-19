@@ -4,14 +4,11 @@ package com.vitrinapos.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
@@ -42,6 +39,9 @@ import com.vitrinapos.ui.components.FlatFilterChip
 import com.vitrinapos.ui.components.ScreenHeader
 import com.vitrinapos.ui.components.SearchBox
 import com.vitrinapos.ui.theme.AppTheme
+import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.touchHorizontalScroll
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** "Lleva 7 de 10 sellos" para el ticket y la ficha (null si los sellos están apagados). */
 fun stampLine(app: AppState, history: List<WashTicket>): String? {
@@ -90,7 +90,7 @@ fun WashVehiclesScreen() {
             EmptyState(Icons.Rounded.DirectionsCar, "Todavía no hay vehículos", "Cada placa que pase por el lavadero aparece aquí con su historial.")
             return@Column
         }
-        LazyColumn(Modifier.weight(1f).widthIn(max = 900.dp).align(Alignment.CenterHorizontally), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TouchLazyColumn(Modifier.weight(1f).widthIn(max = 900.dp).align(Alignment.CenterHorizontally), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown, key = { it.plate }) { v ->
                 AppCard(Modifier.fillMaxWidth(), onClick = { app.open(Screen.WashVehicle(v.plate)) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -126,7 +126,7 @@ fun WashVehicleScreen(plate: String) {
         if (h == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Column }
         val done = h.filter { it.status != WashStatus.CANCELLED }
         val last = h.maxByOrNull { it.createdAt }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppCard(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -217,7 +217,7 @@ fun WashReportsScreen() {
         ScreenHeader("Reportes del lavadero", subtitle = "Vehículos, servicios y horas", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
             TextButton(onClick = { app.open(Screen.Reports) }) { Text("Ventas y ganancias") }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             periods.forEachIndexed { i, p -> FlatFilterChip(selected = period == i, onClick = { period = i }, label = { Text(p.first) }) }
         }
         val l = list
@@ -225,7 +225,7 @@ fun WashReportsScreen() {
         if (l.isEmpty()) { EmptyState(Icons.Rounded.BarChart, "Sin vehículos en este período", "Elige otro período."); return@Column }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 900.dp
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val revenue = l.sumOf { it.total }
                 val times = l.mapNotNull { t -> val a = t.startedAt; val b = t.readyAt; if (a != null && b != null && b > a) (b - a) / 60_000 else null }
                 val waits = l.mapNotNull { t -> t.startedAt?.let { (it - t.createdAt) / 60_000 } }

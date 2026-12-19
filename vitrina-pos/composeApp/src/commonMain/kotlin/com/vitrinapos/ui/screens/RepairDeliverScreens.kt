@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
@@ -30,7 +29,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,6 +95,7 @@ import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Entrega y cobro =================
 
@@ -151,7 +150,7 @@ fun RepairDeliverScreen(id: Long) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Entregar ${r.code}", subtitle = "${r.deviceName} · ${r.clientName}", onBack = { app.back() })
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -424,11 +423,11 @@ fun WhatsAppDialog(r: RepairOrder, onDismiss: () -> Unit) {
     val offerSave = canEditClient && RepairPhone.askSave(client != null, client?.phone, phone, s.whatsappCountry)
     var saveIt by remember { mutableStateOf(true) }
     val number = whatsappNumber(phone, s.whatsappCountry)
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Avisar por WhatsApp") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextInput(phone, { phone = it; phoneTouched = true }, "Teléfono", keyboard = KeyboardType.Phone,
                     error = if (number == null) "Escribe el número del cliente" else null)
                 if (offerSave) client?.let { c ->
@@ -453,7 +452,7 @@ fun WhatsAppDialog(r: RepairOrder, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = number != null && text.isNotBlank(), onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = number != null && text.isNotBlank(), onClick = {
                 val url = "https://wa.me/$number?text=" + URLEncoder.encode(text, "UTF-8").replace("+", "%20")
                 val c = client
                 if (offerSave && saveIt && c != null) scope.launch {
@@ -503,7 +502,7 @@ fun RepairStatusesScreen() {
             }) { Text("Guardar", fontWeight = FontWeight.Bold) }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                 .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -572,7 +571,7 @@ private fun RepairStatusPreview(d: StatusDef) {
 private fun StatusDefDialog(d: StatusDef, onDismiss: () -> Unit, onSave: (StatusDef) -> Unit) {
     var label by remember { mutableStateOf(d.label) }
     var kind by remember { mutableStateOf(d.kind) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (d.key.isEmpty()) "Nuevo estado" else "Editar estado") },
         text = {
@@ -592,7 +591,7 @@ private fun StatusDefDialog(d: StatusDef, onDismiss: () -> Unit, onSave: (Status
                 }
             }
         },
-        confirmButton = { TextButton(enabled = label.isNotBlank(), onClick = { onSave(d.copy(label = label.trim(), kind = kind)) }) { Text("Aceptar") } },
+        confirmButton = { com.vitrinapos.ui.components.EnterTextButton(enabled = label.isNotBlank(), onClick = { onSave(d.copy(label = label.trim(), kind = kind)) }) { Text("Aceptar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }

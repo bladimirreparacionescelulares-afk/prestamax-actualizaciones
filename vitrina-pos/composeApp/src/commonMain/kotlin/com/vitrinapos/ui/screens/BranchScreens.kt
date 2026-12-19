@@ -16,13 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddBusiness
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Store
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,6 +61,7 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Más → Sucursales. En la computadora, la lista y el detalle lado a lado. */
 @Composable
@@ -105,7 +104,7 @@ private fun BranchList(selected: Long?, onOpen: (Long) -> Unit) {
     val canAdd = cloud != null && (maxBranches <= 0 || active.size < maxBranches)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Sucursales", subtitle = listOfNotNull(app.settings.businessName, plan?.let { "Plan " + it.planName }).joinToString(" · "), onBack = { app.back() })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (cloud == null) AppCard(color = AppTheme.extra.warnSoft) {
                 Text("Las sucursales funcionan con la nube", fontWeight = FontWeight.Bold, color = AppTheme.extra.warn)
                 Text("Cada sucursal tiene sus propios equipos en otro lugar: para eso los datos tienen que estar en la nube. " +
@@ -165,7 +164,7 @@ fun BranchDialog(existing: Branch?, warehouseDefault: Boolean = false, onDone: (
     var warehouse by remember { mutableStateOf(existing?.warehouse?.let { it == 1L } ?: warehouseDefault) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone(null) },
         title = { Text(if (existing == null) (if (warehouse) "Nuevo almacén" else "Nueva sucursal") else if (warehouse) "Editar almacén" else "Editar sucursal") },
         text = {
@@ -185,8 +184,8 @@ fun BranchDialog(existing: Branch?, warehouseDefault: Boolean = false, onDone: (
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && name.isNotBlank(), onClick = {
-                if (busy) return@TextButton
+            com.vitrinapos.ui.components.EnterTextButton(enabled = !busy && name.isNotBlank(), onClick = {
+                if (busy) return@EnterTextButton
                 busy = true; error = null
                 scope.launch {
                     runCatching { app.repo.saveBranch(existing?.id, name, address, phone, existing?.active != 0L, warehouse) }
@@ -233,7 +232,7 @@ fun BranchDetailScreen(id: Long, embedded: Boolean = false) {
             b.name, subtitle = b.address.ifBlank { null }, onBack = if (embedded) null else ({ app.back() }),
             actions = { if (app.can(com.vitrinapos.data.Permission.SETTINGS)) TextButton(onClick = { editing = true }) { Text("Editar") } },
         )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (b.active == 0L) Pill("Desactivada", AppTheme.extra.muted, MaterialTheme.colorScheme.surfaceContainer)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppCard(Modifier.weight(1f)) { Text(Money.format(sales.second, sym), fontWeight = FontWeight.Bold, fontSize = 16.sp); Text("Ventas hoy (${sales.first})", fontSize = 12.sp, color = AppTheme.extra.muted) }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
@@ -57,6 +56,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // ================= Hoja del teclado de la báscula y lista de sus productos (menú ⋮ de "Enviar a la báscula") =================
 
@@ -151,7 +151,7 @@ fun ScaleKeyboardDialog(items: List<ScaleKeyboard.Item>, onDismiss: () -> Unit) 
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp).widthIn(max = 480.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column {
                     Text("Hoja del teclado de la báscula", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text("Para recortar y poner debajo del plástico de las teclas.", fontSize = 14.sp, color = AppTheme.extra.muted)
@@ -221,7 +221,7 @@ fun ScaleListDialog(items: List<ScaleKeyboard.Item>, onDismiss: () -> Unit) {
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp).widthIn(max = 480.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.touchVerticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column {
                     Text("Lista de la báscula", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                     Text(

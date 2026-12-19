@@ -9,12 +9,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NoPhotography
 import androidx.compose.material3.*
@@ -53,6 +51,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import com.vitrinapos.ui.components.touchVerticalScroll
+import com.vitrinapos.ui.components.TouchLazyVerticalGrid
 
 // ================= Modo ponchador (60): Configuración, la ficha, el carnet y "Revisar fotos" =================
 
@@ -114,7 +114,7 @@ fun PonchadorSettingsScreen() {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Ponchador", onBack = { app.back() })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            Column(Modifier.widthIn(max = 560.dp).fillMaxSize().touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppCard {
                     PunchSwitch("Usar este equipo como ponchador", "Solo sirve para marcar entrada y salida", use) { use = it }
@@ -166,7 +166,7 @@ internal fun KioskPinDialog(title: String, message: String, onDismiss: () -> Uni
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val lock = remember { app.repo.kioskAdminLockout() }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -177,9 +177,9 @@ internal fun KioskPinDialog(title: String, message: String, onDismiss: () -> Uni
             }
         },
         confirmButton = {
-            TextButton(enabled = pin.length >= 4, onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = pin.length >= 4, onClick = {
                 val t = Time.now()
-                if (lock.pausedUntil(t) > 0) { error = "Demasiados intentos. Espera un minuto."; pin = ""; return@TextButton }
+                if (lock.pausedUntil(t) > 0) { error = "Demasiados intentos. Espera un minuto."; pin = ""; return@EnterTextButton }
                 val u = app.repo.kioskAuthorizer(pin)
                 if (u != null) { lock.ok(); onOk(u, pin) }
                 else { val (until, left) = lock.fail(t); error = if (until > 0) "Demasiados intentos. Espera un minuto." else "PIN incorrecto. Quedan $left intentos."; pin = "" }
@@ -218,7 +218,7 @@ fun PunchSection(u: AppUser) {
     Text("Si pierde el carnet, toca \"Imprimir carnet\" y el viejo deja de servir.", fontSize = 12.5.sp, color = AppTheme.extra.muted)
     when (dialog) {
         "pin" -> PunchPinDialog(u) { dialog = null }
-        "carnet" -> AlertDialog(
+        "carnet" -> com.vitrinapos.ui.components.AppAlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("Imprimir otro carnet") },
             text = { Text("El carnet que tiene ${Ponchador.firstName(u.name)} deja de servir en todos los ponchadores. ¿Seguimos?") },
@@ -248,7 +248,7 @@ private fun PunchPinDialog(u: AppUser, onDone: () -> Unit) {
     val scope = rememberSafeScope()
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("PIN de ponchar de ${Ponchador.firstName(u.name)}") },
         text = {
@@ -260,7 +260,7 @@ private fun PunchPinDialog(u: AppUser, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = pin.length == 4, onClick = {
+            com.vitrinapos.ui.components.EnterTextButton(enabled = pin.length == 4, onClick = {
                 scope.launch {
                     runCatching { app.repo.setPunchPin(u.id, pin) }
                         .onSuccess { app.toast("Listo: el PIN de ponchar de ${Ponchador.firstName(u.name)} es $pin"); onDone() }
@@ -416,7 +416,7 @@ fun PunchPhotosScreen() {
                 .joinToString(" · "), fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp))
             if (list.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) {
                 Text("No hay marcas ${if (day == today) "hoy" else "ese día"}${if (who != null) " de esa persona" else ""}.", color = AppTheme.extra.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
-            } else LazyVerticalGrid(
+            } else TouchLazyVerticalGrid(
                 GridCells.Adaptive(if (wide) 214.dp else 168.dp), Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -506,7 +506,7 @@ private fun VoidPunchDialog(t: TimeClock, onDone: () -> Unit) {
     val scope = rememberSafeScope()
     var reason by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = onDone,
         title = { Text("Anular esta marca") },
         text = {

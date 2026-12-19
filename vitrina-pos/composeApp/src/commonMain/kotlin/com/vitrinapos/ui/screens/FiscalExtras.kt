@@ -5,7 +5,6 @@ package com.vitrinapos.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -31,6 +30,7 @@ import com.vitrinapos.ui.components.TextInput
 import com.vitrinapos.ui.components.rememberSafeScope
 import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 /** Una línea del comprobante de compras mientras se escribe. */
 private class DraftLine(name: String = "", qty: String = "1", price: Long? = null, service: Boolean = true, taxable: Boolean = true) {
@@ -168,7 +168,7 @@ fun PurchaseEcfScreen() {
                     }
                 }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 1200.dp).align(Alignment.CenterHorizontally),
+            Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 1200.dp).align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 error?.let { AppCard(Modifier.fillMaxWidth(), color = ex.dangerSoft) { Text(it, color = ex.danger, fontSize = 13.sp) } }
                 if (!s.fiscalEnabled) AppCard(Modifier.fillMaxWidth(), color = ex.warnSoft) {
@@ -199,7 +199,7 @@ fun DebitNoteDialog(saleId: Long, onDone: () -> Unit) {
     var method by remember { mutableStateOf(PaymentMethods.CASH) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    com.vitrinapos.ui.components.AppAlertDialog(
         onDismissRequest = { if (!busy) onDone() },
         title = { Text("Nota de débito") },
         text = {

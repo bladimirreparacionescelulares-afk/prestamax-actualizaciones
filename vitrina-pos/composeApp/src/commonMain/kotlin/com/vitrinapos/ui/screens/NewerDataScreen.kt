@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
@@ -61,6 +60,7 @@ import com.vitrinapos.ui.theme.VitrinaTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.vitrinapos.ui.components.touchVerticalScroll
 
 // "Esta computadora ya usaba una versión más nueva": alguien instaló un instalador viejo encima de la app. Los datos no
 // se abren (ni se ponen al día ni se escribe nada) y se lleva a bajar la versión más nueva de la página.
@@ -127,7 +127,7 @@ fun NewerDataScreen(s: NewerDataState, onExit: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.widthIn(max = 460.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
+                Modifier.widthIn(max = 460.dp).fillMaxWidth().touchVerticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(ex.warnSoft), contentAlignment = Alignment.Center) {
