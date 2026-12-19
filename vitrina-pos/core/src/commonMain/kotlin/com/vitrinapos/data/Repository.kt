@@ -4718,7 +4718,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 l.copy(name = "${l.name} · menos abono $code", price = l.price - cut)
             } else l
         }.filter { it.price > 0 || it.productId != null }
-        val saleId = insertSale(
+        // Nada que cobrar al entregar: el abono ya pagó todo (su venta es la factura del cliente) o es sin costo
+        // (garantía). No se hace una venta vacía ("La venta no tiene artículos"): la orden queda con la venta del
+        // último abono, si lo hay, para "Ver la venta" y el comprobante.
+        val saleId: Long? = if (lines.isEmpty()) repairDepositsSync(code).lastOrNull()?.saleId
+        else insertSale(
             Op.RecordSale(lines, r.clientId, r.clientName, left, op.paymentMethod, op.received, null, op.deviceId, op.userId, op.userName, now),
             number = db.saleQueries.nextNumber().executeAsOne(),
         )
@@ -4731,7 +4735,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             op.note.trim(),
         ).filter { it.isNotBlank() }.joinToString(" · ")
         db.repairQueries.insertEvent(op.id, RepairStatus.DELIVERED, note, op.userName, now)
-        return saleId
+        return saleId ?: 0L
     }
 
     /** "+ Pieza del inventario" o "+ Servicio" en la orden (dentro de una transacción). Devuelve el id de la línea. */

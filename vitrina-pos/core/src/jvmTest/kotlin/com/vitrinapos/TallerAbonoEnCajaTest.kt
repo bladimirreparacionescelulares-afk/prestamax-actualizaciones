@@ -270,4 +270,25 @@ class TallerAbonoEnCajaTest {
         val op = Op.AddRepairDeposit(7, 200_000, PaymentMethods.IN_DRAWER, "2026-12-16", "caja", 1, "Bladimir")
         assertEquals(op, Op.json.decodeFromString(Op.serializer(), Op.json.encodeToString(Op.serializer(), op)))
     }
+
+    @Test
+    fun abonoQuePagaTodoSeEntregaSinVentaVacia(): Unit = runBlocking {
+        val r = repo("todo-pagado", requireCash = false)
+        // Abono por el total (RD$2,300 de mano de obra): al entregar no queda nada que cobrar.
+        val id = r.saveRepair(iphone(deposit = 230_000), PaymentMethods.CASH)
+        val deposits = r.repairDeposits(r.repairById(id)!!)
+        assertEquals(1, deposits.size)
+        val ventas = r.db.saleQueries.nextNumber().executeAsOne()
+        val saleId = r.deliverRepair(id, listOf(labor()), true, PaymentMethods.CASH, 0)
+        assertEquals(deposits.last().saleId, saleId, "la factura es la del abono")
+        assertEquals(ventas, r.db.saleQueries.nextNumber().executeAsOne(), "no se hace otra venta")
+        val o = r.repairById(id)!!
+        assertEquals(RepairStatus.DELIVERED, o.status)
+        assertEquals(deposits.last().saleId, o.saleId)
+        assertEquals(230_000, o.total)
+        // Garantía sin costo y sin abono: se entrega sin venta.
+        val g = r.saveRepair(iphone(deposit = 0).copy(estimate = 0))
+        assertEquals(0L, r.deliverRepair(g, emptyList(), true, PaymentMethods.CASH, 0))
+        assertEquals(RepairStatus.DELIVERED, r.repairById(g)!!.status)
+    }
 }
