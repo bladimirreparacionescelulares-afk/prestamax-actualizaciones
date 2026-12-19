@@ -1061,7 +1061,11 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                 // Primera descarga de un equipo: sin el historial viejo (2.7f). Lo pide después, al abrirlo.
                 val page = repo.changesPage(since, limit, recent = call.request.queryParameters["reciente"] == "1")
                 // El celular propio de un empleado no recibe los datos de Recursos Humanos de los demás.
-                val changes = ctx.device.memberUserId?.let { MemberPrivacy.filter(page.changes, it) } ?: page.changes
+                // Las cuentas personales del dueño (deudas personales) solo le llegan si tiene ese permiso.
+                val changes = ctx.device.memberUserId?.let { m ->
+                    val u = repo.db.appUserQueries.selectById(m).executeAsOneOrNull()
+                    MemberPrivacy.filter(page.changes, m, personal = u != null && Rules.can(u, com.vitrinapos.data.Permission.PERSONAL_DEBTS))
+                } ?: page.changes
                 call.respond(ApiResponse(epoch = s.epoch(repo), last = page.last, more = page.more, changes = changes, result = JsonNull, required = s.minVersionInfo()))
             }
             post("/errores") {

@@ -130,6 +130,8 @@ fun HomeScreen() {
             FiscalAlertCards { app.open(Screen.Fiscal) }
             ScaleAlertCard()
             OverdueCreditCard()
+            // Deudas sin venta: las cuotas que vencen mañana (o ya vencidas).
+            DebtDueCard()
             OverduePayablesCard()
             TodayAppointmentsCard()
             IncomingTransfersBanner()

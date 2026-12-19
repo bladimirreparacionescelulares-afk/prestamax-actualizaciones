@@ -147,8 +147,12 @@ sealed interface Screen {
     data object PurchaseEcf : Screen
     data class PayableDetail(val id: Long) : Screen
     data class PayableForm(val id: Long? = null) : Screen
-    /** Ventas a crédito pendientes (cuentas por cobrar). */
+    /** Por cobrar: ventas a crédito pendientes y deudas sin venta (del negocio y, para el dueño, las personales). */
     data object Receivables : Screen
+    /** Agregar una deuda sin venta ([kind]: ANTES, PRESTAMO o PERSONAL), con su interés y su plan de pago. */
+    data class DebtForm(val kind: String, val clientId: Long? = null) : Screen
+    /** La ficha de una deuda sin venta: lo que falta, sus cuotas, abonos, acuerdo firmado y "⋯ Más". */
+    data class DebtDetail(val id: Long) : Screen
     /** Pagar el plan de la nube (2.8). */
     data object PayPlan : Screen
     /** Mi plan (1.70): plan, días, uso, lo que incluye y pagos. */
@@ -1773,7 +1777,10 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Suppliers, is Screen.SupplierForm -> listOf(Permission.SUPPLIERS)
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
-        Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY)
+        Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)
+        // Deudas sin venta: la personal, solo con su permiso; la del negocio, quien vende a crédito (anotarla) o cobra (verla).
+        is Screen.DebtForm -> if (screen.kind == com.vitrinapos.data.Debts.PERSONAL) listOf(Permission.PERSONAL_DEBTS) else listOf(Permission.SELL_CREDIT)
+        is Screen.DebtDetail -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)
         Screen.PayPlan, Screen.SpaSetup, Screen.MyPlan -> listOf(Permission.SETTINGS)
         Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> listOf(Permission.REPORTS)
         Screen.Expiry -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)

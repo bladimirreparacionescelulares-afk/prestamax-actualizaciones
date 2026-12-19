@@ -105,13 +105,17 @@ internal fun Repository.clientHistorySync(clientId: Long): List<String> {
 }
 
 /** Saldo a favor y deuda de un cliente (lo que impide archivarlo o eliminarlo). */
-internal fun Repository.clientBlockSync(clientId: Long) = Bajas.ClientBlock(creditBalanceSync(clientId), db.saleQueries.balanceOfClient(clientId).executeAsOne())
+internal fun Repository.clientBlockSync(clientId: Long): Bajas.ClientBlock {
+    // Deudas sin venta del negocio (69): también se cobran antes (las personales no frenan nada: no son del negocio).
+    val debts = db.debtQueries.byClient(clientId).executeAsList().filter { it.status == Debts.OPEN && !Debts.isPersonal(it.kind) }.sumOf { it.balance }
+    return Bajas.ClientBlock(creditBalanceSync(clientId), db.saleQueries.balanceOfClient(clientId).executeAsOne() + debts)
+}
 
 private fun Repository.blockText(name: String, b: Bajas.ClientBlock, what: String): String {
     val sym = currentSettings().currencySymbol
     return when {
         b.credit > 0 -> "$name tiene ${Money.format(b.credit, sym)} de saldo a favor: devuélveselo o quítalo antes de $what"
-        else -> "$name debe ${Money.format(b.debt, sym)} en ventas a crédito: primero se cobra"
+        else -> "$name debe ${Money.format(b.debt, sym)} al negocio (ventas a crédito o deudas): primero se cobra"
     }
 }
 

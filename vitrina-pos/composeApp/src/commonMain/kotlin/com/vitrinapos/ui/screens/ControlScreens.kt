@@ -68,7 +68,9 @@ fun ActivityScreen() {
     var who by remember { mutableStateOf<String?>(null) }
     val today = Time.startOfDay()
     val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); else -> Time.addDays(today, -29) }
-    val list by remember(from) { app.repo.activityFlow(from) }.collectAsState(emptyList())
+    val all by remember(from) { app.repo.activityFlow(from) }.collectAsState(emptyList())
+    // Las cuentas personales del dueño solo las ve quien tiene ese permiso.
+    val list = if (app.can(com.vitrinapos.data.Permission.PERSONAL_DEBTS)) all else all.filter { it.action != com.vitrinapos.data.Debts.PERSONAL_ACTION }
     val people = list.map { it.userName.ifBlank { "Sin usuario" } }.distinct()
     val shown = list.filter { who == null || it.userName.ifBlank { "Sin usuario" } == who }
     Column(Modifier.fillMaxSize()) {

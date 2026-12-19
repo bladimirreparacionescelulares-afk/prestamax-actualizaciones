@@ -68,6 +68,7 @@ object HelpLinks {
         is Screen.ClientDetail -> "7.2"
         is Screen.CreditReceipt -> "7.3"
         Screen.Receivables -> "7.4"
+        is Screen.DebtForm, is Screen.DebtDetail -> "7.6"
         Screen.ScaleLabels -> "5.2"
         Screen.ScaleDevice -> "5.3"
         Screen.ScaleSend -> "5.7"

@@ -514,6 +514,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.PayableForm -> com.vitrinapos.ui.screens.PayableFormScreen(screen.id)
         is Screen.SessionTicket -> SessionTicketScreen(screen.id)
         Screen.Receivables -> ReceivablesScreen()
+        is Screen.DebtForm -> com.vitrinapos.ui.screens.DebtFormScreen(screen.kind, screen.clientId)
+        is Screen.DebtDetail -> com.vitrinapos.ui.screens.DebtDetailScreen(screen.id)
         Screen.PayPlan -> com.vitrinapos.ui.screens.PayPlanScreen()
         Screen.MyPlan -> com.vitrinapos.ui.screens.MyPlanScreen()
         Screen.Insurance -> com.vitrinapos.ui.screens.InsuranceScreen()

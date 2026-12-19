@@ -37,11 +37,13 @@ object Accounting {
         val sales: Long, val cost: Long, val salesTax: Long, val count: Int,
         val expenses: List<Expense>,
         val itbisSales: Long, val itbisPurchases: Long, val itbisToPay: Long,
+        /** Otros ingresos: el interés cobrado de los préstamos del negocio a clientes (deudas sin venta). No es venta. */
+        val otherIncome: Long = 0,
     ) {
         val gross get() = sales - cost
         val margin get() = if (sales > 0) gross * 100.0 / sales else 0.0
         val totalExpenses get() = expenses.sumOf { it.amount }
-        val profit get() = gross - totalExpenses
+        val profit get() = gross + otherIncome - totalExpenses
         val unclassified get() = expenses.filter { it.category.isBlank() }
         fun byCategory(): List<Pair<String, Long>> = expenses.groupBy { it.category }.map { (c, l) -> c to l.sumOf { it.amount } }
             .sortedWith(compareBy({ it.first.isBlank() }, { -it.second }))
@@ -121,19 +123,22 @@ suspend fun Repository.accountingMonth(year: Int, month: Int): Accounting.Month 
             .forEach { expenses += Accounting.Expense(Accounting.GOV, it.id, it.paidAt, "Recargos ${Gov.short(it.kind)} de ${Gov.periodName(it.period)}", Gov.sourceLabel(it.source), it.surcharge, Accounting.SURCHARGES) }
         expenses += bankExpenses(from, to, withDetail = true)
         expenses += loanInterest(from, to, withDetail = true)
+        expenses += forgivenDebts(from, to)
         Accounting.Month(
             year, month, net, cost, tax, sales.size, expenses.sortedBy { it.date },
             dgii?.salesItbis ?: tax, dgii?.purchasesItbis ?: 0, dgii?.itbisToPay ?: tax,
+            otherIncome = debtInterest(from, to),
         )
     }
 }
 
 /** Lo que tiene el negocio hoy: efectivo en las cajas abiertas, inventario al costo, lo que le deben y lo que debe. */
 suspend fun Repository.holdings(): Accounting.Holdings = withContext(platform.io) {
-    val cash = db.cashSessionQueries.allOpen().executeAsList().sumOf { expectedCashNow(it) }
+    // El dinero del dueño apartado en la gaveta (abonos de deudas personales) no es del negocio.
+    val cash = db.cashSessionQueries.allOpen().executeAsList().sumOf { expectedCashNow(it) - ownerPendingSync(it.deviceId).sumOf { p -> p.amount } }
     val inventory = db.productQueries.inventoryValue().executeAsOne()
-    // Solo las ventas con saldo (no todas las ventas del negocio).
-    val receivable = db.saleQueries.receivables().executeAsList().sumOf { it.balance }
+    // Solo las ventas con saldo (no todas las ventas del negocio) y las deudas sin venta del negocio (las personales no).
+    val receivable = db.saleQueries.receivables().executeAsList().sumOf { it.balance } + businessDebtBalanceSync()
     // Lo que se debe: cuentas por pagar y lo pendiente con la TSS y la DGII de la nómina.
     val payable = db.payableQueries.openAll().executeAsList().sumOf { it.balance } + govDuesSync().sumOf { it.left }
     Accounting.Holdings(cash, inventory, receivable, payable)
@@ -147,7 +152,7 @@ suspend fun Repository.classifiedExpenses(): List<Pair<String, String>> = withCo
 }
 
 suspend fun Repository.setExpenseCategory(e: Accounting.Expense, category: String) {
-    if (e.source != Accounting.COMMISSION && e.source != Accounting.LOAN) setExpenseCategory(e.source, e.id, category)
+    if (e.source != Accounting.COMMISSION && e.source != Accounting.LOAN && e.source != Debts.ACCOUNTING_SOURCE) setExpenseCategory(e.source, e.id, category)
 }
 
 /**
@@ -254,6 +259,19 @@ suspend fun Repository.journal(year: Int, month: Int): List<Accounting.Entry> = 
     db.cashSessionQueries.movesBetween(from, to).executeAsList().filter { it.type == CashMoveType.OUT && it.ref == "asset" }.forEach { c ->
         pair(c.createdAt, c.note, "Equipos del negocio", cashAcc, c.amount)
     }
+    // Deudas sin venta del negocio: el préstamo que sale (no es gasto: es lo que te deben), cada abono (el capital baja lo que
+    // te deben; el interés es otro ingreso) y lo que se perdonó (gasto). La deuda de antes no mueve dinero al anotarla.
+    val debts = db.debtQueries.listAll().executeAsList().filter { !Debts.isPersonal(it.kind) }.associateBy { it.id }
+    debts.values.filter { it.kind == Debts.LOAN && it.createdAt in from until to }.forEach { d ->
+        pair(d.createdAt, "Préstamo a ${d.clientName}", "Cuentas por cobrar", cashAcc, d.principal)
+    }
+    db.debtQueries.paysBetween(from, to).executeAsList().filter { it.personal == 0L && it.status == Banks.OK }.forEach { p ->
+        val name = debts[p.debtId]?.clientName ?: "cliente"
+        out += Accounting.Entry(p.createdAt, cashAcc, "Abono de deuda · $name (recibo #${p.number})", p.amount, 0)
+        if (p.capital != 0L) out += Accounting.Entry(p.createdAt, "Cuentas por cobrar", "", 0, p.capital)
+        if (p.interest != 0L) out += Accounting.Entry(p.createdAt, "Otros ingresos", "", 0, p.interest)
+    }
+    forgivenDebts(from, to).forEach { e -> pair(e.date, e.text, "Gasto: " + e.category, "Cuentas por cobrar", e.amount) }
     // Entradas al banco que no son ventas (intereses, un depósito de otro).
     db.bankQueries.movesBetween(from, to).executeAsList().filter { it.kind == Banks.INCOME && it.status == Banks.OK }.forEach { m ->
         pair(m.createdAt, m.note, cashAcc, "Otros ingresos", m.amount)
@@ -282,6 +300,23 @@ private fun Repository.accountingMonthNoDgii(from: Long, to: Long): List<Account
     list += bankExpenses(from, to, withDetail = false)
     return list
 }
+
+/** Deudas sin venta: el interés cobrado de las deudas del negocio (otros ingresos). Las personales no cuentan. */
+internal fun Repository.debtInterest(from: Long, to: Long): Long =
+    db.debtQueries.paysBetween(from, to).executeAsList().filter { it.personal == 0L && it.status == Banks.OK }.sumOf { it.interest }
+
+/**
+ * Deudas sin venta del negocio que se perdonaron en el período: lo que faltaba de capital (lo prestado o fiado que ya no se
+ * cobra) es gasto. El interés perdonado nunca fue ingreso: no cuenta.
+ */
+internal fun Repository.forgivenDebts(from: Long, to: Long): List<Accounting.Expense> =
+    db.debtQueries.listAll().executeAsList().filter { !Debts.isPersonal(it.kind) && it.status == Debts.FORGIVEN }.mapNotNull { d ->
+        val at = Debts.forgivenAt(d.events) ?: d.updatedAt
+        if (at !in from until to) return@mapNotNull null
+        val capital = d.principal - db.debtQueries.paysOf(d.id).executeAsList().filter { it.status == Banks.OK }.sumOf { it.capital }
+        if (capital <= 0) return@mapNotNull null
+        Accounting.Expense(Debts.ACCOUNTING_SOURCE, d.id, at, "Deuda perdonada · ${d.clientName}", "Por cobrar", capital, Debts.FORGIVEN_CATEGORY)
+    }
 
 /** Cierre del año: el interés de cada cuota pagada de los préstamos del negocio (es gasto; el capital solo baja la deuda). */
 private fun Repository.loanInterest(from: Long, to: Long, withDetail: Boolean): List<Accounting.Expense> {
@@ -338,6 +373,7 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
         add(listOf(s.businessName, Accounting.monthName(year, month)))
         add(listOf("", ""))
         add(listOf("Ventas (sin ITBIS)", n(m.sales))); add(listOf("Costo de lo vendido", n(m.cost))); add(listOf("Ganancia bruta", n(m.gross)))
+        if (m.otherIncome != 0L) add(listOf("Otros ingresos (intereses de préstamos a clientes)", n(m.otherIncome)))
         m.byCategory().forEach { (c, a) -> add(listOf("Gasto: " + c.ifBlank { "sin clasificar" }, n(a))) }
         add(listOf("Total de gastos", n(m.totalExpenses))); add(listOf("Ganancia del mes", n(m.profit)))
         add(listOf("", ""))
@@ -355,6 +391,12 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
             sheets += "Por cobrar" to listOf(listOf("Venta", "Fecha", "Cliente", "Total", "Debe", "Vence")) +
                 db.saleQueries.receivables().executeAsList().map {
                     listOf("#${it.number}", Time.date(it.createdAt), it.clientName, n(it.total), n(it.balance), it.dueAt?.let { d -> Time.date(d) } ?: "")
+                } +
+                // Deudas sin venta del negocio (las personales no van al contador).
+                db.debtQueries.listOpen().executeAsList().filter { !Debts.isPersonal(it.kind) }.map { d ->
+                    val next = Debts.Row(d, db.debtQueries.paysOf(d.id).executeAsList(), Time.local(Time.now()).date).next
+                    listOf(Debts.kindLabel(d.kind), runCatching { RepairDeposits.dmy(LocalDate.parse(d.sinceOn)) }.getOrDefault(d.sinceOn), d.clientName, n(d.total), n(d.balance),
+                        next?.let { RepairDeposits.dmy(it.c.due) } ?: "")
                 }
             sheets += "Por pagar" to listOf(listOf("Fecha", "Suplidor", "Concepto", "Documento", "Monto", "Debe", "Vence")) +
                 db.payableQueries.openAll().executeAsList().map {
@@ -367,7 +409,7 @@ suspend fun Repository.accountantSheets(year: Int, month: Int, which: Set<String
                 }
         }
         if ("caja" in which) sheets += "Caja" to listOf(listOf("Fecha", "Tipo", "Monto", "Detalle", "Categoría", "Usuario")) +
-            db.cashSessionQueries.movesBetween(from, to).executeAsList().map {
+            db.cashSessionQueries.movesBetween(from, to).executeAsList().filter { it.ref != Debts.OWNER_CASH }.map {
                 listOf(Time.dateTime(it.createdAt), CashMoveType.label(it.type), n(it.amount), it.note, it.category, it.userName)
             }
         if ("inventario" in which) sheets += "Inventario" to listOf(listOf("Código", "Producto", "Existencia", "Unidad", "Costo", "Valor al costo")) +

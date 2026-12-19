@@ -143,6 +143,9 @@ object Rules {
         is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.RepayAdvance, is Op.SaveVacation, is Op.SaveLeave, is Op.DecideLeave,
         is Op.VoidLeave, is Op.GiveRaise, is Op.SaveOvertime, is Op.MarkCommissionPaid, is Op.MarkPayslipSent, is Op.PayGovernment,
         is Op.VoidGovPayment, is Op.SignSeverance, is Op.PaySeverance -> Modules.HR
+        // Deudas sin venta (69): con Por cobrar (las ventas a crédito), en todos los planes; un préstamo que sale de un banco,
+        // con Caja y bancos.
+        is Op.DebtOp -> if (com.vitrinapos.data.Debts.bankOf(op) != null) Modules.BANKS else null
         // Editar en hoja: cambiar existencias o mínimos es del inventario; precios, costos, códigos y categorías, de todos.
         is Op.EditProductsBatch -> if (op.items.any { it.stock != null || it.minStock != null }) Modules.INVENTORY else null
         is Op.SaveProduct -> when {

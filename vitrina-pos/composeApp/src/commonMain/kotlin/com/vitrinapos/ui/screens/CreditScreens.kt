@@ -89,68 +89,7 @@ fun DuePill(sale: Sale) {
     }
 }
 
-/** Cuentas por cobrar: quién debe, cuánto y desde cuándo. */
-@Composable
-fun ReceivablesScreen() {
-    val app = LocalAppState.current
-    val sym = app.settings.currencySymbol
-    val recent by app.repo.recentSales.collectAsState()
-    val payments by app.repo.recentCreditPayments.collectAsState()
-    val open by produceState(emptyList<Sale>(), recent, payments) { value = app.repo.receivables() }
-    var onlyLate by remember { mutableStateOf(false) }
-    val byClient = open.groupBy { it.clientId to it.clientName }.map { (k, list) -> Triple(k, list, list.maxOf { overdueDays(it) }) }
-        .sortedWith(compareByDescending<Triple<Pair<Long?, String>, List<Sale>, Long>> { it.third }.thenByDescending { it.second.sumOf { s -> s.balance } })
-    val shown = if (onlyLate) byClient.filter { it.third > 0 } else byClient
-    val total = open.sumOf { it.balance }
-    val late = open.filter { overdueDays(it) > 0 }.sumOf { it.balance }
-
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Cuentas por cobrar", subtitle = "Ventas a crédito pendientes", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-        LazyColumn(
-            Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard("Por cobrar", Money.format(total, sym), Modifier.weight(1f), accent = true)
-                    AppCard(Modifier.weight(1f), padding = PaddingValues(14.dp), color = if (late > 0) AppTheme.extra.dangerSoft else androidx.compose.material3.MaterialTheme.colorScheme.surface) {
-                        Text("Vencido", fontSize = 12.sp, color = AppTheme.extra.muted)
-                        Text(Money.format(late, sym), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = if (late > 0) AppTheme.extra.danger else androidx.compose.ui.graphics.Color.Unspecified)
-                    }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.vitrinapos.ui.components.FlatFilterChip(selected = !onlyLate, onClick = { onlyLate = false }, label = { Text("Todos · ${byClient.size}") }, shape = RoundedCornerShape(10.dp))
-                    com.vitrinapos.ui.components.FlatFilterChip(selected = onlyLate, onClick = { onlyLate = true }, label = { Text("Vencidos · ${byClient.count { it.third > 0 }}") }, shape = RoundedCornerShape(10.dp))
-                }
-            }
-            if (shown.isEmpty()) item {
-                EmptyState(Icons.Rounded.AccountBalanceWallet, if (onlyLate) "Nada vencido" else "Nadie te debe",
-                    if (onlyLate) "Todas las cuentas están al día." else "Las ventas a crédito pendientes aparecen aquí. Para vender a crédito elige “Crédito” al cobrar.")
-            }
-            items(shown, key = { "${it.first.first}-${it.first.second}" }) { (key, sales, lateDays) ->
-                val (clientId, name) = key
-                AppCard(onClick = clientId?.let { id -> { app.open(Screen.ClientDetail(id)) } }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        com.vitrinapos.ui.components.Avatar(name, 42.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Text(if (sales.size == 1) "1 venta · desde ${Time.date(sales.minOf { it.createdAt })}" else "${sales.size} ventas · desde ${Time.date(sales.minOf { it.createdAt })}",
-                                fontSize = 12.sp, color = AppTheme.extra.muted)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(Money.format(sales.sumOf { it.balance }, sym), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            if (lateDays > 0) Pill(if (lateDays == 1L) "1 día vencida" else "$lateDays días vencida", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
-                            else DuePill(sales.minBy { it.dueAt ?: Long.MAX_VALUE })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+// Por cobrar (la lista con las ventas a crédito y las deudas sin venta) está en DebtScreens.kt.
 
 /**
  * Registrar un abono. Con [saleId] va a esa venta; si no, a las ventas del cliente, de la más vieja a la más nueva.

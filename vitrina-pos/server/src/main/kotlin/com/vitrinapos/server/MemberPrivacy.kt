@@ -39,8 +39,24 @@ object MemberPrivacy {
 
     private fun JsonObject.long(k: String) = this[k]?.jsonPrimitive?.longOrNull
 
-    fun filter(changes: List<Change>, me: Long): List<Change> = changes.mapNotNull { c ->
+    /** Una fila de las cuentas personales del dueño: una deuda personal, uno de sus abonos o su actividad. */
+    fun isPersonal(c: Change): Boolean {
+        val row = c.row ?: return false
+        return when (c.t) {
+            "debt" -> row["kind"]?.jsonPrimitive?.content == com.vitrinapos.data.Debts.PERSONAL
+            "debtPayment" -> row.long("personal") == 1L
+            "auditLog" -> row["action"]?.jsonPrimitive?.content == com.vitrinapos.data.Debts.PERSONAL_ACTION
+            else -> false
+        }
+    }
+
+    /**
+     * [personal]: si este empleado puede ver las cuentas personales del dueño (deudas personales, permiso
+     * [com.vitrinapos.data.Permission.PERSONAL_DEBTS]). Si no, no le llegan las deudas personales, sus abonos ni su actividad.
+     */
+    fun filter(changes: List<Change>, me: Long, personal: Boolean = false): List<Change> = changes.mapNotNull { c ->
         val row = c.row ?: return@mapNotNull c
+        if (!personal && isPersonal(c)) return@mapNotNull null
         when (c.t) {
             "payroll", "govPayment" -> null
             // La actividad de nómina, avances, comisiones, liquidaciones y TSS no le llega (trae nombres y montos).

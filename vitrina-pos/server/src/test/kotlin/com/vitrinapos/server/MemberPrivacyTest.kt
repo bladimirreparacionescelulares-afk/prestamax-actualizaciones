@@ -35,4 +35,20 @@ class MemberPrivacyTest {
         assertEquals(listOf("2"), more.filter { it.t == "auditLog" }.map { it.k })
         assertEquals("Pago a empleados", more.first { it.t == "cashMove" }.row!!["note"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun lasDeudasPersonalesSoloLleganAQuienTieneElPermiso() {
+        val all = listOf(
+            Change("debt", "1", buildJsonObject { put("id", 1); put("kind", "PERSONAL"); put("clientName", "Juan Pérez") }),
+            Change("debt", "2", buildJsonObject { put("id", 2); put("kind", "PRESTAMO"); put("clientName", "Pedro Ruiz") }),
+            Change("debtPayment", "1", buildJsonObject { put("id", 1); put("debtId", 1); put("personal", 1) }),
+            Change("debtPayment", "2", buildJsonObject { put("id", 2); put("debtId", 2); put("personal", 0) }),
+            Change("auditLog", "9", buildJsonObject { put("id", 9); put("action", com.vitrinapos.data.Debts.PERSONAL_ACTION); put("detail", "Anotó una deuda personal") }),
+        )
+        // Sin el permiso: solo lo del negocio.
+        val out = MemberPrivacy.filter(all, me = 2)
+        assertEquals(listOf("debt:2", "debtPayment:2"), out.map { "${it.t}:${it.k}" })
+        // Con el permiso (el dueño en su celular): todo.
+        assertEquals(5, MemberPrivacy.filter(all, me = 1, personal = true).size)
+    }
 }

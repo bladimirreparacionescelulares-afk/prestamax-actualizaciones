@@ -1546,8 +1546,7 @@ class GuiaShots {
             Box(Modifier.fillMaxSize()) { com.vitrinapos.ui.screens.ClientDetailScreen(carmen); com.vitrinapos.ui.screens.CreditPaymentDialog(carmen, c.name, null, owed) {} }
         }
         shoot(g, "recibo-abono-celular", 412, 1000, 0..450) { it.selectTab(Screen.More); it.open(Screen.ClientDetail(carmen)); it.open(Screen.CreditReceipt(recibo)) }
-        // 7.4 Cuentas por cobrar.
-        shoot(g, "por-cobrar-pc", 1280, 620) { it.selectTab(Screen.More); it.open(Screen.Receivables) }
+        // 7.4 Por cobrar: su captura (con las deudas sin venta) la hace DeudasShots ("deudas-por-cobrar-pc").
         repo.close()
     }
 }

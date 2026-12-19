@@ -209,6 +209,8 @@ private fun SummaryTab(m: Accounting.Month?, prev: Accounting.Month?, wide: Bool
                 Line("Ventas", f(m.sales)); Divider()
                 Line("− Costo de lo vendido", f(m.cost)); Divider()
                 Line("= Ganancia bruta", f(m.gross), bold = true); Divider()
+                // Deudas sin venta: el interés cobrado de los préstamos del negocio a clientes (no es venta).
+                if (m.otherIncome != 0L) { Line("+ Otros ingresos (intereses de préstamos)", f(m.otherIncome)); Divider() }
                 Line("− Gastos", f(m.totalExpenses)); Divider()
                 m.byCategory().forEach { (c, a) ->
                     if (c.isBlank()) Row(Modifier.fillMaxWidth().clickable(onClick = toExpenses).padding(vertical = 7.dp).padding(start = 16.dp)) {

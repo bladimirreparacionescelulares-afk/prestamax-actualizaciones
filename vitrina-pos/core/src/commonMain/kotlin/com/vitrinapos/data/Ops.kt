@@ -1092,6 +1092,63 @@ sealed class Op {
         val by: String = "",
     ) : HrOp()
 
+    // ---------- Deudas sin venta (69) ----------
+
+    /**
+     * Las deudas sin venta (de antes, préstamos del negocio y personales): las aplica [Debts]. [personal]: si es de una deuda
+     * personal (con su permiso); quien la aplica revisa que sea verdad.
+     */
+    @Serializable
+    sealed class DebtOp : Op() {
+        abstract val personal: Boolean
+    }
+
+    /**
+     * Agregar una deuda ([kind]: [Debts.OLD], [Debts.LOAN] o [Debts.PERSONAL]) con su interés y su plan de pago. Un préstamo del
+     * negocio sale de la caja ([source] CASH) o de un banco ([bank]). Devuelve su id.
+     */
+    @Serializable @SerialName("debtSave")
+    data class SaveDebt(
+        val kind: String, val clientId: Long?, val clientName: String, val clientPhone: String = "", val reason: String = "",
+        val principal: Long, val rate: Double = 0.0, val rateMode: String = Debts.NONE,
+        val plan: String = Debts.FREE, val count: Int = 1, val freq: String = Debts.MONTHLY, val firstDue: String = "", val installment: Long? = null,
+        val sinceOn: String, val guarantee: String = "", val guaranteePhoto: String = "", val note: String = "",
+        val source: String = "", val bank: PayFrom? = null, val deviceId: String = "", val user: String = "",
+    ) : DebtOp() { override val personal: Boolean get() = kind == Debts.PERSONAL }
+
+    /** Un abono (de la cuota más vieja a la más nueva). [method]: Efectivo/Tarjeta/Transferencia, o MANO/CUENTA/CAJA si es personal. Devuelve su id. */
+    @Serializable @SerialName("debtPay")
+    data class PayDebt(
+        val debtId: Long, override val personal: Boolean, val amount: Long, val method: String, val accountId: Long? = null, val note: String = "",
+        val deviceId: String = "", val user: String = "",
+    ) : DebtOp()
+
+    @Serializable @SerialName("debtPayVoid")
+    data class VoidDebtPayment(val id: Long, override val personal: Boolean, val reason: String, val deviceId: String = "", val user: String = "") : DebtOp()
+
+    /** Reprogramar lo que falta: cuotas nuevas (cuántas, cada cuánto y desde cuándo), una fecha o "Cuando pueda". */
+    @Serializable @SerialName("debtReschedule")
+    data class RescheduleDebt(
+        val debtId: Long, override val personal: Boolean, val plan: String, val count: Int = 1, val freq: String = Debts.MONTHLY, val firstDue: String = "",
+        val installment: Long? = null, val user: String = "",
+    ) : DebtOp()
+
+    /** "Perdonar lo que falta": la deuda se cierra (queda en el historial con el motivo). */
+    @Serializable @SerialName("debtForgive")
+    data class ForgiveDebt(val debtId: Long, override val personal: Boolean, val reason: String, val user: String = "") : DebtOp()
+
+    /** Borrar una deuda sin abonos (la de un préstamo del negocio devuelve el dinero a la caja o al banco). */
+    @Serializable @SerialName("debtDelete")
+    data class DeleteDebt(val debtId: Long, override val personal: Boolean, val deviceId: String = "", val user: String = "") : DebtOp()
+
+    /** La firma del acuerdo (trazos, ver [Signature]). */
+    @Serializable @SerialName("debtSign")
+    data class SignDebt(val debtId: Long, override val personal: Boolean, val strokes: String, val user: String = "") : DebtOp()
+
+    /** "Ya lo saqué": sale de la caja el dinero del dueño apartado (no es gasto ni retiro del dueño). Devuelve el monto. */
+    @Serializable @SerialName("ownerCashOut")
+    data class TakeOwnerCash(val deviceId: String = "", val user: String = "") : DebtOp() { override val personal: Boolean get() = false }
+
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 
     /** Una ARS con la que trabaja el negocio (nueva o cambiada). Devuelve su id. */
@@ -1253,6 +1310,7 @@ enum class Permission(val title: String, val detail: String) {
     ORDER_CHARGE("Cobrar pedidos", "Ver los pedidos por cobrar, cobrarlos, llamarlos y anularlos"),
     ORDER_DELIVER("Entregar pedidos", "Despacho: marcar como entregados los pedidos pagados"),
     CLIENT_CREDIT("Saldo a favor de clientes", "Dar saldo a un cliente, devolverle su saldo en efectivo o quitárselo"),
+    PERSONAL_DEBTS("Cuentas personales del dueño", "Ver y anotar lo que le deben al dueño de su dinero (no es del negocio). Solo los administradores lo traen"),
 }
 
 object Permissions {

@@ -139,10 +139,15 @@ object YearEnd {
         val year: Int, val sales: Long, val cost: Long, val expenses: Long, val interest: Long, val wear: Long, val draws: Long,
         /** Meses (1..12) con ventas o gastos anotados. */
         val activeMonths: Set<Int> = emptySet(),
+        /** Otros ingresos: el interés cobrado de los préstamos del negocio a clientes (deudas sin venta). */
+        val otherIncome: Long = 0,
     ) {
         val gross get() = sales - cost
-        /** La ganancia del año: las ventas menos lo que costó lo vendido, los gastos y el desgaste. Los retiros no la bajan. */
-        val profit get() = sales - cost - expenses - wear
+        /**
+         * La ganancia del año: las ventas menos lo que costó lo vendido, más los otros ingresos, menos los gastos y el desgaste.
+         * Los retiros no la bajan.
+         */
+        val profit get() = sales - cost + otherIncome - expenses - wear
     }
 
     /** El balance general al 31 de diciembre. [opening] null = no se escribió: se calcula para que cuadre. */
@@ -286,6 +291,7 @@ suspend fun Repository.yearReport(year: Int, now: Long = Time.now()): YearReport
             year, months.sumOf { it.sales }, months.sumOf { it.cost }, months.sumOf { it.totalExpenses }, interest,
             assets.sumOf { it.wear }, draws.sumOf { it.amount },
             months.filter { it.count > 0 || it.expenses.isNotEmpty() }.map { it.month }.toSet(),
+            otherIncome = months.sumOf { it.otherIncome },
         )
         val (c1, c2) = YearEnd.countWindow(year)
         val count = db.yearEndQueries.countsBetween(c1, c2).executeAsList().firstOrNull()
@@ -330,7 +336,8 @@ fun YearEnd.sheets(r: YearReport, businessName: String): List<Pair<String, List<
     val results = buildList {
         add(listOf("Mes", "Ventas (sin ITBIS)", "Costo de lo vendido", "Gastos", "Ganancia"))
         r.months.forEach { m -> add(listOf(Accounting.monthName(m.year, m.month), n(m.sales), n(m.cost), n(m.totalExpenses), n(m.profit))) }
-        add(listOf("Total", n(nm.sales), n(nm.cost), n(nm.expenses), n(nm.sales - nm.cost - nm.expenses)))
+        if (nm.otherIncome != 0L) add(listOf("Otros ingresos (intereses de préstamos a clientes)", "", "", "", n(nm.otherIncome)))
+        add(listOf("Total", n(nm.sales), n(nm.cost), n(nm.expenses), n(nm.sales - nm.cost + nm.otherIncome - nm.expenses)))
         add(listOf("Desgaste de equipos", "", "", n(nm.wear), n(-nm.wear)))
         add(listOf("Ganancia del año", "", "", "", n(nm.profit)))
         add(listOf("Intereses de préstamos (ya en gastos)", "", "", n(nm.interest), ""))

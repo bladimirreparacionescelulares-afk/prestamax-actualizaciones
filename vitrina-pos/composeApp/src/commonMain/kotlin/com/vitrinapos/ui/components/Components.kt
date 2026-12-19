@@ -656,7 +656,7 @@ fun <T> DropdownField(
         Box(Modifier.matchParentSize().padding(top = 8.dp, start = 16.dp, end = 48.dp), contentAlignment = Alignment.CenterStart) {
             Text(shown, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
         }
-        Box(Modifier.matchParentSize().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).clickable { open = true })
+        Box(Modifier.matchParentSize().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).clickable { open = true }.testTag("lista-$label"))
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (noneLabel != null) DropdownMenuItem(text = { Text(noneLabel) }, onClick = { open = false; onSelect(null) })
             options.forEach { o -> DropdownMenuItem(text = { Text(optionLabel(o)) }, onClick = { open = false; onSelect(o) }) }

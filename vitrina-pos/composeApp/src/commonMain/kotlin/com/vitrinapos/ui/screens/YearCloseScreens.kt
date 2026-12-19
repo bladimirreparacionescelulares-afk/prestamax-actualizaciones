@@ -295,6 +295,7 @@ fun YearCloseTab(year: Int, wide: Boolean) {
         AppCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
             YTitle("El año $year en números")
             YLine("Ventas (sin ITBIS)", p(nm.sales), valueBold = true)
+            if (nm.otherIncome != 0L) YLine("Otros ingresos (intereses de préstamos)", p(nm.otherIncome))
             YLine(if (nm.profit < 0) "Pérdida del año" else "Ganancia del año", p(nm.profit), valueBold = true, color = if (nm.profit < 0) MaterialTheme.colorScheme.error else AppTheme.extra.ok)
             YLine("Desgaste de equipos", p(nm.wear))
             YLine("Lo que sacaste para ti", p(nm.draws))
@@ -935,6 +936,7 @@ suspend fun AppState.yearPdf(r: YearReport, statements: Boolean): java.io.File {
                 y += 18f
                 head("Estado de resultados de ${r.year}", "Del 1 de enero al 31 de diciembre de ${r.year}")
                 row("Ventas (sin ITBIS)", nm.sales); row("Costo de lo vendido", -nm.cost); row("Ganancia bruta", nm.gross, true)
+                if (nm.otherIncome != 0L) row("Otros ingresos (intereses de préstamos a clientes)", nm.otherIncome)
                 row("Gastos del negocio (con los intereses)", -nm.expenses); row("Desgaste de equipos (depreciación)", -nm.wear)
                 row(if (nm.profit < 0) "Pérdida del año" else "Ganancia del año", nm.profit, true)
                 y += 60f
@@ -944,6 +946,7 @@ suspend fun AppState.yearPdf(r: YearReport, statements: Boolean): java.io.File {
                 head("Ayuda para la declaración del año ${r.year} · " + if (r.kind == YearEnd.COMPANY) "IR-2 (empresa)" else "IR-1 (persona física)",
                     "${YearEnd.dueText(r.kind, r.year, long = true)}. Es un estimado: revísalo con tu contador.")
                 row("Ingresos por ventas (sin ITBIS)", nm.sales); row("Costo de ventas", nm.cost); row("Gastos del negocio", nm.expenses)
+                if (nm.otherIncome != 0L) row("Otros ingresos (intereses)", nm.otherIncome)
                 row("Depreciación (desgaste de equipos)", nm.wear); row("Ganancia que se declara", nm.profit, true)
                 row("Impuesto estimado", r.tax); row("Anticipos que ya pagaste", r.advances ?: 0)
                 row(if (r.tax - (r.advances ?: 0) >= 0) "A pagar (estimado)" else "Saldo a favor (estimado)", kotlin.math.abs(r.tax - (r.advances ?: 0)), true)

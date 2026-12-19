@@ -77,6 +77,8 @@ object Banks {
     /** Cierre del año: lo que el dueño sacó para él y la cuota de un préstamo del negocio. */
     const val DRAW = "RETIRO_DUENO"
     const val LOAN = "PRESTAMO"
+    /** Deudas sin venta: el dinero del negocio que se le prestó a un cliente (sale del banco; vuelve con sus abonos). */
+    const val LENT = "PRESTAMO_DADO"
 
     // Formas de pagar desde un banco.
     const val FORM_TRANSFER = "Transferencia"
@@ -101,7 +103,7 @@ object Banks {
         SALE -> "Venta"; CREDIT -> "Abono"; DEPOSIT -> "Depósito de caja"; MOVE -> "Movimiento entre cuentas"; REFUND -> "Reembolso"
         ONLINE -> "Cobro en línea"; PAY -> "Pago a suplidor"; EXPENSE -> "Gasto"; INCOME -> "Entrada"; PAYROLL -> "Nómina"
         WITHDRAW -> "Efectivo para la caja"; SETTLE -> "Depósito de las tarjetas"; FEE -> "Comisión de tarjetas"
-        DRAW -> "Retiro del dueño"; LOAN -> "Cuota de préstamo"; else -> k
+        DRAW -> "Retiro del dueño"; LOAN -> "Cuota de préstamo"; LENT -> "Préstamo a un cliente"; else -> k
     }
 
     fun statusLabel(s: String) = when (s) {

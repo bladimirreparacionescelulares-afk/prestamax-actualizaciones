@@ -188,6 +188,13 @@ object RowCodec {
             "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("ownerDraw", "id" to L, "drawnAt" to L, "amount" to L, "source" to S, "accountId" to L, "cashMoveId" to L, "bankMoveId" to L, "note" to S,
             "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        // Deudas sin venta (69): las de antes, los préstamos del negocio y las personales, con sus abonos.
+        t("debt", "id" to L, "kind" to S, "clientId" to L, "clientName" to S, "clientPhone" to S, "reason" to S, "principal" to L, "rate" to D, "rateMode" to S,
+            "interest" to L, "total" to L, "balance" to L, "plan" to S, "freq" to S, "cuotas" to S, "planFrom" to L, "sinceOn" to S, "guarantee" to S,
+            "guaranteePhoto" to S, "note" to S, "source" to S, "accountId" to L, "signature" to S, "signedAt" to L, "status" to S, "forgiven" to L, "events" to S,
+            "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("debtPayment", "id" to L, "debtId" to L, "number" to L, "personal" to L, "amount" to L, "interest" to L, "capital" to L, "method" to S, "accountId" to L,
+            "note" to S, "status" to S, "takenAt" to L, "takenBy" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,

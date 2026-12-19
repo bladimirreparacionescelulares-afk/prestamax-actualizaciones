@@ -398,6 +398,8 @@ fun ClientDetailScreen(id: Long) {
                     StatCard("Total comprado", Money.format(ok.sumOf { it.total }, s.currencySymbol), Modifier.weight(1f))
                 }
             }
+            // Deudas: lo que le debe al negocio y (solo el dueño) lo que te debe a ti, con sus abonos.
+            item(key = "deudas") { ClientDebtBoxes(client) }
             item {
                 AppCard {
                     if (client.docId.isNotBlank()) KeyValue("Cédula / RNC", client.docId)

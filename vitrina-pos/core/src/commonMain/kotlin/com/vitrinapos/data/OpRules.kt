@@ -94,6 +94,8 @@ object OpRules {
         is Op.SetUserWork, is Op.MarkCommissionPaid, is Op.PayPayroll, is Op.SetPayrollAdjust, is Op.GiveAdvance, is Op.PaySeverance, is Op.SignSeverance ->
             listOf(Permission.HR_PAY, Permission.USERS)
         is Op.HrOp -> HrBook.permissionFor(op)
+        // Deudas sin venta (69): lo personal, solo con su permiso (de entrada, solo los administradores).
+        is Op.DebtOp -> Debts.permissionFor(op)
         // Lo de la TSS y la DGII: quien lleva la contabilidad o la nómina.
         is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
@@ -142,6 +144,7 @@ object OpRules {
         is Op.RepayAdvance -> op.bank
         is Op.PayLoan -> op.bank
         is Op.AddOwnerDraw -> op.bank
+        is Op.DebtOp -> Debts.bankOf(op)
         else -> null
     }
 
@@ -171,6 +174,7 @@ object OpRules {
         if (op is Op.HrOp) HrBook.deny(op, user)?.let { return it }
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
+        if (op is Op.DebtOp) Debts.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.EditProductsBatch) SheetEdit.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.EnterEcfGoods && EcfEntry.touchesCatalog(op) && !can(user, Permission.CATALOG_EDIT))
             return "No tienes permiso para crear productos ni cambiar precios (${Permission.CATALOG_EDIT.title})"
@@ -292,6 +296,14 @@ object OpRules {
             is Op.AddOwnerDraw -> op.copy(user = name, deviceId = deviceId)
             is Op.VoidOwnerDraw -> op.copy(user = name, deviceId = deviceId)
             is Op.CloseYear -> op.copy(user = name)
+            is Op.SaveDebt -> op.copy(user = name, deviceId = deviceId)
+            is Op.PayDebt -> op.copy(user = name, deviceId = deviceId)
+            is Op.VoidDebtPayment -> op.copy(user = name, deviceId = deviceId)
+            is Op.RescheduleDebt -> op.copy(user = name)
+            is Op.ForgiveDebt -> op.copy(user = name)
+            is Op.DeleteDebt -> op.copy(user = name, deviceId = deviceId)
+            is Op.SignDebt -> op.copy(user = name)
+            is Op.TakeOwnerCash -> op.copy(user = name, deviceId = deviceId)
             is Op.ReopenYear -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)

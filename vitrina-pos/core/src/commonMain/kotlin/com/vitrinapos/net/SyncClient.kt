@@ -241,6 +241,7 @@ class SyncClient(
         if (com.vitrinapos.data.Bajas.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_BAJAS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Bajas.oldPrincipalText(principalName))
         if (com.vitrinapos.data.YearEnd.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_YEAR_END) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.YearEnd.oldPrincipalText(principalName))
         if (com.vitrinapos.data.RepairDeposits.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIR_NOTE) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairDeposits.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.Debts.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DEBTS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Debts.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -269,6 +270,8 @@ class SyncClient(
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.YearEnd.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.RepairDeposits.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_REPAIR_NOTE)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairDeposits.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.Debts.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_DEBTS)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Debts.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Hr.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_HR)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Hr.oldPrincipalText(principalName))
             if (e.code == 401) {

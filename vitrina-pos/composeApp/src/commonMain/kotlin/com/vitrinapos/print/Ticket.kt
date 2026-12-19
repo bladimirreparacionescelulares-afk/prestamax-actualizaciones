@@ -708,6 +708,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             if (sm.collected > 0) t.pair("Abonos en efectivo", Money.plain(sm.collected))
             if (sm.refunds > 0) t.pair("Devoluciones", "-" + Money.plain(sm.refunds))
             if (sm.deposits > 0) t.pair("Depositado al banco", "-" + Money.plain(sm.deposits))
+            // Deudas personales cobradas en la caja: dinero del dueño (no es venta ni del negocio).
+            if (sm.ownerIn > 0) t.pair("Dinero del dueño (apartado)", Money.plain(sm.ownerIn))
+            if (sm.ownerOut > 0) t.pair("Dinero del dueño sacado", "-" + Money.plain(sm.ownerOut))
             t.pair("Debe haber", Money.plain(sm.expected), Style.Bold)
             t.rule()
             if (bills.isNotEmpty()) {
@@ -864,6 +867,31 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             previous?.let { t.pair("Saldo anterior", Money.plain(it)) }
             t.pair(if (previous != null) "Saldo pendiente" else "Saldo pendiente hoy", Money.plain(balance), Style.Bold)
             if (balance == 0L) t.center("¡Cuenta saldada! Gracias")
+            t.blank(); t.blank()
+            t.center("______________________________".take(t.width - 4))
+            t.center("Firma")
+            footer(t, s)
+            return t
+        }
+
+        /** Recibo de un abono a una deuda sin venta (no es factura: no lleva ITBIS ni comprobante fiscal). */
+        fun forDebtPayment(s: AppSettings, p: com.vitrinapos.db.DebtPayment, d: com.vitrinapos.db.Debt, branch: com.vitrinapos.db.Branch? = null): Ticket {
+            val t = of(s)
+            header(t, s, branch = branch)
+            t.rule()
+            t.title("RECIBO DE ABONO")
+            t.center("No es factura")
+            if (p.status != com.vitrinapos.data.Banks.OK) t.center("*** ANULADO ***", Style.Bold)
+            t.pair("Recibo #${p.number.toString().padStart(4, '0')}", Time.dateTime(p.createdAt))
+            t.left("Cliente: ${d.clientName}")
+            if (p.userName.isNotBlank()) t.left("Recibió: ${p.userName}")
+            t.rule()
+            t.pair("ABONADO", Money.plain(p.amount), Style.Bold)
+            t.pair("Forma de pago", if (p.personal == 1L) com.vitrinapos.data.Debts.methodLabel(p.method) else p.method)
+            if (p.note.isNotBlank()) t.left("Nota: ${p.note}")
+            t.rule()
+            t.pair("Saldo pendiente hoy", Money.plain(d.balance), Style.Bold)
+            if (d.balance == 0L) t.center("¡Deuda saldada! Gracias")
             t.blank(); t.blank()
             t.center("______________________________".take(t.width - 4))
             t.center("Firma")

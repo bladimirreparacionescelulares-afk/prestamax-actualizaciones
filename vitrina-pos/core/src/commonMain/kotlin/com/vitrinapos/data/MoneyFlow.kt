@@ -89,7 +89,10 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
     }
     val sales = db.saleQueries.selectBetween(from, to).executeAsList().filter { it.status != SaleStatus.VOID }
     val pays = db.bankQueries.paysBetween(from, to).executeAsList().groupBy { it.saleId }
-    val cashMoves = db.cashSessionQueries.movesBetween(from, to).executeAsList()
+    // El dinero del dueño apartado en la caja (abonos de deudas personales) no es del negocio: no entra ni sale.
+    val cashMoves = db.cashSessionQueries.movesBetween(from, to).executeAsList().filter { it.ref != Debts.OWNER_CASH }
+    // Deudas sin venta del negocio: sus abonos son abonos de clientes (las personales no cuentan).
+    val debtPays = db.debtQueries.paysBetween(from, to).executeAsList().filter { it.personal == 0L && it.status == Banks.OK }
     val payments = db.payableQueries.paymentsBetween(from - 120_000L, to + 120_000L).executeAsList().map { it.amount to it.createdAt }
     // El abono del taller que "ya estaba en la caja" sí es dinero que entró (en efectivo), aunque no se sume a la caja de hoy.
     val moneyMethods = setOf(PaymentMethods.CASH, PaymentMethods.CARD, PaymentMethods.TRANSFER, PaymentMethods.IN_DRAWER)
@@ -108,6 +111,7 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
             }
             db.creditQueries.between(from, to).executeAsList().filter { it.status == CreditStatus.OK }
                 .forEach { add(it.createdAt, MoneyFlow.CREDITS, it.amount, "Abono #${it.number}") }
+            debtPays.forEach { add(it.createdAt, MoneyFlow.CREDITS, it.amount, "Abono de deuda #${it.number}") }
             db.payableQueries.paymentsBetween(from, to).executeAsList().forEach { pp ->
                 val p = payable(pp.payableId)
                 add(pp.createdAt, payableCat(p), -pp.amount, p?.let { it.supplierName.ifBlank { it.concept } }.orEmpty())
@@ -129,6 +133,8 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
                     Banks.FEE -> add(m.createdAt, MoneyFlow.CARD_FEES, m.amount, m.note)
                     // Cierre del año: lo que sacó el dueño y las cuotas de los préstamos que salieron del banco.
                     Banks.DRAW, Banks.LOAN -> add(m.createdAt, MoneyFlow.OTHER_OUT, m.amount, m.note)
+                    // Deudas sin venta: el préstamo a un cliente que salió del banco.
+                    Banks.LENT -> add(m.createdAt, MoneyFlow.OTHER_OUT, m.amount, m.note)
                 }
             }
             db.payrollQueries.payrollsPaidBetween(from, to).executeAsList().forEach { add(it.paidAt, MoneyFlow.PAYROLL, -it.net, "Nómina ${Time.date(it.fromAt)} al ${Time.date(it.toAt - 1)}") }
@@ -147,6 +153,7 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
             }
             db.creditQueries.between(from, to).executeAsList().filter { it.status == CreditStatus.OK && it.method == PaymentMethods.CASH }
                 .forEach { add(it.createdAt, MoneyFlow.CREDITS, it.amount, "Abono #${it.number}") }
+            debtPays.filter { it.method == PaymentMethods.CASH }.forEach { add(it.createdAt, MoneyFlow.CREDITS, it.amount, "Abono de deuda #${it.number}") }
             for (c in cashMoves) when (c.type) {
                 CashMoveType.EXPENSE -> {
                     val pid = c.ref.removePrefix("payable:").toLongOrNull()?.takeIf { c.ref.startsWith("payable:") }

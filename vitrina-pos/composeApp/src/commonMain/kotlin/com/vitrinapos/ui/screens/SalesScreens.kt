@@ -818,7 +818,8 @@ fun CashScreen() {
     var confirmClose by remember { mutableStateOf(false) }
     var moveKind by remember { mutableStateOf<String?>(if (CashOutPreview.open) com.vitrinapos.data.CashMoveType.OUT else null) }
     var refresh by remember { mutableIntStateOf(0) }
-    val summary by produceState<com.vitrinapos.data.Repository.CashSummary?>(null, open, recent, refresh) { value = open?.let { app.repo.cashSummary(it) } }
+    val debtsVersion by app.repo.debtsVersion.collectAsState()
+    val summary by produceState<com.vitrinapos.data.Repository.CashSummary?>(null, open, recent, refresh, debtsVersion) { value = open?.let { app.repo.cashSummary(it) } }
     val expected = summary?.expected
     // Áreas del negocio: quien ve los reportes ve los cierres de todas las cajas, del área elegida; los demás, los de este equipo.
     val byArea = app.areasOn(s) && app.can(com.vitrinapos.data.Permission.REPORTS)
@@ -868,6 +869,8 @@ fun CashScreen() {
                 Text("Abierta ${Time.relativeDay(session.openedAt).lowercase()} a las ${Time.time(session.openedAt)}".trimEnd('.') + "." +
                     (if (blind) " El monto esperado se ve después de contar." else ""), color = AppTheme.extra.muted, fontSize = 13.sp)
                 summary?.let { sm ->
+                    // Cierre a ciegas: el dinero del dueño apartado se avisa igual (sin decir lo que debe haber).
+                    if (blind && sm.ownerPending > 0) OwnerCashCard(sm.ownerPending) { refresh++ }
                     if (!blind) AppCard {
                         KeyValue("Efectivo inicial", Money.format(sm.opening, sym))
                         KeyValue("Ventas en efectivo", Money.format(sm.cashSales, sym))
@@ -880,7 +883,15 @@ fun CashScreen() {
                         if (sm.refunds > 0) KeyValue("Devoluciones", "−" + Money.format(sm.refunds, sym), valueColor = AppTheme.extra.danger)
                         if (sm.deposits > 0) KeyValue("Depositado al banco", "−" + Money.format(sm.deposits, sym), valueColor = AppTheme.extra.danger)
                         Divider()
-                        KeyValue("Debe haber en efectivo", Money.format(sm.expected, sym), strong = true)
+                        // Deudas personales cobradas en la caja: dinero del dueño apartado (no es del negocio, pero está en la gaveta).
+                        if (sm.ownerPending > 0 || sm.ownerOut > 0) {
+                            KeyValue("Efectivo del negocio", Money.format(sm.expected - sm.ownerPending, sym))
+                            if (sm.ownerOut > 0) Text("Dinero del dueño ya sacado: ${Money.format(sm.ownerOut, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
+                            Spacer(Modifier.height(8.dp))
+                            OwnerCashCard(sm.ownerPending) { refresh++ }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        KeyValue(if (sm.ownerPending > 0) "Debe haber en la gaveta" else "Debe haber en efectivo", Money.format(sm.expected, sym), strong = true)
                         // Taller: abonos registrados con "Ya está en la caja" (ya estaban en el efectivo inicial).
                         if (sm.inDrawer > 0) Text("Abonos del taller que ya estaban en la caja: ${Money.format(sm.inDrawer, sym)}. No se suman: ya los contaste al abrir.",
                             fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -890,6 +901,7 @@ fun CashScreen() {
                             fontSize = 12.sp, color = AppTheme.extra.muted,
                         )
                     }
+                    if (sm.ownerPending > 0) OwnerCashInfo(Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.IN }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Entrada") }
                         OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.EXPENSE }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Gasto") }
