@@ -239,20 +239,15 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 Style.Tall -> { cmd(0x1B, 0x45, 1); cmd(0x1D, 0x21, 0x01) }
             }
             // La franja negra se imprime en blanco sobre negro y ocupa todo el ancho (alineada a la izquierda, ya con espacios).
-            // Arriba y abajo lleva unas filas de puntos negros (GS v 0) y la línea avanza justo el alto de la letra (ESC 3):
-            // así es una sola franja, más alta que las letras.
-            val (top, bottom) = bandEdges(i)
+            // Solo el alto de la letra: NO se le ponen filas de puntos todo negras arriba y abajo. Negro sólido de lado a
+            // lado hace que muchas impresoras baratas se queden sin corriente y se reinicien a mitad del ticket (se corta, o
+            // el siguiente sale con letras raras donde va el logo). Pasó en la 1.99.0.
             if (line.tight && !line.inverse) cmd(0x1B, 0x33, if (line.style == Style.Normal || line.style == Style.Bold) 24 else 48)
-            if (line.inverse) {
-                if (top) out.write(bandRows(BAND_PAD_DOTS))
-                cmd(0x1B, 0x33, if (line.style == Style.Normal || line.style == Style.Bold) 24 else 48)
-            }
             val body = if (line.inverse) { cmd(0x1B, 0x61, 0); cmd(0x1D, 0x42, 1); aligned(line) } else line.text
             val text = if (cp850 != null) printable(body, cp850) else stripAccents(printable(body))
             out.write(text.toByteArray(cp850 ?: Charsets.US_ASCII))
             if (line.inverse) cmd(0x1D, 0x42, 0)
             out.write(0x0A)
-            if (line.inverse && bottom) { out.write(bandRows(BAND_PAD_DOTS)); cmd(0x1B, 0x32) }
             if (line.tight && !line.inverse && lines.getOrNull(i + 1)?.tight != true) cmd(0x1B, 0x32)
         }
         cmd(0x1B, 0x45, 0); cmd(0x1D, 0x21, 0x00); cmd(0x1B, 0x61, 0)
@@ -262,18 +257,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
         return out.toByteArray()
     }
 
-    /** [rows] filas de puntos negros de lado a lado del papel (GS v 0): el borde de arriba o de abajo de una franja negra. */
-    fun bandRows(rows: Int): ByteArray {
-        val bytesPerRow = paperDots / 8
-        val out = ByteArrayOutputStream()
-        out.write(byteArrayOf(0x1D, 0x76, 0x30, 0, (bytesPerRow and 0xFF).toByte(), (bytesPerRow shr 8).toByte(), (rows and 0xFF).toByte(), (rows shr 8).toByte()))
-        repeat(bytesPerRow * rows) { out.write(0xFF) }
-        return out.toByteArray()
-    }
-
     companion object {
-        /** Puntos negros de más arriba y abajo de las letras de una franja (8 puntos = 1 mm). */
-        const val BAND_PAD_DOTS = 8
+        /**
+         * Puntos negros de más arriba y abajo de las letras de una franja en la vista previa: 0, igual que en la impresora
+         * (el negro sólido de lado a lado reiniciaba impresoras a mitad del ticket).
+         */
+        const val BAND_PAD_DOTS = 0
 
         /**
          * Cómo llegó el equipo, como sale en el comprobante: "Llega con daño: Pantalla, Tapa trasera rayada",

@@ -120,6 +120,7 @@ object UsbDirectPrinters {
                     if (t.alt != 0) LibUsb.setInterfaceAltSetting(h, t.iface, t.alt)
                     val sent = org.usb4java.BufferUtils.allocateIntBuffer()
                     var from = 0
+                    var stuck = 0
                     while (from < bytes.size) {
                         val n = minOf(4096, bytes.size - from)
                         val buf = ByteBuffer.allocateDirect(n).order(ByteOrder.LITTLE_ENDIAN)
@@ -128,7 +129,10 @@ object UsbDirectPrinters {
                         val r = LibUsb.bulkTransfer(h, t.endpoint, buf, sent, 10_000L)
                         if (r == LibUsb.ERROR_TIMEOUT) throw PrinterException("La impresora USB dejó de recibir el ticket. Revisa que tenga papel y la tapa bien cerrada.")
                         if (r != LibUsb.SUCCESS) throw PrinterException("Se cortó la conexión con la impresora USB (${LibUsb.errorName(r)}). Revisa el cable y vuelve a probar.")
-                        from += sent.get(0).coerceAtLeast(1)
+                        // Si no tomó nada se vuelve a mandar lo mismo (antes se saltaba un byte y el ticket salía con letras raras).
+                        val took = sent.get(0)
+                        if (took <= 0) { if (++stuck > 20) throw PrinterException("La impresora USB dejó de recibir el ticket. Revisa que tenga papel y la tapa bien cerrada."); Thread.sleep(50) }
+                        else { stuck = 0; from += took }
                     }
                 } finally {
                     LibUsb.releaseInterface(h, t.iface)

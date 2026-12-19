@@ -25,6 +25,7 @@ import com.vitrinapos.platform.PrinterDevice
 import com.vitrinapos.print.Ticket
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -1684,7 +1685,12 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
      *   dirección ([com.vitrinapos.data.PrinterQueues.queueFor]).
      * La que sirvió queda anotada en este equipo ("printer.queue.<id>") para probarla primero la próxima vez.
      */
-    suspend fun sendToPrinter(device: PrinterDevice, bytes: ByteArray) = withContext(platform.io) {
+    suspend fun sendToPrinter(device: PrinterDevice, bytes: ByteArray) = printLock.withLock { sendToPrinterNow(device, bytes) }
+
+    /** Un ticket a la vez: dos impresiones seguidas (venta y copia) no se mezclan en la impresora. */
+    private val printLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun sendToPrinterNow(device: PrinterDevice, bytes: ByteArray) = withContext(platform.io) {
         val net = com.vitrinapos.print.NetworkPrinter.parse(device.id)
         if (net != null) return@withContext com.vitrinapos.print.NetworkPrinter.send(net.first, net.second, bytes)
         if (!platform.isDesktop) return@withContext platform.printRaw(device, bytes)

@@ -71,42 +71,26 @@ class TicketDisenosTest {
     }
 
     @Test
-    fun lasFranjasNegrasSonMasAltasYDeUnaPieza() {
+    fun lasFranjasNegrasNoLlevanNegroSolido() {
         val t = Ticket.sample(base.copy(ticketDesign = "MODERN", paperWidthMm = 80))
         val bytes = t.escPos(ascii = false, openDrawer = false)
         val runs = t.lines.indices.count { t.bandEdges(it).first }
         assertTrue(runs >= 2, "TICKET DE VENTA y ARTÍCULOS")
-        // Cada franja: filas negras arriba (GS v 0, 72 bytes de ancho = 576 puntos, 8 filas), la línea avanza justo la letra
-        // (ESC 3 24), el texto en blanco sobre negro (GS B 1) y filas negras abajo; después vuelve el avance normal (ESC 2).
-        val raster = intArrayOf(0x1D, 0x76, 0x30, 0, 72, 0, Ticket.BAND_PAD_DOTS, 0)
-        assertEquals(runs * 2, bytes.count(*raster))
-        var at = 0
-        repeat(runs) {
-            val top = bytes.indexOf(*raster, from = at)
-            val fill = (top + raster.size until top + raster.size + 72 * Ticket.BAND_PAD_DOTS).map { bytes[it] }
-            assertTrue(fill.all { it == 0xFF.toByte() }, "todo negro")
-            val esc3 = bytes.indexOf(0x1B, 0x33, 24, from = top)
-            val inv = bytes.indexOf(0x1D, 0x42, 1, from = top)
-            val off = bytes.indexOf(0x1D, 0x42, 0, from = inv)
-            val lf = bytes.indexOf(0x0A, from = off)
-            assertTrue(esc3 in top..inv, "el avance de la línea es el alto de la letra")
-            assertEquals(off + 3, lf, "fin de la línea negra")
-            assertEquals(lf + 1, bytes.indexOf(*raster, from = lf), "abajo, pegado: una sola franja")
-            assertEquals(lf + 1 + raster.size + 72 * Ticket.BAND_PAD_DOTS, bytes.indexOf(0x1B, 0x32, from = lf), "vuelve el avance normal")
-            at = lf + 1 + raster.size
-        }
-        // 58 mm, Ordenado con un total grande: dos líneas negras seguidas son una sola franja (negro arriba y abajo una vez).
+        // La franja es solo la letra en blanco sobre negro (GS B 1 … GS B 0). Sin filas de puntos todo negras (GS v 0 de
+        // 0xFF): eso reiniciaba impresoras baratas a mitad del ticket (cortado, o letras raras donde va el logo).
+        assertEquals(runs, bytes.count(0x1D, 0x42, 1))
+        assertEquals(0, bytes.count(0x1D, 0x76, 0x30, 0, 72, 0, 8, 0), "sin filas negras de 8 puntos")
+        assertEquals(0, bytes.count(0x1B, 0x33, 24), "la franja avanza normal")
+        assertEquals(0, Ticket.BAND_PAD_DOTS, "la vista previa igual que la impresora")
         val o = Ticket(32, Ticket.Design.CLASSIC)
         Ticket.totalBand(o, 123_456_789, "RD$")
-        assertEquals(2, o.lines.size)
         val ob = o.escPos(ascii = false, openDrawer = false, cut = false)
-        assertEquals(2, ob.count(0x1D, 0x76, 0x30, 0, 48, 0, Ticket.BAND_PAD_DOTS, 0), "58 mm: 48 bytes = 384 puntos")
-        assertEquals(1, ob.count(0x1B, 0x33, 24)); assertEquals(1, ob.count(0x1B, 0x33, 48), "la línea grande avanza 48")
-        // Ahorraste (Con ahorro y ITBIS) y el TOTAL de Ordenado también van con franja alta.
+        assertEquals(0, ob.count(0x1D, 0x76, 0x30), "58 mm: sin imagen negra")
+        // Ahorraste (Con ahorro y ITBIS) y el TOTAL de Ordenado también van con franja (sin negro sólido).
         listOf("SAVINGS", "CLASSIC").forEach { d ->
             val x = Ticket.sample(base.copy(ticketDesign = d))
             assertTrue(x.lines.any { it.inverse }, d)
-            assertTrue(x.escPos(false, false).count(0x1D, 0x76, 0x30) >= 2, d)
+            assertEquals(0, x.escPos(false, false).count(0x1D, 0x76, 0x30), d)
         }
         assertTrue(Ticket.sample(base.copy(ticketDesign = "SAVINGS")).lines.any { it.inverse && "Ahorraste RD$50.00" in it.text })
     }
