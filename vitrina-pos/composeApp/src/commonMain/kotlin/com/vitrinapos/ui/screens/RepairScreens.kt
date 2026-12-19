@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextMeasurer
@@ -358,6 +359,8 @@ fun RepairRow(r: RepairOrder, onClick: () -> Unit) {
                         color = if (late > 0) AppTheme.extra.danger else AppTheme.extra.muted,
                     )
                 }
+                // La nota de la orden, en ámbar debajo del equipo (por qué se cobró menos, qué lleva…).
+                if (r.notes.isNotBlank()) RepairNoteLine(r.notes)
                 Text("${r.clientName} · ${r.problem}", fontSize = 13.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RepairStatusPill(r.status)
@@ -375,6 +378,9 @@ fun RepairRow(r: RepairOrder, onClick: () -> Unit) {
 object RepairReceivePreview {
     var draft: RepairDraft? = null
     var step = 0
+    /** Cómo pagó el abono y el día en que lo dejó ("16/12/2026"), para las capturas del abono que ya estaba en la caja. */
+    var depositMethod: String? = null
+    var leftOn: String? = null
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -390,7 +396,9 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
     var step by remember { mutableIntStateOf(if (preview != null) RepairReceivePreview.step else 0) }
     var d by remember { mutableStateOf(preview ?: RepairDraft(diagnosisFee = s.repairDiagnosisFee, warrantyDays = s.repairWarrantyDays, technician = "")) }
     var loaded by remember { mutableStateOf(editId == null && warrantyOf == null) }
-    var depositMethod by remember { mutableStateOf(PaymentMethods.CASH) }
+    var depositMethod by remember { mutableStateOf(RepairReceivePreview.depositMethod?.takeIf { preview != null } ?: PaymentMethods.CASH) }
+    // "Ya está en la caja": el día en que el cliente dejó el abono (hoy, si no se cambia).
+    var leftOnText by remember { mutableStateOf(RepairReceivePreview.leftOn?.takeIf { preview != null } ?: Time.date(Time.now())) }
     var etaDays by remember { mutableStateOf<Int?>(2) }
     var printLabel by remember { mutableStateOf(true) }
     var printReceipt by remember { mutableStateOf(s.printerId.isNotBlank()) }
@@ -453,7 +461,10 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
     // El cliente registrado de la orden (para corregir su nombre).
     val pickedClient = d.clientId?.let { cid -> clients.firstOrNull { it.id == cid } }
     // Cobrar el abono pide la caja abierta, igual que una venta ("Exigir caja abierta para cobrar").
-    val depositBlocked = editId == null && d.deposit > 0 && s.requireCash && openCash == null
+    // El abono que "ya está en la caja" no pide la caja abierta: ese dinero ya se contó al abrirla.
+    val depositBlocked = editId == null && d.deposit > 0 && s.requireCash && openCash == null && depositMethod != PaymentMethods.IN_DRAWER
+    val inDrawer = editId == null && d.deposit > 0 && depositMethod == PaymentMethods.IN_DRAWER
+    val leftOnError = if (inDrawer) com.vitrinapos.data.RepairDeposits.leftOnError(leftOnText, Time.local(Time.now()).date) else null
 
     var baseline by remember { mutableStateOf<RepairDraft?>(null) }
     androidx.compose.runtime.SideEffect { if (loaded && baseline == null) baseline = d }
@@ -464,6 +475,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
     fun save() {
         if (busy) return
         if (depositBlocked) { app.toast("Para cobrar el abono abre la caja primero (o deja el abono en cero)"); return }
+        if (leftOnError != null) { app.toast("Revisa el día en que dejó el abono"); return }
         busy = true
         scope.launch {
             try {
@@ -474,7 +486,8 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                 if (fixName && c != null && newName.isNotEmpty() && newName != c.name) {
                     app.repo.saveClient(c.id, newName, c.phone, c.email, c.docId, c.address, c.notes)
                 }
-                val id = app.repo.saveRepair(d.copy(estimatedAt = eta, clientName = newName), depositMethod)
+                val id = app.repo.saveRepair(d.copy(estimatedAt = eta, clientName = newName), depositMethod,
+                    if (inDrawer) com.vitrinapos.data.Payroll.parseDay(leftOnText) else null)
                 val r = app.repo.repairById(id) ?: return@launch
                 if (editId == null) {
                     if (printLabel) runCatching { app.printRepairLabel(r, measurer) }.onFailure { app.toast("No se pudo imprimir la etiqueta: ${it.message}") }
@@ -526,10 +539,14 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                 )
             }
         }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        // Paso 3 en la computadora: el presupuesto y el abono con el resumen al lado.
+        val wideReceive = step == 2 && maxWidth >= 900.dp
         Column(
-            Modifier.weight(1f).verticalScroll(stepScroll).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().verticalScroll(stepScroll).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+        Column(Modifier.widthIn(max = if (wideReceive) 1180.dp else 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (step) {
                 0 -> {
                     SectionTitle("Cliente")
@@ -663,35 +680,67 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                         ) { Icon(Icons.Rounded.CameraAlt, "Agregar foto", tint = MaterialTheme.colorScheme.primary) }
                     }
                     Text("Las fotos de golpes y rayones protegen al negocio si el cliente reclama después.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    TextInput(d.notes, { d = d.copy(notes = it) }, "Notas internas (opcional)", singleLine = false, minLines = 2)
+                    TextInput(d.notes, { d = d.copy(notes = it) }, "Nota (la ven en la venta y en el reporte del taller)", singleLine = false, minLines = 2,
+                        placeholder = "Opcional")
                 }
                 else -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MoneyInput(d.estimate.takeIf { it > 0 }, { d = d.copy(estimate = it ?: 0) }, "Presupuesto", Modifier.weight(1f))
-                        MoneyInput(d.diagnosisFee, { d = d.copy(diagnosisFee = it ?: 0) }, "Diagnóstico", Modifier.weight(1f))
-                    }
-                    Text("El diagnóstico se cobra si el cliente no aprueba la reparación.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    if (editId == null) {
-                        // El abono pasa el presupuesto: se avisa (al entregar no se podría cobrar).
-                        val over = if (d.estimate > 0 && d.deposit > d.estimate) d.deposit - d.estimate else 0
-                        MoneyInput(
-                            d.deposit.takeIf { it > 0 }, { d = d.copy(deposit = it ?: 0) }, "Abono (opcional)",
-                            hint = if (over > 0) "El abono es mayor que el presupuesto (${Money.format(over, s.currencySymbol)} de más)" else null,
-                            hintColor = AppTheme.extra.warn, accent = if (over > 0) AppTheme.extra.warn else null,
-                        )
-                        if (depositBlocked) {
-                            WarnNote("Para cobrar el abono abre la caja primero.", action = "Abrir caja ›", onAction = { openCashAsk = true })
-                            TextButton(onClick = { d = d.copy(deposit = 0) }) { Text("Recibir sin abono") }
+                  // Computadora: el presupuesto y el abono a la izquierda y el resumen a la derecha. Celular: uno debajo del otro.
+                  val money: @Composable () -> Unit = {
+                    AppCard(Modifier.fillMaxWidth().testTag("recibir-presupuesto-abono")) {
+                      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Presupuesto y abono", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MoneyInput(d.estimate.takeIf { it > 0 }, { d = d.copy(estimate = it ?: 0) }, "Presupuesto", Modifier.weight(1f))
+                            MoneyInput(d.diagnosisFee, { d = d.copy(diagnosisFee = it ?: 0) }, "Diagnóstico", Modifier.weight(1f))
                         }
-                        if (d.deposit > 0) {
-                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                                PaymentMethods.all.forEachIndexed { i, m ->
-                                    SegmentedButton(selected = depositMethod == m, onClick = { depositMethod = m }, shape = SegmentedButtonDefaults.itemShape(i, PaymentMethods.all.size)) { Text(m, fontSize = 12.sp) }
-                                }
+                        Text("El diagnóstico se cobra si el cliente no aprueba la reparación.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                        if (editId == null) {
+                            // El abono pasa el presupuesto: se avisa (al entregar no se podría cobrar).
+                            val over = if (d.estimate > 0 && d.deposit > d.estimate) d.deposit - d.estimate else 0
+                            MoneyInput(
+                                d.deposit.takeIf { it > 0 }, { d = d.copy(deposit = it ?: 0) }, "Abono (opcional)",
+                                hint = if (over > 0) "El abono es mayor que el presupuesto (${Money.format(over, s.currencySymbol)} de más)" else null,
+                                hintColor = AppTheme.extra.warn, accent = if (over > 0) AppTheme.extra.warn else null,
+                            )
+                            if (d.deposit > 0) {
+                                DepositMethodPicker(depositMethod, { depositMethod = it }, leftOnText, { leftOnText = it })
+                                if (depositMethod == PaymentMethods.IN_DRAWER) {
+                                    // La nota explica por qué solo se cobra el resto: la ven en la venta y en el reporte del taller.
+                                    TextInput(d.notes, { d = d.copy(notes = it) }, "Nota (la ven en la venta y en el reporte del taller)", singleLine = false, minLines = 2,
+                                        placeholder = "Ej.: Dejó el abono el ${com.vitrinapos.data.Payroll.parseDay(leftOnText)?.let { com.vitrinapos.data.RepairDeposits.short(it) } ?: "16/12"} antes de registrar el equipo")
+                                } else Text("El abono se registra como cobro en Caja y en Ventas.", fontSize = 12.sp, color = AppTheme.extra.muted)
                             }
-                            Text("El abono se registra como cobro en Caja y en Ventas.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                            if (depositBlocked) {
+                                WarnNote("Para cobrar el abono abre la caja primero.", action = "Abrir caja ›", onAction = { openCashAsk = true })
+                                TextButton(onClick = { d = d.copy(deposit = 0) }) { Text("Recibir sin abono") }
+                            }
+                        }
+                      }
+                    }
+                  }
+                  val summary: @Composable () -> Unit = {
+                    AppCard(Modifier.fillMaxWidth().testTag("recibir-resumen")) {
+                        Text("Resumen", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                        Spacer(Modifier.height(4.dp))
+                        val device = listOf(d.brand, d.model).filter { it.isNotBlank() }.joinToString(" ")
+                        if (device.isNotBlank()) KeyValue("Equipo", device, strong = false, valueColor = MaterialTheme.colorScheme.onSurface)
+                        if (d.clientName.isNotBlank()) KeyValue("Cliente", d.clientName, valueColor = MaterialTheme.colorScheme.onSurface)
+                        if (d.problem.isNotBlank()) Text(d.problem, fontSize = 13.sp, color = AppTheme.extra.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (d.estimate > 0) KeyValue("Presupuesto", Money.format(d.estimate, s.currencySymbol), valueColor = MaterialTheme.colorScheme.onSurface)
+                        if (d.deposit > 0 && editId == null) {
+                            KeyValue("Abono", Money.format(d.deposit, s.currencySymbol), valueColor = MaterialTheme.colorScheme.onSurface)
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Cómo pagó", color = AppTheme.extra.muted, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Pill(depositMethodLabel(depositMethod), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+                            }
+                            if (d.estimate > 0) KeyValue("Saldo", Money.format(com.vitrinapos.data.repairBalance(d.estimate, d.deposit), s.currencySymbol), strong = true, valueColor = AppTheme.extra.cta)
                         }
                     }
+                  }
+                  if (wideReceive) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                      Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(12.dp)) { money() }
+                      Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(12.dp)) { summary() }
+                  } else money()
                     SectionTitle("Entrega estimada")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0 to "Hoy", 1 to "Mañana", 2 to "2 días", 3 to "3 días", 7 to "1 semana", 15 to "15 días").forEach { (n, t) ->
@@ -721,16 +770,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                         hint = if (wText.isEmpty() || d.warrantyDays == 0) "Sin garantía" else null, hintColor = AppTheme.extra.muted,
                     )
 
-                    AppCard {
-                        Text("${d.clientName} · ${listOf(d.brand, d.model).filter { it.isNotBlank() }.joinToString(" ")}", fontWeight = FontWeight.Bold)
-                        Text(d.problem, fontSize = 13.sp, color = AppTheme.extra.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (d.estimate > 0) {
-                            Spacer(Modifier.height(6.dp))
-                            KeyValue("Presupuesto", Money.format(d.estimate, s.currencySymbol))
-                            if (d.deposit > 0) KeyValue("Abono", Money.format(d.deposit, s.currencySymbol))
-                            if (d.deposit > 0) KeyValue("Saldo estimado", Money.format(com.vitrinapos.data.repairBalance(d.estimate, d.deposit), s.currencySymbol), strong = true)
-                        }
-                    }
+                    if (!wideReceive) summary()
                     if (editId == null) {
                         SectionTitle("Al recibir, imprimir")
                         AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
@@ -753,6 +793,8 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                     }
                 }
             }
+        }
+        }
         }
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Button(
@@ -849,6 +891,9 @@ fun RepairDetailScreen(id: Long) {
     var receipt by remember { mutableStateOf(false) }
     var whatsapp by remember { mutableStateOf(false) }
     var addPhone by remember { mutableStateOf(false) }
+    var editNote by remember { mutableStateOf(false) }
+    var addDeposit by remember { mutableStateOf(false) }
+    val deposits = rememberRepairDeposits(r)
     val deliveryTicket by produceState<Ticket?>(null, r?.saleId, r?.status) {
         val sid = r?.saleId
         value = if (r != null && sid != null && RepairStatus.isClosed(r.status)) {
@@ -896,6 +941,17 @@ fun RepairDetailScreen(id: Long) {
                     }
                 }
             }
+            // La nota de la orden: se cambia siempre (también entregada) y cada cambio queda en el historial.
+            val canNote = app.can(com.vitrinapos.data.Permission.WORKSHOP)
+            if (r.notes.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                RepairNoteBox(r.notes, onChange = if (canNote) ({ editNote = true }) else null)
+            } else if (canNote) {
+                Text(
+                    "+ Agregar nota", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { editNote = true }.padding(horizontal = 4.dp, vertical = 4.dp).testTag("agregar-nota"),
+                )
+            }
         }
         RepairDueCard(due, sym, fromLines = charge.dueTotal != null)
         StatusTrack(r.status)
@@ -919,7 +975,7 @@ fun RepairDetailScreen(id: Long) {
             }
         }
 
-        if (!RepairStatus.isClosed(r.status) || lines.isNotEmpty()) RepairLinesCard(r, lines, products)
+        if (!RepairStatus.isClosed(r.status) || lines.isNotEmpty()) RepairLinesCard(r, lines, products, deposits)
 
         AppCard(onClick = r.clientId?.let { cid -> { app.open(Screen.ClientDetail(cid)) } }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -972,7 +1028,6 @@ fun RepairDetailScreen(id: Long) {
                     }) { Icon(Icons.Rounded.Visibility, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(if (showUnlock) "Ocultar" else "Ver") }
                 }
             }
-            if (r.notes.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text("Notas: ${r.notes}", fontSize = 13.sp, color = AppTheme.extra.muted) }
         }
         if (r.photoList.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1002,7 +1057,12 @@ fun RepairDetailScreen(id: Long) {
         AppCard {
             if (r.estimate > 0) KeyValue("Presupuesto", Money.format(r.estimate, sym))
             if (r.diagnosisFee > 0 && !RepairStatus.isClosed(r.status)) KeyValue("Diagnóstico", Money.format(r.diagnosisFee, sym))
-            KeyValue("Abonado", Money.format(r.deposit, sym))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                KeyValue(if (r.deposit > 0) depositLine(deposits, "Abonado") else "Abonado", Money.format(r.deposit, sym), Modifier.weight(1f))
+                // Un abono más (también el que ya estaba en la caja), mientras el equipo sigue en el taller.
+                if (!RepairStatus.isClosed(r.status) && app.can(com.vitrinapos.data.Permission.WORKSHOP))
+                    TextButton(onClick = { addDeposit = true }, modifier = Modifier.testTag("agregar-abono")) { Text("+ Abono") }
+            }
             r.estimatedAt?.let { EtaRow(it, RepairStatus.isPending(r.status)) }
             if (r.technician.isNotBlank()) KeyValue("Técnico", r.technician)
             if (r.receivedBy.isNotBlank()) KeyValue("Recibió", r.receivedBy)
@@ -1022,22 +1082,7 @@ fun RepairDetailScreen(id: Long) {
         }
 
         SectionTitle("Historial")
-        AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-            events.forEachIndexed { i, e ->
-                if (i > 0) Divider()
-                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
-                    Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(RepairStatus.label(e.status), fontWeight = FontWeight.SemiBold)
-                        Text(
-                            listOfNotNull("${Time.relativeDay(e.createdAt)} ${Time.time(e.createdAt)}", e.userName.ifBlank { null }, e.note.ifBlank { null }).joinToString(" · "),
-                            fontSize = 12.sp, color = AppTheme.extra.muted,
-                        )
-                    }
-                }
-            }
-        }
+        RepairHistoryCard(events)
     }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(r.code, subtitle = "Recibido ${Time.relativeDay(r.createdAt).lowercase()} · ${Time.time(r.createdAt)}", onBack = { app.back() }) {
@@ -1058,6 +1103,8 @@ fun RepairDetailScreen(id: Long) {
     }
     if (whatsapp) WhatsAppDialog(r) { whatsapp = false }
     if (addPhone) AddPhoneDialog(r) { addPhone = false }
+    if (editNote) RepairNoteDialog(r) { editNote = false }
+    if (addDeposit) AddRepairDepositDialog(r, due.amount.takeIf { due.kind == RepairDue.Kind.OWES }) { addDeposit = false }
     if (changeStatus) StatusDialog(r.status, onDismiss = { changeStatus = false }) { st, note ->
         changeStatus = false
         scope.launch { app.repo.setRepairStatus(r.id, st, note); app.toast("${r.code}: ${RepairStatus.label(st)}") }

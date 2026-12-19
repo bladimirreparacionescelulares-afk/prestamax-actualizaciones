@@ -281,6 +281,11 @@ object PaymentMethods {
     const val COMBINED = "Combinado"
     /** Toda la venta se pagó con el saldo a favor del cliente (o una devolución que va a su saldo). */
     const val SALDO = "Saldo a favor"
+    /**
+     * Taller: el abono que el cliente dejó en efectivo y se guardó en la caja sin registrarlo ("Ya está en la caja"). Ese
+     * dinero ya se contó al abrir la caja: entra a la orden y a Ventas, pero no se suma otra vez al efectivo de la caja.
+     */
+    const val IN_DRAWER = "Efectivo · ya estaba en la caja"
     val all = listOf(CASH, CARD, TRANSFER)
 }
 
@@ -1263,6 +1268,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             val cashBack = cashPart(sale, pays)
                             if (session != null && sale.createdAt < session.openedAt && cashBack > 0)
                                 db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, cashBack, "Anulación ${sale.number.let { "venta #$it" }}", op.user, now)
+                            // Un abono del taller que "ya estaba en la caja" se contó al abrirla: si se anula, ese dinero sale de la caja de hoy.
+                            val inDrawer = pays.filter { it.method == PaymentMethods.IN_DRAWER }.sumOf { it.amount }
+                                .let { if (it == 0L && pays.isEmpty() && sale.paymentMethod == PaymentMethods.IN_DRAWER) sale.total else it }
+                            if (session != null && inDrawer > 0)
+                                db.cashSessionQueries.insertMove(session.id, CashMoveType.REFUND, inDrawer, "Anulación venta #${sale.number} (abono que ya estaba en la caja)", op.user, now)
                             // Lo que entró a los bancos y a las tarjetas con esta venta ya no cuenta.
                             db.bankQueries.voidBySale(op.saleId)
                             voidSaleGiftCards(op.saleId, now); db.paymentQueries.releaseSale(now, op.saleId)
@@ -1389,6 +1399,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonNull
                     }
                     is Op.SaveRepair -> JsonPrimitive(saveRepairLocal(op, now))
+                    is Op.AddRepairDeposit -> JsonPrimitive(addRepairDepositLocal(op, now))
+                    is Op.SetRepairNote -> { setRepairNoteLocal(op); JsonNull }
                     is Op.SetRepairStatus -> {
                         val r = db.repairQueries.selectById(op.id).executeAsOneOrNull()
                         if (r != null && r.status != op.status) {
@@ -3211,6 +3223,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.VoidLoanPayment -> at(db.yearEndQueries.loanPayById(op.id).executeAsOneOrNull()?.paidAt)
             is Op.AddOwnerDraw -> at(op.at)
             is Op.VoidOwnerDraw -> at(db.yearEndQueries.drawById(op.id).executeAsOneOrNull()?.drawnAt)
+            // Taller: el abono entra hoy; el que "ya estaba en la caja" es también del día en que el cliente lo dejó.
+            is Op.SaveRepair -> if (op.draft.id == null && op.draft.deposit > 0) { at(now); if (op.depositMethod == PaymentMethods.IN_DRAWER) day(op.depositLeftOn) }
+            is Op.AddRepairDeposit -> { at(now); if (op.method == PaymentMethods.IN_DRAWER) day(op.leftOn) }
             else -> Unit
         }
     }
@@ -4163,6 +4178,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     else -> "Pieza dañada en el taller (merma)" to join(code, "${l.qty.fmtQty()} ${l.name}", m(Math.round(l.qty * l.cost)))
                 }
             }
+            // Taller: el abono que ya estaba en la caja queda en la actividad (quién y qué día lo dejó el cliente).
+            is Op.AddRepairDeposit -> db.repairQueries.selectById(op.repairId).executeAsOneOrNull()?.let { r ->
+                "Registró un abono del taller" to join(r.code, m(op.amount), if (op.method == PaymentMethods.IN_DRAWER) "ya estaba en la caja" + (op.leftOn?.let { d -> runCatching { ", lo dejó el ${RepairDeposits.dmy(LocalDate.parse(d))}" }.getOrNull() } ?: "") else op.method)
+            }
+            is Op.SaveRepair -> if (op.draft.id == null && op.draft.deposit > 0 && op.depositMethod == PaymentMethods.IN_DRAWER)
+                "Recibió un equipo con un abono que ya estaba en la caja" to join(op.draft.clientName.trim(), m(op.draft.deposit),
+                    op.depositLeftOn?.let { d -> runCatching { "lo dejó el ${RepairDeposits.dmy(LocalDate.parse(d))}" }.getOrNull() })
+            else null
             is Op.StockLoss -> prod(op.productId)?.let {
                 "Registró una merma" to join("${op.qty.fmtQty()} ${it.fullName}", op.reason, m((op.qty * it.cost).roundToLong()), op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
@@ -4446,13 +4469,17 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.clientQueries.lastId().executeAsOne()
         }
         if (d.id != null) {
+            val before = db.repairQueries.selectById(d.id).executeAsOneOrNull()
             db.repairQueries.update(
                 clientId, d.clientName.trim(), d.clientPhone.trim(), d.clientEmail.trim(), d.deviceType, d.brand.trim(), d.model.trim(), d.serial.trim(),
                 d.color.trim(), d.unlockType, d.unlockCode, d.problem.trim(), d.conditionText, d.accessories, d.photos, d.estimate, d.diagnosisFee,
                 d.estimatedAt, d.technician.trim(), d.notes.trim(), d.warrantyDays.toLong(), now, d.id,
             )
+            // La nota de la orden: cada cambio queda en el historial.
+            if (before != null) logRepairNote(before, d.notes.trim(), op.userName, now)
             return d.id
         }
+        val leftOn = if (d.deposit > 0) depositLeftOn(op.depositMethod, op.depositLeftOn, now) else null
         val number = db.repairQueries.nextNumber().executeAsOne()
         db.repairQueries.insert(
             number, clientId, d.clientName.trim(), d.clientPhone.trim(), d.clientEmail.trim(), d.deviceType, d.brand.trim(), d.model.trim(),
@@ -4462,18 +4489,62 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         )
         val id = db.repairQueries.lastId().executeAsOne()
         tagBranch("repairOrder", id)
-        db.repairQueries.insertEvent(id, RepairStatus.RECEIVED, if (d.deposit > 0) "Abono ${Money.format(d.deposit, settings.value.currencySymbol)}" else "", op.userName, now)
-        if (d.deposit > 0) {
-            // El abono es un cobro: entra en Caja, en Ventas y en Reportes.
-            // El abono se factura aparte (con su ITBIS incluido cuando los precios lo incluyen).
-            val taxable = settings.value.pricesIncludeTax && settings.value.taxRate > 0
-            val line = CartLine(null, "Abono reparación ${repairCode(number)}", repairCode(number), 1.0, d.deposit, 0, taxable, null, false)
-            insertSale(
-                Op.RecordSale(listOf(line), clientId, d.clientName.trim(), 0, op.depositMethod, d.deposit, null, op.deviceId, op.userId, op.userName, now),
-                number = db.saleQueries.nextNumber().executeAsOne(),
-            )
-        }
+        db.repairQueries.insertEvent(id, RepairStatus.RECEIVED, if (d.deposit > 0) RepairDeposits.eventText(d.deposit, op.depositMethod, leftOn, settings.value.currencySymbol) else "", op.userName, now)
+        if (d.deposit > 0) insertRepairDeposit(number, clientId, d.clientName.trim(), d.deposit, op.depositMethod, leftOn, op.deviceId, op.userId, op.userName, now)
         return id
+    }
+
+    /**
+     * El abono es un cobro: entra en Ventas y en Reportes (y en la caja si es en efectivo). Se factura aparte (con su ITBIS
+     * incluido cuando los precios lo incluyen). "Ya está en la caja" ([PaymentMethods.IN_DRAWER]): ese dinero ya se contó al
+     * abrir la caja, así que no pide la caja abierta ni se suma a su efectivo; el día en que lo dejó queda en el detalle.
+     */
+    private fun insertRepairDeposit(number: Long, clientId: Long?, clientName: String, amount: Long, method: String, leftOn: LocalDate?,
+                                    deviceId: String, userId: Long?, userName: String, now: Long): Long {
+        val taxable = settings.value.pricesIncludeTax && settings.value.taxRate > 0
+        val code = repairCode(number)
+        val line = CartLine(null, RepairDeposits.LINE_PREFIX + code, code, 1.0, amount, 0, taxable, null, false,
+            detail = leftOn?.let { RepairDeposits.detail(it) } ?: "")
+        val sale = Op.RecordSale(listOf(line), clientId, clientName, 0, method, amount, null, deviceId, userId, userName, now)
+        val no = db.saleQueries.nextNumber().executeAsOne()
+        return if (method == PaymentMethods.IN_DRAWER) withoutCashCheck { insertSale(sale, number = no) } else insertSale(sale, number = no)
+    }
+
+    /** El día en que dejó el abono que "ya estaba en la caja" (hoy si no se dijo; nunca después de hoy). Null con otra forma de pago. */
+    private fun depositLeftOn(method: String, iso: String?, now: Long): LocalDate? {
+        if (method != PaymentMethods.IN_DRAWER) return null
+        val today = Time.local(now).date
+        val day = iso?.takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: throw RuleException("Revisa el día en que dejó el abono") } ?: today
+        if (day > today) throw RuleException("El día en que dejó el abono no puede ser después de hoy")
+        return day
+    }
+
+    /** "+ Abono" en una orden que sigue en el taller (dentro de una transacción). Devuelve el id de la venta del abono. */
+    private fun addRepairDepositLocal(op: Op.AddRepairDeposit, now: Long): Long {
+        val r = db.repairQueries.selectById(op.repairId).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        if (RepairStatus.isClosed(r.status)) throw RuleException("La orden ${r.code} ya fue entregada")
+        if (op.amount <= 0) throw RuleException("Escribe el monto del abono")
+        if (op.method != PaymentMethods.IN_DRAWER && op.method !in PaymentMethods.all) throw RuleException("Elige cómo pagó el abono")
+        val leftOn = depositLeftOn(op.method, op.leftOn, now)
+        val saleId = insertRepairDeposit(r.number, r.clientId, r.clientName, op.amount, op.method, leftOn, op.deviceId, op.userId, op.userName, now)
+        db.repairQueries.addDeposit(op.amount, now, r.id)
+        db.repairQueries.insertEvent(r.id, r.status, RepairDeposits.eventText(op.amount, op.method, leftOn, settings.value.currencySymbol), op.userName, now)
+        return saleId
+    }
+
+    /** La nota de la orden se puede cambiar siempre (también entregada). No mueve la fecha de la orden ("listo hace 3 días"). */
+    private fun setRepairNoteLocal(op: Op.SetRepairNote) {
+        val r = db.repairQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        val note = op.note.trim().take(RepairDeposits.NOTE_MAX)
+        if (note == r.notes.trim()) return
+        db.repairQueries.setNotes(note, r.id)
+        logRepairNote(r, note, op.user, Time.now())
+    }
+
+    /** "Nota agregada", "Nota cambiada" o "Nota quitada" en el historial de la orden (con el texto). */
+    private fun logRepairNote(r: com.vitrinapos.db.RepairOrder, note: String, user: String, now: Long) {
+        val kind = RepairDeposits.noteEvent(r.notes.trim(), note) ?: return
+        db.repairQueries.insertEvent(r.id, kind, if (kind == RepairDeposits.NOTE_REMOVED) r.notes.trim() else note, user, now)
     }
 
     /**
@@ -7766,6 +7837,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val deposits: Long = 0,
         /** Saldo a favor: el cambio que los clientes dejaron como saldo (entró a la caja) y lo devuelto en efectivo (salió). */
         val creditIn: Long = 0, val creditOut: Long = 0,
+        /** Taller: abonos registrados con "Ya está en la caja" en este turno (ya estaban en el efectivo inicial: no se suman). */
+        val inDrawer: Long = 0,
     )
 
     suspend fun cashSummary(session: CashSession): CashSummary = withContext(io) {
@@ -7783,6 +7856,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             moves.filter { it.type == CashMoveType.DEPOSIT }.sumOf { it.amount },
             creditIn = moves.filter { it.type == CashMoveType.IN && ClientCredits.isCashMove(it.ref) }.sumOf { it.amount },
             creditOut = moves.filter { it.type == CashMoveType.OUT && ClientCredits.isCashMove(it.ref) }.sumOf { it.amount },
+            inDrawer = by(PaymentMethods.IN_DRAWER),
         )
     }
 
@@ -8050,9 +8124,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         .stateIn(scope, SharingStarted.Eagerly, db.repairQueries.selectAll().executeAsList())
     }
 
-    suspend fun saveRepair(d: RepairDraft, depositMethod: String = PaymentMethods.CASH): Long {
+    suspend fun saveRepair(d: RepairDraft, depositMethod: String = PaymentMethods.CASH, depositLeftOn: LocalDate? = null): Long {
         val u = currentUser.value
-        return run(Op.SaveRepair(d, depositMethod, deviceId, u?.id, u?.name ?: "")).asId()
+        return run(Op.SaveRepair(d, depositMethod, deviceId, u?.id, u?.name ?: "", depositLeftOn?.takeIf { depositMethod == PaymentMethods.IN_DRAWER }?.toString())).asId()
     }
 
     /** Entrega el equipo y cobra. Devuelve el id de la venta. */
@@ -8062,6 +8136,21 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun repairsWithStatus(status: String): Long = withContext(io) { db.repairQueries.countByStatus(status).executeAsOne() }
 
     suspend fun setRepairStatus(id: Long, status: String, note: String = "") { run(Op.SetRepairStatus(id, status, note, userName)) }
+
+    /** La nota de la orden (vacía la quita). Cada cambio queda en el historial. */
+    suspend fun setRepairNote(id: Long, note: String) { run(Op.SetRepairNote(id, note, userName)) }
+
+    /** Un abono más a una orden que sigue en el taller. [leftOn]: con "Ya está en la caja", el día en que lo dejó. Devuelve el id de la venta. */
+    suspend fun addRepairDeposit(id: Long, amount: Long, method: String, leftOn: LocalDate? = null): Long =
+        run(Op.AddRepairDeposit(id, amount, method, leftOn?.toString(), deviceId, currentUser.value?.id, userName)).asId()
+
+    /** Los abonos de una orden (cada uno es una venta), del primero al último. */
+    suspend fun repairDeposits(r: com.vitrinapos.db.RepairOrder): List<RepairDeposit> = withContext(io) { repairDepositsSync(r.code) }
+
+    internal fun repairDepositsSync(code: String): List<RepairDeposit> =
+        db.saleQueries.repairDepositItems(code, RepairDeposits.LINE_PREFIX + code).executeAsList().map {
+            RepairDeposit(it.id, it.number, it.price, it.paymentMethod, it.createdAt, RepairDeposits.leftOn(it.detail), it.userName)
+        }
 
     suspend fun repairById(id: Long) = withContext(io) { db.repairQueries.selectById(id).executeAsOneOrNull() }
 

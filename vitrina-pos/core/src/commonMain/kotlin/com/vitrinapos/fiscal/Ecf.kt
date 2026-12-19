@@ -41,7 +41,7 @@ object EcfPay {
     const val CREDIT = 4
     const val GIFT = 5       // bonos o certificados de regalo (también lo pagado con el saldo a favor del cliente)
     const val OTHER = 8      // otras formas de pago (lo que cubre el seguro)
-    fun fromMethod(method: String) = when (method) { "Efectivo" -> CASH; "Tarjeta" -> CARD; "Transferencia" -> TRANSFER; "Crédito" -> CREDIT; "Tarjeta de regalo" -> GIFT; "Saldo a favor" -> GIFT; else -> OTHER }
+    fun fromMethod(method: String) = when (method) { "Efectivo", "Efectivo · ya estaba en la caja" -> CASH; "Tarjeta" -> CARD; "Transferencia" -> TRANSFER; "Crédito" -> CREDIT; "Tarjeta de regalo" -> GIFT; "Saldo a favor" -> GIFT; else -> OTHER }
 }
 
 /** Monto ITBIS de cada línea. */

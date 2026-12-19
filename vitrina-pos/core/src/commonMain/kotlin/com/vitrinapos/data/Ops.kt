@@ -372,7 +372,31 @@ sealed class Op {
         val deviceId: String,
         val userId: Long?,
         val userName: String,
+        /**
+         * Abono con [PaymentMethods.IN_DRAWER] ("Ya está en la caja"): el día en que el cliente lo dejó (AAAA-MM-DD). Ese
+         * dinero ya se contó al abrir la caja: entra a la orden y a Ventas, pero no se suma otra vez a la caja.
+         */
+        val depositLeftOn: String? = null,
     ) : Op()
+
+    /**
+     * Abono a una orden que ya está en el taller (no entregada). Entra como cobro igual que el abono al recibir; con
+     * [PaymentMethods.IN_DRAWER], [leftOn] es el día en que el cliente lo dejó (AAAA-MM-DD). Devuelve el id de la venta.
+     */
+    @Serializable @SerialName("repairDeposit")
+    data class AddRepairDeposit(
+        val repairId: Long,
+        val amount: Long,
+        val method: String,
+        val leftOn: String? = null,
+        val deviceId: String = "",
+        val userId: Long? = null,
+        val userName: String = "",
+    ) : Op()
+
+    /** Nota de la orden (la ven en la orden, la venta de entrega y el reporte del taller). Se puede cambiar siempre; vacía la quita. */
+    @Serializable @SerialName("repairNote")
+    data class SetRepairNote(val id: Long, val note: String, val user: String = "") : Op()
 
     @Serializable @SerialName("repairStatus")
     data class SetRepairStatus(val id: Long, val status: String, val note: String, val user: String) : Op()

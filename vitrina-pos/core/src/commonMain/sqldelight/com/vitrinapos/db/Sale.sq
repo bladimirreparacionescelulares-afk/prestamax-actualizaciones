@@ -179,3 +179,10 @@ SELECT coalesce(sum(tax), 0) FROM sale WHERE status = 'OK' AND createdAt >= ? AN
 -- Vender y cobrar en caja: la venta queda a nombre de quien preparó el pedido.
 setSeller:
 UPDATE sale SET sellerId = ?, sellerName = ?, orderId = ? WHERE id = ?;
+
+-- Los abonos de una orden del taller: las ventas con la línea "Abono reparación REP-0143" (las anuladas no cuentan).
+repairDepositItems:
+SELECT s.id, s.number, s.paymentMethod, s.createdAt, s.userName, i.price, i.detail
+FROM saleItem i JOIN sale s ON s.id = i.saleId
+WHERE i.code = ? AND i.name = ? AND s.status = 'OK'
+ORDER BY s.createdAt, s.id;

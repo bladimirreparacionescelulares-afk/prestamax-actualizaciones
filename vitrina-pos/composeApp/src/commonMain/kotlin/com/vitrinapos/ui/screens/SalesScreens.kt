@@ -223,13 +223,21 @@ fun SaleDetailScreen(id: Long) {
     val returnedItems by produceState(emptyList<com.vitrinapos.db.SaleReturnItem>(), id, refresh) { value = app.repo.returnItemsBySale(id) }
     val fullyReturned = items.isNotEmpty() && returnedItems.sumOf { it.qty } >= items.sumOf { it.qty } - 1e-9
 
+    // Taller: la orden de esta venta (la de la entrega o la de un abono), con su nota y su historial.
+    val saleRepair = repairOfSale(sale.id, items.map { it.name to it.code }, repairs)
+    val repairEvents by produceState(emptyList<com.vitrinapos.db.RepairEvent>(), saleRepair) { value = saleRepair?.let { app.repo.repairEvents(it.id) }.orEmpty() }
+
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(sale.label, subtitle = Time.dateTime(sale.createdAt) + (if (sale.userName.isNotBlank()) " · ${sale.userName}" else ""), onBack = { app.back() })
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        // Computadora: la venta a la izquierda y el historial de la orden a la derecha.
+        val twoCol = maxWidth >= 900.dp && saleRepair != null
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
-                .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+        Row(Modifier.widthIn(max = if (twoCol) 1180.dp else 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (fresh && !voided) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AppTheme.extra.okSoft).padding(16.dp),
@@ -264,6 +272,7 @@ fun SaleDetailScreen(id: Long) {
                         Button(onClick = { reissue = true }, shape = RoundedCornerShape(12.dp)) { Text("Volver a emitir") }
                 }
             }
+            if (saleRepair != null) RepairSaleCard(sale, saleRepair)
             SalePaysCard(sale, pays)
             SaleCreditCard(sale)
             SaleGiftCards(sale.id)
@@ -327,6 +336,13 @@ fun SaleDetailScreen(id: Long) {
                     TicketPreview(ticket, Modifier.padding(horizontal = 12.dp, vertical = 16.dp), rememberTicketLogo(s), zoomable = true)
                 }
             }
+        }
+        if (twoCol) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionTitle("Historial de ${saleRepair?.let { com.vitrinapos.data.repairCode(it.number) }.orEmpty()}")
+            RepairHistoryCard(repairEvents)
+        }
+        }
+        }
         }
         Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -573,10 +589,13 @@ fun ReportsScreen() {
 
             SectionTitle("Por forma de pago")
             AppCard {
-                (PaymentMethods.all + PaymentMethods.CREDIT).forEach { m ->
+                (PaymentMethods.all + PaymentMethods.CREDIT + PaymentMethods.IN_DRAWER).forEach { m ->
                     val (amount, n) = byMethod[m] ?: (0L to 0)
-                    if (m != PaymentMethods.CREDIT || n > 0) KeyValue("$m · $n", Money.format(amount, sym))
+                    if ((m != PaymentMethods.CREDIT && m != PaymentMethods.IN_DRAWER) || n > 0) KeyValue("$m · $n", Money.format(amount, sym))
                 }
+                // Taller: el abono que ya estaba en la caja es un cobro, pero ese efectivo ya se contó al abrir la caja.
+                if ((byMethod[PaymentMethods.IN_DRAWER]?.second ?: 0) > 0) Text("\"Ya estaba en la caja\": abonos del taller que se guardaron en la caja sin registrar. Cuentan como cobro, pero no se suman otra vez a la caja.",
+                    fontSize = 12.sp, color = AppTheme.extra.muted)
                 val combined = sales.count { it.paymentMethod == PaymentMethods.COMBINED }
                 if (combined > 0) Text("$combined ${if (combined == 1) "venta con pago combinado: cada parte cuenta" else "ventas con pago combinado: cada parte cuenta"} en su forma.",
                     fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -862,6 +881,9 @@ fun CashScreen() {
                         if (sm.deposits > 0) KeyValue("Depositado al banco", "−" + Money.format(sm.deposits, sym), valueColor = AppTheme.extra.danger)
                         Divider()
                         KeyValue("Debe haber en efectivo", Money.format(sm.expected, sym), strong = true)
+                        // Taller: abonos registrados con "Ya está en la caja" (ya estaban en el efectivo inicial).
+                        if (sm.inDrawer > 0) Text("Abonos del taller que ya estaban en la caja: ${Money.format(sm.inDrawer, sym)}. No se suman: ya los contaste al abrir.",
+                            fontSize = 12.sp, color = AppTheme.extra.muted)
                         if (sm.cardSales > 0 || sm.transferSales > 0 || sm.creditSales > 0) Text(
                             "Tarjeta ${Money.format(sm.cardSales, sym)} · Transferencia ${Money.format(sm.transferSales, sym)}" +
                                 if (sm.creditSales > 0) " · A crédito ${Money.format(sm.creditSales, sym)}" else "",

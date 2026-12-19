@@ -91,7 +91,8 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
     val pays = db.bankQueries.paysBetween(from, to).executeAsList().groupBy { it.saleId }
     val cashMoves = db.cashSessionQueries.movesBetween(from, to).executeAsList()
     val payments = db.payableQueries.paymentsBetween(from - 120_000L, to + 120_000L).executeAsList().map { it.amount to it.createdAt }
-    val moneyMethods = setOf(PaymentMethods.CASH, PaymentMethods.CARD, PaymentMethods.TRANSFER)
+    // El abono del taller que "ya estaba en la caja" sí es dinero que entró (en efectivo), aunque no se sume a la caja de hoy.
+    val moneyMethods = setOf(PaymentMethods.CASH, PaymentMethods.CARD, PaymentMethods.TRANSFER, PaymentMethods.IN_DRAWER)
     fun saleText(s: com.vitrinapos.db.Sale) = "Venta #${saleNumberText(s.number)}"
     when (account) {
         MoneyFlow.ALL -> {
@@ -140,8 +141,8 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
         MoneyFlow.CASH -> {
             for (s in sales) {
                 val p = pays[s.id]
-                val cash = if (!p.isNullOrEmpty()) p.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
-                    else if (s.paymentMethod == PaymentMethods.CASH) (s.total - s.giftPaid - s.insured).coerceAtLeast(0) else 0L
+                val cash = if (!p.isNullOrEmpty()) p.filter { it.method == PaymentMethods.CASH || it.method == PaymentMethods.IN_DRAWER }.sumOf { it.amount }
+                    else if (s.paymentMethod == PaymentMethods.CASH || s.paymentMethod == PaymentMethods.IN_DRAWER) (s.total - s.giftPaid - s.insured).coerceAtLeast(0) else 0L
                 add(s.createdAt, MoneyFlow.SALES, cash, saleText(s))
             }
             db.creditQueries.between(from, to).executeAsList().filter { it.status == CreditStatus.OK && it.method == PaymentMethods.CASH }

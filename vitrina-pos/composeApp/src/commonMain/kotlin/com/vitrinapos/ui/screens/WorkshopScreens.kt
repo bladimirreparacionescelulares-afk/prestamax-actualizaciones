@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vitrinapos.LocalAppState
+import com.vitrinapos.Screen
 import com.vitrinapos.data.AskPrices
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.Permission
@@ -181,6 +182,8 @@ object WorkshopPreview {
     var removeFirst = false
     /** El menú "Consultar" del IMEI ya abierto (para las capturas). */
     var lookup = false
+    /** Reporte del taller con "Solo las que tienen nota" ya marcado (para las capturas). */
+    var onlyNotes = false
 }
 
 private fun RepairLine.isPart() = kind == RepairLines.PART
@@ -191,7 +194,7 @@ private fun RepairLine.isPart() = kind == RepairLines.PART
  * ganancia.
  */
 @Composable
-fun RepairLinesCard(r: RepairOrder, lines: List<RepairLine>, products: List<Product>) {
+fun RepairLinesCard(r: RepairOrder, lines: List<RepairLine>, products: List<Product>, deposits: List<com.vitrinapos.data.RepairDeposit> = emptyList()) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val scope = rememberSafeScope()
@@ -253,7 +256,8 @@ fun RepairLinesCard(r: RepairOrder, lines: List<RepairLine>, products: List<Prod
             Spacer(Modifier.height(12.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 SumRow("El cliente paga", Money.format(charge.total, sym), big = true)
-                if (r.deposit > 0) SumRow("Abono", "−" + Money.format(r.deposit, sym), small = true)
+                // "Abono (ya estaba en la caja · 16/12)": se ve de dónde salió el abono.
+                if (r.deposit > 0) SumRow(depositLine(deposits), "−" + Money.format(r.deposit, sym), small = true)
                 if (open) SumRow("Debe al retirar", Money.format((charge.total - r.deposit).coerceAtLeast(0), sym), big = true, color = AppTheme.extra.cta)
                 if (seeCost) {
                     DashedLine()
@@ -549,18 +553,55 @@ fun WorkshopReportScreen() {
     val lines by app.repo.repairLines.collectAsState()
     val repairs by app.repo.repairs.collectAsState()
     val report by produceState<WorkshopReport?>(null, month, lines, repairs) { value = app.repo.workshopReport(month) }
+    var onlyNotes by remember { mutableStateOf(WorkshopPreview.onlyNotes) }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Reporte del taller", subtitle = "Piezas usadas y ganancia", onBack = { app.back() })
+        ScreenHeader("Reporte del taller", subtitle = "Equipos entregados, piezas usadas y ganancia", onBack = { app.back() })
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        // Computadora: los equipos entregados a la izquierda y las piezas y la ganancia a la derecha.
+        val wide = maxWidth >= 900.dp
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+        Column(Modifier.widthIn(max = if (wide) 1180.dp else 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { month = WorkshopReport.shift(month, -1) }) { Icon(Icons.Rounded.ChevronLeft, "Mes anterior") }
                 Text(WorkshopReport.monthName(month), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 IconButton(onClick = { month = WorkshopReport.shift(month, 1) }, enabled = month < WorkshopReport.month(Time.now()).first) { Icon(Icons.Rounded.ChevronRight, "Mes siguiente") }
             }
             val rep = report
+            val delivered: @Composable () -> Unit = {
+                AppCard(Modifier.fillMaxWidth().testTag("reporte-entregados")) {
+                    Text("Equipos entregados", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                    Text(WorkshopReport.monthName(month).substringBefore(' '), fontSize = 13.sp, color = AppTheme.extra.muted)
+                    Spacer(Modifier.height(6.dp))
+                    val shown = rep?.ordersShown(onlyNotes).orEmpty()
+                    if (rep != null && shown.isEmpty()) Text(if (onlyNotes) "Ningún equipo entregado este mes tiene nota." else "Este mes no se entregaron equipos.", color = AppTheme.extra.muted, fontSize = 14.sp)
+                    shown.forEachIndexed { i, o ->
+                        if (i > 0) Divider()
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { app.open(Screen.RepairDetail(o.id)) }.padding(vertical = 9.dp), verticalAlignment = Alignment.Top) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("${o.code} · ${o.device}", fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${o.client} · ${o.chargedText(sym)}", fontSize = 13.sp, color = AppTheme.extra.muted)
+                                if (o.hasNote) RepairNoteLine(o.note)
+                            }
+                            if (seeCost) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+                                Text((if (o.profit >= 0) "+" else "−") + Money.whole(kotlin.math.abs(o.profit), ""), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
+                                    color = if (o.profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger)
+                                Text("ganancia", fontSize = 12.sp, color = AppTheme.extra.muted)
+                            }
+                        }
+                    }
+                    Divider()
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onlyNotes = !onlyNotes }.padding(vertical = 4.dp).testTag("solo-con-nota"), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(onlyNotes, { onlyNotes = it })
+                        Text("Solo las que tienen nota", fontSize = 14.sp)
+                        val n = rep?.orders?.count { it.hasNote } ?: 0
+                        if (n > 0) Text(" · $n", fontSize = 14.sp, color = AppTheme.extra.muted)
+                    }
+                }
+            }
+            val totals: @Composable () -> Unit = {
             AppCard(Modifier.fillMaxWidth().testTag("reporte-piezas")) {
                 Text("Piezas usadas en el taller", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
                 Text(WorkshopReport.monthName(month).substringBefore(' '), fontSize = 13.sp, color = AppTheme.extra.muted)
@@ -595,11 +636,18 @@ fun WorkshopReportScreen() {
                 Divider()
                 KeyValue("Ganancia", Money.format(rep.profit, sym), strong = true, valueColor = if (rep.profit >= 0) AppTheme.extra.ok else AppTheme.extra.danger)
             }
+            }
+            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(12.dp)) { delivered() }
+                Column(Modifier.weight(0.85f), verticalArrangement = Arrangement.spacedBy(12.dp)) { totals() }
+            } else { delivered(); totals() }
             if (!seeCost) Text("La ganancia solo la ve quien tiene permiso de ver costos.", fontSize = 12.sp, color = AppTheme.extra.muted)
             Text(
                 "Las piezas cuentan el mes en que salieron del inventario para una orden. Las que volvieron al inventario no cuentan; las dañadas están en Mermas.",
                 fontSize = 12.sp, color = AppTheme.extra.muted,
             )
+        }
+        }
         }
     }
 }

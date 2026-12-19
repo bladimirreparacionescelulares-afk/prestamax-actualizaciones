@@ -136,8 +136,25 @@ data class WorkshopReport(
     val charged: Long,
     val cost: Long,
     val tax: Long,
+    /** Cada equipo entregado en el mes (con su nota), del más nuevo al más viejo. */
+    val orders: List<Order> = emptyList(),
 ) {
     data class Part(val productId: Long?, val name: String, val qty: Double, val cost: Long)
+
+    /** Un equipo entregado: lo cobrado (con el abono), la ganancia (sin ITBIS ni el costo de las piezas) y la nota de la orden. */
+    data class Order(
+        val id: Long, val code: String, val device: String, val client: String, val charged: Long, val deposit: Long,
+        val profit: Long, val note: String, val deliveredAt: Long,
+    ) {
+        val hasNote: Boolean get() = note.isNotBlank()
+
+        /** "cobrado RD$2,300 (2,000 + 300)": con abono se ve lo que dejó antes y lo que pagó al retirar. */
+        fun chargedText(sym: String): String = "cobrado ${Money.whole(charged, sym)}" +
+            if (deposit in 1 until charged) " (${Money.whole(deposit, "")} + ${Money.whole(charged - deposit, "")})" else ""
+    }
+
+    /** Solo los que tienen nota ([onlyNotes]) o todos. */
+    fun ordersShown(onlyNotes: Boolean): List<Order> = if (onlyNotes) orders.filter { it.hasNote } else orders
 
     val profit: Long get() = charged - tax - cost
 
@@ -173,7 +190,108 @@ data class WorkshopReport(
                 orders.sumOf { it.first.total },
                 orders.sumOf { (_, ls, _) -> ls.sumOf { RepairLines.cost(it) } },
                 orders.sumOf { it.third },
+                orders.map { (r, ls, tax) ->
+                    Order(r.id, r.code, r.deviceName, r.clientName, r.total, r.deposit, r.total - tax - ls.sumOf { RepairLines.cost(it) }, r.notes.trim(), r.deliveredAt ?: r.updatedAt)
+                }.sortedByDescending { it.deliveredAt },
             )
         }
     }
+}
+
+/**
+ * Abonos del taller y la nota de la orden.
+ *
+ * "Ya está en la caja" ([PaymentMethods.IN_DRAWER]): el cliente dejó el abono en efectivo y se guardó en la caja sin
+ * registrarlo, así que quedó dentro del conteo con que se abrió la caja. Al registrarlo entra a la orden (baja lo que debe)
+ * y a Ventas como un cobro de hoy, pero no se suma al efectivo que espera la caja (ya estaba contado) ni pide la caja
+ * abierta. El día en que lo dejó queda en la línea del abono y en el historial de la orden.
+ */
+object RepairDeposits {
+    /** El nombre de la línea de cada abono ("Abono reparación REP-0143"): así se encuentran los abonos de una orden. */
+    const val LINE_PREFIX = "Abono reparación "
+
+    /** Lo más largo de una nota de la orden. */
+    const val NOTE_MAX = 500
+
+    /** Lo que se anota en el historial cuando cambia la nota (sale "Nota agregada", "Nota cambiada" o "Nota quitada"). */
+    const val NOTE_ADDED = "NOTA_AGREGADA"
+    const val NOTE_CHANGED = "NOTA_CAMBIADA"
+    const val NOTE_REMOVED = "NOTA_QUITADA"
+
+    fun isNoteEvent(status: String) = status == NOTE_ADDED || status == NOTE_CHANGED || status == NOTE_REMOVED
+
+    fun noteLabel(status: String) = when (status) { NOTE_ADDED -> "Nota agregada"; NOTE_CHANGED -> "Nota cambiada"; else -> "Nota quitada" }
+
+    /** Qué pasó con la nota (null = no cambió). */
+    fun noteEvent(old: String, new: String): String? = when {
+        old.trim() == new.trim() -> null
+        old.isBlank() -> NOTE_ADDED
+        new.isBlank() -> NOTE_REMOVED
+        else -> NOTE_CHANGED
+    }
+
+    /** "16/12/2026". */
+    fun dmy(d: LocalDate) = "${d.dayOfMonth.toString().padStart(2, '0')}/${d.monthNumber.toString().padStart(2, '0')}/${d.year}"
+
+    /** "16/12". */
+    fun short(d: LocalDate) = "${d.dayOfMonth.toString().padStart(2, '0')}/${d.monthNumber.toString().padStart(2, '0')}"
+
+    /** El detalle de la línea del abono que ya estaba en la caja: "Ya estaba en la caja · lo dejó el 16/12/2026". */
+    fun detail(day: LocalDate) = "Ya estaba en la caja · lo dejó el ${dmy(day)}"
+
+    /** El día en que lo dejó, leído del detalle de la línea (null si no es un abono que ya estaba en la caja). */
+    fun leftOn(detail: String): LocalDate? =
+        Regex("""lo dejó el (\d{1,2}/\d{1,2}/\d{4})""").find(detail)?.let { Payroll.parseDay(it.groupValues[1]) }
+
+    /** "¿Qué día lo dejó?": por qué no sirve lo escrito (null = está bien). Nunca después de hoy. */
+    fun leftOnError(text: String, today: LocalDate): String? {
+        val d = Payroll.parseDay(text) ?: return "Escribe el día así: ${dmy(today)}"
+        return if (d > today) "No puede ser después de hoy" else null
+    }
+
+    /** En el historial: "Abono RD$2,000.00 (ya estaba en la caja, lo dejó el 16/12)" o "Abono RD$500.00 · Tarjeta". */
+    fun eventText(amount: Long, method: String, leftOn: LocalDate?, sym: String): String {
+        val m = Money.format(amount, sym)
+        return when {
+            method == PaymentMethods.IN_DRAWER -> "Abono $m (ya estaba en la caja" + (leftOn?.let { ", lo dejó el ${short(it)}" } ?: "") + ")"
+            method == PaymentMethods.CASH -> "Abono $m"
+            else -> "Abono $m · $method"
+        }
+    }
+
+    /** Un principal de antes no conoce el abono que ya estaba en la caja ni la nota de la orden. */
+    fun needsNewPrincipal(op: Op): Boolean = when (op) {
+        is Op.AddRepairDeposit, is Op.SetRepairNote -> true
+        is Op.SaveRepair -> op.depositMethod == PaymentMethods.IN_DRAWER
+        else -> false
+    }
+
+    fun oldPrincipalText(name: String) =
+        "El equipo principal ($name) tiene una versión vieja: actualízalo para registrar abonos que ya estaban en la caja y la nota de la orden"
+}
+
+/** Un abono de una orden (cada abono es una venta). [leftOn]: el día en que lo dejó, si "ya estaba en la caja". */
+data class RepairDeposit(
+    val saleId: Long,
+    val saleNumber: Long,
+    val amount: Long,
+    val method: String,
+    val at: Long,
+    val leftOn: LocalDate?,
+    val user: String,
+) {
+    val inDrawer: Boolean get() = method == PaymentMethods.IN_DRAWER
+
+    /** El día del abono: el que lo dejó si ya estaba en la caja; si no, el día en que se cobró. */
+    val day: LocalDate get() = leftOn ?: Time.local(at).date
+
+    /** "ya estaba en la caja · 16/12" o "Efectivo · 16/12". */
+    val label: String get() = if (inDrawer) "ya estaba en la caja · ${RepairDeposits.short(day)}" else "$method · ${RepairDeposits.short(day)}"
+}
+
+/** "Abono (ya estaba en la caja · 16/12)" con un abono; "Abonos" si hay varios; "Abono" si no se sabe cómo se pagó. */
+fun depositTitle(deposits: List<RepairDeposit>, prefix: String = "Abono"): String = when {
+    deposits.size == 1 -> "$prefix (${deposits[0].label})"
+    deposits.size > 1 -> if (prefix == "Abono") "Abonos (${deposits.size})" else "$prefix (${deposits.size} abonos)"
+    else -> prefix
 }

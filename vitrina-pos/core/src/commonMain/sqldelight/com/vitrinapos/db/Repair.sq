@@ -143,3 +143,7 @@ SELECT * FROM repairLine WHERE createdAt >= ? AND createdAt < ? ORDER BY id;
 
 deliveredBetween:
 SELECT * FROM repairOrder WHERE deliveredAt >= ? AND deliveredAt < ? ORDER BY deliveredAt;
+
+-- La nota de la orden se cambia sin mover su fecha ("listo hace 3 días" sigue igual).
+setNotes:
+UPDATE repairOrder SET notes = ? WHERE id = ?;

@@ -110,6 +110,7 @@ fun RepairDeliverScreen(id: Long) {
     val products by app.repo.products.collectAsState()
     val allLines by app.repo.repairLines.collectAsState()
     val r = repairs.firstOrNull { it.id == id }
+    val deposits = rememberRepairDeposits(r)
     if (r == null || RepairStatus.isClosed(r.status)) {
         Column { ScreenHeader("Entregar", onBack = { app.back() }) }
         return
@@ -240,7 +241,9 @@ fun RepairDeliverScreen(id: Long) {
             AppCard {
                 KeyValue("Total", Money.format(totals.total, sym))
                 if (totals.tax > 0) KeyValue("  ${s.taxName} incluido", Money.format(totals.tax, sym))
-                if (r.deposit > 0) KeyValue("Abono recibido", "-" + Money.format(r.deposit, sym))
+                if (r.deposit > 0) KeyValue(depositLine(deposits, "Abono recibido"), "-" + Money.format(r.deposit, sym))
+                // La nota de la orden recuerda por qué se cobra menos (por ejemplo, el abono que ya estaba en la caja).
+                if (r.notes.isNotBlank()) RepairNoteBox(r.notes, Modifier.padding(vertical = 4.dp))
                 Divider()
                 KeyValue("A cobrar", Money.format(balance.coerceAtLeast(0), sym), strong = true)
                 if (balance < 0) Text("El abono es mayor que el total. Sube el precio o devuelve la diferencia por fuera.", color = AppTheme.extra.danger, fontSize = 13.sp)

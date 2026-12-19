@@ -28,8 +28,9 @@ const val PROTOCOL_VERSION = 1
  * - 14: Carnicería: "La compro por" y "Se despieza" en la ficha y despiezar una pieza en sus cortes.
  * - 15: Bajas sin perder el historial: desactivar, reactivar y eliminar usuarios, archivar clientes y "Quitar saldo".
  * - 16: Cierre del año: equipos del negocio, préstamos y sus cuotas, retiros del dueño y cerrar o reabrir el año.
+ * - 17: Taller: el abono que ya estaba en la caja, un abono más a la orden y la nota de la orden (con su historial).
  */
-const val NET_LEVEL = 16
+const val NET_LEVEL = 17
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -59,6 +60,8 @@ const val NET_LEVEL_MEAT = 14
 const val NET_LEVEL_BAJAS = 15
 /** Desde este nivel el principal entiende el cierre del año (equipos, préstamos, retiros del dueño y cerrar el año). */
 const val NET_LEVEL_YEAR_END = 16
+/** Desde este nivel el principal entiende el abono que ya estaba en la caja, "+ Abono" en la orden y la nota de la orden. */
+const val NET_LEVEL_REPAIR_NOTE = 17
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
