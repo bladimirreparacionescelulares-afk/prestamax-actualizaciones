@@ -71,6 +71,7 @@ internal fun fromOfflineQueue(op: Op, deadline: Long): Boolean = when (op) {
     is Op.ReceiveCreditPayment -> op.offline
     is Op.PayPayable -> op.offline
     is Op.CashMove -> (op.at ?: Long.MAX_VALUE) < deadline
+    is Op.CashCount -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.OpenCash -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.CloseCash -> (op.at ?: Long.MAX_VALUE) < deadline
     is Op.ClockPunch -> op.at < deadline

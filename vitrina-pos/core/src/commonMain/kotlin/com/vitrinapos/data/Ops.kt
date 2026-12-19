@@ -263,6 +263,15 @@ sealed class Op {
         /** Cuándo se hizo en el equipo. */
         val at: Long? = null) : Op()
 
+    /**
+     * Conteo de prueba (71): "Anotar conteo (sin cerrar)" guarda cuánto se contó en la caja abierta de un equipo a esa hora
+     * (lo que debía haber lo pone quien la aplica). No mueve dinero y la caja sigue abierta.
+     */
+    @Serializable @SerialName("cashCount")
+    data class CashCount(val deviceId: String, val counted: Long, val note: String = "", val user: String = "",
+        /** Cuándo se contó en el equipo. */
+        val at: Long? = null) : Op()
+
     /** Contabilidad: la categoría de un gasto ([source] "cash" = de la caja, "payable" = cuenta por pagar). */
     @Serializable @SerialName("expenseCategory")
     data class SetExpenseCategory(val source: String, val id: Long, val category: String) : Op()

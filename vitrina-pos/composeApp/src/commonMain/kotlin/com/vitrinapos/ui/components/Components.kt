@@ -242,7 +242,7 @@ fun FitText(
 }
 
 /** Sin botones arriba (lo que ScreenHeader usa para saber si cabe el botón de ayuda en el celular). */
-private val NoHeaderActions: @Composable RowScope.() -> Unit = {}
+internal val NoHeaderActions: @Composable RowScope.() -> Unit = {}
 
 @Composable
 fun SquareIconButton(icon: ImageVector, description: String, primary: Boolean = false, onClick: () -> Unit) {

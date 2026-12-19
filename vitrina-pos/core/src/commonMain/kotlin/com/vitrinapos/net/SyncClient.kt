@@ -244,6 +244,7 @@ class SyncClient(
         if (com.vitrinapos.data.Debts.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DEBTS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Debts.oldPrincipalText(principalName))
         if (com.vitrinapos.data.RepairReturns.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIR_RETURN) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairReturns.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Offers.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DISCOUNT) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Offers.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.CashCounts.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CASH_COUNT) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.CashCounts.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -278,6 +279,8 @@ class SyncClient(
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairReturns.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Offers.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_DISCOUNT)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Offers.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.CashCounts.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_CASH_COUNT)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.CashCounts.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Hr.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_HR)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Hr.oldPrincipalText(principalName))
             if (e.code == 401) {
@@ -361,6 +364,8 @@ class SyncClient(
             if (com.vitrinapos.data.YearEnd.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_YEAR_END) throw KeepInQueue(com.vitrinapos.data.YearEnd.oldPrincipalText(principalName))
             // Un descuento puesto sin conexión espera a que actualicen el principal (uno viejo lo borraría).
             if (com.vitrinapos.data.Offers.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DISCOUNT) throw KeepInQueue(com.vitrinapos.data.Offers.oldPrincipalText(principalName))
+            // Un conteo de prueba anotado sin conexión espera a que actualicen el principal (uno viejo no lo entiende).
+            if (com.vitrinapos.data.CashCounts.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CASH_COUNT) throw KeepInQueue(com.vitrinapos.data.CashCounts.oldPrincipalText(principalName))
             val resp = try {
                 call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
             } catch (e: HttpStatusException) {

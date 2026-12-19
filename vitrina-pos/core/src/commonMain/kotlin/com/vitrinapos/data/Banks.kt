@@ -180,11 +180,26 @@ data class MoneyAccount(
     /** Caja: el equipo y su turno abierto (si lo hay). */
     val deviceId: String = "",
     val session: com.vitrinapos.db.CashSession? = null,
+    /** Caja: el nombre del equipo ("imac-de-bladi", "Celular de Bladimir"; vacío si no se sabe) y su última venta del turno. */
+    val deviceName: String = "",
+    val lastSaleAt: Long? = null,
+    /** Caja: el dinero del dueño apartado en esa gaveta (abonos de deudas personales): está ahí, pero no es del negocio. */
+    val ownerApartado: Long = 0,
 )
 
 /** Lo que muestra "Caja y bancos": cada cuenta y el total. */
 data class MoneyOverview(val accounts: List<MoneyAccount>, val pendingCount: Int, val pendingAmount: Long, val missing: Int) {
     val total: Long get() = accounts.sumOf { it.balance }
+    /** Lo que hay en las gavetas (con el dinero del dueño apartado), en los bancos y en las tarjetas por depositar. */
+    val inCash: Long get() = accounts.filter { it.kind == Banks.CASH }.sumOf { it.balance }
+    val inBanks: Long get() = accounts.filter { it.kind == Banks.BANK }.sumOf { it.balance }
+    val inCards: Long get() = accounts.filter { it.kind == Banks.CARDS }.sumOf { it.balance }
+    val ownerApartado: Long get() = accounts.sumOf { it.ownerApartado }
+    /** "Dinero del negocio hoy": todo menos el dinero del dueño apartado en las cajas. */
+    val businessTotal: Long get() = total - ownerApartado
+    /** Cajas que siguen abiertas desde otro día (¿se quedaron abiertas?). */
+    fun staleCash(now: Long = Time.now()): List<MoneyAccount> =
+        accounts.filter { it.kind == Banks.CASH && it.session?.closedAt == null && it.session?.let { s -> CashCounts.stale(s.openedAt, now) } == true }
 }
 
 /** Una transferencia por confirmar (o que no llegó), con su venta o su abono. */

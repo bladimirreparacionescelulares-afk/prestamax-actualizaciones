@@ -74,7 +74,7 @@ internal fun Repository.userHistorySync(u: AppUser): List<String> {
     byId("ventas", "sale WHERE userId", "sale WHERE sellerId", "saleOrder WHERE sellerId")
     byName("ventas", "sale WHERE userName", "sale WHERE sellerName")
     byId("ponches", "timeClock WHERE userId")
-    byName("cierres de caja", "cashSession WHERE userName", "cashMove WHERE userName")
+    byName("cierres de caja", "cashSession WHERE userName", "cashMove WHERE userName", "cashCount WHERE userName")
     byId("nómina", "advance WHERE userId", "severance WHERE userId", "vacation WHERE userId", "payrollAdjust WHERE userId", "commissionPay WHERE userId",
         "hrDoc WHERE userId", "hrOvertime WHERE userId")
     if (db.payrollQueries.payrollsAll().executeAsList().any { p -> Payroll.decodeLines(p.lines).any { it.userId == u.id } }) out += "nómina"

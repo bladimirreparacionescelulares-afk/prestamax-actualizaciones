@@ -71,7 +71,7 @@ object OpRules {
         is Op.VoidSale -> listOf(Permission.VOID_SALES)
         is Op.ReturnSale -> listOf(Permission.RETURNS)
         is Op.SaveQuote, is Op.SetQuoteStatus -> listOf(Permission.QUOTES)
-        is Op.OpenCash, is Op.CloseCash, is Op.CashMove -> listOf(Permission.CASH)
+        is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.CashCount -> listOf(Permission.CASH)
         // Desde la caja se clasifican sus gastos; las cuentas por pagar, solo con Reportes.
         is Op.SetExpenseCategory -> if (op.source == "cash") listOf(Permission.REPORTS, Permission.CASH) else listOf(Permission.REPORTS)
         is Op.SaveRepair, is Op.SetRepairStatus -> listOf(Permission.WORKSHOP)
@@ -216,6 +216,7 @@ object OpRules {
             is Op.AdjustStock -> op.copy(user = name)
             is Op.RegisterEntry -> op.copy(user = name)
             is Op.CashMove -> op.copy(user = name, deviceId = deviceId)
+            is Op.CashCount -> op.copy(user = name, deviceId = deviceId)
             is Op.GiveClientCredit -> op.copy(user = name, deviceId = deviceId)
             is Op.CashOutClientCredit -> op.copy(user = name, deviceId = deviceId)
             is Op.RemoveClientCredit -> op.copy(user = name, deviceId = deviceId)

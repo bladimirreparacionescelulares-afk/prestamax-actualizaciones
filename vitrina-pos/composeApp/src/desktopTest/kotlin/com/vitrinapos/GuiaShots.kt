@@ -190,6 +190,15 @@ class GuiaShots {
                     .forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
                 dir = keep
             }
+            // Solo la caja y Caja y bancos (3.1 y 3.4): el colmado se pinta aparte y se copian esas.
+            "cajaybancos" -> {
+                val keep = dir
+                dir = Files.createTempDirectory("guia-cajaybancos").toFile()
+                negocio()
+                listOf("caja-celular", "caja-pc", "depositar-celular", "bancos-pc")
+                    .forEach { n -> File(dir, "$n.webp").copyTo(File(keep, "$n.webp"), overwrite = true) }
+                dir = keep
+            }
             "escanear" -> escanear()
             "parte6" -> parte6()
             "parte7" -> parte7()
@@ -1248,6 +1257,10 @@ class GuiaShots {
         shoot(g, "devolucion-celular", 412, 900) { it.clearCart(); it.selectTab(Screen.More); it.open(Screen.SaleDetail(saleId)); it.open(Screen.SaleReturn(saleId)) }
         // ---- 3 · Caja y bancos ----
         shoot(g, "caja-celular", 412, 1100, 0..960) { it.clearCart(); it.selectTab(Screen.More); it.open(Screen.Banks); it.open(Screen.Cash) }
+        // La caja en la computadora, contando: lo que debe haber a la izquierda y "Contar el dinero" a la derecha.
+        com.vitrinapos.ui.screens.CashCountPreview.bills = mapOf(100_000L to 2, 50_000L to 1, 10_000L to 3, 5_000L to 1, 2_500L to 2)
+        try { shoot(g, "caja-pc", 1280, 900) { it.clearCart(); it.selectTab(Screen.Banks); it.open(Screen.Cash) } }
+        finally { com.vitrinapos.ui.screens.CashCountPreview.bills = emptyMap() }
         bare(g, "depositar-celular", 412, 860) { Box(Modifier.fillMaxSize()) { CashScreen(); DepositCashDialog({}, {}) } }
         shoot(g, "bancos-pc", 1280, 900) { it.clearCart(); it.selectTab(Screen.Banks) }
         shoot(g, "cuenta-banco-pc", 1280, 800) { it.clearCart(); it.selectTab(Screen.Banks); it.open(Screen.BankAccount(popular)) }

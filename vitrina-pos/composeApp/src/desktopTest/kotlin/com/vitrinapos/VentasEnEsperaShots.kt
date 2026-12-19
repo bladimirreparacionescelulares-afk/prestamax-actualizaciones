@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -283,8 +284,12 @@ class VentasEnEsperaShots {
     private fun ComposeUiTest.toCashClose(app: AppState) {
         app.selectTab(Screen.More); app.open(Screen.Cash)
         settle()
+        // Sin contar por billete: "¿Ya lo contaste? Escribe el total" abre el campo del total.
+        // (si la caja recuerda lo que se escribió antes, el campo ya está abierto).
+        until("el total") { has(hasText("¿Ya lo contaste? Escribe el total")) || has(hasSetTextAction() and hasText("Efectivo contado", substring = true)) }
+        if (has(hasText("¿Ya lo contaste? Escribe el total"))) { onNodeWithText("¿Ya lo contaste? Escribe el total").performClick(); settle() }
         waitText("Efectivo contado")
-        onNode(hasSetTextAction() and hasText("Efectivo contado", substring = true)).performTextInput("0")
+        onNode(hasSetTextAction() and hasText("Efectivo contado", substring = true)).performTextReplacement("0")
         settle()
         // Enseguida (sin mover el reloj): con el cursor parpadeando en el campo la pantalla nunca queda quieta.
         onNodeWithTag("cerrar-caja").performClick()

@@ -32,8 +32,9 @@ const val PROTOCOL_VERSION = 1
  * - 18: Deudas sin venta: de antes, préstamos del negocio y personales, con su interés, sus cuotas y sus abonos.
  * - 19: Taller: reingresar un equipo (la orden de la que volvió y por qué: garantía, otro arreglo o solo revisión).
  * - 20: Descuento de productos (un por ciento aparte de la oferta) y "Poner descuento" a varios.
+ * - 21: Caja: "Anotar conteo (sin cerrar)" (conteos de prueba que no mueven dinero).
  */
-const val NET_LEVEL = 20
+const val NET_LEVEL = 21
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -71,6 +72,8 @@ const val NET_LEVEL_DEBTS = 18
 const val NET_LEVEL_REPAIR_RETURN = 19
 /** Desde este nivel el principal entiende el descuento de productos y "Poner descuento" a varios. */
 const val NET_LEVEL_DISCOUNT = 20
+/** Desde este nivel el principal anota los conteos de prueba de la caja ("Anotar conteo (sin cerrar)"). */
+const val NET_LEVEL_CASH_COUNT = 21
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

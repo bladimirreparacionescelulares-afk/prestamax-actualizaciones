@@ -218,6 +218,8 @@ object RowCodec {
             "notes" to S, "deviceId" to S, "userName" to S, "branchId" to L, "areaId" to L,
         ),
         t("cashMove", "id" to L, "sessionId" to L, "type" to S, "amount" to L, "note" to S, "userName" to S, "createdAt" to L, "category" to S, "ref" to S),
+        // Conteos de prueba de la caja (71): solo informan, no mueven dinero.
+        t("cashCount", "id" to L, "sessionId" to L, "counted" to L, "expected" to L, "note" to S, "userName" to S, "deviceId" to S, "createdAt" to L),
         t("appUser", "id" to L, "name" to S, "pinHash" to S, "role" to S, "active" to L, "createdAt" to L, "permissions" to S, "branches" to S,
             "photo" to S, "phone" to S, "cedula" to S, "jobTitle" to S, "hiredAt" to L, "address" to S, "emergencyName" to S, "emergencyPhone" to S, "notes" to S,
             "schedule" to S, "clockRequired" to L, "salesPct" to D, "salary" to L, "payFreq" to S, "areas" to S,

@@ -30,7 +30,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PointOfSale
@@ -829,8 +836,8 @@ fun CashScreen() {
     val sym = s.currencySymbol
     // Cierre a ciegas: quien no es administrador cuenta antes de ver lo que debía haber.
     val blind = s.blindClose && app.needsAdminAuth
-    val bills = remember { androidx.compose.runtime.mutableStateMapOf<Long, Int>() }
-    val billTotal = bills.entries.sumOf { it.key * it.value }
+    val bills = remember { androidx.compose.runtime.mutableStateMapOf<Long, Int>().apply { putAll(CashCountPreview.bills) } }
+    LaunchedEffect(open?.id) { if (CashCountPreview.bills.isNotEmpty() && amount == null && open != null) amount = bills.entries.sumOf { it.key * it.value }.takeIf { it > 0 } }
     var closeResult by remember { mutableStateOf(false) }
     // Ventas en espera en este equipo: se decide antes de cerrar (cobrarlas o borrarlas al cerrar).
     var heldAsk by remember { mutableStateOf(false) }
@@ -842,118 +849,41 @@ fun CashScreen() {
     val hasBanks = app.planHas(com.vitrinapos.data.PlanModules.BANKS) && app.repo.bankAccounts.collectAsState().value.any { it.kind == com.vitrinapos.data.Banks.BANK && it.active == 1L }
     if (depositing) DepositCashDialog(onDismiss = { depositing = false }) { depositing = false; refresh++ }
 
+    // Lo contado: con los billetes y monedas, o escrito a mano ("Escribir el total").
+    var manual by remember { mutableStateOf(false) }
+    val here = app.repo.localDeviceName
+    fun resetCount() {
+        val before = bills.toMap(); val beforeAmount = amount; val beforeManual = manual
+        if (before.isEmpty() && beforeAmount == null) { app.toast("Ya está todo en 0"); return }
+        bills.clear(); amount = null; manual = false
+        app.toastAction("Todo quedó en 0 para volver a contar", "Deshacer") {
+            bills.clear(); bills.putAll(before); amount = beforeAmount; manual = beforeManual
+        }
+    }
+    fun noteCount() {
+        val counted = amount ?: return
+        val n = notes
+        scope.launch {
+            runCatching { app.repo.cashCount(counted, n) }
+                .onSuccess {
+                    notes = ""; refresh++
+                    val exp = expected
+                    app.toast(if (blind || exp == null) "Conteo anotado. La caja sigue abierta"
+                        else "Conteo anotado: " + com.vitrinapos.data.CashCounts.status(counted, exp, sym) + ". La caja sigue abierta")
+                }
+                .onFailure { app.toast(it.message ?: "No se pudo anotar el conteo") }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 840.dp
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Caja", subtitle = if (open != null) "Abierta" else "Cerrada", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
-        Column(
-            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val session = open
-            if (session == null) {
-                AppCard {
-                    Icon(Icons.Rounded.PointOfSale, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.height(6.dp))
-                    Text("Abrir caja", style = MaterialTheme.typography.titleMedium)
-                    Text("Cuenta el efectivo con el que empiezas el día.", color = AppTheme.extra.muted)
-                    Spacer(Modifier.height(10.dp))
-                    MoneyInput(amount, { amount = it }, "Efectivo inicial")
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = { scope.launch { app.repo.openCashSession(amount ?: 0); amount = null; app.toast("Caja abierta") } },
-                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Abrir caja", fontWeight = FontWeight.Bold) }
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard("Efectivo inicial", Money.format(session.openingAmount, sym), Modifier.weight(1f))
-                    if (!blind) StatCard("Debe haber", expected?.let { Money.format(it, sym) } ?: "…", Modifier.weight(1f), accent = true)
-                }
-                Text("Abierta ${Time.relativeDay(session.openedAt).lowercase()} a las ${Time.time(session.openedAt)}".trimEnd('.') + "." +
-                    (if (blind) " El monto esperado se ve después de contar." else ""), color = AppTheme.extra.muted, fontSize = 13.sp)
-                summary?.let { sm ->
-                    // Cierre a ciegas: el dinero del dueño apartado se avisa igual (sin decir lo que debe haber).
-                    if (blind && sm.ownerPending > 0) OwnerCashCard(sm.ownerPending) { refresh++ }
-                    if (!blind) AppCard {
-                        KeyValue("Efectivo inicial", Money.format(sm.opening, sym))
-                        KeyValue("Ventas en efectivo", Money.format(sm.cashSales, sym))
-                        if (sm.collected > 0) KeyValue("Abonos a crédito en efectivo", Money.format(sm.collected, sym))
-                        if (sm.ins > 0) KeyValue("Entradas de efectivo", Money.format(sm.ins, sym))
-                        // Saldo a favor: el cambio que los clientes dejaron como saldo entró aquí; el que se les devolvió, salió.
-                        if (sm.creditIn > 0) KeyValue("Saldo a favor recibido", Money.format(sm.creditIn, sym))
-                        if (sm.outs > 0) KeyValue("Gastos y retiros", "−" + Money.format(sm.outs, sym), valueColor = AppTheme.extra.danger)
-                        if (sm.creditOut > 0) KeyValue("Saldo a favor devuelto", "−" + Money.format(sm.creditOut, sym), valueColor = AppTheme.extra.danger)
-                        if (sm.refunds > 0) KeyValue("Devoluciones", "−" + Money.format(sm.refunds, sym), valueColor = AppTheme.extra.danger)
-                        if (sm.deposits > 0) KeyValue("Depositado al banco", "−" + Money.format(sm.deposits, sym), valueColor = AppTheme.extra.danger)
-                        Divider()
-                        // Deudas personales cobradas en la caja: dinero del dueño apartado (no es del negocio, pero está en la gaveta).
-                        if (sm.ownerPending > 0 || sm.ownerOut > 0) {
-                            KeyValue("Efectivo del negocio", Money.format(sm.expected - sm.ownerPending, sym))
-                            if (sm.ownerOut > 0) Text("Dinero del dueño ya sacado: ${Money.format(sm.ownerOut, sym)}", fontSize = 12.sp, color = AppTheme.extra.muted)
-                            Spacer(Modifier.height(8.dp))
-                            OwnerCashCard(sm.ownerPending) { refresh++ }
-                            Spacer(Modifier.height(8.dp))
-                        }
-                        KeyValue(if (sm.ownerPending > 0) "Debe haber en la gaveta" else "Debe haber en efectivo", Money.format(sm.expected, sym), strong = true)
-                        // Taller: abonos registrados con "Ya está en la caja" (ya estaban en el efectivo inicial).
-                        if (sm.inDrawer > 0) Text("Abonos del taller que ya estaban en la caja: ${Money.format(sm.inDrawer, sym)}. No se suman: ya los contaste al abrir.",
-                            fontSize = 12.sp, color = AppTheme.extra.muted)
-                        if (sm.cardSales > 0 || sm.transferSales > 0 || sm.creditSales > 0) Text(
-                            "Tarjeta ${Money.format(sm.cardSales, sym)} · Transferencia ${Money.format(sm.transferSales, sym)}" +
-                                if (sm.creditSales > 0) " · A crédito ${Money.format(sm.creditSales, sym)}" else "",
-                            fontSize = 12.sp, color = AppTheme.extra.muted,
-                        )
-                    }
-                    if (sm.ownerPending > 0) OwnerCashInfo(Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.IN }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Entrada") }
-                        OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.EXPENSE }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Gasto") }
-                        OutlinedButton(onClick = { moveKind = com.vitrinapos.data.CashMoveType.OUT }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Retiro") }
-                    }
-                    // Caja y bancos: el efectivo que se lleva al banco sale de la caja con su boleta.
-                    if (hasBanks) OutlinedButton(onClick = { depositing = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Text("Depositar efectivo en el banco")
-                    }
-                    if (sm.moves.isNotEmpty()) AppCard(padding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
-                        sm.moves.forEachIndexed { i, m ->
-                            if (i > 0) Divider()
-                            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    // Saldo a favor: la nota ya lo dice ("Saldo a favor de María Gómez · venta #12").
-                                    Text(if (com.vitrinapos.data.ClientCredits.isCashMove(m.ref)) m.note else "${com.vitrinapos.data.CashMoveType.label(m.type)} · ${m.note}", fontWeight = FontWeight.SemiBold, maxLines = 2)
-                                    Text("${Time.time(m.createdAt)}" + (if (m.userName.isNotBlank()) " · ${m.userName}" else ""), fontSize = 12.sp, color = AppTheme.extra.muted)
-                                }
-                                val sign = com.vitrinapos.data.CashMoveType.sign(m.type)
-                                Text((if (sign > 0) "+" else "−") + Money.format(m.amount, sym), fontWeight = FontWeight.Bold,
-                                    color = if (sign > 0) AppTheme.extra.ok else AppTheme.extra.danger)
-                            }
-                        }
-                    }
-                }
-                AppCard {
-                    Text("Cerrar caja", style = MaterialTheme.typography.titleMedium)
-                    Text("Cuenta los billetes y monedas; el total se calcula solo.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    if (hasBanks) TextButton(onClick = { depositing = true }, contentPadding = PaddingValues(0.dp)) {
-                        Text("¿Llevas efectivo al banco? Deposítalo antes de cerrar")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    CashCounter(bills, sym) { amount = bills.entries.sumOf { it.key * it.value }.takeIf { it > 0 } ?: amount }
-                    Spacer(Modifier.height(8.dp))
-                    MoneyInput(amount, { amount = it }, "Efectivo contado")
-                    val diff = (amount ?: 0) - (expected ?: 0)
-                    if (amount != null && expected != null && !blind) {
-                        Spacer(Modifier.height(8.dp))
-                        Pill(
-                            when { diff == 0L -> "Cuadra exacto"; diff > 0 -> "Sobran ${Money.format(diff, sym)}"; else -> "Faltan ${Money.format(-diff, sym)}" },
-                            if (diff == 0L) AppTheme.extra.ok else if (diff > 0) AppTheme.extra.warn else AppTheme.extra.danger,
-                            if (diff == 0L) AppTheme.extra.okSoft else if (diff > 0) AppTheme.extra.warnSoft else AppTheme.extra.dangerSoft,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TextInput(notes, { notes = it }, "Nota (opcional)")
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = { if (app.heldSales.isNotEmpty() && !dropHeld) heldAsk = true else closeResult = true }, enabled = amount != null, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("cerrar-caja"), shape = RoundedCornerShape(14.dp)) {
-                        Text(if (blind) "Ver resultado y cerrar" else "Cerrar caja", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+        val headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit =
+            if (wide && open != null) { { Pill("● Turno abierto", AppTheme.extra.ok, AppTheme.extra.okSoft, Modifier.padding(end = 6.dp)) } } else com.vitrinapos.ui.components.NoHeaderActions
+        ScreenHeader("Caja", subtitle = if (open != null) (if (wide) "Abierta · $here" else "Abierta") else "Cerrada", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null,
+            actions = headerActions)
+        val session = open
+        val pastClosings = @Composable {
             val closed = history.filter { it.closedAt != null }
             if (byArea) { SectionTitle("Cierres anteriores"); AreaSelector() }
             if (byArea && closed.isEmpty()) Text("Sin cierres de esta área todavía.", fontSize = 13.sp, color = AppTheme.extra.muted)
@@ -981,6 +911,59 @@ fun CashScreen() {
                 }
             }
         }
+        if (session == null) {
+            Column(
+                Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AppCard {
+                    Icon(Icons.Rounded.PointOfSale, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text("Abrir caja", style = MaterialTheme.typography.titleMedium)
+                    Text("Cuenta el efectivo con el que empiezas el día.", color = AppTheme.extra.muted)
+                    Spacer(Modifier.height(10.dp))
+                    MoneyInput(amount, { amount = it }, "Efectivo inicial")
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { scope.launch { app.repo.openCashSession(amount ?: 0); amount = null; app.toast("Caja abierta") } },
+                        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Abrir caja", fontWeight = FontWeight.Bold) }
+                }
+                pastClosings()
+            }
+        } else {
+            val summaryPart = @Composable {
+                CashSummaryCard(session, summary, blind, here, hasBanks,
+                    onMove = { moveKind = it }, onDeposit = { depositing = true }, onOwnerChanged = { refresh++ })
+                summary?.let { sm -> if (sm.ownerPending > 0 && !blind) OwnerCashInfo(Modifier.fillMaxWidth()) }
+            }
+            val movesPart = @Composable { summary?.let { sm -> CashMovesCard(sm, sym, blind, todayOnly = !com.vitrinapos.data.CashCounts.stale(session.openedAt)) } }
+            val countPart = @Composable {
+                CashCountPanel(
+                    bills, sym, amount, manual, if (blind) null else expected, wide, hasBanks, notes, blind,
+                    onBills = { amount = bills.entries.sumOf { it.key * it.value }.takeIf { it > 0 }; manual = false },
+                    onManual = { manual = true }, onAmount = { amount = it; if (it != null) bills.clear() },
+                    onNotes = { notes = it }, onReset = ::resetCount, onDeposit = { depositing = true }, onNote = ::noteCount,
+                    onClose = { if (app.heldSales.isNotEmpty() && !dropHeld) heldAsk = true else closeResult = true },
+                )
+            }
+            if (wide) {
+                // Computadora: a la izquierda lo que debe haber y los movimientos; a la derecha, contar el dinero.
+                Row(
+                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp, top = 4.dp)
+                        .widthIn(max = 1440.dp).align(Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { summaryPart(); movesPart(); pastClosings() }
+                    Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(12.dp)) { countPart() }
+                }
+            } else {
+                Column(
+                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp, top = 4.dp)
+                        .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { summaryPart(); countPart(); movesPart(); pastClosings() }
+            }
+        }
+    }
     }
     // Retiro: "Sacar dinero de la caja" con ¿Para qué es? (gasto del negocio, es para mí o depósito al banco).
     if (moveKind == com.vitrinapos.data.CashMoveType.OUT) CashOutSheet(hasBanks,
@@ -1160,32 +1143,331 @@ fun EcfStatusPill(status: String) {
     com.vitrinapos.ui.components.Pill(com.vitrinapos.data.EcfStatus.label(status), fg, bg)
 }
 
+/** Capturas y pruebas: los billetes ya contados al abrir la caja (valor → cantidad). */
+object CashCountPreview { var bills: Map<Long, Int> = emptyMap() }
+
 /** Billetes y monedas de la República Dominicana (en centavos). */
 private val cashDenoms = listOf(200000L, 100000L, 50000L, 20000L, 10000L, 5000L, 2500L, 1000L, 500L, 100L)
 
-/** Conteo por denominación: cantidad de cada billete o moneda. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/** Azul de "Sobran" (en la caja: sobra dinero). */
 @Composable
-private fun CashCounter(bills: MutableMap<Long, Int>, sym: String, onChange: () -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2,
-    ) {
-        cashDenoms.forEach { v ->
-            Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+private fun overColors(): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> =
+    if (AppTheme.extra.isDark) androidx.compose.ui.graphics.Color(0xFF8FB4F0) to androidx.compose.ui.graphics.Color(0xFF1C2A40)
+    else androidx.compose.ui.graphics.Color(0xFF2F6FD6) to androidx.compose.ui.graphics.Color(0xFFE5EEFC)
+
+/** Un cuadrito de color con su ícono (movimientos de la caja). */
+@Composable
+private fun CashTile(icon: androidx.compose.ui.graphics.vector.ImageVector, fg: androidx.compose.ui.graphics.Color, bg: androidx.compose.ui.graphics.Color, size: Int = 36) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(10.dp)).background(bg), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size((size * 0.55).dp))
+    }
+}
+
+/**
+ * Lo que debe haber: el efectivo inicial y "Debe haber" arriba, cada parte (ventas, abonos, gastos…), lo que no va a la
+ * gaveta (tarjeta, transferencias) y los botones Entrada, Gasto y Retiro.
+ */
+@Composable
+private fun CashSummaryCard(
+    session: CashSession, summary: com.vitrinapos.data.Repository.CashSummary?, blind: Boolean, device: String, hasBanks: Boolean,
+    onMove: (String) -> Unit, onDeposit: () -> Unit, onOwnerChanged: () -> Unit,
+) {
+    val app = LocalAppState.current
+    val sym = app.settings.currencySymbol
+    val ex = AppTheme.extra
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(top = 4.dp)) {
+                Text("Efectivo inicial", fontSize = 12.sp, color = ex.muted)
+                com.vitrinapos.ui.components.FitText(Money.format(session.openingAmount, sym), 20.sp, Modifier.fillMaxWidth(), fontWeight = FontWeight.Black, minSize = 14.sp)
+            }
+            if (!blind) Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(Money.format(v, sym).removeSuffix(".00"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(if (v >= 5000) "billete" else "moneda", fontSize = 10.sp, color = AppTheme.extra.muted, maxLines = 1)
-                }
-                com.vitrinapos.ui.components.QtyStepper((bills[v] ?: 0).toDouble(), { q ->
-                    val n = q.toInt().coerceAtLeast(0)
-                    if (n == 0) bills.remove(v) else bills[v] = n
-                    onChange()
-                })
+                Text("Debe haber", fontSize = 12.sp, color = ex.muted)
+                com.vitrinapos.ui.components.FitText(summary?.expected?.let { Money.format(it, sym) } ?: "…", 22.sp, Modifier.fillMaxWidth().testTag("debe-haber"),
+                    fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary, minSize = 14.sp)
             }
         }
+        Spacer(Modifier.height(10.dp))
+        Text("Abierta ${Time.relativeDay(session.openedAt).lowercase()} a las ${Time.time(session.openedAt)}" + (if (device.isNotBlank()) " · $device" else "") +
+            (if (blind) ". El monto esperado se ve después de contar." else ""), color = ex.muted, fontSize = 12.sp)
+        summary?.let { sm ->
+            // Cierre a ciegas: el dinero del dueño apartado se avisa igual (sin decir lo que debe haber).
+            if (blind && sm.ownerPending > 0) { Spacer(Modifier.height(8.dp)); OwnerCashCard(sm.ownerPending, onOwnerChanged) }
+            if (!blind) {
+                val rows = buildList<Triple<String, String, Boolean>> {
+                    add(Triple("Efectivo inicial", Money.format(sm.opening, sym), false))
+                    add(Triple("Ventas en efectivo", Money.format(sm.cashSales, sym), false))
+                    if (sm.collected > 0) add(Triple("Abonos a crédito en efectivo", Money.format(sm.collected, sym), false))
+                    if (sm.ins > 0) add(Triple("Entradas de efectivo", Money.format(sm.ins, sym), false))
+                    // Saldo a favor: el cambio que los clientes dejaron como saldo entró aquí; el que se les devolvió, salió.
+                    if (sm.creditIn > 0) add(Triple("Saldo a favor recibido", Money.format(sm.creditIn, sym), false))
+                    if (sm.outs > 0) add(Triple("Gastos y retiros", "−" + Money.format(sm.outs, sym), true))
+                    if (sm.creditOut > 0) add(Triple("Saldo a favor devuelto", "−" + Money.format(sm.creditOut, sym), true))
+                    if (sm.refunds > 0) add(Triple("Devoluciones", "−" + Money.format(sm.refunds, sym), true))
+                    if (sm.deposits > 0) add(Triple("Depositado al banco", "−" + Money.format(sm.deposits, sym), true))
+                }
+                rows.forEachIndexed { i, (label, value, minus) ->
+                    if (i > 0) Divider()
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f), fontSize = 15.sp)
+                        Text(value, fontSize = 15.sp, color = if (minus) ex.danger else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.onSurface))
+                // Deudas personales cobradas en la caja: dinero del dueño apartado (no es del negocio, pero está en la gaveta).
+                if (sm.ownerPending > 0 || sm.ownerOut > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    KeyValue("Efectivo del negocio", Money.format(sm.expected - sm.ownerPending, sym))
+                    if (sm.ownerOut > 0) Text("Dinero del dueño ya sacado: ${Money.format(sm.ownerOut, sym)}", fontSize = 12.sp, color = ex.muted)
+                    Spacer(Modifier.height(8.dp))
+                    OwnerCashCard(sm.ownerPending, onOwnerChanged)
+                    Spacer(Modifier.height(4.dp))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (sm.ownerPending > 0) "Debe haber en la gaveta" else "Debe haber en efectivo", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(Money.format(sm.expected, sym), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                // Lo que se cobró sin efectivo: no está en la gaveta (así nadie lo busca al contar).
+                val notHere = listOfNotNull(
+                    sm.cardSales.takeIf { it > 0 }?.let { "tarjeta ${Money.format(it, sym)}" },
+                    sm.transferSales.takeIf { it > 0 }?.let { "transferencias ${Money.format(it, sym)}" },
+                    sm.creditSales.takeIf { it > 0 }?.let { "a crédito ${Money.format(it, sym)}" },
+                )
+                if (notHere.isNotEmpty()) Text("No van a la gaveta: " + notHere.joinToString(" · "), fontSize = 12.sp, color = ex.muted)
+                // Taller: abonos registrados con "Ya está en la caja" (ya estaban en el efectivo inicial).
+                if (sm.inDrawer > 0) Text("Abonos del taller que ya estaban en la caja: ${Money.format(sm.inDrawer, sym)}. No se suman: ya los contaste al abrir.",
+                    fontSize = 12.sp, color = ex.muted)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(
+                Triple(com.vitrinapos.data.CashMoveType.IN, "Entrada", Icons.Rounded.Add),
+                Triple(com.vitrinapos.data.CashMoveType.EXPENSE, "Gasto", Icons.Rounded.Remove),
+                Triple(com.vitrinapos.data.CashMoveType.OUT, "Retiro", Icons.Rounded.ArrowUpward),
+            ).forEach { (kind, label, icon) ->
+                OutlinedButton(onClick = { onMove(kind) }, modifier = Modifier.weight(1f).heightIn(min = 46.dp), shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(label, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                }
+            }
+        }
+        // Caja y bancos: el efectivo que se lleva al banco sale de la caja con su boleta.
+        if (hasBanks) OutlinedButton(onClick = onDeposit, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(12.dp)) {
+            Text("Depositar efectivo en el banco")
+        }
+    }
+}
+
+/** "Movimientos de hoy": entradas, gastos, retiros y los conteos de prueba (estos solo informan). */
+@Composable
+private fun CashMovesCard(sm: com.vitrinapos.data.Repository.CashSummary, sym: String, blind: Boolean, todayOnly: Boolean) {
+    val ex = AppTheme.extra
+    val (blue, blueSoft) = overColors()
+    // Los movimientos y los conteos, por hora.
+    val items: List<Pair<Long, Any>> = (sm.moves.map { it.createdAt to (it as Any) } + sm.counts.map { it.createdAt to (it as Any) }).sortedBy { it.first }
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(if (todayOnly) "Movimientos de hoy" else "Movimientos del turno", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+        if (items.isEmpty()) Text("Todavía no hay entradas, gastos ni retiros.", fontSize = 13.sp, color = ex.muted, modifier = Modifier.padding(top = 6.dp))
+        items.forEachIndexed { i, (_, it) ->
+            if (i > 0) Divider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                when (it) {
+                    is com.vitrinapos.db.CashMove -> {
+                        val sign = com.vitrinapos.data.CashMoveType.sign(it.type)
+                        val icon = when (it.type) {
+                            com.vitrinapos.data.CashMoveType.IN -> Icons.Rounded.Add
+                            com.vitrinapos.data.CashMoveType.EXPENSE -> Icons.AutoMirrored.Rounded.ReceiptLong
+                            com.vitrinapos.data.CashMoveType.DEPOSIT -> Icons.Rounded.AccountBalance
+                            else -> Icons.Rounded.ArrowUpward
+                        }
+                        CashTile(icon, if (sign > 0) ex.ok else ex.danger, if (sign > 0) ex.okSoft else ex.dangerSoft)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            // Saldo a favor: la nota ya lo dice ("Saldo a favor de María Gómez · venta #12").
+                            Text(if (com.vitrinapos.data.ClientCredits.isCashMove(it.ref)) it.note else "${com.vitrinapos.data.CashMoveType.label(it.type)} · ${it.note}",
+                                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(Time.time(it.createdAt) + (if (it.userName.isNotBlank()) " · ${it.userName}" else ""), fontSize = 12.sp, color = ex.muted)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text((if (sign > 0) "+" else "−") + Money.format(it.amount, sym), fontWeight = FontWeight.Bold, color = if (sign > 0) ex.ok else ex.danger)
+                    }
+                    is com.vitrinapos.db.CashCount -> {
+                        val d = it.counted - it.expected
+                        CashTile(Icons.Rounded.Calculate, blue, blueSoft)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Conteo de prueba", fontWeight = FontWeight.Bold)
+                            // Quién contó queda en la actividad; aquí, la hora y cómo iba.
+                            Text(listOf(Time.time(it.createdAt), "contó ${Money.format(it.counted, sym)}", if (blind) "" else com.vitrinapos.data.CashCounts.status(it.counted, it.expected, sym))
+                                .filter { t -> t.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = ex.muted)
+                            if (it.note.isNotBlank()) Text(it.note, fontSize = 12.sp, color = ex.muted, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, maxLines = 2)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (!blind) when {
+                            d == 0L -> Pill("✓ Cuadraba", ex.ok, ex.okSoft)
+                            d < 0 -> Pill("Faltaban ${Money.format(-d, sym)}", ex.danger, ex.dangerSoft)
+                            else -> Pill("Sobraban ${Money.format(d, sym)}", blue, blueSoft)
+                        } else Pill("Anotado", ex.muted, MaterialTheme.colorScheme.surfaceContainer)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * "Contar el dinero": cada billete y moneda con su subtotal, lo contado al momento (faltan, sobran o cuadra), "Volver a
+ * contar" (todo en 0, con Deshacer), la nota, "Anotar conteo (sin cerrar)" y "Cerrar caja".
+ */
+@Composable
+private fun CashCountPanel(
+    bills: MutableMap<Long, Int>, sym: String, amount: Long?, manual: Boolean, expected: Long?, wide: Boolean, hasBanks: Boolean, notes: String, blind: Boolean,
+    onBills: () -> Unit, onManual: () -> Unit, onAmount: (Long?) -> Unit, onNotes: (String) -> Unit, onReset: () -> Unit, onDeposit: () -> Unit,
+    onNote: () -> Unit, onClose: () -> Unit,
+) {
+    val ex = AppTheme.extra
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                com.vitrinapos.ui.components.FitText("Contar el dinero", 17.sp, Modifier.fillMaxWidth(), fontWeight = FontWeight.ExtraBold, minSize = 14.sp)
+                Text("Cuenta los billetes y monedas; el total sale solo.", fontSize = 12.5.sp, color = ex.muted, lineHeight = 16.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                onClick = onReset, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, ex.line), modifier = Modifier.testTag("volver-a-contar"),
+            ) {
+                Row(Modifier.padding(horizontal = if (wide) 14.dp else 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Replay, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Volver a contar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = if (wide) 14.sp else 13.5.sp, maxLines = 1)
+                }
+            }
+        }
+        if (hasBanks) TextButton(onClick = onDeposit, contentPadding = PaddingValues(0.dp)) {
+            Text("¿Llevas efectivo al banco? Deposítalo antes de cerrar")
+        }
+        Spacer(Modifier.height(10.dp))
+        CashCounter(bills, sym, if (wide) 2 else 1, onBills)
+        Spacer(Modifier.height(12.dp))
+        CountResult(amount, expected, sym, blind)
+        // Quien no cuenta por billete escribe el total.
+        if (manual || (amount != null && bills.isEmpty())) {
+            Spacer(Modifier.height(8.dp))
+            MoneyInput(amount, onAmount, "Efectivo contado")
+        } else TextButton(onClick = onManual, modifier = Modifier.align(Alignment.End).heightIn(min = 36.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+            Text("¿Ya lo contaste? Escribe el total", fontSize = 12.5.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        TextInput(notes, onNotes, "Nota (opcional)", placeholder = "Ej.: faltó un cambio de ${sym}50")
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onNote, enabled = amount != null, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("anotar-conteo"),
+                shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Icon(Icons.Rounded.Calculate, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                Text("Anotar conteo (sin cerrar)", fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            Button(onClick = onClose, enabled = amount != null, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("cerrar-caja"), shape = RoundedCornerShape(14.dp)) {
+                Text(if (blind) "Ver resultado y cerrar" else "Cerrar caja", fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("\"Anotar conteo\" guarda cómo ibas a esa hora; la caja sigue abierta.", fontSize = 12.sp, color = ex.muted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** Lo contado al momento: "Contado RD$0.00" sin contar; luego "Faltan", "Sobran" o "✓ Cuadra" (a ciegas, solo lo contado). */
+@Composable
+private fun CountResult(amount: Long?, expected: Long?, sym: String, blind: Boolean) {
+    val ex = AppTheme.extra
+    val (blue, blueSoft) = overColors()
+    val counted = amount ?: 0
+    val diff = expected?.let { counted - it }
+    val (fg, bg) = when {
+        amount == null || diff == null -> MaterialTheme.colorScheme.onSurface to MaterialTheme.colorScheme.surfaceContainer
+        diff == 0L -> ex.ok to ex.okSoft
+        diff < 0 -> ex.danger to ex.dangerSoft
+        else -> blue to blueSoft
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg).padding(horizontal = 16.dp, vertical = 12.dp).testTag("resultado-conteo"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            when { amount == null || diff == null -> Icons.Rounded.Calculate; diff == 0L -> Icons.Rounded.CheckCircle; else -> Icons.Rounded.Warning },
+            null, tint = if (amount == null || diff == null) MaterialTheme.colorScheme.primary else fg, modifier = Modifier.size(30.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            if (amount == null || diff == null) {
+                Text("Contado", fontSize = 13.sp, color = ex.muted)
+                Text(Money.format(counted, sym), fontSize = 24.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            } else {
+                Text("Contado ${Money.format(counted, sym)} de ${Money.format(expected, sym)}", fontSize = 13.sp, color = fg)
+                Text(when { diff == 0L -> "✓ Cuadra"; diff < 0 -> "Faltan ${Money.format(-diff, sym)}"; else -> "Sobran ${Money.format(diff, sym)}" },
+                    fontSize = 24.sp, fontWeight = FontWeight.Black, color = fg, maxLines = 1)
+            }
+        }
+        if (amount == null) Text("Cuenta los billetes\ny monedas", fontSize = 12.5.sp, color = ex.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        else if (blind) Text("Lo que debía haber\nse ve al cerrar", fontSize = 12.5.sp, color = ex.muted, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+}
+
+/**
+ * Conteo por denominación: cantidad de cada billete o moneda y su subtotal ("= 1,000"), en 2 columnas si [columns] es 2 y
+ * caben (en la computadora), si no en una.
+ */
+@Composable
+private fun CashCounter(bills: MutableMap<Long, Int>, sym: String, columns: Int, onChange: () -> Unit) {
+    val ex = AppTheme.extra
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = if (columns > 1 && maxWidth >= 480.dp) columns else 1
+        // Angosto (dos columnas en una computadora pequeña): botones y subtotal un poco más chicos.
+        val compact = (maxWidth - 10.dp * (cols - 1)) / cols < 300.dp
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            cashDenoms.chunked(cols).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { v ->
+                        val n = bills[v] ?: 0
+                        fun set(q: Int) { val c = q.coerceAtLeast(0); if (c == 0) bills.remove(v) else bills[v] = c; onChange() }
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .background(if (n > 0) ex.okSoft.copy(alpha = if (ex.isDark) 0.7f else 0.75f) else MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(start = if (compact) 10.dp else 12.dp, end = if (compact) 10.dp else 12.dp, top = 6.dp, bottom = 6.dp).testTag("billete-$v"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(Money.format(v, sym).removeSuffix(".00"), fontSize = if (compact) 14.sp else 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                                Text(if (v >= 5000) "billete" else "moneda", fontSize = 11.sp, color = ex.muted, maxLines = 1)
+                            }
+                            StepButton(Icons.Rounded.Remove, "Menos", if (compact) 36 else 40) { set(n - 1) }
+                            Text("$n", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, modifier = Modifier.widthIn(min = if (compact) 28.dp else 34.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            StepButton(Icons.Rounded.Add, "Más", if (compact) 36 else 40) { set(n + 1) }
+                            Text(if (n > 0) "= " + Money.plain(v * n).removeSuffix(".00") else "—", fontSize = if (compact) 13.sp else 14.sp,
+                                fontWeight = if (n > 0) FontWeight.ExtraBold else FontWeight.Normal,
+                                color = if (n > 0) MaterialTheme.colorScheme.onSurface else ex.muted, maxLines = 1, softWrap = false,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(min = if (compact) 58.dp else 72.dp))
+                        }
+                    }
+                    if (row.size < cols) repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/** Botón − / + del conteo: cuadrito blanco con borde (cómodo con el dedo). */
+@Composable
+private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, size: Int = 40, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, AppTheme.extra.line), modifier = Modifier.size(size.dp)) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
     }
 }
 

@@ -130,6 +130,8 @@ object Rules {
         is Op.ReserveFiscalBlock, is Op.SaveFiscalRange, is Op.DeleteFiscalRange, is Op.AnswerReceivedEcf,
         is Op.ReissueEcf, is Op.ReleaseFiscalBlocks, is Op.RetryEcfVoid, is Op.IssuePurchaseEcf, is Op.IssueDebitNote -> Modules.FISCAL
         is Op.CashMove -> if (op.ecf43) Modules.FISCAL else null
+        // Conteo de prueba de la caja (71): como la caja, en todos los planes.
+        is Op.CashCount -> null
         is Op.RecordSale -> if (op.fiscal != null || op.ecf != null) Modules.FISCAL else null
         // 1.87: partes que ahora separan los planes. Lo automático (anotar el equipo en su área o como estación de la caja,
         // vencer pedidos) no se frena: así un equipo nunca se queda con su cola trabada.

@@ -1393,6 +1393,15 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             JsonPrimitive(e.encf)
                         } else JsonNull
                     }
+                    // Conteo de prueba: guarda lo contado y lo que debía haber a esa hora; no mueve dinero.
+                    is Op.CashCount -> {
+                        if (op.counted < 0) throw RuleException("El efectivo contado no puede ser negativo")
+                        val session = db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()
+                            ?: throw RuleException("La caja de este equipo está cerrada")
+                        db.cashSessionQueries.insertCount(session.id, op.counted, expectedCashSync(session), op.note.trim().take(200), op.user, op.deviceId,
+                            deviceTime(op.at, now).coerceAtLeast(session.openedAt))
+                        JsonPrimitive(lastRowId())
+                    }
                     is Op.CloseCash -> {
                         val s = db.cashSessionQueries.selectById(op.sessionId).executeAsOneOrNull()
                         if (s != null && s.closedAt == null) {
@@ -4282,6 +4291,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     op.authorizedBy.takeIf { a -> a.isNotBlank() && a != op.user }?.let { a -> "autorizó $a" })
             }
             is Op.CashMove -> "${CashMoveType.label(op.kind)} de caja" to join(m(op.amount), op.note, if (op.ecf43) "con E43" else "")
+            // Conteo de prueba: no mueve dinero; queda en la actividad cómo iba la caja a esa hora.
+            is Op.CashCount -> db.cashSessionQueries.selectOpen(op.deviceId).executeAsOneOrNull()?.let {
+                val diff = op.counted - expectedCashSync(it)
+                "Anotó un conteo de la caja (sin cerrar)" to join("contó ${m(op.counted)}", if (diff == 0L) "cuadraba" else if (diff > 0) "sobraban ${m(diff)}" else "faltaban ${m(-diff)}", op.note)
+            }
             is Op.WashMemberCard -> "Carnet de socio" to ""
             is Op.MarkWashReminded -> "Aviso de renovación" to ""
             is Op.IssuePurchaseEcf -> "Comprobante de compras (E41)" to join(op.name, m(op.lines.sumOf { it.amount }))
@@ -7969,6 +7983,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
          * y lo que sigue apartado en la gaveta (de este turno o de antes). No son ventas, ni entradas, ni retiros del negocio.
          */
         val ownerIn: Long = 0, val ownerOut: Long = 0, val ownerPending: Long = 0,
+        /** Conteos de prueba ("Anotar conteo (sin cerrar)"): solo informan; no cuentan en ningún total. */
+        val counts: List<com.vitrinapos.db.CashCount> = emptyList(),
     )
 
     suspend fun cashSummary(session: CashSession): CashSummary = withContext(io) {
@@ -7990,8 +8006,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             ownerIn = debtCashIn(session, personal = true),
             ownerOut = moves.filter { it.ref == Debts.OWNER_CASH }.sumOf { -CashMoveType.sign(it.type) * it.amount },
             ownerPending = if (session.closedAt == null) ownerPendingSync(session.deviceId).sumOf { it.amount } else 0L,
+            counts = db.cashSessionQueries.countsBySession(session.id).executeAsList(),
         )
     }
+
+    /** "Anotar conteo (sin cerrar)": guarda cuánto se contó ahora en la caja abierta de este equipo (no la cierra). */
+    suspend fun cashCount(counted: Long, note: String = ""): Long =
+        run(Op.CashCount(deviceId, counted, note, userName, at = Time.now())).asId()
 
     /** Devuelve el e-NCF del comprobante de gasto menor, si se emitió. */
     suspend fun cashMove(kind: String, amount: Long, note: String, ecf43: Boolean = false, category: String = ""): String? =
@@ -8200,7 +8221,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val name = if (here) "Caja · $localDeviceName" else "Caja · ${cs.userName.ifBlank { "otro equipo" }}"
             val detail = if (cs.closedAt == null) "Turno abierto desde ${Time.time(cs.openedAt)}" + (if (Time.startOfDay(cs.openedAt) != Time.startOfDay()) " del ${Time.shortDate(cs.openedAt)}" else "")
                 else "Cerrada ${Time.shortDate(cs.closedAt)} ${Time.time(cs.closedAt)}"
-            out += MoneyAccount(Banks.CASH, null, name, detail, if (cs.closedAt == null) expectedCashSync(cs) else cs.countedAmount ?: 0, deviceId = cs.deviceId, session = cs)
+            val lastSale = if (cs.closedAt == null) db.saleQueries.selectBetween(cs.openedAt, Long.MAX_VALUE).executeAsList()
+                .filter { it.status == SaleStatus.OK && it.deviceId == cs.deviceId }.maxOfOrNull { it.createdAt } else null
+            out += MoneyAccount(Banks.CASH, null, name, detail, if (cs.closedAt == null) expectedCashSync(cs) else cs.countedAmount ?: 0, deviceId = cs.deviceId, session = cs,
+                deviceName = cashDeviceNameSync(cs), lastSaleAt = lastSale,
+                ownerApartado = if (cs.closedAt == null) ownerPendingSync(cs.deviceId).sumOf { it.amount } else 0L)
         }
         val sums = db.bankQueries.balances().executeAsList().associateBy { it.accountId }
         db.bankQueries.accounts().executeAsList().filter { it.active == 1L }.forEach { a ->
@@ -8213,6 +8238,23 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         val pending = db.bankQueries.byStatus(Banks.PENDING).executeAsList()
         MoneyOverview(out, pending.size, pending.sumOf { it.amount }, db.bankQueries.byStatus(Banks.MISSING).executeAsList().size)
+    }
+
+    /**
+     * El nombre del equipo de una caja: el de este equipo; el anotado en las áreas o en la lista de equipos que venden y
+     * cobran; o el equipo desde el que se abrió (la actividad lo guarda). Vacío si no se sabe.
+     */
+    internal fun cashDeviceNameSync(cs: CashSession): String {
+        if (cs.deviceId == deviceId) return localDeviceName
+        val s = currentSettings()
+        Areas.deviceName(s, cs.deviceId).takeIf { it.isNotBlank() }?.let { return it }
+        Orders.stations(s).firstOrNull { it.id == cs.deviceId }?.name?.takeIf { it.isNotBlank() }?.let { return it }
+        // "Abrió la caja" de quien la abrió, con el mismo efectivo inicial y lo más cerca de la hora de apertura (sin internet
+        // se anota al llegar a la nube, hasta 3 días después).
+        val amount = Money.format(cs.openingAmount, s.currencySymbol)
+        return db.auditQueries.between(cs.openedAt - 120_000L, cs.openedAt + 3 * 86_400_000L + 120_000L).executeAsList()
+            .filter { it.action == "Abrió la caja" && it.userName == cs.userName && it.detail == amount && it.device.isNotBlank() && it.device != "Nube" && it.device != localDeviceName }
+            .minByOrNull { kotlin.math.abs(it.createdAt - cs.openedAt) }?.device.orEmpty()
     }
 
     /** Los movimientos de una cuenta, los más nuevos primero. */

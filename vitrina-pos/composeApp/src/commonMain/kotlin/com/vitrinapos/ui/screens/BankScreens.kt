@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.RequestQuote
@@ -60,6 +61,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,7 +176,7 @@ fun BanksScreen(wide: Boolean) {
     val hasBanks = bankPlan && ov?.accounts?.any { it.kind == Banks.BANK } == true
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Caja y bancos", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+        ScreenHeader("Caja y bancos", subtitle = if (wide) "Dónde está el dinero del negocio" else "Dónde está el dinero", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
             if (wide) {
                 if (cashHere != null && hasBanks) OutlinedButton(onClick = { deposit = true }, shape = RoundedCornerShape(12.dp)) {
                     Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Depositar efectivo")
@@ -184,7 +187,9 @@ fun BanksScreen(wide: Boolean) {
                 if (canBanks) Button(onClick = { creating = true }, shape = RoundedCornerShape(12.dp)) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Cuenta")
                 }
-            } else if (canBanks) TextButton(onClick = { creating = true }) { Text("+ Cuenta", fontWeight = FontWeight.Bold) }
+            } else if (canBanks) Button(onClick = { creating = true }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp), modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.Add, "Agregar cuenta", Modifier.size(22.dp))
+            }
         }
         Column(
             Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)
@@ -192,39 +197,43 @@ fun BanksScreen(wide: Boolean) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (ov == null) { Text("Cargando…", color = ex.muted); return@Column }
-            if (wide) {
-                // Computadora: las cuentas arriba, en fila.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 4) {
-                    var bankIndex = 0
-                    accounts.forEach { a ->
-                        val i = if (a.kind == Banks.BANK) bankIndex++ else 0
-                        WideAccountCard(a, i, sym, Modifier.weight(1f).widthIn(min = 220.dp)) { openAccount(app, a) }
+            // Arriba, todo el dinero del negocio de un vistazo (quien ve los saldos de los bancos).
+            if (canBanks) MoneyHero(ov, sym, wide, bankPlan)
+            // Las cajas: una tarjeta por equipo, con el aviso de las que se quedaron abiertas de otros días.
+            val cash = accounts.filter { it.kind == Banks.CASH }
+            if (cash.isNotEmpty()) CashBoxesSection(cash, ov.staleCash().size, sym, wide) { openAccount(app, it) }
+            val others = accounts.filter { it.kind != Banks.CASH }
+            if (canBanks && bankPlan && !hasBanks) AddBankCard(wide) { creating = true }
+            if (others.isNotEmpty()) {
+                SectionTitle(if (hasBanks) "Bancos y tarjetas" else "Tarjetas")
+                if (wide) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 4) {
+                        var bankIndex = 0
+                        others.forEach { a ->
+                            val i = if (a.kind == Banks.BANK) bankIndex++ else 0
+                            WideAccountCard(a, i, sym, Modifier.weight(1f).widthIn(min = 220.dp)) { openAccount(app, a) }
+                        }
+                        if (others.size % 4 != 0) repeat(4 - others.size % 4) { Spacer(Modifier.weight(1f).widthIn(min = 220.dp)) }
                     }
-                    if (accounts.size % 4 != 0) repeat(4 - accounts.size % 4) { Spacer(Modifier.weight(1f).widthIn(min = 220.dp)) }
+                } else {
+                    var bankIndex = 0
+                    others.forEach { a ->
+                        val i = if (a.kind == Banks.BANK) bankIndex++ else 0
+                        PhoneAccountCard(a, i, sym) { openAccount(app, a) }
+                    }
                 }
-                if (canBanks) Text("Dinero del negocio: ${Money.format(ov.total, sym)} (caja + bancos + por depositar)", fontSize = 13.sp, color = ex.muted)
+            }
+            if (!wide && canBanks && ov.pendingCount > 0) Surface(shape = RoundedCornerShape(14.dp), color = ex.warnSoft, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text("${ov.pendingCount} ${if (ov.pendingCount == 1) "transferencia por confirmar" else "transferencias por confirmar"}", fontWeight = FontWeight.Bold, color = ex.warn)
+                    Text("${Money.format(ov.pendingAmount, sym)} · revisa que llegaron al banco", fontSize = 12.sp, color = ex.warn)
+                }
+            }
+            if (wide) {
                 if (canBanks && hasBanks) QuickActions(wide = true, cashOpen = cashHere != null, cards = ov.accounts.firstOrNull { it.kind == Banks.CARDS },
                     onWithdraw = { withdraw = true }, onExpense = { expense = true })
             } else {
-                if (canBanks) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-                        Text("Dinero del negocio", fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f))
-                        Text(Money.format(ov.total, sym), fontSize = 30.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimary, maxLines = 1)
-                        Text("Caja + bancos + por depositar", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f))
-                    }
-                }
-                if (canBanks && ov.pendingCount > 0) Surface(shape = RoundedCornerShape(14.dp), color = ex.warnSoft, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text("${ov.pendingCount} ${if (ov.pendingCount == 1) "transferencia por confirmar" else "transferencias por confirmar"}", fontWeight = FontWeight.Bold, color = ex.warn)
-                        Text("${Money.format(ov.pendingAmount, sym)} · revisa que llegaron al banco", fontSize = 12.sp, color = ex.warn)
-                    }
-                }
-                var bankIndex = 0
-                accounts.forEach { a ->
-                    val i = if (a.kind == Banks.BANK) bankIndex++ else 0
-                    PhoneAccountCard(a, i, sym) { openAccount(app, a) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if ((cashHere != null && hasBanks) || (canBanks && hasBanks)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (cashHere != null && hasBanks) OutlinedButton(onClick = { deposit = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Depositar efectivo", textAlign = TextAlign.Center, fontSize = 13.sp)
@@ -237,14 +246,8 @@ fun BanksScreen(wide: Boolean) {
                 if (canBanks && hasBanks) QuickActions(wide = false, cashOpen = cashHere != null, cards = ov.accounts.firstOrNull { it.kind == Banks.CARDS },
                     onWithdraw = { withdraw = true }, onExpense = { expense = true })
             }
-            if (canBanks && !hasBanks) AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
-                Text("Agrega tus cuentas de banco", fontWeight = FontWeight.Bold)
-                Text("Así cada transferencia cae en su cuenta, confirmas que llegó y depositas el efectivo de la caja con su boleta.", fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { creating = true }, shape = RoundedCornerShape(12.dp)) { Text("Agregar cuenta de banco") }
-            }
             if (!bankPlan) PlanLockedCard(com.vitrinapos.data.PlanModules.BANKS, Modifier.widthIn(max = 640.dp).fillMaxWidth(), title = "Bancos, depósitos y transferencias")
-            else if (!canBanks) AppCard { Text("Los saldos de los bancos los ve quien tiene el permiso “Caja y bancos”. Toca tu caja para abrirla, cerrarla o anotar un gasto.", fontSize = 13.sp, color = ex.muted) }
+            if (!canBanks) AppCard { Text("Los saldos de los bancos los ve quien tiene el permiso “Caja y bancos”. Toca tu caja para abrirla, cerrarla o anotar un gasto.", fontSize = 13.sp, color = ex.muted) }
             if (canBanks && checks.isNotEmpty()) {
                 SectionTitle("Transferencias por confirmar")
                 if (wide) TransferTable(checks, sym, onConfirm = ::confirm, onMissing = { missingOf = it }, onOpen = { c -> c.move.saleId?.let { app.open(Screen.SaleDetail(it)) } })
@@ -290,6 +293,152 @@ private fun openAccount(app: com.vitrinapos.AppState, a: MoneyAccount) {
         a.kind == Banks.CASH -> app.toast("Esa caja es de otro equipo: se abre y se cierra desde ese equipo")
         a.id != null && a.kind == Banks.CARDS && app.can(Permission.BANKS) -> app.open(Screen.CardDeposit(a.id!!))
         a.id != null && app.can(Permission.BANKS) -> app.open(Screen.BankAccount(a.id!!))
+    }
+}
+
+/** "RD$18,845" (sin los centavos cuando son cero), para las pastillas de arriba. */
+private fun short(v: Long, sym: String) = Money.format(v, sym).removeSuffix(".00")
+
+/**
+ * "Dinero del negocio hoy": el total (sin el dinero del dueño apartado) y de dónde sale: en las cajas, en bancos, tarjetas
+ * por depositar y el dinero del dueño apartado en las gavetas (si hay).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MoneyHero(ov: MoneyOverview, sym: String, wide: Boolean, bankPlan: Boolean) {
+    val primary = MaterialTheme.colorScheme.primary
+    val dark = androidx.compose.ui.graphics.lerp(primary, Color.Black, 0.28f)
+    val on = Color.White
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(primary, dark)))
+            .padding(horizontal = 20.dp, vertical = if (wide) 18.dp else 20.dp).testTag("dinero-del-negocio"),
+    ) {
+        Text("Dinero del negocio hoy", fontSize = 15.sp, color = on.copy(alpha = 0.88f))
+        Text(Money.format(ov.businessTotal, sym), fontSize = if (wide) 34.sp else 36.sp, fontWeight = FontWeight.Black, color = on, maxLines = 1)
+        Spacer(Modifier.height(10.dp))
+        val chips = buildList {
+            add(Triple(Icons.Rounded.Payments, "En las cajas", ov.inCash))
+            if (bankPlan) add(Triple(Icons.Rounded.AccountBalance, "En bancos", ov.inBanks))
+            if (bankPlan) add(Triple(Icons.Rounded.CreditCard, "Tarjetas por depositar", ov.inCards))
+            if (ov.ownerApartado > 0) add(Triple(Icons.Rounded.Lock, "Dinero del dueño apartado", ov.ownerApartado))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (wide) 6 else 1) {
+            chips.forEach { (icon, label, v) ->
+                Row(Modifier.clip(RoundedCornerShape(50)).background(on.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = on, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("$label ${short(v, sym)}", color = on, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Naranja de "¿Se quedó abierta?" (tinte y borde de la tarjeta). */
+@Composable
+private fun staleColors(): Triple<Color, Color, Color> {
+    val ex = AppTheme.extra
+    return if (ex.isDark) Triple(Color(0xFFFFA36C), Color(0xFF33241B), Color(0xFF6B4029))
+    else Triple(Color(0xFFC8501E), Color(0xFFFFF7F1), Color(0xFFF2B999))
+}
+
+/** "Cajas · N turnos abiertos": una tarjeta por equipo (3 por fila en la computadora) y el aviso de las de otros días. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CashBoxesSection(cash: List<MoneyAccount>, stale: Int, sym: String, wide: Boolean, onOpen: (MoneyAccount) -> Unit) {
+    val ex = AppTheme.extra
+    val openCount = cash.count { it.session?.closedAt == null }
+    AppCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Cajas · $openCount ${if (openCount == 1) "turno abierto" else "turnos abiertos"}", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            if (wide) Text("Toca una para ver sus movimientos", fontSize = 13.sp, color = ex.muted)
+        }
+        Spacer(Modifier.height(12.dp))
+        val cols = if (wide) 3 else 1
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp), maxItemsInEachRow = cols) {
+            cash.forEach { a -> CashBoxCard(a, sym, Modifier.weight(1f)) { onOpen(a) } }
+            if (cash.size % cols != 0) repeat(cols - cash.size % cols) { Spacer(Modifier.weight(1f)) }
+        }
+        if (stale > 0) {
+            val (fg, _, _) = staleColors()
+            Spacer(Modifier.height(12.dp))
+            Text(
+                androidx.compose.ui.text.buildAnnotatedString {
+                    withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.ExtraBold)) {
+                        append(if (stale == 1) "⚠ 1 caja sigue abierta de otro día." else "⚠ $stale cajas siguen abiertas de otros días.")
+                    }
+                    append(if (stale == 1) " Si nadie está cobrando en ese equipo, ciérrala con su conteo para que el dinero de cada día cuadre."
+                        else " Si nadie está cobrando en esos equipos, ciérralas con su conteo para que el dinero de cada día cuadre.")
+                },
+                color = fg, fontSize = 14.sp, lineHeight = 19.sp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ex.dangerSoft).padding(horizontal = 16.dp, vertical = 11.dp).testTag("cajas-de-otros-dias"),
+            )
+        }
+    }
+}
+
+/** Una caja: el equipo, quién la abrió, cuánto debe haber, cuándo se abrió (o su última venta) y "Ver caja ›". */
+@Composable
+private fun CashBoxCard(a: MoneyAccount, sym: String, modifier: Modifier, onClick: () -> Unit) {
+    val ex = AppTheme.extra
+    val s = a.session
+    val open = s != null && s.closedAt == null
+    val stale = open && com.vitrinapos.data.CashCounts.stale(s!!.openedAt)
+    val (sFg, sBg, sBorder) = staleColors()
+    Surface(
+        onClick = onClick, shape = RoundedCornerShape(16.dp), color = if (stale) sBg else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(if (stale) 1.5.dp else 1.dp, if (stale) sBorder else ex.line), modifier = modifier,
+    ) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Payments, null, tint = Color(0xFF1E9E6A), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(a.deviceName.ifBlank { a.name }, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (s != null && s.userName.isNotBlank()) Text(s.userName, fontSize = 13.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Money.format(a.balance, sym), fontSize = 26.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            Text(
+                when {
+                    s == null -> a.detail
+                    open -> com.vitrinapos.data.CashCounts.openedLine(s.openedAt, a.lastSaleAt)
+                    else -> "Cerrada ${Time.relativeDay(s.closedAt!!).lowercase()} ${Time.time(s.closedAt!!)} · lo contado"
+                },
+                fontSize = 13.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    stale -> Pill("⚠ ¿Se quedó abierta?", sFg, ex.dangerSoft)
+                    open -> Pill("● Abierta hoy ${Time.time(s!!.openedAt)}", ex.ok, ex.okSoft)
+                    else -> Pill("Cerrada", ex.muted, MaterialTheme.colorScheme.surfaceContainer)
+                }
+                Spacer(Modifier.weight(1f))
+                Text("Ver caja ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Sin cuentas de banco: una fila con el banco, qué se gana y "＋ Agregar cuenta de banco" (en el celular, el botón abajo). */
+@Composable
+private fun AddBankCard(wide: Boolean, onAdd: () -> Unit) {
+    val ex = AppTheme.extra
+    AppCard(padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
+        val button = @Composable { m: Modifier ->
+            Button(onClick = onAdd, shape = RoundedCornerShape(12.dp), modifier = m.heightIn(min = 48.dp)) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Agregar cuenta de banco", fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            KindTile(Banks.BANK, size = 52)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Agrega tus cuentas de banco", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                Text("Así cada transferencia cae en su cuenta, confirmas que llegó y depositas el efectivo de la caja con su boleta.", fontSize = 13.5.sp, color = ex.muted)
+            }
+            if (wide) { Spacer(Modifier.width(16.dp)); button(Modifier) }
+        }
+        if (!wide) { Spacer(Modifier.height(12.dp)); button(Modifier.fillMaxWidth()) }
     }
 }
 
