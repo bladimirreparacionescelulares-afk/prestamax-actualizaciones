@@ -59,6 +59,13 @@ sealed class Op {
     data class SetProductsTax(val ids: List<Long>, val taxable: Boolean, val rate: Double?, val user: String = "") : Op()
 
     /**
+     * Poner descuento a varios productos a la vez (72): [pct] por ciento (0 = quitar el descuento) hasta [until]
+     * ("2026-12-31"; vacío = sin fecha). Los que tienen oferta la pierden; los que quedarían debajo del costo no se tocan.
+     */
+    @Serializable @SerialName("productsDiscount")
+    data class SetProductsDiscount(val ids: List<Long>, val pct: Int, val until: String = "", val user: String = "") : Op()
+
+    /**
      * Editar en hoja (18-B): lo que se cambió en muchos productos, todo junto (se guarda todo o nada). Las existencias se
      * guardan como ajuste con [reason] ("Conteo", "Mercancía dañada"…; en el kardex sale "Conteo (hoja)"). Si un producto
      * cambió en otra caja desde que se cargó la hoja (su [SheetChange.was]), no se guarda nada y se dice cuál; [offline]

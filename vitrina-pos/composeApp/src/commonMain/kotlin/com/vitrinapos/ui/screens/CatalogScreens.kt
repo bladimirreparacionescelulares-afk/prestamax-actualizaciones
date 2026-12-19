@@ -155,6 +155,7 @@ fun CatalogScreen() {
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Long>() }
     var taxDialog by remember { mutableStateOf(false) }
+    var discountDialog by remember { mutableStateOf(false) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val canEdit = app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)
     LaunchedEffect(Unit) { app.catalogPreset = null }
@@ -245,7 +246,7 @@ fun CatalogScreen() {
             } }
             if (selecting) SelectionBar(selected.size, allSelected = list.isNotEmpty() && list.all { it.id in selected },
                 onAll = { if (list.all { it.id in selected }) selected.removeAll(list.map { it.id }.toSet()) else list.forEach { if (it.id !in selected) selected.add(it.id) } },
-                onCancel = { selecting = false; selected.clear() }, onTax = { taxDialog = true })
+                onCancel = { selecting = false; selected.clear() }, onTax = { taxDialog = true }, onDiscount = { discountDialog = true })
         }
         if (canEdit && !selecting) ExtendedFloatingActionButton(
             onClick = { app.open(Screen.ProductForm()) },
@@ -269,6 +270,23 @@ fun CatalogScreen() {
                 .onFailure { app.toast(it.message ?: "No se pudo cambiar el ITBIS") }
         }
     }
+    if (discountDialog) {
+        val chosen = allProducts.filter { it.id in selected.toSet() }
+        val cat = chosen.map { it.categoryId }.distinct().singleOrNull()?.let { catNames[it] }
+        BulkDiscountDialog(chosen, cat, onDismiss = { discountDialog = false }) { pct, until ->
+            discountDialog = false
+            scope.launch {
+                runCatching { app.repo.setProductsDiscount(chosen.map { it.id }, pct, until) }
+                    .onSuccess { r ->
+                        val n = if (r.done == 1) "1 producto" else "${r.done} productos"
+                        app.toast((if (pct > 0) "Descuento de $pct % puesto a $n" else "Descuento quitado a $n") +
+                            (if (r.skipped.isNotEmpty()) ". No se le puso a ${r.skipped.joinToString(", ")} (debajo del costo)" else ""))
+                        selected.clear(); selecting = false
+                    }
+                    .onFailure { app.toast(it.message ?: "No se pudo poner el descuento") }
+            }
+        }
+    }
 }
 
 @Composable
@@ -284,7 +302,11 @@ private fun ProductRow(p: Product, category: String?, checked: Boolean? = null, 
                 Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(p.code.ifBlank { null }, category).joinToString(" · ").ifBlank { "Sin código" },
                     fontSize = 12.sp, color = AppTheme.extra.muted, maxLines = 1)
-                Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                // Con oferta o descuento, al lado del precio su letrero ("−10 %" u "Oferta").
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(Money.format(p.price, app.settings.currencySymbol), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                    PriceCutPill(p)
+                }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 StockPill(p)
@@ -295,19 +317,30 @@ private fun ProductRow(p: Product, category: String?, checked: Boolean? = null, 
     }
 }
 
-/** Barra de abajo al elegir varios productos: cuántos, elegir todos y cambiar el ITBIS. */
+/** Barra de abajo al elegir varios productos: cuántos, elegir todos, cambiar el ITBIS y poner descuento. */
 @Composable
-private fun SelectionBar(count: Int, allSelected: Boolean, onAll: () -> Unit, onCancel: () -> Unit, onTax: () -> Unit) {
+private fun SelectionBar(count: Int, allSelected: Boolean, onAll: () -> Unit, onCancel: () -> Unit, onTax: () -> Unit, onDiscount: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (count == 1) "1 producto elegido" else "$count productos elegidos", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(onClick = onAll) { Text(if (allSelected) "Quitar todos" else "Elegir todos") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Cancelar") }
-                Button(onClick = onTax, enabled = count > 0, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) {
-                    Text("Cambiar ITBIS", fontWeight = FontWeight.Bold, maxLines = 1)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            val wide = maxWidth >= 640.dp
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (!wide) "$count ${if (count == 1) "elegido" else "elegidos"}" else if (count == 1) "1 producto elegido" else "$count productos elegidos",
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onAll) { Text(if (allSelected) "Quitar todos" else "Elegir todos") }
+                    // En el celular, "Cancelar" sube aquí para que quepan los dos botones de abajo.
+                    if (!wide) TextButton(onClick = onCancel) { Text("Cancelar") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (wide) OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Cancelar") }
+                    OutlinedButton(onClick = onTax, enabled = count > 0, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)) {
+                        Text("Cambiar ITBIS", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Button(onClick = onDiscount, enabled = count > 0, modifier = Modifier.weight(1f).height(48.dp).testTag("poner-descuento"), shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("🏷️ Poner descuento", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -461,6 +494,12 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     // Ofertas: precio de oferta (vacío = sin oferta) y el último día ("31/12/2026"; vacío = sin fecha).
     var offerPrice by remember { mutableStateOf<Long?>(null) }
     var offerUntil by remember { mutableStateOf("") }
+    // Rebaja del precio: ninguna, oferta (precio fijo) o descuento (por ciento, vacío = sin descuento; hasta "31/12/2026" o siempre).
+    var cutMode by remember { mutableStateOf(PriceCut.NONE) }
+    var discountText by remember { mutableStateOf("") }
+    var discountUntil by remember { mutableStateOf("") }
+    // Rebaja debajo del costo: se pregunta antes de guardar (no se impide).
+    var belowAsk by remember { mutableStateOf<Boolean?>(null) }
     var stock by remember { mutableStateOf<Double?>(null) }
     var minStock by remember { mutableStateOf<Double?>(null) }
     // "+ Nuevo producto para la báscula": ya viene por peso (en la unidad de la báscula) con el siguiente número libre.
@@ -523,6 +562,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 name = p.name; code = p.code; categoryId = p.categoryId; supplierId = p.supplierId; areaId = p.areaId
                 cost = p.cost; price = p.price; stock = p.stock; minStock = p.minStock; unit = p.unit
                 offerPrice = p.offerPrice.takeIf { it > 0 }; offerUntil = com.vitrinapos.data.Offers.day(p.offerUntil)?.let { com.vitrinapos.data.Offers.input(it) } ?: ""
+                discountText = if (p.discountPct > 0) p.discountPct.toString() else ""
+                discountUntil = com.vitrinapos.data.Offers.day(p.discountUntil)?.let { com.vitrinapos.data.Offers.input(it) } ?: ""
+                cutMode = when { p.offerPrice > 0 -> PriceCut.OFFER; p.discountPct > 0 -> PriceCut.DISCOUNT; else -> PriceCut.NONE }
                 scaleCode = p.scaleCode; shelfDays = if (p.shelfDays > 0) p.shelfDays.toString() else ""
                 weigh = com.vitrinapos.data.WeighInfo(p.weighTare, p.weighMin, p.weighQuick == 1L)
                 buyUnit = p.buyUnit; carcass = p.carcass == 1L
@@ -534,7 +576,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 packs.clear(); packs.addAll(com.vitrinapos.data.Packs.of(p))
                 drug = com.vitrinapos.data.DrugInfo(p.activeIngredient, p.strength, p.dosageForm, p.lab, p.rxRequired == 1L, p.controlled)
                 packMode = packs.isNotEmpty()
-                offerOpen = offerPrice != null || offerUntil.isNotBlank()
+                offerOpen = cutMode != PriceCut.NONE || offerUntil.isNotBlank()
                 descOpen = description.isNotBlank()
                 codesOpen = p.altCodes.isNotBlank()
             }
@@ -578,15 +620,36 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val offerDay = com.vitrinapos.data.Offers.parseInput(offerUntil)
     val offer = com.vitrinapos.data.OfferInfo(offerPrice ?: 0, offerDay?.toString() ?: "")
     val offerError = when {
+        cutMode != PriceCut.OFFER -> null
         (offerPrice ?: 0) > 0 && (price ?: 0) > 0 && offerPrice!! >= price!! -> "Debe ser menor que el precio normal"
         else -> null
     }
+    val today = com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date
     val offerDateError = when {
+        cutMode != PriceCut.OFFER -> null
         offerUntil.isNotBlank() && offerDay == null -> "Usa día/mes/año"
-        offerDay != null && (offerPrice ?: 0) > 0 && offerDay < com.vitrinapos.data.Time.local(com.vitrinapos.data.Time.now()).date -> "Esa fecha ya pasó"
+        offerDay != null && (offerPrice ?: 0) > 0 && offerDay < today -> "Esa fecha ya pasó"
         else -> null
     }
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass)
+    // Descuento: de 1 a 90 % (vacío = sin descuento) y la fecha como la de la oferta.
+    val discountPct = discountText.toIntOrNull() ?: 0
+    val discountDay = com.vitrinapos.data.Offers.parseInput(discountUntil)
+    val discountError = if (cutMode == PriceCut.DISCOUNT && discountText.isNotEmpty() && discountPct !in 1..com.vitrinapos.data.Offers.MAX_PCT) "Del 1 al ${com.vitrinapos.data.Offers.MAX_PCT} %" else null
+    val discountDateError = when {
+        cutMode != PriceCut.DISCOUNT -> null
+        discountUntil.isNotBlank() && discountDay == null -> "Usa día/mes/año"
+        discountDay != null && discountPct > 0 && discountDay < today -> "Esa fecha ya pasó"
+        else -> null
+    }
+    val cutError = offerError ?: offerDateError ?: discountError ?: discountDateError
+    // A cuánto se vendería con la rebaja elegida (null = sin rebaja) y si queda debajo del costo.
+    val cutPrice: Long? = when (cutMode) {
+        PriceCut.OFFER -> offerPrice?.takeIf { it > 0 && it < (price ?: 0) }
+        PriceCut.DISCOUNT -> price?.takeIf { it > 0 && discountPct in 1..com.vitrinapos.data.Offers.MAX_PCT }?.let { com.vitrinapos.data.Offers.discounted(it, discountPct) }
+        PriceCut.NONE -> null
+    }
+    val belowCost = cutPrice != null && com.vitrinapos.data.Offers.belowCost(cutPrice, cost ?: 0)
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil)
     val asks = isService && askPrice && (sessions ?: 0.0) <= 0
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
@@ -595,14 +658,16 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     com.vitrinapos.ui.components.TrackUnsaved(baseline != null && snapshot != baseline && !saved)
 
     var saving by remember { mutableStateOf(false) }
-    fun save(another: Boolean) {
+    fun save(another: Boolean, belowOk: Boolean = false) {
         showErrors = true
         if (saving) return
-        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || packProblem != null || offerError != null || offerDateError != null) {
-            if (offerError != null || offerDateError != null) offerOpen = true
+        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || packProblem != null || cutError != null) {
+            if (cutError != null) offerOpen = true
             errorTry++
             return
         }
+        // Con la rebaja debajo del costo: se avisa y se pregunta (quien no ve el costo no recibe el aviso).
+        if (belowCost && !belowOk && (app.can(com.vitrinapos.data.Permission.COST_EDIT) || app.can(com.vitrinapos.data.Permission.REPORTS)) && !asks) { belowAsk = another; return }
         saving = true
         scope.launch {
             val newId = try { app.repo.saveProduct(
@@ -625,7 +690,10 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     weigh = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) weigh else com.vitrinapos.data.WeighInfo(),
                     // Con las áreas apagadas no se toca (0 = sin área).
                     areaId = if (app.areasOn()) areaId ?: 0 else null,
-                    offer = if (asks) com.vitrinapos.data.OfferInfo(0, "") else offer,
+                    // Uno u otro: el que no está elegido se guarda vacío (y en el núcleo, guardar uno borra el otro).
+                    offer = if (asks || cutMode != PriceCut.OFFER) com.vitrinapos.data.OfferInfo(0, "") else offer,
+                    discount = if (asks || cutMode != PriceCut.DISCOUNT || discountPct !in 1..com.vitrinapos.data.Offers.MAX_PCT) com.vitrinapos.data.DiscountInfo(0, "")
+                        else com.vitrinapos.data.DiscountInfo(discountPct, discountDay?.toString() ?: ""),
                     askPrice = com.vitrinapos.data.AskPrice(asks, if (asks) askDetail else ""),
                     meat = if (!isService && com.vitrinapos.data.Scale.isWeight(unit)) com.vitrinapos.data.MeatInfo(buyUnit, carcass && trackStock) else com.vitrinapos.data.MeatInfo(),
                 ),
@@ -944,17 +1012,32 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 }
                 ProductTaxSection(taxChoice, { taxChoice = it }, price)
                 if (showOffer) {
-                    val hasOffer = (offerPrice ?: 0) > 0
+                    val hasOffer = cutMode == PriceCut.OFFER && (offerPrice ?: 0) > 0
+                    val hasDiscount = cutMode == PriceCut.DISCOUNT && discountPct in 1..com.vitrinapos.data.Offers.MAX_PCT
+                    // Rebaja del precio: oferta (precio fijo) o descuento (%), nunca los dos.
                     FoldRow(
-                        "Precio de oferta", offerOpen, { offerOpen = !offerOpen }, "oferta-abrir", Icons.Rounded.LocalOffer,
+                        "Rebaja del precio", offerOpen, { offerOpen = !offerOpen }, "oferta-abrir", Icons.Rounded.LocalOffer,
                         trailing = when {
                             offerOpen -> null
                             hasOffer -> Money.format(offerPrice ?: 0, s.currencySymbol) + (offerDay?.let { " · hasta " + com.vitrinapos.data.Offers.input(it) } ?: "")
+                            hasDiscount -> "−$discountPct %" + (price?.let { " · " + Money.format(com.vitrinapos.data.Offers.discounted(it, discountPct), s.currencySymbol) } ?: "") +
+                                (discountDay?.let { " · hasta " + com.vitrinapos.data.Offers.input(it) } ?: "")
                             else -> "Agregar"
                         },
+                        note = "· opcional",
                         modifier = Modifier.bringIntoViewRequester(offerView),
                     ) {
-                        ProductOfferCard(price, offerPrice, { offerPrice = it }, offerUntil, { offerUntil = it }, offerError, offerDateError, framed = false)
+                        PriceCutChoice(cutMode) { cutMode = it }
+                        when (cutMode) {
+                            PriceCut.OFFER -> ProductOfferCard(price, offerPrice, { offerPrice = it }, offerUntil, { offerUntil = it }, offerError, offerDateError, framed = false)
+                            PriceCut.DISCOUNT -> DiscountFields(price, cost.takeIf { costSee }, discountText, { discountText = it }, discountUntil, { discountUntil = it },
+                                discountError, discountDateError)
+                            PriceCut.NONE -> Text("Se vende a su precio normal.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                        }
+                        if (belowCost && costSee && cutPrice != null)
+                            BelowCostNote(com.vitrinapos.data.Offers.belowCostText(cutPrice, cost ?: 0, s.currencySymbol, discountPct.takeIf { cutMode == PriceCut.DISCOUNT }) +
+                                " Vitrina te pregunta antes de guardar.")
+                        PriceCutExplainer()
                     }
                 }
             }
@@ -1091,6 +1174,13 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     }
     }
 
+    // Rebaja debajo del costo: no se impide, se pregunta (Enter no guarda: hay que tocar el botón).
+    belowAsk?.let { another ->
+        if (cutPrice != null) ConfirmDialog("¿Guardar debajo del costo?",
+            com.vitrinapos.data.Offers.belowCostText(cutPrice, cost ?: 0, s.currencySymbol, discountPct.takeIf { cutMode == PriceCut.DISCOUNT }).removePrefix("⚠ ") +
+                " Perderías ${Money.format((cost ?: 0) - cutPrice, s.currencySymbol)} en cada venta.",
+            "Sí, guardar", onConfirm = { save(another, belowOk = true) }, onDismiss = { belowAsk = null })
+    }
     if (confirmDelete && id != null) {
         ConfirmDialog("Eliminar producto", "\"$name\" dejará de aparecer en el catálogo. Las ventas anteriores se conservan.", "Eliminar",
             onConfirm = { scope.launch { app.repo.deleteProduct(id); saved = true; app.unsaved = null; app.toast("Producto eliminado"); app.back() } },
@@ -1441,6 +1531,8 @@ private fun RevealBlock(caption: String?, tag: String, content: @Composable andr
 private fun FoldRow(
     title: String, open: Boolean, onToggle: () -> Unit, tag: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null, trailing: String? = null, modifier: Modifier = Modifier,
+    /** Junto al título, en gris ("· opcional"). */
+    note: String? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val ex = AppTheme.extra
@@ -1451,7 +1543,11 @@ private fun FoldRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (note == null) Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else Text(androidx.compose.ui.text.buildAnnotatedString {
+                    append(title)
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = ex.muted, fontWeight = FontWeight.Normal, fontSize = 13.5.sp)); append(" $note"); pop()
+                }, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (trailing != null) {
                     Spacer(Modifier.width(8.dp))
                     Text(trailing, color = ex.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,

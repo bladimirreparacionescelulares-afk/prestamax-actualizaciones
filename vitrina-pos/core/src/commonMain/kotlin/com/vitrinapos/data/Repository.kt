@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -97,8 +98,8 @@ data class CartLine(
      */
     val areaId: Long? = null,
     /**
-     * Ofertas: el precio normal del producto cuando la línea se vende al precio de oferta (0 = sin oferta). Sale tachado en
-     * el carrito y como "Antes" en el ticket.
+     * Ofertas y descuentos: el precio normal del producto cuando la línea se vende rebajada (0 = sin rebaja). Sale tachado
+     * en el carrito y en el ticket con lo rebajado ("Oferta" o "Descuento 10 %").
      */
     val listPrice: Long = 0,
     /**
@@ -106,8 +107,10 @@ data class CartLine(
      * de la línea en el carrito y en el ticket. Una línea así nunca se junta con otra.
      */
     val detail: String = "",
+    /** Descuento del producto (72): el por ciento con que se rebajó la línea (0 = oferta o sin rebaja; vale con [listPrice]). */
+    val listPct: Int = 0,
 ) {
-    /** Lo que el cliente se ahorra con la oferta en esta línea (0 si no está en oferta o le cambiaron el precio). */
+    /** Lo que el cliente se ahorra con la oferta o el descuento en esta línea (0 si no está rebajada o le cambiaron el precio). */
     val offerSaving: Long get() = if (listPrice > price && price > 0) Math.round((listPrice - price) * qty) else 0
 
     /** Unidades del inventario que lleva la línea. */
@@ -126,7 +129,7 @@ data class CartLine(
         fun of(p: Product, qty: Double = 1.0, serials: List<String> = emptyList(), now: Long = Time.now()) = CartLine(
             productId = p.id, name = p.fullName, code = p.code, qty = qty, price = Offers.effectivePrice(p, now), cost = p.cost,
             taxable = p.taxable == 1L, imagePath = p.imagePath, trackStock = p.trackStock == 1L, service = p.isService == 1L,
-            serials = serials, taxRate = p.taxRate, listPrice = Offers.listPrice(p, now),
+            serials = serials, taxRate = p.taxRate, listPrice = Offers.listPrice(p, now), listPct = Offers.discountPctNow(p, now),
         )
 
         /**
@@ -260,11 +263,19 @@ data class ProductDraft(
     val areaId: Long? = null,
     /** Ofertas: precio de oferta y hasta qué día. null = no se toca (pantallas y equipos anteriores). */
     val offer: OfferInfo? = null,
+    /**
+     * Descuento (72): el por ciento y hasta qué día. null = no se toca (pantallas y equipos anteriores). Uno u otro: si se
+     * guarda una oferta, el descuento se borra, y al revés.
+     */
+    val discount: DiscountInfo? = null,
     /** Servicios: "Precio y costo al vender" y el detalle que se pide. null = no se toca (pantallas y equipos anteriores). */
     val askPrice: AskPrice? = null,
     /** Carnicería: "La compro por" y si es una pieza para despiezar. null = no se toca (pantallas y equipos anteriores). */
     val meat: MeatInfo? = null,
 )
+
+/** Lo que pasó al poner descuento a varios: cuántos cambiaron, a cuántos se les quitó la oferta y los que no (debajo del costo). */
+data class DiscountBatch(val done: Int, val replaced: Int, val skipped: List<String>)
 
 @Serializable
 data class EntryLine(val productId: Long, val qty: Double, val newCost: Long?)
@@ -1138,6 +1149,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         }
                         JsonPrimitive(n)
                     }
+                    is Op.SetProductsDiscount -> productsDiscountLocal(op)
                     is Op.EditProductsBatch -> JsonPrimitive(editSheetLocal(op, now))
                     is Op.AddProductCode -> JsonPrimitive(addCodeLocal(op))
                     is Op.EnsureCodes -> {
@@ -2026,10 +2038,20 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val buy = Scale.norm(m.buyUnit).takeIf { byWeight && !carcass && Scale.isWeight(it) && it != Scale.norm(d.unit) } ?: ""
             db.productQueries.setMeat(buy, if (carcass) 1 else 0, id)
         }
+        // Rebaja del precio: oferta o descuento, nunca los dos (guardar uno borra el otro).
+        val offerOn = (d.offer?.price ?: 0) > 0
+        val discountOn = (d.discount?.pct ?: 0) > 0
+        if (offerOn && discountOn) throw RuleException("Pon una oferta o un descuento, no los dos")
         d.offer?.let { o ->
             Offers.problem(d.price, o)?.let { throw RuleException(it) }
             db.productQueries.setOffer(o.price.coerceAtLeast(0), if (o.price > 0) o.until.trim() else "", id)
         }
+        d.discount?.let { k ->
+            Offers.discountProblem(d.price, k)?.let { throw RuleException(it) }
+            db.productQueries.setDiscount(k.pct.coerceAtLeast(0).toLong(), if (k.pct > 0) k.until.trim() else "", id)
+        }
+        if (offerOn) db.productQueries.setDiscount(0, "", id)
+        if (discountOn) db.productQueries.setOffer(0, "", id)
         d.taxRate?.let { r -> db.productQueries.setTaxRate(if (d.taxable) Itbis.stored(r, settings.value.taxRate) else null, id) }
         d.drug?.let { g ->
             val c = g.controlled.takeIf { it in Controlled.all } ?: ""
@@ -4152,7 +4174,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 val d = op.draft
                 val old = d.id?.let { prod(it) }
                 when {
-                    old == null -> "Creó un producto" to join(d.name.trim(), m(d.price), d.offer?.takeIf { it.price > 0 }?.let { "oferta ${m(it.price)}" })
+                    old == null -> "Creó un producto" to join(d.name.trim(), m(d.price), d.offer?.takeIf { it.price > 0 }?.let { "oferta ${m(it.price)}" },
+                        d.discount?.takeIf { it.pct > 0 }?.let { "descuento ${it.pct} %" })
                     old.price != d.price && old.cost != d.cost -> "Cambió precio y costo" to "${old.fullName}: precio ${m(old.price)} → ${m(d.price)}, costo ${m(old.cost)} → ${m(d.cost)}"
                     old.price != d.price -> "Cambió el precio" to "${old.fullName}: ${m(old.price)} → ${m(d.price)}"
                     old.cost != d.cost -> "Cambió el costo" to "${old.fullName}: ${m(old.cost)} → ${m(d.cost)}"
@@ -4160,7 +4183,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     d.offer != null && (d.offer.price != old.offerPrice || (d.offer.price > 0 && d.offer.until.trim() != old.offerUntil)) ->
                         if (d.offer.price > 0) "Puso una oferta" to join(old.fullName, "${m(old.price)} → ${m(d.offer.price)}",
                             Offers.day(d.offer.until)?.let { "hasta el ${Offers.dayText(it)}" } ?: "sin fecha")
+                        else if ((d.discount?.pct ?: 0) > 0) "Puso un descuento" to join(old.fullName, "${d.discount!!.pct} %: ${m(old.price)} → ${m(Offers.discounted(d.price, d.discount.pct))}",
+                            Offers.day(d.discount.until)?.let { "hasta el ${Offers.dayText(it)}" } ?: "sin fecha", "quitó la oferta")
                         else "Quitó la oferta" to old.fullName
+                    d.discount != null && (d.discount.pct.toLong() != old.discountPct || (d.discount.pct > 0 && d.discount.until.trim() != old.discountUntil)) ->
+                        if (d.discount.pct > 0) "Puso un descuento" to join(old.fullName, "${d.discount.pct} %: ${m(old.price)} → ${m(Offers.discounted(d.price, d.discount.pct))}",
+                            Offers.day(d.discount.until)?.let { "hasta el ${Offers.dayText(it)}" } ?: "sin fecha")
+                        else "Quitó el descuento" to old.fullName
                     else -> null
                 }
             }
@@ -4187,6 +4216,14 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         c(op.items.count { it.stock != null }, "existencia", "existencias")).joinToString(", ").ifBlank { null },
                     op.items.singleOrNull()?.let { ch -> prod(ch.id)?.let { p -> ch.price?.let { "${p.fullName}: ${m(p.price)} → ${m(it)}" } ?: p.fullName } },
                     if (op.items.any { it.stock != null }) "motivo: ${op.reason}" else null)
+            }
+            is Op.SetProductsDiscount -> {
+                val plan = Offers.plan(op.ids.distinct().mapNotNull { prod(it)?.takeIf { p -> p.active == 1L } }, op.pct)
+                fun n(k: Int) = "$k ${if (k == 1) "producto" else "productos"}"
+                if (op.pct > 0) "Puso descuento" to join("${op.pct} % a ${n(plan.apply.size)}", Offers.day(op.until)?.let { "hasta el ${Offers.dayText(it)}" } ?: "sin fecha",
+                    plan.withOffer.size.takeIf { it > 0 }?.let { "quitó $it ${if (it == 1) "oferta" else "ofertas"}" },
+                    plan.belowCost.takeIf { it.isNotEmpty() }?.let { b -> "no a ${b.joinToString(", ") { it.fullName }} (debajo del costo)" })
+                else "Quitó el descuento" to n(plan.apply.size)
             }
             is Op.SetProductsTax -> "Cambió el ITBIS" to "${op.ids.size} productos a ${if (op.taxable) Itbis.label(op.rate ?: currentSettings().taxRate) else "Exento"}"
             is Op.AdjustStock -> prod(op.productId)?.let { "Ajustó existencias" to join("${it.fullName}: ${it.stock.fmtQty()} → ${op.newStock.fmtQty()}", op.note) }
@@ -5771,8 +5808,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 Itbis.used(l.taxable, l.taxRate, rate))
             val itemId = lastRowId()
             areasOfLines[li]?.let { db.areaQueries.setItemArea(it, itemId) }
-            // Ofertas: el precio normal queda en la línea (el ticket reimpreso dice "Antes").
-            if (l.listPrice > l.price && l.price > 0) db.saleQueries.setItemListPrice(l.listPrice, itemId)
+            // Ofertas y descuentos: el precio normal queda en la línea (y el por ciento del descuento) para reimprimir el ticket.
+            if (l.listPrice > l.price && l.price > 0) {
+                db.saleQueries.setItemListPrice(l.listPrice, itemId)
+                if (l.listPct in 1..Offers.MAX_PCT) db.saleQueries.setItemListPct(l.listPct.toLong(), itemId)
+            }
             // Servicios con precio y costo al vender: el detalle que se escribió ("Samsung A15 · 356789…").
             SaleDetail.clean(l.detail).takeIf { it.isNotEmpty() }?.let { db.saleQueries.setItemDetail(it, itemId) }
             if (l.productId != null && l.trackStock) {
@@ -5926,6 +5966,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "areaId" to (offAreas[i]?.let { JsonPrimitive(it) } ?: JsonNull),
                         "listPrice" to JsonPrimitive(if (l.listPrice > l.price && l.price > 0) l.listPrice else 0),
                         "detail" to JsonPrimitive(SaleDetail.clean(l.detail)),
+                        "listPct" to JsonPrimitive(if (l.listPrice > l.price && l.price > 0 && l.listPct in 1..Offers.MAX_PCT) l.listPct else 0),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.
@@ -6464,6 +6505,36 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             runCatching { Op.json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ImportUndo.serializer()), r.undo) }.getOrDefault(emptyList())
                 .filter { it.created }.map { it.id }
         }.toSet()
+    }
+
+    /**
+     * Poner descuento a varios productos: [pct] por ciento (0 = quitar el descuento) hasta [until] ("2026-12-31"; vacío =
+     * sin fecha). Los que tienen oferta la pierden; los que quedarían debajo del costo no se tocan (salen en el resultado).
+     */
+    suspend fun setProductsDiscount(ids: List<Long>, pct: Int, until: String = ""): DiscountBatch {
+        if (ids.isEmpty()) return DiscountBatch(0, 0, emptyList())
+        val res = run(Op.SetProductsDiscount(ids.distinct(), pct, until.trim(), userName))
+        (res as? JsonObject)?.let { o ->
+            return DiscountBatch(o["done"]?.jsonPrimitive?.intOrNull ?: 0, o["replaced"]?.jsonPrimitive?.intOrNull ?: 0,
+                (o["skipped"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList())
+        }
+        // Guardado en la cola (sin internet): lo que va a pasar según los productos de este equipo.
+        val plan = Offers.plan(products.value.filter { it.id in ids.toSet() }, pct)
+        return DiscountBatch(plan.apply.size, plan.withOffer.size, plan.belowCost.map { it.fullName })
+    }
+
+    /** Poner descuento a varios (dentro de la transacción). Devuelve cuántos cambió, a cuántos se les quitó la oferta y los que no (debajo del costo). */
+    private fun productsDiscountLocal(op: Op.SetProductsDiscount): JsonElement {
+        if (op.pct < 0 || op.pct > Offers.MAX_PCT) throw RuleException("El descuento va de 1 a ${Offers.MAX_PCT} %")
+        if (op.pct > 0 && op.until.isNotBlank() && Offers.day(op.until) == null) throw RuleException("La fecha del descuento no es válida")
+        val list = op.ids.distinct().mapNotNull { db.productQueries.selectById(it).executeAsOneOrNull()?.takeIf { p -> p.active == 1L } }
+        val plan = Offers.plan(list, op.pct)
+        for (p in plan.apply) {
+            db.productQueries.setDiscount(op.pct.toLong(), if (op.pct > 0) op.until.trim() else "", p.id)
+            if (op.pct > 0 && (p.offerPrice > 0 || p.offerUntil.isNotEmpty())) db.productQueries.setOffer(0, "", p.id)
+        }
+        return JsonObject(mapOf("done" to JsonPrimitive(plan.apply.size), "replaced" to JsonPrimitive(plan.withOffer.size),
+            "skipped" to JsonArray(plan.belowCost.map { JsonPrimitive(it.fullName) })))
     }
 
     /** Cambia el ITBIS de varios productos (exento, 18 % o 16 %). Devuelve cuántos cambió. */

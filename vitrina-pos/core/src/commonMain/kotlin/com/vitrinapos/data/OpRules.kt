@@ -25,7 +25,7 @@ object OpRules {
         // Archivar un cliente es como borrarlo (sale de las listas): "Borrar registros". Recuperarlo, de quien registra clientes.
         is Op.SetClientArchived -> if (op.archived) listOf(Permission.DELETE_RECORDS) else listOf(Permission.CLIENTS, Permission.DELETE_RECORDS)
         is Op.EnsureCodes -> listOf(Permission.LABELS, Permission.CATALOG_EDIT)
-        is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductPrices, is Op.SetProductPhotos -> listOf(Permission.CATALOG_EDIT)
+        is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductsDiscount, is Op.SetProductPrices, is Op.SetProductPhotos -> listOf(Permission.CATALOG_EDIT)
         // Editar en hoja: cada parte con su permiso (los productos, las existencias y el costo; ver deny).
         is Op.EditProductsBatch -> listOf(Permission.CATALOG_EDIT, Permission.ADJUST_STOCK)
         is Op.ImportProducts, is Op.UndoImport -> listOf(Permission.CATALOG_EDIT)
@@ -207,6 +207,7 @@ object OpRules {
             is Op.AddProductCode -> op.copy(user = name)
             is Op.DeleteProduct -> op.copy(user = name)
             is Op.SetProductsTax -> op.copy(user = name)
+            is Op.SetProductsDiscount -> op.copy(user = name)
             is Op.EditProductsBatch -> op.copy(user = name)
             is Op.SetProductPrices -> op.copy(user = name)
             is Op.SetProductPhotos -> op.copy(user = name)

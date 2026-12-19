@@ -57,7 +57,7 @@ object AskPrices {
 
     /** La línea del carrito: siempre nueva (no se junta con otra), con lo que se escribió. */
     fun line(p: Product, price: Long, cost: Long, detail: String): CartLine =
-        CartLine.of(p).copy(price = price, cost = cost, listPrice = 0, detail = SaleDetail.clean(detail))
+        CartLine.of(p).copy(price = price, cost = cost, listPrice = 0, listPct = 0, detail = SaleDetail.clean(detail))
 }
 
 /** El detalle de una línea vendida ("Samsung A15 · 356789101234567"). */

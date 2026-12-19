@@ -236,6 +236,8 @@ class FichaProductoShots {
         start(d.g) { it.open(Screen.ProductForm(d.aceite)) }
         waitTag("oferta-abrir")
         tap("oferta-abrir")
+        waitTag("rebaja-oferta")
+        tap("rebaja-oferta")
         waitTag("oferta-precio")
         onNodeWithTag("oferta-precio").performTextInput("300")
         settle()

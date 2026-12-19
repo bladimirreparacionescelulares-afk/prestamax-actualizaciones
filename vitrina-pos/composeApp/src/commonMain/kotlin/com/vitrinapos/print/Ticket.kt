@@ -425,22 +425,25 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             fun itemName(it: SaleItem) = if (markExempt && it.taxable == 0L) "${it.name} (E)" else it.name
             // Venta por peso: la cantidad con sus 3 decimales y la unidad.
             fun weightUnit(it: SaleItem) = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }
-            fun byWeight(it: SaleItem) = weightUnit(it)?.let { u -> "${com.vitrinapos.data.Scale.fmt3(it.qty)} $u x ${Money.plain(it.price)}/$u" }
+            // Ofertas y descuentos: el artículo va con el precio normal y debajo lo rebajado ("Descuento 10 %  -50.00" u "Oferta").
+            fun cutOf(it: SaleItem) = if (it.listPrice > it.price && it.price > 0) Math.round((it.listPrice - it.price) * it.qty) else 0L
+            fun unitOf(it: SaleItem) = if (cutOf(it) > 0) it.listPrice else it.price
+            fun byWeight(it: SaleItem) = weightUnit(it)?.let { u -> "${com.vitrinapos.data.Scale.fmt3(it.qty)} $u x ${Money.plain(unitOf(it))}/$u" }
             if (modern) { t.blank(); t.band("ARTÍCULOS", Align.Left) } else if (d != Design.ELEGANT) t.rule()
             // 80 mm: columnas CANT · DESCRIPCIÓN · IMPORTE. Las columnas se ensanchan si una cantidad (1.255 lb) o un importe
             // grande no caben, para no cortar ningún número.
-            fun amountOf(it: SaleItem) = Money.plain(Math.round(it.qty * it.price)) + mark(it)
-            // Ofertas: debajo de cada artículo en oferta, el precio de antes ("Antes 200.00 · oferta").
-            fun before(it: SaleItem) = if (it.listPrice > it.price && it.price > 0) "Antes ${Money.plain(it.listPrice)} · oferta" else null
+            fun amountOf(it: SaleItem) = Money.plain(Math.round(it.qty * it.price) + cutOf(it)) + mark(it)
             // Servicios con precio y costo al vender: el detalle debajo ("Samsung A15 · IMEI …4567"; el IMEI con sus 4 últimos).
             fun detailOf(it: SaleItem) = com.vitrinapos.data.SaleDetail.mask(it.detail).ifBlank { null }
             // Lo de debajo de cada artículo (oferta, detalle e IMEI), con sangría.
             fun extras(it: SaleItem, ind: Int) {
-                before(it)?.let { b -> t.indented(ind, b) }
+                cutOf(it).takeIf { c -> c > 0 }?.let { c ->
+                    t.pair(" ".repeat(ind) + (if (it.listPct in 1..100) "Descuento ${it.listPct} %" else "Oferta"), "-" + Money.plain(c) + (if (mixed) "  " else ""))
+                }
                 detailOf(it)?.let { x -> t.indented(ind, x) }
                 it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(ind, "IMEI: ${sn.trim()}") }
             }
-            fun qtyLine(it: SaleItem) = byWeight(it) ?: "${it.qty.fmtQty()} x ${Money.plain(it.price)}"
+            fun qtyLine(it: SaleItem) = byWeight(it) ?: "${it.qty.fmtQty()} x ${Money.plain(unitOf(it))}"
             val qtyW = (items.maxOfOrNull { it.qty.fmtQty().length } ?: 0).coerceAtLeast(4)
             val amountW = (items.maxOfOrNull { amountOf(it).length } ?: 0).coerceAtLeast(if (mixed) 14 else 12)
             val nameW = t.width - qtyW - 2 - amountW
@@ -454,7 +457,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                         val names = wrap(itemName(it), nameW)
                         t.raw(it.qty.fmtQty().padStart(qtyW) + "  " + names.first().padEnd(nameW) + amountOf(it).padStart(amountW))
                         names.drop(1).forEach { n -> t.raw(pad + n) }
-                        val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(it.price)} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
+                        val detail = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it) ?: "${Money.plain(unitOf(it))} c/u".takeIf { _ -> it.qty != 1.0 || it.code.isNotBlank() })
                         if (detail.isNotEmpty()) t.indented(qtyW + 2, detail.joinToString(" · "))
                         extras(it, qtyW + 2)
                     }
@@ -504,8 +507,9 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 if (diff != 0L) byRate.maxByOrNull { it.value }?.key?.let { k -> byRate[k] = byRate.getValue(k) + diff }
                 totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, byRate, calc.exempt)
             } else totals(t, s, sale.gross, sale.discount, sale.tax, sale.total, sale.taxIncluded == 1L, rate = items.firstOrNull()?.let(::rateOf)?.takeIf { it > 0 })
-            // Ofertas: lo que se ahorró el cliente con todas las ofertas de la venta ("Con ahorro": en una franja negra).
-            val saved = items.sumOf { if (it.listPrice > it.price && it.price > 0) Math.round((it.listPrice - it.price) * it.qty) else 0L }
+            // Ofertas y descuentos: lo que se ahorró el cliente con todas las rebajas de la venta ("Con ahorro": en una franja negra).
+            // El descuento de la venta (el de todo el carrito) ya sale en los totales: aquí no se suma.
+            val saved = items.sumOf(::cutOf)
             if (saved > 0) {
                 if (d == Design.SAVINGS) t.band("Ahorraste ${Money.format(saved, s.currencySymbol)}")
                 else if (d == Design.ELEGANT) t.center("Ahorraste ${Money.format(saved, s.currencySymbol)}", Style.Bold)
@@ -621,7 +625,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             val rate = s.taxRate
             fun item(id: Long, name: String, qty: Double, price: Long, list: Long = 0) = SaleItem(
                 id = id, saleId = 0, productId = null, name = name, code = "", qty = qty, price = price, cost = 0, taxable = 1, serials = "",
-                packQty = 1.0, taxRate = null, areaId = null, listPrice = list, detail = "",
+                packQty = 1.0, taxRate = null, areaId = null, listPrice = list, detail = "", listPct = 0L,
             )
             val items = listOf(
                 item(1, "Copia a Color", 1.0, 1_500),

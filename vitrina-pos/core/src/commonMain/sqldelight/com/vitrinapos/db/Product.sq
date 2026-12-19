@@ -60,7 +60,10 @@ CREATE TABLE product (
   askDetail TEXT NOT NULL DEFAULT '',
   -- Carnicería (66): "La compro por" (vacío = igual que la unidad de venta) y si es una pieza para despiezar.
   buyUnit TEXT NOT NULL DEFAULT '',
-  carcass INTEGER NOT NULL DEFAULT 0
+  carcass INTEGER NOT NULL DEFAULT 0,
+  -- Descuento (72): el por ciento entero (0 = sin descuento) y el último día ("2026-12-31"; vacío = sin fecha). Nunca junto con la oferta.
+  discountPct INTEGER NOT NULL DEFAULT 0,
+  discountUntil TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX product_code ON product(code);
@@ -88,6 +91,9 @@ UPDATE product SET askPrice = ?, askDetail = ? WHERE id = ?;
 
 setOffer:
 UPDATE product SET offerPrice = ?, offerUntil = ? WHERE id = ?;
+
+setDiscount:
+UPDATE product SET discountPct = ?, discountUntil = ? WHERE id = ?;
 
 setMeat:
 UPDATE product SET buyUnit = ?, carcass = ? WHERE id = ?;

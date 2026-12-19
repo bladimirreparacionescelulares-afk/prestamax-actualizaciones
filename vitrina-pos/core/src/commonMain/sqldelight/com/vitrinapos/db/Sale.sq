@@ -60,7 +60,9 @@ CREATE TABLE saleItem (
   -- Ofertas (64): el precio normal cuando se vendió en oferta (0 = sin oferta).
   listPrice INTEGER NOT NULL DEFAULT 0,
   -- Servicios con precio y costo al vender (65): el detalle que se escribió ("Samsung A15 · 356789…").
-  detail TEXT NOT NULL DEFAULT ''
+  detail TEXT NOT NULL DEFAULT '',
+  -- Descuento del producto (72): el por ciento con que se vendió (0 = oferta o sin rebaja; vale con listPrice).
+  listPct INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX saleItem_sale ON saleItem(saleId);
@@ -168,6 +170,9 @@ WHERE saleItem.productId = ? AND sale.status = 'OK' ORDER BY sale.createdAt DESC
 
 setItemListPrice:
 UPDATE saleItem SET listPrice = ? WHERE id = ?;
+
+setItemListPct:
+UPDATE saleItem SET listPct = ? WHERE id = ?;
 
 setInsured:
 UPDATE sale SET insured = ? WHERE id = ?;

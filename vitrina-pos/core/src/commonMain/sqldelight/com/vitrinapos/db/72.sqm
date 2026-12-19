@@ -1,0 +1,8 @@
+-- Descuento de productos (72): un por ciento que se queda en el producto hasta que lo quiten (o hasta un día), aparte de la
+-- oferta. Uno u otro, nunca los dos: al guardar uno se borra el otro. Todo con valores por defecto: lo de antes se lee igual.
+-- discountPct: el por ciento entero (10 = 10 %; 0 = sin descuento, de 1 a 90). discountUntil: el último día ("2026-12-31"; vacío = sin fecha).
+ALTER TABLE product ADD COLUMN discountPct INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE product ADD COLUMN discountUntil TEXT NOT NULL DEFAULT '';
+-- En cada línea vendida con el descuento del producto: el por ciento (0 = oferta o sin rebaja). Con listPrice, el ticket
+-- reimpreso dice "Descuento 10 %" en vez de "Oferta".
+ALTER TABLE saleItem ADD COLUMN listPct INTEGER NOT NULL DEFAULT 0;

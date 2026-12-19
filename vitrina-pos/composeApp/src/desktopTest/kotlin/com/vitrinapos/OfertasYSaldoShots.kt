@@ -127,10 +127,13 @@ class OfertasYSaldoShots {
         val g = graph("oferta-ficha")
         val leche = g.repo.products.value.first { it.name == "Leche Rica 1 L" }
         start(g) { it.open(Screen.ProductForm(id = leche.id)) }
-        // Sin oferta, "Precio de oferta · Agregar" está plegado: se abre al tocarlo.
+        // Sin oferta, "Rebaja del precio · Agregar" está plegado: se abre al tocarlo.
         waitTag("oferta-abrir")
         assertTrue(!has(hasTestTag("oferta-precio")))
         onNodeWithTag("oferta-abrir").performScrollTo().performClick(); settle()
+        // "Rebaja del precio": sin rebaja hasta elegir "Precio de oferta (RD$)".
+        waitTag("rebaja-oferta"); assertTrue(!has(hasTestTag("oferta-precio")))
+        onNodeWithTag("rebaja-oferta").performClick(); settle()
         waitTag("oferta-precio")
         onNodeWithTag("oferta-precio").performScrollTo().performTextInput("95")
         val until = Time.local(Time.now()).date.plus(6, DateTimeUnit.DAY)
@@ -151,10 +154,13 @@ class OfertasYSaldoShots {
         val g = graph("oferta-mayor")
         val leche = g.repo.products.value.first { it.name == "Leche Rica 1 L" }
         start(g) { it.open(Screen.ProductForm(id = leche.id)) }
-        // Sin oferta, "Precio de oferta · Agregar" está plegado: se abre al tocarlo.
+        // Sin oferta, "Rebaja del precio · Agregar" está plegado: se abre al tocarlo.
         waitTag("oferta-abrir")
         assertTrue(!has(hasTestTag("oferta-precio")))
         onNodeWithTag("oferta-abrir").performScrollTo().performClick(); settle()
+        // "Rebaja del precio": sin rebaja hasta elegir "Precio de oferta (RD$)".
+        waitTag("rebaja-oferta"); assertTrue(!has(hasTestTag("oferta-precio")))
+        onNodeWithTag("rebaja-oferta").performClick(); settle()
         waitTag("oferta-precio")
         onNodeWithTag("oferta-precio").performScrollTo().performTextInput("120")
         waitText("Debe ser menor que el precio normal")
@@ -293,7 +299,8 @@ class OfertasYSaldoShots {
             val s = r.settings.value.copy(paperWidthMm = mm, ticketDesign = design)
             val t = Ticket.forSale(s, sale, items, credits = credits)
             val text = t.preview()
-            assertTrue("Antes 200.00 · oferta" in text, text)
+            // El artículo con su precio normal y debajo lo rebajado con la oferta.
+            assertTrue(Regex("Oferta +-35\\.00").containsMatchIn(text) && "200.00" in text, text)
             assertTrue(Regex("Ahorraste +35\\.00").containsMatchIn(text), text)
             assertTrue("Pagado con saldo a favor" in text && "Saldo a favor restante" in text, text)
             assertTrue("Cambio a saldo a favor" in text, text)

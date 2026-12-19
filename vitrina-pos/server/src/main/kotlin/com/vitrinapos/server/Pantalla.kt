@@ -242,8 +242,8 @@ class PantallaTv(private val s: VitrinaServer) {
         fun total(p: com.vitrinapos.db.Product, price: Long) = Totals.compute(listOf(LineInput(1.0, price, p.taxable == 1L, p.taxRate)), 0, st.taxRate, st.pricesIncludeTax).total
         fun photoOf(p: com.vitrinapos.db.Product) = p.imagePath?.let { b.repo.imageFile(it) }?.let { "$base/foto/${it.name}$q" }.orEmpty()
         fun offerOf(p: com.vitrinapos.db.Product): TvOffer {
-            // Con precio de oferta: el de la oferta y el normal tachado; si no, la oferta por cantidad que le convenga al cliente.
-            val (price, was) = if (com.vitrinapos.data.Offers.active(p)) CustomerTv.priceText(total(p, p.offerPrice), st.currencySymbol, freeWord = false) to
+            // Con precio de oferta o descuento: el rebajado y el normal tachado; si no, la oferta por cantidad que le convenga al cliente.
+            val (price, was) = if (com.vitrinapos.data.Offers.active(p)) CustomerTv.priceText(total(p, com.vitrinapos.data.Offers.effectivePrice(p)), st.currencySymbol, freeWord = false) to
                 CustomerTv.priceText(total(p, p.price), st.currencySymbol, freeWord = false)
             else CustomerTv.offerPrice(total(p, p.price), Packs.deals(p).map { it.qty to total(p, it.price) }, st.currencySymbol)
             return TvOffer(p.fullName.take(60), price, photoOf(p), was, if (pharmacy) "" else CustomerTv.emojiFor(p.fullName),
@@ -272,7 +272,7 @@ class PantallaTv(private val s: VitrinaServer) {
             TvPrice(p.fullName.take(40), CustomerTv.priceText(unit, st.currencySymbol, freeWord = false), note.take(40), photoOf(p), CustomerTv.emojiFor(p.fullName),
                 (offersOn && pid in offerIds) || onOffer, p.categoryId?.let(catName::get).orEmpty().take(40),
                 was = if (onOffer) CustomerTv.priceText(total(p, p.price), st.currencySymbol, freeWord = false) else "",
-                badge = if (onOffer) "OFERTA −${com.vitrinapos.data.Offers.pct(p.price, p.offerPrice)} %" else "")
+                badge = if (onOffer) com.vitrinapos.data.Offers.badge(p).uppercase() else "")
         }
         val cart = if (pharmacy) st.tvLiveCart && liveOn else liveOn && (CustomerTv.Card.LIVE in on || CustomerTv.Card.SCALE in on)
         val data = TvData(

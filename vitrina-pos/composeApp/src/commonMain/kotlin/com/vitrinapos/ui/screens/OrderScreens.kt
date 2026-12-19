@@ -188,7 +188,7 @@ fun OrderNewScreen() {
         if (line == null) edit = null
         else LineEditDialog(line, canChangePrice = app.can(Permission.CHANGE_PRICES), onDismiss = { edit = null }, onSave = { qty, price ->
             edit = null
-            if (qty <= 0) app.cart.removeAt(i) else { app.cart[i] = line.copy(price = price, listPrice = if (price == line.price) line.listPrice else 0); app.setLineQty(i, qty) }
+            if (qty <= 0) app.cart.removeAt(i) else { app.cart[i] = line.copy(price = price, listPrice = if (price == line.price) line.listPrice else 0, listPct = if (price == line.price) line.listPct else 0); app.setLineQty(i, qty) }
         })
     }
 }

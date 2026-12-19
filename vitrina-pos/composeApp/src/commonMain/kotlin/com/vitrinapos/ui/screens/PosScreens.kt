@@ -591,8 +591,8 @@ fun ProductTile(p: Product, inCart: Double, onAdd: () -> Unit, onEdit: () -> Uni
 }
 
 /**
- * El precio de un producto en Vender. En oferta: el precio de antes tachado y el de la oferta en naranja; el de la oferta
- * nunca se corta (si no cabe, se acorta el de antes).
+ * El precio de un producto en Vender. En oferta: el precio de antes tachado y el de la oferta en naranja; con descuento,
+ * el rebajado en rojo. El rebajado nunca se corta (si no cabe, se acorta el de antes).
  */
 @Composable
 fun ProductPrice(p: Product, size: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier) {
@@ -607,15 +607,17 @@ fun ProductPrice(p: Product, size: androidx.compose.ui.unit.TextUnit, modifier: 
             style = androidx.compose.ui.text.TextStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough),
             modifier = Modifier.weight(1f, fill = false))
         Spacer(Modifier.width(5.dp))
-        Text(com.vitrinapos.data.Money.whole(p.offerPrice, sym), fontWeight = FontWeight.ExtraBold, fontSize = size, color = AppTheme.extra.cta, maxLines = 1, softWrap = false)
+        Text(com.vitrinapos.data.Money.whole(com.vitrinapos.data.Offers.effectivePrice(p), sym), fontWeight = FontWeight.ExtraBold, fontSize = size,
+            color = if (com.vitrinapos.data.Offers.discountActive(p)) AppTheme.extra.danger else AppTheme.extra.cta, maxLines = 1, softWrap = false)
     }
 }
 
-/** El letrero naranja "Oferta −17 %" de un producto en oferta. */
+/** El letrero de un producto rebajado: naranja "Oferta −17 %" con oferta, rojo "−10 %" con descuento. */
 @Composable
 fun OfferBadge(p: Product, modifier: Modifier = Modifier) {
-    Text("Oferta −${com.vitrinapos.data.Offers.pct(p.price, p.offerPrice)} %", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
-        modifier = modifier.clip(RoundedCornerShape(50)).background(AppTheme.extra.cta).padding(horizontal = 8.dp, vertical = 2.dp))
+    val discount = com.vitrinapos.data.Offers.discountActive(p)
+    Text(com.vitrinapos.data.Offers.badge(p), color = Color.White, fontSize = if (discount) 12.sp else 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(if (discount) AppTheme.extra.danger else AppTheme.extra.cta).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
 /** Botón para ver los productos de Vender en cuadrícula (con fotos) o en lista (más a la vista). Se guarda en este equipo. */
@@ -883,7 +885,9 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
                 androidx.compose.ui.text.buildAnnotatedString {
                     withStyle(androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { append(Money.format(line.listPrice, s.currencySymbol)) }
                     append(" ")
-                    withStyle(androidx.compose.ui.text.SpanStyle(color = AppTheme.extra.cta, fontWeight = FontWeight.Bold)) { append(Money.format(line.price, s.currencySymbol) + " oferta") }
+                    // Con descuento del producto, en rojo con su por ciento.
+                    if (line.listPct > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = AppTheme.extra.danger, fontWeight = FontWeight.Bold)) { append(Money.format(line.price, s.currencySymbol) + " −${line.listPct} %") }
+                    else withStyle(androidx.compose.ui.text.SpanStyle(color = AppTheme.extra.cta, fontWeight = FontWeight.Bold)) { append(Money.format(line.price, s.currencySymbol) + " oferta") }
                     append(" · ${Money.format(line.amount, s.currencySymbol)}")
                 },
                 fontSize = 12.sp, color = AppTheme.extra.muted,
@@ -916,7 +920,7 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
         if (qty <= 0) { app.setLineQty(index, 0.0); return }
         // Con otro precio, la oferta o la funda que puso el carrito queda fija (ya no se vuelve a repartir).
         // Un precio puesto a mano ya no es "la oferta": el ticket no dice "Antes".
-        if (index in app.cart.indices) { app.cart[index] = line.copy(price = price, deal = line.deal && price == line.price, listPrice = if (price == line.price) line.listPrice else 0); app.setLineQty(index, qty) }
+        if (index in app.cart.indices) { app.cart[index] = line.copy(price = price, deal = line.deal && price == line.price, listPrice = if (price == line.price) line.listPrice else 0, listPct = if (price == line.price) line.listPct else 0); app.setLineQty(index, qty) }
     }
     // Vender y cobrar en caja: los precios del pedido los cambia la caja según la regla (Sí, Con PIN o No).
     val orderRule = if (app.cartOrderId != null) s.orderPrices else null

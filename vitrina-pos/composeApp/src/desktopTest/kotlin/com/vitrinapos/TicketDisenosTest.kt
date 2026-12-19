@@ -56,7 +56,7 @@ class TicketDisenosTest {
             }
             val text = t.preview()
             // El contenido es el mismo en todos: artículos, total, pago, cambio y la oferta.
-            listOf("Copia a Color", "Funda Samsung A15", "Cargador tipo C", "915.00", "1,000.00", "85.00", "Antes 400.00").forEach {
+            listOf("Copia a Color", "Funda Samsung A15", "Cargador tipo C", "915.00", "1,000.00", "85.00", "400.00", "Oferta", "-50.00").forEach {
                 assertTrue(it in text, "Falta \"$it\" ($where):\n$text")
             }
             assertTrue("ITBIS" in text, "Falta el ITBIS ($where)")
