@@ -247,6 +247,8 @@ object RowCodec {
             "problem" to S, "conditionText" to S, "accessories" to S, "photos" to S, "estimate" to L, "deposit" to L, "diagnosisFee" to L,
             "estimatedAt" to L, "technician" to S, "status" to S, "notes" to S, "receivedBy" to S, "total" to L, "warrantyDays" to L,
             "deliveredAt" to L, "saleId" to L, "createdAt" to L, "updatedAt" to L, "branchId" to L, "labor" to L,
+            // Reingreso (70): la orden de la que volvió y por qué.
+            "prevId" to L, "returnKind" to S,
         ),
         // Piezas y servicios de cada orden del taller (65).
         t("repairLine", "id" to L, "repairId" to L, "productId" to L, "kind" to S, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L,

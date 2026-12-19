@@ -65,7 +65,7 @@ class TicketAnchoTest {
         "Batería mala (realizar cambio), la pantalla parpadea al subir el brillo y el altavoz superior se escucha muy bajo en llamadas",
         "Pantalla=mal;Tapa trasera rayada en la esquina=mal;Enciende=ok;Sin humedad=ok;Táctil=ok;Carga=ok;Cámara=ok;Audio=ok;Botones=ok;Señal / Wi-Fi=ok;Face ID=ok",
         "SIM,Funda de silicona transparente,Protector de pantalla,Cargador original", "",
-        123_456_789, 2_500_000, 1_500_000, now + 6 * 86_400_000L, longTech, deviceStatus, "", longTech, 0, 30, now, null, now - 86_400_000L, now, 1L, null,
+        123_456_789, 2_500_000, 1_500_000, now + 6 * 86_400_000L, longTech, deviceStatus, "", longTech, 0, 30, now, null, now - 86_400_000L, now, 1L, null, null, "",
     )
 
     private fun ecf(type: Long, env: String = "CERT") = EcfDoc(

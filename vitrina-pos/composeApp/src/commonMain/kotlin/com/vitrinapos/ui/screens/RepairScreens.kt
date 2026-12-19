@@ -363,6 +363,8 @@ fun RepairRow(r: RepairOrder, onClick: () -> Unit) {
                 Text("${r.clientName} · ${r.problem}", fontSize = 13.sp, color = AppTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RepairStatusPill(r.status)
+                    // Reingreso: "↻ Volvió" o "🛡️ Garantía".
+                    if (r.returnKind.isNotBlank()) { Spacer(Modifier.width(6.dp)); ReturnChip(r.returnKind) }
                     Spacer(Modifier.width(8.dp))
                     Text(r.code, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppTheme.extra.muted)
                 }
@@ -384,17 +386,24 @@ object RepairReceivePreview {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
+fun RepairReceiveScreen(editId: Long?, reentryOf: Long? = null, returnKind: String = "") {
     val app = LocalAppState.current
     val s = app.settings
     val scope = rememberSafeScope()
     val clients by app.repo.clients.collectAsState()
     val users by app.repo.users.collectAsState()
     val measurer = rememberTextMeasurer()
-    val preview = RepairReceivePreview.draft?.takeIf { editId == null && warrantyOf == null }
+    val preview = RepairReceivePreview.draft?.takeIf { editId == null && reentryOf == null }
     var step by remember { mutableIntStateOf(if (preview != null) RepairReceivePreview.step else 0) }
     var d by remember { mutableStateOf(preview ?: RepairDraft(diagnosisFee = s.repairDiagnosisFee, warrantyDays = s.repairWarrantyDays, technician = "")) }
-    var loaded by remember { mutableStateOf(editId == null && warrantyOf == null) }
+    var loaded by remember { mutableStateOf(editId == null && reentryOf == null) }
+    // Reingreso (70): la orden de la que vuelve, por qué y si llega igual que la vez pasada. "Cambiar" abre los campos.
+    var prev by remember { mutableStateOf<RepairOrder?>(null) }
+    val kind = com.vitrinapos.data.RepairReturns.clean(returnKind).ifEmpty { com.vitrinapos.data.RepairReturns.NEW }
+    var sameArrival by remember { mutableStateOf(true) }
+    var editClient by remember { mutableStateOf(false) }
+    var editDevice by remember { mutableStateOf(false) }
+    var historyOf by remember { mutableStateOf<List<RepairOrder>?>(null) }
     var depositMethod by remember { mutableStateOf(RepairReceivePreview.depositMethod?.takeIf { preview != null } ?: PaymentMethods.CASH) }
     // "Ya está en la caja": el día en que el cliente dejó el abono (hoy, si no se cambia).
     var leftOnText by remember { mutableStateOf(RepairReceivePreview.leftOn?.takeIf { preview != null } ?: Time.date(Time.now())) }
@@ -437,15 +446,16 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
             etaDays = null
             loaded = true
         }
-        // Reingreso por garantía: mismos datos del equipo, sin costo.
-        if (editId == null && warrantyOf != null) app.repo.repairById(warrantyOf)?.let { r ->
-            d = d.copy(
-                clientId = r.clientId, clientName = r.clientName, clientEmail = r.clientEmail, deviceType = r.deviceType,
-                brand = r.brand, model = r.model, serial = r.serial, color = r.color, unlockType = r.unlockType, unlockCode = r.unlockCode,
-                problem = "Garantía de ${r.code}: ", estimate = 0, diagnosisFee = 0, technician = r.technician, clientPhone = phoneInput(r.clientPhone),
-                notes = "Reingreso por garantía de ${r.code} (entregado el ${r.deliveredAt?.let { Time.date(it) } ?: "-"})",
-            )
-            loaded = true
+        // Reingreso: el cliente, el equipo, el IMEI, el color y el desbloqueo copiados; por garantía, sin costo.
+        if (editId == null && reentryOf != null) {
+            val r = app.repo.repairById(reentryOf)
+            if (r == null) { app.toast("Esa orden ya no existe"); app.back() } else {
+                prev = r
+                d = com.vitrinapos.data.RepairReturns.prefill(r, d, kind).let { it.copy(clientPhone = phoneInput(it.clientPhone)) }
+                    .let { ReentryPreview.draft?.invoke(it) ?: it }
+                etaDays = 1
+                loaded = true
+            }
         }
     }
     val picker = rememberImagePicker { temp ->
@@ -505,6 +515,8 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
     fun goBack() {
         when {
             step > 0 -> step--
+            // Reingreso: los datos copiados no cuentan; solo lo que se escribió de esta vez.
+            prev != null -> if (baseline != null && d != baseline) confirmExit = true else app.back()
             editId == null && (d.clientName.isNotBlank() || d.problem.isNotBlank() || d.model.isNotBlank()) -> confirmExit = true
             else -> app.back()
         }
@@ -516,13 +528,174 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
         onConfirm = { confirmExit = false; app.back() }, onDismiss = { confirmExit = false }, destructive = true,
     )
 
+    // Los campos del cliente, del equipo, de cómo llega y del abono: los usan los pasos de la recepción y el reingreso.
+    val clientFields: @Composable () -> Unit = {
+        SectionTitle("Cliente")
+        AppCard(onClick = { pickClient = true }, padding = PaddingValues(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Text(if (d.clientId != null) "Cliente registrado · cambiar" else "Elegir un cliente registrado", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            }
+        }
+        TextInput(
+            d.clientName,
+            { t ->
+                val v = com.vitrinapos.data.Names.capitalize(t)
+                val c = pickedClient
+                // Cambió el nombre del cliente elegido: se pregunta una vez si es el mismo o es otro.
+                if (c != null && !fixName && askName == null && v.trim() != c.name.trim()) askName = d.clientName
+                d = d.copy(clientName = v)
+            },
+            if (pickedClient != null) "Nombre del dueño · cliente registrado" else "Nombre del dueño *",
+            error = if (showErrors && d.clientName.isBlank()) "Escribe el nombre" else null,
+            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+            hint = if (fixName && pickedClient != null && d.clientName.trim() != pickedClient.name) "Al guardar se corrige el nombre de este cliente" else null,
+            hintColor = AppTheme.extra.muted,
+        )
+        val phoneHint = com.vitrinapos.data.Phones.hint(d.clientPhone, s.whatsappCountry, withLink = app.graph.inCloud && s.repairOnline)
+        val phoneTone = if (phoneHint.tone == com.vitrinapos.data.Hint.Tone.NOTE) null else hintColor(phoneHint.tone)
+        TextInput(
+            d.clientPhone, { d = d.copy(clientPhone = it.filter(Char::isDigit).take(15)) }, "Teléfono", keyboard = KeyboardType.Phone,
+            visual = PhoneDashes, placeholder = "809-555-1234",
+            hint = phoneHint.text.takeIf { phoneTone != null }, hintColor = phoneTone ?: Color.Unspecified,
+            accent = phoneTone?.takeIf { d.clientPhone.isNotEmpty() },
+        )
+        if (phoneTone == null) WarnNote(phoneHint.text)
+        TextInput(d.clientEmail, { d = d.copy(clientEmail = it) }, "Correo (opcional)", keyboard = KeyboardType.Email)
+        if (d.clientId == null && d.clientName.isNotBlank()) Text("Se registrará como cliente nuevo.", fontSize = 12.sp, color = AppTheme.extra.muted)
+    }
+    val deviceFields: @Composable () -> Unit = {
+        SectionTitle("Equipo")
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeviceTypes.all.forEach { t ->
+                val on = d.deviceType == t
+                Surface(
+                    onClick = { d = d.copy(deviceType = t) }, shape = RoundedCornerShape(14.dp),
+                    color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line),
+                ) {
+                    Column(Modifier.width(76.dp).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(deviceIcon(t), null, tint = MaterialTheme.colorScheme.primary)
+                        Text(DeviceTypes.label(t), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        TextInput(d.brand, { d = d.copy(brand = it) }, "Marca")
+        Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DeviceTypes.brands[d.deviceType].orEmpty().forEach { b ->
+                com.vitrinapos.ui.components.FlatFilterChip(selected = d.brand == b, onClick = { d = d.copy(brand = b) }, label = { Text(b, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
+            }
+        }
+        TextInput(d.model, { d = d.copy(model = it) }, "Modelo", error = if (showErrors && d.brand.isBlank() && d.model.isBlank()) "Escribe la marca o el modelo" else null)
+        // Teléfono o tablet: cuenta los números del IMEI (son 15) y revisa que sea real. Solo avisa.
+        val imeiDevice = d.deviceType == DeviceTypes.PHONE || d.deviceType == DeviceTypes.TABLET
+        val imeiCount = if (imeiDevice) com.vitrinapos.data.Imei.count(d.serial) else null
+        val imeiHint = if (imeiDevice) com.vitrinapos.data.Imei.hint(d.serial) else null
+        TextInput(
+            d.serial, { d = d.copy(serial = it) },
+            if (imeiDevice) "IMEI o serie" + (imeiCount?.let { " · $it de ${com.vitrinapos.data.Imei.LENGTH}" } ?: "") else DeviceTypes.serialLabel(d.deviceType),
+            placeholder = if (d.deviceType == DeviceTypes.PHONE) "Marca *#06# para verlo" else null,
+            trailing = serialScanner?.let { sc -> {
+                Text(
+                    "Escanear", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable(onClick = sc).padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            } },
+            hint = imeiHint?.text, hintColor = imeiHint?.let { hintColor(it.tone) } ?: Color.Unspecified,
+            accent = imeiHint?.let { hintColor(it.tone) },
+        )
+        // Un IMEI o serie que ya vino al taller: se avisa y se pueden usar sus datos (no traba nada).
+        if (editId == null && prev == null) {
+            val matches = remember(d.serial, repairs) { com.vitrinapos.data.RepairReturns.sameSerial(d.serial, repairs) }
+            val latest = matches.firstOrNull()
+            if (latest != null) {
+                val history = remember(latest, repairs) { com.vitrinapos.data.RepairReturns.deviceHistory(latest, repairs) }
+                if (d.prevId == latest.id) Text(
+                    "✓ Con los datos de ${latest.code}: queda en el historial del equipo", fontSize = 12.5.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold,
+                ) else SerialMatchNotice(history.size, onUse = {
+                    d = com.vitrinapos.data.RepairReturns.useDataOf(latest, d).let { it.copy(clientPhone = phoneInput(it.clientPhone)) }
+                    fixName = false
+                }, onHistory = { historyOf = history })
+            }
+        }
+        TextInput(d.color, { d = d.copy(color = it) }, "Color")
+        SectionTitle("Desbloqueo (opcional, no sale impreso)")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(UnlockTypes.NONE, UnlockTypes.PIN, UnlockTypes.PATTERN, UnlockTypes.PASSWORD).forEachIndexed { i, t ->
+                SegmentedButton(selected = d.unlockType == t, onClick = { d = d.copy(unlockType = t, unlockCode = "") }, shape = SegmentedButtonDefaults.itemShape(i, 4)) {
+                    Text(UnlockTypes.label(t), fontSize = 12.sp, maxLines = 1)
+                }
+            }
+        }
+        when (d.unlockType) {
+            UnlockTypes.PIN -> TextInput(d.unlockCode, { d = d.copy(unlockCode = it.filter(Char::isDigit).take(12)) }, "PIN", keyboard = KeyboardType.Number)
+            UnlockTypes.PASSWORD -> TextInput(d.unlockCode, { d = d.copy(unlockCode = it.take(40)) }, "Contraseña")
+            UnlockTypes.PATTERN -> PatternInput(d.unlockCode) { d = d.copy(unlockCode = it) }
+        }
+    }
+    val arrivalFields: @Composable () -> Unit = {
+        SectionTitle("¿Llega con algún daño?")
+        ArrivalChecks(
+            d.conditionText, { d = d.copy(conditionText = it) }, RepairExtras.parse(s.repairCustomChecks), addedChecks,
+            rememberNew, { rememberNew = it },
+            onRemember = { t -> saveExtras { it.copy(repairCustomChecks = RepairExtras.remember(it.repairCustomChecks, t)) } },
+            onForget = { t -> saveExtras { it.copy(repairCustomChecks = RepairExtras.forget(it.repairCustomChecks, t)) } },
+        )
+        SectionTitle("¿Qué funciona?")
+        WorkingChecks(d.conditionText, { d = d.copy(conditionText = it) })
+        SectionTitle("Accesorios que deja")
+        AccessoryChips(
+            d.accessories, { d = d.copy(accessories = it) }, RepairExtras.parse(s.repairCustomAccessories), addedAccessories,
+            rememberNew, { rememberNew = it },
+            onRemember = { t -> saveExtras { it.copy(repairCustomAccessories = RepairExtras.remember(it.repairCustomAccessories, t)) } },
+            onForget = { t -> saveExtras { it.copy(repairCustomAccessories = RepairExtras.forget(it.repairCustomAccessories, t)) } },
+        )
+    }
+    val depositExtras: @Composable () -> Unit = {
+        if (d.deposit > 0) {
+            DepositMethodPicker(depositMethod, { depositMethod = it }, leftOnText, { leftOnText = it })
+            if (depositMethod == PaymentMethods.IN_DRAWER) {
+                // La nota explica por qué solo se cobra el resto: la ven en la venta y en el reporte del taller.
+                TextInput(d.notes, { d = d.copy(notes = it) }, "Nota (la ven en la venta y en el reporte del taller)", singleLine = false, minLines = 2,
+                    placeholder = "Ej.: Dejó el abono el ${com.vitrinapos.data.Payroll.parseDay(leftOnText)?.let { com.vitrinapos.data.RepairDeposits.short(it) } ?: "16/12"} antes de registrar el equipo")
+            } else Text("El abono se registra como cobro en Caja y en Ventas.", fontSize = 12.sp, color = AppTheme.extra.muted)
+        }
+        if (depositBlocked) {
+            WarnNote("Para cobrar el abono abre la caja primero.", action = "Abrir caja ›", onAction = { openCashAsk = true })
+            TextButton(onClick = { d = d.copy(deposit = 0) }) { Text("Recibir sin abono") }
+        }
+    }
+
+    val nextCode = com.vitrinapos.data.repairCode((repairs.maxOfOrNull { it.number } ?: 0L) + 1)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
-            if (editId != null) "Editar orden" else if (warrantyOf != null) "Recibir por garantía" else "Recibir equipo",
-            subtitle = "Paso ${step + 1} de 3",
+            if (editId != null) "Editar orden" else if (reentryOf != null) "Reingresar equipo" else "Recibir equipo",
+            subtitle = if (reentryOf != null) "${com.vitrinapos.data.RepairReturns.title(kind)} · $nextCode" else "Paso ${step + 1} de 3",
             onBack = ::goBack,
         )
         if (!loaded) return@Column
+        // Reingreso: una sola pantalla con lo que ya quedó puesto (y "Cambiar") y lo que tiene ahora. Enter no guarda.
+        prev?.let { p ->
+            ReentryForm(
+                p, kind, d, { d = it }, repairs, showErrors, busy, sameArrival, nextCode, stepScroll,
+                onSameArrival = { same ->
+                    sameArrival = same
+                    d = d.copy(conditionText = if (same) p.conditionText else "", accessories = if (same) p.accessories else "")
+                },
+                editClient = editClient, onEditClient = { editClient = true }, editDevice = editDevice, onEditDevice = { editDevice = true },
+                clientFields = clientFields, deviceFields = deviceFields, arrivalFields = arrivalFields, depositExtras = depositExtras,
+                techs = techs.map { it.name }, etaDays = etaDays, onEta = { etaDays = it },
+                printLabel = printLabel, onPrintLabel = { printLabel = it }, printReceipt = printReceipt, onPrintReceipt = { printReceipt = it },
+                canReceipt = s.printerId.isNotBlank(),
+                onHistory = { historyOf = com.vitrinapos.data.RepairReturns.deviceHistory(p, repairs) },
+                onCancel = ::goBack,
+                onSave = { showErrors = true; if (step1Ok && step2Ok) save() else app.toast(if (!step1Ok) "Revisa el cliente y el equipo" else "Escribe la falla") },
+            )
+            return@Column
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Equipo", "Estado", "Confirmar").forEachIndexed { i, t ->
                 val color = when {
@@ -548,118 +721,16 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
         Column(Modifier.widthIn(max = if (wideReceive) 1180.dp else 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (step) {
                 0 -> {
-                    SectionTitle("Cliente")
-                    AppCard(onClick = { pickClient = true }, padding = PaddingValues(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(10.dp))
-                            Text(if (d.clientId != null) "Cliente registrado · cambiar" else "Elegir un cliente registrado", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        }
-                    }
-                    TextInput(
-                        d.clientName,
-                        { t ->
-                            val v = com.vitrinapos.data.Names.capitalize(t)
-                            val c = pickedClient
-                            // Cambió el nombre del cliente elegido: se pregunta una vez si es el mismo o es otro.
-                            if (c != null && !fixName && askName == null && v.trim() != c.name.trim()) askName = d.clientName
-                            d = d.copy(clientName = v)
-                        },
-                        if (pickedClient != null) "Nombre del dueño · cliente registrado" else "Nombre del dueño *",
-                        error = if (showErrors && d.clientName.isBlank()) "Escribe el nombre" else null,
-                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
-                        hint = if (fixName && pickedClient != null && d.clientName.trim() != pickedClient.name) "Al guardar se corrige el nombre de este cliente" else null,
-                        hintColor = AppTheme.extra.muted,
-                    )
-                    val phoneHint = com.vitrinapos.data.Phones.hint(d.clientPhone, s.whatsappCountry, withLink = app.graph.inCloud && s.repairOnline)
-                    val phoneTone = if (phoneHint.tone == com.vitrinapos.data.Hint.Tone.NOTE) null else hintColor(phoneHint.tone)
-                    TextInput(
-                        d.clientPhone, { d = d.copy(clientPhone = it.filter(Char::isDigit).take(15)) }, "Teléfono", keyboard = KeyboardType.Phone,
-                        visual = PhoneDashes, placeholder = "809-555-1234",
-                        hint = phoneHint.text.takeIf { phoneTone != null }, hintColor = phoneTone ?: Color.Unspecified,
-                        accent = phoneTone?.takeIf { d.clientPhone.isNotEmpty() },
-                    )
-                    if (phoneTone == null) WarnNote(phoneHint.text)
-                    TextInput(d.clientEmail, { d = d.copy(clientEmail = it) }, "Correo (opcional)", keyboard = KeyboardType.Email)
-                    if (d.clientId == null && d.clientName.isNotBlank()) Text("Se registrará como cliente nuevo.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    clientFields()
 
-                    SectionTitle("Equipo")
-                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DeviceTypes.all.forEach { t ->
-                            val on = d.deviceType == t
-                            Surface(
-                                onClick = { d = d.copy(deviceType = t) }, shape = RoundedCornerShape(14.dp),
-                                color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else AppTheme.extra.line),
-                            ) {
-                                Column(Modifier.width(76.dp).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(deviceIcon(t), null, tint = MaterialTheme.colorScheme.primary)
-                                    Text(DeviceTypes.label(t), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                    TextInput(d.brand, { d = d.copy(brand = it) }, "Marca")
-                    Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DeviceTypes.brands[d.deviceType].orEmpty().forEach { b ->
-                            com.vitrinapos.ui.components.FlatFilterChip(selected = d.brand == b, onClick = { d = d.copy(brand = b) }, label = { Text(b, fontSize = 12.sp) }, shape = RoundedCornerShape(10.dp))
-                        }
-                    }
-                    TextInput(d.model, { d = d.copy(model = it) }, "Modelo", error = if (showErrors && d.brand.isBlank() && d.model.isBlank()) "Escribe la marca o el modelo" else null)
-                    // Teléfono o tablet: cuenta los números del IMEI (son 15) y revisa que sea real. Solo avisa.
-                    val imeiDevice = d.deviceType == DeviceTypes.PHONE || d.deviceType == DeviceTypes.TABLET
-                    val imeiCount = if (imeiDevice) com.vitrinapos.data.Imei.count(d.serial) else null
-                    val imeiHint = if (imeiDevice) com.vitrinapos.data.Imei.hint(d.serial) else null
-                    TextInput(
-                        d.serial, { d = d.copy(serial = it) },
-                        if (imeiDevice) "IMEI o serie" + (imeiCount?.let { " · $it de ${com.vitrinapos.data.Imei.LENGTH}" } ?: "") else DeviceTypes.serialLabel(d.deviceType),
-                        placeholder = if (d.deviceType == DeviceTypes.PHONE) "Marca *#06# para verlo" else null,
-                        trailing = serialScanner?.let { sc -> {
-                            Text(
-                                "Escanear", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                                modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer)
-                                    .clickable(onClick = sc).padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        } },
-                        hint = imeiHint?.text, hintColor = imeiHint?.let { hintColor(it.tone) } ?: Color.Unspecified,
-                        accent = imeiHint?.let { hintColor(it.tone) },
-                    )
-                    TextInput(d.color, { d = d.copy(color = it) }, "Color")
-                    SectionTitle("Desbloqueo (opcional, no sale impreso)")
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf(UnlockTypes.NONE, UnlockTypes.PIN, UnlockTypes.PATTERN, UnlockTypes.PASSWORD).forEachIndexed { i, t ->
-                            SegmentedButton(selected = d.unlockType == t, onClick = { d = d.copy(unlockType = t, unlockCode = "") }, shape = SegmentedButtonDefaults.itemShape(i, 4)) {
-                                Text(UnlockTypes.label(t), fontSize = 12.sp, maxLines = 1)
-                            }
-                        }
-                    }
-                    when (d.unlockType) {
-                        UnlockTypes.PIN -> TextInput(d.unlockCode, { d = d.copy(unlockCode = it.filter(Char::isDigit).take(12)) }, "PIN", keyboard = KeyboardType.Number)
-                        UnlockTypes.PASSWORD -> TextInput(d.unlockCode, { d = d.copy(unlockCode = it.take(40)) }, "Contraseña")
-                        UnlockTypes.PATTERN -> PatternInput(d.unlockCode) { d = d.copy(unlockCode = it) }
-                    }
+                    deviceFields()
                 }
                 1 -> {
                     TextInput(
                         d.problem, { d = d.copy(problem = it) }, "Falla que reporta el cliente *", singleLine = false, minLines = 3,
                         error = if (showErrors && d.problem.isBlank()) "Describe la falla" else null,
                     )
-                    SectionTitle("¿Llega con algún daño?")
-                    ArrivalChecks(
-                        d.conditionText, { d = d.copy(conditionText = it) }, RepairExtras.parse(s.repairCustomChecks), addedChecks,
-                        rememberNew, { rememberNew = it },
-                        onRemember = { t -> saveExtras { it.copy(repairCustomChecks = RepairExtras.remember(it.repairCustomChecks, t)) } },
-                        onForget = { t -> saveExtras { it.copy(repairCustomChecks = RepairExtras.forget(it.repairCustomChecks, t)) } },
-                    )
-                    SectionTitle("¿Qué funciona?")
-                    WorkingChecks(d.conditionText, { d = d.copy(conditionText = it) })
-                    SectionTitle("Accesorios que deja")
-                    AccessoryChips(
-                        d.accessories, { d = d.copy(accessories = it) }, RepairExtras.parse(s.repairCustomAccessories), addedAccessories,
-                        rememberNew, { rememberNew = it },
-                        onRemember = { t -> saveExtras { it.copy(repairCustomAccessories = RepairExtras.remember(it.repairCustomAccessories, t)) } },
-                        onForget = { t -> saveExtras { it.copy(repairCustomAccessories = RepairExtras.forget(it.repairCustomAccessories, t)) } },
-                    )
+                    arrivalFields()
                     SectionTitle("Fotos del equipo al recibirlo")
                     Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         d.photos.split(',').filter { it.isNotBlank() }.forEach { ph ->
@@ -701,18 +772,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
                                 hint = if (over > 0) "El abono es mayor que el presupuesto (${Money.format(over, s.currencySymbol)} de más)" else null,
                                 hintColor = AppTheme.extra.warn, accent = if (over > 0) AppTheme.extra.warn else null,
                             )
-                            if (d.deposit > 0) {
-                                DepositMethodPicker(depositMethod, { depositMethod = it }, leftOnText, { leftOnText = it })
-                                if (depositMethod == PaymentMethods.IN_DRAWER) {
-                                    // La nota explica por qué solo se cobra el resto: la ven en la venta y en el reporte del taller.
-                                    TextInput(d.notes, { d = d.copy(notes = it) }, "Nota (la ven en la venta y en el reporte del taller)", singleLine = false, minLines = 2,
-                                        placeholder = "Ej.: Dejó el abono el ${com.vitrinapos.data.Payroll.parseDay(leftOnText)?.let { com.vitrinapos.data.RepairDeposits.short(it) } ?: "16/12"} antes de registrar el equipo")
-                                } else Text("El abono se registra como cobro en Caja y en Ventas.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                            }
-                            if (depositBlocked) {
-                                WarnNote("Para cobrar el abono abre la caja primero.", action = "Abrir caja ›", onAction = { openCashAsk = true })
-                                TextButton(onClick = { d = d.copy(deposit = 0) }) { Text("Recibir sin abono") }
-                            }
+                            depositExtras()
                         }
                       }
                     }
@@ -838,6 +898,7 @@ fun RepairReceiveScreen(editId: Long?, warrantyOf: Long? = null) {
         )
     }
     if (openCashAsk) OpenCashDialog(onDismiss = { openCashAsk = false }, onOpened = { openCashAsk = false })
+    historyOf?.let { h -> DeviceHistoryDialog(h) { historyOf = null } }
 }
 
 /** El teléfono para el campo: solo los números (si el guardado trae algo raro, como dos números, queda como está). */
@@ -885,6 +946,9 @@ fun RepairDetailScreen(id: Long) {
     val r = repairs.firstOrNull { it.id == id }
     val measurer = rememberTextMeasurer()
     val events by produceState(emptyList<com.vitrinapos.db.RepairEvent>(), r) { value = app.repo.repairEvents(id) }
+    // Reingreso (70): todas las órdenes del mismo equipo (por los reingresos y por el IMEI) y "¿Por qué vuelve?".
+    val history = remember(r, repairs) { r?.let { com.vitrinapos.data.RepairReturns.deviceHistory(it, repairs) }.orEmpty() }
+    var reentry by remember { mutableStateOf(ReentryPreview.openFor == id) }
     var changeStatus by remember { mutableStateOf(false) }
     var showUnlock by remember { mutableStateOf(false) }
     var receipt by remember { mutableStateOf(false) }
@@ -915,7 +979,26 @@ fun RepairDetailScreen(id: Long) {
 
     // Celular: una columna. Computadora: el equipo, lo que debe pagar y en qué va a la izquierda; el dinero, los
     // botones y el historial a la derecha.
-    val left: @Composable () -> Unit = {
+    val historyCard: @Composable () -> Unit = { if (history.size >= 2) DeviceHistoryCard(r.id, history) }
+    // Entregado: lo cobrado, la garantía y "Reingresar". En el celular va justo debajo del equipo (con su historial).
+    val closedCard: @Composable () -> Unit = {
+        if (RepairStatus.isClosed(r.status)) AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
+            r.deliveredAt?.let { KeyValue("Entregado", "${Time.shortDate(it)} · ${Time.time(it)}") }
+            KeyValue("Total cobrado", Money.format(r.total, sym), strong = true)
+            val until = r.warrantyUntil
+            if (until != null) {
+                val active = Time.now() <= until
+                KeyValue("Garantía hasta", Time.longDate(until) + if (active) " · vigente" else " · vencida", valueColor = if (active) AppTheme.extra.ok else AppTheme.extra.danger)
+            } else Text("Entregado sin garantía", fontSize = 13.sp, color = AppTheme.extra.muted)
+            // Reingresar (por garantía, para otro arreglo o solo revisión): en toda orden entregada, también sin reparar.
+            if (app.can(com.vitrinapos.data.Permission.WORKSHOP)) {
+                Spacer(Modifier.height(10.dp))
+                ReentryButton { reentry = true }
+            }
+            r.saleId?.let { sid -> TextButton(onClick = { app.open(Screen.SaleDetail(sid)) }) { Text("Ver la venta") } }
+        }
+    }
+    val left: @Composable (Boolean) -> Unit = { wide ->
         AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
@@ -933,10 +1016,12 @@ fun RepairDetailScreen(id: Long) {
                         if (ImeiLookup.canLookUp(r.deviceType, r.serial)) ImeiLookupButton(r.serial, r.brand, r.model, Modifier.align(Alignment.CenterVertically))
                     }
                     Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         RepairStatusPill(r.status)
-                        if (late > 0) { Spacer(Modifier.width(6.dp)); Pill("Atrasado $late ${if (late == 1) "día" else "días"}", AppTheme.extra.danger, AppTheme.extra.dangerSoft) }
-                        if (r.isAbandoned(s.repairAbandonDays)) { Spacer(Modifier.width(6.dp)); Pill("Abandonado · ${r.daysWaiting()} días", AppTheme.extra.danger, AppTheme.extra.dangerSoft) }
+                        if (late > 0) Pill("Atrasado $late ${if (late == 1) "día" else "días"}", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
+                        if (r.isAbandoned(s.repairAbandonDays)) Pill("Abandonado · ${r.daysWaiting()} días", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
+                        ReturnChip(r.returnKind)
+                        VisitPill(history.size - history.indexOfFirst { it.id == r.id })
                     }
                 }
             }
@@ -952,6 +1037,7 @@ fun RepairDetailScreen(id: Long) {
                 )
             }
         }
+        if (!wide) { closedCard(); historyCard() }
         RepairDueCard(due, sym, fromLines = charge.dueTotal != null)
         StatusTrack(r.status)
         if (RepairStatus.isReady(r.status)) {
@@ -1006,6 +1092,8 @@ fun RepairDetailScreen(id: Long) {
             }
         }
 
+        if (wide) historyCard()
+
         AppCard(Modifier.fillMaxWidth()) {
             Text("Falla", fontSize = 12.sp, color = AppTheme.extra.muted)
             Text(r.problem, fontWeight = FontWeight.SemiBold)
@@ -1034,25 +1122,8 @@ fun RepairDetailScreen(id: Long) {
             }
         }
     }
-    val right: @Composable () -> Unit = {
-        if (RepairStatus.isClosed(r.status)) AppCard(color = MaterialTheme.colorScheme.primaryContainer) {
-            r.deliveredAt?.let { KeyValue("Entregado", "${Time.shortDate(it)} · ${Time.time(it)}") }
-            KeyValue("Total cobrado", Money.format(r.total, sym), strong = true)
-            val until = r.warrantyUntil
-            if (until != null) {
-                val active = Time.now() <= until
-                KeyValue("Garantía hasta", Time.longDate(until), valueColor = if (active) AppTheme.extra.ok else AppTheme.extra.danger)
-                Text(if (active) "Garantía vigente" else "Garantía vencida", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (active) AppTheme.extra.ok else AppTheme.extra.danger)
-                if (active) {
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = { app.open(Screen.RepairReceive(warrantyOf = r.id)) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Text("Recibir por garantía")
-                    }
-                }
-            } else Text("Entregado sin garantía", fontSize = 13.sp, color = AppTheme.extra.muted)
-            r.saleId?.let { sid -> TextButton(onClick = { app.open(Screen.SaleDetail(sid)) }) { Text("Ver la venta") } }
-        }
+    val right: @Composable (Boolean) -> Unit = { wide ->
+        if (wide) closedCard()
         AppCard {
             if (r.estimate > 0) KeyValue("Presupuesto", Money.format(r.estimate, sym))
             if (r.diagnosisFee > 0 && !RepairStatus.isClosed(r.status)) KeyValue("Diagnóstico", Money.format(r.diagnosisFee, sym))
@@ -1094,13 +1165,17 @@ fun RepairDetailScreen(id: Long) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (wide) Row(Modifier.widthIn(max = 1180.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { left() }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { right() }
-                } else Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { left(); right() }
+                    Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { left(true) }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { right(true) }
+                } else Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { left(false); right(false) }
             }
         }
     }
     if (whatsapp) WhatsAppDialog(r) { whatsapp = false }
+    if (reentry) ReentryDialog(r, onDismiss = { reentry = false }) { kind ->
+        reentry = false
+        app.open(Screen.RepairReceive(reentryOf = r.id, returnKind = kind))
+    }
     if (addPhone) AddPhoneDialog(r) { addPhone = false }
     if (editNote) RepairNoteDialog(r) { editNote = false }
     if (addDeposit) AddRepairDepositDialog(r, due.amount.takeIf { due.kind == RepairDue.Kind.OWES }) { addDeposit = false }

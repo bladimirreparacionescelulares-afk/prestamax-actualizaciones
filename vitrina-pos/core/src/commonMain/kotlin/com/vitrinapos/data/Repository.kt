@@ -4515,16 +4515,23 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             return d.id
         }
         val leftOn = if (d.deposit > 0) depositLeftOn(op.depositMethod, op.depositLeftOn, now) else null
+        // Reingreso (70): la orden de la que volvió (si ya no existe, queda como un equipo nuevo) y, por garantía, sin costo.
+        val prev = d.prevId?.let { db.repairQueries.selectById(it).executeAsOneOrNull() }
+        val ret = if (prev != null || d.returnKind.isNotBlank()) RepairReturns.applyRules(d) else d.copy(returnKind = "")
         val number = db.repairQueries.nextNumber().executeAsOne()
         db.repairQueries.insert(
             number, clientId, d.clientName.trim(), d.clientPhone.trim(), d.clientEmail.trim(), d.deviceType, d.brand.trim(), d.model.trim(),
             d.serial.trim(), d.color.trim(), d.unlockType, d.unlockCode, d.problem.trim(), d.conditionText, d.accessories, d.photos,
-            d.estimate, d.deposit, d.diagnosisFee, d.estimatedAt, d.technician.trim(), RepairStatus.RECEIVED, d.notes.trim(), op.userName,
-            d.warrantyDays.toLong(), now, now,
+            ret.estimate, d.deposit, ret.diagnosisFee, d.estimatedAt, d.technician.trim(), RepairStatus.RECEIVED, d.notes.trim(), op.userName,
+            d.warrantyDays.toLong(), now, now, prev?.id, ret.returnKind,
         )
         val id = db.repairQueries.lastId().executeAsOne()
         tagBranch("repairOrder", id)
-        db.repairQueries.insertEvent(id, RepairStatus.RECEIVED, if (d.deposit > 0) RepairDeposits.eventText(d.deposit, op.depositMethod, leftOn, settings.value.currencySymbol) else "", op.userName, now)
+        val received = listOfNotNull(
+            RepairReturns.eventText(prev, ret.returnKind).takeIf { prev != null || ret.returnKind.isNotBlank() },
+            if (d.deposit > 0) RepairDeposits.eventText(d.deposit, op.depositMethod, leftOn, settings.value.currencySymbol) else null,
+        ).joinToString(" · ")
+        db.repairQueries.insertEvent(id, RepairStatus.RECEIVED, received, op.userName, now)
         if (d.deposit > 0) insertRepairDeposit(number, clientId, d.clientName.trim(), d.deposit, op.depositMethod, leftOn, op.deviceId, op.userId, op.userName, now)
         return id
     }

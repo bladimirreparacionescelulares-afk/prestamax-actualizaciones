@@ -1,0 +1,5 @@
+-- Reingresar un equipo del taller (70). Todo con valores por defecto: las órdenes de antes se leen igual.
+-- prevId: la orden de la que volvió (el mismo equipo otra vez). returnKind: por qué volvió: '' (llegó como nuevo),
+-- WARRANTY (garantía: la misma falla, sin costo), NEW (otro arreglo nuevo, con su precio y su garantía) o CHECK (solo revisión).
+ALTER TABLE repairOrder ADD COLUMN prevId INTEGER;
+ALTER TABLE repairOrder ADD COLUMN returnKind TEXT NOT NULL DEFAULT '';

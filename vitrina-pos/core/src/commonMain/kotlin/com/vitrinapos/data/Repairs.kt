@@ -370,6 +370,10 @@ data class RepairDraft(
     val technician: String = "",
     val notes: String = "",
     val warrantyDays: Int = 30,
+    /** Reingreso (70): la orden de la que volvió el equipo (solo al recibirlo; editar la orden no lo cambia). */
+    val prevId: Long? = null,
+    /** Por qué volvió: '' / [RepairReturns.WARRANTY] / [RepairReturns.NEW] / [RepairReturns.CHECK]. */
+    val returnKind: String = "",
 )
 
 fun repairCode(number: Long) = "REP-" + number.toString().padStart(4, '0')
@@ -426,7 +430,7 @@ data class Eta(val text: String, val late: Boolean) {
 fun RepairOrder.toDraft(): RepairDraft = RepairDraft(
     id, clientId, clientName, clientPhone, clientEmail, deviceType, brand, model, serial, color, unlockType,
     unlockCode, problem, conditionText, accessories, photos, estimate, deposit, diagnosisFee, estimatedAt,
-    technician, notes, warrantyDays.toInt(),
+    technician, notes, warrantyDays.toInt(), prevId = prevId, returnKind = returnKind,
 )
 
 val RepairOrder.code: String get() = repairCode(number)

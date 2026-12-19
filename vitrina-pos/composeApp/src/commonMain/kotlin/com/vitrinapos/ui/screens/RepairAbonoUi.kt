@@ -268,14 +268,23 @@ fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier) 
         events.forEachIndexed { i, e ->
             if (i > 0) Divider()
             val note = RepairDeposits.isNoteEvent(e.status)
+            // Un aviso por WhatsApp se guarda con el mismo estado: no es otro "Entregado", es el aviso.
+            val whatsApp = if (note) null else com.vitrinapos.data.RepairReturns.whatsAppTitle(e)
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                 androidx.compose.foundation.layout.Box(
-                    Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(if (note) AppTheme.extra.cta else MaterialTheme.colorScheme.primary),
+                    Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(when {
+                        note -> AppTheme.extra.cta
+                        whatsApp != null -> WhatsAppGreen
+                        else -> MaterialTheme.colorScheme.primary
+                    }),
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(if (note) RepairDeposits.noteLabel(e.status) else RepairStatus.label(e.status), fontWeight = FontWeight.SemiBold)
-                    val detail = if (note) e.note.takeIf { it.isNotBlank() }?.let { "\"" + shortNote(it) + "\"" } else e.note.ifBlank { null }
+                    Text(
+                        when { note -> RepairDeposits.noteLabel(e.status); whatsApp != null -> com.vitrinapos.data.RepairReturns.whatsAppLine(whatsApp); else -> RepairStatus.label(e.status) },
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val detail = if (note) e.note.takeIf { it.isNotBlank() }?.let { "\"" + shortNote(it) + "\"" } else if (whatsApp != null) null else e.note.ifBlank { null }
                     Text(
                         listOfNotNull("${Time.relativeDay(e.createdAt)} ${Time.time(e.createdAt)}", e.userName.ifBlank { null }, detail).joinToString(" · "),
                         fontSize = 12.sp, color = AppTheme.extra.muted,
@@ -285,6 +294,9 @@ fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier) 
         }
     }
 }
+
+/** El punto verde de los avisos por WhatsApp en el historial. */
+private val WhatsAppGreen = androidx.compose.ui.graphics.Color(0xFF25A35A)
 
 /** Las primeras palabras de la nota para el historial ("Dejó el abono el 16/12…"). */
 fun shortNote(text: String, max: Int = 28): String {

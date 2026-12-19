@@ -32,7 +32,10 @@ CREATE TABLE repairOrder (
   updatedAt INTEGER NOT NULL,
   branchId INTEGER NOT NULL DEFAULT 1,
   -- Mano de obra puesta a mano (65). NULL = lo que queda del presupuesto después de las piezas y servicios.
-  labor INTEGER
+  labor INTEGER,
+  -- Reingreso (70): la orden de la que volvió el equipo y por qué ('' / WARRANTY / NEW / CHECK).
+  prevId INTEGER,
+  returnKind TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX repair_status ON repairOrder(status);
@@ -67,8 +70,8 @@ SELECT COALESCE(MAX(number), 0) + 1 FROM repairOrder;
 insert:
 INSERT INTO repairOrder(number, clientId, clientName, clientPhone, clientEmail, deviceType, brand, model, serial, color, unlockType, unlockCode,
   problem, conditionText, accessories, photos, estimate, deposit, diagnosisFee, estimatedAt, technician, status, notes, receivedBy,
-  total, warrantyDays, deliveredAt, saleId, createdAt, updatedAt)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, ?, ?);
+  total, warrantyDays, deliveredAt, saleId, createdAt, updatedAt, prevId, returnKind)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, ?, ?, ?, ?);
 
 update:
 UPDATE repairOrder SET clientId = ?, clientName = ?, clientPhone = ?, clientEmail = ?, deviceType = ?, brand = ?, model = ?, serial = ?,

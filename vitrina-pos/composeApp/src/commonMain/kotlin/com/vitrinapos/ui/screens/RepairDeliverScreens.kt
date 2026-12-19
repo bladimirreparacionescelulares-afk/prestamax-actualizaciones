@@ -461,7 +461,8 @@ fun WhatsAppDialog(r: RepairOrder, onDismiss: () -> Unit) {
                         .onFailure { app.toast("No se pudo guardar el número: ${it.message}") }
                 }
                 if (app.platform.openUrl(url)) {
-                    scope.launch { app.repo.setRepairStatus(r.id, r.status, "Aviso por WhatsApp: ${options.getOrNull(choice)?.title ?: "mensaje"}") }
+                    // Queda en el historial como "💬 Aviso por WhatsApp: …" (con el mismo estado: no cambia la orden).
+                    scope.launch { app.repo.setRepairStatus(r.id, r.status, com.vitrinapos.data.RepairReturns.whatsAppNote(options.getOrNull(choice)?.title ?: "mensaje")) }
                     onDismiss()
                 } else {
                     app.platform.shareText(text, "Mensaje para ${r.clientName}")

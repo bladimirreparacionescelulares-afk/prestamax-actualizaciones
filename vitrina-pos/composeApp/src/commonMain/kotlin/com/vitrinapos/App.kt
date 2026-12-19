@@ -448,7 +448,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Clients -> ClientsScreen()
         Screen.More -> MoreScreen()
         Screen.Taller -> TallerScreen()
-        is Screen.RepairReceive -> RepairReceiveScreen(screen.id, screen.warrantyOf)
+        is Screen.RepairReceive -> RepairReceiveScreen(screen.id, screen.reentryOf, screen.returnKind)
         is Screen.RepairDeliver -> RepairDeliverScreen(screen.id)
         Screen.RepairStatuses -> RepairStatusesScreen()
         Screen.Fiscal -> FiscalScreen()

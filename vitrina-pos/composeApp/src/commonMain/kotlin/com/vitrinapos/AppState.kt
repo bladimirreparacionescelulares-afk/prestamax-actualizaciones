@@ -37,7 +37,8 @@ sealed interface Screen {
     data object Clients : Screen
     data object More : Screen
     data object Taller : Screen
-    data class RepairReceive(val id: Long? = null, val warrantyOf: Long? = null) : Screen
+    /** Recibir un equipo; [reentryOf]: reingresar el de esa orden, por [returnKind] (garantía, otro arreglo o solo revisión). */
+    data class RepairReceive(val id: Long? = null, val reentryOf: Long? = null, val returnKind: String = "") : Screen
     data class RepairDeliver(val id: Long) : Screen
     data object RepairStatuses : Screen
     data object Fiscal : Screen
