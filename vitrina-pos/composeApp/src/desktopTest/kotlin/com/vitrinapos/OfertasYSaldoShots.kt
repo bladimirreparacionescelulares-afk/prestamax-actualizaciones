@@ -121,7 +121,9 @@ class OfertasYSaldoShots {
     }
 
     @Test
-    fun laOfertaEnLaFichaDelProducto() = runDesktopComposeUiTest(1280, 900) {
+    fun laOfertaEnLaFichaDelProducto() = runDesktopComposeUiTest(1280, 1400) {
+        // Ventana alta: con el reloj detenido, performScrollTo anima el desplazamiento y nunca termina; en la ficha
+        // nueva "Precio de oferta" queda justo en el borde de una ventana de 900.
         val g = graph("oferta-ficha")
         val leche = g.repo.products.value.first { it.name == "Leche Rica 1 L" }
         start(g) { it.open(Screen.ProductForm(id = leche.id)) }
@@ -143,7 +145,9 @@ class OfertasYSaldoShots {
     }
 
     @Test
-    fun laOfertaNoPuedeSerMayor() = runDesktopComposeUiTest(1280, 900) {
+    fun laOfertaNoPuedeSerMayor() = runDesktopComposeUiTest(1280, 1400) {
+        // Ventana alta: con el reloj detenido, performScrollTo anima el desplazamiento y nunca termina; en la ficha
+        // nueva "Precio de oferta" queda justo en el borde de una ventana de 900.
         val g = graph("oferta-mayor")
         val leche = g.repo.products.value.first { it.name == "Leche Rica 1 L" }
         start(g) { it.open(Screen.ProductForm(id = leche.id)) }
