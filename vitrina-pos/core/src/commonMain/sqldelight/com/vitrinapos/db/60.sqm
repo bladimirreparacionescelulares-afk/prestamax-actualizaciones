@@ -1,0 +1,17 @@
+-- Modo ponchador (60): la tableta (o el celular o la computadora) en la entrada donde los empleados marcan la entrada y la
+-- salida con su PIN de ponchar o su carnet con QR, con foto. Todo con valores por defecto: lo de antes se lee igual.
+-- En cada marca: la foto (nombre del archivo, se borra a los 90 días), el nombre del ponchador, cómo ponchó (PIN, QR o
+-- ADMIN = sin foto con permiso del administrador, y quién lo permitió) y, si la anularon desde "Revisar fotos", el motivo,
+-- quién y cuándo.
+ALTER TABLE timeClock ADD COLUMN photo TEXT NOT NULL DEFAULT '';
+ALTER TABLE timeClock ADD COLUMN station TEXT NOT NULL DEFAULT '';
+ALTER TABLE timeClock ADD COLUMN method TEXT NOT NULL DEFAULT '';
+ALTER TABLE timeClock ADD COLUMN allowedBy TEXT NOT NULL DEFAULT '';
+ALTER TABLE timeClock ADD COLUMN voidReason TEXT NOT NULL DEFAULT '';
+ALTER TABLE timeClock ADD COLUMN voidedBy TEXT NOT NULL DEFAULT '';
+ALTER TABLE timeClock ADD COLUMN voidedAt INTEGER;
+-- El PIN de ponchar de cada empleado (huella con sal, como el PIN de entrar; aparte de ese) y la versión de su carnet
+-- (al imprimir uno nuevo sube y el viejo deja de servir).
+ALTER TABLE appUser ADD COLUMN punchPin TEXT NOT NULL DEFAULT '';
+ALTER TABLE appUser ADD COLUMN carnetVersion INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS timeClock_at ON timeClock(at);

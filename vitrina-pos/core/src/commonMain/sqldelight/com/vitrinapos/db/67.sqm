@@ -1,0 +1,3 @@
+-- Bajas sin perder el historial (67): clientes archivados. Con valor por defecto: lo de antes se lee igual.
+-- 1 = archivado: no sale en Clientes, al elegir cliente ni en las búsquedas; sus ventas siguen con su nombre. Se puede recuperar.
+ALTER TABLE client ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;

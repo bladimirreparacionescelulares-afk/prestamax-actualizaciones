@@ -1,0 +1,32 @@
+-- Farmacia (1.74): datos de la receta de cada venta con medicamentos controlados (para el libro de controlados).
+CREATE TABLE controlledRx (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  saleId INTEGER NOT NULL,
+  patient TEXT NOT NULL,
+  cedula TEXT NOT NULL DEFAULT '',
+  doctor TEXT NOT NULL,
+  exequatur TEXT NOT NULL,
+  rxNumber TEXT NOT NULL,
+  rxDate INTEGER,
+  kept INTEGER NOT NULL DEFAULT 1,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX controlledRx_sale ON controlledRx(saleId);
+
+insertRx:
+INSERT INTO controlledRx(saleId, patient, cedula, doctor, exequatur, rxNumber, rxDate, kept, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+rxBySale:
+SELECT * FROM controlledRx WHERE saleId = ? LIMIT 1;
+
+movesOfControlled:
+SELECT m.* FROM stockMove m JOIN product p ON p.id = m.productId
+WHERE p.controlled != '' AND m.branchId = ? AND m.createdAt BETWEEN ? AND ? ORDER BY m.createdAt, m.id;
+
+soldSince:
+SELECT productId, CAST(-sum(qty) AS REAL) AS sold FROM stockMove
+WHERE branchId = ? AND createdAt >= ? AND type IN ('VENTA', 'DEVOLUCION', 'ANULACION') GROUP BY productId;

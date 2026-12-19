@@ -1,0 +1,134 @@
+package com.vitrinapos.net
+
+import com.vitrinapos.data.Op
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+
+const val SYNC_PORT = 8740
+const val DISCOVERY_PORT = 8741
+const val PROTOCOL_VERSION = 1
+
+/**
+ * Lo que entiende el equipo principal de la red, en cada respuesta (ver [ApiResponse.level]). Los principales de antes no
+ * lo mandan (0).
+ * - 2: Vender y cobrar en caja (los pedidos y anotar los equipos).
+ * - 3: Áreas del negocio (crear áreas y asignar productos, equipos y empleados).
+ * - 4: Recursos Humanos (empleados sin entrada, permisos y vacaciones, préstamos, aumentos y documentos).
+ * - 5: Modo ponchador (marcas con foto desde un ponchador, PIN de ponchar, carnets y anular marcas).
+ * - 6: Entrar mercancía desde la factura del suplidor (y lo que se recuerda de sus artículos).
+ * - 7: Enviar productos a la báscula de etiquetas y traerlos de ella.
+ * - 8: Traer de la báscula cambia el nombre, el precio y los días, y crea los productos sin contar existencia.
+ * - 9: Traer de la báscula une un producto con el de Vitrina del mismo nombre (le pone el número de la báscula).
+ * - 10: Importar productos por peso con su número de báscula y "Ponerles número" al terminar.
+ * - 11: Pedidos por recibir ("Convertir en compra" en el pedido sugerido).
+ * - 12: Ofertas (precio de antes tachado) y saldo a favor de los clientes (cobrar con saldo, guardar el cambio, darlo y devolverlo).
+ * - 13: Servicios con precio y costo al vender y piezas y servicios dentro de la orden del taller.
+ * - 14: Carnicería: "La compro por" y "Se despieza" en la ficha y despiezar una pieza en sus cortes.
+ * - 15: Bajas sin perder el historial: desactivar, reactivar y eliminar usuarios, archivar clientes y "Quitar saldo".
+ * - 16: Cierre del año: equipos del negocio, préstamos y sus cuotas, retiros del dueño y cerrar o reabrir el año.
+ * - 17: Taller: el abono que ya estaba en la caja, un abono más a la orden y la nota de la orden (con su historial).
+ */
+const val NET_LEVEL = 17
+const val NET_LEVEL_ORDERS = 2
+/** Desde este nivel el principal entiende las áreas del negocio. */
+const val NET_LEVEL_AREAS = 3
+/** Desde este nivel el principal entiende Recursos Humanos. */
+const val NET_LEVEL_HR = 4
+/** Desde este nivel el principal entiende el modo ponchador. */
+const val NET_LEVEL_PONCHADOR = 5
+/** Desde este nivel el principal entiende entrar mercancía desde la factura del suplidor. */
+const val NET_LEVEL_ECF_GOODS = 6
+/** Desde este nivel el principal entiende enviar productos a la báscula de etiquetas. */
+const val NET_LEVEL_SCALE_SEND = 7
+/** Desde este nivel el principal trae de la báscula con nombres distintos y sin contar existencia. */
+const val NET_LEVEL_SCALE_IMPORT = 8
+/** Desde este nivel el principal une lo traído de la báscula con un producto de otro número ("Sí, unir"). */
+const val NET_LEVEL_SCALE_JOIN = 9
+/** Desde este nivel el principal importa el número de báscula y les pone número a los pesables ("Ponerles número"). */
+const val NET_LEVEL_SCALE_CODES = 10
+/** Desde este nivel el principal guarda los pedidos por recibir ("Convertir en compra" en el pedido sugerido). */
+const val NET_LEVEL_PURCHASE_ORDERS = 11
+/** Desde este nivel el principal entiende las ofertas y el saldo a favor de los clientes. */
+const val NET_LEVEL_CREDIT = 12
+/** Desde este nivel el principal entiende las piezas del taller y los servicios con precio y costo al vender. */
+const val NET_LEVEL_WORKSHOP = 13
+/** Desde este nivel el principal entiende la carnicería (comprar por kilo, piezas para despiezar y despiezar). */
+const val NET_LEVEL_MEAT = 14
+/** Desde este nivel el principal desactiva y elimina usuarios, archiva clientes y quita saldo a favor. */
+const val NET_LEVEL_BAJAS = 15
+/** Desde este nivel el principal entiende el cierre del año (equipos, préstamos, retiros del dueño y cerrar el año). */
+const val NET_LEVEL_YEAR_END = 16
+/** Desde este nivel el principal entiende el abono que ya estaba en la caja, "+ Abono" en la orden y la nota de la orden. */
+const val NET_LEVEL_REPAIR_NOTE = 17
+
+@Serializable
+data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
+
+@Serializable
+data class PairResponse(val keyHex: String, val serverId: String, val serverName: String, val epoch: String)
+
+@Serializable
+data class ApiRequest(
+    val type: String,
+    val since: Long = 0,
+    val opId: String = "",
+    val op: Op? = null,
+    val name: String = "",
+    val data: String = "",
+    /** Usuario que hizo la operación en el equipo (para la actividad). */
+    val user: String = "",
+    /** Su número (equipos nuevos): el principal revisa que exista, esté activo y tenga el permiso. */
+    val userId: Long? = null,
+    /** PIN de quien hace la operación sin haber entrado a la app (ponchar desde la pantalla de entrada). */
+    val pin: String = "",
+    /** Primera descarga de un equipo: sin el historial viejo (2.7f). */
+    val recent: Boolean = false,
+    /** Ventas viejas que el equipo pide al abrirlas (2.7f). */
+    val history: HistoryQuery? = null,
+)
+
+/** Pedido de ventas viejas: una venta (por id o número), o las anteriores a [before] (de un cliente o todas). */
+@Serializable
+data class HistoryQuery(val before: Long? = null, val limit: Int = 200, val saleId: Long? = null, val number: Long? = null, val clientId: Long? = null)
+
+@Serializable
+data class Change(val t: String, val k: String, val row: JsonObject? = null)
+
+@Serializable
+data class ApiResponse(
+    val ok: Boolean = true,
+    val error: String = "",
+    /** Por qué no se pudo (como en la nube): 422 = una regla no lo permite. Así la caja sabe si reintentar. */
+    val code: Int = 0,
+    val result: JsonElement = JsonNull,
+    val epoch: String = "",
+    val last: Long = 0,
+    val more: Boolean = false,
+    val changes: List<Change> = emptyList(),
+    val data: String = "",
+    /**
+     * Venta reenviada que ya estaba aplicada con otro comprobante (2.7b): el e-NCF que el equipo firmó sin conexión
+     * no se usó y queda para anular ante la DGII.
+     */
+    val orphanEncf: String = "",
+    /** Versión mínima obligatoria (solo en la nube, con los cambios): null si no se pide ninguna. */
+    val required: MinVersionInfo? = null,
+    /** Red del local: lo que entiende el principal ([NET_LEVEL]); 0 = un principal de antes (no lo manda). */
+    val level: Int = 0,
+    /** Red del local: la versión de la app del principal ("1.82.0"; vacía en un principal de antes). */
+    val version: String = "",
+)
+
+/**
+ * La petición salió pero no llegó la respuesta (se cortó o tardó demasiado): pudo haberse aplicado (2.7b).
+ * Quien la recibe no debe dar por hecho que no pasó nada: reintenta la misma operación (no se duplica) o la deja por confirmar.
+ */
+class MaybeDeliveredException(message: String) : java.io.IOException(message)
+
+/** Respuesta del principal cuando un equipo pregunta por la red quién es el principal. */
+@Serializable
+data class DiscoveryInfo(val name: String, val port: Int, val serverId: String, val platform: String, val level: Int = 0, val version: String = "")
+
+data class FoundServer(val host: String, val info: DiscoveryInfo)

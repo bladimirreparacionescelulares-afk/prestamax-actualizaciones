@@ -1,0 +1,1294 @@
+package com.vitrinapos.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * Cada cambio de datos es una operación. En un equipo solo o en el principal se aplica directo;
+ * en un equipo conectado se envía al principal, que la aplica y avisa a todos.
+ */
+@Serializable
+sealed class Op {
+    @Serializable @SerialName("settings")
+    data class SaveSettings(val values: Map<String, String>) : Op()
+
+    @Serializable @SerialName("category")
+    data class SaveCategory(val id: Long?, val name: String, val color: Long) : Op()
+
+    /**
+     * Borra una categoría (sus productos quedan sin categoría). [onlyIfEmpty]: la limpieza de repetidas (1.90): solo se
+     * borra si al aplicarse sigue sin productos y hay otra con el mismo nombre (si no, no hace nada).
+     */
+    @Serializable @SerialName("categoryDel")
+    data class DeleteCategory(val id: Long, val onlyIfEmpty: Boolean = false) : Op()
+
+    @Serializable @SerialName("product")
+    data class SaveProduct(val draft: ProductDraft, val user: String) : Op()
+
+    /** Asigna un código interno a los productos que no tienen. Devuelve {id: código}. */
+    @Serializable @SerialName("ensureCodes")
+    data class EnsureCodes(val ids: List<Long>) : Op()
+
+    /**
+     * "No conozco este código" (Vender): le pone a un producto el código que se escaneó (ver [CodeLink]). Sin código de barras
+     * queda como su código; si ya tenía uno, se agrega como otro código (los dos sirven). Devuelve "main", "extra" o "same".
+     * Con [packName] y [packQty] (la funda de 100) el código va en esa presentación: al escanearlo se vende la funda.
+     * Devuelve "pack" (o "same" si ya lo tenía).
+     */
+    @Serializable @SerialName("productCode")
+    data class AddProductCode(val productId: Long, val code: String, val user: String = "", val packName: String = "", val packQty: Double = 0.0) : Op()
+
+    /**
+     * Borra un producto. [unusedOnly] (Escanear y crear, al quitar uno recién creado): solo si no se ha usado (ventas,
+     * compras, cotizaciones…; ver Repository.productUse); lo que entró al crearlo sale con un ajuste en el kardex.
+     */
+    @Serializable @SerialName("productDel")
+    data class DeleteProduct(val id: Long, val unusedOnly: Boolean = false, val user: String = "") : Op()
+
+    /** Cambia el ITBIS de varios productos a la vez: exento ([taxable] = false) o la tasa [rate] (18 o 16). Las ventas ya hechas no cambian. */
+    /** Poner precios: el precio de venta de varios productos a la vez (los que se cargaron de una plantilla o están en 0). */
+    @Serializable @SerialName("productsPrice")
+    data class SetProductPrices(val prices: List<PriceChange>, val user: String = "") : Op()
+
+    /** Catálogo listo: la foto de la lista a los productos que se pasaron. Solo a los que no tienen foto (no cambia la del dueño). */
+    @Serializable @SerialName("productsPhoto")
+    data class SetProductPhotos(val photos: List<ProductPhoto>, val user: String = "") : Op()
+
+    @Serializable @SerialName("productsTax")
+    data class SetProductsTax(val ids: List<Long>, val taxable: Boolean, val rate: Double?, val user: String = "") : Op()
+
+    /**
+     * Editar en hoja (18-B): lo que se cambió en muchos productos, todo junto (se guarda todo o nada). Las existencias se
+     * guardan como ajuste con [reason] ("Conteo", "Mercancía dañada"…; en el kardex sale "Conteo (hoja)"). Si un producto
+     * cambió en otra caja desde que se cargó la hoja (su [SheetChange.was]), no se guarda nada y se dice cuál; [offline]
+     * (lo que esperó en la cola sin internet) se guarda igual, como un cambio normal del producto.
+     */
+    @Serializable @SerialName("productsSheet")
+    data class EditProductsBatch(val items: List<SheetChange>, val reason: String = "", val user: String = "", val offline: Boolean = false) : Op()
+
+    /**
+     * Ajuste de existencias a [newStock]. [expected]: la existencia que se veía al ajustar (null en equipos viejos). Si viene,
+     * se aplica la diferencia: lo que otras cajas vendieron mientras tanto (por ejemplo, con el ajuste esperando sin internet) no se borra.
+     */
+    @Serializable @SerialName("adjust")
+    data class AdjustStock(val productId: Long, val newStock: Double, val note: String, val user: String, val expected: Double? = null) : Op()
+
+    @Serializable @SerialName("entry")
+    data class RegisterEntry(val lines: List<EntryLine>, val supplierName: String?, val note: String, val user: String) : Op()
+
+    @Serializable @SerialName("client")
+    data class SaveClient(
+        val id: Long?, val name: String, val phone: String, val email: String,
+        val docId: String, val address: String, val notes: String,
+        /** Límite de crédito (null = no se cambia; 0 = sin crédito). */
+        val creditLimit: Long? = null,
+        /** Centro de masajes: notas de salud (null = no se cambian). */
+        val healthNotes: String? = null,
+        /** Cumpleaños "MM-DD" (null = no se cambia; "" = se borra). */
+        val birthday: String? = null,
+        /** Consentimiento firmado: respuestas del cuestionario de salud (null = no se cambia) y cuándo se firmó. */
+        val consentNotes: String? = null,
+        val consentAt: Long? = null,
+    ) : Op()
+
+    @Serializable @SerialName("clientDel")
+    data class DeleteClient(val id: Long) : Op()
+
+    /**
+     * Archivar un cliente (o recuperarlo): no sale en Clientes, al elegir cliente en Vender ni en las búsquedas; sus ventas
+     * siguen con su nombre. No se archiva con saldo a favor ni con ventas a crédito pendientes.
+     */
+    @Serializable @SerialName("clientArchive")
+    data class SetClientArchived(val id: Long, val archived: Boolean) : Op()
+
+    @Serializable @SerialName("supplier")
+    data class SaveSupplier(
+        val id: Long?, val name: String, val contact: String, val phone: String, val email: String,
+        val docId: String, val address: String, val notes: String,
+    ) : Op()
+
+    @Serializable @SerialName("supplierDel")
+    data class DeleteSupplier(val id: Long) : Op()
+
+    @Serializable @SerialName("sale")
+    data class RecordSale(
+        val lines: List<CartLine>,
+        val clientId: Long?,
+        val clientName: String,
+        val discount: Long,
+        val paymentMethod: String,
+        val received: Long,
+        val quoteId: Long?,
+        val deviceId: String,
+        val userId: Long?,
+        val userName: String,
+        val createdAt: Long,
+        /** Comprobante que pidió el cliente (tipo, RNC y nombre). */
+        val fiscal: FiscalChoice? = null,
+        /** e-CF ya firmado en una caja sin conexión. */
+        val ecf: com.vitrinapos.fiscal.EcfIssued? = null,
+        /** Venta hecha sin conexión: el principal la acepta aunque falte stock (queda anotado). */
+        val offline: Boolean = false,
+        /** Quien vende tiene permiso de vender sin existencias. */
+        val allowNoStock: Boolean = false,
+        /** Venta a crédito: cuándo vence. [received] es el abono inicial, pagado con [downMethod]. */
+        val dueAt: Long? = null,
+        val downMethod: String = "",
+        /** Centro de masajes: los paquetes de esta venta son un regalo para este cliente, de parte de [giftFrom]. */
+        val giftClientId: Long? = null,
+        val giftFrom: String = "",
+        /** Tarjetas de regalo de monto con que se paga parte (o todo) de esta venta. */
+        val giftPays: List<GiftPay> = emptyList(),
+        /** Lavadero: el turno que se cobra con esta venta. */
+        val washTicketId: Long? = null,
+        /** Lavadero: la venta (o renovación) de una membresía o paquete de lavados. */
+        val washPlan: WashPlanSale? = null,
+        /** Depósitos pagados en línea (cobros aprobados) que se descuentan de esta venta. */
+        val prepaid: List<Long> = emptyList(),
+        /** Farmacia: la parte que cubre el seguro (ARS) con su autorización; el cliente paga el resto. */
+        val insurance: SaleInsurance? = null,
+        /** Farmacia: la receta de los medicamentos controlados de la venta (1.74). */
+        val rx: ControlledRx? = null,
+        /**
+         * Venta sin conexión: la tasa de ITBIS y si los precios lo incluyen, como estaban en el equipo al cobrar. La nube
+         * calcula los totales con eso (lo que se cobró y se imprimió), no con su configuración de ahora. Null en equipos viejos.
+         */
+        val taxRate: Double? = null,
+        val pricesIncludeTax: Boolean? = null,
+        /**
+         * Pago combinado (Caja y bancos): cada forma con su monto (la suma es lo que falta después de regalo, depósitos y seguro).
+         * Vacío en equipos viejos y en cobros de una sola forma sin cuenta elegida: se usa [paymentMethod] y [received] como siempre.
+         */
+        val pays: List<PayPart> = emptyList(),
+        /** Vender y cobrar en caja: el pedido que se cobra con esta venta (la venta queda a nombre de quien lo preparó). */
+        val orderId: Long? = null,
+        /** Vender y cobrar en caja: el administrador que puso su PIN para cambiar precios del pedido (regla "Con PIN"). */
+        val priceAuthBy: String = "",
+        /** Saldo a favor: lo que se paga con el saldo del cliente (no entra a la caja). 0 = no se usa. */
+        val creditPay: Long = 0,
+        /** Saldo a favor: el cambio del efectivo queda como saldo del cliente (entra a la caja, no sale como vuelto). */
+        val keepChange: Boolean = false,
+    ) : Op()
+
+    /**
+     * Vender y cobrar en caja: el vendedor envía su carrito a la caja. Devuelve el id del pedido. [uid] es único: si llega
+     * dos veces (la cola sin internet, o la caja lo creó desde el QR del papelito) se devuelve el mismo pedido.
+     * [number] viene puesto cuando se creó sin conexión ("P-K7-03") o desde el QR; si no, lo pone la nube o el principal.
+     */
+    @Serializable @SerialName("orderCreate")
+    data class CreateOrder(
+        val uid: String, val lines: List<CartLine>, val clientId: Long?, val clientName: String, val clientDoc: String = "",
+        val note: String = "", val ecfType: Int = 0, val quoteId: Long? = null,
+        val sellerId: Long? = null, val sellerName: String = "", val deviceId: String = "", val createdAt: Long = 0,
+        val number: String = "",
+        /** "qr": la caja lo creó escaneando el papelito (sin internet en el equipo del vendedor). */
+        val source: String = "",
+        /** Quien lo prepara tiene permiso de vender sin existencias. */
+        val allowNoStock: Boolean = false,
+        /** Descuento del pedido (el de la cotización o el que dio el vendedor con su permiso); la caja lo cobra igual. */
+        val discount: Long = 0,
+        /**
+         * El nombre para llamar al cliente ("Juan Méndez"): lo dice en la caja junto con su número y sale en la TV.
+         * Vacío (equipos viejos): se usa el nombre del cliente si no es consumidor final.
+         */
+        val callName: String = "",
+    ) : Op()
+
+    /** Anula un pedido que no se ha cobrado (libera lo apartado). */
+    @Serializable @SerialName("orderVoid")
+    data class VoidOrder(val id: Long, val reason: String = "", val user: String = "") : Op()
+
+    /** Despacho: el pedido pagado se entregó al cliente. */
+    @Serializable @SerialName("orderDeliver")
+    data class DeliverOrder(val id: Long, val user: String = "") : Op()
+
+    /** La caja llama el pedido en la TV ("Pase a caja"). [station]: el nombre de la caja que llama. */
+    @Serializable @SerialName("orderCall")
+    data class CallOrder(val id: Long, val station: String = "", val user: String = "") : Op()
+
+    /** Vencen los pedidos abiertos cuya hora de vencer es antes de [before] (los anula y libera lo apartado). Lo hace la nube o el principal. */
+    @Serializable @SerialName("orderExpire")
+    data class ExpireOrders(val before: Long) : Op()
+
+    /**
+     * El equipo se anota en "¿Qué hace cada equipo?" (Configuración → Cobrar en caja) la primera vez que se abre con el
+     * modo encendido, con su papel de fábrica. Es una operación del equipo, no un cambio de configuración: la puede hacer
+     * cualquier usuario activo. Solo agrega el equipo si no está en la lista; nunca cambia el papel de otro (ni el suyo,
+     * si ya estaba). Devuelve true si lo agregó.
+     */
+    @Serializable @SerialName("orderStation")
+    data class RegisterStation(val station: OrderStation) : Op()
+
+    /** Lote de tarjetas de regalo: los códigos vienen hechos (así son los mismos en todos los equipos). Devuelve su id. */
+    @Serializable @SerialName("giftBatch")
+    data class CreateGiftBatch(
+        val name: String, val kind: String, val amount: Long, val productId: Long?, val price: Long, val sold: Boolean,
+        val expiresAt: Long?, val template: String, val title: String, val message: String, val background: String?,
+        val codes: List<String>, val user: String = "",
+        /** Varios productos en una misma tarjeta (con su cantidad). Vacío: la tarjeta regala solo [productId]. */
+        val items: List<GiftItem> = emptyList(),
+    ) : Op()
+
+    /** Cambia el nombre o el diseño de un lote (para volver a imprimir). */
+    @Serializable @SerialName("giftBatchDesign")
+    data class UpdateGiftBatch(val id: Long, val name: String, val template: String, val title: String, val message: String, val background: String?) : Op()
+
+    /** Canjea una tarjeta de servicio o paquete: queda en la ficha del cliente como paquete. Devuelve el id del paquete (0 si no hay). */
+    @Serializable @SerialName("giftRedeem")
+    data class RedeemGiftCard(val code: String, val clientId: Long?, val user: String = "") : Op()
+
+    /** Pausa, reanuda o cancela la membresía de un cliente. */
+    @Serializable @SerialName("membershipStatus")
+    data class SetMembership(val id: Long, val status: String, val note: String = "", val user: String = "") : Op()
+
+    /** Anula una tarjeta (perdida o dañada) que todavía no se ha usado. */
+    @Serializable @SerialName("giftVoid")
+    data class VoidGiftCard(val code: String, val reason: String, val user: String = "") : Op()
+
+    /** Entrada o salida de efectivo en la caja abierta de un equipo. */
+    @Serializable @SerialName("cashMove")
+    data class CashMove(val deviceId: String, val kind: String, val amount: Long, val note: String, val user: String,
+        /** Gasto con su comprobante de gasto menor (E43). */
+        val ecf43: Boolean = false,
+        /** Contabilidad: categoría del gasto. */
+        val category: String = "",
+        /** Cuándo se hizo en el equipo. */
+        val at: Long? = null) : Op()
+
+    /** Contabilidad: la categoría de un gasto ([source] "cash" = de la caja, "payable" = cuenta por pagar). */
+    @Serializable @SerialName("expenseCategory")
+    data class SetExpenseCategory(val source: String, val id: Long, val category: String) : Op()
+
+    /**
+     * Abono a ventas a crédito. Con [saleId] va a esa venta; si no, a las ventas pendientes del cliente, de la más vieja a la más nueva.
+     * Devuelve el número del recibo.
+     */
+    @Serializable @SerialName("creditPayment")
+    data class ReceiveCreditPayment(
+        val clientId: Long?, val saleId: Long?, val amount: Long, val method: String, val note: String = "",
+        val deviceId: String = "", val user: String = "",
+        /**
+         * Cobrado sin internet (el dinero ya se recibió): si al llegar ya se debe menos (otra caja cobró lo mismo), la nube
+         * no lo rechaza; aplica lo que se debe y deja el resto anotado para devolverlo o tenerlo a favor del cliente.
+         */
+        val offline: Boolean = false,
+        /** Abono por transferencia: la cuenta del negocio a donde llegó (null = la predeterminada). */
+        val accountId: Long? = null,
+    ) : Op()
+
+    /** Centro de masajes: el cliente usa una sesión de su paquete. Devuelve el id del uso (para el ticket). */
+    @Serializable @SerialName("sessionUse")
+    data class UseSession(
+        val packageId: Long, val therapist: String, val room: String, val note: String = "", val deviceId: String = "", val user: String = "",
+        /** Propina para el terapeuta. */
+        val tip: Long = 0,
+    ) : Op()
+
+    /** Cita del centro de masajes (nueva o cambiada). Devuelve su id. */
+    @Serializable @SerialName("appointment")
+    data class SaveAppointment(
+        val id: Long?, val clientId: Long?, val clientName: String, val phone: String, val productId: Long?, val service: String,
+        val packageId: Long?, val therapist: String, val room: String, val startAt: Long, val minutes: Int, val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Cambia el estado de una cita. Al terminarla con paquete, se usa la sesión (devuelve el id del uso, para el ticket). */
+    @Serializable @SerialName("appointmentStatus")
+    data class SetAppointmentStatus(val id: Long, val status: String, val deviceId: String = "", val user: String = "", val tip: Long = 0) : Op()
+
+    /** Se le envió el recordatorio de la cita al cliente. */
+    @Serializable @SerialName("appointmentReminded")
+    data class MarkReminded(val id: Long) : Op()
+
+    /** Anula el uso de una sesión: la sesión vuelve al paquete. */
+    @Serializable @SerialName("sessionUseVoid")
+    data class VoidSessionUse(val id: Long, val reason: String, val user: String = "") : Op()
+
+    /** Anula un recibo de abono: el saldo vuelve a las ventas. */
+    @Serializable @SerialName("creditPaymentVoid")
+    data class VoidCreditPayment(val number: Long, val reason: String, val deviceId: String = "", val user: String = "") : Op()
+
+    @Serializable @SerialName("saleVoid")
+    data class VoidSale(val saleId: Long, val user: String, val reason: String = "", val deviceId: String = "") : Op()
+
+    /** Reserva un bloque de números e-NCF del rango autorizado para que una caja pueda facturar sin conexión. */
+    @Serializable @SerialName("fiscalBlock")
+    data class ReserveFiscalBlock(val ecfType: Int, val deviceId: String, val size: Int) : Op()
+
+    /** Registra un rango de e-NCF autorizado por la DGII. */
+    @Serializable @SerialName("fiscalRange")
+    data class SaveFiscalRange(val ecfType: Int, val fromNo: Long, val toNo: Long, val expiresAt: Long?) : Op()
+
+    @Serializable @SerialName("fiscalRangeDelete")
+    data class DeleteFiscalRange(val id: Long) : Op()
+
+    /** Vuelve a emitir, con un e-NCF nuevo, el comprobante rechazado (o con error) de una venta, con los datos del cliente corregidos (2.7c). */
+    @Serializable @SerialName("ecfReissue")
+    data class ReissueEcf(val docId: Long, val ecfType: Int, val rnc: String, val name: String, val deviceId: String = "", val user: String = "") : Op()
+
+    /** El equipo salió del negocio: los números e-NCF que tenía reservados y no usó se anulan ante la DGII (2.7c). */
+    @Serializable @SerialName("fiscalRelease")
+    data class ReleaseFiscalBlocks(val deviceId: String) : Op()
+
+    /** Vuelve a mandar a la DGII una anulación de números que dio error (2.7c). */
+    @Serializable @SerialName("ecfVoidRetry")
+    data class RetryEcfVoid(val id: Long) : Op()
+
+    /**
+     * Aprueba o rechaza comercialmente una factura recibida de un suplidor (2.4b). La firma y la envía la nube.
+     * Con [acceptUnverified]: no se responde nada al suplidor; el dueño acepta una factura que no se pudo confirmar con la
+     * DGII ("Aceptar de todos modos") y entra a cuentas por pagar y al 606.
+     */
+    @Serializable @SerialName("ecfAnswer")
+    data class AnswerReceivedEcf(val id: Long, val approve: Boolean, val reason: String, val user: String = "", val acceptUnverified: Boolean = false) : Op()
+
+    @Serializable @SerialName("quote")
+    data class SaveQuote(
+        val id: Long?, val clientId: Long?, val clientName: String, val lines: List<CartLine>,
+        val discount: Long, val validDays: Int, val notes: String, val status: String, val user: String,
+    ) : Op()
+
+    @Serializable @SerialName("quoteStatus")
+    data class SetQuoteStatus(val id: Long, val status: String) : Op()
+
+    @Serializable @SerialName("quoteDel")
+    data class DeleteQuote(val id: Long) : Op()
+
+    @Serializable @SerialName("cashOpen")
+    data class OpenCash(val amount: Long, val deviceId: String, val user: String,
+        /** Cuándo se abrió en el equipo (sin internet llega después): la caja cuenta las ventas desde esa hora. */
+        val at: Long? = null) : Op()
+
+    @Serializable @SerialName("cashClose")
+    data class CloseCash(val sessionId: Long, val counted: Long, val notes: String, val authorizedBy: String = "", val user: String = "",
+        /** Cuándo se cerró en el equipo. */
+        val at: Long? = null) : Op()
+
+    /** Recibe o edita un equipo. El abono (si hay) entra como cobro en Caja. */
+    @Serializable @SerialName("repair")
+    data class SaveRepair(
+        val draft: RepairDraft,
+        val depositMethod: String,
+        val deviceId: String,
+        val userId: Long?,
+        val userName: String,
+        /**
+         * Abono con [PaymentMethods.IN_DRAWER] ("Ya está en la caja"): el día en que el cliente lo dejó (AAAA-MM-DD). Ese
+         * dinero ya se contó al abrir la caja: entra a la orden y a Ventas, pero no se suma otra vez a la caja.
+         */
+        val depositLeftOn: String? = null,
+    ) : Op()
+
+    /**
+     * Abono a una orden que ya está en el taller (no entregada). Entra como cobro igual que el abono al recibir; con
+     * [PaymentMethods.IN_DRAWER], [leftOn] es el día en que el cliente lo dejó (AAAA-MM-DD). Devuelve el id de la venta.
+     */
+    @Serializable @SerialName("repairDeposit")
+    data class AddRepairDeposit(
+        val repairId: Long,
+        val amount: Long,
+        val method: String,
+        val leftOn: String? = null,
+        val deviceId: String = "",
+        val userId: Long? = null,
+        val userName: String = "",
+    ) : Op()
+
+    /** Nota de la orden (la ven en la orden, la venta de entrega y el reporte del taller). Se puede cambiar siempre; vacía la quita. */
+    @Serializable @SerialName("repairNote")
+    data class SetRepairNote(val id: Long, val note: String, val user: String = "") : Op()
+
+    @Serializable @SerialName("repairStatus")
+    data class SetRepairStatus(val id: Long, val status: String, val note: String, val user: String) : Op()
+
+    /** Entrega del equipo: cobra el saldo (repuestos y servicio menos el abono) y cierra la orden. */
+    @Serializable @SerialName("repairDeliver")
+    data class DeliverRepair(
+        val id: Long,
+        val lines: List<CartLine>,
+        val repaired: Boolean,
+        val paymentMethod: String,
+        val received: Long,
+        val note: String,
+        val deviceId: String,
+        val userId: Long?,
+        val userName: String,
+        /**
+         * Entregado "Sin reparar": qué pasó con cada pieza que ya salió del inventario para la orden (vuelve o se dañó).
+         * Las que no están aquí vuelven al inventario.
+         */
+        val fates: List<PartFate> = emptyList(),
+    ) : Op()
+
+    /**
+     * Piezas y servicios de la orden (65): una pieza del inventario (sale del inventario al momento) o un servicio, con lo
+     * que se le cobra al cliente. [free]: la pieza sale, pero no se cobra (garantía o regalo). [cost]: lo que costó (un
+     * servicio con "Precio y costo al vender"); null = el costo del producto. Devuelve el id de la línea.
+     */
+    @Serializable @SerialName("repairLineAdd")
+    data class AddRepairLine(
+        val repairId: Long,
+        val productId: Long,
+        val qty: Double,
+        val price: Long,
+        val cost: Long? = null,
+        val free: Boolean = false,
+        val detail: String = "",
+        val user: String = "",
+    ) : Op()
+
+    /** Quita una línea de la orden. Una pieza [back] vuelve al inventario (no se usó); si no, se dañó y va a mermas. */
+    @Serializable @SerialName("repairLineDel")
+    data class RemoveRepairLine(val id: Long, val back: Boolean = true, val user: String = "") : Op()
+
+    /** Mano de obra de la orden. null = lo que queda del presupuesto después de las piezas y servicios. */
+    @Serializable @SerialName("repairLabor")
+    data class SetRepairLabor(val repairId: Long, val amount: Long?, val user: String = "") : Op()
+
+    @Serializable @SerialName("userPermissions")
+    data class SetUserPermissions(val id: Long, val permissions: String) : Op()
+
+    // ---------- Inventario (1.9) ----------
+
+    /** Compra a un proveedor: suma existencias, recalcula el costo promedio y guarda el NCF. */
+    @Serializable @SerialName("purchase")
+    data class SavePurchase(
+        val supplierId: Long?, val supplierName: String, val supplierRnc: String, val ncf: String, val docDate: Long,
+        val lines: List<PurchaseLine>, val tax: Long, val paymentMethod: String, val note: String, val user: String,
+        /** Compra a crédito: cuándo vence (queda en cuentas por pagar). */
+        val dueAt: Long? = null,
+        /** Almacén o sucursal donde entra la mercancía (null = la de este equipo). */
+        val branchId: Long? = null,
+        /** El pedido por recibir de donde salió (63): al registrarla, el pedido se quita. */
+        val orderId: Long? = null,
+    ) : Op()
+
+    /**
+     * Pedido por recibir (63): "Convertir en compra" en el pedido sugerido guarda lo que se le pidió al proveedor, sin
+     * tocar la existencia, para registrar la compra cuando llegue la mercancía. Con [id], lo cambia. Devuelve su id.
+     */
+    @Serializable @SerialName("purchaseOrder")
+    data class SavePurchaseOrder(
+        val id: Long?, val supplierId: Long?, val supplierName: String, val lines: List<OrderLine>, val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Quita un pedido por recibir (no llegó o ya no se quiere). */
+    @Serializable @SerialName("purchaseOrderDelete")
+    data class DeletePurchaseOrder(val id: Long, val user: String = "") : Op()
+
+    /** Cuenta por pagar que se anota a mano: un gasto fijo (luz, alquiler…) u otra deuda. Devuelve su id. */
+    @Serializable @SerialName("payable")
+    data class SavePayable(
+        val id: Long?, val kind: String, val supplierId: Long?, val supplierName: String, val concept: String, val docNumber: String,
+        val amount: Long, val dueAt: Long?, val recurring: String, val note: String, val user: String = "",
+        /** Áreas del negocio: el área del gasto (null = no se cambia; 0 = de todo el negocio). */
+        val areaId: Long? = null,
+    ) : Op()
+
+    /**
+     * Comprobante de compras (E41): compra o servicio a quien no da comprobante fiscal, con las retenciones de ITBIS e ISR.
+     * Queda como cuenta por pagar por lo que se le paga al suplidor; con [payMethod] se paga en el momento. Devuelve el e-NCF.
+     */
+    @Serializable @SerialName("ecfPurchase")
+    data class IssuePurchaseEcf(
+        val supplierId: Long?, val name: String, val idNumber: String, val lines: List<PurchaseEcfLine>,
+        val itbisRetPct: Int, val isrRetPct: Int, val payMethod: String, val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Nota de débito (E33) sobre una venta facturada: un cargo adicional (intereses, un cargo olvidado). Devuelve el e-NCF. */
+    @Serializable @SerialName("ecfDebitNote")
+    data class IssueDebitNote(
+        val saleId: Long, val concept: String, val amount: Long, val taxable: Boolean, val method: String,
+        val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Pago (o abono) a una cuenta por pagar. Si es en efectivo, sale de la caja abierta del equipo. Devuelve el id del pago. */
+    @Serializable @SerialName("payablePay")
+    data class PayPayable(
+        val payableId: Long, val amount: Long, val method: String, val note: String, val deviceId: String = "", val user: String = "",
+        /** Pagado sin internet (el dinero ya salió): si al llegar ya se debe menos, se aplica lo que se debe y el resto queda anotado. */
+        val offline: Boolean = false,
+        /** Caja y bancos (Fase 2): el banco de donde salió (null = de la caja si es efectivo, o por fuera como antes). */
+        val bank: PayFrom? = null,
+    ) : Op()
+
+    /** Anula un pago: el saldo vuelve a la cuenta (y el efectivo, a la caja). */
+    @Serializable @SerialName("payablePayVoid")
+    data class VoidPayablePayment(val id: Long, val reason: String, val deviceId: String = "", val user: String = "") : Op()
+
+    /** Anula una cuenta por pagar que no tiene pagos. */
+    @Serializable @SerialName("payableVoid")
+    data class VoidPayable(val id: Long, val reason: String, val user: String = "") : Op()
+
+    @Serializable @SerialName("purchaseVoid")
+    data class VoidPurchase(val id: Long, val reason: String, val user: String) : Op()
+
+    /**
+     * Enviar productos a la báscula de etiquetas (62): anota lo que se mandó de cada producto (número, nombre, precio por
+     * libra y días) para saber después qué cambió. A los que no tenían número de báscula se les pone el que va en el archivo.
+     * [replace]: fue "Reemplazar todo en la báscula": lo anotado de los que no fueron se quita (la báscula ya no los tiene).
+     * Un principal viejo no lo conoce y solo anota lo enviado.
+     */
+    @Serializable @SerialName("scaleSent")
+    data class MarkScaleSent(val items: List<ScaleSentItem>, val user: String = "", val replace: Boolean = false) : Op()
+
+    /**
+     * "Traer de la báscula": crea como productos por peso los que la báscula tiene y Vitrina no (por su número), pone el
+     * precio de la báscula en los que el dueño confirmó y anota lo que tiene la báscula. Devuelve {created, prices}.
+     */
+    @Serializable @SerialName("scaleImport")
+    data class ImportScaleItems(val items: List<ScaleImportItem>, val user: String = "") : Op()
+
+    /**
+     * "Ponerles número" al terminar de importar: el número de báscula de varios productos por peso a la vez (todo o nada),
+     * con las reglas de su ficha (1 a 9999, sin repetir el de otro producto). No anota nada como enviado a la báscula.
+     */
+    @Serializable @SerialName("scaleCodes")
+    data class SetScaleCodes(val items: List<ScaleCodeItem>, val user: String = "") : Op()
+
+    /**
+     * Entrar mercancía desde la factura del suplidor (61): de una vez, el suplidor (si no estaba, se crea con el RNC de la
+     * factura), los productos nuevos, los precios nuevos, lo que se recuerda de cada artículo y la compra con el e-NCF de la
+     * factura (para el 606), a contado o a crédito (Por pagar). La factura queda unida a la compra: entra una sola vez.
+     * Devuelve el id de la compra.
+     */
+    @Serializable @SerialName("ecfGoods")
+    data class EnterEcfGoods(
+        val ecfId: Long, val lines: List<EcfGoodsLine>, val paymentMethod: String, val dueAt: Long? = null,
+        val user: String = "", val branchId: Long? = null,
+    ) : Op()
+
+    /** "Deshacer" el mismo día una mercancía que entró desde la factura: se anula su compra y la factura queda sin entrar. */
+    @Serializable @SerialName("ecfGoodsUndo")
+    data class UndoEcfGoods(val ecfId: Long, val user: String = "") : Op()
+
+    /** "Es un gasto, no mercancía": la factura recibida cuenta como gasto con su categoría ([undo] = vuelve a sin entrar). */
+    @Serializable @SerialName("ecfExpense")
+    data class MarkEcfExpense(val ecfId: Long, val category: String, val undo: Boolean = false, val user: String = "") : Op()
+
+    /** Merma: mercancía dañada, vencida, perdida o de uso interno. */
+    @Serializable @SerialName("stockLoss")
+    data class StockLoss(val productId: Long, val qty: Double, val reason: String, val note: String, val serials: List<String>, val user: String, val authorizedBy: String = "") : Op()
+
+    /**
+     * Carnicería (66): despiezar [weight] (en la unidad de la pieza, kilos) de una pieza (cerdo entero, cuarto de res…) en
+     * sus cortes. Sale la pieza, entra cada corte con el costo que le toca según lo que vale (ver [Butcher.plan]) y lo que no
+     * se vende (hueso y grasa) queda como merma. Un corte con precio nuevo lo cambia. Devuelve el id del despiece.
+     */
+    @Serializable @SerialName("breakdown")
+    data class BreakDown(val pieceId: Long, val weight: Double, val cuts: List<CutLine>, val user: String = "") : Op()
+
+    /** Conteo físico: ajusta cada producto contado a lo que se contó (descontando lo vendido mientras se contaba). */
+    @Serializable @SerialName("count")
+    data class ApplyCount(val lines: List<CountLine>, val note: String, val user: String) : Op()
+
+    /** Saldo a favor: "Dar saldo" a un cliente (un regalo, una compensación…), sin dinero de por medio. Devuelve el id del movimiento. */
+    @Serializable @SerialName("clientCreditGive")
+    data class GiveClientCredit(val clientId: Long, val amount: Long, val note: String, val user: String = "", val deviceId: String = "", val at: Long? = null) : Op()
+
+    /**
+     * Saldo a favor: "Quitar saldo" (se puso por error, se le devolvió por fuera, venció…). No sale dinero de la caja; el
+     * motivo es obligatorio y nunca se quita más de lo que tiene. Devuelve el id del movimiento.
+     */
+    @Serializable @SerialName("clientCreditRemove")
+    data class RemoveClientCredit(val clientId: Long, val amount: Long, val note: String, val user: String = "", val deviceId: String = "", val at: Long? = null) : Op()
+
+    /**
+     * Saldo a favor: "Devolver en efectivo" (hasta lo que tiene). Sale de la caja abierta de este equipo como un retiro y
+     * se ve en el cierre como "Saldo a favor devuelto". Devuelve el id del movimiento.
+     */
+    @Serializable @SerialName("clientCreditCash")
+    data class CashOutClientCredit(val clientId: Long, val amount: Long, val note: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null) : Op()
+
+    /** Devolución de una venta, total o parcial. */
+    @Serializable @SerialName("saleReturn")
+    data class ReturnSale(
+        val saleId: Long, val lines: List<ReturnLine>, val reason: String, val refundMethod: String, val deviceId: String, val user: String,
+        val authorizedBy: String = "",
+        /** Reembolso repartido (venta con pago combinado): cada forma con su monto. Vacío = todo con [refundMethod]. */
+        val refunds: List<PayPart> = emptyList(),
+    ) : Op()
+
+    // ---------- Caja y bancos (Fase 1) ----------
+
+    /** Crea o cambia una cuenta del negocio (banco o tarjetas por depositar). Devuelve su id. */
+    @Serializable @SerialName("bankAccount")
+    data class SaveBankAccount(
+        val id: Long?, val kind: String, val name: String, val accountType: String, val last4: String, val opening: Long,
+        val active: Boolean, val isDefault: Boolean, val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Deposita efectivo de la caja abierta de un equipo en un banco (con su boleta). Devuelve el id del movimiento. */
+    @Serializable @SerialName("bankDeposit")
+    data class DepositCash(
+        val deviceId: String, val accountId: Long, val amount: Long, val doc: String, val note: String = "", val user: String = "",
+        /** Cuándo se hizo en el equipo. */
+        val at: Long? = null,
+    ) : Op()
+
+    /** Pasa dinero de una cuenta a otra (por ejemplo, de "Tarjetas por depositar" al banco). Devuelve el id del movimiento de entrada. */
+    @Serializable @SerialName("bankMoveMoney")
+    data class MoveMoney(val fromId: Long, val toId: Long, val amount: Long, val note: String = "", val user: String = "", val at: Long? = null) : Op()
+
+    /**
+     * Revisión de una transferencia: llegó ([Banks.CONFIRMED]), no llegó ([Banks.MISSING]) o, si no llegó y era a consumidor
+     * final, se resolvió a mano ([Banks.RESOLVED]).
+     */
+    @Serializable @SerialName("bankCheck")
+    data class CheckTransfer(val moveId: Long, val status: String, val note: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null) : Op()
+
+    // ---------- Caja y bancos (Fase 2) ----------
+
+    /**
+     * Un gasto que se pagó desde un banco, o con [income] una entrada que no es venta (intereses, un depósito de otro).
+     * [at] es la fecha del banco (puede ser de días atrás, al cuadrar). Devuelve el id del movimiento.
+     */
+    @Serializable @SerialName("bankEntry")
+    data class BankEntry(
+        val accountId: Long, val amount: Long, val note: String, val category: String = "", val method: String = Banks.FORM_TRANSFER,
+        val ref: String = "", val income: Boolean = false, val user: String = "", val at: Long? = null,
+    ) : Op()
+
+    /** Saca efectivo de un banco para la caja abierta de un equipo (entra a la caja y cuenta en el cierre). Devuelve el id del movimiento del banco. */
+    @Serializable @SerialName("bankToCash")
+    data class CashFromBank(
+        val accountId: Long, val amount: Long, val deviceId: String, val note: String = "", val ref: String = "", val user: String = "", val at: Long? = null,
+    ) : Op()
+
+    /**
+     * Llegó el depósito de las tarjetas: los cobros [moveIds] de "Tarjetas por depositar" (suman [gross]) salen; al banco
+     * entra [net] y la comisión, su ITBIS y la retención quedan como gasto. Devuelve el id del depósito.
+     */
+    @Serializable @SerialName("cardSettle")
+    data class SettleCards(
+        val cardsId: Long, val bankId: Long, val moveIds: List<Long>, val gross: Long, val feePct: Double, val fee: Long, val feeTax: Long,
+        val retention: Long, val net: Long, val processor: String = "", val doc: String = "", val user: String = "", val at: Long? = null,
+    ) : Op()
+
+    /**
+     * Termina el cuadre de un banco con su estado de cuenta: guarda el cuadre (saldo del banco, diferencias y las filas) y
+     * confirma las transferencias que salieron en el estado de cuenta. Devuelve el id del cuadre.
+     */
+    @Serializable @SerialName("bankRecon")
+    data class FinishRecon(
+        val accountId: Long, val fromAt: Long, val toAt: Long, val bankBalance: Long, val appBalance: Long, val matched: List<Long>,
+        val rows: List<ReconRow>, val fileName: String = "", val user: String = "", val deviceId: String = "",
+    ) : Op()
+
+    /** Lavadero: un turno nuevo (la nube le da su número del día y su código) o cambiar sus datos. Devuelve su id. */
+    @Serializable @SerialName("washTicket")
+    data class SaveWashTicket(
+        val id: Long?, val plate: String, val vehicleType: String, val color: String, val model: String,
+        val clientId: Long?, val clientName: String, val phone: String, val items: List<WashItem>, val note: String = "",
+        val bay: Int = 0, val washer: String = "", val reservation: String = "", val user: String = "",
+        /** Usar los sellos: el lavado más caro del turno sale gratis (se revisa que la placa los tenga). */
+        val reward: Boolean = false,
+        /** Usar la membresía de este socio: los servicios que cubre salen en 0 y se le descuenta un lavado. */
+        val memberId: Long? = null,
+    ) : Op()
+
+    /** Lavadero: pasar el turno de etapa (lavando, detalles, listo, entregado o cancelado), con su bahía y lavador. */
+    @Serializable @SerialName("washStatus")
+    data class SetWashStatus(val id: Long, val status: String, val bay: Int = 0, val washer: String = "", val user: String = "") : Op()
+
+    /** Lavadero: las fotos del vehículo al recibirlo (rayones, golpes), separadas por coma. */
+    @Serializable @SerialName("washPhotos")
+    data class SetWashPhotos(val id: Long, val photos: String, val user: String = "") : Op()
+
+    /** Lavadero: cancelar la membresía de un socio (ya no se puede usar ni renovar; lo pagado no se devuelve aquí). */
+    @Serializable @SerialName("washMemberCancel")
+    data class CancelWashMember(val id: Long, val user: String = "") : Op()
+
+    /** Lavadero: cambiar las placas de un socio. */
+    @Serializable @SerialName("washMemberPlates")
+    data class SetWashMemberPlates(val id: Long, val plates: List<String>, val user: String = "") : Op()
+
+    /** Lavadero: el carnet del socio (le da código y clave si todavía no tiene). Devuelve "código|clave". */
+    @Serializable @SerialName("washMemberCard")
+    data class WashMemberCard(val id: Long, val user: String = "") : Op()
+
+    /** Lavadero: se le avisó al socio por WhatsApp que su membresía vence (para no repetirlo el mismo día). */
+    @Serializable @SerialName("washMemberReminded")
+    data class MarkWashReminded(val id: Long, val user: String = "") : Op()
+
+    /** Lavadero: la propina del turno (para su lavador). */
+    @Serializable @SerialName("washTip")
+    data class SetWashTip(val id: Long, val tip: Long, val user: String = "") : Op()
+
+    /**
+     * Reserva en línea (página pública) o del mostrador, del lavadero o de masajes. Los precios, la hora libre y los límites
+     * se revisan al guardarla (no se confía en lo que mande la página). Devuelve su id.
+     */
+    @Serializable @SerialName("booking")
+    data class CreateBooking(
+        val kind: String, val startAt: Long, val productIds: List<Long>, val clientName: String, val phone: String,
+        val vehicleType: String = "", val plate: String = "", val therapist: String = "", val note: String = "",
+        val source: String = BookingSource.WEB, val user: String = "",
+        /** El cliente paga un depósito en línea (solo la página pública): la reserva espera el pago con su hora guardada. */
+        val withDeposit: Boolean = false,
+    ) : Op()
+
+    // ---------- Cobros en línea (los anota la nube: un equipo no puede decir que algo se pagó) ----------
+
+    /** Empieza un cobro con tarjeta (el cliente va a la página del banco). Devuelve su id. */
+    @Serializable @SerialName("payStart")
+    data class StartPayment(
+        val kind: String, val provider: String, val env: String, val orderNumber: String, val bookingId: Long? = null, val memberId: Long? = null,
+        val clientName: String = "", val phone: String = "", val concept: String = "", val amount: Long, val linkId: Long? = null,
+        /** PayPal: lo que se cobra en dólares (centavos). */
+        val usd: Long = 0,
+        /** Renovación de una membresía que se cobra sola (tabla autoPay). */
+        val autoPayId: Long? = null,
+    ) : Op()
+
+    /** Enlace de pago nuevo (lo crea la nube, que da el código). [detail]: renglones "nombre|monto" separados por saltos de línea. */
+    @Serializable @SerialName("payLink")
+    data class CreatePayLink(
+        val code: String, val target: String, val clientId: Long? = null, val quoteId: Long? = null, val clientName: String, val phone: String,
+        val concept: String, val detail: String = "", val amount: Long, val days: Int, val provider: String, val user: String = "",
+    ) : Op()
+
+    /** El negocio anula un enlace que no se ha pagado. */
+    @Serializable @SerialName("payLinkCancel")
+    data class CancelPayLink(val id: Long, val user: String = "") : Op()
+
+    /** El cliente abrió el enlace (para saber si lo vio). */
+    @Serializable @SerialName("payLinkOpen")
+    data class PayLinkOpened(val id: Long) : Op()
+
+    /** Lo que respondió el banco. Si es el depósito de una reserva, la reserva queda pagada (o sigue esperando otro intento). */
+    @Serializable @SerialName("payResult")
+    data class SetPaymentResult(val id: Long, val status: String, val authCode: String = "", val card: String = "", val message: String = "", val ref: String = "") : Op()
+
+    /** Cobros que nadie terminó: se cierran y sus reservas sueltan la hora. */
+    @Serializable @SerialName("payExpire")
+    data class ExpirePayments(val before: Long) : Op()
+
+    /** El negocio devolvió el dinero (en el portal del banco, o simulado en práctica). */
+    @Serializable @SerialName("payRefund")
+    data class RefundPayment(val id: Long, val note: String = "", val user: String = "") : Op()
+
+    // ---------- Membresías que se cobran solas (Cobros 2 · Parte B) ----------
+
+    /** Encender o apagar el cobro automático de una membresía que ya tiene la tarjeta guardada (desde la app; necesita internet). */
+    @Serializable @SerialName("autoPayOn")
+    data class SetAutoPay(val id: Long, val on: Boolean, val user: String = "") : Op()
+
+    /** La nube prepara el enlace para que el cliente guarde su tarjeta ([kind]: WASH o SPA). Devuelve el id de su cobro automático. */
+    @Serializable @SerialName("autoPayLink")
+    data class AutoPayLink(val kind: String, val memberId: Long, val code: String, val days: Int = Payments.AUTO_LINK_DAYS, val user: String = "") : Op()
+
+    /** El cliente guardó su tarjeta (lo anota la nube; la clave del banco queda cifrada aparte y nunca viaja). */
+    @Serializable @SerialName("autoPayCard")
+    data class AutoPayCard(val id: Long, val provider: String, val brand: String, val last4: String, val expires: String, val consentAt: Long) : Op()
+
+    /** Se quitó la tarjeta guardada (la nube también la borra en el banco). */
+    @Serializable @SerialName("autoPayRemove")
+    data class AutoPayRemove(val id: Long, val user: String = "") : Op()
+
+    /**
+     * La nube aparta un intento de cobro (membresía + vencimiento + intento) y crea su cobro ANTES de hablar con el banco.
+     * Si ese intento ya estaba apartado, no hace nada y devuelve null; si no, el id del intento.
+     */
+    @Serializable @SerialName("autoPayCharge")
+    data class AutoPayCharge(
+        val id: Long, val dueAt: Long, val attempt: Int, val orderNumber: String, val provider: String, val env: String, val amount: Long, val usd: Long = 0,
+    ) : Op()
+
+    /**
+     * Lo que respondió el banco a un intento. [unsure] = no se sabe si se cobró (se pregunta antes de cualquier otro intento).
+     * Aprobado: el cobro queda aprobado (la venta se registra con [AutoPayRenew]). Rechazado: se reintenta a los 2 y 4 días; al tercero se apaga.
+     */
+    @Serializable @SerialName("autoPayResult")
+    data class AutoPayResult(
+        val chargeId: Long, val status: String, val authCode: String = "", val card: String = "", val message: String = "", val ref: String = "",
+        val unsure: Boolean = false,
+    ) : Op()
+
+    /**
+     * Registra la renovación de un cobro en línea aprobado de una membresía: la misma venta que se hace en la caja con el plan
+     * (con su comprobante si el negocio factura), pagada con ese cobro. Devuelve el id de la venta.
+     */
+    @Serializable @SerialName("autoPayRenew")
+    data class AutoPayRenew(val paymentId: Long) : Op()
+
+    /** La nube anota cómo va el cobro automático de una membresía (tarjeta vencida, falta registrar la venta…). */
+    @Serializable @SerialName("autoPayState")
+    data class AutoPayState(val id: Long, val state: String, val reason: String = "", val active: Boolean? = null) : Op()
+
+    /** Confirmar, cancelar o marcar que no vino. [by]: quién la canceló ("Cliente" desde su enlace). */
+    @Serializable @SerialName("bookingStatus")
+    data class SetBookingStatus(val id: Long, val status: String, val by: String = "", val user: String = "") : Op()
+
+    /** Cambiar la hora de una reserva (revisa que haya espacio). */
+    @Serializable @SerialName("bookingMove")
+    data class MoveBooking(val id: Long, val startAt: Long, val byClient: Boolean = false, val user: String = "") : Op()
+
+    /** El cliente llegó: en el lavadero entra a la cola con su turno (devuelve el id del turno); en masajes, la cita pasa a "Llegó". */
+    @Serializable @SerialName("bookingArrive")
+    data class ArriveBooking(val id: Long, val user: String = "") : Op()
+
+    /** Importa productos de un archivo (una parte: los archivos grandes van en varios envíos con el mismo [batch]). */
+    @Serializable @SerialName("importProducts")
+    data class ImportProducts(val batch: String, val fileName: String, val policy: String, val items: List<ImportItem>, val user: String = "") : Op()
+
+    /** Deshace una importación (hasta 24 horas después). */
+    @Serializable @SerialName("undoImport")
+    data class UndoImport(val batch: String, val user: String = "") : Op()
+
+    /** Une productos repetidos en uno: existencias, historial, IMEI y códigos. */
+    @Serializable @SerialName("merge")
+    data class MergeProducts(val keepId: Long, val mergeIds: List<Long>, val name: String) : Op()
+
+    /** Anota en la actividad algo que pasó en el equipo (por ejemplo, ver la clave de un equipo del taller). */
+    @Serializable @SerialName("log")
+    data class LogEvent(val action: String, val detail: String) : Op()
+
+    /** Registra los IMEI o números de serie de las unidades que ya están en existencia. */
+    @Serializable @SerialName("units")
+    data class AddUnits(val productId: Long, val serials: List<String>, val user: String) : Op()
+
+    // ---------- Sucursales (2.2) ----------
+
+    /** Crea o cambia una sucursal. */
+    @Serializable @SerialName("branch")
+    data class SaveBranch(
+        val id: Long?, val name: String, val address: String, val phone: String, val active: Boolean,
+        /** Almacén: solo guarda mercancía, no vende (null = no se cambia). */
+        val warehouse: Boolean? = null,
+    ) : Op()
+
+    /** Mueve mercancía de un almacén o sucursal a otro, al momento (sin "en camino"). Devuelve el id del traslado. */
+    @Serializable @SerialName("stockMove")
+    data class MoveStock(val fromBranch: Long, val toBranch: Long, val lines: List<TransferLine>, val note: String, val user: String = "") : Op()
+
+    // ---------- Áreas del negocio ----------
+
+    /** Crea o cambia un área (nombre, color e ícono). Devuelve su id. */
+    @Serializable @SerialName("area")
+    data class SaveArea(val id: Long?, val name: String, val color: Long, val icon: String, val active: Boolean = true) : Op()
+
+    /** Pone los productos en un área ([areaId] 0 o null = sin área). Devuelve cuántos cambiaron. */
+    @Serializable @SerialName("productsArea")
+    data class SetProductsArea(val ids: List<Long>, val areaId: Long?, val user: String = "") : Op()
+
+    /** El área de una categoría entera: la categoría y todos sus productos pasan al área ([areaId] 0 o null = sin área). */
+    @Serializable @SerialName("categoryArea")
+    data class SetCategoryArea(val categoryId: Long, val areaId: Long?, val user: String = "") : Op()
+
+    /** Las áreas que usa un equipo ("¿Qué área usa cada equipo?"): lo agrega a la lista o lo cambia. */
+    @Serializable @SerialName("areaDevice")
+    data class SetDeviceAreas(val device: AreaDevice) : Op()
+
+    /**
+     * El equipo se anota en "¿Qué área usa cada equipo?" la primera vez que se abre con las áreas encendidas (con todas las
+     * áreas). Es una operación del equipo: la puede hacer cualquier usuario activo. Solo lo agrega si no está; nunca cambia
+     * las áreas de uno que ya está. Devuelve true si lo agregó.
+     */
+    @Serializable @SerialName("areaDeviceJoin")
+    data class RegisterAreaDevice(val device: AreaDevice) : Op()
+
+    /** Las áreas que ve un empleado: ids separados por coma ("" = todas). */
+    @Serializable @SerialName("userAreas")
+    data class SetUserAreas(val id: Long, val areas: String) : Op()
+
+    /** Sucursales donde trabaja un usuario: ids separados por coma ("" = todas). */
+    @Serializable @SerialName("userBranches")
+    data class SetUserBranches(val id: Long, val branches: String) : Op()
+
+    /** Envía mercancía de la sucursal de este equipo a otra. */
+    @Serializable @SerialName("transferSend")
+    data class SendTransfer(val toBranch: Long, val lines: List<TransferLine>, val note: String, val user: String) : Op()
+
+    /** Recibe una transferencia en la sucursal de destino. [received]: lo que llegó de cada artículo (vacío = todo). */
+    @Serializable @SerialName("transferReceive")
+    data class ReceiveTransfer(val id: Long, val received: Map<Long, Double>, val note: String, val user: String) : Op()
+
+    /** Cancela una transferencia que todavía no se recibe: la mercancía vuelve a la sucursal de origen. */
+    @Serializable @SerialName("transferCancel")
+    data class CancelTransfer(val id: Long, val reason: String, val user: String) : Op()
+
+    @Serializable @SerialName("user")
+    data class SaveUser(val id: Long?, val name: String, val pinHash: String?, val role: String, val active: Boolean) : Op()
+
+    /**
+     * Desactivar un usuario (o reactivarlo): no entra en ningún equipo ni sale en las listas; su historial se queda.
+     * [byId]: quien lo hace (lo pone el principal o la nube): nadie se desactiva a sí mismo.
+     */
+    @Serializable @SerialName("userActive")
+    data class SetUserActive(val id: Long, val active: Boolean, val by: String = "", val byId: Long? = null) : Op()
+
+    /** Eliminar un usuario que nunca hizo nada en Vitrina (sin ventas, ponches, cajas, actividad…). */
+    @Serializable @SerialName("userDel")
+    data class DeleteUser(val id: Long, val byId: Long? = null) : Op()
+
+    /** Ponchar: entrada, almuerzo, vuelta o salida (con la hora del equipo, por si estaba sin internet). */
+    @Serializable @SerialName("clock")
+    data class ClockPunch(val userId: Long, val kind: String, val at: Long, val device: String = "") : Op()
+
+    /** Corrige la asistencia de un día (olvidó ponchar): reemplaza lo de ese día. [inAt] null = no trabajó. */
+    @Serializable @SerialName("clockFix")
+    data class ClockFix(val userId: Long, val day: String, val inAt: Long?, val outAt: Long?, val lunchMin: Int, val reason: String, val by: String = "") : Op()
+
+    /** Horario, ponchado obligatorio y comisión por ventas del empleado. */
+    @Serializable @SerialName("userWork")
+    data class SetUserWork(
+        val id: Long, val schedule: String, val clockRequired: Boolean, val salesPct: Double,
+        /** Salario fijo mensual y cada cuánto se paga. null = no se tocan (equipos de antes). */
+        val salary: Long? = null, val payFreq: String? = null,
+    ) : Op()
+
+    /** Paga la nómina de un período: guarda las líneas, descuenta las cuotas de los avances y, si se pidió, saca el neto de la caja. */
+    @Serializable @SerialName("payPayroll")
+    data class PayPayroll(val from: Long, val to: Long, val lines: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "",
+        /** Caja y bancos (Fase 2): el neto sale de este banco. */
+        val bank: PayFrom? = null) : Op()
+
+    /** Bono o descuento de un empleado en la nómina de un período ([amount] 0 = quitarlo). */
+    @Serializable @SerialName("payrollAdjust")
+    data class SetPayrollAdjust(val userId: Long, val from: Long, val kind: String, val amount: Long, val note: String = "",
+        /** Fin del período (la nómina semanal); null = la quincena que empieza en [from] (equipos de antes). */
+        val to: Long? = null) : Op()
+
+    /** Avance o préstamo a un empleado, en cuotas que se descuentan en la nómina. [loan]: préstamo (Recursos Humanos, 59). */
+    @Serializable @SerialName("advance")
+    data class GiveAdvance(val userId: Long, val amount: Long, val installments: Int, val note: String, val fromCash: Boolean, val deviceId: String = "", val by: String = "",
+        val bank: PayFrom? = null, val loan: Boolean = false) : Op()
+
+    /** Vacaciones de un empleado (días laborables). [voidId] = anular unas. */
+    @Serializable @SerialName("vacation")
+    data class SaveVacation(val userId: Long, val fromDay: String, val toDay: String, val days: Int, val note: String = "", val voidId: Long? = null) : Op()
+
+    /** Comisión de la quincena pagada a un empleado. */
+    @Serializable @SerialName("commissionPaid")
+    data class MarkCommissionPaid(
+        val userId: Long?, val name: String, val from: Long, val to: Long, val amount: Long, val note: String = "", val by: String = "",
+        /** Sacar el pago de la caja de este equipo en la misma operación (así no sale dos veces si se reintenta). */
+        val fromCash: Boolean = false, val deviceId: String = "",
+        /** Caja y bancos (Fase 2): sale de este banco. */
+        val bank: PayFrom? = null,
+    ) : Op()
+
+    /**
+     * Pago a la TSS, al INFOTEP o a la DGII (IR-3) de lo que dejó la nómina de [period] ("2026-11"). Rebaja lo que se debe;
+     * solo los recargos cuentan como gasto. [source]: CASH (sale de la caja de este equipo), BANK u OTHER.
+     */
+    @Serializable @SerialName("govPayment")
+    data class PayGovernment(
+        val period: String, val kind: String, val amount: Long, val surcharge: Long = 0, val ref: String = "", val source: String = "BANK",
+        val paidAt: Long = 0, val deviceId: String = "", val by: String = "",
+        /** Caja y bancos (Fase 2): el banco de donde salió (con [source] BANK). */
+        val bank: PayFrom? = null,
+    ) : Op()
+
+    /** Anula un pago a la TSS o la DGII anotado por error (si salió de la caja, el efectivo vuelve a la caja). */
+    @Serializable @SerialName("govPaymentVoid")
+    data class VoidGovPayment(val id: Long, val deviceId: String = "", val by: String = "") : Op()
+
+    /** Liquida a un empleado (prestaciones): guarda el detalle, descuenta sus avances, lo desactiva y, si se pidió, saca el neto de la caja. */
+    /** Firma en pantalla del recibo de descargo: [who] EMPLOYEE o BUSINESS; [strokes] los trazos (ver [Signature]). */
+    @Serializable @SerialName("severanceSign")
+    data class SignSeverance(val id: Long, val who: String, val strokes: String, val signer: String = "", val by: String = "") : Op()
+
+    @Serializable @SerialName("severance")
+    data class PaySeverance(val userId: Long, val detail: String, val source: String = "CASH", val deviceId: String = "", val by: String = "",
+        val bank: PayFrom? = null) : Op()
+
+    /** Ficha del usuario como empleado (foto, contacto y datos básicos). Aparte de [SaveUser] para que los equipos viejos no la borren. */
+    @Serializable @SerialName("userProfile")
+    data class SetUserProfile(
+        val id: Long, val photo: String = "", val phone: String = "", val cedula: String = "", val jobTitle: String = "", val hiredAt: Long = 0,
+        val address: String = "", val emergencyName: String = "", val emergencyPhone: String = "", val notes: String = "",
+    ) : Op()
+
+    // ---------- Recursos Humanos (59) ----------
+
+    /** Las operaciones de Recursos Humanos: las aplica [HrBook] y sus permisos están en [Hr]. */
+    @Serializable
+    sealed class HrOp : Op()
+
+    /** Nuevo empleado o cambios en su ficha (también si usa el programa, su rol y su PIN). Devuelve su id. */
+    @Serializable @SerialName("employee")
+    data class SaveEmployee(
+        val e: EmployeeDraft, val pinHash: String? = null, val by: String = "",
+        /** Cambia la entrada al programa (usa el programa, rol o PIN): es de quien maneja Usuarios y permisos. Sin esto se dejan como están. */
+        val access: Boolean = false,
+    ) : HrOp()
+
+    /**
+     * Un permiso, una licencia o vacaciones. [request]: lo pide el empleado desde su sesión (queda "por aprobar");
+     * si no, lo da quien maneja Recursos Humanos (queda aprobado). Devuelve su id.
+     */
+    @Serializable @SerialName("leave")
+    data class SaveLeave(
+        val userId: Long, val kind: String, val fromDay: String, val toDay: String, val days: Int, val halfDay: Boolean = false,
+        val note: String = "", val request: Boolean = false, val by: String = "",
+    ) : HrOp()
+
+    /** Aprobar o negar un pedido de permiso o vacaciones. */
+    @Serializable @SerialName("leaveDecide")
+    data class DecideLeave(val id: Long, val approve: Boolean, val note: String = "", val by: String = "") : HrOp()
+
+    /** Quitar un permiso o vacaciones (anotadas por error o que no tomó). */
+    @Serializable @SerialName("leaveVoid")
+    data class VoidLeave(val id: Long, val by: String = "") : HrOp()
+
+    /** Aumento de salario desde el día [day] (aaaa-mm-dd), con su nota. Queda en el historial. */
+    @Serializable @SerialName("raise")
+    data class GiveRaise(val userId: Long, val salary: Long, val day: String, val note: String = "", val by: String = "") : HrOp()
+
+    /**
+     * El empleado paga (parte o todo) de un préstamo o avance antes de tiempo. El dinero entra a la caja de este equipo
+     * ([toCash]), a un banco ([bank]) o por fuera.
+     */
+    @Serializable @SerialName("advanceRepay")
+    data class RepayAdvance(val id: Long, val amount: Long, val toCash: Boolean = false, val bank: PayFrom? = null, val deviceId: String = "", val by: String = "") : HrOp()
+
+    /** Horas extras anotadas a mano ([minutes]) un día; [voidId] = quitar unas. */
+    @Serializable @SerialName("overtime")
+    data class SaveOvertime(val userId: Long, val day: String, val minutes: Int, val note: String = "", val voidId: Long? = null, val by: String = "") : HrOp()
+
+    /** Un documento del empleado (foto o PDF ya subido con su nombre de archivo); [voidId] = quitarlo. */
+    @Serializable @SerialName("hrDoc")
+    data class SaveHrDoc(val userId: Long, val kind: String, val name: String, val file: String, val voidId: Long? = null, val by: String = "") : HrOp()
+
+    /** Se le envió su volante (por WhatsApp o correo): queda en el historial. */
+    @Serializable @SerialName("payslipSent")
+    data class MarkPayslipSent(val userId: Long, val from: Long, val to: Long, val via: String, val by: String = "") : HrOp()
+
+    // ---------- Modo ponchador (60) ----------
+
+    /**
+     * Una marca hecha en un ponchador (sin nadie que haya entrado al programa): entrada o salida de [userId] a la hora del
+     * ponchador ([at], por si estaba sin internet). [method]: PIN, QR (con el carnet [qr], que se vuelve a revisar) o ADMIN
+     * (sin foto, con permiso de [allowedBy]). [photo]: la foto que tomó la cámara. [device]: el equipo (lo pone quien la
+     * recibe); solo vale desde un equipo encendido como ponchador. Ver [Ponchador].
+     */
+    @Serializable @SerialName("kioskPunch")
+    data class KioskPunch(
+        val userId: Long, val kind: String, val at: Long, val method: String, val qr: String = "", val photo: String = "",
+        val station: String = "", val device: String = "", val allowedBy: String = "",
+    ) : Op()
+
+    /** El PIN de ponchar de un empleado (4 números, distinto para cada uno; el equipo principal o la nube guarda su huella). */
+    @Serializable @SerialName("punchPin")
+    data class SetPunchPin(val userId: Long, val pin: String, val by: String = "") : HrOp()
+
+    /** Carnet nuevo: sube la versión (el carnet viejo deja de servir). Devuelve lo que lleva el QR. */
+    @Serializable @SerialName("carnet")
+    data class PrintCarnet(val userId: Long, val by: String = "") : HrOp()
+
+    /** "Anular esta marca" desde Revisar fotos (con el motivo): no cuenta para las horas ni la nómina. [undo]: deshacerlo. */
+    @Serializable @SerialName("punchVoid")
+    data class VoidPunch(val id: Long, val reason: String = "", val undo: Boolean = false, val by: String = "") : HrOp()
+
+    /**
+     * Encender o apagar un equipo como ponchador (con su nombre) y cómo se poncha en el negocio ([pinOn], [qrOn], [photo];
+     * null = como estaba). [deviceId] lo pone quien la recibe: es el equipo que la manda.
+     */
+    @Serializable @SerialName("ponchador")
+    data class SetPonchador(
+        val deviceId: String, val name: String, val on: Boolean, val pinOn: Boolean? = null, val qrOn: Boolean? = null, val photo: Boolean? = null,
+        val by: String = "",
+    ) : HrOp()
+
+    // ---------- Farmacia: seguros (ARS), 1.72 ----------
+
+    /** Una ARS con la que trabaja el negocio (nueva o cambiada). Devuelve su id. */
+    @Serializable @SerialName("insurer")
+    data class SaveInsurer(
+        val id: Long?, val name: String, val rnc: String, val coveragePct: Int, val payDays: Int, val pharmacyCode: String = "",
+        val portalUrl: String = "", val requireRx: Boolean = true, val active: Boolean = true,
+    ) : Op()
+
+    /** Marca (o corrige) la receta de una venta con seguro. */
+    @Serializable @SerialName("insuranceRx")
+    data class SetInsuranceRx(val authId: Long, val rx: Boolean, val doctor: String) : Op()
+
+    /** Arma la reclamación de una ARS con sus autorizaciones por reclamar entre [from] y [to]. Devuelve su id. */
+    @Serializable @SerialName("insuranceClaim")
+    data class CreateInsuranceClaim(val insurerId: Long, val from: Long, val to: Long, val user: String = "") : Op()
+
+    /** Pago de la ARS a una reclamación, con lo que glosó (no pagó) y por qué. Puede llegar en partes. */
+    @Serializable @SerialName("insurancePay")
+    data class PayInsuranceClaim(val claimId: Long, val paid: Long, val method: String, val glosses: List<InsuranceGloss> = emptyList(), val user: String = "") : Op()
+
+    /** Deshace una reclamación sin pagos: sus autorizaciones vuelven a "por reclamar". */
+    @Serializable @SerialName("insuranceClaimVoid")
+    data class VoidInsuranceClaim(val claimId: Long) : Op()
+
+    // ---------- Farmacia: lotes y vencimientos, 1.73 ----------
+
+    /** Un lote de la existencia que ya hay (sin cambiar la existencia), o corrige uno. Devuelve su id. */
+    @Serializable @SerialName("lot")
+    data class SaveLot(val id: Long?, val productId: Long, val lot: String, val expiresAt: Long, val qty: Double) : Op()
+
+    /** Saca un lote (o parte) del inventario: merma por vencimiento o devolución al proveedor. */
+    @Serializable @SerialName("lotOut")
+    data class RemoveLot(val lotId: Long, val qty: Double, val toSupplier: Boolean, val note: String = "", val user: String = "") : Op()
+
+    // ---------- Cierre del año (68) ----------
+
+    /**
+     * Un equipo del negocio (nuevo con [id] null, o cambiado). [boughtOn] AAAA-MM-DD; [cost] sin ITBIS; [kind] uno de
+     * [YearEnd.kinds] (de ahí sale la categoría de la DGII). Con [fromCash] lo que costó sale de la caja de este equipo
+     * (se pagó ahí mismo, en vez de anotarlo como gasto). Devuelve su id.
+     */
+    @Serializable @SerialName("asset")
+    data class SaveAsset(
+        val id: Long?, val name: String, val kind: String, val boughtOn: String, val cost: Long, val disposedOn: String? = null,
+        val note: String = "", val fromCash: Boolean = false, val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Quita un equipo (se marca como quitado; no se borra). */
+    @Serializable @SerialName("assetDelete")
+    data class DeleteAsset(val id: Long, val user: String = "") : Op()
+
+    /** Un préstamo del negocio (nuevo con [id] null, o cambiado). [principal]: lo que se debía al empezar a anotarlo. Devuelve su id. */
+    @Serializable @SerialName("loan")
+    data class SaveLoan(
+        val id: Long?, val lender: String, val principal: Long, val rate: Double, val installment: Long, val dueDay: Int, val startOn: String,
+        val note: String = "", val user: String = "",
+    ) : Op()
+
+    /** Quita un préstamo que no tiene cuotas pagadas. */
+    @Serializable @SerialName("loanDelete")
+    data class DeleteLoan(val id: Long, val user: String = "") : Op()
+
+    /**
+     * Paga una cuota: el [interest] es gasto ("Intereses") y el [capital] baja la deuda. [source]: CASH (sale de la caja de
+     * este equipo), BANK (con [bank]) u OTHER (por fuera). Devuelve el id del pago.
+     */
+    @Serializable @SerialName("loanPay")
+    data class PayLoan(
+        val loanId: Long, val interest: Long, val capital: Long, val source: String, val bank: PayFrom? = null, val paidAt: Long = 0,
+        val note: String = "", val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Anula una cuota anotada por error (si salió de la caja, el efectivo vuelve a la caja abierta de este equipo). */
+    @Serializable @SerialName("loanPayVoid")
+    data class VoidLoanPayment(val id: Long, val deviceId: String = "", val user: String = "") : Op()
+
+    /**
+     * Lo que el dueño saca para él: no es gasto, baja lo que es suyo (capital). [source]: CASH (sale de la caja de este
+     * equipo, como un retiro) o BANK (con [bank]). Devuelve el id del retiro.
+     */
+    @Serializable @SerialName("ownerDraw")
+    data class AddOwnerDraw(
+        val amount: Long, val source: String, val bank: PayFrom? = null, val note: String = "", val at: Long? = null,
+        val deviceId: String = "", val user: String = "",
+    ) : Op()
+
+    /** Anula un retiro anotado por error (si salió de la caja, el efectivo vuelve a la caja abierta de este equipo). */
+    @Serializable @SerialName("ownerDrawVoid")
+    data class VoidOwnerDraw(val id: Long, val deviceId: String = "", val user: String = "") : Op()
+
+    /** Cierra el año: lo de ese año (ventas, compras, gastos, caja, bancos, nómina, equipos, préstamos y retiros) ya no se cambia. */
+    @Serializable @SerialName("yearClose")
+    data class CloseYear(val year: Int, val note: String = "", val user: String = "") : Op()
+
+    /** Reabre un año cerrado (solo el dueño; queda en la actividad). */
+    @Serializable @SerialName("yearReopen")
+    data class ReopenYear(val year: Int, val reason: String = "", val user: String = "") : Op()
+
+    companion object {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "op" }
+    }
+}
+
+/** Roles de usuario y lo que puede hacer cada uno. */
+object Roles {
+    const val ADMIN = "ADMIN"
+    const val SELLER = "VENDEDOR"
+    const val TECH = "TECNICO"
+    /** Vender y cobrar en caja: cobra los pedidos que preparan los vendedores (y vende en su caja). */
+    const val CASHIER = "CAJERO"
+    val all = listOf(ADMIN, SELLER, CASHIER, TECH)
+
+    fun label(r: String) = when (r) { ADMIN -> "Administrador"; SELLER -> "Vendedor"; TECH -> "Técnico"; CASHIER -> "Cajero"; else -> r }
+
+    fun description(r: String) = when (r) {
+        ADMIN -> "Todo: configuración, usuarios, anular ventas, reportes y equipos de la red."
+        SELLER -> "Vende, cotiza, atiende clientes, prepara pedidos para la caja y abre la caja. No anula ventas ni cambia la configuración."
+        CASHIER -> "Cobra en la caja, también los pedidos que preparan los vendedores, y abre y cierra la caja. No cambia la configuración."
+        TECH -> "Como vendedor, y además trabaja las órdenes del taller."
+        else -> ""
+    }
+}
+
+/** Lo que cada usuario puede ver y hacer. El administrador lo ajusta por usuario en Usuarios. */
+enum class Permission(val title: String, val detail: String) {
+    SELL("Vender y cobrar", "Pantalla Vender, cobro y escáner"),
+    DISCOUNTS("Dar descuentos", "Hasta el tope de Configuración; más pide el PIN de un administrador"),
+    CHANGE_PRICES("Cambiar precios al vender", "Modificar el precio de un artículo en el carrito"),
+    SELL_NO_STOCK("Vender sin existencias", "Vender aunque el sistema diga que no hay stock"),
+    SELL_CREDIT("Vender a crédito", "Cobrar a crédito a un cliente, dentro de su límite"),
+    COLLECT("Cobrar abonos", "Recibir pagos de las ventas a crédito e imprimir el recibo"),
+    CATALOG_EDIT("Crear y editar productos", "Agregar productos, precios, fotos y categorías"),
+    COST_EDIT("Cambiar costos", "Ver y cambiar el costo de los productos, en su ficha y en Editar en hoja (el dueño y los administradores siempre pueden)"),
+    ADJUST_STOCK("Inventario", "Ajustar existencias, conteo físico, mermas, IMEI y kardex"),
+    PURCHASES("Compras", "Registrar compras a proveedores con su NCF y su costo"),
+    CLIENTS("Clientes", "Ver y registrar clientes"),
+    SUPPLIERS("Proveedores", "Ver y registrar proveedores"),
+    QUOTES("Cotizaciones", "Crear y enviar cotizaciones"),
+    SALES_HISTORY("Historial de ventas", "Ver las ventas anteriores"),
+    VOID_SALES("Anular ventas", "Anular ventas y emitir notas de crédito"),
+    RETURNS("Devoluciones", "Recibir devoluciones de una venta (todo o parte) y reembolsar"),
+    CASH("Caja", "Abrir y cerrar la caja"),
+    BANKS("Caja y bancos", "Ver los saldos de los bancos, crear cuentas, mover dinero y confirmar transferencias"),
+    REPORTS("Reportes y ganancias", "Ver reportes, ganancias y costos"),
+    AUDIT("Ver actividad", "Quién cambió precios, permisos, caja, anulaciones y borrados"),
+    WORKSHOP("Taller", "Recibir equipos y cambiar su estado"),
+    WORKSHOP_DELIVER("Entregar equipos", "Cobrar y entregar equipos del taller"),
+    LABELS("Etiquetas", "Imprimir etiquetas de productos"),
+    DELETE_RECORDS("Borrar registros", "Borrar productos, clientes, proveedores y cotizaciones"),
+    FISCAL("Facturación electrónica", "Certificado, secuencias y comprobantes e-CF"),
+    SETTINGS("Configuración del negocio", "Datos del negocio, impuestos, ticket, respaldo y estados del taller"),
+    NETWORK("Trabajo en red", "Unir equipos y quitarles el acceso"),
+    USERS("Usuarios y permisos", "Crear usuarios y cambiar lo que pueden hacer"),
+    HR_STAFF("Recursos Humanos", "Ver y registrar empleados, su ficha, documentos, asistencia y horas extras"),
+    HR_LEAVE("Aprobar permisos y vacaciones", "Dar permisos y aprobar o negar lo que piden los empleados"),
+    HR_PAY("Salarios, nómina y préstamos", "Ver salarios, cédula y cuentas; pagar la nómina, dar préstamos y aumentos"),
+    ORDER_PREPARE("Preparar pedidos", "Armar el pedido y enviarlo a la caja (Vender y cobrar en caja)"),
+    ORDER_CHARGE("Cobrar pedidos", "Ver los pedidos por cobrar, cobrarlos, llamarlos y anularlos"),
+    ORDER_DELIVER("Entregar pedidos", "Despacho: marcar como entregados los pedidos pagados"),
+    CLIENT_CREDIT("Saldo a favor de clientes", "Dar saldo a un cliente, devolverle su saldo en efectivo o quitárselo"),
+}
+
+object Permissions {
+    private val seller = setOf(Permission.SELL, Permission.DISCOUNTS, Permission.CLIENTS, Permission.QUOTES, Permission.SALES_HISTORY, Permission.CASH, Permission.LABELS, Permission.COLLECT)
+
+    /** Vender y cobrar en caja: lo de los pedidos que trae cada rol (el vendedor prepara, el cajero cobra; los dos entregan). */
+    private fun orderDefaults(role: String?): Set<Permission> = when (role) {
+        null, Roles.ADMIN -> setOf(Permission.ORDER_PREPARE, Permission.ORDER_CHARGE, Permission.ORDER_DELIVER)
+        Roles.CASHIER -> setOf(Permission.ORDER_CHARGE, Permission.ORDER_DELIVER)
+        else -> setOf(Permission.ORDER_PREPARE, Permission.ORDER_DELIVER)
+    }
+
+    /** Lo que trae cada rol de entrada. */
+    fun defaults(role: String?): Set<Permission> = when (role) {
+        null, Roles.ADMIN -> Permission.entries.toSet()
+        Roles.TECH -> seller + Permission.WORKSHOP + Permission.WORKSHOP_DELIVER + orderDefaults(role)
+        Roles.CASHIER -> seller - Permission.QUOTES + Permission.RETURNS + orderDefaults(role)
+        else -> seller + orderDefaults(role)
+    }
+
+    /**
+     * Marca de los permisos guardados desde que existen los de los pedidos. Los guardados antes (sin la marca) reciben los
+     * de los pedidos que trae su rol; así un vendedor con permisos a su medida puede preparar pedidos sin que haya que
+     * volver a guardarlo. Los equipos viejos ignoran la marca.
+     */
+    const val ORDERS_MARK = "PEDIDOS"
+
+    /** Permisos guardados del usuario ("" = los de su rol). El administrador siempre lo tiene todo. */
+    fun effective(role: String?, stored: String): Set<Permission> {
+        if (role == null || role == Roles.ADMIN || stored.isBlank()) return defaults(role)
+        val names = stored.split(',').map { it.trim() }
+        val set = names.mapNotNull { n -> Permission.entries.firstOrNull { it.name == n } }.toSet()
+        return if (ORDERS_MARK in names || names == listOf("NONE")) set else set + orderDefaults(role)
+    }
+
+    fun encode(set: Set<Permission>) = (Permission.entries.filter { it in set }.map { it.name } + ORDERS_MARK).joinToString(",")
+}
+
+fun can(role: String?, p: Permission, stored: String = ""): Boolean = p in Permissions.effective(role, stored)

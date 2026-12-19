@@ -1,0 +1,16 @@
+-- Versión 23 -> 24: módulo de membresías (clientes con plan mensual) y planes que pasan las sesiones que sobran.
+CREATE TABLE membership (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER NOT NULL,
+  productId INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  startedAt INTEGER NOT NULL,
+  paidUntil INTEGER NOT NULL,
+  pausedAt INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX membership_client ON membership(clientId);
+ALTER TABLE product ADD COLUMN rollover INTEGER NOT NULL DEFAULT 0;

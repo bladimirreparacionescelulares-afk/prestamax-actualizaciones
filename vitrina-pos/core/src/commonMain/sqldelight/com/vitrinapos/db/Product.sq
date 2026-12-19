@@ -1,0 +1,167 @@
+CREATE TABLE product (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL DEFAULT '',
+  categoryId INTEGER,
+  supplierId INTEGER,
+  cost INTEGER NOT NULL DEFAULT 0,
+  price INTEGER NOT NULL DEFAULT 0,
+  stock REAL NOT NULL DEFAULT 0,
+  minStock REAL NOT NULL DEFAULT 0,
+  unit TEXT NOT NULL DEFAULT 'und',
+  taxable INTEGER NOT NULL DEFAULT 1,
+  trackStock INTEGER NOT NULL DEFAULT 1,
+  imagePath TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  isService INTEGER NOT NULL DEFAULT 0,
+  serialized INTEGER NOT NULL DEFAULT 0,
+  variantGroup TEXT NOT NULL DEFAULT '',
+  variantName TEXT NOT NULL DEFAULT '',
+  altCodes TEXT NOT NULL DEFAULT '',
+  -- Centro de masajes: paquete de sesiones (0 = no es paquete) y días que dura (0 = no vence).
+  sessions INTEGER NOT NULL DEFAULT 0,
+  sessionDays INTEGER NOT NULL DEFAULT 0,
+  -- Membresía mensual: las sesiones se renuevan cada mes.
+  membership INTEGER NOT NULL DEFAULT 0,
+  -- Membresía: las sesiones que sobran pasan al mes siguiente.
+  rollover INTEGER NOT NULL DEFAULT 0,
+  -- Presentaciones (funda, caja…) y ofertas por cantidad: lista JSON de Pack (vacío = solo por unidad).
+  packs TEXT NOT NULL DEFAULT '',
+  -- Lavadero: precio de este servicio según el tamaño del vehículo y cuánto tarda (JSON de WashPrices).
+  washPrices TEXT NOT NULL DEFAULT '',
+  washPlan TEXT NOT NULL DEFAULT '',
+  -- Báscula: código de báscula (solo números) y días que dura (sale en la etiqueta).
+  scaleCode TEXT NOT NULL DEFAULT '',
+  shelfDays INTEGER NOT NULL DEFAULT 0,
+  -- Farmacia: principio activo, concentración, forma, laboratorio y si lleva receta (1.73).
+  activeIngredient TEXT NOT NULL DEFAULT '',
+  strength TEXT NOT NULL DEFAULT '',
+  dosageForm TEXT NOT NULL DEFAULT '',
+  lab TEXT NOT NULL DEFAULT '',
+  rxRequired INTEGER NOT NULL DEFAULT 0,
+  -- Medicamento controlado: '' no, PSICO, ESTUPE u OTRO (1.74).
+  controlled TEXT NOT NULL DEFAULT '',
+  -- ITBIS de este producto: NULL = la tasa del negocio (18 %), 16 = tasa reducida. Exento es taxable = 0 (49).
+  taxRate REAL,
+  -- Venta por peso con la báscula conectada: tara del envase, peso mínimo y si sale en "Pesables" (54).
+  weighTare REAL NOT NULL DEFAULT 0,
+  weighMin REAL NOT NULL DEFAULT 0,
+  weighQuick INTEGER NOT NULL DEFAULT 0,
+  -- Áreas del negocio (58): el área del producto (NULL = sin área: va al área de "Productos sin área van a").
+  areaId INTEGER,
+  -- Ofertas (64): precio de oferta (0 = sin oferta) y el último día que dura ("2026-12-31"; vacío = sin fecha).
+  offerPrice INTEGER NOT NULL DEFAULT 0,
+  offerUntil TEXT NOT NULL DEFAULT '',
+  -- Servicios (65): "Precio y costo al vender" (1 = se pregunta al venderlo) y el detalle que se pide ("Modelo / IMEI").
+  askPrice INTEGER NOT NULL DEFAULT 0,
+  askDetail TEXT NOT NULL DEFAULT '',
+  -- Carnicería (66): "La compro por" (vacío = igual que la unidad de venta) y si es una pieza para despiezar.
+  buyUnit TEXT NOT NULL DEFAULT '',
+  carcass INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX product_code ON product(code);
+
+selectActive:
+SELECT * FROM product WHERE active = 1 ORDER BY name COLLATE NOCASE;
+
+setWashPrices:
+UPDATE product SET washPrices = ? WHERE id = ?;
+
+setWashPlan:
+UPDATE product SET washPlan = ? WHERE id = ?;
+
+setScale:
+UPDATE product SET scaleCode = ?, shelfDays = ? WHERE id = ?;
+
+setWeigh:
+UPDATE product SET weighTare = ?, weighMin = ?, weighQuick = ? WHERE id = ?;
+
+setDrug:
+UPDATE product SET activeIngredient = ?, strength = ?, dosageForm = ?, lab = ?, rxRequired = ?, controlled = ? WHERE id = ?;
+
+setAskPrice:
+UPDATE product SET askPrice = ?, askDetail = ? WHERE id = ?;
+
+setOffer:
+UPDATE product SET offerPrice = ?, offerUntil = ? WHERE id = ?;
+
+setMeat:
+UPDATE product SET buyUnit = ?, carcass = ? WHERE id = ?;
+
+setPrice:
+UPDATE product SET price = ?, updatedAt = ? WHERE id = ?;
+
+setPacks:
+UPDATE product SET packs = ? WHERE id = ?;
+
+setTaxRate:
+UPDATE product SET taxRate = ? WHERE id = ?;
+
+setTax:
+UPDATE product SET taxable = ?, taxRate = ?, updatedAt = ? WHERE id = ?;
+
+selectById:
+SELECT * FROM product WHERE id = ?;
+
+selectByCode:
+SELECT * FROM product WHERE code = ? AND active = 1 AND code != '' LIMIT 1;
+
+insert:
+INSERT INTO product(name, code, categoryId, supplierId, cost, price, stock, minStock, unit, taxable, trackStock, imagePath, description, active, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?);
+
+update:
+UPDATE product SET name = ?, code = ?, categoryId = ?, supplierId = ?, cost = ?, price = ?, minStock = ?, unit = ?, taxable = ?, trackStock = ?, imagePath = ?, description = ?, updatedAt = ?
+WHERE id = ?;
+
+addStock:
+UPDATE product SET stock = stock + ?, updatedAt = ? WHERE id = ?;
+
+setStock:
+UPDATE product SET stock = ?, updatedAt = ? WHERE id = ?;
+
+setCost:
+UPDATE product SET cost = ?, updatedAt = ? WHERE id = ?;
+
+deactivate:
+UPDATE product SET active = 0, updatedAt = ? WHERE id = ?;
+
+countWithCategory:
+SELECT categoryId, COUNT(*) FROM product WHERE active = 1 GROUP BY categoryId;
+
+lastId:
+SELECT last_insert_rowid();
+
+setSessions:
+UPDATE product SET sessions = ?, sessionDays = ? WHERE id = ?;
+
+setMembership:
+UPDATE product SET membership = ?, rollover = ? WHERE id = ?;
+
+setService:
+UPDATE product SET isService = ? WHERE id = ?;
+
+setExtras:
+UPDATE product SET serialized = ?, variantGroup = ?, variantName = ? WHERE id = ?;
+
+joinGroup:
+UPDATE product SET variantGroup = ? WHERE id = ? AND variantGroup = '';
+
+setAltCodes:
+UPDATE product SET altCodes = ? WHERE id = ?;
+
+setCode:
+UPDATE product SET code = ? WHERE id = ?;
+
+selectByAltCode:
+SELECT * FROM product WHERE active = 1 AND altCodes != '' AND (',' || altCodes || ',') LIKE ('%,' || ? || ',%') LIMIT 1;
+
+setCostOnly:
+UPDATE product SET cost = ? WHERE id = ?;
+
+inventoryValue:
+SELECT CAST(COALESCE(SUM(stock * cost), 0) AS INTEGER) FROM product WHERE active = 1 AND trackStock = 1 AND isService = 0 AND stock > 0;

@@ -1,0 +1,32 @@
+-- Pedido por recibir (63): lo que se le pidió a un proveedor desde el pedido sugerido ("Convertir en compra"). No suma
+-- existencias: cuando llega la mercancía se abre, se revisa y se registra la compra (y el pedido se quita).
+-- [lines]: JSON con las líneas (SupplierOrders.OrderLine).
+CREATE TABLE purchaseOrder (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplierId INTEGER,
+  supplierName TEXT NOT NULL DEFAULT '',
+  lines TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  byUser TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+all:
+SELECT * FROM purchaseOrder ORDER BY createdAt DESC, id DESC;
+
+byId:
+SELECT * FROM purchaseOrder WHERE id = ?;
+
+insert:
+INSERT INTO purchaseOrder(supplierId, supplierName, lines, note, branchId, byUser, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE purchaseOrder SET supplierId = ?, supplierName = ?, lines = ?, note = ?, byUser = ?, updatedAt = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+remove:
+DELETE FROM purchaseOrder WHERE id = ?;

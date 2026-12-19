@@ -1,0 +1,6 @@
+-- Versión 17 -> 18: rapidez (2.7e). Índices para buscar por número, por producto y lo que falta por cobrar.
+CREATE INDEX IF NOT EXISTS sale_number ON sale(number);
+CREATE INDEX IF NOT EXISTS sale_balance ON sale(balance);
+CREATE INDEX IF NOT EXISTS saleItem_product ON saleItem(productId);
+CREATE INDEX IF NOT EXISTS quoteItem_quote ON quoteItem(quoteId);
+CREATE INDEX IF NOT EXISTS repairOrder_number ON repairOrder(number);

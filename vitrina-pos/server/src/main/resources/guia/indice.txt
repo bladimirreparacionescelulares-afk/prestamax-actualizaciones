@@ -1,0 +1,111 @@
+# Índice de la Guía de uso de Vitrina POS (se ve en /guia). Cómo agregar una sección: README.md de esta carpeta.
+# Las líneas que empiezan con # son notas y no salen en la guía.
+
+# La fecha que sale en la portada (la versión sale sola de la app).
+fecha = Diciembre 2026
+
+# Cada parte: número | color | título | de qué trata (sale a la derecha en el índice)
+# Debajo, con un guion, los archivos de sus secciones en el orden en que salen.
+# Una parte sin secciones sale en el índice como "Próximamente".
+
+1 | #0e7c66 | Primeros pasos | cuenta, equipos, usuarios
+- 1.1-crear-la-cuenta.md
+- 1.2-entrar-en-un-equipo.md
+- 1.3-usuarios-y-pin.md
+- 1.4-permisos.md
+- 1.5-sucursales.md
+- 1.6-datos-del-negocio-e-itbis.md
+- 1.7-impresora-de-tickets.md
+- 1.8-areas-del-negocio.md
+
+2 | #e0612f | Vender y cobrar | carrito, pago combinado, tickets
+- 2.1-vender.md
+- 2.2-formas-de-pago.md
+- 2.3-pago-combinado.md
+- 2.4-tarjetas-de-regalo.md
+- 2.5-venta-a-credito.md
+- 2.6-cotizaciones.md
+- 2.7-devoluciones-y-anulaciones.md
+- 2.8-el-ticket.md
+- 2.9-pantalla-para-clientes.md
+- 2.10-vender-y-cobrar-en-caja.md
+
+3 | #2563c9 | Caja y bancos | turnos, depósitos, cuadre
+- 3.1-abrir-y-cerrar-la-caja.md
+- 3.2-entradas-gastos-y-retiros.md
+- 3.3-depositar-el-efectivo.md
+- 3.4-cuentas-de-banco.md
+- 3.5-transferencias-por-confirmar.md
+- 3.6-pagar-desde-un-banco.md
+- 3.7-deposito-de-las-tarjetas.md
+- 3.8-efectivo-para-la-caja.md
+- 3.9-cuadrar-con-el-banco.md
+- 3.10-flujo-de-dinero.md
+
+4 | #7a4fd1 | Productos e inventario | fundas, ofertas, compras, conteo
+- 4.1-crear-un-producto.md
+- 4.2-fundas-cajas-y-paquetes.md
+- 4.3-ofertas-por-cantidad.md
+- 4.4-importar-y-exportar-productos.md
+- 4.5-comprar-mercancia.md
+- 4.6-ajustes-mermas-y-conteo.md
+- 4.7-almacenes-y-transferencias.md
+- 4.8-proveedores-y-cuentas-por-pagar.md
+- 4.9-escanear-y-crear.md
+- 4.10-catalogo-listo.md
+- 4.11-poner-precios.md
+- 4.12-mercancia-desde-la-factura.md
+- 4.13-editar-en-hoja.md
+- 4.14-pedido-sugerido.md
+
+5 | #b86e00 | Báscula y carnicería | conectar, pesar, etiquetas, carnicería
+- 5.1-productos-por-peso.md
+- 5.2-etiquetas-de-bascula.md
+- 5.3-bascula-conectada.md
+- 5.4-pesar-al-vender.md
+- 5.5-tara-cero-y-escribir-el-peso.md
+- 5.6-el-peso-en-la-tv.md
+- 5.7-enviar-a-la-bascula.md
+- 5.8-carniceria-recibir-carne-y-despiezar.md
+
+6 | #0b7f95 | Facturación electrónica (DGII) | e-CF, notas, 606/607
+- 6.1-activar-la-facturacion-electronica.md
+- 6.2-tipos-de-comprobante.md
+- 6.3-notas-de-credito-y-debito.md
+- 6.4-si-la-dgii-no-responde.md
+- 6.5-facturas-recibidas.md
+- 6.6-reportes-606-y-607.md
+- 6.7-cierre-del-ano.md
+
+7 | #c0336b | Clientes y crédito | límite, abonos, cobros
+- 7.1-clientes.md
+- 7.2-limite-de-credito.md
+- 7.3-abonos-y-recibos.md
+- 7.4-cuentas-por-cobrar.md
+- 7.5-saldo-a-favor.md
+
+8 | #4f8a2b | Recursos Humanos | empleados, permisos, préstamos, nómina, ponchador
+- 8.1-recursos-humanos.md
+- 8.2-permisos-y-vacaciones.md
+- 8.3-prestamos-y-volantes.md
+- 8.4-ponchador.md
+
+9 | #5f6b68 | Farmacia · Taller · Lavadero · Masajes | cada negocio, su capítulo
+- 9.1-farmacia-vender-con-seguro.md
+- 9.2-farmacia-reclamaciones-y-glosas.md
+- 9.3-farmacia-lotes-y-vencimientos.md
+- 9.4-farmacia-controlados-y-pedido.md
+- 9.5-taller-de-reparacion.md
+- 9.6-lavadero-turnos-y-lavadores.md
+- 9.7-lavadero-membresias-y-sellos.md
+- 9.8-masajes-agenda-y-terapeutas.md
+- 9.9-masajes-paquetes-y-membresias.md
+- 9.10-reservas-en-linea.md
+
+10 | #16201d | Sin internet, copias y seguridad | qué hacer si…
+- 10.1-trabajar-sin-internet.md
+- 10.2-equipos-en-la-red-del-local.md
+- 10.3-copias-de-seguridad.md
+- 10.4-actualizar-el-programa.md
+- 10.5-seguridad.md
+- 10.6-que-hacer-si.md

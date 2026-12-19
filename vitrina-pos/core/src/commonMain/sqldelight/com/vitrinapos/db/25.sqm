@@ -1,0 +1,3 @@
+-- Versión 25 -> 26: presentaciones y ofertas por cantidad (JSON en product.packs) y unidades por línea vendida.
+ALTER TABLE product ADD COLUMN packs TEXT NOT NULL DEFAULT '';
+ALTER TABLE saleItem ADD COLUMN packQty REAL NOT NULL DEFAULT 1;

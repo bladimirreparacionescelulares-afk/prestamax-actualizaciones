@@ -1,0 +1,38 @@
+-- Saldo a favor de los clientes (64): cada entrada (+) o salida (-) con el saldo que quedó después.
+-- kind: CAMBIO (cambio guardado), DEVOLUCION, DADO (dado a mano), USADO (en una venta), EFECTIVO (devuelto en efectivo),
+-- ANULACION (vuelve lo usado en una venta anulada o devuelta).
+CREATE TABLE clientCredit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  saleId INTEGER,
+  saleNumber INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  balance INTEGER NOT NULL DEFAULT 0,
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX clientCredit_client ON clientCredit(clientId);
+CREATE INDEX clientCredit_sale ON clientCredit(saleId);
+
+insert:
+INSERT INTO clientCredit(clientId, amount, kind, saleId, saleNumber, note, balance, userName, deviceId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastId:
+SELECT last_insert_rowid();
+
+balanceOf:
+SELECT CAST(COALESCE(SUM(amount), 0) AS INTEGER) FROM clientCredit WHERE clientId = ?;
+
+byClient:
+SELECT * FROM clientCredit WHERE clientId = ? ORDER BY createdAt DESC, id DESC;
+
+bySale:
+SELECT * FROM clientCredit WHERE saleId = ? ORDER BY id;
+
+-- Lo que el negocio les debe a los clientes (la suma de los saldos).
+balances:
+SELECT clientId, CAST(SUM(amount) AS INTEGER) AS balance FROM clientCredit GROUP BY clientId HAVING SUM(amount) > 0;
