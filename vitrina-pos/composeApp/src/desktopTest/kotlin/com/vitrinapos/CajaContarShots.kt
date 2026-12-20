@@ -37,7 +37,9 @@ class CajaContarShots {
         /** Hoy a las [h]:[m] (o un rato antes de ahora, si todavía no es esa hora). */
         fun todayAt(h: Int, m: Int): Long {
             val at = Time.startOfDay() + (h * 60L + m) * 60_000L
-            return if (at < Time.now() - 60_000L) at else Time.now() - (14 * 60L - h * 60L - m).coerceAtLeast(5) * 60_000L
+            if (at < Time.now() - 60_000L) return at
+            // Todavía no es esa hora: un rato antes de ahora, pero siempre hoy (de madrugada no puede caer en ayer).
+            return maxOf(Time.startOfDay() + 60_000L, Time.now() - (14 * 60L - h * 60L - m).coerceAtLeast(5) * 60_000L)
         }
 
         /**
