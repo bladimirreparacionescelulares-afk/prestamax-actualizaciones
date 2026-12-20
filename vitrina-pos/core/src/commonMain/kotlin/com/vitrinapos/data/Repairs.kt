@@ -509,7 +509,7 @@ object RepairLink {
         val names = defs.associate { it.key to it.label }
         val seen = ArrayList<Pair<String, Long>>()
         for (e in events.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
-            if (RepairDeposits.isNoteEvent(e.status) || e.status !in names) continue
+            if (RepairInfo.isSideEvent(e.status) || e.status !in names) continue
             if (e.note.trimStart().startsWith("Aviso por WhatsApp", ignoreCase = true)) continue
             if (seen.lastOrNull()?.first == e.status) continue
             seen += e.status to e.createdAt

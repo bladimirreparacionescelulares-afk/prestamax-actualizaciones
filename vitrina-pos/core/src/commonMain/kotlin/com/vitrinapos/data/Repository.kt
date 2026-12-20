@@ -1422,6 +1422,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SaveRepair -> JsonPrimitive(saveRepairLocal(op, now))
                     is Op.AddRepairDeposit -> JsonPrimitive(addRepairDepositLocal(op, now))
                     is Op.SetRepairNote -> { setRepairNoteLocal(op); JsonNull }
+                    is Op.SetRepairPhotos -> { setRepairPhotosLocal(op, now); JsonNull }
+                    is Op.SetRepairDiagnosis -> { setRepairDiagnosisLocal(op, now); JsonNull }
+                    is Op.SetRepairApproval -> { setRepairApprovalLocal(op, now); JsonNull }
                     is Op.SetRepairStatus -> {
                         val r = db.repairQueries.selectById(op.id).executeAsOneOrNull()
                         if (r != null && r.status != op.status) {
@@ -4632,6 +4635,48 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (note == r.notes.trim()) return
         db.repairQueries.setNotes(note, r.id)
         logRepairNote(r, note, op.user, Time.now())
+    }
+
+    /**
+     * Las fotos de la orden (73): se agregan o quitan siempre, también entregada. No mueven la fecha de la orden.
+     * En el historial: "📷 2 fotos agregadas" o "📷 Foto quitada".
+     */
+    private fun setRepairPhotosLocal(op: Op.SetRepairPhotos, now: Long) {
+        val r = db.repairQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        val list = RepairInfo.photos(op.photos)
+        if (list.size > RepairInfo.MAX_PHOTOS) throw RuleException("Se pueden guardar hasta ${RepairInfo.MAX_PHOTOS} fotos por orden")
+        val old = RepairInfo.photos(r.photos)
+        if (list == old) return
+        db.repairQueries.setPhotos(list.joinToString(","), r.id)
+        val added = list.count { it !in old }
+        val removed = old.count { it !in list }
+        if (added > 0) db.repairQueries.insertEvent(r.id, RepairInfo.PHOTOS_ADDED, RepairInfo.photosAddedText(added), op.user, now)
+        if (removed > 0) db.repairQueries.insertEvent(r.id, RepairInfo.PHOTO_REMOVED, RepairInfo.photosRemovedText(removed), op.user, now)
+    }
+
+    /** Diagnóstico del técnico (73): solo lo ve el taller. No mueve la fecha de la orden; cada cambio queda en el historial. */
+    private fun setRepairDiagnosisLocal(op: Op.SetRepairDiagnosis, now: Long) {
+        val r = db.repairQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        val text = op.text.trim().take(RepairInfo.DIAGNOSIS_MAX)
+        if (text == r.diagnosis.trim()) return
+        db.repairQueries.setDiagnosis(text, r.id)
+        db.repairQueries.insertEvent(r.id, RepairInfo.DIAGNOSIS, if (text.isBlank()) "Diagnóstico quitado" else text, op.user, now)
+    }
+
+    /** Presupuesto aprobado (73): por dónde y cuándo. Vacío lo quita. No mueve la fecha de la orden. */
+    private fun setRepairApprovalLocal(op: Op.SetRepairApproval, now: Long) {
+        val r = db.repairQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        if (op.via.isBlank()) {
+            if (r.approvedAt == null && r.approvedVia.isBlank()) return
+            db.repairQueries.setApproval(null, "", r.id)
+            db.repairQueries.insertEvent(r.id, RepairInfo.APPROVED, RepairInfo.UNAPPROVED_TEXT, op.user, now)
+            return
+        }
+        val via = RepairInfo.channel(op.via) ?: throw RuleException("Elige por dónde aprobó el presupuesto")
+        val at = deviceTime(op.at, now)
+        if (r.approvedVia == via && r.approvedAt == at) return
+        db.repairQueries.setApproval(at, via, r.id)
+        db.repairQueries.insertEvent(r.id, RepairInfo.APPROVED, RepairInfo.approvedText(via), op.user, now)
     }
 
     /** "Nota agregada", "Nota cambiada" o "Nota quitada" en el historial de la orden (con el texto). */
@@ -8318,6 +8363,21 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** La nota de la orden (vacía la quita). Cada cambio queda en el historial. */
     suspend fun setRepairNote(id: Long, note: String) { run(Op.SetRepairNote(id, note, userName)) }
+
+    /** Las fotos de la orden (73), en cualquier momento. No mueven la fecha de la orden. */
+    suspend fun setRepairPhotos(id: Long, photos: List<String>) { run(Op.SetRepairPhotos(id, photos.joinToString(","), userName)) }
+
+    /** Diagnóstico del técnico (73): solo lo ve el taller. Vacío lo quita. */
+    suspend fun setRepairDiagnosis(id: Long, text: String) { run(Op.SetRepairDiagnosis(id, text, userName)) }
+
+    /** Presupuesto aprobado (73): [via] WhatsApp, En persona o Llamada; vacío quita la aprobación. */
+    suspend fun setRepairApproval(id: Long, via: String) { run(Op.SetRepairApproval(id, via, Time.now(), userName)) }
+
+    /** El historial de las órdenes que siguen en el taller, en vivo (la lista del taller: "listo hace N días", "avisado ayer"). */
+    val repairOpenEvents: StateFlow<List<com.vitrinapos.db.RepairEvent>> = screenList {
+        db.repairQueries.openEvents().asFlow().mapToList(io)
+            .stateIn(scope, SharingStarted.Eagerly, db.repairQueries.openEvents().executeAsList())
+    }
 
     /** Un abono más a una orden que sigue en el taller. [leftOn]: con "Ya está en la caja", el día en que lo dejó. Devuelve el id de la venta. */
     suspend fun addRepairDeposit(id: Long, amount: Long, method: String, leftOn: LocalDate? = null): Long =

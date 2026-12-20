@@ -813,7 +813,6 @@ class GuiaShots {
             r.saveRepair(base.copy(clientName = "Ana Castillo", clientPhone = "849-555-0123", deviceType = com.vitrinapos.data.DeviceTypes.TABLET, brand = "Lenovo",
                 model = "Tab M10", problem = "La batería se descarga rápido", estimatedAt = Time.now() + day))
         }
-        shoot(tg, "taller-lista-pc", 1280, 720) { it.selectTab(Screen.Taller) }
         shoot(tg, "taller-orden-celular", 412, 1100, 0..1000) { it.selectTab(Screen.Taller); it.open(Screen.RepairDetail(working)) }
         shoot(tg, "taller-orden-pc", 1280, 820) { it.selectTab(Screen.Taller); it.open(Screen.RepairDetail(working)) }
         // Recibir equipo: el teléfono y el IMEI revisados (paso 1) y "¿Llega con algún daño?" (paso 2).

@@ -414,6 +414,24 @@ sealed class Op {
     @Serializable @SerialName("repairNote")
     data class SetRepairNote(val id: Long, val note: String, val user: String = "") : Op()
 
+    /**
+     * Las fotos de la orden (73): se agregan o se quitan en cualquier momento, también después de entregar. [photos]: los
+     * nombres separados por coma. No mueve la fecha de la orden ("listo hace 3 días" sigue igual).
+     */
+    @Serializable @SerialName("repairPhotos")
+    data class SetRepairPhotos(val id: Long, val photos: String, val user: String = "") : Op()
+
+    /** Diagnóstico del técnico (73): solo lo ve el taller. Vacío lo quita. No mueve la fecha de la orden. */
+    @Serializable @SerialName("repairDiagnosis")
+    data class SetRepairDiagnosis(val id: Long, val text: String, val user: String = "") : Op()
+
+    /**
+     * Presupuesto aprobado (73): por dónde lo aprobó el cliente ([RepairInfo.channels]) y cuándo ([at]; null = ahora).
+     * [via] vacío quita la aprobación. No mueve la fecha de la orden.
+     */
+    @Serializable @SerialName("repairApproval")
+    data class SetRepairApproval(val id: Long, val via: String, val at: Long? = null, val user: String = "") : Op()
+
     @Serializable @SerialName("repairStatus")
     data class SetRepairStatus(val id: Long, val status: String, val note: String, val user: String) : Op()
 

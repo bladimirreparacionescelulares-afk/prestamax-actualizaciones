@@ -261,32 +261,87 @@ fun AddRepairDepositDialog(r: RepairOrder, owed: Long?, onDismiss: () -> Unit) {
     if (openCashAsk) OpenCashDialog(onDismiss = { openCashAsk = false }, onOpened = { openCashAsk = false })
 }
 
-/** El historial de la orden: cada estado, cada abono y cada cambio de la nota (en naranja), con quién y cuándo. */
+/**
+ * El historial de la orden: cada estado, cada abono ("💵 Abono RD$2,000.00 · Efectivo", punto dorado), cada cambio de la nota
+ * (en naranja), las fotos, el diagnóstico del técnico y el presupuesto aprobado, con quién y cuándo. El aviso "Ya está listo"
+ * justo después de marcarlo listo sale en ese mismo renglón ("· 💬 avisado por WhatsApp"). [photos]: las fotos de la
+ * orden ahora (para "Recibido · 📷 3 fotos").
+ */
 @Composable
-fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier) {
+fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier, photos: Int? = null) {
+    val chrono = remember(events) { events.sortedWith(compareBy({ it.createdAt }, { it.id })) }
+    val first = chrono.firstOrNull()?.id
+    // Los avisos por WhatsApp que van en el renglón del cambio de estado de antes (y el renglón que los lleva).
+    val folded = remember(chrono) {
+        val out = HashMap<Long, Long>() // aviso -> cambio de estado
+        var prev: RepairEvent? = null
+        var prevStatus: String? = null
+        var lastChange: RepairEvent? = null
+        for (e in chrono) {
+            if (com.vitrinapos.data.RepairInfo.isSideEvent(e.status)) continue
+            // Solo "Ya está listo" justo después de marcarlo listo (los demás avisos tienen su propio renglón con el título).
+            val wa = com.vitrinapos.data.RepairReturns.whatsAppTitle(e) == com.vitrinapos.data.RepairMessages.READY_TITLE
+            if (wa && prev != null && prev.id == lastChange?.id && prev.status == e.status) out[e.id] = prev.id
+            if (e.status != prevStatus) lastChange = e
+            prevStatus = e.status
+            prev = e
+        }
+        out
+    }
+    val notified = folded.values.toSet()
+    // Las fotos con que se recibió: las de ahora menos las agregadas después y más las quitadas.
+    val atReception = photos?.let { n ->
+        n - chrono.filter { it.status == com.vitrinapos.data.RepairInfo.PHOTOS_ADDED }.sumOf { com.vitrinapos.data.RepairInfo.photoCount(it.note) } +
+            chrono.filter { it.status == com.vitrinapos.data.RepairInfo.PHOTO_REMOVED }.sumOf { com.vitrinapos.data.RepairInfo.photoCount(it.note) }
+    }?.coerceAtLeast(0) ?: 0
+    val shown = events.filter { it.id !in folded }
     AppCard(modifier, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-        events.forEachIndexed { i, e ->
+        shown.forEachIndexed { i, e ->
             if (i > 0) Divider()
             val note = RepairDeposits.isNoteEvent(e.status)
+            val info = com.vitrinapos.data.RepairInfo.isInfoEvent(e.status)
             // Un aviso por WhatsApp se guarda con el mismo estado: no es otro "Entregado", es el aviso.
-            val whatsApp = if (note) null else com.vitrinapos.data.RepairReturns.whatsAppTitle(e)
+            val whatsApp = if (note || info) null else com.vitrinapos.data.RepairReturns.whatsAppTitle(e)
+            // Un abono después de recibir se guarda con el mismo estado: no es otro "Recibido", es el abono.
+            val deposit = if (whatsApp == null) com.vitrinapos.data.RepairInfo.depositLine(e, e.id == first) else null
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                 androidx.compose.foundation.layout.Box(
                     Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(when {
                         note -> AppTheme.extra.cta
                         whatsApp != null -> WhatsAppGreen
+                        deposit != null -> DepositGold
+                        e.status == com.vitrinapos.data.RepairInfo.DIAGNOSIS -> Color(0xFF6B5FD3)
                         else -> MaterialTheme.colorScheme.primary
                     }),
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(
-                        when { note -> RepairDeposits.noteLabel(e.status); whatsApp != null -> com.vitrinapos.data.RepairReturns.whatsAppLine(whatsApp); else -> RepairStatus.label(e.status) },
-                        fontWeight = FontWeight.SemiBold,
+                    val title = when {
+                        note -> RepairDeposits.noteLabel(e.status)
+                        e.status == com.vitrinapos.data.RepairInfo.DIAGNOSIS -> if (e.note == "Diagnóstico quitado") "🔒 Diagnóstico quitado" else "🔒 Diagnóstico del técnico"
+                        info -> e.note.ifBlank { RepairStatus.label(e.status) }
+                        whatsApp != null -> com.vitrinapos.data.RepairReturns.whatsAppLine(whatsApp)
+                        deposit != null -> deposit
+                        else -> RepairStatus.label(e.status)
+                    }
+                    if (deposit != null && " · " in deposit) Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(deposit.substringBefore(" · ")) }
+                            append(" · " + deposit.substringAfter(" · "))
+                        },
+                    ) else Text(title, fontWeight = FontWeight.SemiBold)
+                    val detail = when {
+                        note -> e.note.takeIf { it.isNotBlank() }?.let { "\"" + shortNote(it) + "\"" }
+                        e.status == com.vitrinapos.data.RepairInfo.DIAGNOSIS -> e.note.takeIf { it.isNotBlank() && it != "Diagnóstico quitado" }?.let { "\"" + shortNote(it) + "\"" }
+                        info || whatsApp != null || deposit != null -> null
+                        else -> e.note.ifBlank { null }
+                    }
+                    val extra = listOfNotNull(
+                        "💬 avisado por WhatsApp".takeIf { e.id in notified },
+                        (if (atReception == 1) "📷 1 foto" else "📷 $atReception fotos").takeIf { e.id == first && atReception > 0 },
                     )
-                    val detail = if (note) e.note.takeIf { it.isNotBlank() }?.let { "\"" + shortNote(it) + "\"" } else if (whatsApp != null) null else e.note.ifBlank { null }
                     Text(
-                        listOfNotNull("${Time.relativeDay(e.createdAt)} ${Time.time(e.createdAt)}", e.userName.ifBlank { null }, detail).joinToString(" · "),
+                        (listOfNotNull("${Time.relativeDay(e.createdAt)} ${Time.time(e.createdAt)}", e.userName.ifBlank { null }, detail) + extra).joinToString(" · "),
                         fontSize = 12.sp, color = AppTheme.extra.muted,
                     )
                 }
@@ -294,6 +349,9 @@ fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier) 
         }
     }
 }
+
+/** El punto dorado de los abonos en el historial. */
+private val DepositGold = androidx.compose.ui.graphics.Color(0xFFD9A21B)
 
 /** El punto verde de los avisos por WhatsApp en el historial. */
 private val WhatsAppGreen = androidx.compose.ui.graphics.Color(0xFF25A35A)

@@ -929,7 +929,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             } else t.qr(com.vitrinapos.data.repairCode(r.number))
             if (s.repairTerms.isNotBlank()) t.center(s.repairTerms)
             if (r.diagnosisFee > 0) t.center("Si no aprueba la reparación, se cobra el diagnóstico.")
-            t.center("Equipos no retirados en ${s.repairAbandonDays} días se consideran abandonados.")
+            // Con los días de abandonado en 0 (apagado) no se dice nada.
+            if (s.repairAbandonDays > 0) t.center("Equipos no retirados en ${s.repairAbandonDays} días se consideran abandonados.")
             t.blank(); t.blank()
             t.center("______________________________".take(t.width - 4))
             t.center("Firma del cliente")

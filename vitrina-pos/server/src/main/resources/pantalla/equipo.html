@@ -31,6 +31,7 @@ button:disabled{opacity:.6}
 .estado .cod{font-size:14px;color:#6b7572;font-weight:700;letter-spacing:.5px}
 .estado .txt{font-size:24px;font-weight:900;margin:6px 0 4px;line-height:1.2}
 .estado.listo .txt{color:#2e7d32}
+.estado.malo .txt{color:#c0392b}
 .estado .cuando{font-size:14px;color:#6b7572}
 .pasos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:16px;align-items:start}
 .pasos div{text-align:center;font-size:12.5px;font-weight:800;color:#8a9592;min-width:0;overflow-wrap:break-word;line-height:1.2}
@@ -42,6 +43,7 @@ button:disabled{opacity:.6}
 .estado.listo .pasos div.si{color:#2e7d32}
 .estado.listo .pasos div.si:before{background:#2e7d32}
 .estado.listo .pasos div.ahora span{background:#2e7d32;color:#fff}
+.estado.malo .pasos div.ahora span{background:#c0392b;color:#fff}
 .pasado{margin-top:14px;border-top:1px solid #edf1ef;padding-top:10px}
 .pasado h2{font-size:15px;margin:0 0 4px}
 .pasado ol{list-style:none;margin:0;padding:0}
@@ -49,6 +51,7 @@ button:disabled{opacity:.6}
 .pasado li:before{content:"";width:12px;height:12px;border-radius:50%;background:#c9d0ce;margin-top:4px;flex:none}
 .pasado li:first-child:before{background:#3949ab}
 .estado.listo .pasado li:first-child:before{background:#2e7d32}
+.estado.malo .pasado li:first-child:before{background:#c0392b}
 .pasado li b{flex:1;font-weight:400;min-width:0;overflow-wrap:anywhere}
 .pasado li:first-child b{font-weight:800}
 .pasado li span{color:#6b7572;font-size:13.5px;white-space:nowrap;margin-top:1px}

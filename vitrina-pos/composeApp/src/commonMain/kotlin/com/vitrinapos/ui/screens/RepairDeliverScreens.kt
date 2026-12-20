@@ -1,6 +1,8 @@
 package com.vitrinapos.ui.screens
 
 import com.vitrinapos.data.mainEcf
+import com.vitrinapos.data.RepairInfo
+import com.vitrinapos.data.RepairMessages
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -321,75 +323,6 @@ suspend fun printDelivery(app: AppState, saleId: Long, repairId: Long) {
 
 // ================= WhatsApp =================
 
-/** Mensajes listos según el momento de la orden. */
-object RepairMessages {
-    data class Option(val title: String, val text: String)
-
-    /** Línea con el enlace de la orden ("Mira cómo va tu reparación"), separada del texto por una línea en blanco. */
-    fun linkLine(link: String?): String = if (link == null) "" else "\n\n📲 Mira cómo va tu reparación: $link"
-
-    /**
-     * "Recibimos tu equipo". Con [link] (negocio en la nube): el enlace y que puede escanear el QR del recibo.
-     * Sin enlace, el texto de siempre.
-     */
-    fun received(name: String, shop: String, dev: String, code: String, eta: String?, link: String?): String =
-        if (link == null) "Hola $name, te saluda $shop. Recibimos tu $dev con la orden $code. Te avisaremos cuando esté listo." +
-            (eta?.let { " Entrega estimada: $it." } ?: "")
-        else "Hola $name, te saluda $shop. Recibimos tu $dev con la orden $code." + (eta?.let { " Entrega estimada: $it." } ?: "") +
-            "\n\n📲 Mira cómo va tu reparación en cualquier momento:\n$link" +
-            "\n\nTambién puedes escanear el código QR de tu recibo con la cámara del celular. Te avisaremos cuando esté listo."
-
-    /** [link]: el enlace público de la orden (null si el negocio no está en la nube o tiene la consulta apagada). */
-    fun options(s: AppSettings, r: RepairOrder, link: String? = null): List<Option> {
-        val name = r.clientName.split(' ').first()
-        val shop = s.businessName.ifBlank { "el taller" }
-        val sym = s.currencySymbol
-        val dev = r.deviceName
-        val balance = com.vitrinapos.data.repairBalance(r.estimate, r.deposit)
-        val list = mutableListOf<Option>()
-        val k = RepairStatus.kind(r.status)
-        val more = linkLine(link)
-        if (k == StatusKind.READY) list += Option(
-            "Ya está listo",
-            "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) ya está listo para retirar." +
-                (if (balance > 0) " Saldo pendiente: ${Money.format(balance, sym)}." else "") + " ¡Te esperamos!" + more,
-        )
-        if (k == StatusKind.NOT_REPAIRED) list += Option(
-            "No se pudo reparar",
-            "Hola $name, te saluda $shop. Revisamos tu $dev (orden ${r.code}) y lamentablemente no fue posible repararlo." +
-                (if (r.diagnosisFee > 0) " El diagnóstico tiene un costo de ${Money.format(r.diagnosisFee, sym)}." else "") + " Puedes pasar a retirarlo.",
-        )
-        if (r.status == RepairStatus.APPROVAL || k == StatusKind.WAIT || r.status == RepairStatus.DIAGNOSIS) list += Option(
-            "Presupuesto para aprobar",
-            "Hola $name, te saluda $shop. Ya revisamos tu $dev (orden ${r.code})." +
-                (if (r.estimate > 0) " La reparación cuesta ${Money.format(r.estimate, sym)}." else "") + " ¿Nos confirmas si la hacemos?" + more,
-        )
-        if (r.status == RepairStatus.PARTS) list += Option(
-            "Esperando repuesto",
-            "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) está esperando un repuesto. Te avisamos en cuanto llegue." + more,
-        )
-        // Va avanzando (diagnóstico, reparación o un estado propio del taller): cómo va, con el enlace.
-        if (RepairStatus.isPending(r.status) && r.status != RepairStatus.RECEIVED && r.status != RepairStatus.PARTS && r.status != RepairStatus.APPROVAL) list += Option(
-            "Cómo va",
-            "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) está: ${RepairStatus.label(r.status).lowercase()}. Te avisaremos cuando esté listo." + more,
-        )
-        if (RepairStatus.isReady(r.status) && r.daysWaiting() >= 7) list += Option(
-            "Recordatorio para retirar",
-            "Hola $name, te saluda $shop. Tu $dev (orden ${r.code}) lleva ${r.daysWaiting()} días esperando que lo retires. " +
-                "Recuerda que los equipos no retirados en ${s.repairAbandonDays} días se consideran abandonados.",
-        )
-        if (RepairStatus.isPending(r.status)) list += Option(
-            "Recibimos tu equipo",
-            received(name, shop, dev, r.code, r.estimatedAt?.let { Time.date(it) }, link),
-        )
-        if (RepairStatus.isClosed(r.status)) list += Option(
-            "Gracias",
-            "Hola $name, gracias por confiar en $shop." + (r.warrantyUntil?.let { " Tu reparación (${r.code}) tiene garantía hasta el ${Time.date(it)}." } ?: ""),
-        )
-        return list
-    }
-}
-
 /**
  * Teléfono para el aviso: el del cliente registrado; si no tiene, el que se escribió en la orden.
  * [askSave]: el cliente registrado no tiene teléfono y se escribió uno válido: se ofrece guardarlo.
@@ -402,18 +335,26 @@ object RepairPhone {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WhatsAppDialog(r: RepairOrder, onDismiss: () -> Unit) {
+fun WhatsAppDialog(r: RepairOrder, prefer: String? = null, onDismiss: () -> Unit) {
     val app = LocalAppState.current
     val s = app.settings
     val scope = rememberSafeScope()
     // Sin la llave de los enlaces todavía, se pide a la nube: el mensaje se completa solo cuando llega.
     LaunchedEffect(Unit) { app.ensureRepairKey() }
     val link = app.repairStatusLink(r.number)
-    val options = remember(r, link, s.businessName) { RepairMessages.options(s, r, link) }
-    var choice by remember { mutableStateOf(0) }
+    // El saldo es el de "Debe pagar al retirar" (con las piezas y la mano de obra) y "listo hace N días" sale del historial.
+    val allLines by app.repo.repairLines.collectAsState()
+    val linesTotal = RepairInfo.linesTotal(r, allLines)
+    val readySince by produceState<Long?>(null, r) { value = RepairInfo.readySince(app.repo.repairEvents(r.id), r.status) }
+    val options = remember(r, link, s, linesTotal, readySince) { RepairMessages.options(s, r, link, linesTotal, readySince) }
+    // [prefer]: el mensaje que sale elegido ("Recordatorio para retirar" desde "Recordar" en la lista).
+    var choice by remember { mutableStateOf(options.indexOfFirst { it.title == prefer }.coerceAtLeast(0)) }
     var edited by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf(options.firstOrNull()?.text ?: "") }
-    LaunchedEffect(options) { if (!edited) text = options.getOrNull(choice)?.text ?: options.firstOrNull()?.text.orEmpty() }
+    var text by remember { mutableStateOf(options.getOrNull(choice)?.text ?: "") }
+    LaunchedEffect(options) {
+        if (prefer != null && options.getOrNull(choice)?.title != prefer) options.indexOfFirst { it.title == prefer }.takeIf { it >= 0 }?.let { choice = it }
+        if (!edited) text = options.getOrNull(choice)?.text ?: options.firstOrNull()?.text.orEmpty()
+    }
     // El teléfono del cliente registrado (o el de la orden).
     val client by produceState<com.vitrinapos.db.Client?>(null, r.clientId) { value = r.clientId?.let { app.repo.clientById(it) } }
     var phone by remember { mutableStateOf(r.clientPhone) }

@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 import com.vitrinapos.ui.components.TouchLazyColumn
+import com.vitrinapos.ui.components.zoomGestures
 
 /** Abre un PDF en el visor de la app (2.6): cotizaciones, facturas A4 y etiquetas en hoja. */
 fun AppState.openPdf(file: File, title: String = file.nameWithoutExtension) = open(Screen.PdfViewer(file.path, title))
@@ -142,8 +143,8 @@ fun PdfViewerScreen(path: String, title: String) {
 }
 
 /** Dónde se mira: el acercamiento y el desplazamiento, con las hojas ajustadas al ancho de la pantalla. */
-private class PdfViewState(val doc: PdfPages) {
-    var scale by mutableStateOf(1f)
+private class PdfViewState(val doc: PdfPages) : com.vitrinapos.ui.components.Zoomable {
+    override var scale by mutableStateOf(1f)
     var offset by mutableStateOf(Offset.Zero)
     var viewport by mutableStateOf(IntSize.Zero)
     /** Alto y ancho de cada hoja (en píxeles, sin acercar) y dónde empieza cada una. */
@@ -176,7 +177,7 @@ private class PdfViewState(val doc: PdfPages) {
     }
 
     /** Acerca o aleja manteniendo quieto el punto [focus] de la pantalla. */
-    fun zoomAt(focus: Offset, factor: Float) {
+    override fun zoomAt(focus: Offset, factor: Float) {
         val s = (scale * factor).coerceIn(1f, MAX_ZOOM)
         val o = (offset - focus) * (s / scale) + focus
         scale = s
@@ -184,8 +185,8 @@ private class PdfViewState(val doc: PdfPages) {
     }
 
     fun zoomBy(factor: Float) = zoomAt(Offset(viewport.width / 2f, viewport.height / 2f), factor)
-    fun fit() { scale = 1f; offset = clamp(Offset(0f, offset.y / scale), 1f) }
-    fun pan(d: Offset) { offset = clamp(offset + d, scale) }
+    override fun fit() { scale = 1f; offset = clamp(Offset(0f, offset.y / scale), 1f) }
+    override fun pan(d: Offset) { offset = clamp(offset + d, scale) }
     fun zoomLabel() = if (scale < 1.01f) "Ajustado" else "${(scale * 100).roundToInt()} %"
 
     /** La hoja que ocupa la parte de arriba de la pantalla. */
@@ -217,29 +218,8 @@ private fun Pages(doc: PdfPages, view: PdfViewState, wide: Boolean, modifier: Mo
     Box(
         modifier.background(Color(0xFF8A8F8D)).clipToBounds()
             .onSizeChanged { view.layout(it, maxPage, gap) }
-            .pointerInput(view) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    if (zoom != 1f) view.zoomAt(centroid, zoom)
-                    view.pan(pan)
-                }
-            }
-            .pointerInput(view) {
-                detectTapGestures(onDoubleTap = { p -> if (view.scale > 1.01f) view.fit() else view.zoomAt(p, 2.5f) })
-            }
-            .pointerInput(view) {
-                // Rueda del ratón: mueve la hoja; con Ctrl, acerca o aleja donde está el puntero.
-                awaitPointerEventScope {
-                    while (true) {
-                        val e = awaitPointerEvent()
-                        if (e.type != PointerEventType.Scroll) continue
-                        val change = e.changes.firstOrNull() ?: continue
-                        val d = change.scrollDelta
-                        if (e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed) view.zoomAt(change.position, if (d.y < 0) 1.15f else 1 / 1.15f)
-                        else view.pan(Offset(-d.x * 60f, -d.y * 60f))
-                        change.consume()
-                    }
-                }
-            }
+            // Dos dedos o Ctrl + rueda para acercar, arrastrar para moverse, doble toque para ajustar (los mismos gestos del visor de fotos).
+            .zoomGestures(view)
             .semantics { contentDescription = "Hojas del PDF" },
     ) {
         if (view.viewport != IntSize.Zero && view.tops.size == doc.count) {

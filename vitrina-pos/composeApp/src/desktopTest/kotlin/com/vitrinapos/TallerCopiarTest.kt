@@ -125,7 +125,8 @@ class TallerCopiarTest {
     }
 
     @Test
-    fun copiarYConsultarEnLaOrden() = runDesktopComposeUiTest(1280, 1000) {
+    // Alta: con la tarjeta de fotos, el cliente queda más abajo y tocarlo fuera de la vista desplazaba la orden a mitad del clic.
+    fun copiarYConsultarEnLaOrden() = runDesktopComposeUiTest(1280, 1400) {
         val d = graph("taller-copiar")
         val clip = Portapapeles()
         val app = start(d.g, clip) { it.open(Screen.RepairDetail(d.iphone)) }

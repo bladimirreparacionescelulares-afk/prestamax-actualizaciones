@@ -35,7 +35,11 @@ CREATE TABLE repairOrder (
   labor INTEGER,
   -- Reingreso (70): la orden de la que volvió el equipo y por qué ('' / WARRANTY / NEW / CHECK).
   prevId INTEGER,
-  returnKind TEXT NOT NULL DEFAULT ''
+  returnKind TEXT NOT NULL DEFAULT '',
+  -- Taller (73): el diagnóstico del técnico (solo lo ve el taller) y el presupuesto aprobado (cuándo y por dónde).
+  diagnosis TEXT NOT NULL DEFAULT '',
+  approvedAt INTEGER,
+  approvedVia TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX repair_status ON repairOrder(status);
@@ -150,3 +154,17 @@ SELECT * FROM repairOrder WHERE deliveredAt >= ? AND deliveredAt < ? ORDER BY de
 -- La nota de la orden se cambia sin mover su fecha ("listo hace 3 días" sigue igual).
 setNotes:
 UPDATE repairOrder SET notes = ? WHERE id = ?;
+
+-- Fotos, diagnóstico del técnico y presupuesto aprobado (73): tampoco mueven la fecha de la orden.
+setPhotos:
+UPDATE repairOrder SET photos = ? WHERE id = ?;
+
+setDiagnosis:
+UPDATE repairOrder SET diagnosis = ? WHERE id = ?;
+
+setApproval:
+UPDATE repairOrder SET approvedAt = ?, approvedVia = ? WHERE id = ?;
+
+-- El historial de las órdenes que siguen en el taller (para "listo hace N días" y "avisado ayer" en la lista).
+openEvents:
+SELECT * FROM repairEvent WHERE repairId IN (SELECT id FROM repairOrder WHERE deliveredAt IS NULL) ORDER BY createdAt, id;

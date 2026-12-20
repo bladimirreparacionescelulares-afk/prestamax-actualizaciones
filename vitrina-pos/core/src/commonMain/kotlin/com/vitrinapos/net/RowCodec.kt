@@ -253,6 +253,8 @@ object RowCodec {
             "deliveredAt" to L, "saleId" to L, "createdAt" to L, "updatedAt" to L, "branchId" to L, "labor" to L,
             // Reingreso (70): la orden de la que volvió y por qué.
             "prevId" to L, "returnKind" to S,
+            // Diagnóstico del técnico y presupuesto aprobado (73).
+            "diagnosis" to S, "approvedAt" to L, "approvedVia" to S,
         ),
         // Piezas y servicios de cada orden del taller (65).
         t("repairLine", "id" to L, "repairId" to L, "productId" to L, "kind" to S, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L,

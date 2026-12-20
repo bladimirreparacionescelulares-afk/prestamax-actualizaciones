@@ -33,8 +33,9 @@ const val PROTOCOL_VERSION = 1
  * - 19: Taller: reingresar un equipo (la orden de la que volvió y por qué: garantía, otro arreglo o solo revisión).
  * - 20: Descuento de productos (un por ciento aparte de la oferta) y "Poner descuento" a varios.
  * - 21: Caja: "Anotar conteo (sin cerrar)" (conteos de prueba que no mueven dinero).
+ * - 22: Taller: fotos en cualquier momento, diagnóstico del técnico y presupuesto aprobado.
  */
-const val NET_LEVEL = 21
+const val NET_LEVEL = 22
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -74,6 +75,8 @@ const val NET_LEVEL_REPAIR_RETURN = 19
 const val NET_LEVEL_DISCOUNT = 20
 /** Desde este nivel el principal anota los conteos de prueba de la caja ("Anotar conteo (sin cerrar)"). */
 const val NET_LEVEL_CASH_COUNT = 21
+/** Desde este nivel el principal guarda las fotos de la orden, el diagnóstico del técnico y el presupuesto aprobado. */
+const val NET_LEVEL_REPAIR_INFO = 22
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

@@ -33,7 +33,9 @@
     $("p1t").textContent = r.step === 1 && r.stepLabel ? r.stepLabel : "En proceso";
     ["p1", "p2", "p3"].forEach(function (p, i) { $(p).className = (r.step >= i + 1 ? "si" : "") + (r.step === i + 1 ? " ahora" : ""); });
     $("pasado").hidden = !historial(r.history);
-    $("estado").className = "estado" + (r.step >= 2 ? " listo" : "");
+    // Sin reparar va en rojo (como en la página de la orden), no en verde de "listo".
+    $("p2").firstChild.textContent = r.kind === "NOT_REPAIRED" ? "Sin reparar" : "Listo";
+    $("estado").className = "estado" + (r.kind === "NOT_REPAIRED" ? " malo" : r.step >= 2 ? " listo" : "");
     $("estado").hidden = false;
     actual = r.code; ultimoBien = Date.now(); hace();
   }

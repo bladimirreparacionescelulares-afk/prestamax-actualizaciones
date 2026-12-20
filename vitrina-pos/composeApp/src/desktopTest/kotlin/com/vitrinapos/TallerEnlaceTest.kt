@@ -35,7 +35,7 @@ import com.vitrinapos.data.Time
 import com.vitrinapos.data.parseRepairCode
 import com.vitrinapos.platform.DesktopPlatform
 import com.vitrinapos.print.Ticket
-import com.vitrinapos.ui.screens.RepairMessages
+import com.vitrinapos.data.RepairMessages
 import com.vitrinapos.ui.screens.RepairPhone
 import com.vitrinapos.ui.screens.TicketPreview
 import com.vitrinapos.ui.screens.WhatsAppDialog

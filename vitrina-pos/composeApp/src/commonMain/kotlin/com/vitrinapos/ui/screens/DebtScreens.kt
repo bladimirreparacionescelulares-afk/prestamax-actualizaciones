@@ -796,8 +796,8 @@ fun DebtDetailScreen(id: Long) {
                 landscape = !wide && maxWidth < 600.dp, onSave = { strokes ->
                     scope.launch { runCatching { app.repo.signDebt(r.d.id, r.personal, strokes) }.onSuccess { app.toast("Firma guardada"); refresh++ }.onFailure { app.toast(it.message ?: "No se pudo") }; signing = false }
                 }, onDismiss = { signing = false })
-            if (photoBig) AppAlertDialog(onDismissRequest = { photoBig = false }, confirmButton = { EnterTextButton(onClick = { photoBig = false }) { Text("Cerrar") } },
-                text = { com.vitrinapos.ui.components.ProductImage(r.d.guaranteePhoto, "Garantía", Modifier.fillMaxWidth().heightIn(max = 520.dp), maxSide = 1400) })
+            // La foto de la garantía en grande (acercar, mover, guardar), como las fotos del taller.
+            if (photoBig) PhotoViewer(listOf(r.d.guaranteePhoto), 0, onDismiss = { photoBig = false }, label = "Garantía", subtitle = r.d.clientName, fileBase = "garantia")
         }
     }
 }

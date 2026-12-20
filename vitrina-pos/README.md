@@ -47,7 +47,10 @@ Todo se guarda en el propio equipo, en un archivo local. No usa servidor, no nec
 
 ### Taller de reparación
 
-- Pestaña **Taller** en la barra de abajo (Clientes pasó a **Más**). Muestra pendientes, listos, atrasados y entregados, con búsqueda por nombre, teléfono, IMEI o número REP.
+- Pestaña **Taller** en la barra de abajo (Clientes pasó a **Más**): números arriba (en el taller, listos por cobrar, esperando pieza, sin retirar +7 días, cobrado este mes), filtros por estado con su cuenta (salen de los estados del negocio), técnico, búsqueda por nombre, teléfono, IMEI o número REP, y en la computadora **lista o tablero** (arrastrar una tarjeta a otra columna cambia el estado).
+- **Fotos** en cualquier momento (también entregada) y **visor** a pantalla completa: acercar, mover, pasar de foto, compartir, guardar y quitar.
+- **Diagnóstico del técnico** (solo lo ve el taller: nunca sale en recibos, ventas, la página del cliente ni el WhatsApp) y **presupuesto aprobado** (WhatsApp, en persona o llamada).
+- Al marcar **Listo**, pregunta si se le avisa al cliente por WhatsApp con el saldo correcto.
 - **Recibir equipo** en 3 pasos: cliente y equipo (tipo, marca, modelo, IMEI/serie con escáner, color, PIN/patrón/contraseña que nunca se imprime), cómo llega (lista de revisión, accesorios, fotos) y confirmación (presupuesto, diagnóstico, abono, fecha de entrega, técnico, garantía).
 - El abono se registra como un cobro normal: aparece en Caja, Ventas y Reportes.
 - Al recibir se imprime la **etiqueta del equipo** (QR con el número REP, dueño, contacto, equipo, IMEI) en la etiquetadora, o se crea un PDF si no hay una; y el **comprobante** para el cliente en la impresora de tickets, con QR.
