@@ -307,4 +307,16 @@ class TicketDisenosTest {
             assertFalse(g.repo.metaGet("printer.queue.POS_80").isNullOrBlank())
         } finally { scope.cancel(); g.repo.close() }
     }
+
+    @Test
+    fun elLogoVaEnTirasPequenas() {
+        // 296 × 200 puntos: 37 bytes por fila, en tiras de 24 filas (la última de 8), cada una con su GS v 0 entero.
+        val m = com.vitrinapos.print.MonoBitmap(296, 200, BooleanArray(296 * 200) { it % 3 == 0 })
+        val b = com.vitrinapos.print.LogoRaster.escPos(m)
+        val strips = (200 + com.vitrinapos.print.LogoRaster.STRIP_ROWS - 1) / com.vitrinapos.print.LogoRaster.STRIP_ROWS
+        assertEquals(strips, b.count(0x1D, 0x76, 0x30, 0, 37, 0))
+        assertEquals(3 + strips * 8 + 37 * 200 + 3, b.size, "centrado + cabeceras + puntos + izquierda")
+        assertEquals(strips - 1, b.count(0x1D, 0x76, 0x30, 0, 37, 0, 24, 0))
+        assertEquals(1, b.count(0x1D, 0x76, 0x30, 0, 37, 0, 8, 0))
+    }
 }

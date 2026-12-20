@@ -71,18 +71,31 @@ object LogoRaster {
         return MonoBitmap(tw, th, dots)
     }
 
-    /** Comando ESC/POS para imprimir el logo centrado (GS v 0, imagen de puntos). */
+    /** Filas de puntos de cada tira del logo (cada tira es su propio GS v 0). */
+    const val STRIP_ROWS = 24
+
+    /**
+     * Comando ESC/POS para imprimir el logo centrado (GS v 0, imagen de puntos), en tiras de [STRIP_ROWS] filas.
+     * Una sola imagen grande (unos 7 KB) la rechazan algunas impresoras de tickets cuando les llega por partes (la cola
+     * de la Mac la manda así): imprimen los puntos como letras raras y pueden quedar trabadas el resto del ticket.
+     * En tiras pequeñas cada orden llega entera y, si una fallara, solo se pierde esa tira.
+     */
     fun escPos(m: MonoBitmap): ByteArray {
         val bytesPerRow = m.width / 8
         val out = java.io.ByteArrayOutputStream()
         out.write(byteArrayOf(0x1B, 0x61, 0x01))                                    // centrado
-        out.write(byteArrayOf(0x1D, 0x76, 0x30, 0x00,
-            (bytesPerRow and 0xFF).toByte(), (bytesPerRow shr 8 and 0xFF).toByte(),
-            (m.height and 0xFF).toByte(), (m.height shr 8 and 0xFF).toByte()))
-        for (y in 0 until m.height) for (bx in 0 until bytesPerRow) {
-            var b = 0
-            for (bit in 0 until 8) if (m[bx * 8 + bit, y]) b = b or (0x80 ushr bit)
-            out.write(b)
+        var y0 = 0
+        while (y0 < m.height) {
+            val rows = minOf(STRIP_ROWS, m.height - y0)
+            out.write(byteArrayOf(0x1D, 0x76, 0x30, 0x00,
+                (bytesPerRow and 0xFF).toByte(), (bytesPerRow shr 8 and 0xFF).toByte(),
+                (rows and 0xFF).toByte(), (rows shr 8 and 0xFF).toByte()))
+            for (y in y0 until y0 + rows) for (bx in 0 until bytesPerRow) {
+                var b = 0
+                for (bit in 0 until 8) if (m[bx * 8 + bit, y]) b = b or (0x80 ushr bit)
+                out.write(b)
+            }
+            y0 += rows
         }
         out.write(byteArrayOf(0x1B, 0x61, 0x00))                                    // vuelve a la izquierda
         return out.toByteArray()

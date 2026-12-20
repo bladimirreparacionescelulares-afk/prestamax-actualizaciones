@@ -177,22 +177,30 @@ class DesktopPlatform : Platform {
             ?: throw com.vitrinapos.print.PrinterOffException()
         // En la Mac (y Linux) se manda "en crudo" (lp -o raw): así el sistema no la pasa por su controlador, que
         // convertiría los comandos de la impresora de tickets en texto o en una hoja en blanco.
-        if (!isWindows && printViaLp(service.name, bytes)) return@withContext
+        // Con lp en la computadora no se cae al otro camino: ese pasa el ticket por el controlador del sistema, que
+        // cambia los comandos (logo con letras raras). Si lp no lo acepta, se dice por qué.
+        if (!isWindows && lpAvailable) { printViaLp(service.name, bytes); return@withContext }
         service.createPrintJob().print(SimpleDoc(bytes, DocFlavor.BYTE_ARRAY.AUTOSENSE, null), null)
     }
 
-    /** Imprime los bytes tal cual con "lp -d cola -o raw". False si no hay lp o no aceptó el trabajo. */
-    private fun printViaLp(queue: String, bytes: ByteArray): Boolean = runCatching {
+    private val lpAvailable: Boolean by lazy { listOf("/usr/bin/lp", "/usr/local/bin/lp", "/bin/lp").any { File(it).canExecute() } }
+
+    /**
+     * Imprime los bytes tal cual con "lp -d cola -o raw". El archivo se borra solo cuando lp terminó de entregarlo
+     * (antes se borraba aunque lp siguiera mandándolo y el ticket salía cortado). Lanza [PrinterException] si no lo aceptó.
+     */
+    private fun printViaLp(queue: String, bytes: ByteArray) {
         val f = File.createTempFile("vitrina-ticket", ".bin")
-        try {
-            f.writeBytes(bytes)
-            val p = ProcessBuilder("lp", "-d", queue, "-o", "raw", "-t", "Vitrina POS", f.absolutePath).redirectErrorStream(true).start()
-            p.inputStream.readBytes()
-            p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0
-        } finally {
-            f.delete()
+        f.writeBytes(bytes)
+        val p = ProcessBuilder("lp", "-d", queue, "-o", "raw", "-t", "Vitrina POS", f.absolutePath).redirectErrorStream(true).start()
+        val said = p.inputStream.bufferedReader().readText()
+        if (!p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
+            f.deleteOnExit()
+            return
         }
-    }.getOrDefault(false)
+        f.delete()
+        if (p.exitValue() != 0) throw com.vitrinapos.print.PrinterException("La computadora no aceptó el ticket (${said.trim().take(160).ifBlank { "lp ${p.exitValue()}" }}).")
+    }
 
     override fun writePdf(file: File, widthPt: Float, heightPt: Float, draw: (PdfCanvas) -> Unit) {
         file.parentFile?.mkdirs()

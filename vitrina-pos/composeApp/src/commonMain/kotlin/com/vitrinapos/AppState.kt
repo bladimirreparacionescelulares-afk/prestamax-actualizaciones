@@ -1644,7 +1644,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                     val logo = withContext(platform.io) { ticketLogo(s) }
                     sendToPrinter(PrinterDevice(s.printerId, s.printerName), ticket.escPos(s.ticketAscii, s.openDrawer, logo = logo))
                 }
-                result.fold({ toast("Ticket enviado a ${s.printerName.ifBlank { "la impresora" }}") }, { e ->
+                result.fold({ toast("Ticket enviado a ${s.printerName.ifBlank { "la impresora" }}" + lastPrintRoute.takeIf { it.isNotBlank() }?.let { " · por $it" }.orEmpty()) }, { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     // Apagada o sin cable: se dice así y se reintenta desde el aviso (la impresora guardada no se toca).
                     val msg = if (e is com.vitrinapos.print.PrinterOffException) e.message.orEmpty() else "No se pudo imprimir: ${e.message ?: "revisa la impresora"}"
@@ -1688,23 +1688,29 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
      */
     suspend fun sendToPrinter(device: PrinterDevice, bytes: ByteArray) = printLock.withLock { sendToPrinterNow(device, bytes) }
 
+    /** Por dónde salió el último ticket ("USB directo", "la cola de la computadora POS_80", "la red"…), para el aviso. */
+    @Volatile var lastPrintRoute: String = ""
+        private set
+
     /** Un ticket a la vez: dos impresiones seguidas (venta y copia) no se mezclan en la impresora. */
     private val printLock = kotlinx.coroutines.sync.Mutex()
 
     private suspend fun sendToPrinterNow(device: PrinterDevice, bytes: ByteArray) = withContext(platform.io) {
         val net = com.vitrinapos.print.NetworkPrinter.parse(device.id)
-        if (net != null) return@withContext com.vitrinapos.print.NetworkPrinter.send(net.first, net.second, bytes)
-        if (!platform.isDesktop) return@withContext platform.printRaw(device, bytes)
+        if (net != null) { lastPrintRoute = "la red"; return@withContext com.vitrinapos.print.NetworkPrinter.send(net.first, net.second, bytes) }
+        if (!platform.isDesktop) { lastPrintRoute = ""; return@withContext platform.printRaw(device, bytes) }
         val usb = device.id.startsWith(com.vitrinapos.data.PrinterLink.USB_PREFIX)
         val queueKey = "printer.queue.${device.id}"
         val uriKey = "printer.uri.${device.id}"
         suspend fun viaSystem(e: com.vitrinapos.print.PrinterException, find: (Map<String, String>) -> String?) {
             val q = find(platform.systemPrinterUris())?.takeIf { it != device.id } ?: throw e
             platform.printRaw(PrinterDevice(q, q), bytes)
+            lastPrintRoute = "la cola de la computadora \"$q\""
             if (repo.metaGet(queueKey) != q) repo.metaPut(queueKey, q)
         }
         try {
             platform.printRaw(device, bytes)
+            lastPrintRoute = if (usb) "USB directo" else "la cola de la computadora \"${device.id}\""
             // La dirección de la impresora de la computadora (usb://…), para encontrarla si el sistema le cambia el nombre.
             if (!usb && repo.metaGet(uriKey) == null) platform.systemPrinterUris()[device.id]?.takeIf { it.isNotBlank() }?.let { repo.metaPut(uriKey, it) }
         } catch (e: com.vitrinapos.print.PrinterBusyException) {
