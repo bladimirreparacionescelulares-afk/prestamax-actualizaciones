@@ -19,7 +19,13 @@ object Modules {
     const val LABELS = "etiquetas"
     const val FISCAL = "facturacion"
     const val AUDIT = "actividad"
+    /**
+     * "Varios equipos": ya no se usa. Cuántos equipos puede usar un negocio lo decide el límite "Equipos" del plan
+     * (se revisa al entrar un equipo); este módulo no cambiaba nada y confundía. No sale en el panel ni en los planes.
+     */
     const val MULTI = "multiequipo"
+    /** Módulos viejos que ya no se muestran (los planes que los tengan guardados siguen igual). */
+    val retired: Set<String> = setOf(MULTI)
     /** Centro de masajes: paquetes de sesiones. */
     const val SPA = "spa"
     /** Lavadero de vehículos: turnos con ticket. */

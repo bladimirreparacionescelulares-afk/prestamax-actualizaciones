@@ -134,7 +134,7 @@ class ModulosNuevosTest {
         val c = api()
         assertTrue(c.get("/admin/v1/modulos").status in setOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden), "sin la llave del panel, no")
         val list: List<ModuleInfo> = c.get("/admin/v1/modulos") { header("Authorization", "Bearer $adminToken") }.body()
-        assertEquals(Modules.all.toSet(), list.map { it.key }.toSet())
+        assertEquals(Modules.all.toSet() - Modules.retired, list.map { it.key }.toSet())
         assertEquals("Recursos Humanos y nómina", list.single { it.key == "rrhh" }.nombre)
         assertEquals("Escanear y crear y plantillas de productos", list.single { it.key == "escanear" }.nombre)
         assertEquals(listOf("ventas"), list.filter { it.siempre }.map { it.key })

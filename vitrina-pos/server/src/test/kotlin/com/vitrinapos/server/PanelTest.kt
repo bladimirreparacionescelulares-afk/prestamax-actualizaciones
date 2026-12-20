@@ -170,7 +170,7 @@ class PanelTest {
 
         // Módulos con su nombre, desde el servidor (Ventas va siempre).
         val mods = c.admin("/modulos").body<List<ModuleInfo>>()
-        assertEquals(Modules.all, mods.map { it.key })
+        assertEquals(Modules.all - Modules.retired, mods.map { it.key })
         assertTrue(mods.single { it.key == "ventas" }.siempre)
         assertEquals("Pedido sugerido", mods.single { it.key == "pedido" }.nombre)
         assertEquals(listOf("PHARMACY"), mods.single { it.key == "farmacia" }.tipos)

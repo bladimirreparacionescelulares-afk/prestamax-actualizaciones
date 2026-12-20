@@ -345,7 +345,7 @@ class VitrinaServer(
 
     /** Planes que se ofrecen al crear la cuenta. */
     fun publicPlans() = PublicPlans(config.trialDays, control.plans().filter { it.public }.map {
-        PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules, it.kind, it.recommended)
+        PublicPlan(it.id, it.name, it.description, it.monthly, it.yearly, it.maxDevices, it.maxUsers, it.maxBranches, it.modules - Modules.retired, it.kind, it.recommended)
     })
 
     private fun periodOf(p: String) = if (p == "anual") "anual" else "mensual"
@@ -1505,7 +1505,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
             // Los módulos que existen, con su nombre: el panel arma los interruptores con esta lista (uno nuevo aparece solo).
             get("/modulos") {
                 s.requireAdmin(call)
-                call.respond(Modules.all.map { ModuleInfo(it, Modules.label(it), it in Modules.always, Modules.descriptions[it].orEmpty(), Modules.kinds[it].orEmpty()) })
+                call.respond(Modules.all.filter { it !in Modules.retired }.map { ModuleInfo(it, Modules.label(it), it in Modules.always, Modules.descriptions[it].orEmpty(), Modules.kinds[it].orEmpty()) })
             }
             // Inicio del panel: lo que pagan al mes los negocios al día, contra el mes pasado.
             get("/inicio") { s.requireAdmin(call); call.respond(s.panelHome()) }

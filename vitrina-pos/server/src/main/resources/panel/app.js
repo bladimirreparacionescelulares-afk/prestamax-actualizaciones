@@ -6,14 +6,14 @@ const KEY = "vitrina.panel.clave";
 const DAY = 86400000;
 const MODULES = {
   ventas: "Ventas y caja", inventario: "Inventario", taller: "Taller", imei: "IMEI y serie", variantes: "Variantes",
-  cotizaciones: "Cotizaciones", etiquetas: "Etiquetas", facturacion: "Facturación electrónica", actividad: "Actividad", multiequipo: "Varios equipos", spa: "Centro de masajes", carwash: "Lavadero",
+  cotizaciones: "Cotizaciones", etiquetas: "Etiquetas", facturacion: "Facturación electrónica", actividad: "Actividad", spa: "Centro de masajes", carwash: "Lavadero",
   farmacia: "Farmacia", seguros: "Seguros (ARS)", pedido: "Pedido sugerido", reservas: "Reservas en línea", membresias: "Membresías",
   pantalla: "Pantalla en la TV", comisiones: "Comisiones",
 };
 const MOD_DESC = {
   inventario: "Compras, conteos, mermas y transferencias", taller: "Órdenes de reparación y garantía", imei: "Control por número de serie",
   variantes: "Tallas, colores y modelos", cotizaciones: "Cotizaciones que se vuelven venta", etiquetas: "Etiquetas con código de barras",
-  facturacion: "e-CF ante la DGII desde la nube", actividad: "Quién hizo qué y cuándo", multiequipo: "Varias cajas y celulares a la vez",
+  facturacion: "e-CF ante la DGII desde la nube", actividad: "Quién hizo qué y cuándo",
   spa: "Paquetes, agenda y terapeutas", carwash: "Turnos con ticket, bahías, lavadores, reservas y pantalla de turnos",
   farmacia: "Lotes y vencimientos, equivalentes y libro de controlados", pedido: "Lo que hace falta pedir al proveedor",
   reservas: "El cliente reserva desde su celular", membresias: "Planes mensuales para clientes", pantalla: "TV para clientes: ofertas, precios y turnos", comisiones: "Comisiones de terapeutas", seguros: "Ventas con seguro, reclamaciones a las ARS, pagos y glosas",
