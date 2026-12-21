@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -108,6 +109,13 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
     SettingsEntry("caja-pedidos", Icons.Rounded.ShoppingCart, Color(0xFF0E7C66), "Cobrar en caja", "Vendedor y cajero separados: pedidos que cobra la caja", SETTINGS_GROUPS[0],
         "pedido vendedor cajero caja despacho apartar vence papelito", target = Screen.OrderSettings) { app ->
         app.settingsNow.let { s -> if (s.ordersOn) "Encendido · vence en ${com.vitrinapos.data.Orders.expiryLabel(s.orderExpiry).lowercase()}" else "Apagado: cada equipo vende y cobra" }
+    },
+    // Puntos para clientes (74): ganan al comprar y pagan con ellos.
+    SettingsEntry("puntos", Icons.Rounded.Star, Color(0xFFF2A900), "Puntos para clientes", "Los clientes ganan puntos al comprar y pagan con ellos", SETTINGS_GROUPS[0],
+        "puntos lealtad fidelidad cliente frecuente canjear premio recompensa vencen dobles", target = Screen.LoyaltySettings) { app ->
+        com.vitrinapos.data.Loyalty.of(app.settingsNow).let { c ->
+            if (c.on) "Encendido · 1 punto por cada ${com.vitrinapos.data.Money.whole(c.perAmount, app.settingsNow.currencySymbol)}" else "Apagado"
+        }
     },
     SettingsEntry("areas", Icons.Rounded.Storefront, Color(0xFFE0612F), "Áreas del negocio", "Un solo RNC dividido en partes: colmado, ferretería…", SETTINGS_GROUPS[0],
         "area areas colmado ferreteria seccion parte division departamento local", target = Screen.AreaSettings) { app ->

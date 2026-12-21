@@ -62,6 +62,8 @@ object OpRules {
         is Op.ReceiveCreditPayment -> listOf(Permission.COLLECT)
         // Saldo a favor: darlo y devolverlo en efectivo es de quien tiene "Saldo a favor de clientes" (usarlo al cobrar, de quien vende).
         is Op.GiveClientCredit, is Op.CashOutClientCredit, is Op.RemoveClientCredit -> listOf(Permission.CLIENT_CREDIT)
+        // Puntos para clientes (74): el ajuste a mano, quien maneja el saldo a favor (lo mismo que dar o quitar saldo).
+        is Op.AdjustPoints -> listOf(Permission.CLIENT_CREDIT)
         is Op.UseSession, is Op.SaveAppointment, is Op.SetAppointmentStatus, is Op.MarkReminded -> listOf(Permission.SELL)
         is Op.VoidSessionUse -> listOf(Permission.VOID_SALES)
         is Op.CreateGiftBatch, is Op.UpdateGiftBatch -> listOf(Permission.CATALOG_EDIT, Permission.SETTINGS)
@@ -225,6 +227,7 @@ object OpRules {
             is Op.GiveClientCredit -> op.copy(user = name, deviceId = deviceId)
             is Op.CashOutClientCredit -> op.copy(user = name, deviceId = deviceId)
             is Op.RemoveClientCredit -> op.copy(user = name, deviceId = deviceId)
+            is Op.AdjustPoints -> op.copy(user = name, deviceId = deviceId)
             is Op.SetUserActive -> op.copy(by = name, byId = id)
             is Op.DeleteUser -> op.copy(byId = id)
             is Op.VoidSale -> op.copy(user = name, deviceId = deviceId)

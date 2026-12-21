@@ -1,0 +1,18 @@
+-- Puntos para clientes (75): cada movimiento (+ o -) con los puntos que quedaron después (ver PointMove.sq).
+-- La configuración va en la clave "loyalty" de setting; lo pagado con puntos en una venta queda en su movimiento USADO.
+CREATE TABLE IF NOT EXISTS pointMove (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clientId INTEGER NOT NULL,
+  points INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  saleId INTEGER,
+  saleNumber INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  balance INTEGER NOT NULL DEFAULT 0,
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pointMove_client ON pointMove(clientId);
+CREATE INDEX IF NOT EXISTS pointMove_sale ON pointMove(saleId);

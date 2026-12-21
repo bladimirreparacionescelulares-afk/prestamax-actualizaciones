@@ -77,6 +77,7 @@ import com.vitrinapos.LocalAppState
 import com.vitrinapos.Screen
 import com.vitrinapos.data.CountLine
 import com.vitrinapos.data.LineInput
+import com.vitrinapos.data.pointsPaidLeftOfSale
 import com.vitrinapos.data.LossReason
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.MoveType
@@ -1322,7 +1323,10 @@ fun SaleReturnScreen(saleId: Long) {
     val amount = d.items.sumOf { (((qty[it.id] ?: 0.0) * it.price * ratio)).roundToLong() }
     val anything = qty.values.any { it > 0 }
     // Lo que se devuelve en dinero: lo de crédito primero baja lo que se debe y lo pagado con saldo a favor vuelve a su saldo.
-    val (backToCredit, refundNow) = com.vitrinapos.data.ClientCredits.returnSplit(d.creditLeft, (amount - minOf(d.sale.balance, amount)).coerceAtLeast(0))
+    val (backToCredit, refundAfterCredit) = com.vitrinapos.data.ClientCredits.returnSplit(d.creditLeft, (amount - minOf(d.sale.balance, amount)).coerceAtLeast(0))
+    // Puntos para clientes: lo pagado con puntos vuelve en puntos (después del saldo a favor); el resto, como elijas.
+    val pointsLeft by produceState(0L, saleId) { value = app.repo.pointsPaidLeftOfSale(saleId) }
+    val (backToPoints, refundNow) = com.vitrinapos.data.Loyalty.returnSplit(pointsLeft, refundAfterCredit)
     val hasClient = d.sale.clientId != null
     androidx.compose.runtime.LaunchedEffect(refundNow, method) {
         if (method == PaymentMethods.COMBINED && !splitTouched) { split.clear(); split.addAll(com.vitrinapos.data.Banks.proposeRefund(d.pays, refundNow)) }
@@ -1401,6 +1405,10 @@ fun SaleReturnScreen(saleId: Long) {
                     fontSize = 13.sp, color = blue, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(soft).padding(horizontal = 12.dp, vertical = 9.dp))
             }
+            if (backToPoints > 0) Text("${Money.format(backToPoints, sym)} vuelven en puntos a ${d.client} (lo pagó con puntos)." +
+                if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("devolver-puntos"))
             if (method == PaymentMethods.SALDO) Text("Queda en el saldo a favor de ${d.client} para su próxima compra: no sale dinero de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
             if (method == PaymentMethods.COMBINED) AppCard {
                 Text("Se devuelve por las mismas formas con que pagó. Puedes cambiar los montos.", fontSize = 12.sp, color = AppTheme.extra.muted)

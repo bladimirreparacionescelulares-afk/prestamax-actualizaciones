@@ -81,7 +81,7 @@ internal fun Repository.userHistorySync(u: AppUser): List<String> {
     if (db.hrQueries.eventsOf(u.id).executeAsList().any { !Bajas.isAutomaticHrEvent(it.kind) }) out += "nómina"
     byName("taller", "repairOrder WHERE technician", "repairEvent WHERE userName", "repairLine WHERE userName")
     byName("actividad", "auditLog WHERE userName", "stockMove WHERE userName", "purchase WHERE userName", "saleReturn WHERE userName", "quote WHERE userName",
-        "washTicket WHERE userName", "creditPayment WHERE userName", "clientCredit WHERE userName", "transfer WHERE userName", "payable WHERE userName",
+        "washTicket WHERE userName", "creditPayment WHERE userName", "clientCredit WHERE userName", "pointMove WHERE userName", "transfer WHERE userName", "payable WHERE userName",
         "stockCount WHERE userName", "breakdown WHERE userName")
     return out.toList()
 }
@@ -94,6 +94,7 @@ internal fun Repository.clientHistorySync(clientId: Long): List<String> {
     has("cotizaciones", "quote")
     has("taller", "repairOrder")
     has("saldo a favor", "clientCredit")
+    has("puntos", "pointMove")
     has("abonos", "creditPayment")
     has("citas", "appointment")
     has("paquetes", "clientPackage")

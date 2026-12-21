@@ -494,6 +494,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.OrdersToDeliver -> OrdersToDeliverScreen()
         Screen.OrderSettings -> OrderSettingsScreen()
         Screen.AreaSettings -> com.vitrinapos.ui.screens.AreaSettingsScreen()
+        Screen.LoyaltySettings -> com.vitrinapos.ui.screens.LoyaltySettingsScreen()
         is Screen.SaleDetail -> SaleDetailScreen(screen.id)
         is Screen.PdfViewer -> com.vitrinapos.ui.screens.PdfViewerScreen(screen.path, screen.title)
         Screen.SalesHistory -> SalesHistoryScreen()

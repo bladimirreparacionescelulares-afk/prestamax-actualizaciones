@@ -265,6 +265,8 @@ sealed interface Screen {
     data object OrderSettings : Screen
     /** Configuración → Áreas del negocio (colmado y ferretería en el mismo local). */
     data object AreaSettings : Screen
+    /** Configuración → Puntos para clientes (74). */
+    data object LoyaltySettings : Screen
 }
 
 val LocalAppState = staticCompositionLocalOf<AppState> { error("AppState no disponible") }
@@ -1779,7 +1781,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.OrderNew, is Screen.OrderSent -> listOf(Permission.ORDER_PREPARE)
         Screen.OrdersToCharge, is Screen.OrderDetail -> listOf(Permission.ORDER_CHARGE)
         Screen.OrdersToDeliver -> listOf(Permission.ORDER_DELIVER, Permission.ORDER_CHARGE)
-        Screen.OrderSettings, Screen.AreaSettings -> listOf(Permission.SETTINGS)
+        Screen.OrderSettings, Screen.AreaSettings, Screen.LoyaltySettings -> listOf(Permission.SETTINGS)
         is Screen.ProductForm, Screen.Categories -> listOf(Permission.CATALOG_EDIT)
         Screen.StockMoves, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, is Screen.ProductUnits -> listOf(Permission.ADJUST_STOCK)
         is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail, Screen.MeatIntake -> listOf(Permission.PURCHASES)

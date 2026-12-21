@@ -296,6 +296,9 @@ object RowCodec {
         // Saldo a favor de los clientes (64): cada entrada y salida con el saldo que quedó.
         t("clientCredit", "id" to L, "clientId" to L, "amount" to L, "kind" to S, "saleId" to L, "saleNumber" to L, "note" to S, "balance" to L,
             "userName" to S, "deviceId" to S, "createdAt" to L),
+        // Puntos para clientes (74): cada movimiento con los puntos que quedaron.
+        t("pointMove", "id" to L, "clientId" to L, "points" to L, "kind" to S, "amount" to L, "saleId" to L, "saleNumber" to L, "note" to S,
+            "balance" to L, "userName" to S, "deviceId" to S, "createdAt" to L),
         // Enviar productos a la báscula de etiquetas (62): lo último que se mandó de cada producto.
         t("scaleSent", "productId" to L, "code" to S, "name" to S, "price" to L, "shelfDays" to L, "sentAt" to L, "byUser" to S, key = "productId"),
         // Áreas del negocio (58): colmado y ferretería en el mismo local, con un solo RNC.

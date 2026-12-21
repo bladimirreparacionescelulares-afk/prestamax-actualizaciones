@@ -158,6 +158,8 @@ object Rules {
         // el camión del proveedor y el conteo de los vacíos son del inventario.
         is Op.EnvaseTruck, is Op.AdjustEnvases -> Modules.INVENTORY
         is Op.EnvaseOp -> null
+        // Puntos para clientes (75): como el saldo a favor, en todos los planes (se ganan y se usan al vender).
+        is Op.AdjustPoints -> null
         // Editar en hoja: cambiar existencias o mínimos es del inventario; precios, costos, códigos y categorías, de todos.
         is Op.EditProductsBatch -> if (op.items.any { it.stock != null || it.minStock != null }) Modules.INVENTORY else null
         is Op.SaveProduct -> when {

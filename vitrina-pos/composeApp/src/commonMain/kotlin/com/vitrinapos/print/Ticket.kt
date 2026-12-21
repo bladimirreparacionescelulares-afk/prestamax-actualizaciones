@@ -357,6 +357,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             station: String = "",
             /** Saldo a favor: los movimientos del saldo del cliente con esta venta (lo usado y el cambio guardado). */
             credits: List<com.vitrinapos.db.ClientCredit> = emptyList(),
+            /** Puntos para clientes: lo que ganó, usó y le quedó con esta venta (null = no movió puntos). */
+            points: com.vitrinapos.data.Loyalty.SaleInfo? = null,
             /** Ticket de prueba (Configuración): dice "TICKET DE PRUEBA" en vez de "TICKET DE VENTA". */
             sample: Boolean = false,
             /** Envases retornables (74): los depósitos, lo que trajo el cliente y lo que le queda (aparte de la venta). */
@@ -534,6 +536,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             // Saldo a favor: lo que se pagó con el saldo del cliente y el cambio que se quedó como saldo.
             val kept = credits.filter { it.kind == com.vitrinapos.data.ClientCredits.CHANGE }.sumOf { it.amount }
             if (sale.creditPaid > 0) t.pair("Pagado con saldo a favor", Money.plain(sale.creditPaid))
+            if ((points?.usedMoney ?: 0) > 0) t.pair("Pagado con puntos", "-" + Money.plain(points!!.usedMoney))
             if (parts.size > 1) {
                 // Pago combinado: cada forma con su monto; el vuelto sale solo del efectivo.
                 t.pair("Forma de pago", "Combinado")
@@ -572,6 +575,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             }
             // Lo que le queda de saldo a favor al cliente después de esta venta.
             if (sale.creditPaid > 0 || kept > 0) credits.maxByOrNull { it.id }?.let { t.pair("Saldo a favor restante", Money.plain(it.balance), Style.Bold) }
+            // Puntos para clientes: "Cliente: María Pérez / Ganó 21 puntos · Usó 1,000 / Tiene 261 puntos (RD$261)".
+            points?.let { p ->
+                if (modern) t.separator('.') else t.rule()
+                val lines = com.vitrinapos.data.Loyalty.ticketLines(p, s.currencySymbol)
+                lines.forEachIndexed { i, l -> t.center(l, if (i == lines.lastIndex) Style.Bold else Style.Normal) }
+            }
             if (d == Design.ELEGANT) t.center("Artículos: ${units.fmtQty()}") else t.pair("Artículos", units.fmtQty())
             if (!modern) t.majorRule()
             if (ecf != null) fiscalFoot(t, s, ecf)

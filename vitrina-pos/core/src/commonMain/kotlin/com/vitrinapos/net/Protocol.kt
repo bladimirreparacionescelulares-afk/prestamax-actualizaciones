@@ -35,8 +35,9 @@ const val PROTOCOL_VERSION = 1
  * - 21: Caja: "Anotar conteo (sin cerrar)" (conteos de prueba que no mueven dinero).
  * - 22: Taller: fotos en cualquier momento, diagnóstico del técnico y presupuesto aprobado.
  * - 23: Envases retornables: depósitos en la venta, devolver envases, el camión del proveedor y el conteo.
+ * - 24: Puntos para clientes: ganar y usar puntos en las ventas y ajustarlos a mano.
  */
-const val NET_LEVEL = 23
+const val NET_LEVEL = 24
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -80,6 +81,8 @@ const val NET_LEVEL_CASH_COUNT = 21
 const val NET_LEVEL_REPAIR_INFO = 22
 /** Desde este nivel el principal entiende los envases retornables (depósitos en la venta, devolverlos, camión y conteo). */
 const val NET_LEVEL_ENVASES = 23
+/** Desde este nivel el principal entiende los puntos para clientes (pagar con puntos y ajustarlos a mano). */
+const val NET_LEVEL_LOYALTY = 24
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

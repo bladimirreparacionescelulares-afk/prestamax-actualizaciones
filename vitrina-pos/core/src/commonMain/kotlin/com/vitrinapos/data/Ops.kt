@@ -178,7 +178,17 @@ sealed class Op {
         val keepChange: Boolean = false,
         /** Envases retornables (74): los depósitos que se cobran y los envases que trajo el cliente (no son venta: ver [Envases]). */
         val envases: List<EnvaseQty> = emptyList(),
+        /** Puntos para clientes (75): los puntos que usa el cliente para pagar y lo que valen (centavos; no entra a la caja). */
+        val pointsUsed: Long = 0,
+        val pointsPay: Long = 0,
     ) : Op()
+
+    /**
+     * Puntos para clientes (74): ajuste a mano de los puntos de un cliente (+ o -), con su motivo. Nunca deja el saldo por
+     * debajo de cero. Devuelve el id del movimiento.
+     */
+    @Serializable @SerialName("pointsAdjust")
+    data class AdjustPoints(val clientId: Long, val points: Long, val note: String, val user: String = "", val deviceId: String = "", val at: Long? = null) : Op()
 
     /**
      * Vender y cobrar en caja: el vendedor envía su carrito a la caja. Devuelve el id del pedido. [uid] es único: si llega

@@ -60,6 +60,8 @@ object OfflineQueue {
         is Op.SaveAsset, is Op.DeleteAsset, is Op.SaveLoan, is Op.PayLoan, is Op.AddOwnerDraw,
         // Envases retornables (74): como la venta, devolver el depósito en la caja, el camión, el conteo y los tipos esperan en la cola.
         is Op.EnvaseOp,
+        // Puntos para clientes: el ajuste a mano espera en la cola (usar puntos al cobrar pide internet, como el saldo a favor).
+        is Op.AdjustPoints,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.

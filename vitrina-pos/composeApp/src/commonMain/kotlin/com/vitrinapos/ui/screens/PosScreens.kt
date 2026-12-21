@@ -3,6 +3,7 @@ package com.vitrinapos.ui.screens
 import com.vitrinapos.data.envaseMovesOfSale
 import com.vitrinapos.data.envasesOfClient
 import com.vitrinapos.data.mainEcf
+import com.vitrinapos.data.pointsOfSale
 import com.vitrinapos.data.onOffer
 import com.vitrinapos.data.Itbis
 import com.vitrinapos.data.percentText
@@ -787,6 +788,7 @@ private fun CartPanel(app: AppState) {
                 Text(app.cartClient?.name ?: "Consumidor final", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
             }
         }
+        CartClientPoints(app)
         if (app.cart.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("Toca un producto para agregarlo", color = AppTheme.extra.muted)
@@ -802,6 +804,7 @@ private fun CartPanel(app: AppState) {
         Divider()
         TotalsBlock(totals, s.currencySymbol, s.taxName)
         EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
+        PointsEarnLine(app, totals.total)
         // Vender y cobrar en caja: la nota para la caja y "Enviar a caja" (en lugar de Cobrar si este equipo no cobra).
         val prepares = app.preparesOrders(s)
         val sends = app.onlySendsOrders(s)
@@ -922,6 +925,7 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
             // Servicio con precio y costo al vender: lo que se escribió ("Samsung A15 · 356789…").
             if (line.detail.isNotBlank()) Text(line.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             CartPharmaNotes(line.productId)
+            PointsLineHint(line.productId)
         }
         if (scale) Text(Money.format(line.amount, s.currencySymbol), fontWeight = FontWeight.Bold, fontSize = 14.sp)
         else QtyStepper(line.qty, { app.setLineQty(index, it) })
@@ -1080,10 +1084,13 @@ fun CheckoutScreen() {
     val creditTotal = if (useCredit) minOf(creditHas, totals.total - giftTotal - prepaidTotal - insured).coerceAtLeast(0) else 0L
     // Saldo a favor: el cambio del efectivo se queda como saldo del cliente.
     var keepChange by remember(app.cartClient?.id) { mutableStateOf(false) }
-    val due = (totals.total - giftTotal - creditTotal - prepaidTotal - insured + envNet).coerceAtLeast(0)
+    // Puntos para clientes: "Usar puntos de María" paga lo que se elija (no entra a la caja).
+    val points = rememberPointsPay(app.cartClient?.id, (totals.total - giftTotal - creditTotal - prepaidTotal - insured).coerceAtLeast(0))
+    val due = (totals.total - giftTotal - creditTotal - points.pay - prepaidTotal - insured + envNet).coerceAtLeast(0)
     // Los envases que trajo no pueden pasar lo que compra (para eso está "Devolver envases").
-    val envOk = totals.total - giftTotal - creditTotal - prepaidTotal - insured + envNet >= 0
-    val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (creditTotal > 0 && due == 0L) PaymentMethods.SALDO
+    val envOk = totals.total - giftTotal - creditTotal - points.pay - prepaidTotal - insured + envNet >= 0
+    val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (points.pay > 0 && due == 0L) com.vitrinapos.data.Loyalty.METHOD
+        else if (creditTotal > 0 && due == 0L) PaymentMethods.SALDO
         else if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
     // Caja y bancos: pago combinado (varias formas) y el banco de una transferencia.
     val combo = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.PayPart>().also { it.addAll(app.cartPays) } }
@@ -1104,7 +1111,7 @@ fun CheckoutScreen() {
     val down = (downPayment ?: 0L).coerceAtLeast(0)
     val creditLeft = totals.total + envNet - down
     val overLimit = creditClient != null && owedNow + creditLeft > creditClient.creditLimit
-    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total + envNet && !overLimit && giftTotal == 0L && prepaidTotal == 0L)
+    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total + envNet && !overLimit && giftTotal == 0L && prepaidTotal == 0L && points.pay == 0L)
     // Centro de masajes: un paquete queda en la ficha del cliente, o de quien lo recibe si es un regalo.
     val allProducts by app.repo.products.collectAsState()
     val hasPackage = s.modSpa && app.cart.any { l -> (allProducts.firstOrNull { it.id == l.productId }?.sessions ?: 0L) > 0L }
@@ -1122,7 +1129,7 @@ fun CheckoutScreen() {
     val comboCredit = comboParts.filter { it.method == PaymentMethods.CREDIT }.sumOf { it.amount }
     val comboOk = !combined || (com.vitrinapos.data.Banks.problem(comboParts, due, s.currencySymbol) == null &&
         (comboCredit == 0L || (creditClient != null && creditClient.creditLimit > 0 && owedNow + comboCredit <= creditClient.creditLimit)))
-    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && comboOk && envOk &&
+    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && comboOk && envOk && points.ok &&
         (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
@@ -1172,6 +1179,7 @@ fun CheckoutScreen() {
                     creditPay = creditTotal,
                     keepChange = keepChange && app.cartClient != null && !combined && method == PaymentMethods.CASH && change > 0,
                     envases = envItems,
+                    pointsUsed = if (points.pay > 0) points.used else 0, pointsPay = points.pay,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -1191,6 +1199,7 @@ fun CheckoutScreen() {
                 val left = when { before == null -> emptyMap(); app.repo.envaseMovesOfSale(saleId).isNotEmpty() -> before; else -> com.vitrinapos.data.Envases.leftAfter(before, envItems) }
                 com.vitrinapos.data.envaseTicket(envItems, envCat.byId, left, s.currencySymbol)
             }.getOrNull()
+            val soldTo = app.cartClient
             // La TV de los clientes dice "Gracias" con el total.
             app.tvLive.paid()
             app.clearCart()
@@ -1203,8 +1212,10 @@ fun CheckoutScreen() {
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
                 if (sale != null) app.repo.saleItems(saleId).let { items -> app.print(Ticket.forSale(app.settingsNow, sale, items, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
                     pays = app.repo.salePays(saleId), units = app.weightUnits(), area = app.repo.ticketArea(sale, items), station = app.repo.ticketStation(sale),
-                    credits = app.repo.creditOfSale(saleId), envases = envTicket)) }
+                    credits = app.repo.creditOfSale(saleId), envases = envTicket, points = app.repo.pointsOfSale(saleId))) }
             }
+            // Puntos: con "Decirle los puntos por WhatsApp", se le abre el mensaje con lo que ganó y lo que tiene.
+            runCatching { sendPointsWhatsapp(app, saleId, soldTo) }
             busy = false
             if (app.current != Screen.Checkout) { app.toast("Venta guardada"); return@launch }
             app.replace(Screen.SaleDetail(saleId))
@@ -1249,6 +1260,7 @@ fun CheckoutScreen() {
                     }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Abrir caja") }
                 } else Text("Pídele a alguien con permiso de Caja que la abra.", fontSize = 13.sp, color = AppTheme.extra.muted)
             }
+            CheckoutClientPoints(app.cartClient)
             AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                 val firstEnv = envLines.indexOfFirst { it.isNotEmpty() }
                 app.cart.forEachIndexed { i, line ->
@@ -1262,6 +1274,7 @@ fun CheckoutScreen() {
                 TotalsBlock(totals, s.currencySymbol, s.taxName)
                 EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
                 if (!envOk) Text("Los envases que trajo pasan lo que compra: dale el dinero con \"Devolver envases\".", fontSize = 12.5.sp, color = AppTheme.extra.danger)
+                PointsEarnLine(app, totals.total, points.pay)
                 TextButton(onClick = { discountDialog = true }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (app.cartDiscount > 0) "Cambiar descuento" else "+ Agregar descuento")
                 }
@@ -1308,13 +1321,15 @@ fun CheckoutScreen() {
             if (app.pharmaOn(s) || !rxOk) CheckoutControlled()
             if (app.insuranceOn(s)) CheckoutInsurance(totals.total, blocked = giftTotal > 0 || prepaidTotal > 0)
             if (creditHas > 0 && app.cartClient != null) CheckoutClientCredit(app.cartClient!!.name, creditHas, creditTotal, useCredit) { useCredit = it }
+            CheckoutPointsCard(points, app.cartClient, due)
             if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)
             if (due == 0L && prepaidTotal > 0) Text("Toda la venta ya está pagada en línea.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else if (payMethod == PaymentMethods.SALDO) Text("Toda la venta se paga con el saldo a favor.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
-            else Text(if (insured > 0) "El cliente paga ${Money.format(due, s.currencySymbol)} con" else "Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0 || creditTotal > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
-            if (payMethod != PaymentMethods.GIFT && payMethod != PaymentMethods.SALDO) {
+            else if (payMethod == com.vitrinapos.data.Loyalty.METHOD) Text("Toda la venta se paga con puntos.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
+            else Text(if (insured > 0) "El cliente paga ${Money.format(due, s.currencySymbol)} con" else "Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0 || creditTotal > 0 || points.pay > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
+            if (payMethod != PaymentMethods.GIFT && payMethod != PaymentMethods.SALDO && payMethod != com.vitrinapos.data.Loyalty.METHOD) {
             val canCredit = app.can(com.vitrinapos.data.Permission.SELL_CREDIT) && insured == 0L
             // Combinado: varias formas en un mismo cobro (no con tarjetas de regalo ni pagos en línea que ya cubran todo).
             val methods = (if (canCredit) PaymentMethods.all + PaymentMethods.CREDIT else PaymentMethods.all) + PaymentMethods.COMBINED

@@ -86,6 +86,7 @@ fecha = Diciembre 2026
 - 7.4-cuentas-por-cobrar.md
 - 7.5-saldo-a-favor.md
 - 7.6-deudas-sin-venta.md
+- 7.7-puntos-para-clientes.md
 
 8 | #4f8a2b | Recursos Humanos | empleados, permisos, préstamos, nómina, ponchador
 - 8.1-recursos-humanos.md

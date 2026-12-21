@@ -265,6 +265,8 @@ data class AppSettings(
     val modLabels: Boolean = true,
     /** Catálogo Vitrina: los productos nuevos con código de barras comparten código, nombre y foto (nunca precios). */
     val shareCatalog: Boolean = true,
+    /** Puntos para clientes (74): la configuración en una sola clave (ver Loyalty.Config). Vacío = apagado. */
+    val loyalty: String = "",
     // Seguridad
     /** Minutos sin uso para bloquear (0 = nunca). Solo aplica con usuarios. */
     val lockMinutes: Int = 5,
@@ -513,6 +515,7 @@ data class AppSettings(
         "modQuotes" to modQuotes.toString(),
         "modLabels" to modLabels.toString(),
         "shareCatalog" to shareCatalog.toString(),
+        "loyalty" to loyalty,
         "lockMinutes" to lockMinutes.toString(),
         "blindClose" to blindClose.toString(),
         "cashDiffLimit" to cashDiffLimit.toString(),
@@ -784,6 +787,7 @@ data class AppSettings(
                 modQuotes = b("modQuotes", d.modQuotes),
                 modLabels = b("modLabels", d.modLabels),
                 shareCatalog = b("shareCatalog", d.shareCatalog),
+                loyalty = s("loyalty", d.loyalty).take(2_000),
                 lockMinutes = i("lockMinutes", d.lockMinutes),
                 blindClose = b("blindClose", d.blindClose),
                 cashDiffLimit = m["cashDiffLimit"]?.toLongOrNull() ?: d.cashDiffLimit,

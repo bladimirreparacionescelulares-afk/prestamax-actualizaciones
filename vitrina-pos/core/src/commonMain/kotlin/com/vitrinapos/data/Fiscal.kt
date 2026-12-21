@@ -371,8 +371,8 @@ class Fiscal(private val repo: Repository) {
         ).let { d ->
             // Lo pagado con tarjetas de regalo va como "bonos o certificados de regalo"; lo pagado con el saldo a favor del
             // cliente, igual (es un bono del negocio a nombre del cliente). Dejar el cambio como saldo no cambia la factura.
-            val gift = (op.giftPays.sumOf { it.amount } + op.creditPay).coerceIn(0, total)
-            if (gift == 0L || op.paymentMethod == PaymentMethods.GIFT || op.paymentMethod == PaymentMethods.SALDO) d
+            val gift = (op.giftPays.sumOf { it.amount } + op.creditPay + op.pointsPay).coerceIn(0, total)
+            if (gift == 0L || op.paymentMethod == PaymentMethods.GIFT || op.paymentMethod == PaymentMethods.SALDO || op.paymentMethod == Loyalty.METHOD) d
             else d.copy(payments = listOf(EcfPayment(EcfPay.fromMethod(op.paymentMethod), total - gift), EcfPayment(EcfPay.GIFT, gift)).filter { it.amount > 0 })
         }.let { d ->
             // Lo pagado en línea con tarjeta (depósito de la reserva) va como "tarjeta".
@@ -387,7 +387,7 @@ class Fiscal(private val repo: Repository) {
             // Pago combinado (Caja y bancos): cada forma con su monto, en el orden en que se cobró, más lo pagado con tarjetas
             // de regalo (bonos) y en línea (tarjeta). Las formas iguales se suman; el XSD admite hasta 7.
             if (op.pays.size <= 1) d else {
-                val gift = (op.giftPays.sumOf { it.amount } + op.creditPay).coerceIn(0, total)
+                val gift = (op.giftPays.sumOf { it.amount } + op.creditPay + op.pointsPay).coerceIn(0, total)
                 val pre = op.prepaid.sumOf { id -> db.paymentQueries.byId(id).executeAsOneOrNull()?.amount ?: 0L }
                 val ins = op.insurance?.covered?.coerceIn(0, total) ?: 0L
                 val all = op.pays.map { EcfPayment(EcfPay.fromMethod(it.method), it.amount) } + EcfPayment(EcfPay.GIFT, gift) + EcfPayment(EcfPay.CARD, pre) + EcfPayment(EcfPay.OTHER, ins)

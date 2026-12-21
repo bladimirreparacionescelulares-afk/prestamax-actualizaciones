@@ -1258,6 +1258,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.GiveClientCredit -> JsonPrimitive(giveCreditLocal(op, now))
                     is Op.CashOutClientCredit -> JsonPrimitive(cashOutCreditLocal(op, deviceTime(op.at, now)))
                     is Op.RemoveClientCredit -> JsonPrimitive(removeCreditLocal(op, now))
+                    is Op.AdjustPoints -> JsonPrimitive(adjustPointsLocal(op, now))
                     is Op.SetUserActive -> { setUserActiveLocal(op, now); JsonNull }
                     is Op.DeleteUser -> { deleteUserLocal(op); JsonNull }
                     is Op.VoidCreditPayment -> { voidPaymentLocal(op, now); JsonNull }
@@ -1291,6 +1292,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             // Saldo a favor: lo que se pagó con saldo vuelve al saldo del cliente (no a la caja). El cambio que se
                             // guardó como saldo sigue siendo del cliente.
                             restoreSaleCredit(sale, "Anulación venta #${sale.number}", op.user, op.deviceId, now)
+                            // Puntos: lo usado vuelve a sus puntos y se quita lo que ganó con esta venta.
+                            voidSalePoints(sale, "Anulación venta #${sale.number}", op.user, op.deviceId, now)
                             // Paquetes de sesiones: si ya se usaron, no se anula; si no, quedan anulados.
                             val packs = db.spaQueries.packagesOfSale(op.saleId).executeAsList().filter { it.status == SpaStatus.OK }
                             packs.firstOrNull { it.used > 0 }?.let { throw RuleException("${it.name}: el cliente ya usó ${it.used} sesiones. No se puede anular la venta.") }
@@ -2803,7 +2806,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val owedOff = minOf(sale.balance, total).coerceAtLeast(0)
         if (owedOff > 0) db.saleQueries.setBalance(sale.balance - owedOff, sale.id)
         // Saldo a favor: lo que se pagó con saldo vuelve primero al saldo del cliente; solo el resto se devuelve con la forma elegida.
-        val (backToCredit, refund) = ClientCredits.returnSplit(sale.creditPaid - creditRestored(sale.id), total - owedOff)
+        val (backToCredit, refundLeft) = ClientCredits.returnSplit(sale.creditPaid - creditRestored(sale.id), total - owedOff)
+        // Puntos: lo pagado con puntos vuelve en puntos (después del saldo a favor); solo el resto se devuelve.
+        val (backToPoints, refund) = pointsReturnSplit(sale, refundLeft)
         // Reembolso repartido (venta con pago combinado): cada forma con su monto, y la suma es lo que se devuelve.
         var parts = if (op.refunds.isEmpty()) listOf(PayPart(op.refundMethod, refund)) else op.refunds.filter { it.amount > 0 }
         // La pantalla calcula lo devuelto antes de la nota de crédito: unos centavos de redondeo van a la primera forma.
@@ -2819,6 +2824,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if ((toCredit > 0 || backToCredit > 0) && sale.clientId == null) throw RuleException("Para devolver como saldo a favor, la venta debe tener cliente")
         if (backToCredit > 0) addClientCredit(sale.clientId!!, backToCredit, ClientCredits.RESTORE, sale.id, sale.number, "Devolución venta #${sale.number}", op.user, op.deviceId, now)
         if (toCredit > 0 && refund > 0) addClientCredit(sale.clientId!!, toCredit, ClientCredits.RETURN, sale.id, sale.number, op.reason.trim(), op.user, op.deviceId, now)
+        applyReturnPoints(sale, backToPoints, already, total, "Devolución venta #${sale.number}", op.user, op.deviceId, now)
         parts = parts.filter { it.method != PaymentMethods.SALDO }
         // Reembolso en efectivo: sale de la caja abierta de este equipo.
         val cashBack = parts.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
@@ -2830,9 +2836,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         // Por transferencia o tarjeta: sale de la cuenta a donde había entrado.
         if (refund > 0) bankRefunds(sale, parts.filter { it.method != PaymentMethods.CASH }, op.reason.trim(), op.deviceId, op.user, now)
-        val credited = listOfNotNull(PayPart(PaymentMethods.SALDO, backToCredit + toCredit).takeIf { it.amount > 0 })
+        val credited = listOfNotNull(PayPart(PaymentMethods.SALDO, backToCredit + toCredit).takeIf { it.amount > 0 },
+            PayPart(Loyalty.METHOD, backToPoints).takeIf { it.amount > 0 })
         val method = when {
-            op.refunds.isEmpty() && backToCredit == 0L -> op.refundMethod
+            op.refunds.isEmpty() && backToCredit == 0L && backToPoints == 0L -> op.refundMethod
             else -> Banks.methodOf((parts + credited).filter { it.amount > 0 }.ifEmpty { listOf(PayPart(op.refundMethod, 0)) })
         }
         db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, method, op.reason.trim(), op.deviceId, op.user, now, owedOff)
@@ -4399,6 +4406,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SetClientArchived -> db.clientQueries.selectById(op.id).executeAsOneOrNull()?.takeIf { (it.archived == 1L) != op.archived }
                 ?.let { (if (op.archived) "Archivó un cliente" else "Recuperó un cliente") to it.name }
             is Op.RemoveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Quitó saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }
+            is Op.AdjustPoints -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let {
+                (if (op.points > 0) "Dio puntos" else "Quitó puntos") to join(it.name, "${Loyalty.fmt(kotlin.math.abs(op.points))} puntos", op.note.trim())
+            }
             // Cierre del año (68).
             is Op.SaveAsset -> (if (op.id == null) "Anotó un equipo del negocio" else "Cambió un equipo del negocio") to join(op.name.trim(), m(op.cost), "de la caja".takeIf { op.fromCash })
             is Op.DeleteAsset -> db.yearEndQueries.assetById(op.id).executeAsOneOrNull()?.let { "Quitó un equipo del negocio" to join(it.name, m(it.cost)) }
@@ -5804,17 +5814,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val giftPaid = checkGiftPays(op, totals.total, op.createdAt)
         // Lo que se paga con el saldo a favor del cliente tampoco entra a la caja.
         val creditPaid = checkCreditPay(op, totals.total - giftPaid)
+        // Puntos para clientes: lo que se paga con puntos tampoco entra a la caja.
+        val pointsPaid = checkPointsPay(op, totals.total - giftPaid - creditPaid)
         // Lo pagado en línea (depósito de la reserva) tampoco entra a la caja.
-        val prepaid = checkPrepaid(op, totals.total - giftPaid - creditPaid)
+        val prepaid = checkPrepaid(op, totals.total - giftPaid - creditPaid - pointsPaid)
         // Farmacia: lo que cubre la ARS no entra a la caja; el cliente paga el resto (copago).
-        val insured = checkInsurance(op, totals.total, giftPaid + creditPaid + prepaid)
+        val insured = checkInsurance(op, totals.total, giftPaid + creditPaid + pointsPaid + prepaid)
         // Farmacia: un controlado no se vende sin los datos de su receta (quedan en el libro de controlados).
         val controlled = lines.mapNotNull { l -> l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } }.filter { it.controlled.isNotEmpty() }
         // Sin conexión el equipo ya pidió la receta al cobrar: no se rechaza al llegar (se anota lo que vino).
         if (controlled.isNotEmpty() && !op.offline) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
         // Envases retornables (74): el depósito se cobra con la venta (y lo que trajo el cliente se le descuenta), pero no es venta.
         val envNet = envaseNetForSale(op)
-        val due = totals.total - giftPaid - creditPaid - prepaid - insured + envNet
+        val due = totals.total - giftPaid - creditPaid - pointsPaid - prepaid - insured + envNet
         if (envNet < 0 && due < 0) throw RuleException("Los envases que trajo pasan lo que compra: dale el dinero con \"Devolver envases\"")
         if (envNet > 0 && op.paymentMethod == PaymentMethods.GIFT) throw RuleException("El depósito de los envases se cobra con otra forma de pago")
         // Pago combinado: varias formas, cada una con su monto (Caja y bancos).
@@ -5866,6 +5878,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         }
         applyGiftCards(op, lines, saleId)
         if (op.envases.isNotEmpty()) recordSaleEnvases(op, saleId, number)
+        // Puntos para clientes: lo usado sale de sus puntos y gana los de esta compra.
+        applySalePoints(op, lines, saleId, number, totals.total, pointsPaid)
         op.prepaid.forEach { db.paymentQueries.setSale(saleId, op.createdAt, it) }
         // Venta a crédito: queda el saldo con su vencimiento; el abono inicial es el primer recibo.
         if (credit) {
@@ -6952,6 +6966,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         creditPay: Long = 0,
         keepChange: Boolean = false,
         envases: List<EnvaseQty> = emptyList(),
+        pointsUsed: Long = 0,
+        pointsPay: Long = 0,
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
@@ -6960,6 +6976,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
             insurance = insurance, rx = rx, pays = pays, orderId = orderId, priceAuthBy = priceAuthBy, creditPay = creditPay, keepChange = keepChange,
             envases = envases,
+            pointsUsed = pointsUsed, pointsPay = pointsPay,
         )
         pays.firstOrNull { it.method == PaymentMethods.TRANSFER }?.accountId?.let(::rememberTransferAccount)
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.
@@ -7034,8 +7051,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Las tarjetas de regalo se revisan en la nube (o en el principal): sin conexión no se pueden vender ni usar.
         // El saldo a favor también: se revisa y se anota en la nube (dos cajas sin internet podrían gastar el mismo saldo).
         val credit = op.creditPay > 0 || op.keepChange
-        val gifts = giftPays.isNotEmpty() || lines.any { it.giftCode.isNotBlank() } || credit
-        val noGiftOffline = if (credit) "Sin conexión no se puede usar ni guardar saldo a favor. Quítalo del cobro o espera a que vuelva el internet."
+        // Los puntos también (como el saldo a favor).
+        val gifts = giftPays.isNotEmpty() || lines.any { it.giftCode.isNotBlank() } || credit || op.pointsUsed > 0
+        val noGiftOffline = if (op.pointsUsed > 0) Loyalty.OFFLINE_TEXT
+            else if (credit) "Sin conexión no se puede usar ni guardar saldo a favor. Quítalo del cobro o espera a que vuelva el internet."
             else "Sin conexión no se pueden vender ni usar tarjetas de regalo. Quítalas de la venta o espera a que vuelva el internet."
         if (r.knownOffline && gifts) throw RuleException(noGiftOffline)
         if (r.knownOffline) return withContext(io) { recordSaleOffline(op, opId, false) }
@@ -8024,7 +8043,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * parte de cada venta que es del área elegida (vacío = todo).
      */
     suspend fun methodTotals(from: Long, to: Long, sales: List<Sale>, shares: Map<Long, Double> = emptyMap()): Map<String, Pair<Long, Int>> = withContext(io) {
-        byMethod(sales.filter { it.status == SaleStatus.OK }, paysOf(from, to), shares)
+        val ok = sales.filter { it.status == SaleStatus.OK }
+        // Puntos para clientes: lo pagado con puntos, aparte (no entró dinero).
+        val points = db.pointMoveQueries.paidBetween(from, to).executeAsList().mapNotNull { r -> r.saleId?.let { it to (r.paid ?: 0L) } }.toMap()
+        val byPoints = ok.mapNotNull { s -> points[s.id]?.takeIf { it > 0 }?.let { Math.round(it * (shares[s.id] ?: 1.0)) } }
+        byMethod(ok, paysOf(from, to), shares).let { m ->
+            if (byPoints.isEmpty()) m else LinkedHashMap(m).also { it[Loyalty.METHOD] = byPoints.sum() to byPoints.size }
+        }
     }
 
     /** Abonos a crédito cobrados en efectivo en esta caja. */
