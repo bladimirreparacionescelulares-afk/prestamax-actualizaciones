@@ -209,7 +209,7 @@ class RecibirMercanciaTest {
         fun sql(vararg s: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:${f.path}").use { c -> c.createStatement().use { st -> s.forEach { st.execute(it) } } }
         // Una base de antes: el pedido sin lo recibido.
         sql("INSERT INTO purchaseOrder(supplierName, lines, createdAt, updatedAt) VALUES ('Del Caribe', '', 1, 1)", "ALTER TABLE purchaseOrder DROP COLUMN receiving",
-            "PRAGMA user_version = ${com.vitrinapos.db.VitrinaDb.Schema.version - 1}")
+            "PRAGMA user_version = 76") // 76.sqm agrega la columna (después vienen otras)
         val d = com.vitrinapos.data.PooledSqliteDriver.open("jdbc:sqlite:${f.path}", props, com.vitrinapos.db.VitrinaDb.Schema)
         val o = com.vitrinapos.db.VitrinaDb(d).purchaseOrderQueries.all().executeAsList().single()
         d.close()
