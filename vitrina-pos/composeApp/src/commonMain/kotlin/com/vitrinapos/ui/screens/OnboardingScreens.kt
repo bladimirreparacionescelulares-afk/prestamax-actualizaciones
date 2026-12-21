@@ -132,6 +132,9 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                     app.settingsNow.copy(
                         businessType = mods.businessType, modTaller = mods.modTaller, modSpa = mods.modSpa, modImei = mods.modImei, modVariants = mods.modVariants,
                         modQuotes = mods.modQuotes, modLabels = mods.modLabels,
+                        // Lo del supermercado según el tipo (ver ExtraModules) y, en uno nuevo, los puntos para clientes.
+                        modDelivery = mods.modDelivery, modEnvases = mods.modEnvases, modPromos = mods.modPromos, modRecipes = mods.modRecipes,
+                        extraModsSet = mods.extraModsSet, loyalty = mods.loyalty,
                         businessName = name.trim().ifBlank { "Mi Tienda" }, taxId = rnc.trim(), phone = phone.trim(),
                         currencySymbol = currency.trim().ifBlank { "RD$" }, taxName = "ITBIS",
                         taxRate = taxRate.replace(',', '.').toDoubleOrNull() ?: 0.0, pricesIncludeTax = included,
@@ -181,7 +184,7 @@ fun OnboardingScreen(onConnect: () -> Unit, onCloud: (CloudMode) -> Unit = {}) {
                 1 -> {
                     Text("¿Qué tipo de negocio tienes?", style = MaterialTheme.typography.headlineSmall)
                     Text("Con esto preparamos la app. Lo puedes cambiar cuando quieras en Configuración.", color = AppTheme.extra.muted)
-                    BusinessTypeGrid(type, 2) { t -> type = t; mods = t.apply(mods) }
+                    BusinessTypeGrid(type, 2) { t -> type = t; mods = t.applyNew(start) }
                     Button(onClick = { step = 2 }, enabled = type != null, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) { Text("Continuar", fontSize = 16.sp) }
                 }
                 2 -> {

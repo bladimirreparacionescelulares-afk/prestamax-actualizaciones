@@ -206,11 +206,13 @@ fun rememberRecipeIngs(st: RecipeFormState): Map<Long, Recipes.Ing> {
     return remember(ids, products) { app.repo.recipeIngs(ids.map { RecipeLineIn(it, 1.0) }) }
 }
 
-/** Si en este negocio se ofrece la receta (comida, colmado, súper u otro) o el producto ya tiene una. */
-fun AppState.recipesShown(st: RecipeFormState): Boolean {
-    val t = com.vitrinapos.data.BusinessType.of(settingsNow.businessType)
-    return st.active || st.loadedMode.isNotBlank() || t == null || t in setOf(com.vitrinapos.data.BusinessType.COLMADO, com.vitrinapos.data.BusinessType.SUPER, com.vitrinapos.data.BusinessType.OTHER)
-}
+/**
+ * Si la ficha del producto ofrece la receta: con Recetas y producción encendido (Configuración → Módulos), si el negocio
+ * ya tiene recetas o si el producto tiene una (lo que se usa nunca se esconde).
+ */
+@Composable
+fun AppState.recipesShown(st: RecipeFormState): Boolean =
+    extraShown(com.vitrinapos.data.ExtraModule.RECIPES) || st.active || st.loadedMode.isNotBlank()
 
 /** El costo en el paso del precio cuando sale de la receta: "RD$15.00 · sale de la receta". */
 @Composable

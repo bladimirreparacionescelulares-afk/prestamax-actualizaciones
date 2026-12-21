@@ -4530,6 +4530,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "requireCash" -> "exigir caja"; "maxDiscountPct" -> "descuento máximo"; "adminNoStock" -> "vender sin existencias"
         "modTaller" -> "módulo Taller"; "modImei" -> "módulo IMEI"; "modVariants" -> "módulo Variantes"; "modQuotes" -> "módulo Cotizaciones"
         "modLabels" -> "módulo Etiquetas"; "businessType" -> "tipo de negocio"; "lockMinutes" -> "bloqueo por inactividad"
+        "modDelivery" -> "módulo Pedidos a domicilio"; "modEnvases" -> "módulo Envases"; "modPromos" -> "módulo Promociones"; "modRecipes" -> "módulo Recetas"
+        "extraModsSet" -> "tipo de negocio"; "loyalty" -> "puntos para clientes"
         "blindClose" -> "cierre a ciegas"; "cashDiffLimit" -> "tope de diferencia de caja"; "returnMaxDays" -> "días para devolver"
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
         "fiscalCertOnClients" -> "firmar sin internet en los equipos"; "fiscalCloudCert" -> "certificado digital en la nube"

@@ -118,7 +118,8 @@ fun CatalogTabs(selected: Int, modifier: Modifier = Modifier) {
     val app = LocalAppState.current
     Row(modifier.fillMaxWidth().touchHorizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CatalogTab("Productos", selected == 0, "tab-productos") { if (selected != 0) app.back() }
-        CatalogTab("Promociones", selected == 1, "tab-promociones") { if (selected != 1) app.open(Screen.Promotions) }
+        // Promociones: con el módulo encendido o si ya hay promociones (lo que se usa nunca se esconde).
+        if (selected == 1 || app.extraShown(com.vitrinapos.data.ExtraModule.PROMOS)) CatalogTab("Promociones", selected == 1, "tab-promociones") { if (selected != 1) app.open(Screen.Promotions) }
         if (app.can(Permission.CATALOG_EDIT)) CatalogTab("Categorías", selected == 2, "tab-categorias") { app.open(Screen.Categories) }
     }
 }
@@ -323,11 +324,20 @@ fun PromoFormSheet(edit: Promotions.Promo?, onDismiss: () -> Unit) {
         Column(Modifier.weight(1f, fill = false).touchVerticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("¿Qué tipo?", fontSize = 13.sp, color = AppTheme.extra.muted)
             val cols = if (phone) 2 else 3
-            Promotions.kinds.chunked(cols).forEach { row ->
+            // Colmado, ferretería y los demás: los 3 sencillos a la vista y los otros en "Más tipos" (en el súper, los 6).
+            val s = app.settings
+            val visible = com.vitrinapos.data.ExtraModules.visiblePromoKinds(s)
+            val hidden = Promotions.kinds - visible.toSet()
+            var more by remember { mutableStateOf(com.vitrinapos.data.ExtraModules.morePromosOpen(s, d0?.kind)) }
+            (visible + if (more) hidden else emptyList()).chunked(cols).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { k -> KindCard(k, kind == k, Modifier.weight(1f)) { kind = k; error = null } }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
+            if (hidden.isNotEmpty()) TextButton(onClick = { more = !more; if (!more && kind in hidden) kind = visible.first() }, contentPadding = PaddingValues(horizontal = 4.dp),
+                modifier = Modifier.testTag("promo-mas-tipos")) {
+                Text(if (more) "Menos tipos ▴" else if (phone) "Más tipos: 2da a %, cupón, horario ▾" else "Más tipos: la segunda a %, cupón y por horario ▾", fontWeight = FontWeight.Bold, maxLines = 1)
             }
             when (kind) {
                 Promotions.XY -> {

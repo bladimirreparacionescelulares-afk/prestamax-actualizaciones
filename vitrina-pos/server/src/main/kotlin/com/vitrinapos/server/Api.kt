@@ -377,8 +377,9 @@ class VitrinaServer(
     private suspend fun seedBusiness(businessId: Long, businessName: String, type: BusinessType?, ownerName: String, ownerPin: String, planId: String) {
         val repo = tenants.repo(businessId)
         val base = AppSettings(businessName = businessName.trim(), currencySymbol = "RD$", onboarded = true)
-        // El mismo cálculo que al cambiar el tipo desde el panel (ver typedSettings).
-        repo.saveSettings(typedSettings(base, type, control.plan(planId)))
+        // El mismo cálculo que al cambiar el tipo desde el panel (ver typedSettings); por ser nuevo, además lo que el tipo
+        // trae solo al empezar (los puntos para clientes del supermercado).
+        repo.saveSettings(typedSettings(type?.applyNew(base) ?: base, type, control.plan(planId)))
         repo.saveUser(null, ownerName.trim(), ownerPin, Roles.ADMIN, true)
     }
 

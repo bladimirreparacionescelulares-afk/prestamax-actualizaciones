@@ -126,10 +126,12 @@ internal fun settingsEntries(quotes: Boolean = true): List<SettingsEntry> = list
         if (app.settingsNow.shareCatalog) "Compartes tus productos nuevos (sin precios)" else "No compartes tus productos"
     },
     SettingsEntry("modulos", Icons.Rounded.Extension, Color(0xFF6A1B9A), "Módulos", "Lo que se muestra según tu tipo de negocio", SETTINGS_GROUPS[0],
-        "taller imei variantes lavadero masajes spa etiquetas tipo de negocio garantia diagnostico") { app ->
+        "taller imei variantes lavadero masajes spa etiquetas tipo de negocio garantia diagnostico domicilio delivery mensajero envases cascos promociones 3x2 combo recetas produccion puntos") { app ->
         app.settingsNow.let { s ->
             listOfNotNull("Taller".takeIf { s.modTaller }, "IMEI".takeIf { s.modImei }, "Variantes".takeIf { s.modVariants },
-                "Lavadero".takeIf { s.modCarwash }, "Masajes".takeIf { s.modSpa }, "Cotizaciones".takeIf { s.modQuotes }).joinToString(", ").ifBlank { "Ninguno extra" }
+                "Lavadero".takeIf { s.modCarwash }, "Masajes".takeIf { s.modSpa }, "Cotizaciones".takeIf { s.modQuotes },
+                "A domicilio".takeIf { s.modDelivery }, "Envases".takeIf { s.modEnvases }, "Promociones".takeIf { s.modPromos },
+                "Recetas".takeIf { s.modRecipes }).joinToString(", ").ifBlank { "Ninguno extra" }
         }
     },
     SettingsEntry("seguros", Icons.Rounded.HealthAndSafety, Color(0xFF1E63C6), "Seguros (ARS)", "Las ARS con las que trabaja tu farmacia", SETTINGS_GROUPS[0],

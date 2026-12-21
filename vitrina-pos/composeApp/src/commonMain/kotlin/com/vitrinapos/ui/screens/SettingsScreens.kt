@@ -144,11 +144,13 @@ fun MoreScreen() {
     val clients by app.repo.clients.collectAsState()
     val users by app.repo.users.collectAsState()
     val hasBatch = rememberHasBatchRecipes()
+    val envOn = app.extraShown(com.vitrinapos.data.ExtraModule.ENVASES)
     val items = buildList {
         add(MoreItem(Icons.Rounded.Description, "Cotizaciones", "${quotes.count { it.status != QuoteStatus.SOLD }} pendientes", Screen.Quotes))
         add(MoreItem(Icons.Rounded.People, "Clientes", "${clients.count { it.archived == 0L }} registrados", Screen.Clients))
         add(MoreItem(Icons.Rounded.LocalShipping, "Proveedores", "${suppliers.size} registrados", Screen.Suppliers))
-        add(MoreItem(Icons.Rounded.LocalDrink, "Envases", "Cascos y botellas con depósito", Screen.Envases))
+        // Envases retornables: con el módulo encendido o si ya hay envases creados.
+        if (envOn) add(MoreItem(Icons.Rounded.LocalDrink, "Envases", "Cascos y botellas con depósito", Screen.Envases))
         // Recetas y producción (77): con productos que se producen por tandas.
         if (hasBatch) add(MoreItem(Icons.Rounded.BakeryDining, "Producción", "Lo producido hoy y producir por tandas", Screen.Production()))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
@@ -503,8 +505,8 @@ fun SettingsScreen(section: String? = null) {
                     if (show(com.vitrinapos.data.ModuleRow.QUOTES)) SwitchRow("Cotizaciones", "Presupuestos en PDF para clientes", d.modQuotes) { d = d.copy(modQuotes = it) }
                 }
                 if (show(com.vitrinapos.data.ModuleRow.LABELS)) SwitchRow("Etiquetas", "QR y precio para los productos", d.modLabels) { d = d.copy(modLabels = it) }
-                // Pedidos a domicilio (77): en todos los planes (son ventas); de entrada en el colmado y el supermercado.
-                if (!closedType) SwitchRow("Pedidos a domicilio", "Pedidos por WhatsApp o llamada, mensajeros, cobro en la puerta y su cuadre", d.modDelivery) { d = d.copy(modDelivery = it) }
+                // Pedidos a domicilio, envases, promociones, puntos y recetas: según el tipo de negocio (ver ExtraModules).
+                ExtraModuleRows(d, saved, closedType) { d = it }
                 if (bt != null && bt != com.vitrinapos.data.BusinessType.OTHER && !closedType) Text(
                     "Solo salen los módulos de tu tipo de negocio. ¿Necesitas otro? Pide que te lo activen o cambia el tipo a Otro.",
                     fontSize = 12.sp, color = AppTheme.extra.muted,

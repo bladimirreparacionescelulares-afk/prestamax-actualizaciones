@@ -345,6 +345,20 @@ data class AppSettings(
     val deliveryZones: String = "",
     /** Si el envío lleva ITBIS (es un servicio: como los demás servicios, de entrada sí). */
     val deliveryFeeTaxable: Boolean = true,
+    /**
+     * Envases retornables (74): el módulo. De entrada en el colmado y el supermercado ([BusinessType.envases]); sin guardar,
+     * como lo dice [ExtraModules.missingDefault]. Con envases creados se ven aunque esté apagado (lo que se usa nunca se esconde).
+     */
+    val modEnvases: Boolean = true,
+    /** Promociones de supermercado (74): el módulo (de entrada en el colmado, el supermercado y la ferretería). */
+    val modPromos: Boolean = true,
+    /** Recetas y producción (77): el módulo (de entrada en el supermercado). */
+    val modRecipes: Boolean = true,
+    /**
+     * El tipo de negocio ya se eligió con los módulos de envases, promociones y recetas (al crear el negocio o al cambiar el
+     * tipo). Antes de eso (los negocios que ya trabajaban), lo que no está guardado queda apagado: ver [ExtraModules.missingDefault].
+     */
+    val extraModsSet: Boolean = false,
 ) {
     val labelPrinter: com.vitrinapos.labels.LabelPrinterConfig
         get() = com.vitrinapos.labels.LabelPrinterConfig(
@@ -580,6 +594,10 @@ data class AppSettings(
         "posView" to posView,
         "touchMode" to touchMode,
         "modDelivery" to modDelivery.toString(),
+        "modEnvases" to modEnvases.toString(),
+        "modPromos" to modPromos.toString(),
+        "modRecipes" to modRecipes.toString(),
+        "extraModsSet" to extraModsSet.toString(),
         "deliveryFee" to deliveryFee.toString(),
         "deliveryZones" to deliveryZones,
         "deliveryFeeTaxable" to deliveryFeeTaxable.toString(),
@@ -847,6 +865,10 @@ data class AppSettings(
                 deliveryFee = l("deliveryFee", d.deliveryFee).coerceAtLeast(0),
                 deliveryZones = m["deliveryZones"] ?: d.deliveryZones,
                 deliveryFeeTaxable = b("deliveryFeeTaxable", d.deliveryFeeTaxable),
+                modEnvases = b("modEnvases", ExtraModules.missingDefault(m["businessType"], ExtraModule.ENVASES, b("extraModsSet", false))),
+                modPromos = b("modPromos", ExtraModules.missingDefault(m["businessType"], ExtraModule.PROMOS, b("extraModsSet", false))),
+                modRecipes = b("modRecipes", ExtraModules.missingDefault(m["businessType"], ExtraModule.RECIPES, b("extraModsSet", false))),
+                extraModsSet = b("extraModsSet", false),
             )
         }
     }
@@ -858,19 +880,32 @@ data class AppSettings(
  */
 enum class BusinessType(val title: String, val detail: String, val taller: Boolean, val imei: Boolean, val variants: Boolean, val quotes: Boolean, val labels: Boolean, val spa: Boolean = false, val carwash: Boolean = false, val insurance: Boolean = false, val pharma: Boolean = insurance, val weighs: Boolean = false,
     /** Pedidos a domicilio (77): de entrada en el colmado y el supermercado. */
-    val delivery: Boolean = false) {
+    val delivery: Boolean = false,
+    /** Envases retornables, promociones y recetas: lo que traen encendido (ver [ExtraModules] y la tabla de la guía 1.1). */
+    val envases: Boolean = false, val promos: Boolean = false, val recipes: Boolean = false,
+    /** Puntos para clientes encendidos al crear el negocio (solo un negocio nuevo: ver [applyNew]). */
+    val loyalty: Boolean = false) {
     PHONES("Celulares y accesorios", "Con taller de reparación", true, true, true, true, true),
     REPAIR("Taller de reparación", "Equipos, órdenes y garantía", true, true, false, true, true),
-    COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true, weighs = true, delivery = true),
-    SUPER("Supermercado", "Muchos productos y varias cajas", false, false, false, false, true, weighs = true, delivery = true),
-    HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true, weighs = true),
+    COLMADO("Colmado o minimarket", "Venta rápida del día a día", false, false, false, false, true, weighs = true, delivery = true, envases = true, promos = true),
+    SUPER("Supermercado", "Muchos productos y varias cajas", false, false, false, false, true, weighs = true, delivery = true, envases = true, promos = true, recipes = true, loyalty = true),
+    HARDWARE("Ferretería", "Cotizaciones y unidades", false, false, true, true, true, weighs = true, promos = true),
     CLOTHES("Ropa y calzado", "Tallas y colores", false, false, true, false, true),
     PHARMACY("Farmacia", "Seguros (ARS), lotes y controlados", false, false, false, false, true, insurance = true),
     SPA("Centro de masajes o spa", "Sesiones, terapeutas y cabinas", false, false, false, false, false, spa = true),
     CARWASH("Lavadero de vehículos", "Turnos, bahías y reservas", false, false, false, false, false, carwash = true),
     OTHER("Otro", "Tú eliges los módulos", false, false, false, true, true, weighs = true);
 
-    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash, modInsurance = insurance, modPharma = pharma, modDelivery = delivery)
+    fun apply(s: AppSettings) = s.copy(businessType = name, modTaller = taller, modImei = imei, modVariants = variants, modQuotes = quotes, modLabels = labels, modSpa = spa, modCarwash = carwash, modInsurance = insurance, modPharma = pharma, modDelivery = delivery,
+        modEnvases = envases, modPromos = promos, modRecipes = recipes, extraModsSet = true)
+
+    /**
+     * El tipo de un negocio NUEVO (la primera vez que se configura): lo de [apply] y, en el supermercado, los puntos para
+     * clientes encendidos. A un negocio que ya trabaja nunca se le cambian los puntos (se usa [apply]).
+     */
+    fun applyNew(s: AppSettings): AppSettings = apply(s).let { t ->
+        if (loyalty && t.loyalty.isBlank()) t.copy(loyalty = Loyalty.encode(Loyalty.Config(on = true))) else t
+    }
 
     companion object {
         fun of(name: String) = entries.firstOrNull { it.name == name }
