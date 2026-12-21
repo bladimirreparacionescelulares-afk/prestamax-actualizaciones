@@ -80,4 +80,39 @@ object PrinterQueues {
         }
         return uris.keys.filter { numbered(saved, it) || numbered(it, saved) }.minOrNull()
     }
+
+    /**
+     * "cola → descripción" de `lpstat -l -p`: en la Mac, Java da el nombre que se ve ("POS-80", la descripción) y no
+     * el de la cola ("POS_80"), y `lp -d` solo entiende el de la cola.
+     *   printer POS_80 is idle.  enabled since …
+     *   \tDescription: POS-80
+     */
+    fun parseDescriptions(text: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        var queue: String? = null
+        for (raw in text.lines()) {
+            val head = Regex("""^printer (\S+)\s""").find("$raw ")
+            if (head != null) { queue = head.groupValues[1]; out.getOrPut(head.groupValues[1]) { "" }; continue }
+            val line = raw.trim()
+            if (queue != null && line.startsWith("Description:", ignoreCase = true)) out[queue!!] = line.substringAfter(':').trim()
+        }
+        return out
+    }
+
+    private fun squash(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), "")
+
+    /**
+     * La cola de CUPS para la impresora que Java llama [name]: la que se llama así; si no, la que tiene esa descripción;
+     * si no, la que se escribe igual sin espacios ni signos ("POS-80" ↔ "POS_80"). Null si no hay ninguna.
+     */
+    fun lpQueue(name: String, descriptions: Map<String, String>, otherQueues: Set<String> = emptySet()): String? {
+        val queues = descriptions.keys + otherQueues
+        if (name in queues) return name
+        descriptions.entries.firstOrNull { it.value == name }?.let { return it.key }
+        descriptions.entries.firstOrNull { it.value.equals(name, ignoreCase = true) }?.let { return it.key }
+        val n = squash(name)
+        if (n.isEmpty()) return null
+        queues.firstOrNull { squash(it) == n }?.let { return it }
+        return descriptions.entries.firstOrNull { squash(it.value) == n }?.key
+    }
 }

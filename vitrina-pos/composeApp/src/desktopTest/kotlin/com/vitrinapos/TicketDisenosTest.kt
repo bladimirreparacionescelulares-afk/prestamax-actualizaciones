@@ -309,6 +309,26 @@ class TicketDisenosTest {
     }
 
     @Test
+    fun enLaMacSeImprimePorElNombreDeLaColaYNoPorElQueSeVe() {
+        val lpstat = """
+            printer POS_80 is idle.  enabled since Mon Dec 21 10:00:00 2026
+                Form mounted:
+                Description: POS-80
+                Location:
+            printer HP_LaserJet is idle.  enabled since Mon Dec 21 10:00:00 2026
+                Description: HP LaserJet Pro
+        """.trimIndent()
+        val d = PrinterQueues.parseDescriptions(lpstat)
+        assertEquals(mapOf("POS_80" to "POS-80", "HP_LaserJet" to "HP LaserJet Pro"), d)
+        assertEquals("POS_80", PrinterQueues.lpQueue("POS-80", d))
+        assertEquals("POS_80", PrinterQueues.lpQueue("POS_80", d))
+        assertEquals("HP_LaserJet", PrinterQueues.lpQueue("hp laserjet pro", d))
+        // Sin descripción: se escribe igual sin signos.
+        assertEquals("Q_Max_POS_80", PrinterQueues.lpQueue("Q-Max POS-80", emptyMap(), setOf("Q_Max_POS_80")))
+        assertEquals(null, PrinterQueues.lpQueue("Epson", d))
+    }
+
+    @Test
     fun elLogoVaEnTirasPequenas() {
         // 296 × 200 puntos: 37 bytes por fila, en tiras de 24 filas (la última de 8), cada una con su GS v 0 entero.
         val m = com.vitrinapos.print.MonoBitmap(296, 200, BooleanArray(296 * 200) { it % 3 == 0 })

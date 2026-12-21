@@ -179,8 +179,27 @@ class DesktopPlatform : Platform {
         // convertiría los comandos de la impresora de tickets en texto o en una hoja en blanco.
         // Con lp en la computadora no se cae al otro camino: ese pasa el ticket por el controlador del sistema, que
         // cambia los comandos (logo con letras raras). Si lp no lo acepta, se dice por qué.
-        if (!isWindows && lpAvailable) { printViaLp(service.name, bytes); return@withContext }
+        if (!isWindows && lpAvailable) { printViaLp(lpQueueFor(service.name), bytes); return@withContext }
         service.createPrintJob().print(SimpleDoc(bytes, DocFlavor.BYTE_ARRAY.AUTOSENSE, null), null)
+    }
+
+    /** Salida de un comando corto en inglés (LANG=C), o "" si falla. */
+    private fun runQuiet(vararg cmd: String): String = runCatching {
+        val p = ProcessBuilder(*cmd).redirectErrorStream(true).apply { environment()["LANG"] = "C"; environment()["LC_ALL"] = "C" }.start()
+        val text = p.inputStream.bufferedReader().readText()
+        p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+        text
+    }.getOrDefault("")
+
+    /**
+     * El nombre de la cola que entiende lp para la impresora que Java llama [name]. En la Mac no es el mismo: Java da el
+     * nombre que se ve ("POS-80") y la cola se llama "POS_80"; con el otro, lp dice "No such file or directory".
+     */
+    private fun lpQueueFor(name: String): String {
+        val desc = com.vitrinapos.data.PrinterQueues.parseDescriptions(runQuiet("lpstat", "-l", "-p"))
+        val queues = cupsDeviceUris().keys + runQuiet("lpstat", "-e").lines().map { it.trim() }.filter { it.isNotEmpty() && ' ' !in it }
+        return com.vitrinapos.data.PrinterQueues.lpQueue(name, desc, queues)
+            ?: throw com.vitrinapos.print.PrinterException("La computadora no tiene una cola de impresión llamada \"$name\". Elige la impresora otra vez en Configuración → Impresora y ticket.")
     }
 
     private val lpAvailable: Boolean by lazy { listOf("/usr/bin/lp", "/usr/local/bin/lp", "/bin/lp").any { File(it).canExecute() } }
