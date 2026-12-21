@@ -522,6 +522,28 @@ sealed class Op {
     @Serializable @SerialName("purchaseOrderDelete")
     data class DeletePurchaseOrder(val id: Long, val user: String = "") : Op()
 
+    /**
+     * Recibir mercancía (74): "Guardar y seguir luego" guarda en el pedido [orderId] lo que se lleva recibido ([draft]); sin
+     * pedido (recibir sin pedido) crea uno vacío con ese proveedor. [close]: quita el pedido (lo que faltó no se deja
+     * pendiente). Devuelve el id del pedido.
+     */
+    @Serializable @SerialName("receiving")
+    data class SaveReceiving(
+        val orderId: Long?, val supplierId: Long?, val supplierName: String, val draft: ReceiveDraft? = null, val close: Boolean = false, val user: String = "",
+    ) : Op()
+
+    /**
+     * Recibir mercancía (74), "Terminar": lo que llegó entra al inventario como una compra (con su NCF, a crédito o al
+     * contado), se ponen los [prices] elegidos y el pedido queda solo con lo que faltó (o se quita si llegó todo). Devuelve
+     * el id de la compra.
+     */
+    @Serializable @SerialName("receiveGoods")
+    data class ReceiveGoods(
+        val orderId: Long?, val supplierId: Long?, val supplierName: String, val supplierRnc: String = "", val ncf: String = "", val docDate: Long,
+        val lines: List<ReceiveLine>, val tax: Long = 0, val paymentMethod: String = PaymentMethods.CREDIT, val dueAt: Long? = null,
+        val prices: List<PriceChange> = emptyList(), val branchId: Long? = null, val user: String = "",
+    ) : Op()
+
     /** Cuenta por pagar que se anota a mano: un gasto fijo (luz, alquiler…) u otra deuda. Devuelve su id. */
     @Serializable @SerialName("payable")
     data class SavePayable(

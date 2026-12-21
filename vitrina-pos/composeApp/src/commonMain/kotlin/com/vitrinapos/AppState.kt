@@ -223,6 +223,11 @@ sealed interface Screen {
         val orderNote: String = "",
         val orderAt: Long? = null,
     ) : Screen
+    /**
+     * Recibir mercancía contra el pedido con el escáner (74): el pedido por recibir [orderId] (null = sin pedido, de
+     * [supplierId]); cada producto escaneado suma a lo que llegó y "Terminar" lo entra como compra.
+     */
+    data class ReceiveGoods(val orderId: Long? = null, val supplierId: Long? = null) : Screen
     /** Carnicería: recibir la carne (una compra en kilos), las piezas por despiezar y despiezar una pieza en sus cortes. */
     data object MeatIntake : Screen
     data object MeatPieces : Screen
@@ -508,7 +513,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> "etiquetas"
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
                 // El pedido sugerido es de Inventario en todos los negocios (en la farmacia, además, una parte de su plan; ver abajo).
-                Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn,
+                Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, is Screen.ReceiveGoods, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn,
                 Screen.Reorder, Screen.MeatIntake, Screen.MeatPieces, is Screen.MeatBreakdown -> "inventario"
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
@@ -1784,7 +1789,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.OrderSettings, Screen.AreaSettings, Screen.LoyaltySettings -> listOf(Permission.SETTINGS)
         is Screen.ProductForm, Screen.Categories -> listOf(Permission.CATALOG_EDIT)
         Screen.StockMoves, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, is Screen.ProductUnits -> listOf(Permission.ADJUST_STOCK)
-        is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail, Screen.MeatIntake -> listOf(Permission.PURCHASES)
+        is Screen.StockEntry, Screen.Purchases, is Screen.PurchaseDetail, Screen.MeatIntake, is Screen.ReceiveGoods -> listOf(Permission.PURCHASES)
         Screen.MeatPieces, is Screen.MeatBreakdown -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.Inventory -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.ProductSheet -> listOf(Permission.CATALOG_EDIT, Permission.ADJUST_STOCK)

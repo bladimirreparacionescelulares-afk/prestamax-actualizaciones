@@ -43,6 +43,8 @@ object OpRules {
         is Op.SavePurchase, is Op.VoidPurchase -> listOf(Permission.PURCHASES)
         // Pedido por recibir (63): lo guarda y lo quita quien registra las compras.
         is Op.SavePurchaseOrder, is Op.DeletePurchaseOrder -> listOf(Permission.PURCHASES)
+        // Recibir mercancía (74): como registrar una compra (cambiar precios pide además editar productos, ver deny).
+        is Op.SaveReceiving, is Op.ReceiveGoods -> listOf(Permission.PURCHASES)
         // Entrar mercancía desde la factura: Compras (crear productos o cambiar precios pide además editar productos, ver deny).
         is Op.EnterEcfGoods, is Op.UndoEcfGoods -> listOf(Permission.PURCHASES)
         // "Es un gasto": quien entra las compras o quien lleva la contabilidad.
@@ -182,6 +184,8 @@ object OpRules {
         if (op is Op.EditProductsBatch) SheetEdit.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.EnterEcfGoods && EcfEntry.touchesCatalog(op) && !can(user, Permission.CATALOG_EDIT))
             return "No tienes permiso para crear productos ni cambiar precios (${Permission.CATALOG_EDIT.title})"
+        if (op is Op.ReceiveGoods && op.prices.isNotEmpty() && !can(user, Permission.CATALOG_EDIT))
+            return "No tienes permiso para cambiar precios (${Permission.CATALOG_EDIT.title})"
         if (op is Op.BreakDown && op.cuts.any { it.price > 0 } && !can(user, Permission.CATALOG_EDIT))
             return "No tienes permiso para cambiar precios (${Permission.CATALOG_EDIT.title})"
         if (bankOf(op) != null && !can(user, Permission.BANKS)) return "No tienes permiso para pagar desde un banco (${Permission.BANKS.title})"
@@ -288,6 +292,8 @@ object OpRules {
             is Op.SavePurchase -> op.copy(user = name)
             is Op.SavePurchaseOrder -> op.copy(user = name)
             is Op.DeletePurchaseOrder -> op.copy(user = name)
+            is Op.SaveReceiving -> op.copy(user = name)
+            is Op.ReceiveGoods -> op.copy(user = name)
             is Op.VoidPurchase -> op.copy(user = name)
             is Op.EnterEcfGoods -> op.copy(user = name)
             is Op.UndoEcfGoods -> op.copy(user = name)

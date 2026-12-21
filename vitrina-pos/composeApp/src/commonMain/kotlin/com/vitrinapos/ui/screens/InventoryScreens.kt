@@ -631,6 +631,11 @@ fun PurchasesScreen() {
         ScreenHeader("Compras", subtitle = "${purchases.size} registradas" + (if (orders.isNotEmpty()) " · ${orders.size} por recibir" else ""), onBack = { app.back() }) {
             SquareIconButton(Icons.Rounded.Add, "Nueva compra", primary = true) { app.open(Screen.StockEntry()) }
         }
+        // Recibir mercancía con el escáner sin pedido (74): cada producto que llegó se escanea y entra como compra.
+        OutlinedButton(onClick = { app.open(Screen.ReceiveGoods()) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp).height(46.dp),
+            shape = RoundedCornerShape(14.dp)) {
+            Icon(Icons.Rounded.QrCodeScanner, null); Spacer(Modifier.width(6.dp)); Text("Recibir mercancía con el escáner", fontWeight = FontWeight.Bold, maxLines = 1)
+        }
         // Carnicería: la carne que llega cualquier día se recibe por kilos (y las piezas quedan para despiezar).
         if (app.meatShown()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = { app.open(Screen.MeatIntake) }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp)) {
@@ -651,13 +656,17 @@ fun PurchasesScreen() {
             }
             items(orders, key = { "pedido-${it.id}" }) { o ->
                 val ls = com.vitrinapos.data.SupplierOrders.parse(o.lines)
-                AppCard(onClick = { app.open(purchaseOrderEntry(o)) }, padding = PaddingValues(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), color = AppTheme.extra.okSoft) {
+                // Recibir mercancía (74): se abre para escanear lo que llegó (o seguir lo que se guardó, aquí o en otro equipo).
+                val receiving = com.vitrinapos.data.Receiving.parse(o.receiving)
+                AppCard(onClick = { app.open(Screen.ReceiveGoods(o.id)) }, padding = PaddingValues(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), color = AppTheme.extra.okSoft) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Pedido · ${o.supplierName.ifBlank { com.vitrinapos.data.SupplierOrders.NO_SUPPLIER }}", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(listOf("${ls.size} ${if (ls.size == 1) "producto" else "productos"}", "≈ ${Money.format(ls.sumOf { Math.round(it.qty * it.cost) }, sym)}",
-                                "del ${Time.date(o.createdAt)}", o.byUser).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.5.sp, color = AppTheme.extra.muted)
-                            Text("Toca para recibirlo cuando llegue", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppTheme.extra.ok)
+                            Text((if (ls.isEmpty()) "Sin pedido" else "Pedido #${o.id}") + " · ${o.supplierName.ifBlank { com.vitrinapos.data.SupplierOrders.NO_SUPPLIER }}",
+                                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(listOf(if (ls.isEmpty()) "" else "${ls.size} ${if (ls.size == 1) "producto" else "productos"}", if (ls.isEmpty()) "" else "≈ ${Money.format(ls.sumOf { Math.round(it.qty * it.cost) }, sym)}",
+                                "del ${Time.date(o.createdAt)}", o.note, o.byUser.takeIf { receiving == null }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.5.sp, color = AppTheme.extra.muted)
+                            Text(receiving?.let { com.vitrinapos.data.Receiving.progressText(it) } ?: "Toca para recibirlo cuando llegue", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (receiving != null) AppTheme.extra.warn else AppTheme.extra.ok)
                         }
                         IconButton(onClick = { removing = o }) { Icon(Icons.Rounded.Delete, "Quitar pedido", tint = AppTheme.extra.muted) }
                     }

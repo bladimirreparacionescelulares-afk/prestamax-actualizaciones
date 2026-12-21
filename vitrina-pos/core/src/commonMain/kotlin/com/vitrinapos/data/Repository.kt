@@ -1474,6 +1474,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SavePurchase -> JsonPrimitive(savePurchaseLocal(op, now))
                     is Op.SavePurchaseOrder -> JsonPrimitive(savePurchaseOrderLocal(op, now))
                     is Op.DeletePurchaseOrder -> { db.purchaseOrderQueries.remove(op.id); JsonNull }
+                    is Op.SaveReceiving -> JsonPrimitive(saveReceivingLocal(op, now))
+                    is Op.ReceiveGoods -> JsonPrimitive(receiveGoodsLocal(op, now))
                     is Op.VoidPurchase -> { voidPurchaseLocal(op, now); JsonNull }
                     is Op.EnterEcfGoods -> JsonPrimitive(enterEcfGoodsLocal(op, now))
                     is Op.UndoEcfGoods -> { undoEcfGoodsLocal(op, now); JsonNull }
@@ -2253,7 +2255,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
      * Compra (dentro de una transacción). Devuelve su id. [docSubtotal]: el subtotal de la factura (desde una e-CF recibida:
      * así la compra y el 606 dicen lo mismo que la factura, aunque algo no entre al inventario o haya centavos de redondeo).
      */
-    private fun savePurchaseLocal(op: Op.SavePurchase, now: Long, docSubtotal: Long? = null): Long {
+    internal fun savePurchaseLocal(op: Op.SavePurchase, now: Long, docSubtotal: Long? = null): Long {
         val lines = op.lines.filter { it.qty != 0.0 }
         if (lines.isEmpty()) throw RuleException("La compra no tiene productos")
         lines.forEach {
@@ -3240,6 +3242,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.VoidCreditPayment -> at(db.creditQueries.byNumber(op.number).executeAsList().firstOrNull()?.createdAt)
             is Op.CashMove -> at(deviceTime(op.at, now))
             is Op.SavePurchase -> at(op.docDate.takeIf { it > 0 })
+            is Op.ReceiveGoods -> at(op.docDate.takeIf { it > 0 })
             is Op.VoidPurchase -> at(db.inventoryQueries.purchaseById(op.id).executeAsOneOrNull()?.docDate)
             is Op.SavePayable -> { at(now); op.id?.let { id -> at(db.payableQueries.byId(id).executeAsOneOrNull()?.createdAt) } }
             is Op.VoidPayable -> at(db.payableQueries.byId(op.id).executeAsOneOrNull()?.createdAt)
@@ -4291,6 +4294,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SavePurchaseOrder -> (if (op.id == null) "Guardó un pedido por recibir" else "Cambió un pedido por recibir") to
                 join(op.supplierName.ifBlank { SupplierOrders.NO_SUPPLIER }, "${op.lines.size} ${if (op.lines.size == 1) "producto" else "productos"}")
             is Op.DeletePurchaseOrder -> db.purchaseOrderQueries.byId(op.id).executeAsOneOrNull()?.let { "Quitó un pedido por recibir" to it.supplierName.ifBlank { SupplierOrders.NO_SUPPLIER } }
+            is Op.SaveReceiving, is Op.ReceiveGoods -> describeReceiving(op)
             is Op.VoidPurchase -> db.inventoryQueries.purchaseById(op.id).executeAsOneOrNull()?.let { "Anuló la compra #${it.number}" to join(m(it.total), op.reason) }
             is Op.EnterEcfGoods -> db.ecfReceivedQueries.byId(op.ecfId).executeAsOneOrNull()?.let { r ->
                 "Entró mercancía desde una factura" to join(r.issuerName.ifBlank { r.issuerRnc }, r.encf, "${op.lines.count { !it.skip }} productos",

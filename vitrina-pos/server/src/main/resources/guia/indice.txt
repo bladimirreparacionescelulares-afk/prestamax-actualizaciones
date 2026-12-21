@@ -59,6 +59,7 @@ fecha = Diciembre 2026
 - 4.13-editar-en-hoja.md
 - 4.14-pedido-sugerido.md
 - 4.15-envases-retornables.md
+- 4.16-recibir-mercancia.md
 
 5 | #b86e00 | Báscula y carnicería | conectar, pesar, etiquetas, carnicería
 - 5.1-productos-por-peso.md

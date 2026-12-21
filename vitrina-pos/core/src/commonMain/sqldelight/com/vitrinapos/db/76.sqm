@@ -1,0 +1,3 @@
+-- Recibir mercancía (76): lo que se lleva recibido de un pedido con el escáner ("Guardar y seguir luego"), para seguir en
+-- este equipo o en otro. JSON con las líneas (Receiving.ReceiveDraft); '' = todavía no se ha empezado a recibir.
+ALTER TABLE purchaseOrder ADD COLUMN receiving TEXT NOT NULL DEFAULT '';

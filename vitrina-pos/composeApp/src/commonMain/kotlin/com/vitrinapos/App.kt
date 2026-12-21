@@ -559,6 +559,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Reports -> ReportsScreen()
         Screen.Categories -> CategoriesScreen()
         is Screen.StockEntry -> com.vitrinapos.ui.screens.PurchaseFormScreen(screen.supplierId, screen)
+        is Screen.ReceiveGoods -> com.vitrinapos.ui.screens.ReceiveGoodsScreen(screen.orderId, screen.supplierId)
         Screen.MeatIntake -> com.vitrinapos.ui.screens.MeatIntakeScreen()
         Screen.MeatPieces -> com.vitrinapos.ui.screens.MeatPiecesScreen()
         is Screen.MeatBreakdown -> com.vitrinapos.ui.screens.MeatBreakdownScreen(screen.pieceId)

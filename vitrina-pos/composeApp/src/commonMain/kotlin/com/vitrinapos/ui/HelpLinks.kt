@@ -89,6 +89,7 @@ object HelpLinks {
         Screen.Expiry -> "9.3"
         Screen.ControlledBook -> "9.4"
         Screen.Reorder -> "4.14"
+        is Screen.ReceiveGoods -> "4.16"
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses, Screen.WorkshopReport -> "9.5"
         Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashWashers, Screen.WashSetup, Screen.WashServices -> "9.6"
         Screen.WashMembers, Screen.WashPlans -> "9.7"

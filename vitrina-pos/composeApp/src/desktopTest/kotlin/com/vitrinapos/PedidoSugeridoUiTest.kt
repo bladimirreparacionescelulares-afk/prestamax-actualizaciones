@@ -223,10 +223,13 @@ class PedidoSugeridoUiTest {
         onNodeWithText("Guardar pedido").performClick()
         waitFor { app().current == Screen.Reorder }
         assertNotNull(s.g.repo.db.purchaseOrderQueries.byId(order.id).executeAsOneOrNull())
-        // Compras muestra el pedido por recibir; al tocarlo se abre la compra y se registra.
+        // Compras muestra el pedido por recibir; al tocarlo se abre Recibir mercancía (74) y, desde ahí, la compra a mano.
         app().open(Screen.Purchases)
-        waitFor { has("Pedido · Distribuidora Rica") }
-        onNodeWithText("Pedido · Distribuidora Rica").performClick()
+        waitFor { has("Pedido #${order.id} · Distribuidora Rica") }
+        onNodeWithText("Pedido #${order.id} · Distribuidora Rica").performClick()
+        waitFor { app().current == Screen.ReceiveGoods(order.id) }
+        waitFor { has("¿Prefieres la compra a mano? Abrirla") }
+        onNodeWithText("¿Prefieres la compra a mano? Abrirla").performClick()
         waitFor { (app().current as? Screen.StockEntry)?.orderId == order.id }
         settle()
         onNodeWithText("Registrar compra ·", substring = true).performClick()

@@ -31,6 +31,8 @@ object OfflineQueue {
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.CashCount, is Op.SetExpenseCategory, is Op.ReceiveCreditPayment,
         is Op.SaveQuote, is Op.SetQuoteStatus, is Op.DeleteQuote,
         is Op.SavePurchase, is Op.SavePayable, is Op.PayPayable,
+        // Recibir mercancía (74): guardar lo recibido y terminar esperan en la cola como la compra.
+        is Op.SaveReceiving, is Op.ReceiveGoods,
         // Carnicería: despiezar espera en la cola como la compra con que entró la pieza (van en orden).
         is Op.BreakDown,
         // Entrar mercancía desde la factura: la factura ya está en el equipo, se entra sin internet y se envía después.

@@ -290,9 +290,10 @@ object RowCodec {
         // Lo que Vitrina recuerda de los artículos de cada suplidor (61): producto y unidades por empaque.
         t("supplierItem", "key" to S, "supplierRnc" to S, "itemKey" to S, "label" to S, "productId" to L, "packQty" to D, "packName" to S,
             "uses" to L, "byUser" to S, "updatedAt" to L, key = "key"),
-        // Pedido por recibir (63): lo que se le pidió al proveedor desde el pedido sugerido, hasta que llega.
+        // Pedido por recibir (63): lo que se le pidió al proveedor desde el pedido sugerido, hasta que llega; con lo que se lleva
+        // recibido con el escáner (74), para seguir en otro equipo.
         t("purchaseOrder", "id" to L, "supplierId" to L, "supplierName" to S, "lines" to S, "note" to S, "branchId" to L, "byUser" to S,
-            "createdAt" to L, "updatedAt" to L),
+            "createdAt" to L, "updatedAt" to L, "receiving" to S),
         // Saldo a favor de los clientes (64): cada entrada y salida con el saldo que quedó.
         t("clientCredit", "id" to L, "clientId" to L, "amount" to L, "kind" to S, "saleId" to L, "saleNumber" to L, "note" to S, "balance" to L,
             "userName" to S, "deviceId" to S, "createdAt" to L),

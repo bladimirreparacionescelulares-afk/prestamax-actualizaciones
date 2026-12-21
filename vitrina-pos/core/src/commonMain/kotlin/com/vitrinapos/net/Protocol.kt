@@ -36,8 +36,9 @@ const val PROTOCOL_VERSION = 1
  * - 22: Taller: fotos en cualquier momento, diagnóstico del técnico y presupuesto aprobado.
  * - 23: Envases retornables: depósitos en la venta, devolver envases, el camión del proveedor y el conteo.
  * - 24: Puntos para clientes: ganar y usar puntos en las ventas y ajustarlos a mano.
+ * - 25: Recibir mercancía contra el pedido con el escáner (lo recibido se guarda en el pedido y "Terminar" entra la compra).
  */
-const val NET_LEVEL = 24
+const val NET_LEVEL = 25
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -83,6 +84,8 @@ const val NET_LEVEL_REPAIR_INFO = 22
 const val NET_LEVEL_ENVASES = 23
 /** Desde este nivel el principal entiende los puntos para clientes (pagar con puntos y ajustarlos a mano). */
 const val NET_LEVEL_LOYALTY = 24
+/** Desde este nivel el principal entiende recibir mercancía con el escáner (guardar lo recibido y terminar). */
+const val NET_LEVEL_RECEIVING = 25
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)
