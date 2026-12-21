@@ -1,0 +1,102 @@
+-- Promociones (74): lleva X paga Y, combo a precio fijo, % a una categoría, la segunda a %, cupón y por horario.
+-- kind: XY, COMBO, CATEGORIA, SEGUNDA, CUPON u HORARIO. productIds: "1,2,3" (los que cuentan); items: el combo "id:cantidad;…".
+-- buy/pay: lleva y paga (3x2). pct: el por ciento entero. amount: el precio del combo o lo que rebaja el cupón (centavos).
+-- code: el código del cupón (en mayúsculas). oncePerClient: el cupón se usa una vez por cliente (con nombre). maxUses: veces
+-- en total del cupón (0 = sin límite). maxPerClient / maxPerSale: veces por cliente y por venta (0 = sin límite).
+-- startOn/endOn: "2026-12-31" (vacío = sin fecha). days: bit 0 = lunes … bit 6 = domingo (0 = todos). fromMin/toMin: el
+-- horario en minutos del día (-1 = todo el día). paused: 1 = pausada. status: ACTIVA o BORRADA. Para todas las sucursales.
+CREATE TABLE promo (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  productIds TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '',
+  categoryId INTEGER,
+  buy INTEGER NOT NULL DEFAULT 0,
+  pay INTEGER NOT NULL DEFAULT 0,
+  pct INTEGER NOT NULL DEFAULT 0,
+  amount INTEGER NOT NULL DEFAULT 0,
+  code TEXT NOT NULL DEFAULT '',
+  oncePerClient INTEGER NOT NULL DEFAULT 0,
+  maxUses INTEGER NOT NULL DEFAULT 0,
+  maxPerClient INTEGER NOT NULL DEFAULT 0,
+  maxPerSale INTEGER NOT NULL DEFAULT 0,
+  startOn TEXT NOT NULL DEFAULT '',
+  endOn TEXT NOT NULL DEFAULT '',
+  days INTEGER NOT NULL DEFAULT 0,
+  fromMin INTEGER NOT NULL DEFAULT -1,
+  toMin INTEGER NOT NULL DEFAULT -1,
+  paused INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ACTIVA',
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Cada vez que una venta usó una promoción: cuánto rebajó y el cliente (para "142 usos", 1 vez por cliente y el máximo).
+CREATE TABLE promoUse (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  promoId INTEGER NOT NULL,
+  saleId INTEGER NOT NULL,
+  clientId INTEGER,
+  amount INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX promoUse_promo ON promoUse(promoId);
+CREATE INDEX promoUse_sale ON promoUse(saleId);
+
+selectAll:
+SELECT * FROM promo WHERE status = 'ACTIVA' ORDER BY createdAt DESC, id DESC;
+
+byId:
+SELECT * FROM promo WHERE id = ?;
+
+byCode:
+SELECT * FROM promo WHERE kind = 'CUPON' AND status = 'ACTIVA' AND code = ? AND id != ?;
+
+insert:
+INSERT INTO promo(name, kind, productIds, items, categoryId, buy, pay, pct, amount, code, oncePerClient, maxUses, maxPerClient, maxPerSale,
+  startOn, endOn, days, fromMin, toMin, userName, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+update:
+UPDATE promo SET name = ?, kind = ?, productIds = ?, items = ?, categoryId = ?, buy = ?, pay = ?, pct = ?, amount = ?, code = ?, oncePerClient = ?,
+  maxUses = ?, maxPerClient = ?, maxPerSale = ?, startOn = ?, endOn = ?, days = ?, fromMin = ?, toMin = ?, userName = ?, updatedAt = ?
+WHERE id = ?;
+
+setPaused:
+UPDATE promo SET paused = ?, updatedAt = ? WHERE id = ?;
+
+setDeleted:
+UPDATE promo SET status = 'BORRADA', updatedAt = ? WHERE id = ?;
+
+-- ---------- Usos ----------
+
+useInsert:
+INSERT INTO promoUse(promoId, saleId, clientId, amount, createdAt) VALUES (?, ?, ?, ?, ?);
+
+lastUseId:
+SELECT last_insert_rowid();
+
+-- Cuántas ventas (no anuladas) usaron cada promoción.
+usesAll:
+SELECT u.promoId, COUNT(DISTINCT u.saleId) AS n, CAST(COALESCE(SUM(u.amount), 0) AS INTEGER) AS amount
+FROM promoUse u JOIN sale s ON s.id = u.saleId WHERE s.status = 'OK' GROUP BY u.promoId;
+
+-- Cuántas ventas de un cliente usaron cada promoción.
+usesOfClient:
+SELECT u.promoId, COUNT(DISTINCT u.saleId) AS n FROM promoUse u JOIN sale s ON s.id = u.saleId
+WHERE s.status = 'OK' AND u.clientId = ? GROUP BY u.promoId;
+
+usesOfPromo:
+SELECT COUNT(DISTINCT u.saleId) FROM promoUse u JOIN sale s ON s.id = u.saleId WHERE s.status = 'OK' AND u.promoId = ?;
+
+usesOfPromoClient:
+SELECT COUNT(DISTINCT u.saleId) FROM promoUse u JOIN sale s ON s.id = u.saleId WHERE s.status = 'OK' AND u.promoId = ? AND u.clientId = ?;
+
+usesOfSale:
+SELECT * FROM promoUse WHERE saleId = ? ORDER BY id;
+
+-- Para que las pantallas se actualicen al cambiar algo (la cantidad y la última hora).
+version:
+SELECT (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM promo) + (SELECT COUNT(*) + COALESCE(MAX(id), 0) FROM promoUse);

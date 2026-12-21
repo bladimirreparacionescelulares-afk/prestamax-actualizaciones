@@ -1257,6 +1257,23 @@ sealed class Op {
     data class AdjustEnvases(
         val envaseId: Long, val target: String, val counted: Int, val reason: String, val note: String = "", val deviceId: String = "", val user: String = "",
     ) : EnvaseOp()
+    // ---------- Promociones (77) ----------
+
+    /** Las promociones de supermercado: las aplica [Promotions] (PromotionsRepo). Crear y editar productos. */
+    @Serializable
+    sealed class PromoOp : Op()
+
+    /** Crear o cambiar una promoción ([PromoDraft.id] null = nueva). Devuelve su id. */
+    @Serializable @SerialName("promoSave")
+    data class SavePromo(val draft: PromoDraft, val user: String = "") : PromoOp()
+
+    /** Pausar o seguir una promoción. */
+    @Serializable @SerialName("promoPause")
+    data class SetPromoPaused(val id: Long, val paused: Boolean, val user: String = "") : PromoOp()
+
+    /** Borrar una promoción (las ventas que la usaron no cambian). */
+    @Serializable @SerialName("promoDel")
+    data class DeletePromo(val id: Long, val user: String = "") : PromoOp()
 
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 

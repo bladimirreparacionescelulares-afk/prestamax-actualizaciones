@@ -442,7 +442,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             // Lo de debajo de cada artículo (oferta, detalle e IMEI), con sangría.
             fun extras(it: SaleItem, ind: Int) {
                 cutOf(it).takeIf { c -> c > 0 }?.let { c ->
-                    t.pair(" ".repeat(ind) + (if (it.listPct in 1..100) "Descuento ${it.listPct} %" else "Oferta"), "-" + Money.plain(c) + (if (mixed) "  " else ""))
+                    // Promociones (74): su letrero ("Promo lleva 3 paga 2", "Combo desayuno", "Cupón BIENVENIDO").
+                    t.pair(" ".repeat(ind) + (if (it.promo.isNotBlank()) it.promo else if (it.listPct in 1..100) "Descuento ${it.listPct} %" else "Oferta"), "-" + Money.plain(c) + (if (mixed) "  " else ""))
                 }
                 detailOf(it)?.let { x -> t.indented(ind, x) }
                 it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(ind, "IMEI: ${sn.trim()}") }
@@ -638,7 +639,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             val rate = s.taxRate
             fun item(id: Long, name: String, qty: Double, price: Long, list: Long = 0) = SaleItem(
                 id = id, saleId = 0, productId = null, name = name, code = "", qty = qty, price = price, cost = 0, taxable = 1, serials = "",
-                packQty = 1.0, taxRate = null, areaId = null, listPrice = list, detail = "", listPct = 0L,
+                packQty = 1.0, taxRate = null, areaId = null, listPrice = list, detail = "", listPct = 0L, promo = "",
             )
             val items = listOf(
                 item(1, "Copia a Color", 1.0, 1_500),

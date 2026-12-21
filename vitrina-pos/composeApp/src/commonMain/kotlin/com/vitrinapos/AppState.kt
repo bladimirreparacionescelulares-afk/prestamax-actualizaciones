@@ -212,6 +212,8 @@ sealed interface Screen {
     data object PaymentsReceived : Screen
     data class Dgii606(val year: Int, val month: Int) : Screen
     data object Categories : Screen
+    /** Catálogo → Promociones (74): 3x2, combos, % a una categoría, la segunda a %, cupones y por horario. */
+    data object Promotions : Screen
     /** Nueva compra. Desde una factura recibida (2.4b) llega con el RNC, el NCF, la fecha y el ITBIS del suplidor. */
     data class StockEntry(
         val supplierId: Long? = null, val rnc: String = "", val ncf: String = "", val date: Long? = null, val tax: Long? = null, val note: String = "",
@@ -1193,6 +1195,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     fun clearCart() {
         cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
         cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""; callNameTyped = null; cartEnvBack.clear()
+        promoCart.clear()
     }
 
     // ---------- Ventas en espera ----------
@@ -1478,6 +1481,11 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     /** Dirección pública de las reservas (https://reservas.… o https://api…/reservas); vacía sin nube. */
     /** Pantalla para clientes: la compra en vivo y el turno que se mandan a la TV. */
     val tvLive by lazy { TvLive(this) }
+    /**
+     * Promociones en el carrito (74): las aplica la caja sola; el cupón que dijo el cliente. Se crea con la app (no al primer
+     * uso): su estado nacido dentro de un dibujo a medias no le avisaba a la pantalla cuando llegaban las promociones.
+     */
+    val promoCart = PromoCart(this)
 
     var bookingBaseUrl by mutableStateOf("")
     /** Ya se pidió a la nube la llave de los enlaces del taller en esta apertura (ver ensureRepairKey). */

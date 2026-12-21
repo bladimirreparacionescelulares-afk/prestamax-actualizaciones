@@ -1,0 +1,49 @@
+-- Promociones (77): lleva X paga Y, combo a precio fijo, % a una categoría, la segunda a %, cupón y por horario.
+-- kind: XY, COMBO, CATEGORIA, SEGUNDA, CUPON u HORARIO. productIds: "1,2,3" (los que cuentan); items: el combo "id:cantidad;…".
+-- buy/pay: lleva y paga (3x2). pct: el por ciento entero. amount: el precio del combo o lo que rebaja el cupón (centavos).
+-- code: el código del cupón (en mayúsculas). oncePerClient: el cupón se usa una vez por cliente (con nombre). maxUses: veces
+-- en total del cupón (0 = sin límite). maxPerClient / maxPerSale: veces por cliente y por venta (0 = sin límite).
+-- startOn/endOn: "2026-12-31" (vacío = sin fecha). days: bit 0 = lunes … bit 6 = domingo (0 = todos). fromMin/toMin: el
+-- horario en minutos del día (-1 = todo el día). paused: 1 = pausada. status: ACTIVA o BORRADA. Para todas las sucursales.
+CREATE TABLE IF NOT EXISTS promo (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  productIds TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '',
+  categoryId INTEGER,
+  buy INTEGER NOT NULL DEFAULT 0,
+  pay INTEGER NOT NULL DEFAULT 0,
+  pct INTEGER NOT NULL DEFAULT 0,
+  amount INTEGER NOT NULL DEFAULT 0,
+  code TEXT NOT NULL DEFAULT '',
+  oncePerClient INTEGER NOT NULL DEFAULT 0,
+  maxUses INTEGER NOT NULL DEFAULT 0,
+  maxPerClient INTEGER NOT NULL DEFAULT 0,
+  maxPerSale INTEGER NOT NULL DEFAULT 0,
+  startOn TEXT NOT NULL DEFAULT '',
+  endOn TEXT NOT NULL DEFAULT '',
+  days INTEGER NOT NULL DEFAULT 0,
+  fromMin INTEGER NOT NULL DEFAULT -1,
+  toMin INTEGER NOT NULL DEFAULT -1,
+  paused INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ACTIVA',
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Cada vez que una venta usó una promoción: cuánto rebajó y el cliente (para "142 usos", 1 vez por cliente y el máximo).
+CREATE TABLE IF NOT EXISTS promoUse (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  promoId INTEGER NOT NULL,
+  saleId INTEGER NOT NULL,
+  clientId INTEGER,
+  amount INTEGER NOT NULL DEFAULT 0,
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS promoUse_promo ON promoUse(promoId);
+CREATE INDEX IF NOT EXISTS promoUse_sale ON promoUse(saleId);
+-- En cada línea vendida con una promoción: el letrero del ticket ("Promo lleva 3 paga 2", "Combo desayuno", "Cupón X").
+-- Con listPrice, el ticket reimpreso dice eso en vez de "Oferta".
+ALTER TABLE saleItem ADD COLUMN promo TEXT NOT NULL DEFAULT '';

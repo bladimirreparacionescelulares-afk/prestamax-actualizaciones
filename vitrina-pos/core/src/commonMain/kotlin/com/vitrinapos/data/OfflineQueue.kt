@@ -25,7 +25,7 @@ object OfflineQueue {
 
     /** ¿Se puede guardar en el equipo sin conexión y enviarse después? */
     fun allowed(op: Op): Boolean = when (op) {
-        is Op.SaveSettings, is Op.SaveCategory, is Op.DeleteCategory, is Op.SaveProduct, is Op.EnsureCodes, is Op.AddProductCode, is Op.DeleteProduct, is Op.SetProductsTax, is Op.SetProductsDiscount, is Op.SetProductPrices, is Op.SetProductPhotos, is Op.EditProductsBatch,
+        is Op.SaveSettings, is Op.SaveCategory, is Op.DeleteCategory, is Op.SaveProduct, is Op.EnsureCodes, is Op.AddProductCode, is Op.DeleteProduct, is Op.SetProductsTax, is Op.SetProductsDiscount, is Op.PromoOp, is Op.SetProductPrices, is Op.SetProductPhotos, is Op.EditProductsBatch,
         is Op.AdjustStock, is Op.RegisterEntry, is Op.AddUnits, is Op.StockLoss, is Op.ApplyCount,
         is Op.SaveClient, is Op.DeleteClient, is Op.SetClientArchived, is Op.SaveSupplier, is Op.DeleteSupplier,
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.CashCount, is Op.SetExpenseCategory, is Op.ReceiveCreditPayment,

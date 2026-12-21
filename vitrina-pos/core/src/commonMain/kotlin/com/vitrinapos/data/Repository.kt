@@ -109,6 +109,8 @@ data class CartLine(
     val detail: String = "",
     /** Descuento del producto (72): el por ciento con que se rebajó la línea (0 = oferta o sin rebaja; vale con [listPrice]). */
     val listPct: Int = 0,
+    /** Promociones (74): la puso la caja al cobrar (el precio ya va rebajado; ver Promotions.saleLines). Null en el carrito. */
+    val promo: PromoTag? = null,
 ) {
     /** Lo que el cliente se ahorra con la oferta o el descuento en esta línea (0 si no está rebajada o le cambiaron el precio). */
     val offerSaving: Long get() = if (listPrice > price && price > 0) Math.round((listPrice - price) * qty) else 0
@@ -1579,6 +1581,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.HrOp -> HrBook.apply(this@Repository, op, now)
                     is Op.DebtOp -> Debts.apply(this@Repository, op, now)
                     is Op.EnvaseOp -> Envases.apply(this@Repository, op, now)
+                    is Op.PromoOp -> PromoOps.apply(this@Repository, op, now)
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
                     is Op.VoidGovPayment -> {
@@ -3434,6 +3437,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Cambia cada vez que se agrega, se abona o se cierra una deuda (para que las pantallas se actualicen). */
     val debtsVersion: StateFlow<Long> = db.debtQueries.version().asFlow().mapToOne(io).stateIn(scope, SharingStarted.Eagerly, db.debtQueries.version().executeAsOne())
 
+    /** Promociones (74): cambia cada vez que se crea, cambia o usa una promoción (ver PromotionsRepo). */
+    val promosVersion: StateFlow<Long> = db.promoQueries.version().asFlow().mapToOne(io).map { it ?: 0L }.stateIn(scope, SharingStarted.Eagerly, db.promoQueries.version().executeAsOne() ?: 0L)
+
     /** Agrega una deuda; devuelve su id. [first]: la primera cuota (o la fecha, con "Todo en una fecha"). */
     suspend fun saveDebt(
         kind: String, clientId: Long?, clientName: String, principal: Long, since: LocalDate, clientPhone: String = "", reason: String = "",
@@ -4343,6 +4349,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.HrOp -> HrBook.describe(this, op)
             is Op.DebtOp -> Debts.describe(this, op)
             is Op.EnvaseOp -> Envases.describe(this, op)
+            is Op.PromoOp -> PromoOps.describe(this, op)
             is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
             is Op.SaveLot -> db.productQueries.selectById(op.productId).executeAsOneOrNull()?.let { (if (op.id == null) "Agregó un lote" else "Corrigió un lote") to "${it.fullName} · ${op.lot.trim()} · vence ${Lots.monthText(op.expiresAt)} · ${op.qty.fmtQty()} und" }
             is Op.RemoveLot -> db.lotQueries.lotById(op.lotId).executeAsOneOrNull()?.let { l ->
@@ -5801,6 +5808,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (db.branchQueries.selectById(opBranch).executeAsOneOrNull()?.warehouse == 1L)
             throw RuleException("Este equipo está en un almacén: los almacenes guardan mercancía pero no venden. Cámbialo a una sucursal en Trabajo en red.")
         checkSaleRules(op)
+        // Promociones: el cupón se revisa otra vez aquí (una vez por cliente y el máximo de usos).
+        PromoOps.checkSale(this, op)
         // Vender y cobrar en caja: el pedido que se cobra (que siga por cobrar y que se respete la regla de los precios).
         val order = orderForSale(op)
         // Con IMEI, el costo es el de cada unidad (identificación específica).
@@ -5908,6 +5917,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             }
             // Servicios con precio y costo al vender: el detalle que se escribió ("Samsung A15 · 356789…").
             SaleDetail.clean(l.detail).takeIf { it.isNotEmpty() }?.let { db.saleQueries.setItemDetail(it, itemId) }
+            // Promociones: el letrero del ticket ("Promo lleva 3 paga 2").
+            PromoOps.saveItem(this, l, itemId)
             if (l.productId != null && l.trackStock) {
                 consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
@@ -5918,6 +5929,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 db.inventoryQueries.setUnitStatus(UnitStatus.SOLD, saleId, "", op.createdAt, u.id)
             }
         }
+        // Promociones: cuántas veces se usó cada una (y con qué cliente).
+        PromoOps.saveUses(this, op, lines, saleId)
         // Centro de masajes: cada paquete vendido queda en la ficha del cliente con sus sesiones.
         for (l in lines) {
             val p = l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } ?: continue
@@ -6064,6 +6077,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "listPrice" to JsonPrimitive(if (l.listPrice > l.price && l.price > 0) l.listPrice else 0),
                         "detail" to JsonPrimitive(SaleDetail.clean(l.detail)),
                         "listPct" to JsonPrimitive(if (l.listPrice > l.price && l.price > 0 && l.listPct in 1..Offers.MAX_PCT) l.listPct else 0),
+                        "promo" to JsonPrimitive(l.promo?.label.orEmpty().take(80)),
                     )))
                     if (l.productId != null && l.trackStock) {
                         // Los lotes bajan como en la nube: primero el que vence antes, sin los vencidos.

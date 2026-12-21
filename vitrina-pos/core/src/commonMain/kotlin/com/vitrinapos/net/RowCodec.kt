@@ -165,7 +165,7 @@ object RowCodec {
         t("bankRecon", "id" to L, "accountId" to L, "fromAt" to L, "toAt" to L, "bankBalance" to L, "appBalance" to L, "matched" to L,
             "onlyBank" to L, "onlyApp" to L, "rows" to S, "fileName" to S, "userName" to S, "branchId" to L, "createdAt" to L),
         t("saleItem", "id" to L, "saleId" to L, "productId" to L, "name" to S, "code" to S, "qty" to D, "price" to L, "cost" to L, "taxable" to L, "serials" to S, "packQty" to D, "taxRate" to D,
-            "areaId" to L, "listPrice" to L, "detail" to S, "listPct" to L),
+            "areaId" to L, "listPrice" to L, "detail" to S, "listPct" to L, "promo" to S),
         t(
             "quote", "id" to L, "number" to L, "clientId" to L, "clientName" to S, "gross" to L, "discount" to L, "tax" to L, "total" to L,
             "taxIncluded" to L, "validDays" to L, "notes" to S, "status" to S, "saleId" to L, "createdAt" to L, "updatedAt" to L, "userName" to S,
@@ -203,6 +203,11 @@ object RowCodec {
         t("envaseMove", "id" to L, "envaseId" to L, "kind" to S, "qty" to L, "empty" to L, "street" to L, "deposit" to L, "amount" to L, "saleId" to L,
             "clientId" to L, "clientName" to S, "supplierId" to L, "payableId" to L, "credit" to L, "reason" to S, "note" to S, "status" to S, "userName" to S,
             "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        // Promociones (77): las promociones (para todas las sucursales) y cada vez que una venta usó una.
+        t("promo", "id" to L, "name" to S, "kind" to S, "productIds" to S, "items" to S, "categoryId" to L, "buy" to L, "pay" to L, "pct" to L, "amount" to L,
+            "code" to S, "oncePerClient" to L, "maxUses" to L, "maxPerClient" to L, "maxPerSale" to L, "startOn" to S, "endOn" to S, "days" to L,
+            "fromMin" to L, "toMin" to L, "paused" to L, "status" to S, "userName" to S, "createdAt" to L, "updatedAt" to L),
+        t("promoUse", "id" to L, "promoId" to L, "saleId" to L, "clientId" to L, "amount" to L, "branchId" to L, "createdAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,

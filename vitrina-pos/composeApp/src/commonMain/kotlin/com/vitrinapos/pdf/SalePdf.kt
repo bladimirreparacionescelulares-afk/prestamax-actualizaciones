@@ -34,7 +34,7 @@ object SalePdf {
             // Venta por peso: "1.250 lb" en la cantidad.
             val unit = it.productId?.let { id -> units[id] }?.takeIf { u -> com.vitrinapos.data.Scale.isWeight(u) && it.packQty == 1.0 }.orEmpty()
             // Ofertas y descuentos: el precio de antes al lado del nombre ("antes 200.00 · oferta" o "antes 500.00 · descuento 10 %").
-            val offer = if (it.listPrice > it.price && it.price > 0) "  ·  antes ${Money.plain(it.listPrice)} · ${if (it.listPct in 1..100) "descuento ${it.listPct} %" else "oferta"}" else ""
+            val offer = if (it.listPrice > it.price && it.price > 0) "  ·  antes ${Money.plain(it.listPrice)} · ${if (it.promo.isNotBlank()) it.promo.lowercase() else if (it.listPct in 1..100) "descuento ${it.listPct} %" else "oferta"}" else ""
             // Servicios con precio y costo al vender: el detalle ("Samsung A15 · IMEI …4567").
             val detail = com.vitrinapos.data.SaleDetail.mask(it.detail).takeIf { d -> d.isNotBlank() }?.let { d -> "  ·  $d" } ?: ""
             DocPdf.Row(it.code, it.name + offer + detail + if (imei.isNotEmpty()) "  ·  IMEI ${imei.joinToString(", ")}" else "", it.qty, it.price,

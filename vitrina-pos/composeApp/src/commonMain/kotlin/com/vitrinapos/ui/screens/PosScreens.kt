@@ -719,7 +719,9 @@ private fun cartPulse(app: AppState): Float {
 
 @Composable
 private fun CartBar(app: AppState, modifier: Modifier) {
-    val totals = app.repo.totalsFor(app.cart, app.cartDiscount, app.settings)
+    app.promoCart.observe()
+    // Promociones: el total con lo que la caja rebaja sola.
+    val totals = app.repo.totalsFor(app.promoCart.lines(), app.cartDiscount, app.settings)
     // Envases retornables: lo que se cobra lleva el depósito (no es venta).
     val envCat = rememberEnvaseCatalog()
     val envNet = com.vitrinapos.data.Envases.net(app.cartEnvases(envCat))
@@ -773,7 +775,8 @@ private fun CartPanel(app: AppState) {
     val s = app.settings
     var pickClient by remember { mutableStateOf(false) }
     val clients by app.repo.clients.collectAsState()
-    val totals = app.repo.totalsFor(app.cart, app.cartDiscount, s)
+    app.promoCart.observe()
+    val totals = app.repo.totalsFor(app.promoCart.lines(), app.cartDiscount, s)
     // Envases retornables: debajo de cada producto con envase, su depósito (se agrega y se quita con el producto).
     val envCat = rememberEnvaseCatalog()
     val envLines = app.cartEnvaseLines(envCat)
@@ -801,10 +804,13 @@ private fun CartPanel(app: AppState) {
                 }
             }
         }
+        // Promociones: "Le falta 1 Malta…" y el cupón.
+        PromoCartBlock(app, app.promoCart.result, app.promoCart.any)
         Divider()
         TotalsBlock(totals, s.currencySymbol, s.taxName)
         EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
         PointsEarnLine(app, totals.total)
+        PromoSaved(app, app.promoCart.result.saved)
         // Vender y cobrar en caja: la nota para la caja y "Enviar a caja" (en lugar de Cobrar si este equipo no cobra).
         val prepares = app.preparesOrders(s)
         val sends = app.onlySendsOrders(s)
@@ -924,6 +930,8 @@ fun CartLineRow(app: AppState, index: Int, line: CartLine, compact: Boolean = fa
             if (line.serials.isNotEmpty()) Text("IMEI " + line.serials.joinToString(", "), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 3)
             // Servicio con precio y costo al vender: lo que se escribió ("Samsung A15 · 356789…").
             if (line.detail.isNotBlank()) Text(line.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Promociones: "🏷️ Lleva 3, paga 2 · −RD$45.00" o "🥪 Combo desayuno".
+            PromoLineNote(app, index)
             CartPharmaNotes(line.productId)
             PointsLineHint(line.productId)
         }
@@ -1051,7 +1059,8 @@ fun CheckoutScreen() {
     var buyerName by remember(app.cartClient) { mutableStateOf(app.cartClient?.name ?: "") }
     val buyerCheck = com.vitrinapos.fiscal.TaxId.check(buyerId)
     val needsRnc = s.fiscalEnabled && ecfType != com.vitrinapos.fiscal.EcfType.CONSUMO
-    val totals = app.repo.totalsFor(app.cart, app.cartDiscount, s)
+    app.promoCart.observe()
+    val totals = app.repo.totalsFor(app.promoCart.lines(), app.cartDiscount, s)
     // Envases retornables (74): el depósito de los envases y los que trajo el cliente (no es venta: va aparte del total).
     val envCat = rememberEnvaseCatalog()
     val envLines = app.cartEnvaseLines(envCat)
@@ -1161,7 +1170,8 @@ fun CheckoutScreen() {
                     else -> emptyList()
                 }
                 app.repo.recordSale(
-                    app.cart.toList(), app.cartClient, app.cartDiscount, method,
+                    // Promociones: las líneas con lo rebajado (iguales al carrito si no hay).
+                    app.promoCart.lines(), app.cartClient, app.cartDiscount, method,
                     when { single != null -> single.received.coerceAtLeast(single.amount); combined -> 0; credit -> down; else -> received ?: due }, app.cartQuoteId, fiscal,
                     allowNoStock = app.canSellNoStock,
                     dueAt = if (credit) com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), creditDays) + 86_399_000L else null,
@@ -1270,11 +1280,13 @@ fun CheckoutScreen() {
                 }
                 if (envItems.any { it.back > 0 }) { EnvaseBroughtRow(envItems, envCat, s.currencySymbol); Spacer(Modifier.height(6.dp)) }
             }
+            PromoCartBlock(app, app.promoCart.result, app.promoCart.any)
             AppCard {
                 TotalsBlock(totals, s.currencySymbol, s.taxName)
                 EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
                 if (!envOk) Text("Los envases que trajo pasan lo que compra: dale el dinero con \"Devolver envases\".", fontSize = 12.5.sp, color = AppTheme.extra.danger)
                 PointsEarnLine(app, totals.total, points.pay)
+                PromoSaved(app, app.promoCart.result.saved)
                 TextButton(onClick = { discountDialog = true }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (app.cartDiscount > 0) "Cambiar descuento" else "+ Agregar descuento")
                 }
