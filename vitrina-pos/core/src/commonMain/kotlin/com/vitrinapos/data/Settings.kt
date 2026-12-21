@@ -350,15 +350,17 @@ data class AppSettings(
      * como lo dice [ExtraModules.missingDefault]. Con envases creados se ven aunque esté apagado (lo que se usa nunca se esconde).
      */
     val modEnvases: Boolean = true,
-    /** Promociones de supermercado (74): el módulo (de entrada en el colmado, el supermercado y la ferretería). */
+    /** Promociones de supermercado (77): el módulo (de entrada en el colmado, el supermercado y la ferretería). */
     val modPromos: Boolean = true,
-    /** Recetas y producción (77): el módulo (de entrada en el supermercado). */
+    /** Recetas y producción (79): el módulo (de entrada en el supermercado). */
     val modRecipes: Boolean = true,
     /**
      * El tipo de negocio ya se eligió con los módulos de envases, promociones y recetas (al crear el negocio o al cambiar el
      * tipo). Antes de eso (los negocios que ya trabajaban), lo que no está guardado queda apagado: ver [ExtraModules.missingDefault].
      */
     val extraModsSet: Boolean = false,
+    /** Vitrina Pedidos (81): todo lo de "Vender en la app" en JSON (ver [ShopConfig] y [Shop.config]). */
+    val shopConfig: String = "",
 ) {
     val labelPrinter: com.vitrinapos.labels.LabelPrinterConfig
         get() = com.vitrinapos.labels.LabelPrinterConfig(
@@ -601,6 +603,7 @@ data class AppSettings(
         "deliveryFee" to deliveryFee.toString(),
         "deliveryZones" to deliveryZones,
         "deliveryFeeTaxable" to deliveryFeeTaxable.toString(),
+        "shopConfig" to shopConfig,
     )
 
     companion object {
@@ -869,6 +872,7 @@ data class AppSettings(
                 modPromos = b("modPromos", ExtraModules.missingDefault(m["businessType"], ExtraModule.PROMOS, b("extraModsSet", false))),
                 modRecipes = b("modRecipes", ExtraModules.missingDefault(m["businessType"], ExtraModule.RECIPES, b("extraModsSet", false))),
                 extraModsSet = b("extraModsSet", false),
+                shopConfig = m["shopConfig"] ?: d.shopConfig,
             )
         }
     }

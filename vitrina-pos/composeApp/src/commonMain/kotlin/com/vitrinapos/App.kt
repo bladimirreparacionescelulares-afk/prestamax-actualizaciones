@@ -513,6 +513,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Deliveries -> com.vitrinapos.ui.screens.DeliveriesScreen(wide)
         is Screen.DeliveryForm -> com.vitrinapos.ui.screens.DeliveryFormScreen(screen.id)
         is Screen.DeliveryDetail -> com.vitrinapos.ui.screens.DeliveryDetailScreen(screen.id)
+        Screen.ShopSettings -> com.vitrinapos.ui.screens.ShopSettingsScreen(wide)
         Screen.Spa -> SpaScreen()
         Screen.Agenda -> AgendaScreen()
         is Screen.AppointmentForm -> AppointmentFormScreen(screen.id, screen.clientId, screen.packageId, screen.day)

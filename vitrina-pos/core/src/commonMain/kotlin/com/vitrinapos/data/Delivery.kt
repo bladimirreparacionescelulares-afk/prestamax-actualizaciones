@@ -61,9 +61,13 @@ object DeliveryOrigin {
     const val WHATSAPP = "WHATSAPP"
     const val CALL = "LLAMADA"
     const val STORE = "TIENDA"
+    /** Vitrina Pedidos (81): lo pidió el cliente por el enlace del negocio (no se elige al tomar un pedido). */
+    const val APP = "APP"
     val all = listOf(WHATSAPP, CALL, STORE)
-    fun label(o: String) = when (o) { WHATSAPP -> "💬 por WhatsApp"; CALL -> "📞 por llamada"; STORE -> "🏪 en tienda"; else -> "" }
-    fun short(o: String) = when (o) { WHATSAPP -> "WhatsApp"; CALL -> "Llamada"; STORE -> "En tienda"; else -> o }
+    /** Lo que puede traer un pedido guardado (también los de la app). */
+    val valid = all + APP
+    fun label(o: String) = when (o) { WHATSAPP -> "💬 por WhatsApp"; CALL -> "📞 por llamada"; STORE -> "🏪 en tienda"; APP -> "📱 Vitrina Pedidos"; else -> "" }
+    fun short(o: String) = when (o) { WHATSAPP -> "WhatsApp"; CALL -> "Llamada"; STORE -> "En tienda"; APP -> "Vitrina Pedidos"; else -> o }
 }
 
 /** Lo que puede hacer un mensajero (su ficha de usuario). */

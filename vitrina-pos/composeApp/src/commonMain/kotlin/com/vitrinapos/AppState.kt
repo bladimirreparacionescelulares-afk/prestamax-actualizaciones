@@ -183,6 +183,8 @@ sealed interface Screen {
     data object Deliveries : Screen
     data class DeliveryForm(val id: Long? = null) : Screen
     data class DeliveryDetail(val id: Long) : Screen
+    /** Vitrina Pedidos (81): "Vender en la app" (el enlace, el horario, las zonas y las formas de pago). */
+    data object ShopSettings : Screen
     data class SupplierForm(val id: Long? = null) : Screen
     data object Quotes : Screen
     data class QuoteEditor(val id: Long? = null, val clientId: Long? = null) : Screen
@@ -562,6 +564,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> s.modPharma
             Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s)
             Screen.Deliveries, is Screen.DeliveryForm, is Screen.DeliveryDetail -> s.modDelivery
+            Screen.ShopSettings -> s.modDelivery
             else -> true
         }
     }
@@ -1818,6 +1821,8 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         // Pedidos a domicilio (77): quien vende (o prepara pedidos) y quien recibe el efectivo del mensajero en la caja.
         Screen.Deliveries, is Screen.DeliveryDetail -> listOf(Permission.SELL, Permission.ORDER_PREPARE, Permission.CASH)
         is Screen.DeliveryForm -> listOf(Permission.SELL, Permission.ORDER_PREPARE)
+        // Vitrina Pedidos (81): la configuración de la página de pedidos (la ve quien tiene Configuración).
+        Screen.ShopSettings -> listOf(Permission.SETTINGS)
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)

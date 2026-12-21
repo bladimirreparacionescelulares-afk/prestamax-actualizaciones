@@ -1589,6 +1589,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.PromoOp -> PromoOps.apply(this@Repository, op, now)
                     is Op.RecipeOp -> Recipes.apply(this@Repository, op, now)
                     is Op.DeliveryOp -> Delivery.apply(this@Repository, op, now)
+                    is Op.ShopOp -> ShopOps.apply(this@Repository, op, now)
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
                     is Op.VoidGovPayment -> {
@@ -3477,6 +3478,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     suspend fun recipeOp(op: Op.RecipeOp): JsonElement = run(op)
     /** Pedidos a domicilio (80): las operaciones (las arman las funciones de DeliveryRepo). */
     suspend fun deliveryOp(op: Op.DeliveryOp): JsonElement = run(op)
+    /** Vitrina Pedidos (81): las operaciones (las arman las funciones de ShopRepo). */
+    suspend fun shopOp(op: Op.ShopOp): JsonElement = run(op)
 
     /** Pedidos a domicilio (80): la venta del pedido entregado (dentro de la transacción; ver DeliveryRepo). */
     internal fun insertDeliverySale(op: Op.RecordSale): Long = insertSale(op, number = db.saleQueries.nextNumber().executeAsOne())
@@ -4372,6 +4375,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.PromoOp -> PromoOps.describe(this, op)
             is Op.RecipeOp -> Recipes.describe(this, op)
             is Op.DeliveryOp -> Delivery.describe(this, op)
+            is Op.ShopOp -> ShopOps.describe(this, op)
             is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
             is Op.SaveLot -> db.productQueries.selectById(op.productId).executeAsOneOrNull()?.let { (if (op.id == null) "Agregó un lote" else "Corrigió un lote") to "${it.fullName} · ${op.lot.trim()} · vence ${Lots.monthText(op.expiresAt)} · ${op.qty.fmtQty()} und" }
             is Op.RemoveLot -> db.lotQueries.lotById(op.lotId).executeAsOneOrNull()?.let { l ->

@@ -1,0 +1,414 @@
+package com.vitrinapos.server
+
+import com.vitrinapos.data.AppSettings
+import com.vitrinapos.data.Delivery
+import com.vitrinapos.data.DeliveryOrigin
+import com.vitrinapos.data.DeliveryStatus
+import com.vitrinapos.data.MAIN_BRANCH
+import com.vitrinapos.data.Money
+import com.vitrinapos.data.Offers
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.Promotions
+import com.vitrinapos.data.Repository
+import com.vitrinapos.data.Scale
+import com.vitrinapos.data.Shop
+import com.vitrinapos.data.ShopConfig
+import com.vitrinapos.data.ShopItemReq
+import com.vitrinapos.data.Time
+import com.vitrinapos.data.fmtQty
+import com.vitrinapos.data.fullName
+import com.vitrinapos.data.lines
+import com.vitrinapos.data.promoList
+import com.vitrinapos.data.shopOrderByCode
+import com.vitrinapos.data.shopProducts
+import com.vitrinapos.data.shopQuote
+import com.vitrinapos.data.toWeigh
+import com.vitrinapos.data.whatsappNumber
+import com.vitrinapos.net.ErrorBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.request.header
+import io.ktor.server.request.receive
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondFile
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.utils.io.toByteArray
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+// ================= Vitrina Pedidos, fase 1: la página de cada negocio (…/t/<enlace>) =================
+// El cliente ve el catálogo, arma su carrito (calculado aquí con las mismas reglas de la caja), pide sin cuenta y sigue su
+// pedido en …/t/<enlace>/p/<clave>. El pedido entra como un pedido a domicilio (📱 Vitrina Pedidos) y llega a los equipos
+// como cualquier otro cambio.
+
+@Serializable data class PubShopZone(val name: String, val fee: Long, val eta: String)
+@Serializable data class PubShopCat(val id: Long, val name: String)
+@Serializable data class PubShopProduct(
+    val id: Long, val name: String, val price: Long, val regular: Long, val badge: String, val photo: String, val cat: Long?, val unit: String,
+    val weighed: Boolean, val max: Double, val offer: Boolean, val emoji: String,
+)
+@Serializable data class PubShopPromo(val icon: String, val text: String, val productIds: List<Long> = emptyList())
+@Serializable data class PubShop(
+    val slug: String, val name: String, val initials: String, val logo: String, val tagline: String, val address: String, val whatsapp: String,
+    val open: Boolean, val openText: String, val hours: String, val eta: String, val busy: Boolean, val fee: Long, val minimum: Long, val freeFrom: Long,
+    val methods: List<String>, val methodsText: String, val transferInfo: String, val zones: List<PubShopZone>, val categories: List<PubShopCat>,
+    val products: List<PubShopProduct>, val promos: List<PubShopPromo>, val token: String, val currency: String, val taxIncluded: Boolean,
+)
+@Serializable data class PubShopQuoteReq(val items: List<ShopItemReq>, val zone: String = "")
+@Serializable data class PubShopLine(
+    val id: Long, val name: String, val qty: Double, val unit: String, val weighed: Boolean, val price: Long, val regular: Long, val amount: Long,
+    val saving: Long, val label: String,
+)
+@Serializable data class PubShopQuote(
+    val lines: List<PubShopLine>, val products: Long, val savings: Long, val fee: Long, val freeShipping: Boolean, val taxAdded: Long, val total: Long,
+    val approx: Boolean, val missing: List<String>, val shortOfMinimum: Long, val eta: String, val zone: String,
+)
+@Serializable data class PubShopOrderReq(
+    val items: List<ShopItemReq>, val zone: String = "", val name: String, val phone: String, val address: String, val reference: String = "",
+    val lat: Double? = null, val lng: Double? = null, val pay: String = Shop.PAY_CASH, val changeFor: Long = 0, val ifMissing: String = Shop.SWAP,
+    val note: String = "", val rnc: String = "", val rncName: String = "", val photo: String = "", val website: String = "", val token: String = "",
+)
+@Serializable data class PubShopPlaced(val code: String, val number: Long, val path: String)
+@Serializable data class PubShopPhoto(val name: String)
+@Serializable data class PubShopStep(val title: String, val detail: String, val state: String)
+@Serializable data class PubShopOrder(
+    val code: String, val number: Long, val slug: String, val business: String, val whatsapp: String, val currency: String, val status: String,
+    val emoji: String, val title: String, val subtitle: String, val firstName: String, val steps: List<PubShopStep>, val courier: String,
+    val courierNote: String, val where: String, val lines: List<PubShopLine>, val fee: Long, val zone: String, val total: Long, val approx: Boolean,
+    val totalLabel: String, val pay: String, val ifMissing: String, val reason: String, val done: Boolean,
+)
+
+class Tienda(private val s: VitrinaServer) {
+    /** Pedidos nuevos: pocos por hora por dirección y por teléfono (una persona no hace diez). */
+    private val placeLimit = RateLimiter(6, 3_600_000)
+    private val phoneLimit = RateLimiter(4, 3_600_000)
+    private val photoLimit = RateLimiter(10, 3_600_000)
+    private val quoteLimit = RateLimiter(60)
+    private val random = SecureRandom()
+
+    private class Biz(val id: Long, val name: String, val repo: Repository, val settings: AppSettings, val cfg: ShopConfig)
+
+    /** [taking] = para ver el catálogo y pedir; para seguir un pedido basta con el enlace. */
+    private fun biz(slug: String, taking: Boolean = true): Biz {
+        val clean = slug.trim().lowercase()
+        val id = s.control.bookingBusiness(clean) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
+        val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
+        val repo = s.tenants.repo(id)
+        val st = repo.currentSettings()
+        val cfg = Shop.config(st)
+        if (taking) {
+            val state = PlanState.valueOf(s.entitlements(id).state)
+            if (b.suspended || state == PlanState.SUSPENDED || state == PlanState.READ_ONLY || !cfg.on || !st.modDelivery || st.bookingSlug != clean)
+                throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo pedidos por la app ahora")
+        } else if (st.bookingSlug != clean) throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
+        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, cfg)
+    }
+
+    private fun limit(call: ApplicationCall, l: RateLimiter, key: String) {
+        if (!l.allow("$key:" + call.ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un momento.")
+    }
+
+    // ---------- Ficha contra robots: se da con la página y se pide al pedir (ni muy rápido ni muy viejo) ----------
+
+    private fun sign(text: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(s.config.tokenSecret, "HmacSHA256"))
+        return mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+    }
+
+    fun token(slug: String, now: Long = System.currentTimeMillis()) = "$now.${sign("tienda|$slug|$now")}"
+
+    private fun checkToken(slug: String, token: String, now: Long = System.currentTimeMillis()) {
+        val at = token.substringBefore('.').toLongOrNull()
+        val ok = at != null && Secure.same(token.substringAfter('.'), sign("tienda|$slug|$at")) && now - at in 3_000..12 * 3_600_000L
+        if (!ok) throw ApiError(HttpStatusCode.BadRequest, "La página se quedó abierta mucho tiempo. Recárgala e inténtalo otra vez.")
+    }
+
+    // ---------- El catálogo ----------
+
+    /** El catálogo de cada negocio se guarda un momento (un súper con miles de productos no se lee en cada visita). */
+    private class Cached(val seq: Long, val at: Long, val products: List<PubShopProduct>, val cats: List<PubShopCat>, val promos: List<PubShopPromo>, val photos: Set<String>)
+    private val cache = ConcurrentHashMap<Long, Cached>()
+
+    private suspend fun catalog(b: Biz): Cached {
+        val seq = b.repo.maxSeq()
+        val now = System.currentTimeMillis()
+        cache[b.id]?.takeIf { it.seq == seq && now - it.at < 60_000 }?.let { return it }
+        val t = Time.now()
+        val sym = b.settings.currencySymbol
+        val list = b.repo.shopProducts().take(MAX_PRODUCTS)
+        val promos = b.repo.promoList().filter { it.kind != Promotions.COUPON && Promotions.activeNow(it, t) }
+        val inPromo = HashMap<Long, String>()
+        promos.forEach { p ->
+            val tag = when (p.kind) {
+                Promotions.XY -> "${p.d.buy}x${p.d.pay}"; Promotions.SECOND -> "2da −${p.d.pct}%"; Promotions.COMBO -> "Combo"; else -> "−${p.d.pct}%"
+            }
+            val ids = p.d.productIds + p.d.items.map { it.productId } + (if (p.kind == Promotions.CATEGORY || (p.kind == Promotions.HOURS && p.d.productIds.isEmpty()))
+                list.filter { it.categoryId != null && it.categoryId == p.d.categoryId }.map { it.id } else emptyList())
+            ids.forEach { inPromo.putIfAbsent(it, tag) }
+        }
+        val photos = HashSet<String>()
+        val products = list.map { p ->
+            val photo = p.imagePath?.let { b.repo.imageFile(it) }?.takeIf { it.isFile }?.name.orEmpty()
+            if (photo.isNotEmpty()) photos += photo
+            val price = Offers.effectivePrice(p, t)
+            val badge = inPromo[p.id] ?: when {
+                Offers.offerActive(p, t) -> "OFERTA"
+                Offers.discountActive(p, t) -> "−${p.discountPct} %"
+                else -> ""
+            }
+            PubShopProduct(p.id, p.fullName.take(70), price, p.price, badge.take(12), if (photo.isEmpty()) "" else "${photoPath(b)}/$photo", p.categoryId, p.unit,
+                Shop.weighed(p), Shop.maxQty(p), price < p.price || p.id in inPromo, com.vitrinapos.data.CustomerTv.emojiFor(p.fullName).ifEmpty { "🛍️" })
+        }
+        val catNames = b.repo.db.categoryQueries.selectAll().executeAsList().associate { it.id to it.name }
+        val cats = products.mapNotNull { it.cat }.distinct().mapNotNull { id -> catNames[id]?.let { PubShopCat(id, it) } }.sortedBy { it.name.lowercase() }
+        val shownIds = products.map { it.id }.toSet()
+        val banners = promos.map { p ->
+            val text = when (p.kind) {
+                Promotions.XY, Promotions.SECOND -> {
+                    val names = p.d.productIds.mapNotNull { id -> list.firstOrNull { it.id == id }?.fullName }.take(2).joinToString(" y ")
+                    (if (names.isNotBlank()) "$names: " else "") + Promotions.label(p.d).replaceFirstChar { it.lowercase() }
+                }
+                Promotions.COMBO -> "${Promotions.shortName(p.name)} ${Money.whole(p.d.amount, sym)}"
+                else -> Promotions.shortName(p.name).ifBlank { "−${p.d.pct} %" } + (if (p.d.fromMin >= 0) " (${Promotions.hoursText(p.d.fromMin, p.d.toMin)})" else "")
+            }
+            PubShopPromo(Promotions.icon(p.kind, p.name), text.take(80), (p.d.productIds + p.d.items.map { it.productId }).filter { it in shownIds })
+        }.take(6)
+        b.settings.logoPath?.let { b.repo.imageFile(it) }?.takeIf { it.isFile }?.let { photos += it.name }
+        return Cached(seq, now, products, cats, banners, photos).also { cache[b.id] = it }
+    }
+
+    private fun photoPath(b: Biz) = "/v1/tienda/${b.settings.bookingSlug}/foto"
+
+    suspend fun info(slug: String): PubShop {
+        val b = biz(slug)
+        val st = b.settings
+        val c = b.cfg
+        val now = Time.now()
+        val cat = catalog(b)
+        val zones = Delivery.zones(st.deliveryZones).map { PubShopZone(it.name, it.fee, Shop.eta(c, it.name)) }
+        val logo = st.logoPath?.let { b.repo.imageFile(it) }?.takeIf { it.isFile }?.let { "${photoPath(b)}/${it.name}" }.orEmpty()
+        return PubShop(
+            st.bookingSlug, b.name, b.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }, logo,
+            st.businessTagline, st.address, whatsappNumber(st.phone, st.whatsappCountry) ?: "", Shop.openNow(c, now), Shop.openText(c, now),
+            Shop.hoursSummary(c), Shop.eta(c, ""), c.busy, if (zones.isEmpty()) st.deliveryFee else zones.minOf { it.fee }, c.minimum, c.freeFrom,
+            Shop.methods(c), Shop.methodsText(c), if (c.transfer) c.transferInfo else "", zones, cat.cats, cat.products, cat.promos, token(st.bookingSlug),
+            st.currencySymbol, st.pricesIncludeTax,
+        )
+    }
+
+    private fun quoteOut(b: Biz, items: List<ShopItemReq>, zone: String): PubShopQuote {
+        val zones = Delivery.zones(b.settings.deliveryZones)
+        val z = zones.firstOrNull { it.name.equals(zone.trim(), true) }?.name ?: ""
+        val q = b.repo.shopQuote(items.take(100), z)
+        return PubShopQuote(
+            q.lines.map { PubShopLine(it.productId, it.name, it.qty, it.unit, it.weighed, it.price, it.regular, it.amount, it.saving, it.label) },
+            q.products, q.savings, q.fee, q.freeShipping, q.taxAdded, q.total, q.approx, q.missing, q.shortOfMinimum, Shop.eta(b.cfg, z), z,
+        )
+    }
+
+    fun quote(call: ApplicationCall, slug: String, r: PubShopQuoteReq): PubShopQuote {
+        val b = biz(slug)
+        limit(call, quoteLimit, "cotizar:${b.id}")
+        return quoteOut(b, r.items, r.zone)
+    }
+
+    // ---------- La foto del comprobante de la transferencia ----------
+
+    suspend fun uploadPhoto(call: ApplicationCall, slug: String): PubShopPhoto {
+        val b = biz(slug)
+        if (!b.cfg.transfer) throw ApiError(HttpStatusCode.BadRequest, "Este negocio no recibe transferencias por la app")
+        limit(call, photoLimit, "comprobante:${b.id}")
+        val size = call.request.header("Content-Length")?.toLongOrNull() ?: throw ApiError(HttpStatusCode.LengthRequired, "Falta el tamaño de la foto")
+        if (size > MAX_PHOTO) throw ApiError(HttpStatusCode.PayloadTooLarge, "La foto pesa demasiado (máximo 3 MB)")
+        val bytes = call.receiveChannel().toByteArray()
+        if (bytes.size > MAX_PHOTO || bytes.size < 100) throw ApiError(HttpStatusCode.BadRequest, "Esa foto no se pudo leer")
+        val ext = when {
+            bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "jpg"
+            bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() -> "png"
+            String(bytes, 0, 4) == "RIFF" && String(bytes, 8, 4) == "WEBP" -> "webp"
+            else -> throw ApiError(HttpStatusCode.UnsupportedMediaType, "Sube una foto (JPG, PNG o WebP) del comprobante")
+        }
+        val name = "tp_" + UUID.randomUUID().toString().replace("-", "").take(20) + "." + ext
+        s.savePhoto(b.id, b.repo.imagesDir.apply { mkdirs() }, name, bytes)
+        return PubShopPhoto(name)
+    }
+
+    // ---------- El pedido ----------
+
+    fun place(call: ApplicationCall, slug: String, r: PubShopOrderReq): PubShopPlaced {
+        val b = biz(slug)
+        // Campo escondido que solo llenan los robots.
+        if (r.website.isNotBlank()) throw ApiError(HttpStatusCode.BadRequest, "No se pudo hacer el pedido")
+        checkToken(b.settings.bookingSlug, r.token)
+        limit(call, placeLimit, "pedido:${b.id}")
+        val key = Shop.phoneKey(r.phone)
+        if (key.length >= 7 && !phoneLimit.allow("tel:${b.id}:$key")) throw ApiError(HttpStatusCode.TooManyRequests, "Hiciste muchos pedidos seguidos con este número. Espera un rato o escríbele al negocio por WhatsApp.")
+        val photo = r.photo.trim()
+        if (photo.isNotEmpty() && (!PHOTO_NAME.matches(photo) || !File(b.repo.imagesDir, photo).isFile)) throw ApiError(HttpStatusCode.BadRequest, "Vuelve a subir la foto del comprobante")
+        val map = if (r.lat != null && r.lng != null && r.lat in -90.0..90.0 && r.lng in -180.0..180.0) Delivery.whereUrl(r.lat, r.lng) else ""
+        val code = Shop.newCode { random.nextInt(it) }
+        val op = Op.PlaceShopOrder(code, r.items.take(80), r.name, r.phone, r.address, r.reference, map, r.zone, r.pay, r.changeFor, r.ifMissing, r.note,
+            r.rnc, r.rncName, photo)
+        val (result, _) = b.repo.applyLocalOnce(op, Shop.BY, Shop.BY, MAIN_BRANCH, opId = "tienda-$code")
+        val id = result.toString().trim('"').toLong()
+        val d = b.repo.db.deliveryQueries.byId(id).executeAsOne()
+        return PubShopPlaced(code, d.number, "/t/${b.settings.bookingSlug}/p/$code")
+    }
+
+    /** El seguimiento del pedido: solo el primer nombre, nada más personal. */
+    fun status(slug: String, code: String): PubShopOrder {
+        val b = biz(slug, taking = false)
+        if (!Shop.validCode(code)) throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pedido")
+        val o = b.repo.shopOrderByCode(code) ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pedido")
+        val d = b.repo.db.deliveryQueries.byId(o.deliveryId).executeAsOneOrNull()?.takeIf { it.origin == DeliveryOrigin.APP }
+            ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pedido")
+        val st = b.settings
+        val sym = st.currencySymbol
+        val now = Time.now()
+        val lines = d.lines()
+        val pending = d.toWeigh().toSet()
+        val products = lines.mapNotNull { it.productId }.distinct().mapNotNull { b.repo.db.productQueries.selectById(it).executeAsOneOrNull() }.associateBy { it.id }
+        val weighedNames = lines.filterIndexed { i, l -> i !in pending && l.productId?.let { products[it] }?.let { Scale.isWeight(it.unit) } == true }
+        val anyWeighed = lines.any { l -> l.productId?.let { products[it] }?.let { Scale.isWeight(it.unit) } == true }
+        fun t(ms: Long?) = ms?.let { Time.time(it) }.orEmpty()
+        val courier = d.courierName.trim().substringBefore(' ')
+        // Si lo empezaron a preparar sin "Aceptar" (otro equipo), cuenta como aceptado.
+        val accepted = o.acceptedAt ?: d.preparedAt.takeIf { d.status != DeliveryStatus.NEW }
+        val prepDetail = listOfNotNull(t(d.preparedAt ?: accepted).ifBlank { null },
+            weighedNames.take(2).joinToString(" · ") { l -> "${Shop.firstName(l.name).lowercase()} pesó ${l.qty.fmtQty()} ${products[l.productId]?.unit.orEmpty()}".trim() }.ifBlank { null })
+            .joinToString(" · ")
+        fun step(title: String, detail: String, state: String) = PubShopStep(title, detail, state)
+        val (emoji, title, sub) = when (d.status) {
+            DeliveryStatus.NEW -> Triple("⏳", "¡Recibimos tu pedido!", "Esperando que ${b.name} lo confirme")
+            DeliveryStatus.PREP -> Triple("🧺", "Preparando tu pedido", "Llega en unos ${o.eta.ifBlank { Shop.eta(b.cfg, d.zone) }.replace("–", " a ")}")
+            DeliveryStatus.OUT -> {
+                val max = Shop.etaRange(o.eta)?.second ?: 60
+                val left = (((accepted ?: d.createdAt) + max * 60_000L - now) / 60_000).toInt()
+                Triple("🛵", "¡Va en camino!", if (left > 3) "Llega en unos $left minutos" else "Ya casi llega")
+            }
+            DeliveryStatus.DONE -> Triple("✅", "¡Entregado!", "Gracias por tu compra en ${b.name}")
+            DeliveryStatus.BACK -> Triple("↩️", "No te pudimos entregar", "${d.returnReason.ifBlank { "No te encontramos" }}. Escríbele al negocio por WhatsApp.")
+            else -> Triple("❌", if (o.rejectReason.isNotBlank()) "${b.name} no pudo tomar tu pedido" else "Pedido anulado", o.rejectReason.ifBlank { d.returnReason })
+        }
+        val k = when (d.status) { DeliveryStatus.NEW -> 0; DeliveryStatus.PREP -> 1; DeliveryStatus.OUT, DeliveryStatus.BACK -> 2; DeliveryStatus.DONE -> 4; else -> -1 }
+        fun state(i: Int) = when { k < 0 -> "off"; i < k -> "ok"; i == k -> "now"; else -> "todo" }
+        val steps = listOf(
+            step("Recibido", if (accepted != null) "${t(accepted)} · el negocio lo aceptó" else "${t(d.createdAt)} · esperando que lo confirme", if (k == 0) "now" else state(0)),
+            step("Preparando", if (k >= 1) prepDetail else "", state(1)),
+            step("En camino", if (k >= 2) listOfNotNull(t(d.outAt).ifBlank { null }, courier.ifBlank { null }?.let { "con $it" }).joinToString(" · ") else "", state(2)),
+            step("Entregado", if (k == 4) t(d.deliveredAt) else "", if (k == 4) "ok" else state(3)),
+        )
+        val where = if (d.status == DeliveryStatus.OUT) d.lat?.let { la -> d.lng?.let { lo -> Delivery.whereUrl(la, lo) } }.orEmpty() else ""
+        val change = if (d.pay == com.vitrinapos.data.DeliveryPay.CASH) Delivery.changeToCarry(d.changeFor, d.total).takeIf { it > 0 }?.let { "Lleva tu cambio de ${Money.whole(d.changeFor, sym)}" } else null
+        val outLines = lines.mapIndexed { i, l ->
+            val amount = Math.round(l.qty * l.price)
+            PubShopLine(l.productId ?: 0, l.name, l.qty, l.productId?.let { products[it]?.unit }.orEmpty(), i in pending, l.price, maxOf(l.listPrice, l.price), amount, l.offerSaving, "")
+        }
+        return PubShopOrder(
+            o.code, d.number, st.bookingSlug, b.name, whatsappNumber(st.phone, st.whatsappCountry) ?: "", sym, d.status, emoji, title, sub, Shop.firstName(d.clientName),
+            steps, if (d.status == DeliveryStatus.OUT || d.status == DeliveryStatus.DONE) courier else "", change ?: "", where, outLines, d.fee, d.zone, d.total,
+            pending.isNotEmpty(), if (pending.isNotEmpty()) "Total aprox." else if (anyWeighed) "Total final (ya pesado)" else "Total", Shop.payLabel(o.payMethod),
+            Shop.ifMissingLabel(o.ifMissing), o.rejectReason, d.status !in DeliveryStatus.open,
+        )
+    }
+
+    /** Las fotos de los productos que se ven y el logo (ninguna otra). */
+    suspend fun photo(slug: String, name: String): File {
+        val b = biz(slug)
+        if (!PHOTO_FILE.matches(name) || name !in catalog(b).photos) throw ApiError(HttpStatusCode.NotFound, "No existe")
+        return b.repo.imageFile(name)?.takeIf { it.isFile } ?: throw ApiError(HttpStatusCode.NotFound, "No existe")
+    }
+
+    // ---------- La página ----------
+
+    fun page(): String = javaClass.getResource("/tienda/index.html")?.readText() ?: "<h1>Vitrina Pedidos</h1>"
+    fun file(name: String): Pair<ByteArray, ContentType>? = when (name) {
+        "app.js" -> res("app.js")?.let { it to ContentType.Application.JavaScript }
+        "app.css" -> res("app.css")?.let { it to ContentType.Text.CSS }
+        "icon-192.png" -> javaClass.getResource("/panel/icon-192.png")?.readBytes()?.let { it to ContentType.Image.PNG }
+        "icon-512.png" -> javaClass.getResource("/panel/icon-512.png")?.readBytes()?.let { it to ContentType.Image.PNG }
+        else -> null
+    }
+    private fun res(n: String) = javaClass.getResource("/tienda/$n")?.readBytes()
+
+    /** El manifiesto para "Agregar a la pantalla de inicio" (abre la página de ese negocio). */
+    fun manifest(slug: String): String {
+        val b = runCatching { biz(slug, taking = false) }.getOrNull()
+        val name = (b?.name ?: "Vitrina Pedidos").replace("\"", "'").take(40)
+        val clean = slug.lowercase().filter { it.isLetterOrDigit() || it == '-' }
+        return """{"name":"$name","short_name":"${name.take(12)}","start_url":"/t/$clean","scope":"/t/$clean","display":"standalone","background_color":"#f5f7f6","theme_color":"#11796a","lang":"es-DO",""" +
+            """"icons":[{"src":"/tienda-app/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/tienda-app/icon-512.png","sizes":"512x512","type":"image/png"}]}"""
+    }
+
+    companion object {
+        const val MAX_PRODUCTS = 3000
+        const val MAX_PHOTO = 3L * 1024 * 1024
+        private val PHOTO_NAME = Regex("tp_[a-f0-9]{20}\\.(jpg|png|webp)")
+        private val PHOTO_FILE = Regex("[A-Za-z0-9_.-]{1,80}")
+    }
+}
+
+private suspend fun ApplicationCall.shopPage(text: String, type: ContentType) {
+    // Geolocalización: solo la página (para "Usar mi ubicación"); blob: para ver la foto del comprobante antes de subirla.
+    response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    response.headers.append("X-Content-Type-Options", "nosniff")
+    response.headers.append("Referrer-Policy", "no-referrer")
+    response.headers.append("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
+    response.headers.append("Cache-Control", if (type == ContentType.Text.Html) "no-store" else "public, max-age=600")
+    respondText(text, type)
+}
+
+/** La página (en cualquier dominio: api.…/t/<enlace> y reservas.…/t/<enlace>). */
+fun Route.tiendaRoutes(t: Tienda) {
+    get("/tienda-app/{archivo}") {
+        val (bytes, type) = t.file(call.parameters["archivo"].orEmpty()) ?: return@get call.respond(HttpStatusCode.NotFound, ErrorBody(error = "No existe"))
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.response.headers.append("Cache-Control", "public, max-age=600")
+        call.respondBytes(bytes, type)
+    }
+    get("/t/{slug}/manifest.webmanifest") {
+        call.response.headers.append("Cache-Control", "public, max-age=600")
+        call.respondText(t.manifest(call.parameters["slug"].orEmpty()), ContentType("application", "manifest+json"))
+    }
+    for (path in listOf("/t/{slug}", "/t/{slug}/", "/t/{slug}/p/{code}", "/t/{slug}/privacidad", "/t/{slug}/terminos", "/t/{slug}/ayuda"))
+        get(path) { call.shopPage(t.page(), ContentType.Text.Html) }
+}
+
+/** Lo que pide la página (dentro de /v1). */
+fun Route.tiendaApi(t: Tienda) {
+    val limit = RateLimiter(120)
+    suspend fun ApplicationCall.guard() {
+        if (!limit.allow("tienda:" + ip())) throw ApiError(HttpStatusCode.TooManyRequests, "Demasiados intentos. Espera un momento.")
+    }
+    get("/tienda/{slug}/datos") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(t.info(call.parameters["slug"]!!))
+    }
+    post("/tienda/{slug}/cotizar") { call.guard(); call.respond(t.quote(call, call.parameters["slug"]!!, call.receive<PubShopQuoteReq>())) }
+    post("/tienda/{slug}/comprobante") { call.guard(); call.respond(t.uploadPhoto(call, call.parameters["slug"]!!)) }
+    post("/tienda/{slug}/pedido") { call.guard(); call.respond(t.place(call, call.parameters["slug"]!!, call.receive<PubShopOrderReq>())) }
+    get("/tienda/{slug}/p/{code}") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(t.status(call.parameters["slug"]!!, call.parameters["code"]!!))
+    }
+    get("/tienda/{slug}/foto/{nombre}") {
+        val f = t.photo(call.parameters["slug"]!!, call.parameters["nombre"].orEmpty())
+        call.response.headers.append("Cache-Control", "public, max-age=3600")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.respondFile(f)
+    }
+}

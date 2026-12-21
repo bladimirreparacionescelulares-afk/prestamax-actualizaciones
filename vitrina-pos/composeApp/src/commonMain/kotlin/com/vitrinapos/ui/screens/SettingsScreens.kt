@@ -155,6 +155,8 @@ fun MoreScreen() {
         if (hasBatch) add(MoreItem(Icons.Rounded.BakeryDining, "Producción", "Lo producido hoy y producir por tandas", Screen.Production()))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
         if (s.modDelivery) add(MoreItem(Icons.Rounded.DeliveryDining, "Pedidos a domicilio", "WhatsApp, mensajeros y su cuadre", Screen.Deliveries))
+        // Vitrina Pedidos (81): el enlace para que los clientes pidan desde su celular.
+        if (s.modDelivery) add(MoreItem(Icons.Rounded.DeliveryDining, "Vender en la app", "Tu enlace y tu QR: los clientes piden desde su celular", Screen.ShopSettings))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.MenuBook, "Libro de controlados", "Recetas de psicotrópicos y estupefacientes", Screen.ControlledBook))

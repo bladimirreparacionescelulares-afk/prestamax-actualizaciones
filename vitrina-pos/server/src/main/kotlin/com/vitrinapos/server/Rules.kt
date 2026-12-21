@@ -165,6 +165,8 @@ object Rules {
         is Op.RecipeOp -> null
         // Pedidos a domicilio (80): son ventas (se cobran como en Vender), en todos los planes.
         is Op.DeliveryOp -> null
+        // Vitrina Pedidos (81): pedidos a domicilio que llegan por el enlace del negocio (en todos los planes, como el domicilio).
+        is Op.ShopOp -> null
         // Puntos para clientes (75): como el saldo a favor, en todos los planes (se ganan y se usan al vender).
         is Op.AdjustPoints -> null
         // Promociones de supermercado (77): con las ventas (en todos los planes), como las ofertas y descuentos.

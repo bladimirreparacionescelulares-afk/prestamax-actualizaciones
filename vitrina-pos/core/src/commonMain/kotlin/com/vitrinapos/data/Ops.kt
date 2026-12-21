@@ -1377,6 +1377,43 @@ sealed class Op {
         val shareLocation: Boolean = false, override val userId: Long? = null, override val user: String = "",
     ) : DeliveryOp()
 
+    // ---------- Vitrina Pedidos (81) ----------
+
+    /** Vitrina Pedidos: el pedido que hace el cliente por el enlace del negocio y lo que hace la tienda con él (ver ShopRepo). */
+    @Serializable
+    sealed class ShopOp : Op() {
+        abstract val user: String
+    }
+
+    /**
+     * Un pedido de la página del negocio (lo aplica la nube; nunca lo manda un equipo). Los precios, las promociones y el
+     * envío se calculan aquí otra vez (Shop.quote): la página solo dice qué y cuánto. [pay]: EFECTIVO, TARJETA o
+     * TRANSFERENCIA (con [payPhoto]). Devuelve el id del pedido a domicilio.
+     */
+    @Serializable @SerialName("shopPlace")
+    data class PlaceShopOrder(
+        val code: String, val items: List<ShopItemReq>, val name: String, val phone: String, val address: String, val reference: String = "",
+        val mapLink: String = "", val zone: String = "", val pay: String = Shop.PAY_CASH, val changeFor: Long = 0, val ifMissing: String = Shop.SWAP,
+        val note: String = "", val rnc: String = "", val rncName: String = "", val payPhoto: String = "", val customerId: Long? = null,
+        override val user: String = Shop.BY, val at: Long? = null,
+    ) : ShopOp()
+
+    /** "Aceptar · 40–60 min": pasa a Preparando y el cliente lo ve en su enlace. */
+    @Serializable @SerialName("shopAccept")
+    data class AcceptShopOrder(val deliveryId: Long, val eta: String, override val user: String = "", val at: Long? = null) : ShopOp()
+
+    /** "Rechazar…": el pedido se anula y el cliente ve el motivo. */
+    @Serializable @SerialName("shopReject")
+    data class RejectShopOrder(val deliveryId: Long, val reason: String, override val user: String = "", val at: Long? = null) : ShopOp()
+
+    /** "Bloquear este cliente" (o desbloquearlo): ese teléfono ya no puede pedir por la app. */
+    @Serializable @SerialName("shopBlock")
+    data class BlockShopPhone(val phone: String, val blocked: Boolean, val name: String = "", val reason: String = "", override val user: String = "") : ShopOp()
+
+    /** "En la app" de unos productos (sí o no). */
+    @Serializable @SerialName("shopItems")
+    data class SetShopItems(val productIds: List<Long>, val shown: Boolean, override val user: String = "") : ShopOp()
+
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 
     /** Una ARS con la que trabaja el negocio (nueva o cambiada). Devuelve su id. */

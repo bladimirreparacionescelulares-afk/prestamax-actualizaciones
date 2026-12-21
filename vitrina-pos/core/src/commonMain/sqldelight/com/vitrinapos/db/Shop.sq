@@ -1,0 +1,107 @@
+-- Vitrina Pedidos (81): lo que trae el pedido que hizo el cliente por el enlace del negocio (el pedido es un pedido a
+-- domicilio más: deliveryId). code: el número y la clave del enlace de seguimiento ("58-K7Q2M9XA"). customerId: la cuenta
+-- del cliente (fase 2; null en la fase 1). phoneKey: los últimos 10 dígitos del teléfono (para los límites y el bloqueo).
+-- payMethod: EFECTIVO, TARJETA o TRANSFERENCIA (como lo eligió); payPhoto: la foto del comprobante de la transferencia.
+-- ifMissing: "Si algo no hay…" (CAMBIAR, LLAMAR o QUITAR). rnc / rncName: pidió factura con RNC (crédito fiscal; se hace
+-- en la tienda). eta: el tiempo que se le dijo ("40–60 min"). acceptedAt / acceptedBy: lo aceptó la tienda (o solo).
+-- rejectReason: por qué no se pudo tomar (lo ve el cliente). savings: lo que se ahorró con ofertas y promociones.
+CREATE TABLE shopOrder (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deliveryId INTEGER NOT NULL UNIQUE,
+  code TEXT NOT NULL DEFAULT '',
+  customerId INTEGER,
+  phoneKey TEXT NOT NULL DEFAULT '',
+  payMethod TEXT NOT NULL DEFAULT '',
+  payPhoto TEXT NOT NULL DEFAULT '',
+  ifMissing TEXT NOT NULL DEFAULT '',
+  rnc TEXT NOT NULL DEFAULT '',
+  rncName TEXT NOT NULL DEFAULT '',
+  eta TEXT NOT NULL DEFAULT '',
+  acceptedAt INTEGER,
+  acceptedBy TEXT NOT NULL DEFAULT '',
+  rejectReason TEXT NOT NULL DEFAULT '',
+  savings INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX shopOrder_code ON shopOrder(code);
+CREATE INDEX shopOrder_phone ON shopOrder(phoneKey);
+
+-- "En la app" de cada producto (id = el producto): shown = 1 sale (con "Solo los que yo marque"), 0 = no sale nunca.
+CREATE TABLE shopItem (
+  id INTEGER PRIMARY KEY,
+  shown INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+-- Los teléfonos que el negocio bloqueó ("Bloquear este cliente"): no pueden pedir por la app. active = 0: desbloqueado.
+CREATE TABLE shopBlock (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phoneKey TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  userName TEXT NOT NULL DEFAULT '',
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX shopBlock_phone ON shopBlock(phoneKey);
+
+insertOrder:
+INSERT INTO shopOrder(deliveryId, code, customerId, phoneKey, payMethod, payPhoto, ifMissing, rnc, rncName, eta, savings, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+setAccepted:
+UPDATE shopOrder SET acceptedAt = ?, acceptedBy = ?, eta = ?, updatedAt = ? WHERE deliveryId = ?;
+
+setRejected:
+UPDATE shopOrder SET rejectReason = ?, updatedAt = ? WHERE deliveryId = ?;
+
+orderByCode:
+SELECT * FROM shopOrder WHERE code = ?;
+
+orderOf:
+SELECT * FROM shopOrder WHERE deliveryId = ?;
+
+-- Los pedidos por la app de un teléfono, con su estado (para el límite de los nuevos y "3er pedido").
+ofPhone:
+SELECT d.id, d.status, d.pay, d.createdAt FROM shopOrder o JOIN delivery d ON d.id = o.deliveryId WHERE o.phoneKey = ? ORDER BY d.createdAt;
+
+-- Los teléfonos que ya recibieron (y pagaron) un pedido a domicilio de cualquier forma: no son "nuevos".
+deliveredToPhone:
+SELECT COUNT(*) FROM delivery WHERE status = 'ENTREGADO' AND phone <> '' AND substr(replace(replace(replace(replace(replace(phone, '-', ''), ' ', ''), '(', ''), ')', ''), '+', ''), -10) = ?;
+
+itemsAll:
+SELECT * FROM shopItem;
+
+itemOf:
+SELECT * FROM shopItem WHERE id = ?;
+
+itemInsert:
+INSERT INTO shopItem(id, shown, createdAt, updatedAt) VALUES (?, ?, ?, ?);
+
+itemUpdate:
+UPDATE shopItem SET shown = ?, updatedAt = ? WHERE id = ?;
+
+blockedOf:
+SELECT * FROM shopBlock WHERE phoneKey = ? AND active = 1 LIMIT 1;
+
+blockOf:
+SELECT * FROM shopBlock WHERE phoneKey = ? LIMIT 1;
+
+blocksActive:
+SELECT * FROM shopBlock WHERE active = 1 ORDER BY createdAt DESC;
+
+blockInsert:
+INSERT INTO shopBlock(phoneKey, name, reason, active, userName, createdAt, updatedAt) VALUES (?, ?, ?, 1, ?, ?, ?);
+
+blockSet:
+UPDATE shopBlock SET active = ?, name = ?, reason = ?, userName = ?, updatedAt = ? WHERE id = ?;
+
+lastId:
+SELECT last_insert_rowid();
+
+version:
+SELECT (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM shopOrder) + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM shopItem)
+  + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM shopBlock);

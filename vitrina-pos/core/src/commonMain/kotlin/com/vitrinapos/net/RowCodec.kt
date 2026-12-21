@@ -225,6 +225,11 @@ object RowCodec {
         t("deliveryHandover", "id" to L, "courierId" to L, "courierName" to S, "amount" to L, "count" to L, "sessionId" to L, "note" to S, "userName" to S,
             "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("courier", "id" to L, "userId" to L, "fee" to L, "byZone" to L, "canCard" to L, "canCredit" to L, "shareLocation" to L, "createdAt" to L, "updatedAt" to L),
+        // Vitrina Pedidos (81): lo del pedido que hizo el cliente por el enlace, "en la app" de cada producto y los teléfonos bloqueados.
+        t("shopOrder", "id" to L, "deliveryId" to L, "code" to S, "customerId" to L, "phoneKey" to S, "payMethod" to S, "payPhoto" to S, "ifMissing" to S,
+            "rnc" to S, "rncName" to S, "eta" to S, "acceptedAt" to L, "acceptedBy" to S, "rejectReason" to S, "savings" to L, "createdAt" to L, "updatedAt" to L),
+        t("shopItem", "id" to L, "shown" to L, "createdAt" to L, "updatedAt" to L),
+        t("shopBlock", "id" to L, "phoneKey" to S, "name" to S, "reason" to S, "active" to L, "userName" to S, "createdAt" to L, "updatedAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,

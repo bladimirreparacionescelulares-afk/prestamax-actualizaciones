@@ -195,6 +195,10 @@ fun DeliveriesScreen(wide: Boolean) {
             if (wide) OutlinedButton(onClick = { couriersOpen = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.testTag("mensajeros")) {
                 Text("🛵 Mensajeros", fontWeight = FontWeight.Bold)
             }
+            // Vitrina Pedidos (81): la página de pedidos del negocio.
+            if (wide && app.can(Permission.SETTINGS)) OutlinedButton(onClick = { app.open(Screen.ShopSettings) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.testTag("vender-app")) {
+                Text("📱 Vender en la app", fontWeight = FontWeight.Bold)
+            }
             if (canSell) Button(onClick = { app.open(Screen.DeliveryForm()) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.testTag("nuevo-pedido")) {
                 Text(if (wide) "+ Nuevo pedido" else "+ Nuevo", fontWeight = FontWeight.Bold)
             }
@@ -259,8 +263,21 @@ fun DeliveriesScreen(wide: Boolean) {
             properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier.widthIn(max = 800.dp).padding(24.dp),
             confirmButton = {},
-            text = { Column(Modifier.touchVerticalScroll(rememberScrollState())) { DeliveryDetailBody(d, dialog = true) { detail = null } } },
+            text = {
+                Column(Modifier.touchVerticalScroll(rememberScrollState())) {
+                    // Vitrina Pedidos (81): el pedido nuevo de la app se acepta o se rechaza primero.
+                    if (d.origin == DeliveryOrigin.APP && d.status == DeliveryStatus.NEW) ShopOrderBody(d, dialog = true) { detail = null }
+                    else DeliveryDetailBody(d, dialog = true) { detail = null }
+                }
+            },
         )
+    }
+    // Vitrina Pedidos (81): un pedido de la app que acaba de llegar se abre solo (una vez) en la computadora.
+    val opened = remember { mutableSetOf<Long>() }
+    LaunchedEffect(list.map { it.id }) {
+        val fresh = list.filter { isFreshShopOrder(it, Time.now()) }.maxByOrNull { it.number }
+        if (wide && detail == null && fresh != null && opened.add(fresh.id)) detail = fresh.id
+        list.filter { it.origin == DeliveryOrigin.APP }.forEach { opened.add(it.id) }
     }
     if (couriersOpen) CouriersDialog { couriersOpen = false }
 }
@@ -295,6 +312,10 @@ private fun DeliveryCard(d: com.vitrinapos.db.Delivery, now: Long, phone: Boolea
         if (foot.isNotBlank()) Text(foot, color = if (d.status == DeliveryStatus.BACK) ex.danger else ex.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (phone && d.status == DeliveryStatus.NEW && (app.can(Permission.SELL) || app.can(Permission.ORDER_PREPARE))) {
             Spacer(Modifier.height(10.dp))
+            // Vitrina Pedidos (81): el de la app primero se acepta (el cliente lo ve en su enlace).
+            if (d.origin == DeliveryOrigin.APP) Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Ver y aceptar", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            } else
             Button(onClick = { scope.launch { runCatching { app.repo.moveDelivery(d.id, DeliveryStatus.PREP) }.onFailure { app.toast(cloudError(it)) } } },
                 modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) { Text("Empezar a preparar", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
         }
@@ -370,7 +391,8 @@ fun DeliveryDetailScreen(id: Long) {
         ScreenHeader(d?.let { "Pedido #${it.number}" } ?: "Pedido", subtitle = d?.let { "${it.clientName} · ${DeliveryStatus.label(it.status).lowercase()}" }, onBack = { app.back() })
         if (d == null) return@Column
         Column(Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            DeliveryDetailBody(d, dialog = false) { app.back() }
+            if (d.origin == DeliveryOrigin.APP && d.status == DeliveryStatus.NEW) ShopOrderBody(d, dialog = false) { app.back() }
+            else DeliveryDetailBody(d, dialog = false) { app.back() }
         }
     }
 }
@@ -472,6 +494,7 @@ fun DeliveryDetailBody(d: com.vitrinapos.db.Delivery, dialog: Boolean, onClose: 
                 color = if (d.courierName.isBlank()) ex.muted else Color.Unspecified)
         }
         if (d.note.isNotBlank()) Text("Nota: ${d.note}", fontSize = 14.sp, color = ex.muted)
+        if (d.origin == DeliveryOrigin.APP) ShopOrderExtras(d)
         when (d.status) {
             DeliveryStatus.OUT -> WhereCard(d, now)
             DeliveryStatus.DONE -> Text("✅ Entregado ${d.deliveredAt?.let { Time.time(it) }.orEmpty()} · cobrado con ${d.method.lowercase()} · ${Money.format(d.paid, sym)}" +
@@ -913,12 +936,13 @@ suspend fun watchDeliveries(app: AppState) {
     var known: Set<Long>? = null
     app.repo.deliveriesVersion().collect {
         val list = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.repo.liveDeliveries() } }.getOrDefault(emptyList())
-        val fresh = list.filter { it.status == DeliveryStatus.NEW }
+        // Vitrina Pedidos (81): también los de la app que entraron aceptados solos (Preparando).
+        val fresh = list.filter { it.status == DeliveryStatus.NEW || (it.origin == DeliveryOrigin.APP && it.status == DeliveryStatus.PREP && it.preparedAt == it.createdAt) }
         val before = known
         known = fresh.map { it.id }.toSet()
         if (before != null) fresh.filter { it.id !in before && it.deviceId != app.repo.deviceId }.maxByOrNull { it.number }?.let { d ->
             app.platform.scanFeedback(true)
-            app.toast("🛵 Pedido nuevo #${d.number} · ${d.clientName}")
+            app.toast((if (d.origin == DeliveryOrigin.APP) "📱 Pedido nuevo de la app #" else "🛵 Pedido nuevo #") + "${d.number} · ${d.clientName}")
         }
     }
 }

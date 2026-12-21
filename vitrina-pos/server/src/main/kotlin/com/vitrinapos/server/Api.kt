@@ -538,7 +538,7 @@ private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modu
     "ordersOn" to Modules.ORDERS, "areasOn" to Modules.AREAS)
 
 /** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
-private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/")
+private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/", "/v1/tienda/")
 
 internal fun ApplicationCall.ip(): String {
     val direct = request.origin.remoteHost
@@ -668,7 +668,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     // Los formularios públicos (crear cuenta, entrar, reservar) son pequeños: un pedido enorme se corta antes de leerlo.
     intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
         val path = call.request.path()
-        if (call.request.httpMethod == io.ktor.http.HttpMethod.Post && PUBLIC_FORMS.any { path.startsWith(it) }) {
+        if (call.request.httpMethod == io.ktor.http.HttpMethod.Post && PUBLIC_FORMS.any { path.startsWith(it) } && !path.endsWith("/comprobante")) {
             val len = call.request.header(io.ktor.http.HttpHeaders.ContentLength)?.toLongOrNull()
             if (len == null || len > 64 * 1024) {
                 call.respond(if (len == null) HttpStatusCode.LengthRequired else HttpStatusCode.PayloadTooLarge, ErrorBody(error = "Pedido demasiado grande"))
@@ -698,9 +698,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     val receptor = ReceptorService(s)
     val reservas = Reservas(s)
     val tv = PantallaTv(s)
+    val tienda = Tienda(s)
     routing {
         // Reservas en línea: la página pública de cada negocio.
         reservasRoutes(s, reservas)
+        // Vitrina Pedidos (fase 1): la página de pedidos de cada negocio (…/t/<enlace>).
+        tiendaRoutes(tienda)
         // Pantalla para los clientes (farmacia): la página de la TV (dirección/tv + código).
         pantallaRoutes(tv)
         // La página web pública de Vitrina POS (planes, descargas, términos, privacidad y reembolsos).
@@ -747,6 +750,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
 
         route("/v1") {
             reservasApi(s, reservas)
+            tiendaApi(tienda)
             pantallaApi(s, tv)
             catalogoApi(s)
             // Página del pago del plan (abre el navegador del dueño) y la vuelta del banco o de PayPal.

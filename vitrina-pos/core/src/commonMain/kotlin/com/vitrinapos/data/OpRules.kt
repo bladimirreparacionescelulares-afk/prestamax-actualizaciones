@@ -110,6 +110,8 @@ object OpRules {
         is Op.RecipeOp -> Recipes.permissionFor(op)
         // Pedidos a domicilio (80): tomar y preparar, quien vende; salir, cobrar y devolver, el mensajero; recibir su efectivo, la caja.
         is Op.DeliveryOp -> Delivery.permissionFor(op)
+        // Vitrina Pedidos (81): aceptar y rechazar, quien atiende los pedidos; bloquear, clientes; "en la app", el catálogo.
+        is Op.ShopOp -> ShopOps.permissionFor(op)
         // Lo de la TSS y la DGII: quien lleva la contabilidad o la nómina.
         is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
@@ -336,6 +338,7 @@ object OpRules {
             is Op.EnvaseOp -> Envases.stamp(op, name, deviceId)
             is Op.RecipeOp -> Recipes.stamp(op, name, deviceId)
             is Op.DeliveryOp -> Delivery.stamp(op, name, id, deviceId)
+            is Op.ShopOp -> ShopOps.stamp(op, name)
             is Op.ReopenYear -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)

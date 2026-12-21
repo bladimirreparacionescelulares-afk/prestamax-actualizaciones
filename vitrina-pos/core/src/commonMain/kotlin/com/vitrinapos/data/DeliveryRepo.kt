@@ -47,7 +47,7 @@ internal fun Repository.saveDeliveryLocal(op: Op.SaveDelivery, now: Long): Long 
     if (op.changeFor < 0) throw RuleException("Revisa el cambio")
     if (op.pay !in DeliveryPay.all) throw RuleException("Elige cómo va a pagar")
     if (op.weigh.any { it !in op.lines.indices }) throw RuleException("Revisa lo que se pesa al preparar")
-    if (op.origin.isNotBlank() && op.origin !in DeliveryOrigin.all) throw RuleException("Revisa por dónde llegó el pedido")
+    if (op.origin.isNotBlank() && op.origin !in DeliveryOrigin.valid) throw RuleException("Revisa por dónde llegó el pedido")
     val courier = op.courierId?.let { courierUser(it) }
     val total = Delivery.total(op.lines, op.fee, op.zone, s)
     // Fiao: solo a un cliente con crédito y dentro de su límite (se vuelve a revisar al entregarlo).

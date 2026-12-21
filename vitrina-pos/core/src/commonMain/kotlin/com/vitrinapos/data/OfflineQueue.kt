@@ -76,6 +76,8 @@ object OfflineQueue {
         // efectivo del mensajero (debe ver lo último que cobró) y su ficha. La ubicación de cada minuto no espera en la cola.
         is Op.MoveDelivery, is Op.WeighDelivery, is Op.ChargeDelivery, is Op.ReturnDelivery -> true
         is Op.SaveDelivery -> op.id != null
+        // Vitrina Pedidos (81): aceptar, rechazar y la marca "en la app" esperan en la cola como "Empezar a preparar".
+        is Op.AcceptShopOrder, is Op.RejectShopOrder, is Op.SetShopItems -> true
         else -> false
     }
 

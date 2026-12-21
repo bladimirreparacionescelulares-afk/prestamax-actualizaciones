@@ -1,0 +1,240 @@
+package com.vitrinapos.server
+
+import com.vitrinapos.data.Delivery
+import com.vitrinapos.data.DeliveryOrigin
+import com.vitrinapos.data.DeliveryStatus
+import com.vitrinapos.data.DeliveryZone
+import com.vitrinapos.data.Op
+import com.vitrinapos.data.PaymentMethods
+import com.vitrinapos.data.ProductDraft
+import com.vitrinapos.data.PromoDraft
+import com.vitrinapos.data.Promotions
+import com.vitrinapos.data.Roles
+import com.vitrinapos.data.Shop
+import com.vitrinapos.data.ShopConfig
+import com.vitrinapos.data.ShopItemReq
+import com.vitrinapos.data.shopOrderByCode
+import com.vitrinapos.data.shopQuote
+import com.vitrinapos.net.ApiResponse
+import com.vitrinapos.net.DeviceCredentials
+import com.vitrinapos.net.OpRequest
+import com.vitrinapos.net.SignupRequest
+import com.vitrinapos.net.TokenRequest
+import com.vitrinapos.net.TokenResponse
+import com.vitrinapos.net.UserLoginRequest
+import com.vitrinapos.net.UserTokenResponse
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import java.nio.file.Files
+import java.sql.DriverManager
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** Vitrina Pedidos (fase 1): la página de cada negocio, el carrito igual que la caja, el pedido con sus reglas y el seguimiento. */
+class TiendaTest {
+    private val baseUrl = System.getenv("TEST_DATABASE_URL")!!
+    private lateinit var dbName: String
+    private lateinit var server: VitrinaServer
+
+    @BeforeTest
+    fun setUp() {
+        dbName = "vt_" + Secure.digits(10)
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("CREATE DATABASE $dbName") }
+        val url = baseUrl.replace(Regex("/[A-Za-z0-9_]+\\?"), "/$dbName?")
+        val cfg = Config(url, Files.createTempDirectory("negocios").toFile(), Secure.bytes(32), Secure.bytes(32), "admin-" + Secure.token(16))
+        server = VitrinaServer(cfg, ControlStore(url), Tenants(cfg.dataDir, cfg.masterKey), LogMailer())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        server.tenants.close(); server.control.close()
+        DriverManager.getConnection(baseUrl).use { it.createStatement().execute("DROP DATABASE IF EXISTS $dbName") }
+    }
+
+    private val json = Json(Op.json) { explicitNulls = false }
+
+    private fun ApplicationTestBuilder.api(): HttpClient {
+        application { vitrinaApi(server) }
+        return createClient { install(ContentNegotiation) { json(json) } }
+    }
+
+    private suspend inline fun <reified T> HttpClient.postJson(path: String, body: T, token: String? = null, user: String? = null, ip: String = "10.0.0.1"): HttpResponse =
+        post(path) {
+            contentType(ContentType.Application.Json); setBody(body)
+            header("X-Forwarded-For", ip)
+            token?.let { header("Authorization", "Bearer $it") }
+            user?.let { header("X-Usuario", it) }
+        }
+
+    private class Session(val biz: Long, val token: String, val user: String)
+
+    private suspend fun HttpClient.business(email: String, name: String, type: String): Session {
+        val c: DeviceCredentials = postJson("/v1/cuentas", SignupRequest(email, "Clave2026", "Bladimir", name, type, "1234", "Caja 1", "Android")).body()
+        val t: TokenResponse = postJson("/v1/sesion/ficha", TokenRequest(c.deviceId, c.deviceSecret)).body()
+        val admin = server.tenants.repo(c.businessId).db.appUserQueries.selectAll().executeAsList().single()
+        val u: UserTokenResponse = postJson("/v1/sesion/usuario", UserLoginRequest(admin.id, "1234"), t.token).body()
+        return Session(c.businessId, t.token, u.token)
+    }
+
+    private suspend fun HttpClient.op(s: Session, op: Op): HttpResponse = postJson("/v1/operaciones", OpRequest(Secure.token(8), op), s.token, s.user)
+
+    private val allDay = ShopConfig(on = true, hours = List(7) { "00:00-24:00" }, minimum = 20_000, transfer = true, transferInfo = "Banreservas 960-1234567")
+
+    private fun order(items: List<ShopItemReq>, phone: String, token: String, zone: String = "Los Mina", pay: String = Shop.PAY_CASH, website: String = "", photo: String = "") =
+        PubShopOrderReq(items, zone, "María Pérez", phone, "Calle 5 #12, Los Mina", "Casa verde", 18.4861, -69.8572, pay, 300_000, Shop.SWAP, "El pollo en presas",
+            photo = photo, website = website, token = token)
+
+    @Test
+    fun paginaCarritoPedidoYSeguimiento() = testApplication {
+        val c = api()
+        val s = c.business("super@esquina.com", "Súper La Esquina", "SUPER")
+        fun id(r: HttpResponse) = kotlinx.coroutines.runBlocking { r.body<ApiResponse>().result.jsonPrimitive.long }
+        fun p(n: String, price: Long, stock: Double, unit: String = "und") = ProductDraft(null, n, "", null, null, price / 2, price, stock, 0.0, unit, false, true, null, "")
+        val arroz = id(c.op(s, Op.SaveProduct(p("Arroz Selecto 10 lb", 59_000, 50.0), "Dueño")))
+        val malta = id(c.op(s, Op.SaveProduct(p("Malta Morena 12 oz", 4_500, 100.0), "Dueño")))
+        val pollo = id(c.op(s, Op.SaveProduct(p("Pollo entero", 9_500, 40.0, "lb"), "Dueño")))
+        val corte = id(c.op(s, Op.SaveProduct(p("Corte de pelo", 30_000, 0.0).copy(isService = true, trackStock = false), "Dueño")))
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SavePromo(PromoDraft(name = "Malta 3x2", kind = Promotions.XY, productIds = listOf(malta), buy = 3, pay = 2), "Dueño")).status)
+
+        // Apagado: el enlace no existe.
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/tienda/super-la-esquina/datos").status)
+        val settings = mapOf("bookingSlug" to "super-la-esquina", "shopConfig" to Shop.encode(allDay), "modDelivery" to "true", "deliveryFee" to "10000",
+            "deliveryZones" to Delivery.encodeZones(listOf(DeliveryZone("Los Mina", 10_000), DeliveryZone("Alma Rosa", 20_000))), "phone" to "809-555-0100")
+        val saved = c.op(s, Op.SaveSettings(settings))
+        assertEquals(HttpStatusCode.OK, saved.status, saved.bodyAsText())
+
+        // La página y sus datos (sin los servicios).
+        val page = c.get("/t/super-la-esquina")
+        assertEquals(HttpStatusCode.OK, page.status)
+        assertTrue("/tienda-app/app.js" in page.bodyAsText() && page.headers["Content-Security-Policy"]!!.contains("script-src 'self'"))
+        assertEquals(HttpStatusCode.OK, c.get("/t/super-la-esquina/p/ABCDEFGHJK").status)
+        assertEquals(HttpStatusCode.OK, c.get("/tienda-app/app.js").status)
+        assertTrue(c.get("/t/super-la-esquina/manifest.webmanifest").bodyAsText().contains("\"start_url\":\"/t/super-la-esquina\""))
+        val info: PubShop = c.get("/v1/tienda/super-la-esquina/datos").body()
+        assertEquals("Súper La Esquina", info.name)
+        assertTrue(info.open)
+        assertEquals(listOf("Arroz Selecto 10 lb", "Malta Morena 12 oz", "Pollo entero"), info.products.map { it.name }.sorted())
+        assertFalse(info.products.any { it.id == corte })
+        assertEquals("3x2", info.products.first { it.id == malta }.badge)
+        assertTrue(info.products.first { it.id == pollo }.weighed)
+        assertEquals(listOf("Los Mina", "Alma Rosa"), info.zones.map { it.name })
+        assertEquals(listOf(Shop.PAY_CASH, Shop.PAY_CARD, Shop.PAY_TRANSFER), info.methods)
+        assertTrue(info.promos.single().text.contains("Malta Morena 12 oz: lleva 3, paga 2"), info.promos.toString())
+
+        // Cotizar: lo mismo que calcula el núcleo (el de la caja).
+        val items = listOf(ShopItemReq(arroz, 2.0), ShopItemReq(malta, 3.0), ShopItemReq(pollo, 4.0))
+        val q: PubShopQuote = c.postJson("/v1/tienda/super-la-esquina/cotizar", PubShopQuoteReq(items, "Los Mina")).body()
+        val core = server.tenants.repo(s.biz).shopQuote(items, "Los Mina")
+        assertEquals(core.total, q.total)
+        assertEquals(118_000 + 9_000 + 38_000 + 10_000L, q.total)
+        assertEquals(4_500, q.savings); assertTrue(q.approx); assertEquals("40–60 min", q.eta)
+        assertEquals("Lleva 3, paga 2 · −RD$45", q.lines.first { it.id == malta }.label)
+
+        // Contra robots: la ficha recién dada o el campo escondido lleno no piden.
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8095550142", info.token)).status)
+        val tok = Tienda(server).token("super-la-esquina", System.currentTimeMillis() - 10_000)
+        assertEquals(HttpStatusCode.BadRequest, c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8095550142", tok, website = "spam")).status)
+        // Mínimo y zona.
+        val small = c.postJson("/v1/tienda/super-la-esquina/pedido", order(listOf(ShopItemReq(malta, 1.0)), "8095550001", tok), ip = "10.0.0.2")
+        assertEquals(HttpStatusCode.UnprocessableEntity, small.status); assertTrue("mínimo" in small.bodyAsText())
+        assertEquals(HttpStatusCode.UnprocessableEntity, c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8095550002", tok, zone = ""), ip = "10.0.0.3").status)
+
+        // El pedido: entra como pedido a domicilio (Nuevo, 📱 Vitrina Pedidos) y llega a los equipos con los cambios.
+        val r1 = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "809-555-0142", tok), ip = "10.0.0.4")
+        assertEquals(HttpStatusCode.OK, r1.status, r1.bodyAsText())
+        val placed: PubShopPlaced = r1.body()
+        assertEquals("/t/super-la-esquina/p/${placed.code}", placed.path)
+        val repo = server.tenants.repo(s.biz)
+        val o = repo.shopOrderByCode(placed.code)!!
+        val d = repo.db.deliveryQueries.byId(o.deliveryId).executeAsOne()
+        assertEquals(DeliveryOrigin.APP, d.origin); assertEquals(DeliveryStatus.NEW, d.status); assertEquals(q.total, d.total)
+        assertTrue(Delivery.coordsIn(d.mapLink) != null)
+        val changes: ApiResponse = c.get("/v1/cambios?desde=0") { header("Authorization", "Bearer ${s.token}"); header("X-Usuario", s.user) }.body()
+        assertTrue(changes.changes.any { it.t == "delivery" && it.row!!["origin"]?.jsonPrimitive?.content == DeliveryOrigin.APP })
+        assertTrue(changes.changes.any { it.t == "shopOrder" && it.row!!["code"]?.jsonPrimitive?.content == placed.code })
+
+        // Un teléfono nuevo: un solo pedido abierto que paga al recibir.
+        val second = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8095550142", tok), ip = "10.0.0.5")
+        assertEquals(HttpStatusCode.UnprocessableEntity, second.status); assertTrue("Ya tienes un pedido abierto" in second.bodyAsText())
+
+        // El seguimiento: solo el primer nombre; se actualiza al aceptar, al salir y al entregar.
+        suspend fun status(): PubShopOrder = c.get("/v1/tienda/super-la-esquina/p/${placed.code}").body()
+        val st0 = status()
+        assertEquals("María", st0.firstName); assertEquals("now", st0.steps[0].state); assertEquals("Total aprox.", st0.totalLabel)
+        assertFalse(c.get("/v1/tienda/super-la-esquina/p/${placed.code}").bodyAsText().contains("Pérez"))
+        assertFalse(c.get("/v1/tienda/super-la-esquina/p/${placed.code}").bodyAsText().contains("555-0142"))
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/tienda/super-la-esquina/p/ZZZZZZZZZZ").status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.AcceptShopOrder(d.id, "40-60")).status)
+        val st1 = status()
+        assertEquals(DeliveryStatus.PREP, st1.status); assertEquals("ok", st1.steps[0].state); assertEquals("now", st1.steps[1].state)
+        assertTrue(st1.subtitle.contains("40 a 60 min"), st1.subtitle)
+        // Pesar, salir con el mensajero (con su ubicación) y entregar.
+        val junior = id(c.op(s, Op.SaveUser(null, "Junior Batista", "5678", Roles.COURIER, true)))
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveCourier(junior, 0, shareLocation = true)).status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.WeighDelivery(d.id, mapOf(Delivery.parseWeigh(d.weigh).single() to 4.2))).status)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.MoveDelivery(d.id, DeliveryStatus.OUT, junior)).status)
+        repo.applyLocal(Op.DeliveryLocation(d.id, 18.48, -69.86, System.currentTimeMillis(), junior))
+        val st2 = status()
+        assertEquals("¡Va en camino!", st2.title); assertEquals("Junior", st2.courier); assertTrue(st2.where.startsWith("https://www.google.com/maps"))
+        assertEquals("Lleva tu cambio de RD$3,000", st2.courierNote); assertEquals("Total final (ya pesado)", st2.totalLabel)
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.ChargeDelivery(d.id, PaymentMethods.CASH, 300_000)).status)
+        val st3 = status()
+        assertEquals(DeliveryStatus.DONE, st3.status); assertTrue(st3.done); assertTrue(st3.steps.all { it.state == "ok" })
+
+        // Ya recibió un pedido: no es nuevo, puede tener otro abierto. Rechazado, el cliente ve el motivo.
+        val r2: PubShopPlaced = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8095550142", tok), ip = "10.0.0.6").body()
+        val d2 = repo.shopOrderByCode(r2.code)!!.deliveryId
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.RejectShopOrder(d2, "Estamos cerrando")).status)
+        val rej: PubShopOrder = c.get("/v1/tienda/super-la-esquina/p/${r2.code}").body()
+        assertEquals("Estamos cerrando", rej.subtitle); assertTrue(rej.done)
+
+        // Bloqueado: no puede pedir.
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.BlockShopPhone("829-555-0001", true, "Pedro", "No recibió")).status)
+        val blocked = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8295550001", tok), ip = "10.0.0.7")
+        assertEquals(HttpStatusCode.UnprocessableEntity, blocked.status); assertTrue("no está recibiendo pedidos de este número" in blocked.bodyAsText())
+
+        // Transferencia: primero la foto del comprobante (solo fotos de verdad) y después el pedido.
+        val notPhoto = c.post("/v1/tienda/super-la-esquina/comprobante") { setBody(ByteArray(500) { 1 }); header("X-Forwarded-For", "10.0.0.8") }
+        assertEquals(HttpStatusCode.UnsupportedMediaType, notPhoto.status)
+        val jpg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) + ByteArray(400)
+        val up: PubShopPhoto = c.post("/v1/tienda/super-la-esquina/comprobante") { setBody(jpg); header("X-Forwarded-For", "10.0.0.8") }.body()
+        val tr = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8295550009", tok, pay = Shop.PAY_TRANSFER, photo = up.name), ip = "10.0.0.9")
+        assertEquals(HttpStatusCode.OK, tr.status, tr.bodyAsText())
+        assertEquals(up.name, repo.shopOrderByCode(tr.body<PubShopPlaced>().code)!!.payPhoto)
+
+        // Muchos pedidos desde la misma dirección: se frena.
+        var last: HttpResponse? = null
+        repeat(8) { i -> last = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "82955510$i$i", tok), ip = "10.9.9.9") }
+        assertEquals(HttpStatusCode.TooManyRequests, last!!.status)
+
+        // Cerrado (hoy sin horario): no se reciben pedidos.
+        val today = com.vitrinapos.data.Time.local(System.currentTimeMillis()).date.dayOfWeek.ordinal
+        c.op(s, Op.SaveSettings(mapOf("shopConfig" to Shop.encode(allDay.copy(hours = allDay.hours.mapIndexed { i, h -> if (i == today) "" else h })))))
+        val closedInfo: PubShop = c.get("/v1/tienda/super-la-esquina/datos").body()
+        assertFalse(closedInfo.open)
+        val closed = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "8295550099", tok), ip = "10.0.0.10")
+        assertEquals(HttpStatusCode.UnprocessableEntity, closed.status); assertTrue("cerrado" in closed.bodyAsText())
+        assertNotNull(closedInfo.hours)
+    }
+}
