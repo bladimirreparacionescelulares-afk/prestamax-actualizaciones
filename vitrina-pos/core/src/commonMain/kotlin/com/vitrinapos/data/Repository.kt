@@ -2824,7 +2824,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Saldo a favor: lo que se pagó con saldo vuelve primero al saldo del cliente; solo el resto se devuelve con la forma elegida.
         val (backToCredit, refundLeft) = ClientCredits.returnSplit(sale.creditPaid - creditRestored(sale.id), total - owedOff)
         // Puntos: lo pagado con puntos vuelve en puntos (después del saldo a favor); solo el resto se devuelve.
-        val (backToPoints, refund) = pointsReturnSplit(sale, refundLeft)
+        val (backToPoints, refundAfterPoints) = pointsReturnSplit(sale, refundLeft)
+        // Vales de cambio: lo pagado con un vale vuelve en un vale (nunca en efectivo); solo el resto se devuelve como se elija.
+        val (backToVoucher, refund) = ClientCredits.returnSplit(voucherPaidLeft(sale.id), refundAfterPoints)
         // Reembolso repartido (venta con pago combinado): cada forma con su monto, y la suma es lo que se devuelve.
         var parts = if (op.refunds.isEmpty()) listOf(PayPart(op.refundMethod, refund)) else op.refunds.filter { it.amount > 0 }
         // La pantalla calcula lo devuelto antes de la nota de crédito: unos centavos de redondeo van a la primera forma.
@@ -2842,7 +2844,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (toCredit > 0 && refund > 0) addClientCredit(sale.clientId!!, toCredit, ClientCredits.RETURN, sale.id, sale.number, op.reason.trim(), op.user, op.deviceId, now)
         applyReturnPoints(sale, backToPoints, already, total, "Devolución venta #${sale.number}", op.user, op.deviceId, now)
         // Cambiar por otro producto (84): lo que se devuelve queda a favor en un vale de cambio (no sale dinero de la caja).
-        val toVoucher = if (refund > 0) parts.filter { it.method == ChangeVouchers.METHOD }.sumOf { it.amount } else 0L
+        val toVoucher = (if (refund > 0) parts.filter { it.method == ChangeVouchers.METHOD }.sumOf { it.amount } else 0L) + backToVoucher
         parts = parts.filter { it.method != PaymentMethods.SALDO && it.method != ChangeVouchers.METHOD }
         // Reembolso en efectivo: sale de la caja abierta de este equipo.
         val cashBack = parts.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
@@ -2857,7 +2859,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val credited = listOfNotNull(PayPart(PaymentMethods.SALDO, backToCredit + toCredit).takeIf { it.amount > 0 },
             PayPart(Loyalty.METHOD, backToPoints).takeIf { it.amount > 0 }, PayPart(ChangeVouchers.METHOD, toVoucher).takeIf { it.amount > 0 })
         val method = when {
-            op.refunds.isEmpty() && backToCredit == 0L && backToPoints == 0L -> op.refundMethod
+            op.refunds.isEmpty() && backToCredit == 0L && backToPoints == 0L && backToVoucher == 0L -> op.refundMethod
             else -> Banks.methodOf((parts + credited).filter { it.amount > 0 }.ifEmpty { listOf(PayPart(op.refundMethod, 0)) })
         }
         db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, method, op.reason.trim(), op.deviceId, op.user, now, owedOff)

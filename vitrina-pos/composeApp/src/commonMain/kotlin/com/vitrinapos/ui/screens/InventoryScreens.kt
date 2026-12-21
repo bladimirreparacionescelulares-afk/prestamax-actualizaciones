@@ -79,6 +79,8 @@ import com.vitrinapos.Screen
 import com.vitrinapos.data.CountLine
 import com.vitrinapos.data.LineInput
 import com.vitrinapos.data.pointsPaidLeftOfSale
+import com.vitrinapos.data.voucherPaidLeftOfSale
+import com.vitrinapos.data.changeVoucherOfReturn
 import com.vitrinapos.data.LossReason
 import com.vitrinapos.data.Money
 import com.vitrinapos.data.MoveType
@@ -1347,7 +1349,10 @@ fun SaleReturnScreen(saleId: Long) {
     val (backToCredit, refundAfterCredit) = com.vitrinapos.data.ClientCredits.returnSplit(d.creditLeft, (amount - minOf(d.sale.balance, amount)).coerceAtLeast(0))
     // Puntos para clientes: lo pagado con puntos vuelve en puntos (después del saldo a favor); el resto, como elijas.
     val pointsLeft by produceState(0L, saleId) { value = app.repo.pointsPaidLeftOfSale(saleId) }
-    val (backToPoints, refundNow) = com.vitrinapos.data.Loyalty.returnSplit(pointsLeft, refundAfterCredit)
+    val (backToPoints, refundAfterPoints) = com.vitrinapos.data.Loyalty.returnSplit(pointsLeft, refundAfterCredit)
+    // Vales de cambio: lo pagado con un vale vuelve en un vale nuevo (no en efectivo); el resto, como elijas.
+    val voucherLeft by produceState(0L, saleId) { value = app.repo.voucherPaidLeftOfSale(saleId) }
+    val (backToVoucher, refundNow) = com.vitrinapos.data.ClientCredits.returnSplit(voucherLeft, refundAfterPoints)
     val hasClient = d.sale.clientId != null
     androidx.compose.runtime.LaunchedEffect(refundNow, method) {
         if (method == PaymentMethods.COMBINED && !splitTouched) { split.clear(); split.addAll(com.vitrinapos.data.Banks.proposeRefund(d.pays, refundNow)) }
@@ -1369,7 +1374,11 @@ fun SaleReturnScreen(saleId: Long) {
             }.onSuccess { id ->
                 // Cambiar por otro producto: Vender con el cambio arriba (corre con la app: esta pantalla se cierra).
                 if (method == com.vitrinapos.data.ChangeVouchers.METHOD) app.scope.launch { app.startExchange(id, d.sale.clientId?.let { app.repo.clientById(it) }) }
-                else { app.toast("Devolución registrada"); app.back() }
+                else {
+                    // Lo pagado con un vale volvió en un vale nuevo: se imprime para dárselo al cliente.
+                    if (backToVoucher > 0) app.scope.launch { app.repo.changeVoucherOfReturn(id)?.let { app.printChangeVoucher(it.code, openIfNoPrinter = true) } }
+                    app.toast("Devolución registrada"); app.back()
+                }
             }.onFailure { busy = false; app.toast(it.message ?: "No se pudo registrar") }
         }
     }
@@ -1438,8 +1447,12 @@ fun SaleReturnScreen(saleId: Long) {
                     if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("devolver-puntos"))
+                if (backToVoucher > 0 && !exchange) Text("${Money.format(backToVoucher, sym)} vuelven en un vale de cambio nuevo (se pagó con un vale): no se devuelven en dinero." +
+                    if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
+                    fontSize = 13.sp, color = blue, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(blueSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("devolver-vale"))
                 if (exchange) {
-                    Text("No sale dinero de la caja. Los ${Money.format(refundNow, sym)} quedan a favor para el otro producto: si cuesta más, paga solo la diferencia; " +
+                    Text("No sale dinero de la caja. Los ${Money.format(refundNow + backToVoucher, sym)} quedan a favor para el otro producto: si cuesta más, paga solo la diferencia; " +
                         "si cuesta menos, le devuelves lo que sobre o le das un vale.",
                         fontSize = 13.sp, color = blue, fontWeight = FontWeight.Bold,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(blueSoft).padding(horizontal = 12.dp, vertical = 10.dp).testTag("cambio-explica"))

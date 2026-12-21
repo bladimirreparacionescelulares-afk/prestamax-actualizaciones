@@ -81,6 +81,23 @@ internal fun Repository.changeVoucherOutLocal(op: Op.ChangeVoucherOut, now: Long
     return db.giftQueries.lastId().executeAsOne()
 }
 
+/**
+ * Lo pagado con vales de cambio en una venta que todavía no ha vuelto en vale por sus devoluciones. Al devolver, eso
+ * vuelve primero en un vale nuevo: así un vale nunca se convierte en efectivo comprando y devolviendo.
+ */
+internal fun Repository.voucherPaidLeft(saleId: Long): Long {
+    val paid = db.giftQueries.usesOfSale(saleId).executeAsList().filter { it.kind.isBlank() }.sumOf { u ->
+        val c = db.giftQueries.cardById(u.cardId).executeAsOneOrNull() ?: return@sumOf 0L
+        if (db.giftQueries.batchById(c.batchId).executeAsOneOrNull()?.kind == ChangeVouchers.KIND) u.amount else 0L
+    }
+    if (paid == 0L) return 0L
+    val back = db.inventoryQueries.returnsBySale(saleId).executeAsList().sumOf { r -> db.giftQueries.changeBatchOfReturn(r.id).executeAsList().sumOf { it.amount } }
+    return (paid - back).coerceAtLeast(0)
+}
+
+/** Lo que de una venta vuelve en vale al devolverla (lo pagado con vales de cambio). Ver [voucherPaidLeft]. */
+suspend fun Repository.voucherPaidLeftOfSale(saleId: Long): Long = withContext(io) { voucherPaidLeft(saleId) }
+
 /** Lo que dice la actividad de [Op.ChangeVoucherOut]. */
 internal fun Repository.describeVoucherOut(op: Op.ChangeVoucherOut): Pair<String, String>? {
     val v = changeVoucherSync(op.code) ?: return null

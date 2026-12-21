@@ -21,6 +21,7 @@ import com.vitrinapos.data.changeVoucherOut
 import com.vitrinapos.data.changeVouchers
 import com.vitrinapos.data.changeVouchersOfSale
 import com.vitrinapos.data.moneyFlow
+import com.vitrinapos.data.voucherPaidLeftOfSale
 import com.vitrinapos.net.NET_LEVEL
 import com.vitrinapos.net.NET_LEVEL_CHANGE_VOUCHER
 import com.vitrinapos.net.RowCodec
@@ -148,6 +149,38 @@ class CambioPorOtroProductoTest {
         // Flujo de dinero: la devolución en vale no es dinero que salió.
         val flow = r.moneyFlow(Time.startOfDay(), Time.startOfDay() + 86_400_000L)
         assertEquals(0, flow.filter { it.category == MoneyFlow.OTHER_OUT }.sumOf { it.amount })
+    }
+
+    @Test
+    fun loPagadoConValeNoVuelveEnEfectivo(): Unit = runBlocking {
+        val r = repo("hueco")
+        val forro = r.product(45_000, "Forro A54")
+        val cargador = r.product(80_000, "Cargador rápido")
+        val s = r.recordSale(listOf(CartLine.of(forro)), null, 0, PaymentMethods.CASH, 45_000, null)
+        val vale = r.changeVoucherOfReturn(r.returnSale(s, listOf(ReturnLine(r.saleItems(s).single().id, 1.0, true)), "Cambio", ChangeVouchers.METHOD))!!.code
+        // Compra un cargador de RD$800: RD$450 con el vale y RD$350 en efectivo.
+        val s2 = r.recordSale(listOf(CartLine.of(cargador)), null, 0, PaymentMethods.CASH, 35_000, null, giftPays = listOf(GiftPay(vale, 45_000)))
+        assertEquals(45_000, r.voucherPaidLeftOfSale(s2))
+        val before = r.cashSummary(r.session()).expected
+        // Lo devuelve pidiendo efectivo: solo sale lo que pagó en efectivo; lo del vale vuelve en un vale nuevo.
+        val ret = r.returnSale(s2, listOf(ReturnLine(r.saleItems(s2).single().id, 1.0, true)), "No le sirvió", PaymentMethods.CASH)
+        assertEquals(before - 35_000, r.cashSummary(r.session()).expected, "en efectivo solo sale lo que entró en efectivo")
+        val nuevo = assertNotNull(r.changeVoucherOfReturn(ret))
+        assertEquals(45_000, nuevo.balance)
+        assertTrue(nuevo.code != vale)
+        assertEquals(0, r.voucherPaidLeftOfSale(s2))
+        assertEquals(PaymentMethods.COMBINED, r.returnsBetween(0, Long.MAX_VALUE).single { it.saleId == s2 }.method)
+
+        // Por partes: devolver la mitad devuelve primero en vale, y lo ya devuelto en vale no se cuenta dos veces.
+        val dos = r.recordSale(listOf(CartLine.of(forro, 2.0)), null, 0, PaymentMethods.CASH, 45_000, null, giftPays = listOf(GiftPay(nuevo.code, 45_000)))
+        val item = r.saleItems(dos).single().id
+        val cash0 = r.cashSummary(r.session()).expected
+        val r1 = r.returnSale(dos, listOf(ReturnLine(item, 1.0, true)), "Uno no", PaymentMethods.CASH)
+        assertEquals(45_000, r.changeVoucherOfReturn(r1)!!.balance)
+        assertEquals(cash0, r.cashSummary(r.session()).expected, "la primera mitad vuelve toda en vale")
+        val r2 = r.returnSale(dos, listOf(ReturnLine(item, 1.0, true)), "El otro tampoco", PaymentMethods.CASH)
+        assertNull(r.changeVoucherOfReturn(r2))
+        assertEquals(cash0 - 45_000, r.cashSummary(r.session()).expected, "la segunda mitad sí se pagó en efectivo")
     }
 
     @Test
