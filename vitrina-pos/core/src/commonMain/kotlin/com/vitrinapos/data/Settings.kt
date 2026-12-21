@@ -276,6 +276,8 @@ data class AppSettings(
     val cashDiffLimit: Long = 10000,
     /** Días máximos para devolver una venta sin autorización. */
     val returnMaxDays: Int = 30,
+    /** Cambiar por otro producto (84): a los cuántos días vence el vale de cambio (0 = no vence). */
+    val changeVoucherDays: Int = ChangeVouchers.DEFAULT_DAYS,
     /** Monto (centavos) de una devolución o merma a partir del cual se pide un administrador. */
     val approvalAmount: Long = 500000,
     // Facturación electrónica (e-CF)
@@ -544,6 +546,7 @@ data class AppSettings(
         "blindClose" to blindClose.toString(),
         "cashDiffLimit" to cashDiffLimit.toString(),
         "returnMaxDays" to returnMaxDays.toString(),
+        "changeVoucherDays" to changeVoucherDays.toString(),
         "approvalAmount" to approvalAmount.toString(),
         "repairDiagnosisFee" to repairDiagnosisFee.toString(),
         "repairWarrantyDays" to repairWarrantyDays.toString(),
@@ -825,6 +828,7 @@ data class AppSettings(
                 blindClose = b("blindClose", d.blindClose),
                 cashDiffLimit = m["cashDiffLimit"]?.toLongOrNull() ?: d.cashDiffLimit,
                 returnMaxDays = i("returnMaxDays", d.returnMaxDays),
+                changeVoucherDays = i("changeVoucherDays", d.changeVoucherDays).coerceIn(0, 3650),
                 approvalAmount = m["approvalAmount"]?.toLongOrNull() ?: d.approvalAmount,
                 fiscalEnabled = b("fiscalEnabled", d.fiscalEnabled),
                 fiscalEnv = s("fiscalEnv", d.fiscalEnv),

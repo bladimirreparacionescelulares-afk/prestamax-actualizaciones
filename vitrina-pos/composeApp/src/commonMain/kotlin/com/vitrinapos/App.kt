@@ -594,6 +594,8 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.ImeiSearch -> com.vitrinapos.ui.screens.ImeiSearchScreen()
         is Screen.ProductUnits -> com.vitrinapos.ui.screens.ProductUnitsScreen(screen.productId)
         is Screen.SaleReturn -> com.vitrinapos.ui.screens.SaleReturnScreen(screen.saleId)
+        Screen.ChangeVouchers -> com.vitrinapos.ui.screens.ChangeVouchersScreen()
+        is Screen.ChangeVoucherDetail -> com.vitrinapos.ui.screens.ChangeVoucherDetailScreen(screen.code)
         Screen.Cash -> CashScreen()
         Screen.Banks -> BanksScreen(wide)
         is Screen.BankAccount -> BankAccountScreen(screen.id)

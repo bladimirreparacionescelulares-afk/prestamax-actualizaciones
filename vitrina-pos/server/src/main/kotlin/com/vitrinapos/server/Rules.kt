@@ -169,6 +169,8 @@ object Rules {
         is Op.ShopOp -> null
         // Puntos para clientes (75): como el saldo a favor, en todos los planes (se ganan y se usan al vender).
         is Op.AdjustPoints -> null
+        // Cambiar por otro producto (84): el vale de cambio es parte de las devoluciones y va en todos los planes.
+        is Op.ChangeVoucherOut -> null
         // Promociones de supermercado (77): con las ventas (en todos los planes), como las ofertas y descuentos.
         is Op.PromoOp -> Modules.SALES
         // Editar en hoja: cambiar existencias o mínimos es del inventario; precios, costos, códigos y categorías, de todos.

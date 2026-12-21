@@ -1,0 +1,10 @@
+-- Cambiar por otro producto (84): la devolución deja el dinero a favor en un vale de cambio (giftBatch.kind = 'CHANGE',
+-- una tarjeta por vale con su código VC-XXXX). No es dinero de la caja: se usa como pago en Vender (lo que sobra queda en
+-- el mismo vale), se devuelve en efectivo o pasa al saldo a favor del cliente.
+-- giftBatch.originSaleId: la venta de la que salió el vale (la devuelta, o la del cambio si sobró).
+-- giftBatch.returnId: la devolución que lo creó (null si sobró de un cambio).
+-- giftUse.kind: '' = pagó parte de una venta; 'CASH' = se devolvió en efectivo; 'SALDO' = pasó al saldo a favor del cliente.
+ALTER TABLE giftBatch ADD COLUMN originSaleId INTEGER;
+ALTER TABLE giftBatch ADD COLUMN returnId INTEGER;
+ALTER TABLE giftUse ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS giftBatch_kind ON giftBatch(kind);

@@ -105,9 +105,11 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
                     else if (s.paymentMethod in moneyMethods) (s.total - s.giftPaid - s.insured - s.balance).coerceAtLeast(0) else 0L
                 add(s.createdAt, MoneyFlow.SALES, paid, saleText(s))
             }
+            // Cambiar por otro producto (84): lo devuelto en vale de cambio no salió (sale cuando se devuelve en efectivo).
+            val toVale = voucherOfReturnsSync(from, to)
             for (r in db.inventoryQueries.returnsBetween(from, to).executeAsList()) {
                 val owed = if (r.owedOff >= 0) r.owedOff.coerceAtMost(r.total) else 0L
-                add(r.createdAt, MoneyFlow.OTHER_OUT, -(r.total - owed), "Devolución de la venta")
+                add(r.createdAt, MoneyFlow.OTHER_OUT, -(r.total - owed - (toVale[r.id] ?: 0L)).coerceAtLeast(0), "Devolución de la venta")
             }
             db.creditQueries.between(from, to).executeAsList().filter { it.status == CreditStatus.OK }
                 .forEach { add(it.createdAt, MoneyFlow.CREDITS, it.amount, "Abono #${it.number}") }
@@ -124,6 +126,8 @@ suspend fun Repository.moneyFlow(from: Long, to: Long, account: String = MoneyFl
                 CashMoveType.EXPENSE -> if (!Accounting.isPayablePayment(c.ref, c.note, c.amount, c.createdAt, payments)) add(c.createdAt, MoneyFlow.EXPENSES, -c.amount, c.note)
                 CashMoveType.OUT -> if (!MoneyFlow.isPayrollCash(c.ref, c.note)) add(c.createdAt, MoneyFlow.OTHER_OUT, -c.amount, c.note)
                 CashMoveType.IN -> if (!c.ref.startsWith("bank:")) add(c.createdAt, MoneyFlow.OTHER_IN, c.amount, c.note)
+                // Un vale de cambio devuelto en efectivo (las demás devoluciones ya cuentan arriba).
+                CashMoveType.REFUND -> if (c.ref == ChangeVouchers.CASH_REF) add(c.createdAt, MoneyFlow.OTHER_OUT, -c.amount, c.note)
             }
             for (m in db.bankQueries.movesBetween(from, to).executeAsList()) {
                 if (m.status != Banks.OK && m.status != Banks.PENDING) continue

@@ -78,6 +78,8 @@ object OpRules {
         is Op.VoidCreditPayment -> listOf(Permission.VOID_SALES)
         is Op.VoidSale -> listOf(Permission.VOID_SALES)
         is Op.ReturnSale -> listOf(Permission.RETURNS)
+        // Cambiar por otro producto (84): devolver un vale en efectivo es una devolución; pasarlo al saldo del cliente, de quien vende.
+        is Op.ChangeVoucherOut -> if (op.how == ChangeVouchers.LEFT_CASH) listOf(Permission.RETURNS) else listOf(Permission.SELL)
         is Op.SaveQuote, is Op.SetQuoteStatus -> listOf(Permission.QUOTES)
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.CashCount -> listOf(Permission.CASH)
         // Desde la caja se clasifican sus gastos; las cuentas por pagar, solo con Reportes.
@@ -342,6 +344,7 @@ object OpRules {
             is Op.ReopenYear -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)
+            is Op.ChangeVoucherOut -> op.copy(user = name, deviceId = deviceId)
             is Op.AddUnits -> op.copy(user = name)
             is Op.ReserveFiscalBlock -> op.copy(deviceId = deviceId)
             is Op.ReleaseFiscalBlocks -> op.copy(deviceId = deviceId)

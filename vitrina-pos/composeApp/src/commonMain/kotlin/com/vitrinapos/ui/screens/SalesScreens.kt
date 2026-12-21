@@ -130,7 +130,10 @@ fun SalesHistoryScreen(initialRange: Int = 0) {
     val summary by produceState(0L to 0L, range, recent) { value = app.repo.salesSummary(from) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Ventas", subtitle = "${summary.first} ventas · ${Money.format(summary.second, app.settings.currencySymbol)}",
-            onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
+            onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            // Cambiar por otro producto (84): los vales de cambio (lo que está a favor de los clientes).
+            TextButton(onClick = { app.open(Screen.ChangeVouchers) }) { Text("Vales de cambio") }
+        }
         TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
         }
@@ -228,9 +231,11 @@ fun SaleDetailScreen(id: Long) {
     val envases by produceState<com.vitrinapos.data.EnvaseTicket?>(null, id, refresh, sale.status) { value = app.repo.envaseTicketForSale(id, sale.clientId) }
     // Puntos para clientes: lo que ganó, usó y le quedó (sale en el ticket).
     val points by produceState<com.vitrinapos.data.Loyalty.SaleInfo?>(null, id, refresh) { value = if (sale.clientId != null) app.repo.pointsOfSale(id) else null }
+    // Cambiar por otro producto (84): los vales de cambio con que se pagó ("Cambio venta #128  -450.00").
+    val changes by produceState(emptyList<Ticket.ChangeLine>(), id, refresh) { value = if (sale.giftPaid > 0) app.saleChangeLines(id) else emptyList() }
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId), units = app.weightUnits())
         else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
-            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits, envases = envases, points = points)
+            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits, envases = envases, points = points, changes = changes)
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
     val returns by produceState(emptyList<com.vitrinapos.db.SaleReturn>(), id, refresh) { value = app.repo.returnsBySale(id) }
@@ -363,7 +368,7 @@ fun SaleDetailScreen(id: Long) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
                         app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
-                            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits, envases = envases, points = points)) { app.open(Screen.Settings) }
+                            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits, envases = envases, points = points, changes = changes)) { app.open(Screen.Settings) }
                     }
                     SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
                     if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))

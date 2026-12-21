@@ -1262,6 +1262,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.ReceiveCreditPayment -> JsonPrimitive(receivePaymentLocal(op, now))
                     is Op.GiveClientCredit -> JsonPrimitive(giveCreditLocal(op, now))
                     is Op.CashOutClientCredit -> JsonPrimitive(cashOutCreditLocal(op, deviceTime(op.at, now)))
+                    is Op.ChangeVoucherOut -> JsonPrimitive(changeVoucherOutLocal(op, deviceTime(op.at, now)))
                     is Op.RemoveClientCredit -> JsonPrimitive(removeCreditLocal(op, now))
                     is Op.AdjustPoints -> JsonPrimitive(adjustPointsLocal(op, now))
                     is Op.SetUserActive -> { setUserActiveLocal(op, now); JsonNull }
@@ -2831,7 +2832,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (op.refunds.isNotEmpty() && cents != 0L && kotlin.math.abs(cents) <= 100 && parts.isNotEmpty() && parts[0].amount + cents > 0)
             parts = parts.toMutableList().also { it[0] = it[0].copy(amount = it[0].amount + cents) }
         if (op.refunds.isNotEmpty()) {
-            if (parts.any { it.method !in PaymentMethods.all && it.method != PaymentMethods.SALDO }) throw RuleException("Se devuelve en efectivo, tarjeta, transferencia o como saldo a favor")
+            if (parts.any { it.method !in PaymentMethods.all && it.method != PaymentMethods.SALDO && it.method != ChangeVouchers.METHOD }) throw RuleException("Se devuelve en efectivo, tarjeta, transferencia o como saldo a favor")
             if (parts.sumOf { it.amount } != refund) throw RuleException("Lo que se devuelve suma ${Money.format(parts.sumOf { it.amount }, rules.currencySymbol)} y deben ser ${Money.format(refund, rules.currencySymbol)}")
         }
         // "Devolver como saldo a favor": va al saldo del cliente de la venta (no sale dinero).
@@ -2840,7 +2841,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (backToCredit > 0) addClientCredit(sale.clientId!!, backToCredit, ClientCredits.RESTORE, sale.id, sale.number, "Devolución venta #${sale.number}", op.user, op.deviceId, now)
         if (toCredit > 0 && refund > 0) addClientCredit(sale.clientId!!, toCredit, ClientCredits.RETURN, sale.id, sale.number, op.reason.trim(), op.user, op.deviceId, now)
         applyReturnPoints(sale, backToPoints, already, total, "Devolución venta #${sale.number}", op.user, op.deviceId, now)
-        parts = parts.filter { it.method != PaymentMethods.SALDO }
+        // Cambiar por otro producto (84): lo que se devuelve queda a favor en un vale de cambio (no sale dinero de la caja).
+        val toVoucher = if (refund > 0) parts.filter { it.method == ChangeVouchers.METHOD }.sumOf { it.amount } else 0L
+        parts = parts.filter { it.method != PaymentMethods.SALDO && it.method != ChangeVouchers.METHOD }
         // Reembolso en efectivo: sale de la caja abierta de este equipo.
         val cashBack = parts.filter { it.method == PaymentMethods.CASH }.sumOf { it.amount }
         if (cashBack > 0 && refund > 0) {
@@ -2852,7 +2855,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Por transferencia o tarjeta: sale de la cuenta a donde había entrado.
         if (refund > 0) bankRefunds(sale, parts.filter { it.method != PaymentMethods.CASH }, op.reason.trim(), op.deviceId, op.user, now)
         val credited = listOfNotNull(PayPart(PaymentMethods.SALDO, backToCredit + toCredit).takeIf { it.amount > 0 },
-            PayPart(Loyalty.METHOD, backToPoints).takeIf { it.amount > 0 })
+            PayPart(Loyalty.METHOD, backToPoints).takeIf { it.amount > 0 }, PayPart(ChangeVouchers.METHOD, toVoucher).takeIf { it.amount > 0 })
         val method = when {
             op.refunds.isEmpty() && backToCredit == 0L && backToPoints == 0L -> op.refundMethod
             else -> Banks.methodOf((parts + credited).filter { it.amount > 0 }.ifEmpty { listOf(PayPart(op.refundMethod, 0)) })
@@ -2860,6 +2863,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         db.inventoryQueries.insertReturn(op.saleId, total, tax, cost, method, op.reason.trim(), op.deviceId, op.user, now, owedOff)
         val id = db.inventoryQueries.lastId().executeAsOne()
         tagBranch("saleReturn", id)
+        if (toVoucher > 0) createChangeVoucherLocal(toVoucher, sale, id, ChangeVouchers.itemsLabel(rows.map { it.item.name }), op.user, now)
         for (r in rows) {
             db.inventoryQueries.insertReturnItem(id, r.item.id, r.item.productId, r.item.name, r.line.qty, r.amount, if (r.line.restock) 1 else 0, r.serials.joinToString(","))
             val pid = r.item.productId ?: continue
@@ -3252,7 +3256,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         when (op) {
             is Op.RecordSale -> at(op.createdAt.takeIf { it > 0 })
             is Op.VoidSale -> at(db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.createdAt)
-            is Op.ReturnSale, is Op.ReceiveCreditPayment, is Op.PayPayable, is Op.PayPayroll, is Op.GiveAdvance, is Op.MarkCommissionPaid,
+            is Op.ReturnSale, is Op.ChangeVoucherOut, is Op.ReceiveCreditPayment, is Op.PayPayable, is Op.PayPayroll, is Op.GiveAdvance, is Op.MarkCommissionPaid,
             is Op.PaySeverance, is Op.IssueDebitNote, is Op.IssuePurchaseEcf, is Op.ApplyCount -> at(now)
             is Op.VoidCreditPayment -> at(db.creditQueries.byNumber(op.number).executeAsList().firstOrNull()?.createdAt)
             is Op.CashMove -> at(deviceTime(op.at, now))
@@ -4469,6 +4473,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SetAppointmentStatus -> db.agendaQueries.byId(op.id).executeAsOneOrNull()?.let { "Cita: ${AppointmentStatus.label(op.status)}" to "${it.clientName} · ${it.service}" }
             is Op.GiveClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Dio saldo a favor" to join(it.name, m(op.amount), op.note.trim()) }
             is Op.CashOutClientCredit -> db.clientQueries.selectById(op.clientId).executeAsOneOrNull()?.let { "Devolvió saldo a favor en efectivo" to join(it.name, m(op.amount), op.note.trim()) }
+            is Op.ChangeVoucherOut -> describeVoucherOut(op)
             is Op.ReceiveCreditPayment -> "Recibió un abono" to Money.format(op.amount, currentSettings().currencySymbol) + " · " + op.method
             is Op.VoidCreditPayment -> "Anuló un recibo de abono" to "#${op.number} · ${op.reason.trim()}"
             is Op.DeleteSupplier -> db.supplierQueries.selectById(op.id).executeAsOneOrNull()?.let { "Borró un proveedor" to it.name }
@@ -4536,7 +4541,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         "modLabels" -> "módulo Etiquetas"; "businessType" -> "tipo de negocio"; "lockMinutes" -> "bloqueo por inactividad"
         "modDelivery" -> "módulo Pedidos a domicilio"; "modEnvases" -> "módulo Envases"; "modPromos" -> "módulo Promociones"; "modRecipes" -> "módulo Recetas"
         "extraModsSet" -> "tipo de negocio"; "loyalty" -> "puntos para clientes"
-        "blindClose" -> "cierre a ciegas"; "cashDiffLimit" -> "tope de diferencia de caja"; "returnMaxDays" -> "días para devolver"
+        "blindClose" -> "cierre a ciegas"; "cashDiffLimit" -> "tope de diferencia de caja"; "returnMaxDays" -> "días para devolver"; "changeVoucherDays" -> "días del vale de cambio"
         "approvalAmount" -> "tope de devolución o merma"; "fiscalEnabled" -> "facturación electrónica"; "fiscalEnv" -> "ambiente DGII"
         "fiscalCertOnClients" -> "firmar sin internet en los equipos"; "fiscalCloudCert" -> "certificado digital en la nube"
         "fiscalCertCopies" -> "copias del certificado en los equipos"
@@ -5100,9 +5105,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         var sum = 0L
         for (p in op.giftPays) {
             val g = giftInfo(p.code) ?: throw RuleException("La tarjeta ${p.code} no existe")
-            if (g.batch.kind != GiftCards.AMOUNT) throw RuleException("La tarjeta ${g.card.code} es de un servicio: se canjea en Tarjetas de regalo")
-            if (g.card.status != GiftCards.ACTIVE) throw RuleException("La tarjeta ${g.card.code} está ${GiftCards.statusLabel(g.card.status).lowercase()}")
-            g.batch.expiresAt?.takeIf { it in 1 until now }?.let { throw RuleException("La tarjeta ${g.card.code} venció el ${Time.date(it)}") }
+            // Cambiar por otro producto (84): un vale de cambio paga como una tarjeta de monto.
+            val vale = g.batch.kind == ChangeVouchers.KIND
+            if (g.batch.kind != GiftCards.AMOUNT && !vale) throw RuleException("La tarjeta ${g.card.code} es de un servicio: se canjea en Tarjetas de regalo")
+            if (g.card.status != GiftCards.ACTIVE) throw RuleException((if (vale) "El vale ${g.card.code} está " else "La tarjeta ${g.card.code} está ") +
+                (if (vale) ChangeVouchers.statusLabel(g.card.status, false) else GiftCards.statusLabel(g.card.status)).lowercase())
+            g.batch.expiresAt?.takeIf { it in 1 until now }?.let { throw RuleException((if (vale) "El vale " else "La tarjeta ") + "${g.card.code} venció el ${Time.date(it)}") }
             if (p.amount <= 0 || p.amount > g.card.balance) throw RuleException("A la tarjeta ${g.card.code} le quedan ${Money.format(g.card.balance, currentSettings().currencySymbol)}")
             sum += p.amount
         }
@@ -5150,7 +5158,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                 throw RuleException("La tarjeta ${c.code} ya se usó: no se puede anular la venta")
             db.giftQueries.unsellCard(if (c.status == GiftCards.VOID) GiftCards.VOID else GiftCards.NEW, 0, now, c.id)
         }
-        for (u in db.giftQueries.usesOfSale(saleId).executeAsList()) {
+        // Lo que sobró de un vale de cambio y se devolvió en efectivo o pasó al saldo ya salió: solo vuelve lo que pagó la venta.
+        for (u in db.giftQueries.usesOfSale(saleId).executeAsList().filter { it.kind.isBlank() }) {
             val c = db.giftQueries.cardById(u.cardId).executeAsOneOrNull() ?: continue
             db.giftQueries.setCardState(GiftCards.ACTIVE, c.balance + u.amount, null, now, c.id)
             db.giftQueries.setUseStatus(SpaStatus.VOID, u.id)

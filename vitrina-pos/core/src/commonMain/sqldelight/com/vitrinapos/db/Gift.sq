@@ -17,7 +17,9 @@ CREATE TABLE giftBatch (
   userName TEXT NOT NULL DEFAULT '',
   branchId INTEGER NOT NULL DEFAULT 1,
   createdAt INTEGER NOT NULL,
-  items TEXT NOT NULL DEFAULT ''
+  items TEXT NOT NULL DEFAULT '',
+  originSaleId INTEGER,
+  returnId INTEGER
 );
 CREATE TABLE giftCard (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -44,8 +46,10 @@ CREATE TABLE giftUse (
   amount INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'OK',
   userName TEXT NOT NULL DEFAULT '',
-  createdAt INTEGER NOT NULL
+  createdAt INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT ''
 );
+CREATE INDEX giftBatch_kind ON giftBatch(kind);
 
 insertBatch:
 INSERT INTO giftBatch(name, kind, amount, productId, productName, price, sold, qty, expiresAt, template, title, message, background, userName, createdAt)
@@ -64,7 +68,25 @@ lastId:
 SELECT last_insert_rowid();
 
 batches:
-SELECT * FROM giftBatch ORDER BY createdAt DESC, id DESC;
+SELECT * FROM giftBatch WHERE kind <> 'CHANGE' ORDER BY createdAt DESC, id DESC;
+
+setOrigin:
+UPDATE giftBatch SET originSaleId = ?, returnId = ? WHERE id = ?;
+
+changeBatches:
+SELECT * FROM giftBatch WHERE kind = 'CHANGE' ORDER BY createdAt DESC, id DESC;
+
+changeBatchOfReturn:
+SELECT * FROM giftBatch WHERE kind = 'CHANGE' AND returnId = ?;
+
+changeBatchesOfReturns:
+SELECT * FROM giftBatch WHERE kind = 'CHANGE' AND returnId IS NOT NULL AND createdAt >= ? AND createdAt < ?;
+
+insertUseKind:
+INSERT INTO giftUse(cardId, saleId, amount, userName, createdAt, kind) VALUES (?, ?, ?, ?, ?, ?);
+
+usesOfKindBetween:
+SELECT * FROM giftUse WHERE kind = ? AND createdAt >= ? AND createdAt < ? AND status = 'OK';
 
 batchById:
 SELECT * FROM giftBatch WHERE id = ?;

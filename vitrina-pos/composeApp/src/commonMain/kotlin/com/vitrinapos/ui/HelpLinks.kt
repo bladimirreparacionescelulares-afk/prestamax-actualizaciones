@@ -42,7 +42,7 @@ object HelpLinks {
         Screen.Checkout -> "2.2"
         Screen.GiftCards, is Screen.GiftRedeem -> "2.4"
         Screen.Quotes, is Screen.QuoteEditor -> "2.6"
-        Screen.SalesHistory, is Screen.SaleReturn -> "2.7"
+        Screen.SalesHistory, is Screen.SaleReturn, Screen.ChangeVouchers, is Screen.ChangeVoucherDetail -> "2.7"
         is Screen.SaleDetail -> "2.8"
         Screen.PharmaTv -> "2.9"
         Screen.OrderNew, is Screen.OrderSent, Screen.OrdersToCharge, is Screen.OrderDetail, Screen.OrdersToDeliver, Screen.OrderSettings -> "2.10"

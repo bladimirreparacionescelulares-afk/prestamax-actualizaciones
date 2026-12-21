@@ -57,6 +57,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
 
     val lines = mutableListOf<Line>()
 
+    /**
+     * Cambiar por otro producto (84): un vale de cambio con que se pagó la venta. [label]: "Cambio venta #128" (o
+     * "Vale VC-7K3P"); [footer]: "Cambio de: Forro A54 (venta #128)"; [note]: lo que pasó con lo que sobró.
+     */
+    data class ChangeLine(val label: String, val amount: Long, val footer: String = "", val note: String = "")
+
     /** Caracteres por línea con ese estilo (la letra grande ocupa el doble). */
     fun cols(style: Style) = if (style == Style.Big) width / 2 else width
 
@@ -363,6 +369,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             sample: Boolean = false,
             /** Envases retornables (74): los depósitos, lo que trajo el cliente y lo que le queda (aparte de la venta). */
             envases: com.vitrinapos.data.EnvaseTicket? = null,
+            /** Cambiar por otro producto (84): los vales de cambio con que se pagó ("Cambio venta #128  -450.00"). */
+            changes: List<ChangeLine> = emptyList(),
         ): Ticket {
             val t = of(s)
             val d = t.design
@@ -537,6 +545,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             // Saldo a favor: lo que se pagó con el saldo del cliente y el cambio que se quedó como saldo.
             val kept = credits.filter { it.kind == com.vitrinapos.data.ClientCredits.CHANGE }.sumOf { it.amount }
             if (sale.creditPaid > 0) t.pair("Pagado con saldo a favor", Money.plain(sale.creditPaid))
+            // Cambiar por otro producto: lo que pagó el vale va primero, como un pago más.
+            changes.forEach { c -> t.pair(c.label, "-" + Money.plain(c.amount)); if (c.note.isNotBlank()) t.indented(2, c.note) }
             if ((points?.usedMoney ?: 0) > 0) t.pair("Pagado con puntos", "-" + Money.plain(points!!.usedMoney))
             if (parts.size > 1) {
                 // Pago combinado: cada forma con su monto; el vuelto sale solo del efectivo.
@@ -572,8 +582,10 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 t.pair("Pendiente", Money.plain(sale.balance), Style.Bold)
                 sale.dueAt?.let { t.pair("Vence", Time.date(it)) }
             } else {
-                t.pair("Forma de pago", sale.paymentMethod)
+                t.pair("Forma de pago", if (sale.paymentMethod == PaymentMethods.GIFT && changes.isNotEmpty() && changes.sumOf { it.amount } >= sale.giftPaid)
+                    com.vitrinapos.data.ChangeVouchers.METHOD else sale.paymentMethod)
             }
+            changes.map { it.footer }.filter { it.isNotBlank() }.distinct().let { f -> if (f.isNotEmpty()) { if (modern) t.separator('.') else t.rule(); f.forEach { t.center(it) } } }
             // Lo que le queda de saldo a favor al cliente después de esta venta.
             if (sale.creditPaid > 0 || kept > 0) credits.maxByOrNull { it.id }?.let { t.pair("Saldo a favor restante", Money.plain(it.balance), Style.Bold) }
             // Puntos para clientes: "Cliente: María Pérez / Ganó 21 puntos · Usó 1,000 / Tiene 261 puntos (RD$261)".
@@ -784,6 +796,32 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             t.majorRule()
             if (g.batch.message.isNotBlank()) t.center(g.batch.message)
             t.center("No se cambia por efectivo. Preséntela al usarla.")
+            footer(t, s)
+            return t
+        }
+
+        /**
+         * Cambiar por otro producto (84): el vale de cambio en la impresora de tickets, con lo que vale, su código (y su código
+         * de barras, que el lector lee en Vender), hasta cuándo vale y de qué venta salió.
+         */
+        fun forChangeVoucher(s: AppSettings, v: com.vitrinapos.data.ChangeVoucher, branch: com.vitrinapos.db.Branch? = null): Ticket {
+            val t = of(s)
+            header(t, s, branch = branch)
+            t.majorRule()
+            t.title("VALE DE CAMBIO")
+            t.rule()
+            t.pair("Valor", Money.format(v.balance, s.currencySymbol), Style.Bold)
+            if (v.balance < v.amount) t.pair("Era de", Money.format(v.amount, s.currencySymbol))
+            t.pair("Código", v.code, Style.Bold)
+            t.pair("Vence", v.expiresAt?.let { Time.date(it) } ?: "No vence")
+            t.rule()
+            t.center("Por devolución de la ${v.originText}")
+            if (v.items.isNotBlank()) t.center(v.items)
+            t.blank()
+            t.barcode(v.code)
+            t.blank()
+            t.center("Preséntelo en caja · si sobra, queda en el mismo vale")
+            t.center("No se cambia por dinero")
             footer(t, s)
             return t
         }

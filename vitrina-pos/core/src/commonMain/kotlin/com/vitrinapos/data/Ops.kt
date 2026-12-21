@@ -681,6 +681,18 @@ sealed class Op {
         val refunds: List<PayPart> = emptyList(),
     ) : Op()
 
+    /**
+     * Cambiar por otro producto (84): lo que queda en un vale de cambio sale sin usarlo en una venta: devuelto en efectivo
+     * de la caja abierta de este equipo ([ChangeVouchers.LEFT_CASH], como una devolución) o al saldo a favor del cliente
+     * ([ChangeVouchers.LEFT_SALDO]). [amount] null = todo lo que le queda; [saleId]: la venta del cambio donde sobró.
+     * Devuelve el id del uso del vale.
+     */
+    @Serializable @SerialName("changeVoucherOut")
+    data class ChangeVoucherOut(
+        val code: String, val how: String, val amount: Long? = null, val clientId: Long? = null, val saleId: Long? = null,
+        val note: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null,
+    ) : Op()
+
     // ---------- Caja y bancos (Fase 1) ----------
 
     /** Crea o cambia una cuenta del negocio (banco o tarjetas por depositar). Devuelve su id. */

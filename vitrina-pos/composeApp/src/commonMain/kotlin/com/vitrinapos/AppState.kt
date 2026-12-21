@@ -85,6 +85,9 @@ sealed interface Screen {
     data object ImeiSearch : Screen
     data class ProductUnits(val productId: Long) : Screen
     data class SaleReturn(val saleId: Long) : Screen
+    /** Cambiar por otro producto (84): los vales de cambio (activos, usados y vencidos) y uno con su historial. */
+    data object ChangeVouchers : Screen
+    data class ChangeVoucherDetail(val code: String) : Screen
     data object Checkout : Screen
     data class SaleDetail(val id: Long) : Screen
     data object SalesHistory : Screen
@@ -664,6 +667,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         // Con cambios sin guardar en una pantalla abierta, primero se pregunta (como al volver atrás).
         val open = unsaved
         if (open != null && open in stack && !confirmLeave) { leaveTo = t; confirmLeave = true; return }
+        // Cambiar por otro producto: al salir de Vender con el cambio sin usar se pregunta qué hacer con él (nunca se pierde: ya es un vale).
+        if (cartVoucher != null && t != Screen.Pos && (current == Screen.Pos || current == Screen.Checkout)) { voucherAsk = t; return }
         confirmLeave = false; leaveTo = null
         stack.clear(); unsaved = null; mainMenuOpen = false; moduleMenuOpen = false
         // Farmacia, lavadero y masajes trabajan siempre en su módulo: su inicio es el del módulo y no hay menú del programa.
@@ -757,6 +762,10 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val cartPays = mutableStateListOf<com.vitrinapos.data.PayPart>()
     /** Tarjetas de regalo de monto con que se paga esta venta. */
     val cartGiftPays = mutableStateListOf<com.vitrinapos.data.GiftPay>()
+    /** Cambiar por otro producto (84): el vale del cambio (o uno escaneado) que paga primero en esta venta. */
+    var cartVoucher by mutableStateOf<com.vitrinapos.data.VoucherInCart?>(null)
+    /** "¿No va a escoger ahora?" abierta: a dónde se iba al salir de Vender con el cambio sin usar (Vender = la ✕ del aviso). */
+    var voucherAsk by mutableStateOf<Screen?>(null)
     /** Depósitos pagados en línea (ids de cobros) que se descuentan de esta venta. */
     val cartPrepaid = mutableStateListOf<Long>()
     /** Farmacia: lo que cubre el seguro en la venta del carrito (1.72). */
@@ -1203,7 +1212,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     }
 
     fun clearCart() {
-        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
+        cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartVoucher = null; cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
         cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""; callNameTyped = null; cartEnvBack.clear()
         promoCart.clear()
     }
@@ -1815,6 +1824,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.MergeProducts, Screen.ImportProducts, Screen.ExportProducts, Screen.ScanCreate, is Screen.LoadTemplate, Screen.SetPrices -> listOf(Permission.CATALOG_EDIT)
         Screen.ImeiSearch -> listOf(Permission.ADJUST_STOCK, Permission.SALES_HISTORY)
         is Screen.SaleReturn -> listOf(Permission.RETURNS)
+        Screen.ChangeVouchers, is Screen.ChangeVoucherDetail -> listOf(Permission.SELL, Permission.RETURNS, Permission.SALES_HISTORY)
         Screen.Clients, is Screen.ClientForm, is Screen.ClientDetail -> listOf(Permission.CLIENTS)
         Screen.Suppliers, is Screen.SupplierForm -> listOf(Permission.SUPPLIERS)
         Screen.Envases -> listOf(Permission.SUPPLIERS, Permission.PURCHASES, Permission.ADJUST_STOCK, Permission.CATALOG_EDIT)

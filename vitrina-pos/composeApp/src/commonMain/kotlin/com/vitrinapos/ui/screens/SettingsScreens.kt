@@ -448,6 +448,9 @@ fun SettingsScreen(section: String? = null) {
                 }
                 TextInput(d.returnMaxDays.toString(), { d = d.copy(returnMaxDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) },
                     "Días para devolver sin autorización", keyboard = KeyboardType.Number)
+                // Cambiar por otro producto (84): hasta cuándo vale el vale de cambio.
+                TextInput(d.changeVoucherDays.toString(), { d = d.copy(changeVoucherDays = it.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) },
+                    "El vale de cambio vence a los N días (0 = no vence)", keyboard = KeyboardType.Number)
                 if (com.vitrinapos.data.Hr.loginUsers(app.repo.users.collectAsState().value).isEmpty()) AppCard(onClick = { pinDialog = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)

@@ -42,8 +42,9 @@ const val PROTOCOL_VERSION = 1
  * - 28: Recetas y producción: la receta del producto, producir por tandas y lo que se prepara al venderlo.
  * - 29: Pedidos a domicilio: el pedido, el mensajero (salir, cobrar en la puerta, devolver), su efectivo en la caja y su ubicación.
  * - 30: Vitrina Pedidos: los pedidos por el enlace del negocio (aceptar, rechazar, bloquear un teléfono y "en la app").
+ * - 33: Cambiar por otro producto: la devolución deja un vale de cambio (se cobra con él, se devuelve o pasa al saldo).
  */
-const val NET_LEVEL = 32
+const val NET_LEVEL = 33
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -105,6 +106,8 @@ const val NET_LEVEL_SHOP = 30
 const val NET_LEVEL_CUSTOMERS = 31
 /** Desde este nivel el principal entiende la fase 3 de Vitrina Pedidos (vincular la cuenta con un cliente: puntos, fiao y tarjeta en la app). */
 const val NET_LEVEL_SHOP_PAY = 32
+/** Desde este nivel el principal entiende el vale de cambio ("Cambiar por otro producto" en la devolución). */
+const val NET_LEVEL_CHANGE_VOUCHER = 33
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

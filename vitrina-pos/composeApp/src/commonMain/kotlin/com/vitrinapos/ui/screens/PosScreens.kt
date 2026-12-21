@@ -211,7 +211,10 @@ fun PosScreen(wide: Boolean) {
     equiv?.let { e -> EquivalentsSheet(e, products, onAdd = { app.tapProduct(it) }, onDismiss = { equiv = null }) }
     /** Un código leído (cámara o lector USB/Bluetooth): al carrito; la etiqueta de báscula con su peso; si no existe, crearlo. */
     fun onCode(code: String) {
-        if (GiftCards.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
+        // Cambiar por otro producto (84): el vale de cambio paga como el cambio (sale arriba del carrito).
+        if (com.vitrinapos.data.ChangeVouchers.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
+            scope.launch { app.useVoucherCode(code) }
+        } else if (GiftCards.looksLikeCode(code) && products.none { it.code.equals(code.trim(), true) }) {
             app.open(Screen.GiftRedeem(GiftCards.normalize(code)))
         } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(code) != null && products.none { it.code.equals(code, true) }) {
             scope.launch { app.openRepairByCode(code) }
@@ -272,6 +275,8 @@ fun PosScreen(wide: Boolean) {
     // Ventas en espera: "Poner en espera" (botón o F8) y, al retomar una con precios que cambiaron, qué precio queda.
     if (app.holdAsk) { if (app.cart.isEmpty()) app.holdAsk = false else HoldDialog(app) }
     HeldResumeDialog(app)
+    // Cambiar por otro producto: "¿No va a escoger ahora?" (la ✕ del aviso o al salir de Vender con el cambio sin usar).
+    VoucherAskDialog()
     androidx.compose.runtime.LaunchedEffect(app.cart.size, dialogOpen) {
         if (dialogOpen) return@LaunchedEffect
         kotlinx.coroutines.delay(60)
@@ -336,6 +341,8 @@ fun PosScreen(wide: Boolean) {
                 DevolverEnvasesButton(envCat)
                 if (app.turnCallOn(s)) TurnCallChip()
             }
+            // Cambiar por otro producto: en el celular el cambio sale arriba (en la computadora, arriba del carrito).
+            if (!wide) ChangeBanner(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 // En el celular, el texto corto: así caben el escáner, la vista y la ayuda (?) sin apretar el buscador.
                 SearchBox(
@@ -353,7 +360,10 @@ fun PosScreen(wide: Boolean) {
                         if (times?.error != null) app.toast(times.error!!)
                         else if (times != null && search.isBlank()) app.toast("Ahora escanea o toca el producto: entra ${times.qty} veces")
                         else if (times != null) { app.sellTimes = times.qty; if (app.addByCode(search, products)) query = "" }
-                        else if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
+                        else if (com.vitrinapos.data.ChangeVouchers.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
+                            val q = query; query = ""
+                            scope.launch { app.useVoucherCode(q) }
+                        } else if (GiftCards.looksLikeCode(query) && products.none { it.code.equals(query.trim(), true) }) {
                             val q = query; query = ""
                             app.open(Screen.GiftRedeem(GiftCards.normalize(q)))
                         } else if (app.settingsNow.modTaller && com.vitrinapos.data.parseRepairCode(query) != null && products.none { it.code.equals(query.trim(), true) }) {
@@ -792,6 +802,7 @@ private fun CartPanel(app: AppState) {
             }
         }
         CartClientPoints(app)
+        ChangeBanner()
         if (app.cart.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("Toca un producto para agregarlo", color = AppTheme.extra.muted)
@@ -1066,8 +1077,13 @@ fun CheckoutScreen() {
     val envLines = app.cartEnvaseLines(envCat)
     val envItems = com.vitrinapos.data.Envases.forSale(envLines, app.cartEnvBack, envCat.byId)
     val envNet = com.vitrinapos.data.Envases.net(envItems)
+    // Cambiar por otro producto (84): el cambio (un vale) paga primero; si lo nuevo cuesta menos, sobra (efectivo, vale o saldo).
+    val voucher = app.cartVoucher
+    val vSettle = voucher?.let { com.vitrinapos.data.ChangeVouchers.settle(totals.total, it.balance) }
+    var leftChoice by remember(voucher?.code) { mutableStateOf(if (openCash != null) com.vitrinapos.data.ChangeVouchers.LEFT_CASH else com.vitrinapos.data.ChangeVouchers.LEFT_VALE) }
+    val voucherOk = vSettle == null || vSettle.left == 0L || when (leftChoice) { com.vitrinapos.data.ChangeVouchers.LEFT_CASH -> openCash != null; com.vitrinapos.data.ChangeVouchers.LEFT_SALDO -> app.cartClient != null; else -> true }
     // Tarjetas de regalo de monto: pagan parte (o todo); el resto se cobra con la forma de pago.
-    val giftTotal = app.cartGiftPays.sumOf { it.amount }.coerceAtMost(totals.total)
+    val giftTotal = ((vSettle?.use ?: 0L) + app.cartGiftPays.sumOf { it.amount }).coerceAtMost(totals.total)
     // Depósitos pagados en línea (reservas): se descuentan y van en la misma factura como pago con tarjeta.
     val unapplied by remember { app.repo.unappliedPaymentsFlow() }.collectAsState(emptyList())
     androidx.compose.runtime.LaunchedEffect(app.cartQuoteId, unapplied.size) {
@@ -1138,7 +1154,7 @@ fun CheckoutScreen() {
     val comboCredit = comboParts.filter { it.method == PaymentMethods.CREDIT }.sumOf { it.amount }
     val comboOk = !combined || (com.vitrinapos.data.Banks.problem(comboParts, due, s.currencySymbol) == null &&
         (comboCredit == 0L || (creditClient != null && creditClient.creditLimit > 0 && owedNow + comboCredit <= creditClient.creditLimit)))
-    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && comboOk && envOk && points.ok &&
+    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && comboOk && envOk && points.ok && voucherOk &&
         (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
@@ -1177,7 +1193,7 @@ fun CheckoutScreen() {
                     dueAt = if (credit) com.vitrinapos.data.Time.addDays(com.vitrinapos.data.Time.startOfDay(), creditDays) + 86_399_000L else null,
                     downMethod = if (credit && down > 0) downMethod else "",
                     giftClientId = if (hasPackage && gift) giftTo?.id else null, giftFrom = if (hasPackage && gift) giftFrom.trim() else "",
-                    giftPays = app.cartGiftPays.toList(),
+                    giftPays = listOfNotNull(voucher?.takeIf { (vSettle?.use ?: 0L) > 0 }?.let { com.vitrinapos.data.GiftPay(it.code, vSettle!!.use) }) + app.cartGiftPays.toList(),
                     washTicketId = app.cartWashId,
                     prepaid = prepaidList.map { it.id },
                     washPlan = app.cartWashPlan?.takeIf { wp -> app.cart.any { it.productId == wp.productId } },
@@ -1213,6 +1229,8 @@ fun CheckoutScreen() {
             // La TV de los clientes dice "Gracias" con el total.
             app.tvLive.paid()
             app.clearCart()
+            // Cambiar por otro producto: lo que sobró del cambio (efectivo, el mismo vale impreso o el saldo) y sus líneas del ticket.
+            val changeNote = if (voucher != null) app.settleVoucherLeft(saleId, voucher, vSettle?.left ?: 0L, leftChoice, soldTo?.id) else ""
             // Lavadero: si el vehículo ya estaba listo, al cobrarlo se entrega.
             if (washId != null) runCatching {
                 if (app.repo.washById(washId)?.status == com.vitrinapos.data.WashStatus.READY) app.repo.setWashStatus(washId, com.vitrinapos.data.WashStatus.DELIVERED)
@@ -1222,7 +1240,7 @@ fun CheckoutScreen() {
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
                 if (sale != null) app.repo.saleItems(saleId).let { items -> app.print(Ticket.forSale(app.settingsNow, sale, items, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
                     pays = app.repo.salePays(saleId), units = app.weightUnits(), area = app.repo.ticketArea(sale, items), station = app.repo.ticketStation(sale),
-                    credits = app.repo.creditOfSale(saleId), envases = envTicket, points = app.repo.pointsOfSale(saleId))) }
+                    credits = app.repo.creditOfSale(saleId), envases = envTicket, points = app.repo.pointsOfSale(saleId), changes = if (voucher != null) app.saleChangeLines(saleId, changeNote) else emptyList())) }
             }
             // Puntos: con "Decirle los puntos por WhatsApp", se le abre el mensaje con lo que ganó y lo que tiene.
             runCatching { sendPointsWhatsapp(app, saleId, soldTo) }
@@ -1270,6 +1288,7 @@ fun CheckoutScreen() {
                     }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Abrir caja") }
                 } else Text("Pídele a alguien con permiso de Caja que la abra.", fontSize = 13.sp, color = AppTheme.extra.muted)
             }
+            ChangeBanner()
             CheckoutClientPoints(app.cartClient)
             AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
                 val firstEnv = envLines.indexOfFirst { it.isNotEmpty() }
@@ -1291,6 +1310,7 @@ fun CheckoutScreen() {
                     Text(if (app.cartDiscount > 0) "Cambiar descuento" else "+ Agregar descuento")
                 }
             }
+            if (voucher != null) CheckoutVoucherCard(totals.total, leftChoice, openCash != null) { leftChoice = it }
             TrajoEnvasesCard(app, envCat)
             if (s.fiscalEnabled) {
                 Text("Comprobante", style = MaterialTheme.typography.titleSmall)
@@ -1337,7 +1357,7 @@ fun CheckoutScreen() {
             if (insured == 0L) CheckoutGiftCards(due)
             if (unapplied.isNotEmpty()) CheckoutPrepaid(unapplied, prepaidOver, s.currencySymbol)
             if (due == 0L && prepaidTotal > 0) Text("Toda la venta ya está pagada en línea.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
-            else if (payMethod == PaymentMethods.GIFT) Text("Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
+            else if (payMethod == PaymentMethods.GIFT) Text(if (voucher != null && app.cartGiftPays.isEmpty()) "Toda la venta se paga con el cambio." else "Toda la venta se paga con tarjetas de regalo.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else if (payMethod == PaymentMethods.SALDO) Text("Toda la venta se paga con el saldo a favor.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else if (payMethod == com.vitrinapos.data.Loyalty.METHOD) Text("Toda la venta se paga con puntos.", fontSize = 13.sp, color = AppTheme.extra.ok, fontWeight = FontWeight.SemiBold)
             else Text(if (insured > 0) "El cliente paga ${Money.format(due, s.currencySymbol)} con" else "Forma de pago" + if (giftTotal > 0 || prepaidTotal > 0 || creditTotal > 0 || points.pay > 0) " de lo que falta · ${Money.format(due, s.currencySymbol)}" else "", style = MaterialTheme.typography.titleSmall)
@@ -1410,7 +1430,8 @@ fun CheckoutScreen() {
                 ) {
                     if (hasPrinter && s.autoPrint) { Icon(Icons.Rounded.Print, null); Spacer(Modifier.width(8.dp)) }
                     Text(
-                        (if (credit) "Vender a crédito · " else if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(if (credit) totals.total + envNet else due, s.currencySymbol),
+                        if (vSettle != null && vSettle.left > 0) voucherPayLabel(leftChoice, vSettle.left, s.currencySymbol)
+                        else (if (credit) "Vender a crédito · " else if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(if (credit) totals.total + envNet else due, s.currencySymbol),
                         fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     )
                 }
@@ -1442,6 +1463,7 @@ fun CheckoutScreen() {
     }
 
     if (giveCredit && creditClient != null) CreditLimitDialog(creditClient) { giveCredit = false }
+    VoucherAskDialog()
     if (pickGift) ClientPickerDialog(clients, onPick = { giftTo = it; pickGift = false }, onNew = { pickGift = false; app.open(Screen.ClientForm()) }, onDismiss = { pickGift = false })
     if (pickClient) {
         ClientPickerDialog(clients, onPick = { app.cartClient = it; pickClient = false }, onNew = { pickClient = false; app.open(Screen.ClientForm()) }, onDismiss = { pickClient = false })

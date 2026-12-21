@@ -98,7 +98,7 @@ class TicketAnchoTest {
         val credit = sale.copy(paymentMethod = PaymentMethods.CREDIT, received = 1_000_000, balance = 122_456_789, dueAt = now + 30 * 86_400_000L)
         val batch = GiftBatch(1, "Navidad", "AMOUNT", 1_500_000_000, null, "", 0, 1, 10, now + 90 * 86_400_000L, "zen",
             "Tarjeta de regalo especial de Navidad para alguien muy querido", "Que disfrutes este regalo con mucho cariño de parte de toda la familia Rodríguez", null,
-            "OK", "", 1, now, "")
+            "OK", "", 1, now, "", null, null)
         val card = GiftCard(1, "GC-7Q2K-9XHM-44PL", 1, "SOLD", 750_000_000, null, now, null, null, longName, longTech, null, now, now)
         val pack = ClientPackage(1, 1, null, null, "Paquete de masajes relajantes con piedras calientes y aromaterapia", 10, 3, now + 60 * 86_400_000L, "OK", 1, now, longTech, 0)
         val use = SessionUse(1, 1, 1, 3, "Terapeuta Ana Lucía Martínez de la Cruz", "Sala Zen del segundo piso con vista al jardín", "Prefiere presión suave en la espalda baja y el cuello", "OK", "", "", 1, now, 0)

@@ -1304,6 +1304,13 @@ fun VariantPickerDialog(group: String) {
 
 // ================= Devoluciones =================
 
+/** Para las capturas: la devolución con lo devuelto, la forma y el motivo ya puestos. */
+object ReturnPreview {
+    data class Preset(val qtyFirst: Double, val method: String, val reason: String)
+    var preset: Preset? = null
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SaleReturnScreen(saleId: Long) {
     val app = LocalAppState.current
@@ -1320,15 +1327,16 @@ fun SaleReturnScreen(saleId: Long) {
             (sale.creditPaid - restored).coerceAtLeast(0), sale.clientId?.let { app.repo.clientById(it)?.name } ?: sale.clientName)
     }
     val d = data ?: run { Column { ScreenHeader("Devolución", onBack = { app.back() }) }; return }
-    val qty = remember { mutableStateMapOf<Long, Double>() }
+    val preset = ReturnPreview.preset
+    val qty = remember { mutableStateMapOf<Long, Double>().also { m -> preset?.let { p -> d.items.firstOrNull()?.let { m[it.id] = p.qtyFirst } } } }
     val restock = remember { mutableStateMapOf<Long, Boolean>() }
     val serials = remember { mutableStateMapOf<Long, List<String>>() }
     // Pago combinado: se propone devolver por las mismas formas (editable).
     val combined = d.pays.count { it.method != PaymentMethods.CREDIT } > 1
-    var method by remember { mutableStateOf(if (combined) PaymentMethods.COMBINED else d.sale.paymentMethod) }
+    var method by remember { mutableStateOf(preset?.method ?: if (combined) PaymentMethods.COMBINED else d.sale.paymentMethod) }
     val split = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.PayPart>() }
     var splitTouched by remember { mutableStateOf(false) }
-    var reason by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf(preset?.reason ?: "") }
     var busy by remember { mutableStateOf(false) }
     val gross = d.items.sumOf { LineInput(it.qty, it.price, it.taxable == 1L).amount }
     val ratio = if (gross == 0L) 0.0 else d.sale.total.toDouble() / gross
@@ -1358,7 +1366,11 @@ fun SaleReturnScreen(saleId: Long) {
                     ReturnLine(it.id, qty[it.id] ?: 0.0, restock[it.id] != false, serials[it.id] ?: emptyList())
                 }, reason, if (method == PaymentMethods.COMBINED) PaymentMethods.CASH else method, by,
                     refunds = if (method == PaymentMethods.COMBINED) split.filter { it.amount > 0 } else emptyList())
-            }.onSuccess { app.toast("Devolución registrada"); app.back() }.onFailure { busy = false; app.toast(it.message ?: "No se pudo registrar") }
+            }.onSuccess { id ->
+                // Cambiar por otro producto: Vender con el cambio arriba (corre con la app: esta pantalla se cierra).
+                if (method == com.vitrinapos.data.ChangeVouchers.METHOD) app.scope.launch { app.startExchange(id, d.sale.clientId?.let { app.repo.clientById(it) }) }
+                else { app.toast("Devolución registrada"); app.back() }
+            }.onFailure { busy = false; app.toast(it.message ?: "No se pudo registrar") }
         }
     }
     if (needAuth) com.vitrinapos.ui.components.AdminAuthDialog(
@@ -1366,100 +1378,132 @@ fun SaleReturnScreen(saleId: Long) {
         listOfNotNull(if (tooOld) "La venta tiene más de ${rules.returnMaxDays} días." else null, if (tooBig) "Se devuelven ${Money.format(amount, sym)}." else null).joinToString(" "),
         onAuthorized = { name -> needAuth = false; send(name) }, onDismiss = { needAuth = false },
     )
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Devolución", subtitle = "${d.sale.let { if (it.number < 0) "Venta pendiente" else "Venta #${it.number}" }} · ${Time.date(d.sale.createdAt)}", onBack = { app.back() })
-        Column(
-            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Elige qué devuelve el cliente.", color = AppTheme.extra.muted)
-            if (tooOld) AppCard(color = AppTheme.extra.warnSoft) { Text("La venta tiene más de ${rules.returnMaxDays} días: la devolución la autoriza un administrador.", fontSize = 13.sp) }
-            d.items.forEach { item ->
-                val max = left(item)
-                val sold = item.serials.split(',').filter { it.isNotBlank() }
-                val back = d.returned.filter { it.saleItemId == item.id }.flatMap { it.serials.split(',') }.toSet()
-                AppCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(item.name, fontWeight = FontWeight.SemiBold)
-                            Text("Vendido ${item.qty.fmtQty()} × ${Money.format(item.price, sym)}" + (if (max < item.qty) " · ya devuelto ${(item.qty - max).fmtQty()}" else ""),
-                                fontSize = 12.sp, color = AppTheme.extra.muted)
-                        }
-                        if (sold.isEmpty() && max > 0) QtyStepper(qty[item.id] ?: 0.0, { v -> qty[item.id] = v.coerceIn(0.0, max) })
+    // Cambiar por otro producto (84): lo devuelto queda a favor en un vale y se abre Vender con el cambio (con o sin cliente).
+    val exchange = method == com.vitrinapos.data.ChangeVouchers.METHOD
+    val (blue, blueSoft) = creditBlue()
+    val items: @Composable () -> Unit = {
+        Text("Elige qué devuelve el cliente.", color = AppTheme.extra.muted)
+        if (tooOld) AppCard(color = AppTheme.extra.warnSoft) { Text("La venta tiene más de ${rules.returnMaxDays} días: la devolución la autoriza un administrador.", fontSize = 13.sp) }
+        d.items.forEach { item ->
+            val max = left(item)
+            val sold = item.serials.split(',').filter { it.isNotBlank() }
+            val back = d.returned.filter { it.saleItemId == item.id }.flatMap { it.serials.split(',') }.toSet()
+            AppCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, fontWeight = FontWeight.SemiBold)
+                        Text("Vendido ${item.qty.fmtQty()} × ${Money.format(item.price, sym)}" + (if (max < item.qty) " · ya devuelto ${(item.qty - max).fmtQty()}" else ""),
+                            fontSize = 12.sp, color = AppTheme.extra.muted)
                     }
-                    if (sold.isNotEmpty()) sold.filter { it !in back }.forEach { sn ->
-                        val picked = sn in (serials[item.id] ?: emptyList())
-                        Row(Modifier.fillMaxWidth().clickable {
-                            val list = (serials[item.id] ?: emptyList()).let { if (picked) it - sn else it + sn }
-                            serials[item.id] = list; qty[item.id] = list.size.toDouble()
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(picked, null)
-                            Text("IMEI $sn", fontFamily = FontFamily.Monospace)
-                        }
-                    }
-                    if (max <= 0) Text("Ya se devolvió completo", fontSize = 12.sp, color = AppTheme.extra.muted)
-                    if ((qty[item.id] ?: 0.0) > 0 && item.productId != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (restock[item.id] != false) "Vuelve al inventario" else "Dañado: no vuelve al inventario", Modifier.weight(1f), fontSize = 13.sp)
-                        Switch(restock[item.id] != false, { restock[item.id] = it })
+                    if (sold.isEmpty() && max > 0) QtyStepper(qty[item.id] ?: 0.0, { v -> qty[item.id] = v.coerceIn(0.0, max) })
+                }
+                if (sold.isNotEmpty()) sold.filter { it !in back }.forEach { sn ->
+                    val picked = sn in (serials[item.id] ?: emptyList())
+                    Row(Modifier.fillMaxWidth().clickable {
+                        val list = (serials[item.id] ?: emptyList()).let { if (picked) it - sn else it + sn }
+                        serials[item.id] = list; qty[item.id] = list.size.toDouble()
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(picked, null)
+                        Text("IMEI $sn", fontFamily = FontFamily.Monospace)
                     }
                 }
+                if (max <= 0) Text("Ya se devolvió completo", fontSize = 12.sp, color = AppTheme.extra.muted)
+                if ((qty[item.id] ?: 0.0) > 0 && item.productId != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (restock[item.id] != false) "Vuelve al inventario" else "Dañado: no vuelve al inventario", Modifier.weight(1f), fontSize = 13.sp)
+                    Switch(restock[item.id] != false, { restock[item.id] = it })
+                }
             }
-            SectionTitle("Reembolso")
-            Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+    }
+    val refund: @Composable () -> Unit = {
+        AppCard {
+            Text("Reembolso", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (combined) CategoryChip("Como se pagó", method == PaymentMethods.COMBINED) { method = PaymentMethods.COMBINED }
                 PaymentMethods.all.forEach { m -> CategoryChip(m, method == m) { method = m } }
                 // Con cliente: en vez de dinero, queda en su saldo a favor (para su próxima compra).
                 if (hasClient) CategoryChip("Devolver como saldo a favor", method == PaymentMethods.SALDO) { method = PaymentMethods.SALDO }
+                // Con o sin cliente: queda a favor para otro producto (paga la diferencia, o lo que sobra se devuelve o queda en un vale).
+                CategoryChip("🔄 Cambiar por otro producto", exchange) { method = com.vitrinapos.data.ChangeVouchers.METHOD }
             }
-            if (backToCredit > 0) {
-                val (blue, soft) = creditBlue()
-                Text("${Money.format(backToCredit, sym)} vuelven al saldo a favor de ${d.client} (lo pagó con su saldo)." +
-                    if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
-                    fontSize = 13.sp, color = blue, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(soft).padding(horizontal = 12.dp, vertical = 9.dp))
-            }
-            if (backToPoints > 0) Text("${Money.format(backToPoints, sym)} vuelven en puntos a ${d.client} (lo pagó con puntos)." +
-                if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("devolver-puntos"))
-            if (method == PaymentMethods.SALDO) Text("Queda en el saldo a favor de ${d.client} para su próxima compra: no sale dinero de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
-            if (method == PaymentMethods.COMBINED) AppCard {
-                Text("Se devuelve por las mismas formas con que pagó. Puedes cambiar los montos.", fontSize = 12.sp, color = AppTheme.extra.muted)
-                split.forEachIndexed { i, p ->
-                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.method, fontWeight = FontWeight.SemiBold)
-                            Text(when (p.method) {
-                                PaymentMethods.CASH -> "Sale de la caja de este equipo"
-                                PaymentMethods.TRANSFER -> "Sale del banco donde entró"
-                                else -> "Sale de tarjetas por depositar"
-                            }, fontSize = 12.sp, color = AppTheme.extra.muted)
-                        }
-                        MoneyInput(p.amount, { v -> splitTouched = true; split[i] = p.copy(amount = v ?: 0) }, "Monto", Modifier.width(150.dp))
-                    }
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (backToCredit > 0) {
+                    Text("${Money.format(backToCredit, sym)} vuelven al saldo a favor de ${d.client} (lo pagó con su saldo)." +
+                        if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
+                        fontSize = 13.sp, color = blue, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(blueSoft).padding(horizontal = 12.dp, vertical = 9.dp))
                 }
-                val diff = refundNow - split.sumOf { it.amount }
-                if (kotlin.math.abs(diff) > 100) Text(if (diff > 0) "Faltan ${Money.format(diff, sym)} por repartir" else "Sobran ${Money.format(-diff, sym)}",
-                    fontSize = 12.sp, color = AppTheme.extra.danger, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-            }
-            if (method == PaymentMethods.CASH) Text("El efectivo sale de la caja abierta de este equipo.", fontSize = 12.sp, color = AppTheme.extra.muted)
-            TextInput(reason, { reason = it }, "Motivo de la devolución *")
-            if (d.hasEcf) AppCard(color = AppTheme.extra.warnSoft) {
-                Text("Esta venta tiene comprobante electrónico: se emite una nota de crédito (E34) por lo devuelto.", fontSize = 13.sp)
+                if (backToPoints > 0) Text("${Money.format(backToPoints, sym)} vuelven en puntos a ${d.client} (lo pagó con puntos)." +
+                    if (refundNow > 0) " El resto, ${Money.format(refundNow, sym)}, se devuelve como elijas." else "",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AppTheme.extra.okSoft).padding(horizontal = 12.dp, vertical = 9.dp).testTag("devolver-puntos"))
+                if (exchange) {
+                    Text("No sale dinero de la caja. Los ${Money.format(refundNow, sym)} quedan a favor para el otro producto: si cuesta más, paga solo la diferencia; " +
+                        "si cuesta menos, le devuelves lo que sobre o le das un vale.",
+                        fontSize = 13.sp, color = blue, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(blueSoft).padding(horizontal = 12.dp, vertical = 10.dp).testTag("cambio-explica"))
+                    Text("Sirve con o sin cliente en la venta.", fontSize = 13.sp, color = AppTheme.extra.muted)
+                }
+                if (method == PaymentMethods.SALDO) Text("Queda en el saldo a favor de ${d.client} para su próxima compra: no sale dinero de la caja.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                if (method == PaymentMethods.COMBINED) Column {
+                    Text("Se devuelve por las mismas formas con que pagó. Puedes cambiar los montos.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                    split.forEachIndexed { i, p ->
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.method, fontWeight = FontWeight.SemiBold)
+                                Text(when (p.method) {
+                                    PaymentMethods.CASH -> "Sale de la caja de este equipo"
+                                    PaymentMethods.TRANSFER -> "Sale del banco donde entró"
+                                    else -> "Sale de tarjetas por depositar"
+                                }, fontSize = 12.sp, color = AppTheme.extra.muted)
+                            }
+                            MoneyInput(p.amount, { v -> splitTouched = true; split[i] = p.copy(amount = v ?: 0) }, "Monto", Modifier.width(150.dp))
+                        }
+                    }
+                    val diff = refundNow - split.sumOf { it.amount }
+                    if (kotlin.math.abs(diff) > 100) Text(if (diff > 0) "Faltan ${Money.format(diff, sym)} por repartir" else "Sobran ${Money.format(-diff, sym)}",
+                        fontSize = 12.sp, color = AppTheme.extra.danger, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                }
+                if (method == PaymentMethods.CASH) Text("El efectivo sale de la caja abierta de este equipo.", fontSize = 12.sp, color = AppTheme.extra.muted)
+                TextInput(reason, { reason = it }, "Motivo de la devolución *")
             }
         }
-        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-            Button(
-                onClick = {
-                    when {
-                        (tooOld || tooBig) && app.needsAdminAuth -> needAuth = true
-                        tooOld || tooBig -> send(app.repo.currentUser.value?.name ?: "Administrador")
-                        else -> send("")
-                    }
-                },
-                enabled = anything && reason.isNotBlank() && splitOk,
-                modifier = Modifier.fillMaxWidth().padding(16.dp).height(54.dp), shape = RoundedCornerShape(16.dp),
-            ) { com.vitrinapos.ui.components.SavingLabel("Devolver ${Money.format(amount, sym)}", busy) }
+        if (d.hasEcf) AppCard(color = AppTheme.extra.warnSoft) {
+            Text("Esta venta tiene comprobante electrónico: se emite una nota de crédito (E34) por lo devuelto.", fontSize = 13.sp)
+        }
+    }
+    val button: @Composable (Modifier) -> Unit = { m ->
+        Button(
+            onClick = {
+                when {
+                    (tooOld || tooBig) && app.needsAdminAuth -> needAuth = true
+                    tooOld || tooBig -> send(app.repo.currentUser.value?.name ?: "Administrador")
+                    else -> send("")
+                }
+            },
+            enabled = anything && reason.isNotBlank() && splitOk,
+            modifier = m.fillMaxWidth().height(54.dp).testTag("devolver-boton"), shape = RoundedCornerShape(16.dp),
+        ) { com.vitrinapos.ui.components.SavingLabel(if (exchange) "🔄 Devolver y elegir el otro producto" else "Devolver ${Money.format(amount, sym)}", busy) }
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // En la computadora: lo que devuelve a la izquierda y el reembolso con su botón a la derecha.
+        val two = maxWidth >= 900.dp
+        Column(Modifier.fillMaxSize()) {
+            ScreenHeader("Devolución", subtitle = "${d.sale.let { if (it.number < 0) "Venta pendiente" else "Venta #${it.number}" }} · ${Time.date(d.sale.createdAt)}", onBack = { app.back() })
+            if (two) Row(
+                Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 1240.dp).align(Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(12.dp)) { items() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { refund(); button(Modifier) }
+            } else {
+                Column(
+                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) { items(); refund() }
+                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) { button(Modifier.padding(16.dp)) }
+            }
         }
     }
 }
