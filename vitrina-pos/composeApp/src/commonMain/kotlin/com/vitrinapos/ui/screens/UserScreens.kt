@@ -488,6 +488,8 @@ private fun ColumnScope.AccessSection(app: AppState, u: AppUser, users: List<App
             Text("En los equipos de las demás sucursales, ${u.name} no aparece en \"¿Quién va a usar la app?\".", fontSize = 12.sp, color = AppTheme.extra.muted)
         }
     }
+    // Pedidos a domicilio (77): lo del mensajero (lo que gana por envío, tarjeta, fiao y su ubicación).
+    if (u.role == Roles.COURIER) CourierSettingsCard(u)
     // Horario, ponchado y comisión (Empleados).
     WorkSection(u)
     // Acceso con su propio correo (solo en la nube y para quien maneja los usuarios).

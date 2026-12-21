@@ -106,8 +106,10 @@ object OpRules {
         is Op.DebtOp -> Debts.permissionFor(op)
         // Envases retornables (74): cada cosa con su permiso (devolver el depósito en la caja, quien vende).
         is Op.EnvaseOp -> Envases.permissionFor(op)
-        // Recetas y producción (77): la receta, quien edita productos; producir, quien ajusta el inventario.
+        // Recetas y producción (79): la receta, quien edita productos; producir, quien ajusta el inventario.
         is Op.RecipeOp -> Recipes.permissionFor(op)
+        // Pedidos a domicilio (80): tomar y preparar, quien vende; salir, cobrar y devolver, el mensajero; recibir su efectivo, la caja.
+        is Op.DeliveryOp -> Delivery.permissionFor(op)
         // Lo de la TSS y la DGII: quien lleva la contabilidad o la nómina.
         is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
@@ -187,6 +189,7 @@ object OpRules {
         val need = permissionFor(op) ?: return null
         if (need.none { can(user, it) }) return "No tienes permiso para esto (${need.first().title})"
         if (op is Op.DebtOp) Debts.deny(op) { can(user, it) }?.let { return it }
+        if (op is Op.DeliveryOp) Delivery.deny(op, user.role) { can(user, it) }?.let { return it }
         if (op is Op.EditProductsBatch) SheetEdit.deny(op) { can(user, it) }?.let { return it }
         if (op is Op.EnterEcfGoods && EcfEntry.touchesCatalog(op) && !can(user, Permission.CATALOG_EDIT))
             return "No tienes permiso para crear productos ni cambiar precios (${Permission.CATALOG_EDIT.title})"
@@ -332,6 +335,7 @@ object OpRules {
             is Op.TakeOwnerCash -> op.copy(user = name, deviceId = deviceId)
             is Op.EnvaseOp -> Envases.stamp(op, name, deviceId)
             is Op.RecipeOp -> Recipes.stamp(op, name, deviceId)
+            is Op.DeliveryOp -> Delivery.stamp(op, name, id, deviceId)
             is Op.ReopenYear -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)

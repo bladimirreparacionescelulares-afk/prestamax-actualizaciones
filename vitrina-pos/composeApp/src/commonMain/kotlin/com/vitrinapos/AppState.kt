@@ -179,6 +179,10 @@ sealed interface Screen {
     data object Suppliers : Screen
     /** Envases retornables (74): cascos y botellas en la tienda, en la calle, el camión del proveedor y el conteo. */
     data object Envases : Screen
+    /** Pedidos a domicilio (77): el tablero (Nuevos, Preparando, En camino, Entregados hoy), el pedido nuevo y el detalle. */
+    data object Deliveries : Screen
+    data class DeliveryForm(val id: Long? = null) : Screen
+    data class DeliveryDetail(val id: Long) : Screen
     data class SupplierForm(val id: Long? = null) : Screen
     data object Quotes : Screen
     data class QuoteEditor(val id: Long? = null, val clientId: Long? = null) : Screen
@@ -557,6 +561,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
             Screen.Insurance, is Screen.InsurerClaims, is Screen.InsuranceClaimDetail -> s.modInsurance
             Screen.Expiry, Screen.ControlledBook, Screen.PharmaHome -> s.modPharma
             Screen.PharmaTv -> com.vitrinapos.data.CustomerTv.sellsProducts(s)
+            Screen.Deliveries, is Screen.DeliveryForm, is Screen.DeliveryDetail -> s.modDelivery
             else -> true
         }
     }
@@ -1810,6 +1815,9 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Clients, is Screen.ClientForm, is Screen.ClientDetail -> listOf(Permission.CLIENTS)
         Screen.Suppliers, is Screen.SupplierForm -> listOf(Permission.SUPPLIERS)
         Screen.Envases -> listOf(Permission.SUPPLIERS, Permission.PURCHASES, Permission.ADJUST_STOCK, Permission.CATALOG_EDIT)
+        // Pedidos a domicilio (77): quien vende (o prepara pedidos) y quien recibe el efectivo del mensajero en la caja.
+        Screen.Deliveries, is Screen.DeliveryDetail -> listOf(Permission.SELL, Permission.ORDER_PREPARE, Permission.CASH)
+        is Screen.DeliveryForm -> listOf(Permission.SELL, Permission.ORDER_PREPARE)
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)

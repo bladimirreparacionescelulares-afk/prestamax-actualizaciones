@@ -1588,6 +1588,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.EnvaseOp -> Envases.apply(this@Repository, op, now)
                     is Op.PromoOp -> PromoOps.apply(this@Repository, op, now)
                     is Op.RecipeOp -> Recipes.apply(this@Repository, op, now)
+                    is Op.DeliveryOp -> Delivery.apply(this@Repository, op, now)
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
                     is Op.VoidGovPayment -> {
@@ -3472,8 +3473,13 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Envases retornables (74): las operaciones (las arman las funciones de EnvasesRepo). */
     suspend fun envaseOp(op: Op.EnvaseOp): JsonElement = run(op)
 
-    /** Recetas y producción (77): las operaciones (las arman las funciones de RecipesRepo). */
+    /** Recetas y producción (79): las operaciones (las arman las funciones de RecipesRepo). */
     suspend fun recipeOp(op: Op.RecipeOp): JsonElement = run(op)
+    /** Pedidos a domicilio (80): las operaciones (las arman las funciones de DeliveryRepo). */
+    suspend fun deliveryOp(op: Op.DeliveryOp): JsonElement = run(op)
+
+    /** Pedidos a domicilio (80): la venta del pedido entregado (dentro de la transacción; ver DeliveryRepo). */
+    internal fun insertDeliverySale(op: Op.RecordSale): Long = insertSale(op, number = db.saleQueries.nextNumber().executeAsOne())
 
     private fun payGovLocal(op: Op.PayGovernment, now: Long) {
         if (op.kind !in Gov.kinds) throw RuleException("Pago no válido")
@@ -4365,6 +4371,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.EnvaseOp -> Envases.describe(this, op)
             is Op.PromoOp -> PromoOps.describe(this, op)
             is Op.RecipeOp -> Recipes.describe(this, op)
+            is Op.DeliveryOp -> Delivery.describe(this, op)
             is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
             is Op.SaveLot -> db.productQueries.selectById(op.productId).executeAsOneOrNull()?.let { (if (op.id == null) "Agregó un lote" else "Corrigió un lote") to "${it.fullName} · ${op.lot.trim()} · vence ${Lots.monthText(op.expiresAt)} · ${op.qty.fmtQty()} und" }
             is Op.RemoveLot -> db.lotQueries.lotById(op.lotId).executeAsOneOrNull()?.let { l ->

@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -541,11 +542,12 @@ internal fun UserDialog(existing: AppUser?, firstUser: Boolean, users: List<AppU
                     error = if (nameChanged && name.isNotBlank()) com.vitrinapos.data.userNameProblem(name) else null)
                 Text("El PIN es privado: nunca se muestra en la app ni en los tickets.", fontSize = 12.sp, color = AppTheme.extra.muted)
                 if (!firstUser && !lastAdmin) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        Roles.all.forEachIndexed { i, r ->
-                            SegmentedButton(selected = role == r, onClick = { role = r }, shape = SegmentedButtonDefaults.itemShape(i, Roles.all.size)) {
-                                Text(Roles.label(r), fontSize = 12.sp, maxLines = 1)
-                            }
+                    // Cinco roles (con el Mensajero, 77): en chips que bajan de línea si no caben.
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Roles.all.forEach { r ->
+                            com.vitrinapos.ui.components.FlatFilterChip(selected = role == r, onClick = { role = r }, label = { Text(Roles.short(r), fontSize = 13.sp, maxLines = 1) },
+                                modifier = Modifier.testTag("rol-$r"))
                         }
                     }
                     Text(Roles.description(role), fontSize = 12.sp, color = AppTheme.extra.muted)

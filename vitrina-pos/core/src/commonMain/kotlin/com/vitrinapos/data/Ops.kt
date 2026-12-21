@@ -1306,6 +1306,77 @@ sealed class Op {
     @Serializable @SerialName("produceVoid")
     data class VoidProduction(val id: Long, val reason: String = "", val user: String = "") : RecipeOp()
 
+    // ---------- Pedidos a domicilio (80) ----------
+
+    /** Pedidos a domicilio y el mensajero: los aplica [Delivery] (ver DeliveryRepo). [userId] y [user]: quien lo hizo (los pone quien la recibe). */
+    @Serializable
+    sealed class DeliveryOp : Op() {
+        abstract val userId: Long?
+        abstract val user: String
+    }
+
+    /** Un pedido nuevo (id null: devuelve su id) o cambiado mientras no ha salido. [weigh]: las líneas que se pesan al preparar. */
+    @Serializable @SerialName("deliverySave")
+    data class SaveDelivery(
+        val id: Long?, val uid: String, val clientId: Long?, val clientName: String, val phone: String = "", val address: String,
+        val reference: String = "", val mapLink: String = "", val zone: String = "", val lines: List<CartLine>, val weigh: List<Int> = emptyList(),
+        val fee: Long = 0, val pay: String = DeliveryPay.CASH, val changeFor: Long = 0, val accountId: Long? = null, val payRef: String = "",
+        val origin: String = DeliveryOrigin.WHATSAPP, val note: String = "", val courierId: Long? = null,
+        override val userId: Long? = null, override val user: String = "", val deviceId: String = "", val at: Long? = null,
+    ) : DeliveryOp()
+
+    /** Al preparar: el peso de verdad de lo que se pesa (posición de la línea → cantidad). Cambia el total. */
+    @Serializable @SerialName("deliveryWeigh")
+    data class WeighDelivery(val id: Long, val weights: Map<Int, Double>, override val userId: Long? = null, override val user: String = "") : DeliveryOp()
+
+    /**
+     * Cambia el estado: PREPARANDO ("Empezar a preparar"), EN_CAMINO ("Salió", con [courierId]; el mensajero lo hace con
+     * "Salir con este"), NUEVO (vuelve a salir después de que no lo recibieron) o ANULADO (con [reason]). Con el mismo estado y
+     * otro [courierId], solo cambia el mensajero.
+     */
+    @Serializable @SerialName("deliveryMove")
+    data class MoveDelivery(
+        val id: Long, val status: String, val courierId: Long? = null, val reason: String = "",
+        override val userId: Long? = null, override val user: String = "", val at: Long? = null,
+    ) : DeliveryOp()
+
+    /**
+     * "Entregado y cobrado": cómo pagó ([method]: Efectivo, Tarjeta, Transferencia o Crédito), lo que le dieron ([received],
+     * en efectivo), la aprobación y los últimos 4 de la tarjeta, el banco y la foto del comprobante de la transferencia. Se
+     * registra la venta del pedido (con el envío aparte). Devuelve el id de la venta (0 en un equipo sin conexión).
+     */
+    @Serializable @SerialName("deliveryCharge")
+    data class ChargeDelivery(
+        val id: Long, val method: String, val received: Long = 0, val cardAuth: String = "", val cardLast4: String = "",
+        val accountId: Long? = null, val payRef: String = "", val photo: String = "",
+        override val userId: Long? = null, override val user: String = "", val deviceId: String = "", val at: Long? = null,
+    ) : DeliveryOp()
+
+    /** "No lo recibió · devolver a la tienda": vuelve a la tienda con el motivo (no hubo venta: la existencia no se tocó). */
+    @Serializable @SerialName("deliveryReturn")
+    data class ReturnDelivery(val id: Long, val reason: String, override val userId: Long? = null, override val user: String = "", val at: Long? = null) : DeliveryOp()
+
+    /**
+     * "Recibir RD$…": el efectivo que el mensajero cobró entra a la caja abierta de este equipo (una entrada) y esos pedidos
+     * quedan entregados en la caja. [amount] es lo que se vio en pantalla (debe ser lo que tiene). Devuelve el id.
+     */
+    @Serializable @SerialName("deliveryHandover")
+    data class HandoverDelivery(
+        val courierId: Long, val amount: Long, val ids: List<Long>, override val userId: Long? = null, override val user: String = "",
+        val deviceId: String = "", val at: Long? = null,
+    ) : DeliveryOp()
+
+    /** La ubicación del mensajero mientras va en camino (cada minuto, solo si "Ver su ubicación en el mapa" está encendido). */
+    @Serializable @SerialName("deliveryLocation")
+    data class DeliveryLocation(val id: Long, val lat: Double, val lng: Double, val at: Long, override val userId: Long? = null, override val user: String = "") : DeliveryOp()
+
+    /** Lo del mensajero en su ficha de usuario: lo que gana por envío (o por zona) y lo que puede hacer. */
+    @Serializable @SerialName("courierSave")
+    data class SaveCourier(
+        val courierUserId: Long, val fee: Long, val byZone: Boolean = false, val canCard: Boolean = true, val canCredit: Boolean = false,
+        val shareLocation: Boolean = false, override val userId: Long? = null, override val user: String = "",
+    ) : DeliveryOp()
+
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 
     /** Una ARS con la que trabaja el negocio (nueva o cambiada). Devuelve su id. */
@@ -1417,15 +1488,22 @@ object Roles {
     const val TECH = "TECNICO"
     /** Vender y cobrar en caja: cobra los pedidos que preparan los vendedores (y vende en su caja). */
     const val CASHIER = "CAJERO"
-    val all = listOf(ADMIN, SELLER, CASHIER, TECH)
+    /** Pedidos a domicilio (80): solo ve "Mis entregas" (los pedidos que le asignan), cobra allá y entrega el efectivo en la caja. */
+    const val COURIER = "MENSAJERO"
+    val all = listOf(ADMIN, SELLER, CASHIER, TECH, COURIER)
 
-    fun label(r: String) = when (r) { ADMIN -> "Administrador"; SELLER -> "Vendedor"; TECH -> "Técnico"; CASHIER -> "Cajero"; else -> r }
+    fun label(r: String) = when (r) { ADMIN -> "Administrador"; SELLER -> "Vendedor"; TECH -> "Técnico"; CASHIER -> "Cajero"; COURIER -> "Mensajero (delivery)"; else -> r }
+
+    /** El nombre corto (para los botones de elegir el rol). */
+    fun short(r: String) = label(r).substringBefore(" (")
 
     fun description(r: String) = when (r) {
         ADMIN -> "Todo: configuración, usuarios, anular ventas, reportes y equipos de la red."
         SELLER -> "Vende, cotiza, atiende clientes, prepara pedidos para la caja y abre la caja. No anula ventas ni cambia la configuración."
         CASHIER -> "Cobra en la caja, también los pedidos que preparan los vendedores, y abre y cierra la caja. No cambia la configuración."
         TECH -> "Como vendedor, y además trabaja las órdenes del taller."
+        COURIER -> "Solo ve Mis entregas: los pedidos que le asignan, la dirección y el teléfono del cliente. Cobra allá (efectivo, tarjeta, " +
+            "transferencia o fiao) y entrega el efectivo en la caja. No ve costos, ventas ni reportes."
         else -> ""
     }
 }
@@ -1468,6 +1546,7 @@ enum class Permission(val title: String, val detail: String) {
     ORDER_DELIVER("Entregar pedidos", "Despacho: marcar como entregados los pedidos pagados"),
     CLIENT_CREDIT("Saldo a favor de clientes", "Dar saldo a un cliente, devolverle su saldo en efectivo o quitárselo"),
     PERSONAL_DEBTS("Cuentas personales del dueño", "Ver y anotar lo que le deben al dueño de su dinero (no es del negocio). Solo los administradores lo traen"),
+    DELIVER("Entregar pedidos a domicilio", "Mis entregas: salir con el pedido, cobrar en la puerta y entregarlo (el mensajero)"),
 }
 
 object Permissions {
@@ -1477,6 +1556,8 @@ object Permissions {
     private fun orderDefaults(role: String?): Set<Permission> = when (role) {
         null, Roles.ADMIN -> setOf(Permission.ORDER_PREPARE, Permission.ORDER_CHARGE, Permission.ORDER_DELIVER)
         Roles.CASHIER -> setOf(Permission.ORDER_CHARGE, Permission.ORDER_DELIVER)
+        // El mensajero (77) no toca los pedidos de la caja: solo sus entregas a domicilio.
+        Roles.COURIER -> emptySet()
         else -> setOf(Permission.ORDER_PREPARE, Permission.ORDER_DELIVER)
     }
 
@@ -1485,6 +1566,8 @@ object Permissions {
         null, Roles.ADMIN -> Permission.entries.toSet()
         Roles.TECH -> seller + Permission.WORKSHOP + Permission.WORKSHOP_DELIVER + orderDefaults(role)
         Roles.CASHIER -> seller - Permission.QUOTES + Permission.RETURNS + orderDefaults(role)
+        // Pedidos a domicilio (80): el mensajero solo entrega (Mis entregas); no vende, ni ve costos ni reportes.
+        Roles.COURIER -> setOf(Permission.DELIVER)
         else -> seller + orderDefaults(role)
     }
 

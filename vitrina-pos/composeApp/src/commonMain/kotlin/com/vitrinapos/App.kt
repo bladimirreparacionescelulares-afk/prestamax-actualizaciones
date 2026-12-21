@@ -35,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Store
+import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.AccountBalance
@@ -116,6 +117,8 @@ private val sideItems = listOf(
     // Vender y cobrar en caja: los pedidos que esperan en la caja y los pagados por entregar (solo con el modo encendido).
     NavItem(Screen.OrdersToCharge, "Por cobrar", Icons.Rounded.ReceiptLong),
     NavItem(Screen.OrdersToDeliver, "Por entregar", Icons.Rounded.Inventory2),
+    // Pedidos a domicilio (77): solo con el módulo encendido.
+    NavItem(Screen.Deliveries, "A domicilio", Icons.Rounded.DeliveryDining),
     NavItem(Screen.Catalog, "Catálogo", Icons.Rounded.GridView),
     NavItem(Screen.Taller, "Taller", Icons.Rounded.Build),
     NavItem(Screen.Clients, "Clientes", Icons.Rounded.People),
@@ -242,7 +245,10 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
                                     }
                                 }
                                 .onPreviewKeyEvent { app.lastActivity = com.vitrinapos.data.Time.now(); false },
-                        ) { MainShell(app) }
+                        ) {
+                            // Pedidos a domicilio (77): el mensajero solo ve Mis entregas y Mi cuadre.
+                            if (current?.role == com.vitrinapos.data.Roles.COURIER) com.vitrinapos.ui.screens.CourierShell(app) else MainShell(app)
+                        }
                     }
                 }
             }
@@ -334,6 +340,8 @@ private fun MainShell(app: AppState) {
     // Reservas en línea: el número en el menú y el aviso con sonido cuando llega una.
     if (mods.bookingOn && (mods.modCarwash || mods.modSpa)) LaunchedEffect(app.user?.id) { app.watchBookings() }
     app.bookingShown?.let { com.vitrinapos.ui.screens.BookingDialog(app, it) }
+    // Pedidos a domicilio: el aviso con sonido cuando llega un pedido nuevo de otro equipo.
+    if (mods.modDelivery) LaunchedEffect(app.user?.id) { com.vitrinapos.ui.screens.watchDeliveries(app) }
     // Un lavadero (o un centro de masajes) abre directo en su módulo.
     // Farmacia, lavadero y masajes: siempre en su módulo (también si cambia el plan o se enciende el módulo).
     val closedWs = app.closedWorkspace(mods)
@@ -502,6 +510,9 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.ClientDetail -> ClientDetailScreen(screen.id)
         Screen.Suppliers -> SuppliersScreen()
         Screen.Envases -> com.vitrinapos.ui.screens.EnvasesScreen()
+        Screen.Deliveries -> com.vitrinapos.ui.screens.DeliveriesScreen(wide)
+        is Screen.DeliveryForm -> com.vitrinapos.ui.screens.DeliveryFormScreen(screen.id)
+        is Screen.DeliveryDetail -> com.vitrinapos.ui.screens.DeliveryDetailScreen(screen.id)
         Screen.Spa -> SpaScreen()
         Screen.Agenda -> AgendaScreen()
         is Screen.AppointmentForm -> AppointmentFormScreen(screen.id, screen.clientId, screen.packageId, screen.day)
@@ -695,7 +706,7 @@ private fun SideBar(app: AppState) {
             }
             sideItems.filter { (s.modTaller || it.screen != Screen.Taller) && (s.modQuotes || it.screen != Screen.Quotes) && (s.modLabels || it.screen != Screen.Labels) &&
                 (it.screen != Screen.OrdersToCharge || app.chargesOrders(s)) && (it.screen != Screen.OrdersToDeliver || app.deliversOrders(s)) &&
-                !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }
+                (it.screen != Screen.Deliveries || s.modDelivery) && !hiddenFor(s.businessType, it.screen) && app.allows(it.screen) }
                 // Con "Cobrar en caja", "Por cobrar" son los pedidos: las ventas a crédito pasan a llamarse "Ventas a crédito".
                 .map { if (it.screen == Screen.Receivables && app.chargesOrders(s)) it.copy(label = "Ventas a crédito") else it }
                 .forEach { item ->
@@ -725,6 +736,8 @@ private fun SideBar(app: AppState) {
                                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(ex.cta).padding(horizontal = 7.dp, vertical = 2.dp))
                         }
                     }
+                    // Pedidos a domicilio: los nuevos que nadie ha empezado a preparar.
+                    if (item.screen == Screen.Deliveries) com.vitrinapos.ui.screens.DeliveryNavBadge()
                     // Recursos Humanos: los pedidos de permisos y vacaciones por aprobar.
                     if (item.screen == Screen.Employees) {
                         val n = com.vitrinapos.ui.screens.pendingLeaves(app)

@@ -10,6 +10,12 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Pedidos a domicilio: la ubicación del mensajero mientras lleva un pedido (solo si el dueño enciende "Ver su
+         ubicación en el mapa" y con la app abierta), para que la tienda vea dónde va en Google Maps. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
     <!-- Trabajo en red con otros equipos del local -->
     <uses-permission android:name="android.permission.INTERNET" />
 

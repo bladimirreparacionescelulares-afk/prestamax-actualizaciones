@@ -1,0 +1,96 @@
+-- Pedidos a domicilio (80): el pedido que llega por WhatsApp, por llamada o en la tienda y lo lleva un mensajero.
+-- number: el número del pedido (#58), uno tras otro. status: NUEVO, PREPARANDO, EN_CAMINO, ENTREGADO, DEVUELTO (no lo
+-- recibió: volvió a la tienda) o ANULADO. origin: WHATSAPP, LLAMADA o TIENDA. items: las líneas (CartLine en JSON);
+-- weigh: las líneas que se pesan al preparar ("2,5": su posición; vacío = ya se pesaron). fee: lo que se cobra por el
+-- envío (centavos; va en la venta como una línea aparte); zone: la zona del envío. total: lo que se cobra con el envío
+-- (aproximado mientras falte pesar). pay: cómo va a pagar (EFECTIVO, TARJETA, PAGADO = ya pagó por transferencia,
+-- FIAO); changeFor: "cambio para" (paga con RD$3,000). accountId / payRef: el banco y la referencia de la transferencia.
+-- courierId / courierName: el mensajero (un usuario con el rol Mensajero). outAt: "salió 10:42". method / paid /
+-- received: cómo cobró el mensajero al entregar (Efectivo, Tarjeta, Transferencia o Crédito), lo cobrado y lo que le
+-- dieron. saleId: la venta que se registró al entregar (ahí van el ITBIS, el e-CF y los reportes). handoverId: el
+-- efectivo ya lo entregó en la caja (deliveryHandover). lat / lng / locAt: la última ubicación del mensajero mientras
+-- va en camino (solo si "Ver su ubicación en el mapa" está encendido).
+CREATE TABLE IF NOT EXISTS delivery (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL DEFAULT '',
+  number INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'NUEVO',
+  origin TEXT NOT NULL DEFAULT '',
+  clientId INTEGER,
+  clientName TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  reference TEXT NOT NULL DEFAULT '',
+  mapLink TEXT NOT NULL DEFAULT '',
+  zone TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '[]',
+  weigh TEXT NOT NULL DEFAULT '',
+  fee INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0,
+  pay TEXT NOT NULL DEFAULT 'EFECTIVO',
+  changeFor INTEGER NOT NULL DEFAULT 0,
+  accountId INTEGER,
+  payRef TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  courierId INTEGER,
+  courierName TEXT NOT NULL DEFAULT '',
+  preparedBy TEXT NOT NULL DEFAULT '',
+  preparedAt INTEGER,
+  outAt INTEGER,
+  deliveredAt INTEGER,
+  method TEXT NOT NULL DEFAULT '',
+  paid INTEGER NOT NULL DEFAULT 0,
+  received INTEGER NOT NULL DEFAULT 0,
+  cardAuth TEXT NOT NULL DEFAULT '',
+  cardLast4 TEXT NOT NULL DEFAULT '',
+  photo TEXT NOT NULL DEFAULT '',
+  saleId INTEGER,
+  saleNumber INTEGER,
+  returnReason TEXT NOT NULL DEFAULT '',
+  returnedAt INTEGER,
+  handoverId INTEGER,
+  lat REAL,
+  lng REAL,
+  locAt INTEGER,
+  userId INTEGER,
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS delivery_status ON delivery(status);
+CREATE INDEX IF NOT EXISTS delivery_courier ON delivery(courierId);
+CREATE INDEX IF NOT EXISTS delivery_client ON delivery(clientId);
+CREATE INDEX IF NOT EXISTS delivery_uid ON delivery(uid);
+
+-- El efectivo que un mensajero entregó en la caja: entra a la caja abierta del equipo (sessionId) como una entrada.
+CREATE TABLE IF NOT EXISTS deliveryHandover (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  courierId INTEGER NOT NULL,
+  courierName TEXT NOT NULL DEFAULT '',
+  amount INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  sessionId INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+
+-- Lo de cada mensajero (un usuario con el rol Mensajero): lo que gana por envío (fee, centavos) o, con byZone = 1, lo
+-- que se cobra de envío en cada pedido; si puede cobrar con tarjeta, dar fiao y si manda su ubicación mientras va en
+-- camino (apagado de entrada).
+CREATE TABLE IF NOT EXISTS courier (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL UNIQUE,
+  fee INTEGER NOT NULL DEFAULT 0,
+  byZone INTEGER NOT NULL DEFAULT 0,
+  canCard INTEGER NOT NULL DEFAULT 1,
+  canCredit INTEGER NOT NULL DEFAULT 0,
+  shareLocation INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);

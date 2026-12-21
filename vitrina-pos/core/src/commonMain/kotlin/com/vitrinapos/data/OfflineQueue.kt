@@ -71,6 +71,11 @@ object OfflineQueue {
         // Cambiar uno que ya existe sí se puede sin internet.
         is Op.SaveRepair -> op.draft.id != null
         is Op.SaveWashTicket -> op.id != null
+        // Pedidos a domicilio (77): el mensajero sin internet sale, cobra y devuelve (la venta se registra al llegar); la tienda
+        // prepara, pesa y cambia un pedido que ya existe. Tomar uno nuevo lleva su número (#58): pide internet, como recibir el
+        // efectivo del mensajero (debe ver lo último que cobró) y su ficha. La ubicación de cada minuto no espera en la cola.
+        is Op.MoveDelivery, is Op.WeighDelivery, is Op.ChargeDelivery, is Op.ReturnDelivery -> true
+        is Op.SaveDelivery -> op.id != null
         else -> false
     }
 
