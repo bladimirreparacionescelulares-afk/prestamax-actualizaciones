@@ -45,7 +45,7 @@ internal fun Repository.saveDeliveryLocal(op: Op.SaveDelivery, now: Long): Long 
     }
     if (op.fee < 0) throw RuleException("Revisa lo que se cobra del envío")
     if (op.changeFor < 0) throw RuleException("Revisa el cambio")
-    if (op.pay !in DeliveryPay.all) throw RuleException("Elige cómo va a pagar")
+    if (op.pay !in DeliveryPay.valid) throw RuleException("Elige cómo va a pagar")
     if (op.weigh.any { it !in op.lines.indices }) throw RuleException("Revisa lo que se pesa al preparar")
     if (op.origin.isNotBlank() && op.origin !in DeliveryOrigin.valid) throw RuleException("Revisa por dónde llegó el pedido")
     val courier = op.courierId?.let { courierUser(it) }
@@ -71,6 +71,9 @@ internal fun Repository.saveDeliveryLocal(op: Op.SaveDelivery, now: Long): Long 
     }
     val d = deliveryOrFail(op.id)
     if (!DeliveryStatus.editable(d.status)) throw RuleException("El pedido #${d.number} ya ${if (d.status == DeliveryStatus.OUT) "salió" else "está ${DeliveryStatus.label(d.status).lowercase()}"}: ya no se cambia")
+    // Vitrina Pedidos (83): pagado con tarjeta en la app, no baja de lo que pagó ni deja de estar pagado.
+    if (d.pay == DeliveryPay.ONLINE && op.pay != DeliveryPay.ONLINE) throw RuleException("Este pedido ya se pagó con tarjeta en la app")
+    checkShopEdit(d.id, total)
     db.deliveryQueries.edit(op.origin, client?.id, name, phone, address, op.reference.trim().take(160), op.mapLink.trim().take(400), op.zone.trim().take(60), items, weigh,
         op.fee, total, op.pay, op.changeFor, acc, op.payRef.trim().take(40), op.note.trim().take(300), courier?.id, courier?.name.orEmpty(), now, d.id)
     return d.id
@@ -134,15 +137,27 @@ internal fun Repository.chargeDeliveryLocal(op: Op.ChargeDelivery, now: Long): L
     Delivery.parseWeigh(d.weigh).mapNotNull { Delivery.items(d.items).getOrNull(it)?.name }.takeIf { it.isNotEmpty() }?.let { throw RuleException("Falta pesar: ${it.joinToString(", ")}") }
     val s = currentSettings()
     val sym = s.currencySymbol
-    // Ya pagó por transferencia: la venta va con esa transferencia (por confirmar en Caja y bancos).
-    val method = if (d.pay == DeliveryPay.PAID) PaymentMethods.TRANSFER else op.method
     val lines = Delivery.items(d.items)
     val total = Delivery.total(lines, d.fee, d.zone, s)
-    val rules = if (by?.role == Roles.COURIER) db.deliveryQueries.courierOf(by.id).executeAsOneOrNull().rules() else null
+    // Vitrina Pedidos (83): lo que pagó con tarjeta en la app y los puntos que apartó (el mensajero cobra solo lo que falta).
+    val app = if (remote == null) shopChargeOf(d, total) else null
+    val split = ShopPay.Split(total, app?.prepaid ?: 0, app?.pointsMoney ?: 0)
+    if (split.over > 0) throw RuleException("El pedido #${d.number} quedó en ${Money.format(total, sym)} y ya se pagaron ${Money.format(split.prepaid, sym)} con tarjeta en la app: revisa el pedido")
+    val due = split.due
+    // Ya pagó por transferencia: la venta va con esa transferencia (por confirmar en Caja y bancos). Ya pagó todo en la app:
+    // con tarjeta (y puntos) o solo con puntos.
+    val method = when {
+        d.pay == DeliveryPay.PAID -> PaymentMethods.TRANSFER
+        app != null && due == 0L -> if (split.prepaid > 0) PaymentMethods.CARD else Loyalty.METHOD
+        d.pay == DeliveryPay.ONLINE && remote != null -> PaymentMethods.CARD
+        else -> op.method
+    }
+    val rules = if (by?.role == Roles.COURIER && !DeliveryPay.prepaid(d.pay)) db.deliveryQueries.courierOf(by.id).executeAsOneOrNull().rules() else null
     val client = d.clientId?.let { db.clientQueries.selectById(it).executeAsOneOrNull() }
     val owed = client?.let { db.saleQueries.balanceOfClient(it.id).executeAsOne() } ?: 0L
-    val received = if (method == PaymentMethods.CASH) (if (op.received <= 0) total else op.received) else 0L
-    Delivery.chargeProblem(method, total, received, rules, client?.id, client?.name ?: d.clientName, client?.creditLimit ?: 0, owed, sym)?.let { throw RuleException(it) }
+    val received = if (method == PaymentMethods.CASH) (if (op.received <= 0) due else op.received) else 0L
+    if (method != Loyalty.METHOD && !(method == PaymentMethods.CARD && due == 0L))
+        Delivery.chargeProblem(method, due, received, rules, client?.id, client?.name ?: d.clientName, client?.creditLimit ?: 0, owed, sym)?.let { throw RuleException(it) }
     val accountId = if (method == PaymentMethods.TRANSFER) (op.accountId ?: d.accountId) else null
     val ref = when (method) {
         PaymentMethods.CARD -> listOf(op.cardAuth.trim().takeIf { it.isNotEmpty() }?.let { "Aprob. $it" }, op.cardLast4.filter(Char::isDigit).takeLast(4).takeIf { it.isNotEmpty() }?.let { "**$it" })
@@ -157,7 +172,7 @@ internal fun Repository.chargeDeliveryLocal(op: Op.ChargeDelivery, now: Long): L
         return 0
     }
     val pays = when (method) {
-        PaymentMethods.CARD, PaymentMethods.TRANSFER -> listOf(PayPart(method, total, accountId = accountId, ref = ref.take(40)))
+        PaymentMethods.CARD, PaymentMethods.TRANSFER -> if (due > 0) listOf(PayPart(method, due, accountId = accountId, ref = ref.take(40))) else emptyList()
         else -> emptyList()
     }
     // La venta: de quien tomó el pedido (sus comisiones), sin pedir la caja abierta ni frenar por existencias (ya salió de la
@@ -165,6 +180,7 @@ internal fun Repository.chargeDeliveryLocal(op: Op.ChargeDelivery, now: Long): L
     val sale = Op.RecordSale(
         Delivery.saleLines(lines, d.fee, d.zone, s.deliveryFeeTaxable), d.clientId, d.clientName, 0, method, if (method == PaymentMethods.CREDIT) 0 else received,
         null, Delivery.saleDevice(d.courierId), d.userId, d.userName.ifBlank { op.user.ifBlank { userName } }, now, offline = true, allowNoStock = true, pays = pays,
+        prepaid = listOfNotNull(app?.paymentId), pointsUsed = app?.points ?: 0, pointsPay = app?.pointsMoney ?: 0,
     )
     val saleId = insertDeliverySale(sale)
     val row = db.saleQueries.selectById(saleId).executeAsOne()

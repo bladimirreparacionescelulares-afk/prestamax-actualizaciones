@@ -235,7 +235,8 @@ fun ShopSettingsScreen(wide: Boolean) {
             Text("Pon el QR en el mostrador, en tu WhatsApp y en tus redes: el cliente lo escanea y pide.", fontSize = 13.sp, color = ex.muted)
         }
         HorizontalDivider(color = ex.line)
-        ToggleRow("Aparecer en el directorio", "Que te encuentren clientes nuevos. Por ahora solo entran con tu enlace.", c.directory, "tienda-directorio", enabled = false, pill = "Pronto") { c = c.copy(directory = it) }
+        ToggleRow("Aparecer en el directorio", "Que te encuentren clientes nuevos (si lo apagas, solo entran con tu enlace)", c.directory, "tienda-directorio") { c = c.copy(directory = it) }
+        if (c.directory) ShopDirectoryFields(c, s.businessType, canEdit) { c = it }
         HorizontalDivider(color = ex.line)
         ToggleRow("Pedir sin cuenta", if (c.guest) "Cualquiera pide con su nombre y teléfono. Los que tienen cuenta salen como cliente verificado ✓"
             else "El cliente entra con su cuenta de Vitrina Pedidos (correo confirmado) para pedir", c.guest, "tienda-sin-cuenta") { c = c.copy(guest = it) }
@@ -323,9 +324,7 @@ fun ShopSettingsScreen(wide: Boolean) {
             FlatFilterChip(c.cash, { c = c.copy(cash = !c.cash) }, { Text("💵 Efectivo al recibir", fontWeight = FontWeight.Bold) }, Modifier.testTag("pago-efectivo"), enabled = canEdit)
             FlatFilterChip(c.card, { c = c.copy(card = !c.card) }, { Text("💳 Tarjeta al recibir", fontWeight = FontWeight.Bold) }, Modifier.testTag("pago-tarjeta"), enabled = canEdit)
             FlatFilterChip(c.transfer, { c = c.copy(transfer = !c.transfer) }, { Text("🏦 Transferencia", fontWeight = FontWeight.Bold) }, Modifier.testTag("pago-transferencia"), enabled = canEdit)
-            FlatFilterChip(false, {}, { Text("💳 Tarjeta en la app · pronto") }, enabled = false)
-            FlatFilterChip(false, {}, { Text("⭐ Puntos · pronto") }, enabled = false)
-            FlatFilterChip(false, {}, { Text("📒 Fiao · pronto") }, enabled = false)
+            ShopPayChips(c, canEdit) { c = it }
         }
         if (c.transfer) TextInput(c.transferInfo, { c = c.copy(transferInfo = it.take(300)) }, "¿A dónde transfieren? (banco, cuenta y a nombre de quién)",
             Modifier.fillMaxWidth().padding(top = 10.dp).testTag("tienda-transferencia"), singleLine = false, minLines = 2,
@@ -558,13 +557,13 @@ fun ShopOrderBody(d: com.vitrinapos.db.Delivery, dialog: Boolean, onClose: () ->
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ShopField("Paga", Modifier.weight(1f)) {
-                Text(Shop.payLabel(o?.payMethod.orEmpty().ifBlank { if (d.pay == DeliveryPay.CARD) Shop.PAY_CARD else Shop.PAY_CASH }) +
-                    (if (d.pay == DeliveryPay.CASH && d.changeFor > d.total) " · cambio de ${Money.whole(d.changeFor, sym)}" else "") +
-                    (if (d.pay == DeliveryPay.PAID) " · por confirmar" else ""), fontSize = 17.sp)
+                val card = remember(o?.paymentId) { o?.paymentId?.let { app.repo.db.paymentQueries.byId(it).executeAsOneOrNull()?.card }.orEmpty() }
+                Text(shopPayText(d, o, sym, card), fontSize = 17.sp, color = if (d.pay == DeliveryPay.ONLINE) ex.ok else androidx.compose.ui.graphics.Color.Unspecified)
             }
             ShopField("Si algo no hay", Modifier.weight(1f)) { Text(Shop.ifMissingLabel(o?.ifMissing.orEmpty()).ifBlank { "—" }, fontSize = 17.sp) }
         }
         if (d.note.isNotBlank()) ShopField("Nota", Modifier.fillMaxWidth()) { Text(d.note, fontSize = 17.sp) }
+        ShopLinkBox(d, o)
         if (o != null && o.rnc.isNotBlank()) ShopField("Factura con RNC (crédito fiscal)", Modifier.fillMaxWidth()) {
             Text("${o.rnc}${o.rncName.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}", fontSize = 17.sp)
             Text("Al cobrarlo, elige este cliente con su RNC para el comprobante fiscal.", fontSize = 12.sp, color = ex.muted)
@@ -653,11 +652,13 @@ fun ShopOrderExtras(d: com.vitrinapos.db.Delivery) {
             o.rejectReason.takeIf { it.isNotBlank() }?.let { "Rechazado: $it" },
         )
         if (bits.isNotEmpty()) Text(bits.joinToString(" · "), fontSize = 13.sp, color = ex.muted)
+        if (o.paymentId != null || o.points > 0) Text(shopPayText(d, o, app.settings.currencySymbol), fontSize = 13.sp, color = ex.ok)
         if (o.payPhoto.isNotBlank()) {
             var viewing by remember { mutableStateOf(false) }
             TextButton(onClick = { viewing = true }, contentPadding = PaddingValues(0.dp)) { Text("🧾 Ver el comprobante de la transferencia") }
             if (viewing) PhotoViewer(listOf(o.payPhoto), 0, onDismiss = { viewing = false })
         }
+        if (o.customerId != null) { Spacer(Modifier.height(6.dp)); ShopLinkBox(d, o) }
     }
 }
 

@@ -269,7 +269,7 @@ private fun CourierCard(d: com.vitrinapos.db.Delivery, rules: CourierRules, onCh
             }
             d.status != DeliveryStatus.OUT -> OutlinedButton(onClick = { run { app.repo.moveDelivery(d.id, DeliveryStatus.OUT) } }, modifier = Modifier.fillMaxWidth().height(50.dp)
                 .testTag("salir-${d.number}"), shape = RoundedCornerShape(14.dp)) { Text("Salir con este", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
-            d.pay == DeliveryPay.PAID -> Button(onClick = { confirmPaid = true }, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("entregado-${d.number}"),
+            DeliveryPay.prepaid(d.pay) -> Button(onClick = { confirmPaid = true }, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("entregado-${d.number}"),
                 shape = RoundedCornerShape(14.dp)) { Text("Entregado", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             else -> Button(onClick = { onCharge(d.id) }, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("llegue-${d.number}"), shape = RoundedCornerShape(14.dp)) {
                 Text("Llegué · cobrar y entregar", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -279,8 +279,8 @@ private fun CourierCard(d: com.vitrinapos.db.Delivery, rules: CourierRules, onCh
     if (confirmPaid) AppAlertDialog(
         onDismissRequest = { confirmPaid = false },
         title = { Text("Entregar el pedido #${d.number}") },
-        text = { Text("Ya pagó por transferencia: no cobres nada. La transferencia la confirma la tienda en Caja y bancos.") },
-        confirmButton = { EnterTextButton(onClick = { confirmPaid = false; run { app.repo.chargeDelivery(d.id, PaymentMethods.TRANSFER); app.toast("Pedido #${d.number} entregado") } }) { Text("Entregado") } },
+        text = { Text(if (d.pay == DeliveryPay.ONLINE) "Ya pagó con tarjeta en la app: no cobres nada." else "Ya pagó por transferencia: no cobres nada. La transferencia la confirma la tienda en Caja y bancos.") },
+        confirmButton = { EnterTextButton(onClick = { confirmPaid = false; run { app.repo.chargeDelivery(d.id, if (d.pay == DeliveryPay.ONLINE) PaymentMethods.CARD else PaymentMethods.TRANSFER); app.toast("Pedido #${d.number} entregado") } }) { Text("Entregado") } },
         dismissButton = { TextButton(onClick = { confirmPaid = false }) { Text("Cancelar") } },
     )
 }
@@ -304,9 +304,12 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
     val ex = AppTheme.extra
     val sym = app.settings.currencySymbol
     val scope = rememberSafeScope()
-    val paid = d.pay == DeliveryPay.PAID
+    // Vitrina Pedidos (83): lo que ya pagó en la app (tarjeta y puntos); el mensajero cobra solo lo que falta.
+    val app3 = rememberShopCharge(d)
+    val due = app3?.let { com.vitrinapos.data.ShopPay.Split(d.total, it.prepaid, it.pointsMoney).due } ?: d.total
+    val paid = DeliveryPay.prepaid(d.pay) || (app3 != null && due == 0L)
     var method by remember { mutableStateOf(DeliveryPay.method(d.pay)) }
-    var received by remember { mutableStateOf<Long?>(if (d.changeFor > d.total) d.changeFor else d.total) }
+    var received by remember(due) { mutableStateOf<Long?>(if (d.changeFor > due) d.changeFor else due) }
     var auth by remember { mutableStateOf("") }
     var last4 by remember { mutableStateOf("") }
     var accountId by remember { mutableStateOf(d.accountId) }
@@ -317,7 +320,7 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
     var busy by remember { mutableStateOf(false) }
     val client = d.clientId?.let { id -> app.repo.clients.collectAsState().value.firstOrNull { it.id == id } }
     val owed = remember(d.clientId) { d.clientId?.let { app.repo.db.saleQueries.balanceOfClient(it).executeAsOne() } ?: 0L }
-    val problem = Delivery.chargeProblem(method, d.total, received ?: 0, courier, client?.id, client?.name ?: d.clientName, client?.creditLimit ?: 0, owed, sym)
+    val problem = Delivery.chargeProblem(method, due, received ?: 0, courier, client?.id, client?.name ?: d.clientName, client?.creditLimit ?: 0, owed, sym)
     val picker = rememberImagePicker { temp ->
         if (temp == null) return@rememberImagePicker
         scope.launch { runCatching { app.repo.importImage(temp, "t") }.onSuccess { photo = it.orEmpty(); if (it != null) app.toast("Foto del comprobante guardada") }; temp.delete() }
@@ -332,7 +335,10 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
         }
         AppCard(Modifier.fillMaxWidth()) {
             Text("Total a cobrar", color = ex.muted, fontSize = 15.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Text(Money.format(d.total, sym), fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            Text(Money.format(due, sym), fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            if (app3 != null) Text(listOfNotNull(app3.prepaid.takeIf { it > 0 }?.let { "💳 Pagó ${Money.format(it, sym)} con tarjeta en la app" },
+                app3.pointsMoney.takeIf { it > 0 }?.let { "⭐ ${com.vitrinapos.data.Loyalty.fmt(app3.points)} puntos = ${Money.format(it, sym)}" }).joinToString(" · ") + " · total ${Money.format(d.total, sym)}",
+                color = ex.ok, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().testTag("cobrar-app-pagado"), textAlign = TextAlign.Center)
             Text(if (showItems) "Ocultar artículos ‹" else "Ver artículos ›", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth().clickable { showItems = !showItems }.padding(4.dp), textAlign = TextAlign.Center)
             if (showItems) {
@@ -343,7 +349,11 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
         AppCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
             Text("¿Cómo pagó?", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Spacer(Modifier.height(10.dp))
-            if (paid) Text("🏦 Ya pagó por transferencia: no cobres nada. La tienda la confirma en Caja y bancos.", fontSize = 15.sp)
+            if (paid) Text(when {
+                d.pay == DeliveryPay.PAID -> "🏦 Ya pagó por transferencia: no cobres nada. La tienda la confirma en Caja y bancos."
+                d.pay == DeliveryPay.ONLINE -> "💳 Ya pagó con tarjeta en la app: no cobres nada."
+                else -> "⭐ Lo paga todo con sus puntos: no cobres nada."
+            }, fontSize = 15.sp)
             else {
                 val options = listOf(
                     Triple(PaymentMethods.CASH, "💵 Efectivo", ""), Triple(PaymentMethods.CARD, "💳 Tarjeta", "con el verifone"),
@@ -367,7 +377,7 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
                 when (method) {
                     PaymentMethods.CASH -> {
                         MoneyInput(received, { received = it }, "Recibí", Modifier.fillMaxWidth().testTag("recibi"))
-                        val change = Delivery.change(d.total, received ?: 0)
+                        val change = Delivery.change(due, received ?: 0)
                         Text("Devuelve: ${Money.format(change, sym)}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = ex.ok,
                             modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ex.okSoft).padding(horizontal = 16.dp, vertical = 12.dp))
                     }
@@ -404,7 +414,8 @@ fun ChargePanel(d: com.vitrinapos.db.Delivery, courier: CourierRules?, onDone: (
                 busy = true
                 scope.launch {
                     runCatching {
-                        app.repo.chargeDelivery(d.id, if (paid) PaymentMethods.TRANSFER else method, if (method == PaymentMethods.CASH) received ?: d.total else 0, auth, last4, accountId, ref, photo)
+                        app.repo.chargeDelivery(d.id, when { d.pay == DeliveryPay.PAID -> PaymentMethods.TRANSFER; d.pay == DeliveryPay.ONLINE -> PaymentMethods.CARD; paid -> PaymentMethods.CASH; else -> method },
+                            if (method == PaymentMethods.CASH && !paid) received ?: due else 0, auth, last4, accountId, ref, photo)
                     }.onSuccess { app.toast("Pedido #${d.number} entregado y cobrado"); onDone() }.onFailure { app.toast(cloudError(it)) }
                     busy = false
                 }

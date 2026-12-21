@@ -21,7 +21,9 @@ import com.vitrinapos.data.lines
 import com.vitrinapos.data.promoList
 import com.vitrinapos.data.shopOrderByCode
 import com.vitrinapos.data.shopProducts
+import com.vitrinapos.data.shopPointsAvailable
 import com.vitrinapos.data.shopQuote
+import com.vitrinapos.data.Payments
 import com.vitrinapos.data.toWeigh
 import com.vitrinapos.data.whatsappNumber
 import com.vitrinapos.net.ErrorBody
@@ -66,6 +68,9 @@ import javax.crypto.spec.SecretKeySpec
     val products: List<PubShopProduct>, val promos: List<PubShopPromo>, val token: String, val currency: String, val taxIncluded: Boolean,
     /** Fase 2: "Pedir sin cuenta" (apagado: hay que entrar con la cuenta de Vitrina Pedidos). */
     val guest: Boolean = true,
+    /** Fase 3: "Tarjeta ahora" (con el nombre de la pasarela), los puntos y el fiao de los clientes vinculados. */
+    val cardNow: Boolean = false, val cardName: String = "", val pointsOn: Boolean = false, val creditOn: Boolean = false,
+    val category: String = "", val sector: String = "",
 )
 @Serializable data class PubShopQuoteReq(val items: List<ShopItemReq>, val zone: String = "")
 @Serializable data class PubShopLine(
@@ -75,18 +80,22 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class PubShopQuote(
     val lines: List<PubShopLine>, val products: Long, val savings: Long, val fee: Long, val freeShipping: Boolean, val taxAdded: Long, val total: Long,
     val approx: Boolean, val missing: List<String>, val shortOfMinimum: Long, val eta: String, val zone: String,
+    /** Fase 3: "⭐ Ganarás N puntos" (si el negocio tiene puntos) y si se puede pagar con "Tarjeta ahora" (lo que se pesa, no). */
+    val earn: Long = 0, val cardNow: Boolean = false, val cardNote: String = "",
 )
 @Serializable data class PubShopOrderReq(
     val items: List<ShopItemReq>, val zone: String = "", val name: String, val phone: String, val address: String, val reference: String = "",
     val lat: Double? = null, val lng: Double? = null, val pay: String = Shop.PAY_CASH, val changeFor: Long = 0, val ifMissing: String = Shop.SWAP,
     val note: String = "", val rnc: String = "", val rncName: String = "", val photo: String = "", val website: String = "", val token: String = "",
+    /** Fase 3: "Usar mis puntos" (los que tiene disponibles, sin pasar el total). */
+    val usePoints: Boolean = false,
 )
 /** La tarjeta de un negocio en Inicio de la app (favoritos y donde ha pedido). */
 @Serializable data class PubShopCard(
     val slug: String, val name: String, val initials: String, val logo: String, val kind: String, val open: Boolean, val openText: String, val eta: String,
     val fee: Long, val minimum: Long, val taking: Boolean, val favorite: Boolean, val currency: String,
 )
-@Serializable data class PubShopPlaced(val code: String, val number: Long, val path: String, val linked: Boolean = false)
+@Serializable data class PubShopPlaced(val code: String, val number: Long, val path: String, val linked: Boolean = false, val pay: Boolean = false)
 @Serializable data class PubShopPhoto(val name: String)
 @Serializable data class PubShopStep(val title: String, val detail: String, val state: String)
 @Serializable data class PubShopOrder(
@@ -94,11 +103,16 @@ import javax.crypto.spec.SecretKeySpec
     val emoji: String, val title: String, val subtitle: String, val firstName: String, val steps: List<PubShopStep>, val courier: String,
     val courierNote: String, val where: String, val lines: List<PubShopLine>, val fee: Long, val zone: String, val total: Long, val approx: Boolean,
     val totalLabel: String, val pay: String, val ifMissing: String, val reason: String, val done: Boolean,
+    /** Fase 3: los puntos que usa (y lo que valen) y lo que queda por pagar al recibir. */
+    val points: Long = 0, val pointsMoney: Long = 0, val due: Long = 0,
 )
 
 class Tienda(private val s: VitrinaServer) {
     /** Fase 2: las cuentas de los clientes (entrar, direcciones, favoritos, Mis pedidos). */
     val clientes = Clientes(s, this)
+    /** Fase 3: el directorio de negocios y "Tarjeta ahora", los puntos y el fiao en la app. */
+    val directorio = TiendaDirectorio(s, this)
+    val pagos = TiendaPagos(s, this)
 
     /** Pedidos nuevos: pocos por hora por dirección y por teléfono (una persona no hace diez). */
     private val placeLimit = RateLimiter(6, 3_600_000)
@@ -114,6 +128,12 @@ class Tienda(private val s: VitrinaServer) {
         val state = PlanState.valueOf(s.entitlements(b.id).state)
         return !b.suspended && state != PlanState.SUSPENDED && state != PlanState.READ_ONLY && b.cfg.on && b.settings.modDelivery && b.settings.bookingSlug.isNotBlank()
     }
+
+    /** Para el directorio: el negocio sigue recibiendo pedidos (plan al día y no suspendido), sin abrir su base. */
+    fun takingQuick(id: Long): Boolean = runCatching {
+        val state = PlanState.valueOf(s.entitlements(id).state)
+        s.control.business(id)?.suspended != true && state != PlanState.SUSPENDED && state != PlanState.READ_ONLY
+    }.getOrDefault(false)
 
     /** [taking] = para ver el catálogo y pedir; para seguir un pedido basta con el enlace. */
     fun biz(slug: String, taking: Boolean = true): Biz {
@@ -218,12 +238,15 @@ class Tienda(private val s: VitrinaServer) {
         val cat = catalog(b)
         val zones = Delivery.zones(st.deliveryZones).map { PubShopZone(it.name, it.fee, Shop.eta(c, it.name)) }
         val logo = st.logoPath?.let { b.repo.imageFile(it) }?.takeIf { it.isFile }?.let { "${photoPath(b)}/${it.name}" }.orEmpty()
+        val card = com.vitrinapos.data.ShopPay.cardProvider(c, st)
         return PubShop(
             st.bookingSlug, b.name, b.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }, logo,
             st.businessTagline, st.address, whatsappNumber(st.phone, st.whatsappCountry) ?: "", Shop.openNow(c, now), Shop.openText(c, now),
             Shop.hoursSummary(c), Shop.eta(c, ""), c.busy, if (zones.isEmpty()) st.deliveryFee else zones.minOf { it.fee }, c.minimum, c.freeFrom,
-            Shop.methods(c), Shop.methodsText(c), if (c.transfer) c.transferInfo else "", zones, cat.cats, cat.products, cat.promos, token(st.bookingSlug),
-            st.currencySymbol, st.pricesIncludeTax, c.guest,
+            Shop.methods(c).filter { it != Shop.PAY_CARD_NOW || card != null }, Shop.methodsText(c), if (c.transfer) c.transferInfo else "", zones, cat.cats,
+            cat.products, cat.promos, token(st.bookingSlug), st.currencySymbol, st.pricesIncludeTax, c.guest,
+            card != null, card?.let { Payments.providerName(it) }.orEmpty(), com.vitrinapos.data.Loyalty.of(st).on && c.points, c.credit,
+            com.vitrinapos.data.ShopPay.category(c, st.businessType).orEmpty(), c.sector,
         )
     }
 
@@ -254,9 +277,15 @@ class Tienda(private val s: VitrinaServer) {
         val zones = Delivery.zones(b.settings.deliveryZones)
         val z = zones.firstOrNull { it.name.equals(zone.trim(), true) }?.name ?: ""
         val q = b.repo.shopQuote(items.take(100), z)
+        val lc = com.vitrinapos.data.Loyalty.of(b.settings)
+        val earn = if (lc.on && b.cfg.points) com.vitrinapos.data.ShopPay.earnPreview(lc, q.total,
+            q.lines.map { l -> l.amount to (lc.excluded.isNotEmpty() && b.repo.db.productQueries.selectById(l.productId).executeAsOneOrNull()?.categoryId in lc.excluded) } +
+                (q.fee to false), 0, Time.now()) else 0
+        val cardNote = com.vitrinapos.data.ShopPay.cardNowProblem(b.cfg, b.settings, q.approx)
         return PubShopQuote(
             q.lines.map { PubShopLine(it.productId, it.name, it.qty, it.unit, it.weighed, it.price, it.regular, it.amount, it.saving, it.label) },
             q.products, q.savings, q.fee, q.freeShipping, q.taxAdded, q.total, q.approx, q.missing, q.shortOfMinimum, Shop.eta(b.cfg, z), z,
+            earn, cardNote == null, cardNote.orEmpty(),
         )
     }
 
@@ -305,8 +334,18 @@ class Tienda(private val s: VitrinaServer) {
         if (photo.isNotEmpty() && (!PHOTO_NAME.matches(photo) || !File(b.repo.imagesDir, photo).isFile)) throw ApiError(HttpStatusCode.BadRequest, "Vuelve a subir la foto del comprobante")
         val map = if (r.lat != null && r.lng != null && r.lat in -90.0..90.0 && r.lng in -180.0..180.0) Delivery.whereUrl(r.lat, r.lng) else ""
         val code = Shop.newCode { random.nextInt(it) }
+        // Fase 3: el cliente del negocio vinculado con su cuenta (puntos y fiao) y los puntos que usa.
+        val client = me?.let { pagos.linkedClient(b, it) }
+        val points = if (r.usePoints && client != null) {
+            val lc = com.vitrinapos.data.Loyalty.of(b.settings)
+            val total = quoteOut(b, r.items.take(80), r.zone).total
+            com.vitrinapos.data.ShopPay.pointsToUse(lc, b.repo.shopPointsAvailable(client.id), total).takeIf { it > 0 }
+                ?: throw ApiError(HttpStatusCode.UnprocessableEntity, "Todavía no tienes puntos suficientes para usar (desde ${com.vitrinapos.data.Loyalty.fmt(lc.minRedeem)})")
+        } else 0L
         val op = Op.PlaceShopOrder(code, r.items.take(80), r.name, r.phone, r.address, r.reference, map, r.zone, r.pay, r.changeFor, r.ifMissing, r.note,
-            r.rnc, r.rncName, photo, customerId = me?.id, verified = me?.verified == true)
+            r.rnc, r.rncName, photo, customerId = me?.id, verified = me?.verified == true, clientId = client?.id, points = points)
+        // "Tarjeta ahora": el pedido espera el pago (no llega al negocio hasta que el banco apruebe).
+        if (r.pay == Shop.PAY_CARD_NOW) return pagos.start(b, op, me)
         val (result, _) = b.repo.applyLocalOnce(op, Shop.BY, Shop.BY, MAIN_BRANCH, opId = "tienda-$code")
         val id = result.toString().trim('"').toLong()
         val d = b.repo.db.deliveryQueries.byId(id).executeAsOne()
@@ -370,6 +409,7 @@ class Tienda(private val s: VitrinaServer) {
             steps, if (d.status == DeliveryStatus.OUT || d.status == DeliveryStatus.DONE) courier else "", change ?: "", where, outLines, d.fee, d.zone, d.total,
             pending.isNotEmpty(), if (pending.isNotEmpty()) "Total aprox." else if (anyWeighed) "Total final (ya pesado)" else "Total", Shop.payLabel(o.payMethod),
             Shop.ifMissingLabel(o.ifMissing), o.rejectReason, d.status !in DeliveryStatus.open,
+            o.points, o.pointsMoney, if (d.pay == com.vitrinapos.data.DeliveryPay.ONLINE) 0 else (d.total - o.pointsMoney).coerceAtLeast(0),
         )
     }
 
@@ -442,7 +482,7 @@ fun Route.tiendaRoutes(t: Tienda) {
         call.response.headers.append("Cache-Control", "public, max-age=600")
         call.respondText(t.manifest(call.parameters["slug"].orEmpty()), ContentType("application", "manifest+json"))
     }
-    for (path in listOf("/t/{slug}", "/t/{slug}/", "/t/{slug}/p/{code}", "/t/{slug}/privacidad", "/t/{slug}/terminos", "/t/{slug}/ayuda"))
+    for (path in listOf("/t/{slug}", "/t/{slug}/", "/t/{slug}/p/{code}", "/t/{slug}/pago/{code}", "/t/{slug}/privacidad", "/t/{slug}/terminos", "/t/{slug}/ayuda"))
         get(path) { call.shopPage(t.page(), ContentType.Text.Html) }
     // Fase 2: la app Vitrina Pedidos (Inicio, Mis pedidos, Cuenta), instalable desde el navegador.
     for (path in listOf("/pedidos", "/pedidos/")) get(path) { call.shopPage(t.page(), ContentType.Text.Html) }
@@ -475,6 +515,33 @@ fun Route.tiendaApi(t: Tienda) {
         call.guard()
         call.response.headers.append("Cache-Control", "no-store")
         call.respond(t.status(call.parameters["slug"]!!, call.parameters["code"]!!))
+    }
+    // ---------- Fase 3: el directorio, la cuenta en el negocio y "Tarjeta ahora" ----------
+    get("/tienda-directorio") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        val q = call.request.queryParameters
+        call.respond(t.directorio.search(call, q["cat"].orEmpty(), q["q"].orEmpty().take(60), q["abierto"] == "1", q["sector"].orEmpty().take(60),
+            q["lat"]?.toDoubleOrNull()?.takeIf { it in -90.0..90.0 }, q["lng"]?.toDoubleOrNull()?.takeIf { it in -180.0..180.0 }))
+    }
+    get("/tienda/{slug}/mi-cuenta") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(t.pagos.mine(t.biz(call.parameters["slug"]!!), t.clientes.session(call)))
+    }
+    get("/tienda/{slug}/pagar/{code}") {
+        call.guard()
+        val html = t.pagos.payPage(call, call.parameters["slug"]!!, call.parameters["code"]!!.uppercase())
+        call.response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${PayEngine.FORM_HOSTS}")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.response.headers.append("Referrer-Policy", "no-referrer")
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respondText(html, ContentType.Text.Html)
+    }
+    get("/tienda/{slug}/pago/{code}") {
+        call.guard()
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respond(t.pagos.status(call.parameters["slug"]!!, call.parameters["code"]!!.uppercase()))
     }
     get("/tienda/{slug}/logo") {
         val f = t.logo(call.parameters["slug"]!!)

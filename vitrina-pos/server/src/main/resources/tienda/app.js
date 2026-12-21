@@ -4,6 +4,9 @@
 // Fase 2, la app (/pedidos): Inicio (favoritos, donde has pedido y "Repetir tu último pedido"), Buscar, Mis pedidos y
 // Cuenta (entrar, crear cuenta, confirmar el correo, direcciones, descargar mis datos, borrar la cuenta). Se instala desde
 // el navegador (Android "Instalar app", iPhone "Agregar a inicio").
+// Fase 3: el directorio de los negocios en Inicio y Buscar (categorías, "Abierto ahora", "Te llevan a <sector>" y buscar
+// productos), "Tarjeta ahora" (paga en la pasarela del negocio: /t/<enlace>/pago/<clave> es el resultado), "Usar mis puntos",
+// "⭐ Ganarás N puntos" y el fiao de los clientes vinculados.
 (function () {
   'use strict';
   var parts = location.pathname.split('/').filter(Boolean); // ["t", slug, ...] o ["pedidos"]
@@ -14,6 +17,8 @@
   var nav = document.getElementById('nav');
   var shop = null, quote = null, quoteKey = '', status = null, pollTimer = null, busy = false, lastErr = '';
   var tab = 'ALL', search = '';
+  var mineInfo = null; // fase 3: la cuenta en este negocio (vinculada, puntos, fiao)
+  var dirState = { cat: '', open: false };
   var KEY = 'vp.' + slug;
   function load(k, d) { try { var v = localStorage.getItem(KEY + '.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(KEY + '.' + k, JSON.stringify(v)); } catch (e) { } }
@@ -131,6 +136,7 @@
     if (inApp) return appRoute();
     var view = parts[2] || '';
     if (view === 'p') return showStatus(parts[3] || '');
+    if (view === 'pago') return showPayResult((parts[3] || '').toUpperCase());
     if (view === 'privacidad' || view === 'terminos' || view === 'ayuda') return showDoc(view);
     var h = location.hash;
     if (!shop) return loadShop().then(route, function (e) { showNav(null); app.innerHTML = '<div class="empty"><div style="font-size:44px">🏪</div><h2>' + esc(e.message) + '</h2><p class="mut">Pídele al negocio su enlace otra vez.</p><a class="btnl" href="/pedidos">Ir a Vitrina Pedidos</a></div>'; });
@@ -140,11 +146,26 @@
   }
 
   function loadShop() {
+    var qs = null; try { qs = new URLSearchParams(location.search).get('q'); } catch (e) { }
+    if (qs) search = qs.slice(0, 60);
     return req('GET', '/datos').then(function (s) {
       shop = s; document.title = s.name + ' · Pedidos';
       cleanCart(); visit(s.slug);
       if (s.zones.length && !s.zones.some(function (z) { return z.name === form.zone; })) form.zone = '';
+      return loadMine();
     });
+  }
+  /** Fase 3: si su cuenta está vinculada con este negocio, sus puntos y su fiao disponible. */
+  function loadMine() {
+    if (!token) { mineInfo = null; return Promise.resolve(); }
+    return req('GET', '/mi-cuenta').then(function (m) { mineInfo = m; }, function () { mineInfo = null; });
+  }
+  /** Los puntos que usa "Usar mis puntos": todos los disponibles sin pasar el total (0 si no llega al mínimo). */
+  function pointsFor(total) {
+    var m = mineInfo;
+    if (!m || !m.linked || !m.pointsOn || !m.pointValue) return 0;
+    var pts = Math.min(m.points, Math.floor(total / m.pointValue));
+    return pts >= Math.max(1, m.minRedeem) ? pts : 0;
   }
 
   function hero() {
@@ -163,7 +184,8 @@
       (!s.open ? '<div class="banner red"><b>' + esc(s.openText) + '.</b> Puedes ver el catálogo; los pedidos se reciben en el horario: ' + esc(s.hours) + '.</div>' : '') +
       (s.busy ? '<div class="banner warn">⏳ Hay muchos pedidos ahora: el tiempo de entrega es un poco más largo.</div>' : '') +
       (!s.guest && !token ? '<div class="banner ok">👤 ' + esc(s.name) + ' recibe pedidos de clientes con cuenta. <a href="/pedidos#entrar" data-back="1">Entra</a> o <a href="/pedidos#crear" data-back="1">crea tu cuenta</a>.</div>' : '') +
-      (mine.length ? '<div class="banner ok">🧾 Tu pedido #' + esc(mine[0].number) + ' · <a href="/t/' + esc(slug) + '/p/' + esc(mine[0].code) + '">Ver cómo va</a></div>' : '');
+      (mine.length ? '<div class="banner ok">🧾 Tu pedido #' + esc(mine[0].number) + ' · <a href="/t/' + esc(slug) + '/p/' + esc(mine[0].code) + '">Ver cómo va</a></div>' : '') +
+      (mineInfo && mineInfo.linked && mineInfo.pointsOn && mineInfo.points > 0 ? '<div class="banner ok">⭐ Tienes <b>' + esc(group(mineInfo.points)) + ' puntos</b> (' + esc(whole(mineInfo.pointsMoney)) + ') en ' + esc(s.name) + '. Úsalos al pagar.</div>' : '');
   }
 
   function card(p) {
@@ -239,7 +261,8 @@
       '<div class="li"><span>Envío' + esc(zoneTxt) + '</span><span>' + (q.freeShipping ? '<b class="green">Gratis</b>' : esc(money(q.fee))) + '</span></div>' +
       (q.taxAdded > 0 ? '<div class="li"><span>ITBIS</span><span>' + esc(money(q.taxAdded)) + '</span></div>' : '') +
       '<div class="tot"><span>' + (q.approx ? 'Total aprox.' : 'Total') + '</span><span>' + esc(money(q.total)) + '</span></div>' +
-      (q.approx ? '<div class="mut">Lo que se vende por peso se pesa al preparar: el total puede cambiar un poco.</div>' : '');
+      (q.approx ? '<div class="mut">Lo que se vende por peso se pesa al preparar: el total puede cambiar un poco.</div>' : '') +
+      (q.earn > 0 ? '<div class="earn">⭐ Ganarás <b>' + esc(group(q.earn)) + ' puntos</b> con este pedido' + (token ? '' : ' (si tu cuenta está vinculada con el negocio)') + '</div>' : '');
   }
   function repeatNote() {
     var r = sget('repetir.' + slug); if (!r) return '';
@@ -319,18 +342,36 @@
       '<label class="hp" aria-hidden="true">No llenes esto<input id="website" tabindex="-1" autocomplete="off"></label></div>';
   }
   function renderCheckout(q) {
-    var pays = shop.methods.map(function (m) {
-      var t = m === 'EFECTIVO' ? '<b>Efectivo al recibir</b>' : m === 'TARJETA' ? '<b>Tarjeta al recibir</b> <span class="mut">· el mensajero lleva el verifone</span>' : '<b>Transferencia</b> <span class="mut">· subes el comprobante</span>';
+    var credit = mineInfo && mineInfo.linked && mineInfo.credit;
+    var methods = shop.methods.filter(function (m) { return m !== 'FIAO' || credit; });
+    if (extra.pay === 'TARJETA_APP' && !q.cardNow) extra.pay = methods.filter(function (m) { return m !== 'TARJETA_APP'; })[0] || '';
+    if (methods.indexOf(extra.pay) < 0) extra.pay = methods[0] || '';
+    var pts = extra.pay === 'FIAO' ? 0 : pointsFor(q.total);
+    if (!pts) extra.usePoints = false;
+    var ptsMoney = extra.usePoints ? pts * mineInfo.pointValue : 0;
+    var due = Math.max(0, q.total - ptsMoney);
+    var pays = methods.map(function (m) {
+      var t = m === 'EFECTIVO' ? '<b>Efectivo al recibir</b>' : m === 'TARJETA' ? '<b>Tarjeta al recibir</b> <span class="mut">· el mensajero lleva el verifone</span>' :
+        m === 'TARJETA_APP' ? '<b>Tarjeta ahora</b> <span class="mut">· pago seguro del negocio</span>' :
+        m === 'FIAO' ? '<b>📒 Fiao</b> <span class="mut">· a tu cuenta · disponible ' + esc(whole(mineInfo.creditAvailable)) + '</span>' : '<b>Transferencia</b> <span class="mut">· subes el comprobante</span>';
       var more = '';
+      if (m === 'TARJETA_APP' && !q.cardNow) return '<button class="opt dis" disabled data-v="' + m + '"><span class="rad"></span><span>' + t + '<br><span class="mut">' + esc(q.cardNote) + '</span></span></button>';
+      if (m === 'TARJETA_APP' && extra.pay === m) more = '<div class="banner ok">🔒 Te llevamos a ' + (shop.cardName === 'Práctica' ? 'la página de práctica del negocio (no se cobra nada)' : 'la página segura de ' + esc(shop.cardName || 'tu banco')) + ' para pagar ' + esc(money(due)) + '. Tu tarjeta la recibe el banco: el negocio nunca ve sus números.</div>';
       if (m === 'EFECTIVO' && extra.pay === m) more = '<div class="row2">' + input('change', 'Llevo cambio de (' + esc(sym()) + ')', extra.changeFor, 'inputmode="numeric" placeholder="Ej.: 3,000"') + '<div></div></div>';
       if (m === 'TRANSFERENCIA' && extra.pay === m) more = '<div class="banner ok" style="white-space:pre-line">' + esc(shop.transferInfo) + '\nMonto: <b>' + esc(money(q.total)) + '</b>' + (q.approx ? ' (aprox.: el negocio te confirma el total final)' : '') + '</div>' +
         '<label class="btnl" style="margin-top:10px">📷 ' + (extra.photo ? 'Cambiar la foto del comprobante' : 'Subir la foto del comprobante') + '<input id="photo" type="file" accept="image/*" style="display:none"></label>' +
         (extra.photoUrl ? '<img class="photo" alt="Comprobante" src="' + esc(extra.photoUrl) + '">' : '');
       return '<button class="opt' + (extra.pay === m ? ' on' : '') + '" data-a="pay" data-v="' + m + '"><span class="rad"></span><span>' + t + '</span></button>' + more;
     }).join('');
+    // "⭐ Usar mis puntos" (su cuenta vinculada): todos los disponibles sin pasar el total.
+    if (mineInfo && mineInfo.linked && mineInfo.pointsOn) pays += pts > 0 || extra.pay === 'FIAO'
+      ? '<button class="opt chk' + (extra.usePoints ? ' on' : '') + (pts ? '' : ' dis') + '"' + (pts ? ' data-a="pts"' : ' disabled') + '><span class="box">' + (extra.usePoints ? '✓' : '') + '</span><span>⭐ <b>Usar mis puntos</b> <span class="mut">· ' +
+        (pts ? 'tienes ' + esc(group(mineInfo.points)) + ' (' + esc(whole(mineInfo.pointsMoney)) + ')' + (pts < mineInfo.points ? ' · usas ' + esc(group(pts)) : '') : 'no se usan con fiao') + '</span></span></button>' +
+        (extra.usePoints ? '<div class="li"><span>Pagas con puntos</span><span class="green" style="font-size:16px">' + esc(money(-ptsMoney)) + '</span></div><div class="li"><span><b>Te queda por pagar</b></span><b>' + esc(money(due)) + '</b></div>' : '')
+      : mineInfo.points > 0 ? '<div class="mut" style="margin-top:10px">⭐ Tienes ' + esc(group(mineInfo.points)) + ' puntos: se usan desde ' + esc(group(mineInfo.minRedeem)) + '.</div>' : '';
     var needAccount = !shop.guest && !token;
     var unverified = me && !me.verified;
-    app.innerHTML = header('Confirmar pedido', shop.name + ' · ' + money(q.total), '#carrito') +
+    app.innerHTML = header('Confirmar pedido', shop.name + ' · ' + money(due), '#carrito') +
       (needAccount ? accountGate() : '') +
       (unverified ? '<div class="banner warn">✉️ Confirma tu correo para pedir con tu cuenta. <a href="/pedidos#verificar" data-back="1">Escribir el código</a></div>' : '') +
       whereCard() +
@@ -339,7 +380,7 @@
       (extra.rnc ? '<div class="row2">' + input('rncNum', 'RNC o cédula', extra.rncNum, 'inputmode="numeric" maxlength="13"') + input('rncName', 'Nombre o razón social', extra.rncName, 'maxlength="120"') + '</div>' : '') + '</div>' +
       (!me ? '<label class="sw" style="margin-top:14px"><span class="mut">Recordar mis datos en este celular</span><input id="remember" type="checkbox"' + (form.remember ? ' checked' : '') + '></label>' : '') +
       (lastErr ? '<div class="err-msg" id="err">' + esc(lastErr) + '</div>' : '') +
-      '<button class="btn" data-a="place"' + (busy || needAccount || unverified ? ' disabled' : '') + '>' + (busy ? 'Enviando…' : 'Hacer pedido · ' + esc(whole(q.total))) + '</button>' +
+      '<button class="btn" data-a="place"' + (busy || needAccount || unverified ? ' disabled' : '') + '>' + (busy ? 'Enviando…' : (extra.pay === 'TARJETA_APP' ? '🔒 Pagar con tarjeta · ' : 'Hacer pedido · ') + esc(whole(due))) + '</button>' +
       (!me && shop.guest ? '<div class="mut" style="text-align:center;margin-top:10px">¿Tienes cuenta? <a href="/pedidos#entrar" data-back="1">Entra</a> y guarda tus direcciones y tus pedidos.</div>' : '') +
       '<div class="mut" style="text-align:center;margin-top:10px">Al hacer el pedido aceptas los <a href="/t/' + esc(slug) + '/terminos">términos</a> y la <a href="/t/' + esc(slug) + '/privacidad">privacidad</a>.</div>';
     ['name', 'phone', 'address', 'reference'].forEach(function (k) { var e = document.getElementById(k); if (e) e.addEventListener('input', function () { form[k] = e.value; if (form.remember && !me) save('form', form); }); });
@@ -388,7 +429,10 @@
       items: items(), zone: form.zone || '', name: form.name, phone: form.phone, address: form.address, reference: form.reference, lat: extra.lat, lng: extra.lng,
       pay: extra.pay, changeFor: extra.pay === 'EFECTIVO' ? change : 0, ifMissing: extra.ifMissing, note: extra.note, rnc: extra.rnc ? extra.rncNum : '',
       rncName: extra.rnc ? extra.rncName : '', photo: extra.pay === 'TRANSFERENCIA' ? extra.photo : '', website: extra.website, token: shop.token,
+      usePoints: !!extra.usePoints,
     }).then(function (r) {
+      // "Tarjeta ahora": a la página segura del banco (el carrito se queda hasta que el pago se apruebe).
+      if (r.pay) { sset('pago.' + slug, r.code); if (newAddr) cli('POST', '/direcciones', { label: extra.saveLabel, address: form.address, reference: form.reference, zone: form.zone || '', lat: extra.lat, lng: extra.lng }).then(setMe, function () { }); location.href = r.path; return; }
       var mine = load('orders', []).filter(function (o) { return o.code !== r.code; });
       mine.unshift({ code: r.code, number: r.number, at: Date.now() }); save('orders', mine.slice(0, 5));
       cart = {}; save('cart', cart); quote = null; sset('repetir.' + slug, null);
@@ -430,10 +474,40 @@
       '<div class="card big' + (bad ? ' bad' : '') + '"><div class="e">' + esc(s.emoji) + '</div><b>' + esc(s.title) + '</b><div class="mut" style="font-size:15px">' + esc(s.subtitle) + '</div></div>' +
       '<div class="card steps">' + steps + '</div>' + courier +
       '<div class="card"><div class="li"><span>' + esc(s.totalLabel) + '</span><b>' + esc(money(s.total)) + '</b></div><div class="li"><span>Pagas</span><span>' + esc(s.pay) + '</span></div>' +
+      (s.points > 0 ? '<div class="li"><span>⭐ Usas ' + esc(group(s.points)) + ' puntos</span><span class="green" style="font-size:16px">' + esc(money(-s.pointsMoney)) + '</span></div><div class="li"><span>Por pagar al recibir</span><b>' + esc(money(s.due)) + '</b></div>' : '') +
       (s.ifMissing ? '<div class="li"><span>Si algo no hay</span><span>' + esc(s.ifMissing) + '</span></div>' : '') + '</div>' +
       '<div class="card"><div class="ct">Tu pedido</div>' + lines + '</div>' +
       (!s.done ? '<div class="mut" style="text-align:center;margin-top:12px">Esta página se actualiza sola. ' + (token ? 'Lo encuentras en <a href="/pedidos#pedidos">Mis pedidos</a>.' : 'Guárdala para ver cómo va.') + '</div>'
         : '<a class="btn" href="/t/' + esc(slug) + '">Hacer otro pedido</a>') + footer();
+  }
+
+  // ---------- Fase 3: el resultado de "Tarjeta ahora" (/t/<enlace>/pago/<clave>) ----------
+  function showPayResult(code) {
+    showNav(token ? 'pedidos' : 'inicio');
+    app.innerHTML = '<div class="loading">Revisando tu pago…</div>';
+    var fetchIt = function () {
+      return req('GET', '/pago/' + encodeURIComponent(code)).then(renderPay, function (e) { app.innerHTML = '<div class="empty"><div style="font-size:44px">💳</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="/t/' + esc(slug) + '">Ir a la tienda</a></div>'; });
+    };
+    fetchIt();
+    pollTimer = setInterval(function () { if (status && status.state !== 'pendiente') clearInterval(pollTimer); else fetchIt(); }, 6000);
+  }
+  function renderPay(p) {
+    status = p; curSym = p.currency || curSym;
+    if (p.state === 'pagado') {
+      clearInterval(pollTimer);
+      if (sget('pago.' + slug) === p.code) { cart = {}; save('cart', cart); quote = null; sset('pago.' + slug, null); sset('repetir.' + slug, null); }
+      var mine = load('orders', []).filter(function (o) { return o.code !== p.code; });
+      mine.unshift({ code: p.code, number: p.number, at: Date.now() }); save('orders', mine.slice(0, 5));
+    }
+    var ok = p.state === 'pagado', bad = p.state === 'fallido' || p.state === 'vencido';
+    var icon = ok ? '✓' : bad ? '!' : (p.title.indexOf('no aprobó') >= 0 ? '!' : '⏳');
+    var cls = ok ? 'ok' : icon === '!' ? 'no' : 'wait';
+    app.innerHTML = header('Pago con tarjeta', p.business + ' · ' + money(p.amount), '/t/' + slug) +
+      '<div class="card big payres ' + cls + '"><div class="ring">' + icon + '</div><b>' + esc(p.title) + '</b><div class="mut" style="font-size:15px;margin-top:4px">' + esc(p.message) + '</div></div>' +
+      (ok ? '<a class="btn" href="' + esc(p.path) + '">Ver mi pedido</a>' : '') +
+      (p.canRetry ? '<a class="btn" href="' + esc(p.retry) + '">💳 Intentar otra vez</a><a class="btnl" style="margin-top:10px" href="/t/' + esc(slug) + '#pagar">Elegir otra forma de pago</a>' : '') +
+      (bad ? '<a class="btn" href="/t/' + esc(slug) + '">Volver a la tienda</a>' : '') +
+      '<div class="mut" style="text-align:center;margin-top:14px">🔒 Tu tarjeta la recibe el banco del negocio. Vitrina Pedidos y el negocio nunca ven sus números.</div>' + footer();
   }
 
   // ---------- Privacidad, términos y ayuda ----------
@@ -566,13 +640,14 @@
     showNav('inicio');
     var visited = gload('visitados', []);
     if (!token) {
-      app.innerHTML = brand() + installCard() +
-        '<div class="card"><div class="ct">🏪 Entra con el enlace de tu negocio</div><p class="mut">Tu colmado, súper o ferretería te da su enlace o su QR (en el mostrador, en su WhatsApp o en sus redes). Ábrelo y pide: ' +
+      app.innerHTML = brand() + '<a class="search" href="/pedidos#buscar">🔎<span class="ph">Busca un negocio o un producto…</span></a>' + catChips() + installCard() +
+        '<div id="mine"></div><div id="dirlist"></div>' +
+        '<div class="card"><div class="ct">🏪 ¿Tu negocio no sale aquí?</div><p class="mut">Pídele su enlace o su QR (en el mostrador, en su WhatsApp o en sus redes). Ábrelo y pide: ' +
         'el negocio queda aquí en Inicio para la próxima vez.</p></div>' +
-        '<div id="mine"></div>' +
-        '<div class="card"><div class="ct">👤 Crea tu cuenta (gratis)</div><p class="mut">Guarda tus direcciones y tus negocios favoritos, mira todos tus pedidos y repite uno con un toque.</p>' +
+        '<div class="card"><div class="ct">👤 Crea tu cuenta (gratis)</div><p class="mut">Guarda tus direcciones y tus negocios favoritos, mira todos tus pedidos, repite uno con un toque y usa tus puntos.</p>' +
         '<div class="row2" style="margin-top:10px"><a class="btn" style="margin:0;padding:12px" href="/pedidos#crear">Crear cuenta</a><a class="btnl" href="/pedidos#entrar">Entrar</a></div></div>' +
-        directoryPlaceholder() + footer();
+        footer();
+      loadDirectory();
       if (visited.length) cli('GET', '/negocios?enlaces=' + encodeURIComponent(visited.join(','))).then(function (list) {
         var m = document.getElementById('mine'); if (m) m.innerHTML = section('Tus negocios', list);
       }, function () { });
@@ -580,39 +655,89 @@
     }
     var addr = me && me.addresses && me.addresses[0];
     app.innerHTML = '<div class="hhead"><a href="/pedidos#direcciones" class="deliver"><span class="mut">Entregar en</span><b>📍 ' + (addr ? esc(addr.label) + ' · ' + esc(addr.address) : 'Agrega tu dirección') + ' ▾</b></a></div>' +
-      '<a class="search" href="/pedidos#buscar">🔎<span class="ph">Busca en tus negocios…</span></a>' +
+      '<a class="search" href="/pedidos#buscar">🔎<span class="ph">Busca un negocio o un producto…</span></a>' + catChips() +
       (me && !me.verified ? '<div class="banner warn">✉️ Confirma tu correo para pedir con tu cuenta. <a href="/pedidos#verificar">Escribir el código</a></div>' : '') +
-      installCard() + directoryPlaceholder() + '<div id="home"><div class="loading">Cargando…</div></div>' + footer();
+      installCard() + '<div id="home"><div class="loading">Cargando…</div></div><div id="dirlist"></div>' + footer();
+    loadDirectory();
     cli('GET', '/inicio').then(function (h) {
       var shown = h.favorites.concat(h.recent).map(function (b) { return b.slug; });
       var rest = visited.filter(function (s) { return shown.indexOf(s) < 0; });
       var el = document.getElementById('home'); if (!el) return;
-      el.innerHTML = repeatCard(h.last) + section('Tus favoritos', h.favorites) + section('Donde has pedido', h.recent) + '<div id="visited"></div>' +
-        (!h.favorites.length && !h.recent.length && !rest.length ? '<div class="card"><div class="ct">🏪 Todavía no tienes negocios aquí</div><p class="mut">Abre el enlace o el QR de tu colmado, súper o ferretería y pide. Toca el ♡ en su página para tenerlo en tus favoritos.</p></div>' : '');
+      el.innerHTML = repeatCard(h.last) + section('Tus favoritos', h.favorites) + section('Donde has pedido', h.recent) + '<div id="visited"></div>';
       if (rest.length) cli('GET', '/negocios?enlaces=' + encodeURIComponent(rest.join(','))).then(function (list) { var v = document.getElementById('visited'); if (v) v.innerHTML = section('Visitaste', list); }, function () { });
     }, function (e) { if (!token) return showHome(); var el = document.getElementById('home'); if (el) el.innerHTML = '<div class="err-msg">' + esc(e.message) + '</div>'; });
     refreshMe();
   }
-  /** Fase 3: el directorio de todos los negocios de Vitrina Pedidos (categorías y "Te llevan a tu sector"). Escondido hasta que exista. */
-  function directoryPlaceholder() {
-    return '<section id="directorio" class="directory" hidden data-fase="3"><div class="cats"></div><div class="sect">Te llevan a tu sector</div><div class="dlist"></div></section>';
+  // ---------- Fase 3: el directorio (c2) ----------
+  var CATS = [['COLMADO', '🏪', 'Colmados'], ['SUPER', '🛒', 'Súper'], ['HARDWARE', '🔩', 'Ferreterías'], ['PHARMACY', '💊', 'Farmacias'], ['BAKERY', '🥖', 'Panaderías']];
+  function catChips() {
+    return '<div class="cats" id="cats">' + CATS.map(function (c) {
+      return '<button class="cat' + (dirState.cat === c[0] ? ' on' : '') + '" data-a="dcat" data-v="' + c[0] + '"><span class="ce">' + c[1] + '</span>' + c[2] + '</button>';
+    }).join('') + '</div>';
+  }
+  /** El sector y la ubicación de su primera dirección guardada (para "Te llevan a <sector>"). */
+  function mySector() { var a = me && me.addresses && me.addresses[0]; return a ? { sector: a.zone || '', lat: a.lat, lng: a.lng } : { sector: '', lat: null, lng: null }; }
+  function dirQuery(q) {
+    var w = mySector();
+    return '/v1/tienda-directorio?cat=' + encodeURIComponent(dirState.cat) + '&q=' + encodeURIComponent(q || '') + (dirState.open ? '&abierto=1' : '') +
+      '&sector=' + encodeURIComponent(w.sector) + (w.lat != null && w.lng != null ? '&lat=' + w.lat + '&lng=' + w.lng : '');
+  }
+  function dirCard(b) {
+    curSym = b.currency || curSym;
+    var logo = b.logo ? '<img alt="" src="' + esc(b.logo) + '">' : esc(b.emoji || '🏪');
+    var sub = [b.kind, b.distance || (b.zone ? '' : b.sector)].filter(Boolean).join(' · ');
+    var info = b.open ? ['🛵 ' + b.eta, 'Envío ' + whole(b.fee), b.minimum > 0 ? 'Mín. ' + whole(b.minimum) : '', b.points ? '⭐ Puntos' : ''].filter(Boolean).join(' · ') : b.openText.replace('Cerrado · a', 'A');
+    return '<a class="bcard" href="/t/' + esc(b.slug) + '"><div class="blogo k-' + esc((b.categories[0] || 'X').toLowerCase()) + '">' + logo + '</div><div class="bt"><b>' + esc(b.name) + '</b>' +
+      (sub ? '<div class="mut">' + esc(sub) + '</div>' : '') + '<div class="bi">' + esc(info) + '</div></div>' +
+      (b.open ? '<span class="state ok">Abierto</span>' : '<span class="state no">Cerrado</span>') + '</a>';
+  }
+  function openChip() { return '<button class="dchip' + (dirState.open ? ' on' : '') + '" data-a="dopen">🟢 Abierto ahora</button>'; }
+  function loadDirectory() {
+    var c = document.getElementById('cats'); if (c) c.outerHTML = catChips();
+    var el = document.getElementById('dirlist'); if (!el) return;
+    call('GET', dirQuery('')).then(function (d) {
+      var box = document.getElementById('dirlist'); if (!box) return;
+      var cat = CATS.filter(function (x) { return x[0] === dirState.cat; })[0];
+      box.innerHTML = '<div class="secrow"><div class="sect">' + esc(cat ? cat[2] + (d.sector ? ' · te llevan a ' + d.sector : '') : d.title) + '</div>' + openChip() + '</div>' +
+        (d.businesses.length ? d.businesses.map(dirCard).join('') : '<div class="card soon"><div class="mut">' + (dirState.open ? 'No hay negocios abiertos ahora con este filtro.' :
+          d.sector ? 'Todavía no hay negocios del directorio que lleven a ' + esc(d.sector) + '.' : 'Todavía no hay negocios aquí.') + '</div></div>');
+    }, function () { });
   }
 
   // ---------- Buscar ----------
   var allMine = null;
+  var searchTimer = null, runSearch = function () { };
   function showSearch() {
     showNav('buscar');
-    app.innerHTML = '<div class="hd nob"><div><h1>Buscar</h1><div class="sub">En tus negocios</div></div></div>' +
-      '<label class="search">🔎<input id="bq" type="search" placeholder="Nombre del negocio o su enlace…" autocomplete="off"></label><div id="bres"></div>' +
-      '<div class="card soon"><b>Pronto</b><div class="mut">Podrás buscar todos los negocios de Vitrina Pedidos que te llevan a tu sector. Por ahora entra con el enlace o el QR de tu negocio (o pega aquí su enlace).</div></div>';
+    app.innerHTML = '<div class="hd nob"><div><h1>Buscar</h1><div class="sub">Negocios y productos de Vitrina Pedidos</div></div></div>' +
+      '<label class="search">🔎<input id="bq" type="search" placeholder="Busca un negocio o un producto…" autocomplete="off"></label>' + catChips() +
+      '<div class="secrow"><span></span>' + openChip() + '</div><div id="bres"></div><div id="dres"></div>';
     var box = document.getElementById('bq');
+    runSearch = function () {
+      var c = document.getElementById('cats'); if (c) c.outerHTML = catChips();
+      var o = app.querySelector('[data-a=dopen]'); if (o) o.outerHTML = openChip();
+      var q = box.value.trim();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        call('GET', dirQuery(q.length >= 2 ? q : '')).then(function (d) {
+          var el = document.getElementById('dres'); if (!el || box.value.trim() !== q) return;
+          var biz = d.businesses;
+          el.innerHTML = (d.products.length ? '<div class="sect">Productos</div><div class="card prods">' + d.products.map(function (p) {
+            curSym = p.currency || curSym;
+            return '<a class="prod" href="/t/' + esc(p.slug) + '?q=' + encodeURIComponent(p.name) + '"><span><b>' + esc(p.name) + '</b><span class="mut">' + esc(p.business) + '</span></span><span class="am">' + esc(whole(p.price)) + '</span></a>';
+          }).join('') + '</div>' : '') +
+            '<div class="sect">' + esc(q ? 'Negocios' : d.title) + '</div>' + (biz.length ? biz.map(dirCard).join('') : '<div class="empty" style="padding:20px">' + (q ? 'No encontramos “' + esc(q) + '” en el directorio.' : 'No hay negocios con este filtro.') + '</div>');
+        }, function (e) { var el = document.getElementById('dres'); if (el) el.innerHTML = '<div class="err-msg">' + esc(e.message) + '</div>'; });
+      }, q ? 350 : 0);
+    };
+    box.addEventListener('input', runSearch);
     var render = function () {
       var q = box.value.trim().toLowerCase();
-      var link = q.match(/\/t\/([a-z0-9-]+)/) || (q && /^[a-z0-9-]{3,60}$/.test(q) ? [q, q] : null);
-      var list = (allMine || []).filter(function (b) { return !q || b.name.toLowerCase().indexOf(q) >= 0 || b.slug.indexOf(q) >= 0; });
+      var link = q.match(/\/t\/([a-z0-9-]+)/) || (q && /^[a-z0-9]+(-[a-z0-9]+)+$/.test(q) ? [q, q] : null);
+      var list = (allMine || []).filter(function (b) { return q && (b.name.toLowerCase().indexOf(q) >= 0 || b.slug.indexOf(q) >= 0); });
       var r = document.getElementById('bres'); if (!r) return;
-      r.innerHTML = list.map(bizCard).join('') + (link && !list.some(function (b) { return b.slug === link[1]; }) ? '<a class="btnl" style="margin-top:12px" href="/t/' + esc(link[1]) + '">Ir a …/t/' + esc(link[1]) + '</a>' : '') +
-        (!list.length && !link && allMine ? '<div class="empty" style="padding:24px">' + (q ? 'No encontramos “' + esc(q) + '” en tus negocios.' : 'Aquí salen tus favoritos y los negocios donde has pedido.') + '</div>' : '');
+      r.innerHTML = (list.length ? '<div class="sect">Tus negocios</div>' + list.map(bizCard).join('') : '') +
+        (link && !list.some(function (b) { return b.slug === link[1]; }) ? '<a class="btnl" style="margin-top:12px" href="/t/' + esc(link[1]) + '">Ir a …/t/' + esc(link[1]) + '</a>' : '');
     };
     box.addEventListener('input', render);
     var visited = gload('visitados', []);
@@ -622,6 +747,7 @@
       var rest = visited.filter(function (s) { return slugs.indexOf(s) < 0; });
       return rest.length ? cli('GET', '/negocios?enlaces=' + encodeURIComponent(rest.join(','))).then(function (more) { return list.concat(more); }) : list;
     }).then(function (list) { allMine = list; render(); }, function () { allMine = []; render(); });
+    runSearch();
     box.focus();
   }
 
@@ -749,6 +875,9 @@
     else if (a === 'go') { var h = t.getAttribute('data-h'); if (h.charAt(0) === '/') location.href = h; else { location.hash = h; } window.scrollTo(0, 0); }
     else if (a === 'miss') { extra.ifMissing = t.getAttribute('data-v'); renderCart(quote); }
     else if (a === 'pay') { keepFields(); extra.pay = t.getAttribute('data-v'); renderCheckout(quote); }
+    else if (a === 'pts') { keepFields(); extra.usePoints = !extra.usePoints; renderCheckout(quote); }
+    else if (a === 'dcat') { dirState.cat = dirState.cat === t.getAttribute('data-v') ? '' : t.getAttribute('data-v'); if (location.hash === '#buscar') runSearch(); else loadDirectory(); }
+    else if (a === 'dopen') { dirState.open = !dirState.open; if (location.hash === '#buscar') runSearch(); else loadDirectory(); }
     else if (a === 'rnc') { keepFields(); extra.rnc = !extra.rnc; renderCheckout(quote); }
     else if (a === 'addr') {
       keepFields();

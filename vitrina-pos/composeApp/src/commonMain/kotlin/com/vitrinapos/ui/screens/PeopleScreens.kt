@@ -421,6 +421,7 @@ fun ClientDetailScreen(id: Long) {
             }
             item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientSaldoSection(client) } }
             item(key = "puntos") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientPointsSection(client) } }
+            item(key = "vitrina") { ClientShopLinkSection(client) }
             item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientSpaSection(client) } }
             item(key = "credito") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { ClientCreditSection(client) } }
             val clientQuotes = quotes.filter { it.clientId == id }

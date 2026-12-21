@@ -44,16 +44,27 @@ object DeliveryPay {
     const val PAID = "PAGADO"
     /** Fiao: a la cuenta del cliente (solo con crédito aprobado y dentro de su límite). */
     const val CREDIT = "FIAO"
+    /**
+     * Vitrina Pedidos, fase 3 (83): ya pagó con tarjeta en la app ("Tarjeta ahora", en la pasarela del negocio). No se elige al
+     * tomar un pedido (no está en [all]); al entregarlo la venta lleva ese cobro en línea como pago con tarjeta.
+     */
+    const val ONLINE = "EN_LINEA"
     val all = listOf(CASH, CARD, PAID, CREDIT)
+    /** Lo que puede tener un pedido (lo de [all] y lo que solo pone la app). */
+    val valid = all + ONLINE
 
     fun label(p: String) = when (p) {
-        CASH -> "Al recibir · efectivo"; CARD -> "Al recibir · tarjeta"; PAID -> "Ya pagó por transferencia"; CREDIT -> "Fiao (a crédito)"; else -> p
+        CASH -> "Al recibir · efectivo"; CARD -> "Al recibir · tarjeta"; PAID -> "Ya pagó por transferencia"; CREDIT -> "Fiao (a crédito)"
+        ONLINE -> "Pagado · tarjeta (en la app)"; else -> p
     }
 
     /** La forma de pago de la venta que corresponde. */
     fun method(p: String) = when (p) {
-        CARD -> PaymentMethods.CARD; PAID -> PaymentMethods.TRANSFER; CREDIT -> PaymentMethods.CREDIT; else -> PaymentMethods.CASH
+        CARD, ONLINE -> PaymentMethods.CARD; PAID -> PaymentMethods.TRANSFER; CREDIT -> PaymentMethods.CREDIT; else -> PaymentMethods.CASH
     }
+
+    /** Ya está pagado antes de salir (transferencia o tarjeta en la app): el mensajero no cobra. */
+    fun prepaid(p: String) = p == PAID || p == ONLINE
 }
 
 /** Por dónde llegó el pedido. */
@@ -170,6 +181,7 @@ object Delivery {
         status == DeliveryStatus.DONE && method == PaymentMethods.CREDIT -> "Fiao ✓" to PayTone.INFO
         status == DeliveryStatus.DONE -> "Cobrado ✓" to PayTone.OK
         pay == DeliveryPay.PAID -> (if (status == DeliveryStatus.OUT) "Pagado" else "Pagado · transferencia") to PayTone.OK
+        pay == DeliveryPay.ONLINE -> (if (status == DeliveryStatus.OUT) "Pagado" else "Pagado · tarjeta") to PayTone.OK
         pay == DeliveryPay.CREDIT -> "Fiao (a crédito)" to PayTone.INFO
         status == DeliveryStatus.OUT -> "Cobrar ${Money.whole(total, sym)}" to PayTone.DANGER
         pay == DeliveryPay.CARD -> "Paga al recibir · tarjeta" to PayTone.WARN
@@ -178,7 +190,7 @@ object Delivery {
 
     /** La etiqueta de pago en Mis entregas (lo que el mensajero tiene que hacer allá). */
     fun courierPill(pay: String): Pair<String, PayTone> = when (pay) {
-        DeliveryPay.PAID -> "Ya pagó" to PayTone.OK
+        DeliveryPay.PAID, DeliveryPay.ONLINE -> "Ya pagó" to PayTone.OK
         DeliveryPay.CREDIT -> "Fiao (a crédito)" to PayTone.INFO
         DeliveryPay.CARD -> "Cobrar · tarjeta" to PayTone.DANGER
         else -> "Cobrar · efectivo" to PayTone.DANGER

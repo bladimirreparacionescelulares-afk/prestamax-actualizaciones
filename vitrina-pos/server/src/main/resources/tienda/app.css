@@ -162,4 +162,27 @@ a.search{text-decoration:none;color:var(--mut)}
 .gate{border-color:var(--g)}
 .danger-card{border-color:#f0c4bd}
 .btn.red{background:var(--r)}
-.directory[hidden]{display:none}
+/* ---------- Fase 3: el directorio, Tarjeta ahora y los puntos ---------- */
+.cats{display:flex;gap:12px;margin:16px -16px 0;padding:0 16px 4px;overflow-x:auto;scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.cat{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;font-weight:800;font-size:14.5px;width:80px;padding:0}
+.cat .ce{width:64px;height:64px;border-radius:18px;background:#fff;border:1.5px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:32px}
+.cat.on .ce{background:var(--gs);border:2px solid var(--g)}
+.secrow{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+.secrow .sect{margin-bottom:0}
+.dchip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-weight:800;font-size:13px;white-space:nowrap;margin-top:16px}
+.dchip.on{background:var(--gs);border-color:var(--g);color:var(--g)}
+.blogo.k-colmado{background:#fde7cf}.blogo.k-super{background:#dcebfb}.blogo.k-hardware{background:#e6e2f7}.blogo.k-pharmacy{background:#fbdfe6}.blogo.k-bakery{background:#f7ecd5}
+.blogo{font-size:28px}
+.prods{padding:4px 18px}
+.prod{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--tx)}
+.prod:last-child{border-bottom:0}
+.prod>span:first-child{display:flex;flex-direction:column;min-width:0}
+.prod .am{font-weight:800;white-space:nowrap}
+.earn{margin-top:10px;background:#fff7e0;color:#7a5200;border-radius:12px;padding:9px 12px;font-size:14.5px}
+.opt.dis{opacity:.6;cursor:default}
+.opt.chk .box{width:22px;height:22px;border-radius:7px;border:2.5px solid var(--mut);flex:none;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:900;color:#fff}
+.opt.chk.on .box{background:var(--g);border-color:var(--g)}
+.payres .ring{width:76px;height:76px;border-radius:50%;margin:6px auto 12px;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:900;color:#fff;background:var(--g)}
+.payres.no{background:var(--rs);border-color:#f0c4bd}.payres.no .ring{background:var(--r)}
+.payres.wait{background:var(--ws);border-color:#f0d58a}.payres.wait .ring{background:var(--w)}

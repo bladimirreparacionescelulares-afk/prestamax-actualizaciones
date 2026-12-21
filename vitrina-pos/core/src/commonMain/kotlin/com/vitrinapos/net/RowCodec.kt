@@ -228,10 +228,13 @@ object RowCodec {
         // Vitrina Pedidos (81): lo del pedido que hizo el cliente por el enlace, "en la app" de cada producto y los teléfonos bloqueados.
         t("shopOrder", "id" to L, "deliveryId" to L, "code" to S, "customerId" to L, "phoneKey" to S, "payMethod" to S, "payPhoto" to S, "ifMissing" to S,
             "rnc" to S, "rncName" to S, "eta" to S, "acceptedAt" to L, "acceptedBy" to S, "rejectReason" to S, "savings" to L, "createdAt" to L, "updatedAt" to L,
-            "verified" to L),
+            "verified" to L, "paymentId" to L, "points" to L, "pointsMoney" to L, "clientId" to L),
         t("shopItem", "id" to L, "shown" to L, "createdAt" to L, "updatedAt" to L),
         t("shopBlock", "id" to L, "phoneKey" to S, "name" to S, "reason" to S, "active" to L, "userName" to S, "createdAt" to L, "updatedAt" to L,
             "customerId" to L),
+        // Vitrina Pedidos, fase 3 (83): la cuenta de la app vinculada a un cliente del negocio.
+        t("shopLink", "id" to L, "customerId" to L, "clientId" to L, "name" to S, "phone" to S, "email" to S, "verified" to L, "auto" to L, "active" to L,
+            "userName" to S, "createdAt" to L, "updatedAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,

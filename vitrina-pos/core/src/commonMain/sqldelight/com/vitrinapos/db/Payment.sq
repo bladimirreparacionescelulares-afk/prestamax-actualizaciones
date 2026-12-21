@@ -47,6 +47,10 @@ SELECT * FROM payment WHERE orderNumber = ? LIMIT 1;
 byBooking:
 SELECT * FROM payment WHERE bookingId = ? ORDER BY id;
 
+-- Los intentos de pago de un pedido de la app con "Tarjeta ahora" (83): el último primero.
+recentShop:
+SELECT * FROM payment WHERE kind = 'SHOP' AND concept = ? ORDER BY id DESC LIMIT 10;
+
 recent:
 SELECT * FROM payment WHERE createdAt >= ? AND status != 'PENDING' ORDER BY createdAt DESC LIMIT ?;
 

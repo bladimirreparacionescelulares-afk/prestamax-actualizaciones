@@ -15,7 +15,7 @@ import kotlinx.serialization.json.Json
 data class ShopConfig(
     /** "Mi negocio aparece en Vitrina Pedidos": el enlace recibe pedidos. */
     val on: Boolean = false,
-    /** "Aparecer en el directorio" (fase 3: todavía no hay directorio; se guarda para cuando exista). */
+    /** "Aparecer en el directorio" (fase 3): los clientes nuevos lo encuentran en Inicio y Buscar de la app. Apagado, solo con el enlace. */
     val directory: Boolean = false,
     /** El horario de cada día, de lunes a domingo: "07:00-21:00" (vacío = cerrado ese día). */
     val hours: List<String> = Shop.DEFAULT_HOURS,
@@ -46,6 +46,23 @@ data class ShopConfig(
      * con su cuenta de Vitrina Pedidos (correo confirmado) para pedir.
      */
     val guest: Boolean = true,
+    // ---------- Fase 3: el directorio y los pagos en la app (ver ShopPay) ----------
+    /** La categoría del directorio (COLMADO, SUPER, HARDWARE, PHARMACY o BAKERY); vacío = según el tipo de negocio. */
+    val category: String = "",
+    /** "También soy panadería": sale en Panaderías (además de su categoría). */
+    val bakery: Boolean = false,
+    /** El sector del negocio y una descripción corta para su tarjeta del directorio. */
+    val sector: String = "",
+    val blurb: String = "",
+    /** El enlace de Google Maps del negocio (opcional): de ahí se sacan las coordenadas para "a 900 m". */
+    val mapLink: String = "",
+    /** "Tarjeta en la app": el cliente paga al pedir en la pasarela del negocio ([cardProvider]: AZUL, CARDNET o PRACTICE; vacío = la que esté lista). */
+    val cardNow: Boolean = false,
+    val cardProvider: String = "",
+    /** "Puntos": el cliente con su cuenta vinculada ve sus puntos y los usa al pedir (si los puntos para clientes están encendidos). */
+    val points: Boolean = true,
+    /** "Fiao (clientes aprobados)": el cliente vinculado con crédito pide a su cuenta, dentro de su límite. */
+    val credit: Boolean = false,
 )
 
 /** Lo que pide el cliente de un producto (la cantidad; lo que se pesa, en su unidad: "4" lb). */
@@ -111,11 +128,21 @@ object Shop {
     const val PAY_CASH = "EFECTIVO"
     const val PAY_CARD = "TARJETA"
     const val PAY_TRANSFER = "TRANSFERENCIA"
-    fun payLabel(p: String) = when (p) { PAY_CASH -> "Efectivo al recibir"; PAY_CARD -> "Tarjeta al recibir"; PAY_TRANSFER -> "Transferencia"; else -> p }
+    /** Fase 3: "Tarjeta ahora" (paga al pedir en la pasarela del negocio) y "Fiao" (a la cuenta del cliente vinculado). */
+    const val PAY_CARD_NOW = "TARJETA_APP"
+    const val PAY_CREDIT = "FIAO"
+    fun payLabel(p: String) = when (p) {
+        PAY_CASH -> "Efectivo al recibir"; PAY_CARD -> "Tarjeta al recibir"; PAY_TRANSFER -> "Transferencia"
+        PAY_CARD_NOW -> "Pagado · tarjeta (en la app)"; PAY_CREDIT -> "Fiao (a su cuenta)"; else -> p
+    }
     /** La forma de pago del pedido a domicilio (la transferencia queda "ya pagó", por confirmar en Caja y bancos). */
-    fun deliveryPay(p: String) = when (p) { PAY_CARD -> DeliveryPay.CARD; PAY_TRANSFER -> DeliveryPay.PAID; else -> DeliveryPay.CASH }
-    fun methods(c: ShopConfig) = listOfNotNull(PAY_CASH.takeIf { c.cash }, PAY_CARD.takeIf { c.card }, PAY_TRANSFER.takeIf { c.transfer })
-    fun methodsText(c: ShopConfig) = listOfNotNull("Efectivo".takeIf { c.cash }, "tarjeta".takeIf { c.card }, "transferencia".takeIf { c.transfer })
+    fun deliveryPay(p: String) = when (p) {
+        PAY_CARD -> DeliveryPay.CARD; PAY_TRANSFER -> DeliveryPay.PAID; PAY_CARD_NOW -> DeliveryPay.ONLINE; PAY_CREDIT -> DeliveryPay.CREDIT; else -> DeliveryPay.CASH
+    }
+    /** Las formas de pago que el negocio encendió. "Tarjeta ahora" y "Fiao" salen solo si se pueden usar (ver ShopPay). */
+    fun methods(c: ShopConfig) = listOfNotNull(PAY_CASH.takeIf { c.cash }, PAY_CARD.takeIf { c.card }, PAY_TRANSFER.takeIf { c.transfer },
+        PAY_CARD_NOW.takeIf { c.cardNow }, PAY_CREDIT.takeIf { c.credit })
+    fun methodsText(c: ShopConfig) = listOfNotNull("Efectivo".takeIf { c.cash }, "tarjeta".takeIf { c.card || c.cardNow }, "transferencia".takeIf { c.transfer })
         .joinToString(", ").replaceFirstChar { it.uppercase() }
 
     // ---------------- El ajuste ----------------
@@ -132,6 +159,8 @@ object Shop {
         zoneTimes = c.zoneTimes.mapNotNull { (k, v) -> etaRange(v)?.let { (a, b) -> k.trim() to "$a-$b" } }.filter { it.first.isNotEmpty() }.toMap(),
         minimum = c.minimum.coerceAtLeast(0), freeFrom = c.freeFrom.coerceAtLeast(0), transferInfo = c.transferInfo.trim().take(300),
         newPhoneOpen = c.newPhoneOpen.coerceIn(0, 10),
+        category = c.category.takeIf { it in ShopPay.categories }.orEmpty(), sector = c.sector.trim().take(60), blurb = c.blurb.trim().take(120),
+        mapLink = c.mapLink.trim().take(400), cardProvider = c.cardProvider.takeIf { it in Payments.cardProviders }.orEmpty(),
     )
 
     /** Lo que impide guardar (null = se puede). */
@@ -140,7 +169,8 @@ object Shop {
         c.hours.any { it.isNotBlank() && range(it) == null } -> "Revisa el horario: escribe la hora en que abres y la hora en que cierras (ej.: 7:00 am a 9:00 pm)"
         c.on && c.hours.all { it.isBlank() } -> "Pon por lo menos un día con horario"
         etaRange(c.eta) == null -> "Revisa el tiempo de entrega (ej.: 40-60)"
-        c.on && !c.cash && !c.card && !c.transfer -> "Elige por lo menos una forma de pago"
+        c.on && !c.cash && !c.card && !c.transfer && !c.cardNow -> "Elige por lo menos una forma de pago"
+        c.directory && c.on && c.sector.isBlank() -> "Escribe el sector de tu negocio para el directorio (ej.: Los Mina)"
         c.transfer && c.transferInfo.isBlank() -> "Escribe a qué cuenta transfieren (banco, número y a nombre de quién)"
         else -> null
     }
@@ -356,7 +386,7 @@ object Shop {
 
     /** Los pedidos abiertos que paga al recibir, del teléfono y de la cuenta (cada pedido una vez). */
     fun openUnpaid(byPhone: List<Past>, byAccount: List<Past>): Int =
-        (byPhone + byAccount).distinctBy { it.id }.count { it.status in DeliveryStatus.open && it.pay != DeliveryPay.PAID }
+        (byPhone + byAccount).distinctBy { it.id }.count { it.status in DeliveryStatus.open && !DeliveryPay.prepaid(it.pay) }
 
     /** "María Pérez · 809-555-0142 · 3er pedido · cliente verificado ✓" (lo que sale arriba del pedido en la tienda). */
     fun whoText(name: String, phone: String, w: Who): String = listOfNotNull(name, phone.ifBlank { null }, if (w.orders > 0) nth(w.orders) else null,
@@ -377,6 +407,9 @@ object Shop {
 
     /** Lo de Vitrina Pedidos: el principal de la red del local debe entenderlo. */
     fun needsNewPrincipal(op: Op): Boolean = op is Op.ShopOp
+
+    /** Fase 3: vincular la cuenta con un cliente (un principal de antes no conoce shopLink). */
+    fun needsShopPayPrincipal(op: Op): Boolean = op is Op.LinkShopCustomer
 
     /** Bloquear también la cuenta del cliente (fase 2): un principal de antes no lo guardaría. */
     fun needsCustomersPrincipal(op: Op): Boolean = op is Op.BlockShopPhone && op.customerId != null

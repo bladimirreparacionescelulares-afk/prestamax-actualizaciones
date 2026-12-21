@@ -1398,6 +1398,13 @@ sealed class Op {
         override val user: String = Shop.BY, val at: Long? = null,
         /** Fase 2 (82): el cliente pidió con su cuenta de Vitrina Pedidos y su correo está confirmado. */
         val verified: Boolean = false,
+        /**
+         * Fase 3 (83): [clientId] el cliente del negocio vinculado con su cuenta (para los puntos y el fiao); [points] los
+         * puntos que aparta ("Usar mis puntos"); [paymentId] el cobro en línea ya aprobado de "Tarjeta ahora" (el pedido entra pagado).
+         */
+        val clientId: Long? = null,
+        val points: Long = 0,
+        val paymentId: Long? = null,
     ) : ShopOp()
 
     /** "Aceptar · 40–60 min": pasa a Preparando y el cliente lo ve en su enlace. */
@@ -1420,6 +1427,17 @@ sealed class Op {
     /** "En la app" de unos productos (sí o no). */
     @Serializable @SerialName("shopItems")
     data class SetShopItems(val productIds: List<Long>, val shown: Boolean, override val user: String = "") : ShopOp()
+
+    /**
+     * Fase 3 (83): "Vincular con su cuenta de Vitrina Pedidos" (o desvincular con [clientId] = null): la cuenta [customerId]
+     * es el cliente [clientId] del negocio (ve sus puntos y, con crédito, pide fiao). [name], [phone] y [email] son los de la
+     * cuenta (la nube pone el correo); [auto]: lo vinculó la nube sola porque el correo confirmado es el del cliente.
+     */
+    @Serializable @SerialName("shopLink")
+    data class LinkShopCustomer(
+        val customerId: Long, val clientId: Long?, val name: String = "", val phone: String = "", val email: String = "", val verified: Boolean = false,
+        val auto: Boolean = false, override val user: String = "",
+    ) : ShopOp()
 
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 

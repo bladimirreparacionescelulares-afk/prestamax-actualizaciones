@@ -158,6 +158,8 @@ class VitrinaServer(
     val pay by lazy { PayEngine(tenants).also { e -> e.onRenewalPaid = { repo, p, o -> memberAuto.onPaid(repo, p, o) } } }
     /** Membresías que se cobran solas con la tarjeta que guardó el cliente (Cobros 2 · Parte B). */
     val memberAuto by lazy { MemberAutoPay(this) }
+    /** Vitrina Pedidos: la página de cada negocio, las cuentas de los clientes, el directorio y "Tarjeta ahora". */
+    val tienda by lazy { Tienda(this) }
 
     /** Catálogo Vitrina: códigos de barras compartidos (Escanear y crear). */
     val catalog by lazy { CatalogoVitrina(this) }
@@ -698,7 +700,7 @@ fun Application.vitrinaApi(s: VitrinaServer) {
     val receptor = ReceptorService(s)
     val reservas = Reservas(s)
     val tv = PantallaTv(s)
-    val tienda = Tienda(s)
+    val tienda = s.tienda
     routing {
         // Reservas en línea: la página pública de cada negocio.
         reservasRoutes(s, reservas)
@@ -1047,8 +1049,12 @@ fun Application.vitrinaApi(s: VitrinaServer) {
                         if (other != biz) throw ApiError(HttpStatusCode.Conflict, "Ese enlace ya lo usa otro negocio. Prueba con otro.")
                     }
                 }
+                // Vitrina Pedidos (fase 3): al vincular una cuenta, la nube pone su nombre, teléfono y correo (solo de quien ha pedido aquí).
+                val op2 = (op as? Op.LinkShopCustomer)?.let { s.tienda.pagos.enrichLink(repo, it) } ?: op
                 // La operación es de la sucursal del equipo que la hizo (la decide el dueño, no el equipo).
-                val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
+                val (result, repeated) = repo.applyLocalOnce(Rules.stamp(op2, user, ctx.device.id), user?.name ?: "Dueño", ctx.device.name, ctx.device.branchId, opId = r.opId)
+                // Vitrina Pedidos (fase 3): el directorio se pone al día con lo que guarda el negocio.
+                if (!repeated) s.tienda.directorio.touch(biz, repo, op)
                 if (newRnc != null) { if (newRnc.isBlank()) s.control.clearReceptor(biz) else s.control.setReceptor(newRnc, biz) }
                 if (newSlug != null) { if (newSlug.isBlank()) s.control.clearBookingSlug(biz) else s.control.setBookingSlug(newSlug, biz) }
                 if (Modules.FISCAL in ent.modules) s.fiscalPoke(biz)

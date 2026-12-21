@@ -67,7 +67,9 @@ class TallerFotosDiagnosticoTest {
         // Una base de antes (73 pasos): sin las columnas nuevas (ni las de las migraciones que vienen después: 74, lo recibido del pedido).
         sql("ALTER TABLE repairOrder DROP COLUMN diagnosis", "ALTER TABLE repairOrder DROP COLUMN approvedAt", "ALTER TABLE repairOrder DROP COLUMN approvedVia",
             "ALTER TABLE purchaseOrder DROP COLUMN receiving", "ALTER TABLE product DROP COLUMN noReorder",
-            "ALTER TABLE shopOrder DROP COLUMN verified", "ALTER TABLE shopBlock DROP COLUMN customerId", "PRAGMA user_version = 73")
+            "ALTER TABLE shopOrder DROP COLUMN verified", "ALTER TABLE shopBlock DROP COLUMN customerId",
+            "ALTER TABLE shopOrder DROP COLUMN paymentId", "ALTER TABLE shopOrder DROP COLUMN points", "ALTER TABLE shopOrder DROP COLUMN pointsMoney",
+            "ALTER TABLE shopOrder DROP COLUMN clientId", "PRAGMA user_version = 73")
         val d = com.vitrinapos.data.PooledSqliteDriver.open("jdbc:sqlite:${f.path}", props, VitrinaDb.Schema)
         VitrinaDb(d).repairQueries.selectAll().executeAsList()
         d.close()

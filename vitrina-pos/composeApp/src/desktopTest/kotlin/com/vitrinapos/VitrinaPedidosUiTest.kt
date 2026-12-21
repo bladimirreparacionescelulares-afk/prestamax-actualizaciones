@@ -78,7 +78,7 @@ class VitrinaPedidosUiTest {
         app(sh.g, phone = false, { it.selectTab(Screen.More); it.open(Screen.ShopSettings) }) {
             waitFor { has("Vender en la app") }
             onNodeWithText("Mi negocio aparece en Vitrina Pedidos").assertExists()
-            onNodeWithText("Pronto").assertExists()
+            onNodeWithText("Aparecer en el directorio").assertExists()
             onNode(hasTestTag("tienda-encendida")).tap(); settle()
             onNode(hasTestTag("tienda-enlace") and hasSetTextAction()).performTextReplacement("Súper La Esquina"); settle()
             onNode(hasTestTag("horario-domingo") and hasSetTextAction()).performTextReplacement("8:00 am - 1:00 pm"); settle()

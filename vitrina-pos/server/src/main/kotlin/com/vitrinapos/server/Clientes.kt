@@ -110,6 +110,9 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
         }
     }
 
+    /** La cuenta por su número (para vincularla con un cliente del negocio; fase 3). */
+    fun account(id: Long): Customer? = byId(id)
+
     fun require(call: ApplicationCall): Customer = session(call) ?: throw ApiError(HttpStatusCode.Unauthorized, "Entra a tu cuenta de Vitrina Pedidos")
 
     private fun newSession(id: Long, call: ApplicationCall): String {

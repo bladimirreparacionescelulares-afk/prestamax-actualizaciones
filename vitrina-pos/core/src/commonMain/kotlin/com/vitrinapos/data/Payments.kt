@@ -17,7 +17,9 @@ object Payments {
     const val DEPOSIT = "DEPOSIT"
     const val RENEWAL = "RENEWAL"
     const val LINK = "LINK"
-    fun kindName(k: String) = when (k) { DEPOSIT -> "Depósito de reserva"; RENEWAL -> "Renovación"; LINK -> "Enlace de pago"; else -> k }
+    /** Vitrina Pedidos (83): "Tarjeta ahora", el pedido que el cliente paga al pedir en la app. */
+    const val SHOP = "SHOP"
+    fun kindName(k: String) = when (k) { DEPOSIT -> "Depósito de reserva"; RENEWAL -> "Renovación"; LINK -> "Enlace de pago"; SHOP -> "Pedido de la app"; else -> k }
 
     // Estados.
     const val PENDING = "PENDING"

@@ -354,6 +354,8 @@ class Reservas(private val s: VitrinaServer) {
     suspend fun payReturn(call: ApplicationCall, slug: String, order: String, result: String, params: Map<String, String>): String {
         // Membresía que se cobra sola: la vuelta trae "m.<código del enlace para guardar la tarjeta>".
         if (slug.startsWith("m.")) return s.memberAuto.payReturn(slug.removePrefix("m."), order, result, params)
+        // Vitrina Pedidos (fase 3): "Tarjeta ahora" de un pedido de la app trae "t.<clave del pedido>".
+        if (slug.startsWith("t.")) return s.tienda.pagos.payReturn(slug.removePrefix("t."), order) { repo, st, p -> settle(repo, st, p, result, params) }
         // Enlace de pago: la vuelta trae "e.<código del enlace>" en vez del enlace de reservas.
         if (slug.startsWith("e.")) {
             val code = slug.removePrefix("e.")
