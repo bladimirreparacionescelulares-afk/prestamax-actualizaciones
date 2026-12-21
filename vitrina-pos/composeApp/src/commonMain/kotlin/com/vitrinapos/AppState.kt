@@ -166,6 +166,8 @@ sealed interface Screen {
     /** Farmacia: libro de controlados y pedido sugerido (1.74). */
     data object ControlledBook : Screen
     data object Reorder : Screen
+    /** Recetas y producción (77): lo producido hoy y "+ Producir" ([produce]: abre Producir con ese producto). */
+    data class Production(val produce: Long? = null) : Screen
     data class InsurerClaims(val insurerId: Long) : Screen
     data class InsuranceClaimDetail(val claimId: Long) : Screen
     /** Una parte de Configuración (1.70): "impuestos", "ventas", "impresora"… */
@@ -516,7 +518,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
                 // El pedido sugerido es de Inventario en todos los negocios (en la farmacia, además, una parte de su plan; ver abajo).
                 Screen.Inventory, Screen.Transfers, Screen.NewTransfer, Screen.Purchases, is Screen.PurchaseDetail, is Screen.ReceiveGoods, Screen.StockCount, is Screen.StockCountDetail, is Screen.SaleReturn,
-                Screen.Reorder, Screen.MeatIntake, Screen.MeatPieces, is Screen.MeatBreakdown -> "inventario"
+                Screen.Reorder, Screen.MeatIntake, Screen.MeatPieces, is Screen.MeatBreakdown, is Screen.Production -> "inventario"
                 Screen.Activity -> "actividad"
                 Screen.Spa, is Screen.SessionTicket, Screen.Agenda, is Screen.AppointmentForm, is Screen.AppointmentDetail, Screen.AgendaReminders, is Screen.GiftCard, Screen.SpaSetup, Screen.Memberships, Screen.SpaHome -> "spa"
                 Screen.WashHome, Screen.WashBoard, is Screen.WashTicketForm, is Screen.WashTicketDetail, Screen.WashServices, Screen.WashSetup, Screen.WashTv, Screen.WashWashers,
@@ -1819,6 +1821,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Expiry -> listOf(Permission.ADJUST_STOCK, Permission.PURCHASES)
         Screen.ControlledBook -> listOf(Permission.REPORTS, Permission.ADJUST_STOCK)
         Screen.Reorder -> listOf(Permission.PURCHASES)
+        is Screen.Production -> listOf(Permission.ADJUST_STOCK)
         Screen.PharmaTv -> listOf(Permission.SETTINGS)
         Screen.GiftCards, is Screen.GiftBatchDetail, is Screen.GiftRedeem -> listOf(Permission.SELL)
         Screen.Payables, is Screen.PayableDetail, is Screen.PayableForm, Screen.PurchaseEcf -> listOf(Permission.PURCHASES)

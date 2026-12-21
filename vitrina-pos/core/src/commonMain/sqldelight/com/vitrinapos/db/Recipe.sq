@@ -1,0 +1,135 @@
+-- Recetas y producción (77): panadería y comida preparada.
+-- recipe: la receta de un producto. id = el id del producto (una receta por producto; así el equipo sin internet y la
+-- nube usan la misma fila). mode: TANDAS (se produce antes, por tandas que rinden [yieldQty] unidades) o AL_VENDER (se
+-- prepara al venderlo: la venta rebaja los ingredientes; la receta es para 1 unidad). yieldUnit: cómo se llaman
+-- ("panes", "porciones"). minutes: lo que tarda una tanda (0 = no se dice). extraName/extraCost: un costo fijo por tanda
+-- que no sale del inventario ("Gas y luz (aprox.)", centavos).
+CREATE TABLE recipe (
+  id INTEGER PRIMARY KEY,
+  mode TEXT NOT NULL,
+  yieldQty REAL NOT NULL DEFAULT 1,
+  yieldUnit TEXT NOT NULL DEFAULT '',
+  minutes INTEGER NOT NULL DEFAULT 0,
+  extraName TEXT NOT NULL DEFAULT '',
+  extraCost INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+-- Lo que lleva: otros productos del catálogo. qty en [unit] (para lo que se pesa: lb, oz o kg aunque el producto se
+-- lleve en otra de ellas; si no, la unidad del producto). pos: el orden en que se escribieron.
+CREATE TABLE recipeLine (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  productId INTEGER NOT NULL,
+  ingredientId INTEGER NOT NULL,
+  qty REAL NOT NULL,
+  unit TEXT NOT NULL DEFAULT '',
+  pos INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX recipeLine_product ON recipeLine(productId);
+-- Lo que se produjo (kind PRODUCCION: tandas y unidades que salieron, con quién lo hizo) y lo que se preparó al vender
+-- (kind VENTA: la línea de la venta, para devolver los ingredientes si se anula o se devuelve). cost: lo que costó todo
+-- (ingredientes + el costo fijo). back: lo que ya volvió de una venta (devoluciones). status: OK o ANULADO.
+CREATE TABLE production (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  productId INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  batches REAL NOT NULL DEFAULT 0,
+  qty REAL NOT NULL,
+  cost INTEGER NOT NULL DEFAULT 0,
+  saleId INTEGER,
+  saleItemId INTEGER,
+  back REAL NOT NULL DEFAULT 0,
+  madeBy TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'OK',
+  userName TEXT NOT NULL DEFAULT '',
+  deviceId TEXT NOT NULL DEFAULT '',
+  branchId INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX production_day ON production(createdAt);
+CREATE INDEX production_sale ON production(saleId);
+-- Lo que se rebajó de cada ingrediente en una producción (qty en la unidad del ingrediente, cost: lo que costó).
+CREATE TABLE productionUse (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  productionId INTEGER NOT NULL,
+  ingredientId INTEGER NOT NULL,
+  qty REAL NOT NULL,
+  cost INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
+);
+CREATE INDEX productionUse_production ON productionUse(productionId);
+
+recipes:
+SELECT * FROM recipe ORDER BY id;
+
+recipeOf:
+SELECT * FROM recipe WHERE id = ?;
+
+recipeUpsert:
+INSERT OR REPLACE INTO recipe(id, mode, yieldQty, yieldUnit, minutes, extraName, extraCost, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT createdAt FROM recipe WHERE id = ?), ?), ?);
+
+recipeDelete:
+DELETE FROM recipe WHERE id = ?;
+
+recipeCount:
+SELECT COUNT(*) FROM recipe;
+
+lines:
+SELECT * FROM recipeLine ORDER BY productId, pos, id;
+
+linesOf:
+SELECT * FROM recipeLine WHERE productId = ? ORDER BY pos, id;
+
+linesDeleteOf:
+DELETE FROM recipeLine WHERE productId = ?;
+
+lineInsert:
+INSERT INTO recipeLine(productId, ingredientId, qty, unit, pos, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+productionInsert:
+INSERT INTO production(productId, kind, batches, qty, cost, saleId, saleItemId, madeBy, note, userName, deviceId, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+productionById:
+SELECT * FROM production WHERE id = ?;
+
+productionBetween:
+SELECT * FROM production WHERE kind = 'PRODUCCION' AND createdAt >= ? AND createdAt < ? ORDER BY createdAt, id;
+
+productionOfSale:
+SELECT * FROM production WHERE saleId = ? AND status = 'OK' ORDER BY id;
+
+productionSetBack:
+UPDATE production SET back = ?, updatedAt = ? WHERE id = ?;
+
+productionSetStatus:
+UPDATE production SET status = ?, updatedAt = ? WHERE id = ?;
+
+useInsert:
+INSERT INTO productionUse(productionId, ingredientId, qty, cost, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?);
+
+usesOf:
+SELECT * FROM productionUse WHERE productionId = ? ORDER BY id;
+
+lastId:
+SELECT last_insert_rowid();
+
+-- Lo vendido de cada producto entre dos horas en una sucursal (las ventas válidas, también las pendientes).
+soldBetween:
+SELECT i.productId, CAST(SUM(i.qty * i.packQty) AS REAL) AS sold FROM saleItem i JOIN sale s ON s.id = i.saleId
+WHERE s.status = 'OK' AND s.createdAt >= ? AND s.createdAt < ? AND s.branchId = ? AND i.productId IS NOT NULL GROUP BY i.productId;
+
+-- La merma de cada producto entre dos horas en una sucursal (en positivo).
+lossBetween:
+SELECT productId, CAST(-SUM(qty) AS REAL) AS lost, CAST(-SUM(qty * unitCost) AS REAL) AS money FROM stockMove
+WHERE type = 'MERMA' AND createdAt >= ? AND createdAt < ? AND branchId = ? GROUP BY productId;
+
+version:
+SELECT (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM recipe) + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM recipeLine)
+  + (SELECT COUNT(*) + COALESCE(MAX(updatedAt), 0) FROM production);

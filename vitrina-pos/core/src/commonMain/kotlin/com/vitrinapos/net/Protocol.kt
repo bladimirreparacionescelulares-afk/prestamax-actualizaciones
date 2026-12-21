@@ -39,8 +39,9 @@ const val PROTOCOL_VERSION = 1
  * - 25: Recibir mercancía contra el pedido con el escáner (lo recibido se guarda en el pedido y "Terminar" entra la compra).
  * - 26: Promociones de supermercado: 3x2, combos, % a una categoría, la segunda a %, cupones y por horario.
  * - 27: Reportes de súper: "No volver a pedir" (el producto no sale en el pedido sugerido).
+ * - 28: Recetas y producción: la receta del producto, producir por tandas y lo que se prepara al venderlo.
  */
-const val NET_LEVEL = 27
+const val NET_LEVEL = 28
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -92,6 +93,8 @@ const val NET_LEVEL_RECEIVING = 25
 const val NET_LEVEL_PROMOS = 26
 /** Desde este nivel el principal guarda "No volver a pedir" en el producto (Reportes → No se mueven). */
 const val NET_LEVEL_NO_REORDER = 27
+/** Desde este nivel el principal entiende las recetas y la producción (panadería y comida preparada). */
+const val NET_LEVEL_RECIPES = 28
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

@@ -65,7 +65,7 @@ sealed class Op {
     @Serializable @SerialName("productsDiscount")
     data class SetProductsDiscount(val ids: List<Long>, val pct: Int, val until: String = "", val user: String = "") : Op()
 
-    /** Reportes de súper (77): "No volver a pedir" ([noReorder] true) o volver a pedir varios productos (el pedido sugerido no los trae). */
+    /** Reportes de súper (78): "No volver a pedir" ([noReorder] true) o volver a pedir varios productos (el pedido sugerido no los trae). */
     @Serializable @SerialName("productsNoReorder")
     data class SetProductsNoReorder(val ids: List<Long>, val noReorder: Boolean, val user: String = "") : Op()
 
@@ -1278,6 +1278,33 @@ sealed class Op {
     /** Borrar una promoción (las ventas que la usaron no cambian). */
     @Serializable @SerialName("promoDel")
     data class DeletePromo(val id: Long, val user: String = "") : PromoOp()
+
+    // ---------- Recetas y producción (79) ----------
+
+    /** Recetas y producción (panadería y comida preparada): las aplica [Recipes]. */
+    @Serializable
+    sealed class RecipeOp : Op()
+
+    /**
+     * La receta de un producto (reemplaza la que tenía). [mode] '' = Sin receta (se borra), [Recipes.BATCH] = se produce por
+     * tandas que rinden [yieldQty], [Recipes.ON_SALE] = se prepara al venderlo (la receta es para 1). El costo del producto pasa
+     * a ser el de la receta.
+     */
+    @Serializable @SerialName("recipe")
+    data class SaveRecipe(
+        val productId: Long, val mode: String, val yieldQty: Double = 1.0, val yieldUnit: String = "", val minutes: Int = 0,
+        val lines: List<RecipeLineIn> = emptyList(), val extraName: String = "", val extraCost: Long = 0, val user: String = "",
+    ) : RecipeOp()
+
+    /** "Producir": [batches] tandas de un producto con receta: rebaja los ingredientes y entran las unidades. Devuelve el id. */
+    @Serializable @SerialName("produce")
+    data class Produce(
+        val productId: Long, val batches: Double, val madeBy: String = "", val note: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null,
+    ) : RecipeOp()
+
+    /** Anular una producción: los ingredientes vuelven y salen las unidades que entraron. */
+    @Serializable @SerialName("produceVoid")
+    data class VoidProduction(val id: Long, val reason: String = "", val user: String = "") : RecipeOp()
 
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 

@@ -62,6 +62,8 @@ object OfflineQueue {
         is Op.SaveAsset, is Op.DeleteAsset, is Op.SaveLoan, is Op.PayLoan, is Op.AddOwnerDraw,
         // Envases retornables (74): como la venta, devolver el depósito en la caja, el camión, el conteo y los tipos esperan en la cola.
         is Op.EnvaseOp,
+        // Recetas y producción (77): la receta, producir y anular esperan en la cola (como un ajuste de inventario).
+        is Op.RecipeOp,
         // Puntos para clientes: el ajuste a mano espera en la cola (usar puntos al cobrar pide internet, como el saldo a favor).
         is Op.AdjustPoints,
         -> true

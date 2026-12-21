@@ -29,4 +29,4 @@ WHERE p.controlled != '' AND m.branchId = ? AND m.createdAt BETWEEN ? AND ? ORDE
 
 soldSince:
 SELECT productId, CAST(-sum(qty) AS REAL) AS sold FROM stockMove
-WHERE branchId = ? AND createdAt >= ? AND type IN ('VENTA', 'DEVOLUCION', 'ANULACION') GROUP BY productId;
+WHERE branchId = ? AND createdAt >= ? AND type IN ('VENTA', 'DEVOLUCION', 'ANULACION', 'PRODUCCION_USO') GROUP BY productId;

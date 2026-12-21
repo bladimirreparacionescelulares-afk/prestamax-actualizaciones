@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
@@ -148,6 +149,8 @@ fun InventoryScreen() {
     val low = tracked.filter { it.stock >= 0 && it.stock <= it.minStock }.sortedBy { it.stock }
     val canStock = app.can(Permission.ADJUST_STOCK)
     val canBuy = app.can(Permission.PURCHASES)
+    // Recetas y producción (77): con productos por tandas sale "Producción".
+    val hasBatch = rememberHasBatchRecipes()
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Inventario", subtitle = "${tracked.size} productos con existencias", onBack = { app.back() })
@@ -173,6 +176,7 @@ fun InventoryScreen() {
                 if (canStock) add(Triple(Icons.Rounded.Warehouse, "Almacenes", "Qué hay en cada lugar y mover mercancía") to { app.open(Screen.Warehouses()) })
                 if (canStock) add(Triple(Icons.Rounded.Checklist, "Conteo físico", if (app.repo.countDraft().isNotEmpty()) "Hay un conteo en curso" else "Cuenta con el escáner") to { app.open(Screen.StockCount) })
                 if (canStock) add(Triple(Icons.Rounded.RemoveShoppingCart, "Merma", "Dañado, vencido, pérdida…") to { loss = true })
+                if (canStock && hasBatch && app.allows(Screen.Production())) add(Triple(Icons.Rounded.BakeryDining, "Producción", "Producir por tandas: pan, bizcochos…") to { app.open(Screen.Production()) })
                 if (app.settings.modImei) add(Triple(Icons.Rounded.PhoneAndroid, "Buscar IMEI", "En existencia o vendido") to { app.open(Screen.ImeiSearch) })
                 if (canStock) add(Triple(Icons.Rounded.History, "Movimientos", "Todo lo que entra y sale") to { app.open(Screen.StockMoves) })
                 // Pedido sugerido (todos los negocios): lo que hace falta pedir, por proveedor, listo para mandar.

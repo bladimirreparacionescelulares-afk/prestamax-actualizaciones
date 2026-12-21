@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Scale
@@ -141,11 +142,14 @@ fun MoreScreen() {
     }
     val clients by app.repo.clients.collectAsState()
     val users by app.repo.users.collectAsState()
+    val hasBatch = rememberHasBatchRecipes()
     val items = buildList {
         add(MoreItem(Icons.Rounded.Description, "Cotizaciones", "${quotes.count { it.status != QuoteStatus.SOLD }} pendientes", Screen.Quotes))
         add(MoreItem(Icons.Rounded.People, "Clientes", "${clients.count { it.archived == 0L }} registrados", Screen.Clients))
         add(MoreItem(Icons.Rounded.LocalShipping, "Proveedores", "${suppliers.size} registrados", Screen.Suppliers))
         add(MoreItem(Icons.Rounded.LocalDrink, "Envases", "Cascos y botellas con depósito", Screen.Envases))
+        // Recetas y producción (77): con productos que se producen por tandas.
+        if (hasBatch) add(MoreItem(Icons.Rounded.BakeryDining, "Producción", "Lo producido hoy y producir por tandas", Screen.Production()))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))

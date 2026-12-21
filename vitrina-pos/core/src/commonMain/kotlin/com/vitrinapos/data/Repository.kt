@@ -411,6 +411,8 @@ object MoveType {
     /** Carnicería (66): sale la pieza (cerdo entero) y entran sus cortes. */
     const val BREAKDOWN = "DESPIECE"
     fun label(t: String) = when (t) {
+        // Recetas y producción (77): lo que entra al producir y lo que se usa de cada ingrediente.
+        Recipes.MOVE_IN -> "Producción"; Recipes.MOVE_USE -> "Usado en producción"
         WORKSHOP -> "Taller"
         BREAKDOWN -> "Despiece"
         GIFT -> "Entregado por tarjeta de regalo"
@@ -748,7 +750,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Suma (o resta) existencias en una sucursal y en el total del producto. Todo cambio de stock pasa por aquí. */
-    private fun addStockAt(productId: Long, delta: Double, now: Long, branch: Long = opBranch) {
+    internal fun addStockAt(productId: Long, delta: Double, now: Long, branch: Long = opBranch) {
         ensureBranchRow(productId, branch)
         db.branchQueries.addQty(delta, "$productId:$branch")
         db.productQueries.addStock(delta, now, productId)
@@ -1341,6 +1343,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                     logMove(pid, MoveType.VOID, item.qty * item.packQty, "Anulación venta #${sale.number}", now, op.user, branch = sale.branchId)
                                 }
                             }
+                            // Recetas (77): vuelve lo que se rebajó de lo que se preparó al venderlo.
+                            recipeSaleVoided(op.saleId, sale.number, now, op.user)
                         }
                         JsonNull
                     }
@@ -1583,6 +1587,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.DebtOp -> Debts.apply(this@Repository, op, now)
                     is Op.EnvaseOp -> Envases.apply(this@Repository, op, now)
                     is Op.PromoOp -> PromoOps.apply(this@Repository, op, now)
+                    is Op.RecipeOp -> Recipes.apply(this@Repository, op, now)
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
                     is Op.VoidGovPayment -> {
@@ -1747,6 +1752,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         },
                     )
                 }
+                // Recetas (77): el costo de lo que tiene receta sigue al de sus ingredientes.
+                if (Recipes.followsCost(op)) followRecipeCosts(now)
                 if (audit != null) db.auditQueries.insert(audit.first, audit.second.take(400), actor ?: userName, device ?: localDeviceName, now)
                 if (opId.isNotBlank()) db.syncQueries.appliedPut(opId, r.toString(), now)
                 r
@@ -1791,7 +1798,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     }
 
     /** Anota un movimiento en el kardex con el saldo y el costo después del cambio (dentro de una transacción). */
-    private fun logMove(productId: Long, type: String, qty: Double, note: String, at: Long, user: String, unitCost: Long? = null, branch: Long = opBranch) {
+    internal fun logMove(productId: Long, type: String, qty: Double, note: String, at: Long, user: String, unitCost: Long? = null, branch: Long = opBranch) {
         val p = db.productQueries.selectById(productId).executeAsOneOrNull()
         // El saldo del kardex es el de la sucursal donde pasó el movimiento.
         db.stockMoveQueries.insert(productId, type, qty, note, at, user, unitCost ?: p?.cost ?: 0, stockAt(productId, branch))
@@ -2855,6 +2862,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             db.inventoryQueries.insertReturnItem(id, r.item.id, r.item.productId, r.item.name, r.line.qty, r.amount, if (r.line.restock) 1 else 0, r.serials.joinToString(","))
             val pid = r.item.productId ?: continue
             val p = db.productQueries.selectById(pid).executeAsOneOrNull() ?: continue
+            // Recetas (77): si vuelve al inventario, vuelve también lo que se rebajó de lo que se preparó al venderlo.
+            if (r.line.restock) recipeSaleReturned(sale.id, r.item.id, r.line.qty * r.item.packQty, sale.number, op.reason.trim(), now, op.user)
             // Lo devuelto vuelve a la sucursal de la venta (como al anularla), aunque la devolución se haga en otra: así la
             // existencia y los lotes de los que salió quedan en el mismo sitio.
             if (r.line.restock && p.trackStock == 1L) {
@@ -3462,6 +3471,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Envases retornables (74): las operaciones (las arman las funciones de EnvasesRepo). */
     suspend fun envaseOp(op: Op.EnvaseOp): JsonElement = run(op)
+
+    /** Recetas y producción (77): las operaciones (las arman las funciones de RecipesRepo). */
+    suspend fun recipeOp(op: Op.RecipeOp): JsonElement = run(op)
 
     private fun payGovLocal(op: Op.PayGovernment, now: Long) {
         if (op.kind !in Gov.kinds) throw RuleException("Pago no válido")
@@ -4352,6 +4364,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.DebtOp -> Debts.describe(this, op)
             is Op.EnvaseOp -> Envases.describe(this, op)
             is Op.PromoOp -> PromoOps.describe(this, op)
+            is Op.RecipeOp -> Recipes.describe(this, op)
             is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
             is Op.SaveLot -> db.productQueries.selectById(op.productId).executeAsOneOrNull()?.let { (if (op.id == null) "Agregó un lote" else "Corrigió un lote") to "${it.fullName} · ${op.lot.trim()} · vence ${Lots.monthText(op.expiresAt)} · ${op.qty.fmtQty()} und" }
             is Op.RemoveLot -> db.lotQueries.lotById(op.lotId).executeAsOneOrNull()?.let { l ->
@@ -5921,6 +5934,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             SaleDetail.clean(l.detail).takeIf { it.isNotEmpty() }?.let { db.saleQueries.setItemDetail(it, itemId) }
             // Promociones: el letrero del ticket ("Promo lleva 3 paga 2").
             PromoOps.saveItem(this, l, itemId)
+            // Recetas (79): lo que se prepara al venderlo rebaja lo que lleva.
+            if (l.productId != null) recipeOnSale(l.productId, l.units, saleId, itemId, number, op.createdAt, op.userName, op.deviceId)
             if (l.productId != null && l.trackStock) {
                 consumeLots(l.productId, l.units, saleId, opBranch, op.createdAt)
                 addStockAt(l.productId, -l.units, op.createdAt)
@@ -6068,6 +6083,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         "branchId" to JsonPrimitive(branchId), "createdAt" to JsonPrimitive(op.createdAt),
                     )))
                 }
+                var recipeMoves = 0
                 op.lines.forEachIndexed { i, l ->
                     RowCodec.upsert(driver, "saleItem", JsonObject(mapOf(
                         "id" to JsonPrimitive(pid * 1000 - i), "saleId" to JsonPrimitive(pid), "productId" to (l.productId?.let { JsonPrimitive(it) } ?: JsonNull),
@@ -6091,6 +6107,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                             "userName" to JsonPrimitive(op.userName), "branchId" to JsonPrimitive(branchId),
                         )))
                     }
+                    // Recetas (77): lo que se prepara al venderlo rebaja aquí lo que lleva hasta que llegue la venta de la nube.
+                    if (l.productId != null) recipeOnSaleOffline(l.productId, l.units, -number, op.createdAt, op.userName, branchId) { pid * 1000 - 100 - recipeMoves++ }
                 }
                 // El seguro y la receta quedan aquí con la venta pendiente (para el ticket y el libro) hasta que llegue la de la nube.
                 op.insurance?.takeIf { insured > 0 }?.let { ins ->

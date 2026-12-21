@@ -6,6 +6,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalOffer
@@ -159,6 +160,7 @@ fun CatalogScreen() {
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val canEdit = app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)
     LaunchedEffect(Unit) { app.catalogPreset = null }
+    val hasBatch = rememberHasBatchRecipes()
 
     val low = products.count { it.trackStock == 1L && it.stock > 0 && it.stock <= it.minStock }
     val out = products.count { it.trackStock == 1L && it.stock <= 0 }
@@ -188,6 +190,8 @@ fun CatalogScreen() {
                 // Editar en hoja: muchos precios y existencias a la vez, como en Excel.
                 if (app.platform.isDesktop && products.isNotEmpty() && (canEdit || app.can(com.vitrinapos.data.Permission.ADJUST_STOCK))) SquareIconButton(Icons.Rounded.TableChart, "Editar en hoja") { app.open(Screen.ProductSheet) }
                 SquareIconButton(Icons.Rounded.QrCode2, "Etiquetas") { app.open(Screen.Labels) }
+                // Recetas y producción (77): con productos que se producen por tandas.
+                if (hasBatch && app.allows(Screen.Production())) SquareIconButton(Icons.Rounded.BakeryDining, "Producción") { app.open(Screen.Production()) }
                 SquareIconButton(Icons.Rounded.MoveToInbox, "Entrada de mercancía") { app.open(Screen.StockEntry()) }
                 // Escanear y crear: en la computadora, a la vista (con el lector se cargan muchos productos seguidos).
                 if (canEdit && app.platform.isDesktop && app.planHas(com.vitrinapos.data.PlanModules.SCAN)) SquareIconButton(Icons.Rounded.QrCodeScanner, "Escanear y crear") { app.open(Screen.ScanCreate) }
@@ -533,6 +537,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     val packs = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.Pack>() }
     // Envases retornables (74): "Lleva envase" (el depósito que se cobra aparte al venderlo).
     val envForm = rememberEnvaseForm(id)
+    // Recetas (77): sin receta, por tandas o al venderlo; con receta el costo sale de ella.
+    val recipeForm = rememberRecipeForm(id)
+    val recipeIngs = rememberRecipeIngs(recipeForm)
     var imagePath by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf("") }
     // Farmacia: principio activo, concentración, forma, laboratorio y receta (1.73).
@@ -653,7 +660,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         PriceCut.NONE -> null
     }
     val belowCost = cutPrice != null && com.vitrinapos.data.Offers.belowCost(cutPrice, cost ?: 0)
-    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil)
+    val recipeOn = !isService && !serialized && recipeForm.active
+    val recipeCost = if (recipeOn) recipeForm.cost(recipeIngs) else null
+    val snapshot = listOf(name, code, categoryId, areaId, supplierId, cost, price, stock, minStock, unit, taxChoice, trackStock, isService, imagePath, description, serialized, variantName, packs.toList(), scaleCode, shelfDays, drug, weigh, offerPrice, offerUntil, askPrice, askDetail, buyUnit, carcass, cutMode, discountText, discountUntil, recipeForm.dirty())
     val asks = isService && askPrice && (sessions ?: 0.0) <= 0
     val sellsByPack = !isService && !serialized
     val packProblem = if (sellsByPack) com.vitrinapos.data.Packs.problem(packs, price ?: 0) else null
@@ -665,7 +674,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     fun save(another: Boolean, belowOk: Boolean = false) {
         showErrors = true
         if (saving) return
-        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || packProblem != null || cutError != null) {
+        if (name.isBlank() || price == null || (price ?: 0) <= 0 || duplicate || packProblem != null || cutError != null || (recipeOn && recipeForm.problem() != null)) {
             if (cutError != null) offerOpen = true
             errorTry++
             return
@@ -677,9 +686,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             val newId = try { app.repo.saveProduct(
                 ProductDraft(
                     id = id, name = name, code = code, categoryId = categoryId, supplierId = supplierId,
-                    cost = cost ?: 0, price = price ?: 0, initialStock = if (id == null) stock ?: 0.0 else 0.0,
+                    cost = recipeCost ?: cost ?: 0, price = price ?: 0, initialStock = if (id == null) stock ?: 0.0 else 0.0,
                     minStock = minStock ?: 0.0, unit = unit, taxable = com.vitrinapos.data.Itbis.draftOf(taxChoice).first,
-                    taxRate = com.vitrinapos.data.Itbis.draftOf(taxChoice).second, trackStock = trackStock && !isService,
+                    taxRate = com.vitrinapos.data.Itbis.draftOf(taxChoice).second, trackStock = (if (recipeOn) recipeForm.trackStock(trackStock) else trackStock) && !isService,
                     imagePath = imagePath, description = description, isService = isService,
                     serialized = serialized && !isService, variantGroup = if (isService) "" else variantGroup,
                     variantName = if (isService) "" else variantName.trim(),
@@ -704,6 +713,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
             if (!isService) envForm.saveIfChanged(app, newId, if (sellsByPack) packs.toList() else emptyList())
+            if (!isService) recipeForm.saveIfChanged(app, newId)?.let { app.toast("La receta no se guardó: $it") }
             // Por peso y con algo nuevo para la báscula: "¿Enviarlo a la báscula ahora?" (con IP) o el recordatorio. Se lee
             // antes de salir de la pantalla (al salir, esto se detiene).
             val scaleNext = runCatching { app.repo.productById(newId) }.getOrNull()?.let { app.scaleAfterSave(original, it) }
@@ -991,7 +1001,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 else {
                     val measure = mode == SaleMode.MEASURE
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                        if (costEdit) MoneyInput(cost, { cost = it }, if (asks) "Costo de referencia" else if (measure) "Costo por $unitWord" else "Costo", Modifier.weight(1f))
+                        // Recetas (77): con receta, el costo sale de ella (y sigue solo a los ingredientes).
+                        if (recipeCost != null) { if (costSee) RecipeCostField(recipeCost, Modifier.weight(1f)) }
+                        else if (costEdit) MoneyInput(cost, { cost = it }, if (asks) "Costo de referencia" else if (measure) "Costo por $unitWord" else "Costo", Modifier.weight(1f))
                         else if (costSee) Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
                             .border(1.dp, com.vitrinapos.ui.components.formLine(), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 9.dp)) {
                             Text("Costo", fontSize = 12.sp, color = AppTheme.extra.muted)
@@ -1000,7 +1012,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                         }
                         MoneyInput(price, { price = it }, if (asks) "Precio de referencia *" else if (measure) "Precio por $unitWord *" else "Precio de venta *", Modifier.weight(1f), error = priceError)
                     }
-                    val c = cost; val p = price
+                    val c = recipeCost ?: cost; val p = price
                     if (costSee && c != null && p != null && p > 0) {
                         val profit = p - c
                         // Sobre el costo, igual que en Catálogo listo y en Editar en hoja (costo 88, precio 110 = 25 %).
@@ -1069,12 +1081,18 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
         val stockStep: @Composable () -> Unit = {
             if (nStock != null) FormStep(nStock, "Existencias") {
                 // Apagado se ve en naranja (con su aviso) para que no se quede apagado sin querer.
-                if (!serialized) {
+                // Recetas (77): lo que se prepara al venderlo no tiene existencia propia (se rebaja lo que lleva).
+                if (recipeOn && recipeForm.mode == com.vitrinapos.data.Recipes.ON_SALE) {
+                    Text("Se prepara al venderlo: no lleva existencia propia. Cada venta rebaja del inventario lo que lleva su receta.",
+                        fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.testTag("existencias-receta"))
+                    return@FormStep
+                }
+                if (!serialized && !(recipeOn && recipeForm.mode == com.vitrinapos.data.Recipes.BATCH)) {
                     ToggleRow("Controlar existencias", "Descuenta lo vendido y avisa cuando queda poco", trackStock, { trackStock = it }, tag = "controlar-existencias")
                     if (!trackStock) Text("⚠ Apagado no sabrás cuánto te queda. Enciéndelo para casi todos los productos.",
                         fontSize = 12.5.sp, lineHeight = 16.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(start = 2.dp).testTag("existencias-apagado"))
                 }
-                if (trackStock) RevealBlock(null, "bloque-existencias") {
+                if (trackStock || recipeOn) RevealBlock(null, "bloque-existencias") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (id == null && !serialized) {
                             QtyInput(stock, { stock = it }, "Hay ahora", Modifier.weight(1f))
@@ -1114,6 +1132,11 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                     if (app.pharmaOn(s) && id != null && !serialized) original?.let { o -> ProductLotsSection(products.firstOrNull { it.id == o.id } ?: o) }
                 }
             }
+        }
+
+        // ---------- Receta (77) ----------
+        val recipeStep: @Composable () -> Unit = {
+            if (!isService && !serialized && app.recipesShown(recipeForm)) ProductRecipeSection(recipeForm, id, price, costSee, showErrors, Modifier.fillMaxWidth())
         }
 
         // ---------- ⑥ Más opciones ----------
@@ -1158,9 +1181,9 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 ) {
                     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(40.dp), verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { kind(); photoAndName(); priceStep() }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { howSold(); whereStep(); drugStep(); stockStep(); moreStep() }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { howSold(); recipeStep(); whereStep(); drugStep(); stockStep(); moreStep() }
                     } else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        kind(); photoAndName(); priceStep(); howSold(); whereStep(); drugStep(); stockStep(); moreStep()
+                        kind(); photoAndName(); priceStep(); howSold(); recipeStep(); whereStep(); drugStep(); stockStep(); moreStep()
                     }
                 }
             }

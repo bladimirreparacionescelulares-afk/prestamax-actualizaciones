@@ -210,6 +210,12 @@ object RowCodec {
             "code" to S, "oncePerClient" to L, "maxUses" to L, "maxPerClient" to L, "maxPerSale" to L, "startOn" to S, "endOn" to S, "days" to L,
             "fromMin" to L, "toMin" to L, "paused" to L, "status" to S, "userName" to S, "createdAt" to L, "updatedAt" to L),
         t("promoUse", "id" to L, "promoId" to L, "saleId" to L, "clientId" to L, "amount" to L, "branchId" to L, "createdAt" to L),
+        // Recetas y producción (79): la receta (id = el producto), lo que lleva, lo producido y lo que se rebajó.
+        t("recipe", "id" to L, "mode" to S, "yieldQty" to D, "yieldUnit" to S, "minutes" to L, "extraName" to S, "extraCost" to L, "createdAt" to L, "updatedAt" to L),
+        t("recipeLine", "id" to L, "productId" to L, "ingredientId" to L, "qty" to D, "unit" to S, "pos" to L, "createdAt" to L, "updatedAt" to L),
+        t("production", "id" to L, "productId" to L, "kind" to S, "batches" to D, "qty" to D, "cost" to L, "saleId" to L, "saleItemId" to L, "back" to D,
+            "madeBy" to S, "note" to S, "status" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        t("productionUse", "id" to L, "productionId" to L, "ingredientId" to L, "qty" to D, "cost" to L, "createdAt" to L, "updatedAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,
