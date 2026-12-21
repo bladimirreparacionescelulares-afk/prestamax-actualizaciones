@@ -96,6 +96,8 @@ object OpRules {
         is Op.HrOp -> HrBook.permissionFor(op)
         // Deudas sin venta (69): lo personal, solo con su permiso (de entrada, solo los administradores).
         is Op.DebtOp -> Debts.permissionFor(op)
+        // Envases retornables (74): cada cosa con su permiso (devolver el depósito en la caja, quien vende).
+        is Op.EnvaseOp -> Envases.permissionFor(op)
         // Lo de la TSS y la DGII: quien lleva la contabilidad o la nómina.
         is Op.PayGovernment, is Op.VoidGovPayment -> listOf(Permission.REPORTS, Permission.USERS)
         // Ponchar: cada quien con su PIN en el equipo (también quien no usa la app).
@@ -309,6 +311,7 @@ object OpRules {
             is Op.DeleteDebt -> op.copy(user = name, deviceId = deviceId)
             is Op.SignDebt -> op.copy(user = name)
             is Op.TakeOwnerCash -> op.copy(user = name, deviceId = deviceId)
+            is Op.EnvaseOp -> Envases.stamp(op, name, deviceId)
             is Op.ReopenYear -> op.copy(user = name)
             is Op.ApplyCount -> op.copy(user = name)
             is Op.ReturnSale -> op.copy(user = name, deviceId = deviceId)

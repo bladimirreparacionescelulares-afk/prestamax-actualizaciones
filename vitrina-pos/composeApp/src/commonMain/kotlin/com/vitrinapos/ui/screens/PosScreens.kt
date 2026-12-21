@@ -1,5 +1,7 @@
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.envaseMovesOfSale
+import com.vitrinapos.data.envasesOfClient
 import com.vitrinapos.data.mainEcf
 import com.vitrinapos.data.onOffer
 import com.vitrinapos.data.Itbis
@@ -326,8 +328,12 @@ fun PosScreen(wide: Boolean) {
                 if (wide) Text("Todos los productos", fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.padding(top = 12.dp))
             }
             // Turnos en la TV: "Turno 12 · Llamar siguiente" (solo si la TV del negocio tiene turnos).
-            if (app.turnCallOn(s)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = if (wide) Arrangement.End else Arrangement.Start) {
-                TurnCallChip()
+            // Envases retornables (74): "🍺 Devolver envases" (el cliente trae envases sin comprar), solo si el negocio tiene envases.
+            val envCat = rememberEnvaseCatalog()
+            if (app.turnCallOn(s) || envCat.active.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, if (wide) Alignment.End else Alignment.Start), verticalAlignment = Alignment.CenterVertically) {
+                DevolverEnvasesButton(envCat)
+                if (app.turnCallOn(s)) TurnCallChip()
             }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 // En el celular, el texto corto: así caben el escáner, la vista y la ayuda (?) sin apretar el buscador.
@@ -713,6 +719,9 @@ private fun cartPulse(app: AppState): Float {
 @Composable
 private fun CartBar(app: AppState, modifier: Modifier) {
     val totals = app.repo.totalsFor(app.cart, app.cartDiscount, app.settings)
+    // Envases retornables: lo que se cobra lleva el depósito (no es venta).
+    val envCat = rememberEnvaseCatalog()
+    val envNet = com.vitrinapos.data.Envases.net(app.cartEnvases(envCat))
     var confirmClear by remember { mutableStateOf(false) }
     if (confirmClear) com.vitrinapos.ui.components.ConfirmDialog(
         "Vaciar el carrito", "Se quitan los ${app.cartCount.fmtQty()} artículos de esta venta.", "Vaciar",
@@ -736,7 +745,7 @@ private fun CartBar(app: AppState, modifier: Modifier) {
             }
             Column(Modifier.weight(1f)) {
                 Text("${app.cartCount.fmtQty()} artículos", color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f), fontSize = 12.sp)
-                Text(Money.format(totals.total, app.settings.currencySymbol), color = MaterialTheme.colorScheme.inverseOnSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Text(Money.format(totals.total + envNet, app.settings.currencySymbol), color = MaterialTheme.colorScheme.inverseOnSurface, fontWeight = FontWeight.Bold, fontSize = 19.sp)
             }
             // En espera: guarda esta venta y deja el carrito listo para el siguiente cliente.
             Box(
@@ -764,6 +773,10 @@ private fun CartPanel(app: AppState) {
     var pickClient by remember { mutableStateOf(false) }
     val clients by app.repo.clients.collectAsState()
     val totals = app.repo.totalsFor(app.cart, app.cartDiscount, s)
+    // Envases retornables: debajo de cada producto con envase, su depósito (se agrega y se quita con el producto).
+    val envCat = rememberEnvaseCatalog()
+    val envLines = app.cartEnvaseLines(envCat)
+    val envNet = com.vitrinapos.data.Envases.net(com.vitrinapos.data.Envases.forSale(envLines, app.cartEnvBack, envCat.byId))
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Ventas en espera: pestañas arriba del carrito ("Actual · 2", "Juan · 3 · 4 min", "+ Nueva").
         if (app.heldSales.isNotEmpty()) { HeldTabs(app); Divider() }
@@ -780,11 +793,15 @@ private fun CartPanel(app: AppState) {
             }
         } else {
             TouchLazyColumn(Modifier.weight(1f)) {
-                itemsIndexed(app.cart) { i, line -> CartLineRow(app, i, line, compact = true) }
+                itemsIndexed(app.cart) { i, line ->
+                    CartLineRow(app, i, line, compact = true)
+                    envLines.getOrNull(i)?.takeIf { it.isNotEmpty() }?.let { EnvaseChildRows(it, s.currencySymbol, hint = envLines.indexOfFirst { e -> e.isNotEmpty() } == i) }
+                }
             }
         }
         Divider()
         TotalsBlock(totals, s.currencySymbol, s.taxName)
+        EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
         // Vender y cobrar en caja: la nota para la caja y "Enviar a caja" (en lugar de Cobrar si este equipo no cobra).
         val prepares = app.preparesOrders(s)
         val sends = app.onlySendsOrders(s)
@@ -829,7 +846,7 @@ private fun CartPanel(app: AppState) {
                 modifier = Modifier.weight(0.58f).height(54.dp).graphicsLayer { val k = 1f + 0.03f * pulse; scaleX = k; scaleY = k }.testTag("cobrar-panel"),
                 shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
-            ) { Text("Cobrar ${Money.format(totals.total, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 17.sp) }
+            ) { Text("Cobrar ${Money.format(totals.total + envNet, s.currencySymbol)}" + if (app.platform.isDesktop) " (F12)" else "", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 17.sp) }
         }
         if (app.cart.isNotEmpty()) TextButton(onClick = { app.clearCart() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Vaciar carrito") }
     }
@@ -1031,6 +1048,11 @@ fun CheckoutScreen() {
     val buyerCheck = com.vitrinapos.fiscal.TaxId.check(buyerId)
     val needsRnc = s.fiscalEnabled && ecfType != com.vitrinapos.fiscal.EcfType.CONSUMO
     val totals = app.repo.totalsFor(app.cart, app.cartDiscount, s)
+    // Envases retornables (74): el depósito de los envases y los que trajo el cliente (no es venta: va aparte del total).
+    val envCat = rememberEnvaseCatalog()
+    val envLines = app.cartEnvaseLines(envCat)
+    val envItems = com.vitrinapos.data.Envases.forSale(envLines, app.cartEnvBack, envCat.byId)
+    val envNet = com.vitrinapos.data.Envases.net(envItems)
     // Tarjetas de regalo de monto: pagan parte (o todo); el resto se cobra con la forma de pago.
     val giftTotal = app.cartGiftPays.sumOf { it.amount }.coerceAtMost(totals.total)
     // Depósitos pagados en línea (reservas): se descuentan y van en la misma factura como pago con tarjeta.
@@ -1058,7 +1080,9 @@ fun CheckoutScreen() {
     val creditTotal = if (useCredit) minOf(creditHas, totals.total - giftTotal - prepaidTotal - insured).coerceAtLeast(0) else 0L
     // Saldo a favor: el cambio del efectivo se queda como saldo del cliente.
     var keepChange by remember(app.cartClient?.id) { mutableStateOf(false) }
-    val due = (totals.total - giftTotal - creditTotal - prepaidTotal - insured).coerceAtLeast(0)
+    val due = (totals.total - giftTotal - creditTotal - prepaidTotal - insured + envNet).coerceAtLeast(0)
+    // Los envases que trajo no pueden pasar lo que compra (para eso está "Devolver envases").
+    val envOk = totals.total - giftTotal - creditTotal - prepaidTotal - insured + envNet >= 0
     val payMethod = if (due == 0L && prepaidTotal > 0) PaymentMethods.CARD else if (creditTotal > 0 && due == 0L) PaymentMethods.SALDO
         else if (giftTotal > 0 && due == 0L) PaymentMethods.GIFT else method
     // Caja y bancos: pago combinado (varias formas) y el banco de una transferencia.
@@ -1078,9 +1102,9 @@ fun CheckoutScreen() {
     val creditClient = app.cartClient?.let { c -> clients.firstOrNull { it.id == c.id } ?: c }
     val owedNow by produceState(0L, creditClient?.id, credit, combined) { value = creditClient?.let { app.repo.clientBalance(it.id) } ?: 0L }
     val down = (downPayment ?: 0L).coerceAtLeast(0)
-    val creditLeft = totals.total - down
+    val creditLeft = totals.total + envNet - down
     val overLimit = creditClient != null && owedNow + creditLeft > creditClient.creditLimit
-    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total && !overLimit && giftTotal == 0L && prepaidTotal == 0L)
+    val creditOk = !credit || (creditClient != null && creditClient.creditLimit > 0 && down < totals.total + envNet && !overLimit && giftTotal == 0L && prepaidTotal == 0L)
     // Centro de masajes: un paquete queda en la ficha del cliente, o de quien lo recibe si es un regalo.
     val allProducts by app.repo.products.collectAsState()
     val hasPackage = s.modSpa && app.cart.any { l -> (allProducts.firstOrNull { it.id == l.productId }?.sessions ?: 0L) > 0L }
@@ -1098,7 +1122,7 @@ fun CheckoutScreen() {
     val comboCredit = comboParts.filter { it.method == PaymentMethods.CREDIT }.sumOf { it.amount }
     val comboOk = !combined || (com.vitrinapos.data.Banks.problem(comboParts, due, s.currencySymbol) == null &&
         (comboCredit == 0L || (creditClient != null && creditClient.creditLimit > 0 && owedNow + comboCredit <= creditClient.creditLimit)))
-    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && comboOk &&
+    val canPay = app.cart.isNotEmpty() && !busy && !prepaidOver && fiscalOk && !cashBlocked && creditOk && packageOk && washPlanOk && insuranceOk && rxOk && comboOk && envOk &&
         (payMethod != PaymentMethods.CASH || (received ?: due) >= due)
 
     var noCopy by remember { mutableStateOf(false) }
@@ -1147,6 +1171,7 @@ fun CheckoutScreen() {
                     priceAuthBy = app.cartPriceAuth,
                     creditPay = creditTotal,
                     keepChange = keepChange && app.cartClient != null && !combined && method == PaymentMethods.CASH && change > 0,
+                    envases = envItems,
                 )
             }.getOrElse {
                 // En la nube, sin internet y sin copia del certificado: se explica y la venta queda en el carrito.
@@ -1159,6 +1184,13 @@ fun CheckoutScreen() {
             }
             val wasGift = hasPackage && gift
             val washId = app.cartWashId
+            // Envases: el bloque del ticket con lo que le queda al cliente (se arma aquí: también sirve sin internet).
+            val envTicket = if (envItems.isEmpty()) null else runCatching {
+                val before = app.cartClient?.id?.let { app.repo.envasesOfClient(it) }
+                // La venta ya está en el libro (con internet): lo que tiene ahora ya la cuenta.
+                val left = when { before == null -> emptyMap(); app.repo.envaseMovesOfSale(saleId).isNotEmpty() -> before; else -> com.vitrinapos.data.Envases.leftAfter(before, envItems) }
+                com.vitrinapos.data.envaseTicket(envItems, envCat.byId, left, s.currencySymbol)
+            }.getOrNull()
             // La TV de los clientes dice "Gracias" con el total.
             app.tvLive.paid()
             app.clearCart()
@@ -1171,7 +1203,7 @@ fun CheckoutScreen() {
                 val ecf = app.repo.ecfForSale(saleId).mainEcf()
                 if (sale != null) app.repo.saleItems(saleId).let { items -> app.print(Ticket.forSale(app.settingsNow, sale, items, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = app.repo.insuranceForSale(saleId),
                     pays = app.repo.salePays(saleId), units = app.weightUnits(), area = app.repo.ticketArea(sale, items), station = app.repo.ticketStation(sale),
-                    credits = app.repo.creditOfSale(saleId))) }
+                    credits = app.repo.creditOfSale(saleId), envases = envTicket)) }
             }
             busy = false
             if (app.current != Screen.Checkout) { app.toast("Venta guardada"); return@launch }
@@ -1218,17 +1250,23 @@ fun CheckoutScreen() {
                 } else Text("Pídele a alguien con permiso de Caja que la abra.", fontSize = 13.sp, color = AppTheme.extra.muted)
             }
             AppCard(padding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
+                val firstEnv = envLines.indexOfFirst { it.isNotEmpty() }
                 app.cart.forEachIndexed { i, line ->
                     if (i > 0) Divider()
                     CartLineRow(app, i, line)
+                    envLines.getOrNull(i)?.takeIf { it.isNotEmpty() }?.let { EnvaseChildRows(it, s.currencySymbol, hint = i == firstEnv); Spacer(Modifier.height(6.dp)) }
                 }
+                if (envItems.any { it.back > 0 }) { EnvaseBroughtRow(envItems, envCat, s.currencySymbol); Spacer(Modifier.height(6.dp)) }
             }
             AppCard {
                 TotalsBlock(totals, s.currencySymbol, s.taxName)
+                EnvaseTotalRows(totals.total, envNet, s.currencySymbol)
+                if (!envOk) Text("Los envases que trajo pasan lo que compra: dale el dinero con \"Devolver envases\".", fontSize = 12.5.sp, color = AppTheme.extra.danger)
                 TextButton(onClick = { discountDialog = true }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (app.cartDiscount > 0) "Cambiar descuento" else "+ Agregar descuento")
                 }
             }
+            TrajoEnvasesCard(app, envCat)
             if (s.fiscalEnabled) {
                 Text("Comprobante", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.touchHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1345,7 +1383,7 @@ fun CheckoutScreen() {
                 ) {
                     if (hasPrinter && s.autoPrint) { Icon(Icons.Rounded.Print, null); Spacer(Modifier.width(8.dp)) }
                     Text(
-                        (if (credit) "Vender a crédito · " else if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(if (credit) totals.total else due, s.currencySymbol),
+                        (if (credit) "Vender a crédito · " else if (hasPrinter && s.autoPrint) "Cobrar e imprimir · " else "Cobrar · ") + Money.format(if (credit) totals.total + envNet else due, s.currencySymbol),
                         fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     )
                 }

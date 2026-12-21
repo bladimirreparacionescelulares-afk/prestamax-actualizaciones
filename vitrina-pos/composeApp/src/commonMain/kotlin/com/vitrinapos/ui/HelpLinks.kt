@@ -64,6 +64,7 @@ object HelpLinks {
         Screen.Inventory, Screen.StockCount, is Screen.StockCountDetail, is Screen.Kardex, Screen.StockMoves -> "4.6"
         is Screen.Warehouses, is Screen.MoveStock, Screen.Transfers, Screen.NewTransfer -> "4.7"
         Screen.Suppliers, is Screen.SupplierForm -> "4.8"
+        Screen.Envases -> "4.15"
         Screen.Clients, is Screen.ClientForm -> "7.1"
         is Screen.ClientDetail -> "7.2"
         is Screen.CreditReceipt -> "7.3"

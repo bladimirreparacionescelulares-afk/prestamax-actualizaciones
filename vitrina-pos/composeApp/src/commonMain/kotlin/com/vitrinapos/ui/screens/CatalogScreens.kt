@@ -529,6 +529,8 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
     var variantName by remember { mutableStateOf("") }
     var unitsWithImei by remember { mutableStateOf(0) }
     val packs = remember { androidx.compose.runtime.mutableStateListOf<com.vitrinapos.data.Pack>() }
+    // Envases retornables (74): "Lleva envase" (el depósito que se cobra aparte al venderlo).
+    val envForm = rememberEnvaseForm(id)
     var imagePath by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf("") }
     // Farmacia: principio activo, concentración, forma, laboratorio y receta (1.73).
@@ -699,6 +701,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                 ),
             ) } finally { saving = false }
             if (original?.imagePath != null && original?.imagePath != imagePath) app.repo.deleteImage(original?.imagePath)
+            if (!isService) envForm.saveIfChanged(app, newId, if (sellsByPack) packs.toList() else emptyList())
             // Por peso y con algo nuevo para la báscula: "¿Enviarlo a la báscula ahora?" (con IP) o el recordatorio. Se lee
             // antes de salir de la pantalla (al salir, esto se detiene).
             val scaleNext = runCatching { app.repo.productById(newId) }.getOrNull()?.let { app.scaleAfterSave(original, it) }
@@ -943,6 +946,7 @@ fun ProductFormScreen(id: Long?, presetCode: String?, copyOf: Long? = null, weig
                             PacksEditor(packs, price, unit, original?.stock, s.currencySymbol, if (showErrors) packProblem else null, unitCost = cost, title = null)
                         }
                     }
+                    if (!com.vitrinapos.data.Scale.isWeight(unit)) ProductEnvaseSection(envForm, if (sellsByPack) packs.toList() else emptyList())
                 } else {
                     // Centro de masajes: un servicio puede ser un paquete de varias sesiones que el cliente va usando.
                     if (s.modSpa) AppCard {

@@ -66,7 +66,7 @@ class TallerFotosDiagnosticoTest {
         fun sql(vararg s: String) = DriverManager.getConnection("jdbc:sqlite:${f.path}").use { c -> c.createStatement().use { st -> s.forEach { st.execute(it) } } }
         // Una base de antes (72 pasos): sin las columnas nuevas.
         sql("ALTER TABLE repairOrder DROP COLUMN diagnosis", "ALTER TABLE repairOrder DROP COLUMN approvedAt", "ALTER TABLE repairOrder DROP COLUMN approvedVia",
-            "PRAGMA user_version = ${VitrinaDb.Schema.version - 1}")
+            "PRAGMA user_version = 73") // 73.sqm agrega las columnas (después vienen otras migraciones)
         val d = com.vitrinapos.data.PooledSqliteDriver.open("jdbc:sqlite:${f.path}", props, VitrinaDb.Schema)
         VitrinaDb(d).repairQueries.selectAll().executeAsList()
         d.close()

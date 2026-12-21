@@ -495,6 +495,8 @@ fun SuppliersScreen() {
     val list = suppliers.filter { s -> query.isBlank() || listOf(s.name, s.contact, s.phone).any { it.contains(query.trim(), true) } }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Proveedores", subtitle = "${suppliers.size} registrados", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            // Envases retornables (74): cascos y botellas con depósito, el camión y el conteo.
+            TextButton(onClick = { app.open(Screen.Envases) }, modifier = Modifier.testTag("abrir-envases")) { Text("🍺 Envases", fontWeight = FontWeight.Bold) }
             SquareIconButton(Icons.Rounded.Add, "Nuevo proveedor", primary = true) { app.open(Screen.SupplierForm()) }
         }
         SearchBox(query, { query = it }, "Buscar proveedor", Modifier.fillMaxWidth().padding(horizontal = 16.dp))

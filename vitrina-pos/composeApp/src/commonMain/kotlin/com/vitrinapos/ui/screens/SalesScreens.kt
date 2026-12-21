@@ -2,6 +2,7 @@
 
 package com.vitrinapos.ui.screens
 
+import com.vitrinapos.data.envaseTicketForSale
 import com.vitrinapos.data.classifiedExpenses
 
 import com.vitrinapos.data.mainEcf
@@ -221,9 +222,11 @@ fun SaleDetailScreen(id: Long) {
     val pays by produceState(emptyList<com.vitrinapos.db.SalePay>(), id, refresh, sale.balance, missing, pending) { value = app.repo.salePays(id) }
     // Saldo a favor: lo usado y el cambio guardado con esta venta (salen en el ticket).
     val credits by produceState(emptyList<com.vitrinapos.db.ClientCredit>(), id, refresh) { value = if (sale.clientId != null) app.repo.creditOfSale(id) else emptyList() }
+    // Envases retornables (74): los depósitos de la venta, lo que trajo el cliente y lo que le queda (aparte del total).
+    val envases by produceState<com.vitrinapos.data.EnvaseTicket?>(null, id, refresh, sale.status) { value = app.repo.envaseTicketForSale(id, sale.clientId) }
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId), units = app.weightUnits())
         else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
-            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits)
+            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits, envases = envases)
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
     val returns by produceState(emptyList<com.vitrinapos.db.SaleReturn>(), id, refresh) { value = app.repo.returnsBySale(id) }
@@ -356,7 +359,7 @@ fun SaleDetailScreen(id: Long) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SaleActionTile(Icons.Rounded.Print, "Imprimir", Modifier.weight(1f)) {
                         app.print(if (ecf != null) ticket else Ticket.forSale(s, sale, items, reprint = !fresh, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
-                            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits)) { app.open(Screen.Settings) }
+                            area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits, envases = envases)) { app.open(Screen.Settings) }
                     }
                     SaleActionTile(Icons.Rounded.Share, "Compartir", Modifier.weight(1f)) { sharing = true }
                     if (!voided && !fullyReturned && sale.id > 0 && app.can(com.vitrinapos.data.Permission.RETURNS))

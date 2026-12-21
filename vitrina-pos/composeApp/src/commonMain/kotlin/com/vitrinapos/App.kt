@@ -500,6 +500,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         is Screen.ClientForm -> ClientFormScreen(screen.id)
         is Screen.ClientDetail -> ClientDetailScreen(screen.id)
         Screen.Suppliers -> SuppliersScreen()
+        Screen.Envases -> com.vitrinapos.ui.screens.EnvasesScreen()
         Screen.Spa -> SpaScreen()
         Screen.Agenda -> AgendaScreen()
         is Screen.AppointmentForm -> AppointmentFormScreen(screen.id, screen.clientId, screen.packageId, screen.day)

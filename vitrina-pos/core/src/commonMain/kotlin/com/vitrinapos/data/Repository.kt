@@ -1313,6 +1313,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                                 db.saleQueries.setBalance(0, op.saleId)
                             }
                             db.saleQueries.setStatus(SaleStatus.VOID, op.saleId)
+                            // Envases retornables: los de la venta dejan de contar (su depósito sale de la caja con la venta).
+                            voidSaleEnvases(op.saleId, now)
                             // Vender y cobrar en caja: el pedido de esta venta queda "Anulado (se anuló su venta)" y sale de "Por entregar".
                             orderSaleVoided(sale, op.user, now)
                             // Lavadero: el turno vuelve a quedar sin cobrar.
@@ -1571,6 +1573,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.KioskPunch -> JsonPrimitive(Ponchador.punchLocal(this@Repository, op, now))
                     is Op.HrOp -> HrBook.apply(this@Repository, op, now)
                     is Op.DebtOp -> Debts.apply(this@Repository, op, now)
+                    is Op.EnvaseOp -> Envases.apply(this@Repository, op, now)
                     is Op.PayPayroll -> { payPayrollLocal(op, now); JsonNull }
                     is Op.PayGovernment -> { payGovLocal(op, now); JsonNull }
                     is Op.VoidGovPayment -> {
@@ -3440,6 +3443,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** "Ya lo saqué": devuelve lo que salió de la caja. */
     suspend fun takeOwnerCash(): Long = run(Op.TakeOwnerCash(deviceId, userName)).asId()
 
+    /** Envases retornables (74): las operaciones (las arman las funciones de EnvasesRepo). */
+    suspend fun envaseOp(op: Op.EnvaseOp): JsonElement = run(op)
+
     private fun payGovLocal(op: Op.PayGovernment, now: Long) {
         if (op.kind !in Gov.kinds) throw RuleException("Pago no válido")
         val (y, m) = Gov.parse(op.period) ?: throw RuleException("Revisa el mes")
@@ -4325,6 +4331,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             is Op.SetUserProfile -> db.appUserQueries.selectById(op.id).executeAsOneOrNull()?.let { "Cambió la ficha de un usuario" to it.name }
             is Op.HrOp -> HrBook.describe(this, op)
             is Op.DebtOp -> Debts.describe(this, op)
+            is Op.EnvaseOp -> Envases.describe(this, op)
             is Op.SaveInsurer -> (if (op.id == null) "Agregó una ARS" else "Cambió una ARS") to "${op.name.trim()} · cubre ${op.coveragePct} %"
             is Op.SaveLot -> db.productQueries.selectById(op.productId).executeAsOneOrNull()?.let { (if (op.id == null) "Agregó un lote" else "Corrigió un lote") to "${it.fullName} · ${op.lot.trim()} · vence ${Lots.monthText(op.expiresAt)} · ${op.qty.fmtQty()} und" }
             is Op.RemoveLot -> db.lotQueries.lotById(op.lotId).executeAsOneOrNull()?.let { l ->
@@ -5805,7 +5812,11 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val controlled = lines.mapNotNull { l -> l.productId?.let { db.productQueries.selectById(it).executeAsOneOrNull() } }.filter { it.controlled.isNotEmpty() }
         // Sin conexión el equipo ya pidió la receta al cobrar: no se rechaza al llegar (se anota lo que vino).
         if (controlled.isNotEmpty() && !op.offline) Controlled.missing(op.rx)?.let { throw RuleException("${controlled.first().fullName} es controlado: $it") }
-        val due = totals.total - giftPaid - creditPaid - prepaid - insured
+        // Envases retornables (74): el depósito se cobra con la venta (y lo que trajo el cliente se le descuenta), pero no es venta.
+        val envNet = envaseNetForSale(op)
+        val due = totals.total - giftPaid - creditPaid - prepaid - insured + envNet
+        if (envNet < 0 && due < 0) throw RuleException("Los envases que trajo pasan lo que compra: dale el dinero con \"Devolver envases\"")
+        if (envNet > 0 && op.paymentMethod == PaymentMethods.GIFT) throw RuleException("El depósito de los envases se cobra con otra forma de pago")
         // Pago combinado: varias formas, cada una con su monto (Caja y bancos).
         val plan = if (op.pays.size > 1) payPlan(op, due) else null
         val cash = op.paymentMethod == PaymentMethods.CASH && plan == null
@@ -5854,6 +5865,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             tagBranch("insuranceAuth", db.insuranceQueries.lastId().executeAsOne())
         }
         applyGiftCards(op, lines, saleId)
+        if (op.envases.isNotEmpty()) recordSaleEnvases(op, saleId, number)
         op.prepaid.forEach { db.paymentQueries.setSale(saleId, op.createdAt, it) }
         // Venta a crédito: queda el saldo con su vencimiento; el abono inicial es el primer recibo.
         if (credit) {
@@ -5938,8 +5950,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         // Vender y cobrar en caja: la venta es de quien preparó el pedido (su comisión) y el pedido queda cobrado.
         if (order != null) orderPaid(op, order, saleId, number)
         // Facturación electrónica: el e-CF ya viene firmado (caja sin conexión) o se firma aquí.
+        // Los depósitos de los envases no van en el e-CF: las formas de pago se dejan en el total de la venta.
         if (op.ecf != null) fiscal.store(op.ecf, saleId, op.deviceId, op.createdAt)
-        else if (fiscal.active && totals.total > 0) fiscal.store(fiscal.issueForSale(op, totals.total, op.createdAt), saleId, deviceId, op.createdAt)
+        else if (fiscal.active && totals.total > 0) fiscal.store(fiscal.issueForSale(op.copy(pays = Envases.fiscalPays(op.pays, envNet)), totals.total, op.createdAt), saleId, deviceId, op.createdAt)
         return saleId
     }
 
@@ -5960,6 +5973,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             pid = -(System.currentTimeMillis() * 10 + (0..9).random())
             val number = -nextPendingNumber()
             val totals = totalsFor(op.lines, op.discount, rules)
+            // Envases retornables (74): el depósito se cobra con la venta (no es venta: no va en los totales ni en el e-CF).
+            val envNet = Envases.net(op.envases)
+            if (envNet < 0 && totals.total - (op.insurance?.covered ?: 0L).coerceIn(0, totals.total) + envNet < 0) throw RuleException("Los envases que trajo pasan lo que compra: dale el dinero con \"Devolver envases\"")
             // Farmacia: lo mismo que revisa la nube se revisa aquí al cobrar, para que la venta no llegue con algo que falte.
             op.insurance?.let { ins ->
                 op = op.copy(insurance = ins.copy(covered = ins.covered.coerceIn(0, totals.total)))
@@ -5970,7 +5986,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             val insured = op.insurance?.covered ?: 0L
             // Pago combinado sin conexión: se revisa aquí igual que en la nube (la suma exacta) y queda cada forma con su monto.
             val prepaidHere = op.prepaid.sumOf { id -> db.paymentQueries.byId(id).executeAsOneOrNull()?.amount ?: 0L }
-            val plan = if (op.pays.size > 1) payPlan(op.copy(offline = false), (totals.total - insured - prepaidHere).coerceAtLeast(0)) else null
+            val plan = if (op.pays.size > 1) payPlan(op.copy(offline = false), (totals.total - insured - prepaidHere + envNet).coerceAtLeast(0)) else null
             plan?.takeIf { it.credit > 0 }?.let { if (op.clientId == null) throw RuleException("Para dejar una parte a crédito elige el cliente") }
             val cash = op.paymentMethod == PaymentMethods.CASH && plan == null
             val credit = op.paymentMethod == PaymentMethods.CREDIT && plan == null
@@ -5980,7 +5996,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             op = op.copy(lines = op.lines.mapIndexed { i, l -> if (l.areaId == null && offAreas[i] != null) l.copy(areaId = offAreas[i]) else l })
             db.transaction {
                 // Sin conexión la caja firma con su propio bloque de números y su copia del certificado.
-                val ecf = if (fiscal.active && op.ecf == null && totals.total > 0) fiscal.issueForSale(op, totals.total, op.createdAt) else op.ecf
+                val ecf = if (fiscal.active && op.ecf == null && totals.total > 0) fiscal.issueForSale(op.copy(pays = Envases.fiscalPays(op.pays, envNet)), totals.total, op.createdAt) else op.ecf
                 if (ecf != null) {
                     op = op.copy(ecf = ecf)
                     RowCodec.upsert(driver, "ecfDoc", JsonObject(mapOf(
@@ -5999,10 +6015,10 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "tax" to JsonPrimitive(totals.tax), "total" to JsonPrimitive(totals.total),
                     "costTotal" to JsonPrimitive(op.lines.sumOf { (it.qty * it.cost).roundToLong() }),
                     "taxIncluded" to JsonPrimitive(if (totals.taxIncluded) 1 else 0), "paymentMethod" to JsonPrimitive(plan?.method ?: op.paymentMethod),
-                    "received" to JsonPrimitive(plan?.received ?: if (cash || credit) op.received else totals.total - insured),
-                    "balance" to JsonPrimitive(plan?.credit ?: if (credit) (totals.total - op.received).coerceAtLeast(0) else 0),
+                    "received" to JsonPrimitive(plan?.received ?: if (cash || credit) op.received else totals.total - insured + envNet),
+                    "balance" to JsonPrimitive(plan?.credit ?: if (credit) (totals.total + envNet - op.received).coerceAtLeast(0) else 0),
                     "dueAt" to (if (credit || (plan?.credit ?: 0) > 0) JsonPrimitive(creditDue(op)) else JsonNull),
-                    "changeDue" to JsonPrimitive(plan?.change ?: if (cash) (op.received - (totals.total - insured)).coerceAtLeast(0) else 0),
+                    "changeDue" to JsonPrimitive(plan?.change ?: if (cash) (op.received - (totals.total - insured + envNet)).coerceAtLeast(0) else 0),
                     "insured" to JsonPrimitive(insured),
                     "status" to JsonPrimitive(SaleStatus.OK), "quoteId" to (op.quoteId?.let { JsonPrimitive(it) } ?: JsonNull),
                     "createdAt" to JsonPrimitive(op.createdAt), "deviceId" to JsonPrimitive(op.deviceId),
@@ -6010,7 +6026,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     "branchId" to JsonPrimitive(branchId), "areaId" to (Areas.saleArea(offAreas)?.let { JsonPrimitive(it) } ?: JsonNull),
                 )))
                 // Las formas de pago quedan aquí con la venta pendiente (para la caja y el ticket) hasta que llegue la de la nube.
-                (plan?.parts ?: singlePart(op, (totals.total - insured - prepaidHere).coerceAtLeast(0), op.received)).filter { it.amount > 0 }.forEachIndexed { i, p ->
+                (plan?.parts ?: singlePart(op, (totals.total - insured - prepaidHere + envNet).coerceAtLeast(0), op.received)).filter { it.amount > 0 }.forEachIndexed { i, p ->
                     RowCodec.upsert(driver, "salePay", JsonObject(mapOf(
                         "id" to JsonPrimitive(pid * 1000 - 700 - i), "saleId" to JsonPrimitive(pid), "method" to JsonPrimitive(p.method),
                         "amount" to JsonPrimitive(p.amount), "received" to JsonPrimitive(if (p.method == PaymentMethods.CASH) p.received.coerceAtLeast(p.amount) else 0),
@@ -6935,6 +6951,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         priceAuthBy: String = "",
         creditPay: Long = 0,
         keepChange: Boolean = false,
+        envases: List<EnvaseQty> = emptyList(),
     ): Long {
         val user = currentUser.value
         val op = Op.RecordSale(
@@ -6942,6 +6959,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             deviceId, user?.id, user?.name ?: "", Time.now(), fiscal = fiscal, allowNoStock = allowNoStock, dueAt = dueAt, downMethod = downMethod,
             giftClientId = giftClientId, giftFrom = giftFrom, giftPays = giftPays, washTicketId = washTicketId, washPlan = washPlan, prepaid = prepaid,
             insurance = insurance, rx = rx, pays = pays, orderId = orderId, priceAuthBy = priceAuthBy, creditPay = creditPay, keepChange = keepChange,
+            envases = envases,
         )
         pays.firstOrNull { it.method == PaymentMethods.TRANSFER }?.accountId?.let(::rememberTransferAccount)
         // La misma venta tocada dos veces mientras se guarda no se cobra dos veces.

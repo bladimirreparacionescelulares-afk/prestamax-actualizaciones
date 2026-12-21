@@ -175,6 +175,8 @@ sealed interface Screen {
     data class ClientForm(val id: Long? = null) : Screen
     data class ClientDetail(val id: Long) : Screen
     data object Suppliers : Screen
+    /** Envases retornables (74): cascos y botellas en la tienda, en la calle, el camión del proveedor y el conteo. */
+    data object Envases : Screen
     data class SupplierForm(val id: Long? = null) : Screen
     data object Quotes : Screen
     data class QuoteEditor(val id: Long? = null, val clientId: Long? = null) : Screen
@@ -742,6 +744,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartInsurance by mutableStateOf<com.vitrinapos.data.SaleInsurance?>(null)
     /** Farmacia: la receta de los controlados del carrito (1.74). */
     var cartRx by mutableStateOf<com.vitrinapos.data.ControlledRx?>(null)
+    /** Envases retornables (74): los que trajo el cliente en esta venta (tipo de envase → cuántos). */
+    val cartEnvBack = androidx.compose.runtime.mutableStateMapOf<Long, Int>()
 
     /** Cuántos artículos hay: lo pesado (o con decimales) cuenta como uno, no por sus libras. */
     val cartCount: Double get() = com.vitrinapos.data.HeldSales.itemCount(cart)
@@ -1181,7 +1185,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
 
     fun clearCart() {
         cart.clear(); cartClient = null; cartDiscount = 0; cartQuoteId = null; cartPayMethod = null; cartPays.clear(); cartGiftPays.clear(); cartPrepaid.clear(); cartWashId = null; cartWashPlan = null; cartInsurance = null; cartRx = null
-        cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""; callNameTyped = null
+        cartOrderId = null; cartEcfType = null; cartNote = ""; cartPriceAuth = ""; callNameTyped = null; cartEnvBack.clear()
     }
 
     // ---------- Ventas en espera ----------
@@ -1788,6 +1792,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         is Screen.SaleReturn -> listOf(Permission.RETURNS)
         Screen.Clients, is Screen.ClientForm, is Screen.ClientDetail -> listOf(Permission.CLIENTS)
         Screen.Suppliers, is Screen.SupplierForm -> listOf(Permission.SUPPLIERS)
+        Screen.Envases -> listOf(Permission.SUPPLIERS, Permission.PURCHASES, Permission.ADJUST_STOCK, Permission.CATALOG_EDIT)
         Screen.Quotes, is Screen.QuoteEditor -> listOf(Permission.QUOTES)
         Screen.SalesHistory -> listOf(Permission.SALES_HISTORY)
         Screen.Receivables -> listOf(Permission.COLLECT, Permission.SALES_HISTORY, Permission.PERSONAL_DEBTS)

@@ -154,6 +154,10 @@ object Rules {
         // Deudas sin venta (69): con Por cobrar (las ventas a crédito), en todos los planes; un préstamo que sale de un banco,
         // con Caja y bancos.
         is Op.DebtOp -> if (com.vitrinapos.data.Debts.bankOf(op) != null) Modules.BANKS else null
+        // Envases retornables (74): cobrar y devolver el depósito en la caja y los tipos, en todos los planes (como vender);
+        // el camión del proveedor y el conteo de los vacíos son del inventario.
+        is Op.EnvaseTruck, is Op.AdjustEnvases -> Modules.INVENTORY
+        is Op.EnvaseOp -> null
         // Editar en hoja: cambiar existencias o mínimos es del inventario; precios, costos, códigos y categorías, de todos.
         is Op.EditProductsBatch -> if (op.items.any { it.stock != null || it.minStock != null }) Modules.INVENTORY else null
         is Op.SaveProduct -> when {

@@ -197,6 +197,12 @@ object RowCodec {
             "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("debtPayment", "id" to L, "debtId" to L, "number" to L, "personal" to L, "amount" to L, "interest" to L, "capital" to L, "method" to S, "accountId" to L,
             "note" to S, "status" to S, "takenAt" to L, "takenBy" to S, "userName" to S, "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
+        // Envases retornables (74): los tipos con su depósito, qué envase lleva cada producto y el libro de los envases.
+        t("envaseType", "id" to L, "name" to S, "emoji" to S, "deposit" to L, "supplierId" to L, "perCase" to L, "active" to L, "createdAt" to L, "updatedAt" to L),
+        t("envaseLink", "id" to L, "productId" to L, "pack" to S, "envaseId" to L, "qty" to D, "createdAt" to L, "updatedAt" to L),
+        t("envaseMove", "id" to L, "envaseId" to L, "kind" to S, "qty" to L, "empty" to L, "street" to L, "deposit" to L, "amount" to L, "saleId" to L,
+            "clientId" to L, "clientName" to S, "supplierId" to L, "payableId" to L, "credit" to L, "reason" to S, "note" to S, "status" to S, "userName" to S,
+            "deviceId" to S, "branchId" to L, "createdAt" to L, "updatedAt" to L),
         t("yearClose", "id" to L, "year" to L, "closedAt" to L, "closedBy" to S, "reopenedAt" to L, "reopenedBy" to S, "note" to S, "createdAt" to L, "updatedAt" to L),
         t(
             "productUnit", "id" to L, "productId" to L, "serial" to S, "status" to S, "cost" to L, "purchaseId" to L, "saleId" to L,

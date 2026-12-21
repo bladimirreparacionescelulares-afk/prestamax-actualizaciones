@@ -23,7 +23,7 @@ object Payables {
     /** Días de crédito cuando la factura no dice cuándo vence. */
     const val DEFAULT_DAYS = 30
 
-    fun kindLabel(k: String) = when (k) { PURCHASE -> "Compra"; ECF -> "e-CF recibido"; EXPENSE -> "Gasto fijo"; else -> "Otra cuenta" }
+    fun kindLabel(k: String) = when (k) { PURCHASE -> "Compra"; ECF -> "e-CF recibido"; EXPENSE -> "Gasto fijo"; Envases.PAYABLE_KIND -> "Depósito de envases"; else -> "Otra cuenta" }
 
     /** El mismo día del mes siguiente (el 31 pasa al último día del mes). */
     fun nextMonth(ms: Long): Long {

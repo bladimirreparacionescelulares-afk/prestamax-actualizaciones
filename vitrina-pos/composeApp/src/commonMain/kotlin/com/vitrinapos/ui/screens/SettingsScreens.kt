@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LocalPharmacy
 import androidx.compose.material.icons.rounded.MoveToInbox
@@ -144,6 +145,7 @@ fun MoreScreen() {
         add(MoreItem(Icons.Rounded.Description, "Cotizaciones", "${quotes.count { it.status != QuoteStatus.SOLD }} pendientes", Screen.Quotes))
         add(MoreItem(Icons.Rounded.People, "Clientes", "${clients.count { it.archived == 0L }} registrados", Screen.Clients))
         add(MoreItem(Icons.Rounded.LocalShipping, "Proveedores", "${suppliers.size} registrados", Screen.Suppliers))
+        add(MoreItem(Icons.Rounded.LocalDrink, "Envases", "Cascos y botellas con depósito", Screen.Envases))
         add(MoreItem(Icons.AutoMirrored.Rounded.ReceiptLong, "Ventas", "Historial y anulaciones", Screen.SalesHistory))
         if (s.modCarwash) add(MoreItem(Icons.Rounded.LocalCarWash, "Lavadero", "Turnos, tickets, bahías y lavadores", Screen.WashHome))
         if (app.pharmaOn(s)) add(MoreItem(Icons.Rounded.EventBusy, "Vencimientos", "Lotes por vencer y vencidos", Screen.Expiry))

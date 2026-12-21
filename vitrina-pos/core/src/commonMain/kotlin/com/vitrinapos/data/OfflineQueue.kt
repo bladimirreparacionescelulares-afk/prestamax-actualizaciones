@@ -58,6 +58,8 @@ object OfflineQueue {
         // Cierre del año: anotar equipos, préstamos, cuotas y retiros espera en la cola (como un gasto o un pago); cerrar y
         // reabrir el año piden internet (deben ver lo último de todos los equipos).
         is Op.SaveAsset, is Op.DeleteAsset, is Op.SaveLoan, is Op.PayLoan, is Op.AddOwnerDraw,
+        // Envases retornables (74): como la venta, devolver el depósito en la caja, el camión, el conteo y los tipos esperan en la cola.
+        is Op.EnvaseOp,
         -> true
         // Un equipo o un turno nuevo lleva un código impreso para el cliente: lo da la nube, para que el papel y el sistema digan lo mismo.
         // Cambiar uno que ya existe sí se puede sin internet.

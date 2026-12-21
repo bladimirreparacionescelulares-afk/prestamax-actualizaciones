@@ -176,6 +176,8 @@ sealed class Op {
         val creditPay: Long = 0,
         /** Saldo a favor: el cambio del efectivo queda como saldo del cliente (entra a la caja, no sale como vuelto). */
         val keepChange: Boolean = false,
+        /** Envases retornables (74): los depósitos que se cobran y los envases que trajo el cliente (no son venta: ver [Envases]). */
+        val envases: List<EnvaseQty> = emptyList(),
     ) : Op()
 
     /**
@@ -1182,6 +1184,47 @@ sealed class Op {
     /** "Ya lo saqué": sale de la caja el dinero del dueño apartado (no es gasto ni retiro del dueño). Devuelve el monto. */
     @Serializable @SerialName("ownerCashOut")
     data class TakeOwnerCash(val deviceId: String = "", val user: String = "") : DebtOp() { override val personal: Boolean get() = false }
+
+    // ---------- Envases retornables (74) ----------
+
+    /** Los envases retornables (cascos, botellas y huacales con depósito): los aplica [Envases]. */
+    @Serializable
+    sealed class EnvaseOp : Op()
+
+    /** Un tipo de envase (nuevo o cambiado) con su depósito. Devuelve su id. */
+    @Serializable @SerialName("envaseType")
+    data class SaveEnvaseType(
+        val id: Long?, val name: String, val emoji: String = "", val deposit: Long, val supplierId: Long? = null, val perCase: Int = 0,
+        val active: Boolean = true, val user: String = "",
+    ) : EnvaseOp()
+
+    /** Qué envases lleva un producto (por unidad y por presentación). Reemplaza los que tenía; vacío = no lleva. */
+    @Serializable @SerialName("envaseLinks")
+    data class SetProductEnvases(val productId: Long, val links: List<EnvaseLinkIn>, val user: String = "") : EnvaseOp()
+
+    /**
+     * "Devolver envases" sin comprar: el cliente trae envases y se le da el depósito de la caja abierta del equipo (como una
+     * devolución). Devuelve lo que salió de la caja.
+     */
+    @Serializable @SerialName("envaseReturn")
+    data class ReturnEnvases(
+        val items: List<EnvaseQty>, val clientId: Long? = null, val clientName: String = "", val deviceId: String = "", val user: String = "", val at: Long? = null,
+    ) : EnvaseOp()
+
+    /**
+     * "Llegó el camión": los vacíos que se le dieron al proveedor y los llenos que trajo. La diferencia por el depósito va a
+     * su cuenta por pagar (o queda a favor del negocio si se le dieron más). Devuelve el id de la cuenta por pagar (0 si no hubo).
+     */
+    @Serializable @SerialName("envaseTruck")
+    data class EnvaseTruck(
+        val envaseId: Long, val given: Int, val received: Int, val supplierId: Long?, val note: String = "", val deviceId: String = "", val user: String = "",
+    ) : EnvaseOp()
+
+    /** "Ajustar conteo": los vacíos o los que están en la calle, con el motivo (roto, perdido o conteo). [counted] es lo que hay. */
+    @Serializable @SerialName("envaseAdjust")
+    data class AdjustEnvases(
+        val envaseId: Long, val target: String, val counted: Int, val reason: String, val note: String = "", val deviceId: String = "", val user: String = "",
+    ) : EnvaseOp()
 
     // ---------- Farmacia: seguros (ARS), 1.72 ----------
 

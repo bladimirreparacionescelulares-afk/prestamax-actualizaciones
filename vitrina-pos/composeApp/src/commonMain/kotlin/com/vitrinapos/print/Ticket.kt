@@ -359,6 +359,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             credits: List<com.vitrinapos.db.ClientCredit> = emptyList(),
             /** Ticket de prueba (Configuración): dice "TICKET DE PRUEBA" en vez de "TICKET DE VENTA". */
             sample: Boolean = false,
+            /** Envases retornables (74): los depósitos, lo que trajo el cliente y lo que le queda (aparte de la venta). */
+            envases: com.vitrinapos.data.EnvaseTicket? = null,
         ): Ticket {
             val t = of(s)
             val d = t.design
@@ -524,6 +526,8 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 t.left("Autorización ${ins.authCode}")
                 t.pair("PAGA EL CLIENTE", Money.plain(sale.total - sale.insured), Style.Bold)
             }
+            // Envases retornables: el depósito no es venta; va aparte, después del total de la venta.
+            envases?.let { t.envaseBlock(s, it, sale.total - sale.insured) }
             // Pago.
             val units = items.sumOf { it.qty }
             val parts = pays.filter { it.amount > 0 }
