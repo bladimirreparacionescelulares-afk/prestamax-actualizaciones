@@ -65,6 +65,10 @@ sealed class Op {
     @Serializable @SerialName("productsDiscount")
     data class SetProductsDiscount(val ids: List<Long>, val pct: Int, val until: String = "", val user: String = "") : Op()
 
+    /** Reportes de súper (77): "No volver a pedir" ([noReorder] true) o volver a pedir varios productos (el pedido sugerido no los trae). */
+    @Serializable @SerialName("productsNoReorder")
+    data class SetProductsNoReorder(val ids: List<Long>, val noReorder: Boolean, val user: String = "") : Op()
+
     /**
      * Editar en hoja (18-B): lo que se cambió en muchos productos, todo junto (se guarda todo o nada). Las existencias se
      * guardan como ajuste con [reason] ("Conteo", "Mercancía dañada"…; en el kardex sale "Conteo (hoja)"). Si un producto

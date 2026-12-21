@@ -43,6 +43,8 @@ object RowCodec {
             "buyUnit" to S, "carcass" to L,
             // Descuento del producto (72).
             "discountPct" to L, "discountUntil" to S,
+            // "No volver a pedir" (77).
+            "noReorder" to L,
         ),
         t("client", "id" to L, "name" to S, "phone" to S, "email" to S, "docId" to S, "address" to S, "notes" to S, "createdAt" to L, "creditLimit" to L, "healthNotes" to S,
             "birthday" to S, "consentAt" to L, "consentNotes" to S, "archived" to L),

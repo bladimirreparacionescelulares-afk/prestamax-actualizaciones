@@ -209,7 +209,7 @@ fun PriceCutPill(p: Product, modifier: Modifier = Modifier) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BulkDiscountDialog(products: List<Product>, categoryName: String?, onDismiss: () -> Unit, onConfirm: (Int, String) -> Unit) {
+fun BulkDiscountDialog(products: List<Product>, categoryName: String?, onDismiss: () -> Unit, subtitle: String = "seleccionados en el catálogo", onConfirm: (Int, String) -> Unit) {
     var pctText by remember { mutableStateOf("") }
     var remove by remember { mutableStateOf(false) }
     var until by remember { mutableStateOf("") }
@@ -226,7 +226,7 @@ fun BulkDiscountDialog(products: List<Product>, categoryName: String?, onDismiss
         title = {
             Column {
                 Text(if (n == 1) "Poner descuento a 1 producto" else "Poner descuento a $n productos", fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, lineHeight = 26.sp)
-                Text((if (categoryName != null) "Categoría $categoryName · " else "") + "seleccionados en el catálogo", fontSize = 14.sp, lineHeight = 19.sp,
+                Text((if (categoryName != null) "Categoría $categoryName · " else "") + subtitle, fontSize = 14.sp, lineHeight = 19.sp,
                     color = AppTheme.extra.muted, modifier = Modifier.padding(top = 4.dp))
             }
         },

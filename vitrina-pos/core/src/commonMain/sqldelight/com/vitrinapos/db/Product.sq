@@ -63,7 +63,9 @@ CREATE TABLE product (
   carcass INTEGER NOT NULL DEFAULT 0,
   -- Descuento (72): el por ciento entero (0 = sin descuento) y el último día ("2026-12-31"; vacío = sin fecha). Nunca junto con la oferta.
   discountPct INTEGER NOT NULL DEFAULT 0,
-  discountUntil TEXT NOT NULL DEFAULT ''
+  discountUntil TEXT NOT NULL DEFAULT '',
+  -- Reportes de súper (77): "No volver a pedir" (1 = no sale en el pedido sugerido; se sigue vendiendo).
+  noReorder INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX product_code ON product(code);

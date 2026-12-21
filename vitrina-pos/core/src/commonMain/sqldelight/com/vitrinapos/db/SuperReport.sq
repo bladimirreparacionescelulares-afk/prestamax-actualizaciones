@@ -1,0 +1,28 @@
+-- Reportes de súper (77): lo que leen Por cajero, Por categoría y No se mueven (ver data/SuperReports.kt).
+
+-- Las cajas cerradas en el periodo (para lo que faltó o sobró de cada cajero).
+closedBetween:
+SELECT * FROM cashSession WHERE closedAt IS NOT NULL AND closedAt >= ? AND closedAt < ? AND expectedAmount IS NOT NULL AND countedAmount IS NOT NULL;
+
+-- Las líneas vendidas del periodo con la categoría de su producto (las ventas válidas).
+categoryLines:
+SELECT saleItem.saleId, saleItem.areaId, product.categoryId, saleItem.qty * saleItem.price AS gross, saleItem.qty * saleItem.cost AS cost
+FROM saleItem JOIN sale ON sale.id = saleItem.saleId LEFT JOIN product ON product.id = saleItem.productId
+WHERE sale.status = 'OK' AND sale.createdAt >= ? AND sale.createdAt < ?;
+
+-- La última vez que se vendió cada producto (de una sucursal o de todas).
+lastSales:
+SELECT saleItem.productId, MAX(sale.createdAt) AS lastAt
+FROM saleItem JOIN sale ON sale.id = saleItem.saleId
+WHERE sale.status = 'OK' AND saleItem.productId IS NOT NULL AND (:branch IS NULL OR sale.branchId = :branch)
+GROUP BY saleItem.productId;
+
+-- La última vez que entró mercancía de cada producto (compra, entrada, existencia inicial o traslado recibido).
+lastArrivals:
+SELECT productId, MAX(createdAt) AS lastAt FROM stockMove
+WHERE qty > 0 AND type IN ('ENTRADA', 'INICIAL', 'COMPRA', 'TRASLADO_ENTRADA') AND (:branch IS NULL OR branchId = :branch)
+GROUP BY productId;
+
+-- "No volver a pedir" (1) o volver a pedirlo (0).
+setNoReorder:
+UPDATE product SET noReorder = ? WHERE id = ?;

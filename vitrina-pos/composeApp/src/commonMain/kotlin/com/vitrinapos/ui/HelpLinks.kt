@@ -53,6 +53,7 @@ object HelpLinks {
         is Screen.CardDeposit -> "3.7"
         is Screen.BankRecon -> "3.9"
         Screen.MoneyFlow -> "3.10"
+        Screen.Reports -> "3.11"
         is Screen.ProductForm, Screen.Categories -> "4.1"
         Screen.Promotions -> "4.17"
         Screen.ImportProducts, Screen.ExportProducts -> "4.4"

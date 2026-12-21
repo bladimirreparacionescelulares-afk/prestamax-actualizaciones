@@ -1,0 +1,3 @@
+-- Reportes de súper (78): "No volver a pedir" en Reportes → No se mueven. El producto sigue a la venta, pero no sale en el
+-- pedido sugerido (ni en el de la farmacia). 0 = se pide como siempre (lo de antes se lee igual).
+ALTER TABLE product ADD COLUMN noReorder INTEGER NOT NULL DEFAULT 0;

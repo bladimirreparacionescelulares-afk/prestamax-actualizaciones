@@ -110,7 +110,8 @@ fun ReorderScreen() {
     val s = app.settings
     var days by remember { mutableStateOf(30) }
     var filter by remember { mutableStateOf(ALL) }
-    val groups = produceState<List<SupplierOrders.Group>?>(null, days) { value = app.repo.supplierOrders(days) }.value
+    var noReorderChanged by remember { mutableIntStateOf(0) }
+    val groups = produceState<List<SupplierOrders.Group>?>(null, days, noReorderChanged) { value = app.repo.supplierOrders(days) }.value
     val orders by app.repo.purchaseOrders.collectAsState()
     // Lo que cambió el dueño antes de mandarlo (se reinicia al cambiar los días).
     val edits = remember(days) { mutableStateMapOf<Long, Double>() }
@@ -156,6 +157,8 @@ fun ReorderScreen() {
                 if (orders.isNotEmpty()) AppCard(onClick = { app.open(Screen.Purchases) }, color = AppTheme.extra.okSoft, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                     Text("${orders.size} ${if (orders.size == 1) "pedido por recibir" else "pedidos por recibir"} · toca para verlos", fontWeight = FontWeight.SemiBold, color = AppTheme.extra.ok, fontSize = 13.5.sp)
                 }
+                // "No volver a pedir" (Reportes → No se mueven): cuántos no salen aquí y volver a pedirlos.
+                NoReorderNote { noReorderChanged++ }
                 when {
                     groups == null -> {}
                     shown.isEmpty() -> EmptyState(Icons.Rounded.PlaylistAdd, "No hace falta pedir nada", "Con lo que se vende y lo que hay, alcanza para $days días.")

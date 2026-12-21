@@ -158,6 +158,8 @@ object Rules {
         // el camión del proveedor y el conteo de los vacíos son del inventario.
         is Op.EnvaseTruck, is Op.AdjustEnvases -> Modules.INVENTORY
         is Op.EnvaseOp -> null
+        // "No volver a pedir" (77, Reportes → No se mueven): saca productos del pedido sugerido, que es del inventario.
+        is Op.SetProductsNoReorder -> Modules.INVENTORY
         // Puntos para clientes (75): como el saldo a favor, en todos los planes (se ganan y se usan al vender).
         is Op.AdjustPoints -> null
         // Promociones de supermercado (77): con las ventas (en todos los planes), como las ofertas y descuentos.

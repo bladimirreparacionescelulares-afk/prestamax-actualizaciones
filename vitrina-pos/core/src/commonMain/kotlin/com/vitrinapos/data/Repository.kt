@@ -1152,6 +1152,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonPrimitive(n)
                     }
                     is Op.SetProductsDiscount -> productsDiscountLocal(op)
+                    is Op.SetProductsNoReorder -> noReorderLocal(op)
                     is Op.EditProductsBatch -> JsonPrimitive(editSheetLocal(op, now))
                     is Op.AddProductCode -> JsonPrimitive(addCodeLocal(op))
                     is Op.EnsureCodes -> {
@@ -4259,6 +4260,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     plan.belowCost.takeIf { it.isNotEmpty() }?.let { b -> "no a ${b.joinToString(", ") { it.fullName }} (debajo del costo)" })
                 else "Quitó el descuento" to n(plan.apply.size)
             }
+            is Op.SetProductsNoReorder -> SuperReports.describe(op) { prod(it)?.fullName }
             is Op.SetProductsTax -> "Cambió el ITBIS" to "${op.ids.size} productos a ${if (op.taxable) Itbis.label(op.rate ?: currentSettings().taxRate) else "Exento"}"
             is Op.AdjustStock -> prod(op.productId)?.let { "Ajustó existencias" to join("${it.fullName}: ${it.stock.fmtQty()} → ${op.newStock.fmtQty()}", op.note) }
             is Op.VoidSale -> db.saleQueries.selectById(op.saleId).executeAsOneOrNull()?.let { sale ->
@@ -6648,6 +6650,12 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
             "skipped" to JsonArray(plan.belowCost.map { JsonPrimitive(it.fullName) })))
     }
 
+    /** "No volver a pedir" (o volver a pedir) varios productos (Reportes → No se mueven). Devuelve cuántos cambió. */
+    suspend fun setProductsNoReorder(ids: List<Long>, noReorder: Boolean): Int {
+        if (ids.isEmpty()) return 0
+        return (run(Op.SetProductsNoReorder(ids.distinct(), noReorder, userName)) as? JsonPrimitive)?.intOrNull ?: ids.distinct().size
+    }
+
     /** Cambia el ITBIS de varios productos (exento, 18 % o 16 %). Devuelve cuántos cambió. */
     suspend fun setProductsTax(ids: List<Long>, choice: Itbis.Choice): Int {
         if (ids.isEmpty()) return 0
@@ -7023,7 +7031,8 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         val now = Time.now()
         val sold = db.controlledQueries.soldSince(branchId, now - window * 86_400_000L).executeAsList().associate { it.productId to (it.sold ?: 0.0) }
         val lots = db.lotQueries.lotsAll().executeAsList().filter { it.branchId == branchId }
-        db.productQueries.selectActive().executeAsList().filter { it.trackStock == 1L && it.isService == 0L }.mapNotNull { p ->
+        // "No volver a pedir" (Reportes → No se mueven): no salen en el pedido sugerido.
+        db.productQueries.selectActive().executeAsList().filter { it.trackStock == 1L && it.isService == 0L && it.noReorder == 0L }.mapNotNull { p ->
             val perDay = (sold[p.id] ?: 0.0).coerceAtLeast(0.0) / window
             val stock = stockAt(p.id).coerceAtLeast(0.0)
             val expiring = lots.filter { it.productId == p.id && Lots.daysLeft(it.expiresAt, now) <= days }.sumOf { it.qty }.coerceAtMost(stock)

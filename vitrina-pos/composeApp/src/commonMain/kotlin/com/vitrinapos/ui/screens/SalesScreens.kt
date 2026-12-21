@@ -68,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -490,14 +491,33 @@ fun ReportsScreen() {
     val total = sales.sumOf { it.total - it.giftPaid } - returned
     val profit = sales.sumOf { it.total - it.tax - it.costTotal } - returns.sumOf { it.total - it.tax - it.cost } - (extra?.second ?: 0)
     val sym = s.currencySymbol
+    // Reportes de súper (77): pestañas Resumen · Por hora · Por cajero · Por categoría · No se mueven (SuperReportScreens.kt).
+    var tab by remember { mutableIntStateOf(ReportsPreview.tab) }
+    var superRefresh by remember { mutableIntStateOf(0) }
+    val sup = rememberSuperData(from, to, branchSel, area, recent to superRefresh)
+    val hours = remember(sales) { com.vitrinapos.data.SuperReports.byHour(sales.map { com.vitrinapos.data.SuperReports.SalePoint(it.createdAt, it.total - it.giftPaid) }) }
+    val kpis = com.vitrinapos.data.SuperReports.kpis(total + returned, sales.size, sup.stale(com.vitrinapos.data.SuperReports.STALE_DEFAULT))
+    val files = com.vitrinapos.platform.rememberFileExchange()
+    val catName = rememberCategoryNames()
+    var widthPx by remember { mutableIntStateOf(0) }
+    val wide = with(androidx.compose.ui.platform.LocalDensity.current) { widthPx.toDp() } >= 900.dp
 
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Reportes", subtitle = "Ventas, ganancias e inventario", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+    Column(Modifier.fillMaxSize().onSizeChanged { widthPx = it.width }) {
+        val excel = {
+            val lossesNow = returned + (extra?.second ?: 0)
+            val grossNow = profit + (extra?.second ?: 0) + returns.sumOf { it.total - it.tax - it.cost }
+            app.exportSuperReport(files, tab, range, kpis, listOf("Ganancia" to grossNow, "Pérdidas" to lossesNow, "Ganancia neta" to grossNow - lossesNow), hours, sup, catName)
+        }
+        ScreenHeader("Reportes", subtitle = reportSubtitle(tab, range, wide, s.businessName), onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
+            // En el celular "⬇ Excel" va al lado de los periodos (arriba no cabe con el título).
+            if (wide) ExcelButton(excel)
             if (app.allows(Screen.DgiiReports)) OutlinedButton(onClick = { app.open(Screen.DgiiReports) }, shape = RoundedCornerShape(12.dp)) { Text("Reportes DGII") }
         }
-        TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReportTabs(tab, { tab = it; ReportsPreview.tab = it }, Modifier.padding(bottom = 8.dp))
+        if (tab != ReportTab.STALE) TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             items(ranges.size) { i -> CategoryChip(ranges[i], range == i) { range = i } }
-        }
+            if (!wide) item { ExcelButton(excel) }
+        } else if (!wide) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) { ExcelButton(excel) }
         if (app.areasOn(s)) AreaSelector(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         if (multi && seeAll) {
             Spacer(Modifier.height(8.dp))
@@ -506,10 +526,20 @@ fun ReportsScreen() {
                 items(activeBranches.size) { i -> val b = activeBranches[i]; CategoryChip(b.name, branchSel == b.id) { branchSel = b.id } }
             }
         } else if (multi) Text("Sucursal: ${app.repo.thisBranch?.name.orEmpty()}", fontSize = 13.sp, color = AppTheme.extra.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        Column(
-            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp).align(Alignment.CenterHorizontally),
+        if (tab != ReportTab.SUMMARY) SuperTabBody {
+            when (tab) {
+                ReportTab.HOURS -> HoursTab(hours, range, wide)
+                ReportTab.CASHIERS -> CashiersTab(sup.cashiers, range, wide)
+                ReportTab.CATEGORIES -> CategoriesTab(sup.categories, range, wide)
+                else -> StaleTab(sup, wide) { superRefresh++ }
+            }
+        } else Column(
+            Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 1200.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Reportes de súper (77): lo vendido, los clientes, el ticket promedio y el dinero parado; por hora, por cajero y por categoría.
+            val cmp = before?.takeIf { it > 0 }?.let { b -> ((total + returned - b) * 100.0 / b).roundToInt() }
+            SuperSummaryTop(kpis, range, cmp, hours, sup, wide) { tab = it; ReportsPreview.tab = it }
             // Caja y bancos (Fase 2): el flujo de dinero, a un toque.
             if (app.allows(Screen.MoneyFlow)) AppCard(onClick = { app.open(Screen.MoneyFlow) }, padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -533,21 +563,21 @@ fun ReportsScreen() {
             // Pérdidas: mermas a costo y devoluciones. La ganancia neta les resta las pérdidas.
             val losses = returned + (extra?.second ?: 0)
             val grossProfit = profit + (extra?.second ?: 0) + returns.sumOf { it.total - it.tax - it.cost }
-            // Las cuatro cifras se achican juntas si una no cabe (montos grandes en el celular), así no se cortan.
-            val figures = listOf(total + returned, grossProfit, losses, grossProfit - losses).map { Money.format(it, sym) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val cmp = before?.takeIf { it > 0 }?.let { b -> ((total + returned - b) * 100.0 / b).roundToInt() }
-                ReportCard("Vendido", Money.format(total + returned, sym), Modifier.weight(1f), MaterialTheme.colorScheme.primary,
-                    cmp?.let { (if (it >= 0) "▲ " else "▼ ") + "${kotlin.math.abs(it)} % vs periodo anterior" } ?: "${sales.size} ${if (sales.size == 1) "venta" else "ventas"}",
-                    if ((cmp ?: 0) < 0) AppTheme.extra.danger else MaterialTheme.colorScheme.primary, accent = true, group = figures)
-                ReportCard("Ganancia", Money.format(grossProfit, sym), Modifier.weight(1f), null,
-                    if (total + returned > 0) "${(grossProfit * 100.0 / (total + returned)).roundToInt()} % de lo vendido · ${sales.size} ${if (sales.size == 1) "venta" else "ventas"}" else "${sales.size} ventas", group = figures)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ReportCard("Pérdidas", Money.format(losses, sym), Modifier.weight(1f), if (losses > 0) AppTheme.extra.danger else null,
-                    if (losses > 0) "mermas ${Money.format(extra?.second ?: 0, sym)} · devoluciones ${Money.format(returned, sym)}" else "Sin mermas ni devoluciones", group = figures)
-                ReportCard("Ganancia neta", Money.format(grossProfit - losses, sym), Modifier.weight(1f), null,
-                    "ganancia menos pérdidas · ticket promedio ${Money.format(if (sales.isEmpty()) 0 else total / sales.size, sym)}", group = figures)
+            // Las tres cifras se achican juntas si una no cabe (montos grandes en el celular), así no se cortan. Lo vendido, los
+            // clientes y el ticket promedio están arriba (SuperKpis).
+            val figures = listOf(grossProfit, losses, grossProfit - losses).map { Money.format(it, sym) }
+            val profitCards: List<@Composable (Modifier) -> Unit> = listOf(
+                { m -> ReportCard("Ganancia", Money.format(grossProfit, sym), m, MaterialTheme.colorScheme.primary,
+                    if (total + returned > 0) "${(grossProfit * 100.0 / (total + returned)).roundToInt()} % de lo vendido · ${sales.size} ${if (sales.size == 1) "venta" else "ventas"}" else "${sales.size} ventas",
+                    accent = true, group = figures) },
+                { m -> ReportCard("Pérdidas", Money.format(losses, sym), m, if (losses > 0) AppTheme.extra.danger else null,
+                    if (losses > 0) "mermas ${Money.format(extra?.second ?: 0, sym)} · devoluciones ${Money.format(returned, sym)}" else "Sin mermas ni devoluciones", group = figures) },
+                { m -> ReportCard("Ganancia neta", Money.format(grossProfit - losses, sym), m, null, "ganancia menos pérdidas", group = figures) },
+            )
+            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { profitCards.forEach { it(Modifier.weight(1f)) } }
+            else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { profitCards.take(2).forEach { it(Modifier.weight(1f)) } }
+                profitCards[2](Modifier.fillMaxWidth())
             }
 
             // Áreas del negocio: ventas, vendido, ganancia, gastos, inventario a costo y la caja de cada área.

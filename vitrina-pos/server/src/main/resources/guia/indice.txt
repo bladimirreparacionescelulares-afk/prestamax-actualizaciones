@@ -42,6 +42,7 @@ fecha = Diciembre 2026
 - 3.8-efectivo-para-la-caja.md
 - 3.9-cuadrar-con-el-banco.md
 - 3.10-flujo-de-dinero.md
+- 3.11-reportes-por-hora-cajero-y-categoria.md
 
 4 | #7a4fd1 | Productos e inventario | fundas, ofertas, compras, conteo
 - 4.1-crear-un-producto.md

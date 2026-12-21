@@ -28,6 +28,8 @@ object OpRules {
         is Op.MergeProducts, is Op.SetProductsTax, is Op.SetProductsDiscount, is Op.SetProductPrices, is Op.SetProductPhotos -> listOf(Permission.CATALOG_EDIT)
         // Promociones (74): como las ofertas y descuentos, quien crea y edita productos.
         is Op.PromoOp -> listOf(Permission.CATALOG_EDIT)
+        // "No volver a pedir" (Reportes → No se mueven): de quien hace los pedidos o edita los productos.
+        is Op.SetProductsNoReorder -> listOf(Permission.PURCHASES, Permission.CATALOG_EDIT)
         // Editar en hoja: cada parte con su permiso (los productos, las existencias y el costo; ver deny).
         is Op.EditProductsBatch -> listOf(Permission.CATALOG_EDIT, Permission.ADJUST_STOCK)
         is Op.ImportProducts, is Op.UndoImport -> listOf(Permission.CATALOG_EDIT)
@@ -224,6 +226,7 @@ object OpRules {
             is Op.SavePromo -> op.copy(user = name)
             is Op.SetPromoPaused -> op.copy(user = name)
             is Op.DeletePromo -> op.copy(user = name)
+            is Op.SetProductsNoReorder -> op.copy(user = name)
             is Op.EditProductsBatch -> op.copy(user = name)
             is Op.SetProductPrices -> op.copy(user = name)
             is Op.SetProductPhotos -> op.copy(user = name)
