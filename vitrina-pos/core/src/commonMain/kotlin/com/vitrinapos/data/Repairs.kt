@@ -541,6 +541,18 @@ data class RepairPublicOut(
     val stepLabel: String = "",
     /** Los cambios de estado, del más nuevo al más viejo (sin notas ni quién). */
     val history: List<RepairHistoryItem> = emptyList(),
+    /** El tipo de equipo ("Celular", "Laptop"…) debajo de la marca y el modelo; vacío si [device] ya es el tipo. */
+    val deviceType: String = "",
+    /** El teléfono del negocio para "Llamar" (solo números) y para WhatsApp (con el código del país); vacíos = sin botón. */
+    val phone: String = "",
+    val whatsapp: String = "",
+    /** "Cómo llegar": el enlace de Google Maps del negocio o su dirección en Google Maps; vacío = sin botón. */
+    val mapUrl: String = "",
+    /**
+     * Huella de todo lo de arriba: la página la manda de vuelta y el servidor espera (hasta 25 s) a que cambie
+     * para contestar, así el cliente ve el cambio de estado al momento sin preguntar cada rato.
+     */
+    val version: String = "",
 )
 
 /** Días que lleva listo esperando que lo retiren (0 si no está listo). */

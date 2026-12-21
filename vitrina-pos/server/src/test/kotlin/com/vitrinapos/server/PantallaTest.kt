@@ -30,6 +30,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.sql.DriverManager
@@ -528,6 +529,50 @@ class PantallaTest {
         val id2 = PantallaTv(server).repairPath(s.biz, repo.currentSettings().tvKey).substringAfterLast('/')
         repeat(PantallaTv.REPAIR_TRIES) { c.get("/v1/equipo/$id2/REP-0001") { header("X-Forwarded-For", "10.2.2.2") } }
         assertEquals(HttpStatusCode.TooManyRequests, c.get("/v1/equipo/$id2/REP-0001") { header("X-Forwarded-For", "10.2.2.2") }.status)
+    }
+
+    @Test
+    fun enlaceDeLaOrdenSeActualizaAlInstante() = testApplication {
+        val c = api()
+        val s = c.business("vivo@celulares.com", "Bladi Tech Celular", "PHONES")
+        val repo = server.tenants.repo(s.biz)
+        val rid = repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Juan Pérez", clientPhone = "8095551234", brand = "LG", model = "V60 ThinQ",
+            problem = "No enciende"), "Efectivo", "Caja 1", null, "Dueño")).toString().toLong()
+        assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveSettings(mapOf("phone" to "(809) 555-0000", "address" to "Calle Duarte 12, Santiago"))).status)
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/taller/enlace", mapOf<String, String>(), s.token, s.user).status)
+        val (id, order) = RepairLink.path(s.biz, repo.currentSettings().repairKey, 1).removePrefix("/equipo/").split('/')
+        val first = c.get("/v1/equipo-orden/$id/$order") { header("X-Forwarded-For", "10.4.4.4") }.body<RepairPublicOut>()
+        assertEquals(16, first.version.length)
+        // Los botones: llamar y WhatsApp al teléfono del negocio, y "Cómo llegar" con su dirección (nunca el teléfono del cliente).
+        assertEquals("8095550000", first.phone)
+        assertEquals("18095550000", first.whatsapp)
+        assertTrue(first.mapUrl.startsWith("https://www.google.com/maps/search/") && "Duarte" in first.mapUrl, first.mapUrl)
+        assertEquals("Teléfono", first.deviceType)
+        // Sin cambios, la misma huella (la página no redibuja nada).
+        assertEquals(first.version, c.get("/v1/equipo-orden/$id/$order") { header("X-Forwarded-For", "10.4.4.4") }.body<RepairPublicOut>().version)
+        // Esperando: un cambio de otra cosa del negocio no la despierta; el cambio de estado sí, al momento.
+        val t0 = System.currentTimeMillis()
+        val waiting = kotlinx.coroutines.coroutineScope {
+            val call = async { c.get("/v1/equipo-orden/$id/$order?v=${first.version}&esperar=1") { header("X-Forwarded-For", "10.4.4.4") } }
+            kotlinx.coroutines.delay(600)
+            repo.applyLocal(Op.SaveSettings(mapOf("ticketFooter" to "Gracias")))
+            kotlinx.coroutines.delay(600)
+            assertFalse(call.isCompleted, "un cambio que no es de la orden no contesta")
+            repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "", "Dueño"))
+            call.await()
+        }
+        val took = System.currentTimeMillis() - t0
+        assertEquals(HttpStatusCode.OK, waiting.status)
+        val now = waiting.body<RepairPublicOut>()
+        assertEquals("En diagnóstico", now.stepLabel)
+        assertNotEquals(first.version, now.version)
+        assertTrue(took < 5_000, "tardó $took ms")
+        // Una huella vieja contesta al momento con lo de ahora.
+        val stale = c.get("/v1/equipo-orden/$id/$order?v=${first.version}&esperar=1") { header("X-Forwarded-For", "10.4.4.4") }.body<RepairPublicOut>()
+        assertEquals(now.version, stale.version)
+        // La página nueva trae la espera y el diseño nuevo.
+        val js = c.get("/tv-app/orden.js").bodyAsText()
+        assertTrue("esperar=1" in js && "wa.me" in js, "orden.js")
     }
 
     @Test

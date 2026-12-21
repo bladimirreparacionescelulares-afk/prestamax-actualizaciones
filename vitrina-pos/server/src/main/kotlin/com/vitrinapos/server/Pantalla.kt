@@ -37,6 +37,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.utils.io.jvm.javaio.toInputStream
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -501,7 +502,42 @@ class PantallaTv(private val s: VitrinaServer) {
         k
     }
 
-    fun repairOrder(call: ApplicationCall, id: String, order: String): RepairPublicOut {
+    /** Páginas de orden esperando un cambio ahora mismo (todas juntas): pasado el tope contestan al momento. */
+    private val orderWaiters = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * La página de la orden manda la huella de lo que ya muestra ([RepairPublicOut.version]) con esperar=1: si nada
+     * cambió, el servidor se queda esperando (suspendido, sin ocupar un hilo) hasta que llegue un cambio del negocio,
+     * pasen 25 s o se apague el servidor. Así el cliente ve el nuevo estado en uno o dos segundos y la página pregunta
+     * menos que antes (una vez cada 25 s cuando no pasa nada). Los cambios de otras cosas del negocio despiertan la
+     * espera, pero solo se contesta si cambió lo que ve el cliente; esas vueltas no gastan el límite de consultas.
+     */
+    suspend fun repairOrderWait(call: ApplicationCall, id: String, order: String, seen: String, wait: Boolean): RepairPublicOut {
+        var out = repairOrder(call, id, order)
+        if (!wait || seen.isBlank() || out.version != seen || s.stopping.value) return out
+        val biz = RepairLink.parse("equipo/$id/$order")?.biz ?: return out
+        if (orderWaiters.incrementAndGet() > ORDER_WAITERS) { orderWaiters.decrementAndGet(); return out }
+        try {
+            val repo = s.tenants.repo(biz)
+            val until = System.currentTimeMillis() + ORDER_WAIT_MS
+            var seq = repo.changeSignal.value
+            while (true) {
+                val left = until - System.currentTimeMillis()
+                if (left <= 0) break
+                val since = seq
+                kotlinx.coroutines.withTimeoutOrNull(left) {
+                    kotlinx.coroutines.flow.combine(repo.changeSignal, s.stopping) { q, stop -> q > since || stop }.first { it }
+                } ?: break
+                if (s.stopping.value) break
+                seq = repo.changeSignal.value
+                out = repairOrder(call, id, order, count = false)
+                if (out.version != seen) break
+            }
+        } finally { orderWaiters.decrementAndGet() }
+        return out
+    }
+
+    fun repairOrder(call: ApplicationCall, id: String, order: String, count: Boolean = true): RepairPublicOut {
         val ip = call.ip()
         val tooMany = ApiError(HttpStatusCode.TooManyRequests, "Demasiadas consultas. Espera unos minutos y vuelve a probar.")
         if (orderBadLimit.full("eqo:$ip")) throw tooMany
@@ -512,7 +548,7 @@ class PantallaTv(private val s: VitrinaServer) {
         val repo = s.tenants.repo(parsed.biz)
         val st = repo.currentSettings()
         if (!RepairLink.valid(st.repairKey, parsed)) bad()
-        if (!orderLimit.allow("eqo:$ip:${parsed.biz}.${parsed.number}") || !orderIpLimit.allow("eqo:$ip")) throw tooMany
+        if (count && (!orderLimit.allow("eqo:$ip:${parsed.biz}.${parsed.number}") || !orderIpLimit.allow("eqo:$ip"))) throw tooMany
         val ent = s.entitlements(parsed.biz)
         val state = PlanState.valueOf(ent.state)
         if (Modules.WORKSHOP !in ent.modules)
@@ -535,8 +571,14 @@ class PantallaTv(private val s: VitrinaServer) {
         val device = listOf(r.brand, r.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { com.vitrinapos.data.DeviceTypes.label(r.deviceType) }
         val eta = r.estimatedAt?.takeIf { kind == StatusKind.WORK || kind == StatusKind.WAIT }?.let { dayText(it) }.orEmpty()
         val history = RepairLink.history(repo.db.repairQueries.eventsByRepair(r.id).executeAsList(), defs, r.status, r.updatedAt)
-        return RepairPublicOut(name, device.take(60), repairCode(r.number), label, step, kind.name, eta, "${dayText(r.updatedAt)}, ${Time.time(r.updatedAt)}",
-            RepairLink.stepLabel(step, def), history)
+        val type = com.vitrinapos.data.DeviceTypes.label(r.deviceType).takeIf { it != device }.orEmpty()
+        val digits = st.phone.filter(Char::isDigit).takeIf { it.length >= 7 }.orEmpty()
+        val wa = whatsappNumber(st.phone, st.whatsappCountry).orEmpty()
+        val mapLink = com.vitrinapos.data.Shop.config(st).mapLink
+        val map = if (mapLink.isBlank() && st.address.isBlank()) "" else com.vitrinapos.data.Delivery.mapUrl(st.address, "", mapLink)
+        val out = RepairPublicOut(name, device.take(60), repairCode(r.number), label, step, kind.name, eta, "${dayText(r.updatedAt)}, ${Time.time(r.updatedAt)}",
+            RepairLink.stepLabel(step, def), history, type, digits, wa, map.take(500))
+        return out.copy(version = Secure.sha256(Json.encodeToString(RepairPublicOut.serializer(), out)).take(16))
     }
 
     private fun dayText(ms: Long): String {
@@ -628,6 +670,10 @@ class PantallaTv(private val s: VitrinaServer) {
         const val ORDER_VIEWS = 60
         /** Consultas de enlaces de orden (que sí valen) cada 10 minutos por dirección, todas juntas. */
         const val ORDER_VIEWS_PER_IP = 600
+        /** Lo más que espera la página de una orden un cambio antes de contestar "sigue igual". */
+        const val ORDER_WAIT_MS = 25_000L
+        /** Páginas de orden esperando a la vez (en todo el servidor); las demás contestan al momento y vuelven a preguntar. */
+        const val ORDER_WAITERS = 5_000
         private val DAYS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
         private val MONTHS = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
     }
@@ -692,7 +738,9 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
     }
     get("/equipo-orden/{id}/{orden}") {
         call.response.headers.append("Cache-Control", "no-store")
-        call.respond(tv.repairOrder(call, call.parameters["id"].orEmpty().take(40), call.parameters["orden"].orEmpty().take(40)))
+        val q = call.request.queryParameters
+        call.respond(tv.repairOrderWait(call, call.parameters["id"].orEmpty().take(40), call.parameters["orden"].orEmpty().take(40),
+            q["v"].orEmpty().take(32), q["esperar"] == "1"))
     }
     get("/tv/{negocio}/datos") {
         call.response.headers.append("Cache-Control", "no-store")
