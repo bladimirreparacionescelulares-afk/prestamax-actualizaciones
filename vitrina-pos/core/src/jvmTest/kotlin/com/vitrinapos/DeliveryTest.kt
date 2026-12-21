@@ -191,7 +191,7 @@ class DeliveryTest {
         assertTrue(OfflineQueue.allowed(Op.SaveDelivery(5, "u", null, "Ana", address = "x", lines = emptyList())))
         assertFalse(OfflineQueue.allowed(Op.HandoverDelivery(1, 100, emptyList())))
         assertFalse(OfflineQueue.allowed(Op.DeliveryLocation(1, 1.0, 1.0, 0)))
-        assertEquals(26, NET_LEVEL_DELIVERY); assertTrue(NET_LEVEL >= NET_LEVEL_DELIVERY)
+        assertEquals(29, NET_LEVEL_DELIVERY); assertTrue(NET_LEVEL >= NET_LEVEL_DELIVERY)
         assertTrue(Delivery.needsNewPrincipal(Op.ChargeDelivery(1, PaymentMethods.CASH)))
         // El mensajero no toma pedidos ni recibe efectivo; la tienda no da fiao sin "Vender a crédito".
         val courier = com.vitrinapos.db.AppUser(9, "Junior", "", Roles.COURIER, 1, 0, "", "", "", "", "", "", 0, "", "", "", "", "", 0, 0.0, 0, "QUINCENAL", "", 1,
