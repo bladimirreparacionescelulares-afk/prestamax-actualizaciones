@@ -32,6 +32,8 @@ fecha = Diciembre 2026
 - 2.10-vender-y-cobrar-en-caja.md
 - 2.11-pedidos-a-domicilio.md
 - 2.12-si-eres-mensajero.md
+- 2.13-vender-en-la-app.md
+- 2.14-la-app-para-tus-clientes.md
 
 3 | #2563c9 | Caja y bancos | turnos, depósitos, cuadre
 - 3.1-abrir-y-cerrar-la-caja.md

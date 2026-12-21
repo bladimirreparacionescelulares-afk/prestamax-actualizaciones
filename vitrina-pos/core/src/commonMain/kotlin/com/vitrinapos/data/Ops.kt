@@ -1396,6 +1396,8 @@ sealed class Op {
         val mapLink: String = "", val zone: String = "", val pay: String = Shop.PAY_CASH, val changeFor: Long = 0, val ifMissing: String = Shop.SWAP,
         val note: String = "", val rnc: String = "", val rncName: String = "", val payPhoto: String = "", val customerId: Long? = null,
         override val user: String = Shop.BY, val at: Long? = null,
+        /** Fase 2 (82): el cliente pidió con su cuenta de Vitrina Pedidos y su correo está confirmado. */
+        val verified: Boolean = false,
     ) : ShopOp()
 
     /** "Aceptar · 40–60 min": pasa a Preparando y el cliente lo ve en su enlace. */
@@ -1406,9 +1408,14 @@ sealed class Op {
     @Serializable @SerialName("shopReject")
     data class RejectShopOrder(val deliveryId: Long, val reason: String, override val user: String = "", val at: Long? = null) : ShopOp()
 
-    /** "Bloquear este cliente" (o desbloquearlo): ese teléfono ya no puede pedir por la app. */
+    /**
+     * "Bloquear este cliente" (o desbloquearlo): ese teléfono ya no puede pedir por la app. [customerId] (fase 2, 82): la
+     * cuenta de Vitrina Pedidos del pedido; queda bloqueada también en este negocio (aunque pida con otro número).
+     */
     @Serializable @SerialName("shopBlock")
-    data class BlockShopPhone(val phone: String, val blocked: Boolean, val name: String = "", val reason: String = "", override val user: String = "") : ShopOp()
+    data class BlockShopPhone(
+        val phone: String, val blocked: Boolean, val name: String = "", val reason: String = "", override val user: String = "", val customerId: Long? = null,
+    ) : ShopOp()
 
     /** "En la app" de unos productos (sí o no). */
     @Serializable @SerialName("shopItems")

@@ -76,7 +76,7 @@ import com.vitrinapos.data.shopBlocks
 import com.vitrinapos.data.shopMarks
 import com.vitrinapos.data.shopOrderOf
 import com.vitrinapos.data.shopPhoneBlocked
-import com.vitrinapos.data.shopPhoneHistory
+import com.vitrinapos.data.shopCustomerHistory
 import com.vitrinapos.data.shopVersion
 import com.vitrinapos.data.toWeigh
 import com.vitrinapos.print.Ticket
@@ -236,6 +236,9 @@ fun ShopSettingsScreen(wide: Boolean) {
         }
         HorizontalDivider(color = ex.line)
         ToggleRow("Aparecer en el directorio", "Que te encuentren clientes nuevos. Por ahora solo entran con tu enlace.", c.directory, "tienda-directorio", enabled = false, pill = "Pronto") { c = c.copy(directory = it) }
+        HorizontalDivider(color = ex.line)
+        ToggleRow("Pedir sin cuenta", if (c.guest) "Cualquiera pide con su nombre y teléfono. Los que tienen cuenta salen como cliente verificado ✓"
+            else "El cliente entra con su cuenta de Vitrina Pedidos (correo confirmado) para pedir", c.guest, "tienda-sin-cuenta") { c = c.copy(guest = it) }
     }
 
     @Composable
@@ -441,7 +444,8 @@ private fun BlockedPhonesDialog(onDismiss: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(listOf(b.name, b.phoneKey).filter { it.isNotBlank() }.joinToString(" · "), fontWeight = FontWeight.SemiBold)
-                            if (b.reason.isNotBlank()) Text(b.reason, fontSize = 12.sp, color = AppTheme.extra.muted)
+                            listOfNotNull(b.reason.ifBlank { null }, if (b.customerId != null) "también su cuenta" else null).joinToString(" · ").takeIf { it.isNotEmpty() }
+                                ?.let { Text(it, fontSize = 12.sp, color = AppTheme.extra.muted) }
                         }
                         TextButton(onClick = { scope.launch { runCatching { app.repo.blockShopPhone(b.phoneKey, false) }.onFailure { app.toast(cloudError(it)) } } }) { Text("Desbloquear") }
                     }
@@ -478,12 +482,12 @@ private fun ShopField(label: String, modifier: Modifier = Modifier, content: @Co
     }
 }
 
-/** "María Pérez · 809-555-0142 · 3er pedido · cliente conocido ✓". */
+/** "María Pérez · 809-555-0142 · 3er pedido · cliente verificado ✓" (cuenta el teléfono y la cuenta de Vitrina Pedidos). */
 @Composable
 private fun shopWho(d: com.vitrinapos.db.Delivery, o: com.vitrinapos.db.ShopOrder?): String {
     val app = LocalAppState.current
-    val (n, known) = remember(d.id, d.updatedAt) { o?.let { app.repo.shopPhoneHistory(it.phoneKey) } ?: (0 to false) }
-    return listOfNotNull(d.clientName, d.phone.ifBlank { null }, if (n > 0) Shop.nth(n) else null, if (known) "ya ha recibido pedidos ✓" else "cliente nuevo").joinToString(" · ")
+    val who = remember(d.id, d.updatedAt, o?.updatedAt) { o?.let { app.repo.shopCustomerHistory(it) } ?: Shop.Who(0, false, false) }
+    return Shop.whoText(d.clientName, d.phone, who)
 }
 
 /**
@@ -608,8 +612,8 @@ fun ShopOrderBody(d: com.vitrinapos.db.Delivery, dialog: Boolean, onClose: () ->
         rejecting = false
         act { app.repo.rejectShopOrder(d.id, reason); app.toast("Rechazado: el cliente ve el motivo en su enlace"); onClose() }
     }
-    if (blocking) ConfirmDialog("Bloquear a ${d.clientName}", "El teléfono ${d.phone} ya no podrá pedir por la app. Puedes desbloquearlo en Vender en la app.", "Bloquear",
-        onConfirm = { blocking = false; act { app.repo.blockShopPhone(d.phone, true, d.clientName, "Pedido #${d.number}"); app.toast("Cliente bloqueado en la app") } },
+    if (blocking) ConfirmDialog("Bloquear a ${d.clientName}", "El teléfono ${d.phone}${if (o?.customerId != null) " y su cuenta de Vitrina Pedidos" else ""} ya no podrá pedir por la app. Puedes desbloquearlo en Vender en la app.", "Bloquear",
+        onConfirm = { blocking = false; act { app.repo.blockShopPhone(d.phone, true, d.clientName, "Pedido #${d.number}", o?.customerId); app.toast("Cliente bloqueado en la app") } },
         onDismiss = { blocking = false }, destructive = true)
 }
 

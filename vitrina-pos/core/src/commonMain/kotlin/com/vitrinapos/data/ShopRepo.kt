@@ -62,12 +62,16 @@ internal object ShopOps {
         val s = currentSettings()
         val c = Shop.config(s)
         if (!c.on || !s.modDelivery) throw RuleException("Este negocio no está recibiendo pedidos por la app ahora")
+        // "Pedir sin cuenta" apagado: solo con la cuenta de Vitrina Pedidos (fase 2).
+        if (!c.guest && op.customerId == null) throw RuleException(Shop.ACCOUNT_NEEDED)
         if (!Shop.openNow(c, now)) throw RuleException("El negocio está cerrado ahora (${Shop.openText(c, now).removePrefix("Cerrado · ")}). Puedes hacer tu pedido cuando abra.")
         val name = op.name.trim().take(60).ifBlank { throw RuleException("Escribe tu nombre") }
         val key = Shop.phoneKey(op.phone)
         if (key.length < 10) throw RuleException("Escribe tu teléfono con el código de área (ej.: 809-555-0142)")
         val address = op.address.trim().take(200).ifBlank { throw RuleException("Escribe la dirección") }
         db.shopQueries.blockedOf(key).executeAsOneOrNull()?.let { throw RuleException("Este negocio no está recibiendo pedidos de este número por la app. Escríbele por WhatsApp.") }
+        op.customerId?.let { db.shopQueries.blockedCustomer(it).executeAsOneOrNull() }
+            ?.let { throw RuleException("Este negocio no está recibiendo pedidos de esta cuenta por la app. Escríbele por WhatsApp.") }
         if (op.pay !in Shop.methods(c)) throw RuleException("Elige otra forma de pago")
         if (op.pay == Shop.PAY_TRANSFER && op.payPhoto.isBlank()) throw RuleException("Sube la foto del comprobante de la transferencia")
         if (op.ifMissing.isNotBlank() && op.ifMissing !in Shop.ifMissingAll) throw RuleException("Elige qué hacemos si algo no hay")
@@ -81,10 +85,13 @@ internal object ShopOps {
         if (q.saleLines.isEmpty()) throw RuleException("Tu carrito está vacío")
         if (q.shortOfMinimum > 0) throw RuleException("El pedido mínimo es ${Money.whole(c.minimum, s.currencySymbol)}: te faltan ${Money.whole(q.shortOfMinimum, s.currencySymbol)}")
         // Un teléfono nuevo (que nunca ha recibido un pedido) no puede tener muchos pedidos abiertos que paga al recibir.
+        // Fase 2: también cuenta la cuenta del cliente (sus pedidos con otro número); una cuenta con el correo confirmado deja
+        // de ser nueva cuando recibe su primer pedido en este negocio.
         if (c.newPhoneOpen > 0 && op.pay != Shop.PAY_TRANSFER) {
-            val mine = db.shopQueries.ofPhone(key).executeAsList()
-            val known = mine.any { it.status == DeliveryStatus.DONE } || db.shopQueries.deliveredToPhone(key).executeAsOne() > 0
-            val open = mine.count { it.status in DeliveryStatus.open && it.pay != DeliveryPay.PAID }
+            val byPhone = db.shopQueries.ofPhone(key).executeAsList().map { Shop.Past(it.id, it.status, it.pay) }
+            val byAccount = op.customerId?.let { db.shopQueries.ofCustomer(it).executeAsList().map { o -> Shop.Past(o.id, o.status, o.pay) } }.orEmpty()
+            val known = Shop.knownCustomer(byPhone, byAccount, op.verified, db.shopQueries.deliveredToPhone(key).executeAsOne() > 0)
+            val open = Shop.openUnpaid(byPhone, byAccount)
             if (!known && open >= c.newPhoneOpen) throw RuleException(
                 if (c.newPhoneOpen == 1) "Ya tienes un pedido abierto con este número. Espera a que te llegue o escríbele al negocio por WhatsApp."
                 else "Ya tienes ${c.newPhoneOpen} pedidos abiertos con este número. Espera a que te lleguen o escríbele al negocio por WhatsApp.")
@@ -99,7 +106,7 @@ internal object ShopOps {
         ), now)
         val eta = Shop.eta(c, zone)
         db.shopQueries.insertOrder(id, op.code, op.customerId, key, op.pay, op.payPhoto.trim().take(120), op.ifMissing, op.rnc.filter(Char::isDigit).take(11),
-            op.rncName.trim().take(120), eta, q.savings, now, now)
+            op.rncName.trim().take(120), eta, q.savings, now, now, if (op.customerId != null && op.verified) 1 else 0)
         // "Aceptar pedidos solo": entra aceptado (Preparando) con el tiempo de la zona.
         if (c.autoAccept) {
             db.deliveryQueries.setPreparing("${Shop.BY} (solo)", now, now, id)
@@ -142,8 +149,9 @@ internal object ShopOps {
         val b = db.shopQueries.blockOf(key).executeAsOneOrNull()
         if (b == null) {
             if (!op.blocked) return
-            db.shopQueries.blockInsert(key, op.name.trim().take(80), op.reason.trim().take(160), by, now, now)
-        } else db.shopQueries.blockSet(if (op.blocked) 1 else 0, op.name.trim().take(80).ifBlank { b.name }, op.reason.trim().take(160).ifBlank { b.reason }, by, now, b.id)
+            db.shopQueries.blockInsert(key, op.name.trim().take(80), op.reason.trim().take(160), by, now, now, op.customerId)
+        } else db.shopQueries.blockSet(if (op.blocked) 1 else 0, op.name.trim().take(80).ifBlank { b.name }, op.reason.trim().take(160).ifBlank { b.reason }, by, now,
+            op.customerId ?: b.customerId, b.id)
     }
 
     private fun Repository.setShopItemsLocal(op: Op.SetShopItems, now: Long) {
@@ -185,6 +193,18 @@ fun Repository.shopPhoneHistory(phoneKey: String): Pair<Int, Boolean> {
     return mine.size to (mine.any { it.status == DeliveryStatus.DONE } || db.shopQueries.deliveredToPhone(phoneKey).executeAsOne() > 0)
 }
 
+/**
+ * Fase 2: lo que ve la tienda del cliente de un pedido. Cuenta los pedidos de ese teléfono y de su cuenta (si pidió con
+ * ella) y dice si ya recibió alguno y si es un cliente verificado (pidió con su cuenta y el correo confirmado).
+ */
+fun Repository.shopCustomerHistory(o: ShopOrder): Shop.Who {
+    val byPhone = db.shopQueries.ofPhone(o.phoneKey).executeAsList().map { Shop.Past(it.id, it.status, it.pay) }
+    val byAccount = o.customerId?.let { db.shopQueries.ofCustomer(it).executeAsList().map { r -> Shop.Past(r.id, r.status, r.pay) } }.orEmpty()
+    val verified = o.customerId != null && o.verified == 1L
+    val known = Shop.knownCustomer(byPhone, byAccount, verified, db.shopQueries.deliveredToPhone(o.phoneKey).executeAsOne() > 0)
+    return Shop.Who((byPhone + byAccount).map { it.id }.distinct().size, known, verified)
+}
+
 fun Repository.shopPhoneBlocked(phoneKey: String): Boolean = db.shopQueries.blockedOf(phoneKey).executeAsOneOrNull() != null
 
 fun Repository.shopBlocks(): List<com.vitrinapos.db.ShopBlock> = db.shopQueries.blocksActive().executeAsList()
@@ -196,7 +216,9 @@ fun Repository.shopVersion(): Flow<Long> = db.shopQueries.version().asFlow().map
 
 suspend fun Repository.acceptShopOrder(deliveryId: Long, eta: String) { shopOp(Op.AcceptShopOrder(deliveryId, eta, userName, Time.now())) }
 suspend fun Repository.rejectShopOrder(deliveryId: Long, reason: String) { shopOp(Op.RejectShopOrder(deliveryId, reason, userName, Time.now())) }
-suspend fun Repository.blockShopPhone(phone: String, blocked: Boolean, name: String = "", reason: String = "") { shopOp(Op.BlockShopPhone(phone, blocked, name, reason, userName)) }
+suspend fun Repository.blockShopPhone(phone: String, blocked: Boolean, name: String = "", reason: String = "", customerId: Long? = null) {
+    shopOp(Op.BlockShopPhone(phone, blocked, name, reason, userName, customerId))
+}
 suspend fun Repository.setShopItems(ids: List<Long>, shown: Boolean) { shopOp(Op.SetShopItems(ids, shown, userName)) }
 
 /** Para la nube y las pruebas: el pedido de la página (devuelve el id del pedido a domicilio). */

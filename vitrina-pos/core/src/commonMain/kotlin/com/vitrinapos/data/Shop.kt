@@ -41,6 +41,11 @@ data class ShopConfig(
     val transferInfo: String = "",
     /** Un teléfono nuevo (que nunca ha recibido un pedido) puede tener hasta esta cantidad de pedidos abiertos que paga al recibir (0 = sin límite). */
     val newPhoneOpen: Int = 1,
+    /**
+     * Fase 2: "Pedir sin cuenta". Encendido (lo normal), cualquiera pide con su nombre y teléfono; apagado, el cliente entra
+     * con su cuenta de Vitrina Pedidos (correo confirmado) para pedir.
+     */
+    val guest: Boolean = true,
 )
 
 /** Lo que pide el cliente de un producto (la cantidad; lo que se pesa, en su unidad: "4" lb). */
@@ -331,6 +336,32 @@ object Shop {
     /** Solo el primer nombre (lo único personal que sale en la página de seguimiento). */
     fun firstName(name: String) = name.trim().split(' ').firstOrNull { it.isNotBlank() }.orEmpty().take(30)
 
+    // ---------------- Cuentas de los clientes (fase 2) ----------------
+
+    /** Lo que dice la página y la nube cuando el negocio apagó "Pedir sin cuenta". */
+    const val ACCOUNT_NEEDED = "Este negocio pide que entres con tu cuenta de Vitrina Pedidos para hacer el pedido"
+
+    /** Un pedido de antes de ese teléfono o de esa cuenta (el pedido a domicilio, su estado y cómo paga). */
+    data class Past(val id: Long, val status: String, val pay: String)
+
+    /** Lo que ve la tienda del cliente: cuántos pedidos ha hecho por la app, si ya recibió alguno y si es verificado. */
+    data class Who(val orders: Int, val known: Boolean, val verified: Boolean)
+
+    /**
+     * Si el cliente ya no es "nuevo": el teléfono ya recibió un pedido (por la app o de otra forma) o, con la cuenta y el
+     * correo confirmado, la cuenta ya recibió un pedido en este negocio (aunque fuera con otro número).
+     */
+    fun knownCustomer(byPhone: List<Past>, byAccount: List<Past>, verified: Boolean, phoneDelivered: Boolean): Boolean =
+        phoneDelivered || byPhone.any { it.status == DeliveryStatus.DONE } || (verified && byAccount.any { it.status == DeliveryStatus.DONE })
+
+    /** Los pedidos abiertos que paga al recibir, del teléfono y de la cuenta (cada pedido una vez). */
+    fun openUnpaid(byPhone: List<Past>, byAccount: List<Past>): Int =
+        (byPhone + byAccount).distinctBy { it.id }.count { it.status in DeliveryStatus.open && it.pay != DeliveryPay.PAID }
+
+    /** "María Pérez · 809-555-0142 · 3er pedido · cliente verificado ✓" (lo que sale arriba del pedido en la tienda). */
+    fun whoText(name: String, phone: String, w: Who): String = listOfNotNull(name, phone.ifBlank { null }, if (w.orders > 0) nth(w.orders) else null,
+        when { w.verified -> "cliente verificado ✓"; w.known -> "ya ha recibido pedidos ✓"; else -> "cliente nuevo" }).joinToString(" · ")
+
     /** "3er pedido", "1er pedido" (cuántos ha hecho por la app ese teléfono). */
     fun nth(n: Int): String = "$n${when (n) { 1, 3 -> "er"; 2 -> "do"; 4, 5, 6 -> "to"; 7, 10 -> "mo"; 8 -> "vo"; 9 -> "no"; else -> "°" }} pedido"
 
@@ -346,6 +377,9 @@ object Shop {
 
     /** Lo de Vitrina Pedidos: el principal de la red del local debe entenderlo. */
     fun needsNewPrincipal(op: Op): Boolean = op is Op.ShopOp
+
+    /** Bloquear también la cuenta del cliente (fase 2): un principal de antes no lo guardaría. */
+    fun needsCustomersPrincipal(op: Op): Boolean = op is Op.BlockShopPhone && op.customerId != null
 
     fun oldPrincipalText(name: String) = "El equipo principal ($name) tiene una versión vieja: actualízalo para usar Vitrina Pedidos"
 }

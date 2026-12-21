@@ -64,6 +64,8 @@ import javax.crypto.spec.SecretKeySpec
     val open: Boolean, val openText: String, val hours: String, val eta: String, val busy: Boolean, val fee: Long, val minimum: Long, val freeFrom: Long,
     val methods: List<String>, val methodsText: String, val transferInfo: String, val zones: List<PubShopZone>, val categories: List<PubShopCat>,
     val products: List<PubShopProduct>, val promos: List<PubShopPromo>, val token: String, val currency: String, val taxIncluded: Boolean,
+    /** Fase 2: "Pedir sin cuenta" (apagado: hay que entrar con la cuenta de Vitrina Pedidos). */
+    val guest: Boolean = true,
 )
 @Serializable data class PubShopQuoteReq(val items: List<ShopItemReq>, val zone: String = "")
 @Serializable data class PubShopLine(
@@ -79,7 +81,12 @@ import javax.crypto.spec.SecretKeySpec
     val lat: Double? = null, val lng: Double? = null, val pay: String = Shop.PAY_CASH, val changeFor: Long = 0, val ifMissing: String = Shop.SWAP,
     val note: String = "", val rnc: String = "", val rncName: String = "", val photo: String = "", val website: String = "", val token: String = "",
 )
-@Serializable data class PubShopPlaced(val code: String, val number: Long, val path: String)
+/** La tarjeta de un negocio en Inicio de la app (favoritos y donde ha pedido). */
+@Serializable data class PubShopCard(
+    val slug: String, val name: String, val initials: String, val logo: String, val kind: String, val open: Boolean, val openText: String, val eta: String,
+    val fee: Long, val minimum: Long, val taking: Boolean, val favorite: Boolean, val currency: String,
+)
+@Serializable data class PubShopPlaced(val code: String, val number: Long, val path: String, val linked: Boolean = false)
 @Serializable data class PubShopPhoto(val name: String)
 @Serializable data class PubShopStep(val title: String, val detail: String, val state: String)
 @Serializable data class PubShopOrder(
@@ -90,6 +97,9 @@ import javax.crypto.spec.SecretKeySpec
 )
 
 class Tienda(private val s: VitrinaServer) {
+    /** Fase 2: las cuentas de los clientes (entrar, direcciones, favoritos, Mis pedidos). */
+    val clientes = Clientes(s, this)
+
     /** Pedidos nuevos: pocos por hora por dirección y por teléfono (una persona no hace diez). */
     private val placeLimit = RateLimiter(6, 3_600_000)
     private val phoneLimit = RateLimiter(4, 3_600_000)
@@ -97,22 +107,31 @@ class Tienda(private val s: VitrinaServer) {
     private val quoteLimit = RateLimiter(60)
     private val random = SecureRandom()
 
-    private class Biz(val id: Long, val name: String, val repo: Repository, val settings: AppSettings, val cfg: ShopConfig)
+    class Biz(val id: Long, val name: String, val repo: Repository, val settings: AppSettings, val cfg: ShopConfig, val suspended: Boolean)
+
+    /** Si el negocio recibe pedidos por la app ahora (encendido, con domicilio y el plan al día). */
+    fun taking(b: Biz): Boolean {
+        val state = PlanState.valueOf(s.entitlements(b.id).state)
+        return !b.suspended && state != PlanState.SUSPENDED && state != PlanState.READ_ONLY && b.cfg.on && b.settings.modDelivery && b.settings.bookingSlug.isNotBlank()
+    }
 
     /** [taking] = para ver el catálogo y pedir; para seguir un pedido basta con el enlace. */
-    private fun biz(slug: String, taking: Boolean = true): Biz {
+    fun biz(slug: String, taking: Boolean = true): Biz {
         val clean = slug.trim().lowercase()
         val id = s.control.bookingBusiness(clean) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
-        val b = s.control.business(id) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
+        val b = bizById(id) ?: throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
+        if (b.settings.bookingSlug != clean) throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
+        if (taking && !taking(b)) throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo pedidos por la app ahora")
+        return b
+    }
+
+    /** El negocio por su número (para Mis pedidos y los favoritos); null si ya no existe. */
+    fun bizById(id: Long): Biz? {
+        val b = s.control.business(id) ?: return null
+        if (!s.tenants.exists(id)) return null
         val repo = s.tenants.repo(id)
         val st = repo.currentSettings()
-        val cfg = Shop.config(st)
-        if (taking) {
-            val state = PlanState.valueOf(s.entitlements(id).state)
-            if (b.suspended || state == PlanState.SUSPENDED || state == PlanState.READ_ONLY || !cfg.on || !st.modDelivery || st.bookingSlug != clean)
-                throw ApiError(HttpStatusCode.Gone, "Este negocio no está recibiendo pedidos por la app ahora")
-        } else if (st.bookingSlug != clean) throw ApiError(HttpStatusCode.NotFound, "Este enlace no existe")
-        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, cfg)
+        return Biz(id, st.businessName.ifBlank { b.name }, repo, st, Shop.config(st), b.suspended)
     }
 
     private fun limit(call: ApplicationCall, l: RateLimiter, key: String) {
@@ -204,11 +223,34 @@ class Tienda(private val s: VitrinaServer) {
             st.businessTagline, st.address, whatsappNumber(st.phone, st.whatsappCountry) ?: "", Shop.openNow(c, now), Shop.openText(c, now),
             Shop.hoursSummary(c), Shop.eta(c, ""), c.busy, if (zones.isEmpty()) st.deliveryFee else zones.minOf { it.fee }, c.minimum, c.freeFrom,
             Shop.methods(c), Shop.methodsText(c), if (c.transfer) c.transferInfo else "", zones, cat.cats, cat.products, cat.promos, token(st.bookingSlug),
-            st.currencySymbol, st.pricesIncludeTax,
+            st.currencySymbol, st.pricesIncludeTax, c.guest,
         )
     }
 
-    private fun quoteOut(b: Biz, items: List<ShopItemReq>, zone: String): PubShopQuote {
+    /** La tarjeta del negocio en Inicio (sin leer el catálogo): abierto o cerrado, tiempo, envío y mínimo. */
+    fun card(b: Biz, favorite: Boolean): PubShopCard {
+        val st = b.settings
+        val c = b.cfg
+        val now = Time.now()
+        val zones = Delivery.zones(st.deliveryZones)
+        val taking = taking(b)
+        return PubShopCard(
+            st.bookingSlug, b.name, initials(b.name), logoUrl(b), Clientes.kindLabel(st.businessType), taking && Shop.openNow(c, now),
+            if (taking) Shop.openText(c, now) else "No recibe pedidos por la app ahora", Shop.eta(c, ""), if (zones.isEmpty()) st.deliveryFee else zones.minOf { it.fee },
+            c.minimum, taking, favorite, st.currencySymbol,
+        )
+    }
+
+    private fun initials(name: String) = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+    private fun logoUrl(b: Biz) = b.settings.logoPath?.let { b.repo.imageFile(it) }?.takeIf { it.isFile }?.let { "/v1/tienda/${b.settings.bookingSlug}/logo" }.orEmpty()
+
+    /** El logo del negocio (para las tarjetas de Inicio). */
+    fun logo(slug: String): File {
+        val b = biz(slug, taking = false)
+        return b.settings.logoPath?.let { b.repo.imageFile(it) }?.takeIf { it.isFile } ?: throw ApiError(HttpStatusCode.NotFound, "No existe")
+    }
+
+    fun quoteOut(b: Biz, items: List<ShopItemReq>, zone: String): PubShopQuote {
         val zones = Delivery.zones(b.settings.deliveryZones)
         val z = zones.firstOrNull { it.name.equals(zone.trim(), true) }?.name ?: ""
         val q = b.repo.shopQuote(items.take(100), z)
@@ -249,6 +291,10 @@ class Tienda(private val s: VitrinaServer) {
 
     fun place(call: ApplicationCall, slug: String, r: PubShopOrderReq): PubShopPlaced {
         val b = biz(slug)
+        // Fase 2: con la sesión de su cuenta, el pedido queda en su cuenta (Mis pedidos) y la tienda lo ve verificado.
+        val me = clientes.session(call)
+        if (me == null && !b.cfg.guest) throw ApiError(HttpStatusCode.Unauthorized, Shop.ACCOUNT_NEEDED)
+        if (me != null && !me.verified) throw ApiError(HttpStatusCode.Forbidden, "Confirma tu correo con el código que te mandamos para pedir con tu cuenta")
         // Campo escondido que solo llenan los robots.
         if (r.website.isNotBlank()) throw ApiError(HttpStatusCode.BadRequest, "No se pudo hacer el pedido")
         checkToken(b.settings.bookingSlug, r.token)
@@ -260,16 +306,19 @@ class Tienda(private val s: VitrinaServer) {
         val map = if (r.lat != null && r.lng != null && r.lat in -90.0..90.0 && r.lng in -180.0..180.0) Delivery.whereUrl(r.lat, r.lng) else ""
         val code = Shop.newCode { random.nextInt(it) }
         val op = Op.PlaceShopOrder(code, r.items.take(80), r.name, r.phone, r.address, r.reference, map, r.zone, r.pay, r.changeFor, r.ifMissing, r.note,
-            r.rnc, r.rncName, photo)
+            r.rnc, r.rncName, photo, customerId = me?.id, verified = me?.verified == true)
         val (result, _) = b.repo.applyLocalOnce(op, Shop.BY, Shop.BY, MAIN_BRANCH, opId = "tienda-$code")
         val id = result.toString().trim('"').toLong()
         val d = b.repo.db.deliveryQueries.byId(id).executeAsOne()
-        return PubShopPlaced(code, d.number, "/t/${b.settings.bookingSlug}/p/$code")
+        if (me != null) runCatching { clientes.recordOrder(me.id, b.id, code, d.number, d.total, Clientes.articles(d.lines(), d.toWeigh().toSet())) }
+            .onFailure { org.slf4j.LoggerFactory.getLogger("clientes").warn("No se anotó el pedido en la cuenta: {}", it.toString()) }
+        return PubShopPlaced(code, d.number, "/t/${b.settings.bookingSlug}/p/$code", me != null)
     }
 
     /** El seguimiento del pedido: solo el primer nombre, nada más personal. */
-    fun status(slug: String, code: String): PubShopOrder {
-        val b = biz(slug, taking = false)
+    fun status(slug: String, code: String): PubShopOrder = statusOf(biz(slug, taking = false), code)
+
+    fun statusOf(b: Biz, code: String): PubShopOrder {
         if (!Shop.validCode(code)) throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pedido")
         val o = b.repo.shopOrderByCode(code) ?: throw ApiError(HttpStatusCode.NotFound, "No encontramos ese pedido")
         val d = b.repo.db.deliveryQueries.byId(o.deliveryId).executeAsOneOrNull()?.takeIf { it.origin == DeliveryOrigin.APP }
@@ -333,14 +382,24 @@ class Tienda(private val s: VitrinaServer) {
 
     // ---------- La página ----------
 
-    fun page(): String = javaClass.getResource("/tienda/index.html")?.readText() ?: "<h1>Vitrina Pedidos</h1>"
+    /** La misma página para todo (/pedidos y /t/…): app.js mira la dirección. La versión va en los enlaces (caché y service worker). */
+    fun page(): String = (javaClass.getResource("/tienda/index.html")?.readText() ?: "<h1>Vitrina Pedidos</h1>").replace("{{VERSION}}", com.vitrinapos.AppInfo.VERSION)
     fun file(name: String): Pair<ByteArray, ContentType>? = when (name) {
         "app.js" -> res("app.js")?.let { it to ContentType.Application.JavaScript }
         "app.css" -> res("app.css")?.let { it to ContentType.Text.CSS }
-        "icon-192.png" -> javaClass.getResource("/panel/icon-192.png")?.readBytes()?.let { it to ContentType.Image.PNG }
-        "icon-512.png" -> javaClass.getResource("/panel/icon-512.png")?.readBytes()?.let { it to ContentType.Image.PNG }
+        "icon-192.png", "icon-512.png", "icon-maskable-512.png" -> res(name)?.let { it to ContentType.Image.PNG }
         else -> null
     }
+
+    /** El service worker: guarda solo los archivos de la página (nunca los datos de /v1) para que abra rápido. */
+    fun serviceWorker(): String = (res("sw.js")?.let { String(it) } ?: "").replace("{{VERSION}}", com.vitrinapos.AppInfo.VERSION)
+
+    /** El manifiesto de la app "Vitrina Pedidos" (instalar desde el navegador): abre Inicio y cubre las páginas de los negocios. */
+    fun appManifest(): String =
+        """{"id":"/pedidos","name":"Vitrina Pedidos","short_name":"Pedidos","description":"Pide a tus negocios de confianza y recíbelo en tu casa",""" +
+            """"start_url":"/pedidos","scope":"/","display":"standalone","orientation":"portrait","background_color":"#f5f7f6","theme_color":"#11796a","lang":"es-DO",""" +
+            """"icons":[{"src":"/tienda-app/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/tienda-app/icon-512.png","sizes":"512x512","type":"image/png"},""" +
+            """{"src":"/tienda-app/icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}"""
     private fun res(n: String) = javaClass.getResource("/tienda/$n")?.readBytes()
 
     /** El manifiesto para "Agregar a la pantalla de inicio" (abre la página de ese negocio). */
@@ -362,7 +421,8 @@ class Tienda(private val s: VitrinaServer) {
 
 private suspend fun ApplicationCall.shopPage(text: String, type: ContentType) {
     // Geolocalización: solo la página (para "Usar mi ubicación"); blob: para ver la foto del comprobante antes de subirla.
-    response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    // worker-src: el service worker de la app instalada.
+    response.headers.append("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     response.headers.append("X-Content-Type-Options", "nosniff")
     response.headers.append("Referrer-Policy", "no-referrer")
     response.headers.append("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
@@ -384,6 +444,17 @@ fun Route.tiendaRoutes(t: Tienda) {
     }
     for (path in listOf("/t/{slug}", "/t/{slug}/", "/t/{slug}/p/{code}", "/t/{slug}/privacidad", "/t/{slug}/terminos", "/t/{slug}/ayuda"))
         get(path) { call.shopPage(t.page(), ContentType.Text.Html) }
+    // Fase 2: la app Vitrina Pedidos (Inicio, Mis pedidos, Cuenta), instalable desde el navegador.
+    for (path in listOf("/pedidos", "/pedidos/")) get(path) { call.shopPage(t.page(), ContentType.Text.Html) }
+    get("/pedidos/manifest.webmanifest") {
+        call.response.headers.append("Cache-Control", "public, max-age=600")
+        call.respondText(t.appManifest(), ContentType("application", "manifest+json"))
+    }
+    get("/sw-pedidos.js") {
+        call.response.headers.append("Cache-Control", "no-store")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.respondText(t.serviceWorker(), ContentType.Application.JavaScript)
+    }
 }
 
 /** Lo que pide la página (dentro de /v1). */
@@ -404,6 +475,12 @@ fun Route.tiendaApi(t: Tienda) {
         call.guard()
         call.response.headers.append("Cache-Control", "no-store")
         call.respond(t.status(call.parameters["slug"]!!, call.parameters["code"]!!))
+    }
+    get("/tienda/{slug}/logo") {
+        val f = t.logo(call.parameters["slug"]!!)
+        call.response.headers.append("Cache-Control", "public, max-age=3600")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.respondFile(f)
     }
     get("/tienda/{slug}/foto/{nombre}") {
         val f = t.photo(call.parameters["slug"]!!, call.parameters["nombre"].orEmpty())

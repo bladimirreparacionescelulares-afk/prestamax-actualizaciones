@@ -116,6 +116,15 @@ class ControlStore(
         try { block(c).also { c.commit(); cache.clear() } } catch (e: Throwable) { c.rollback(); throw e }
     }
 
+    /**
+     * Una transacción en tablas que no se guardan en memoria (las cuentas de los clientes de Vitrina Pedidos): no borra lo
+     * guardado de los negocios, los planes y los equipos (un cliente que entra no debe hacer que todo se vuelva a leer).
+     */
+    fun <T> txOwn(block: (Connection) -> T): T = ds.connection.use { c ->
+        c.autoCommit = false
+        try { block(c).also { c.commit() } } catch (e: Throwable) { c.rollback(); throw e }
+    }
+
     private fun <T> q(sql: String, vararg args: Any?, map: (ResultSet) -> T): List<T> = ds.connection.use { c -> c.q(sql, *args, map = map) }
     /** Toda escritura borra lo guardado en memoria: lo siguiente se lee de la base (2.7d). */
     private fun u(sql: String, vararg args: Any?): Int = ds.connection.use { c -> c.u(sql, *args) }.also { cache.clear() }
@@ -649,7 +658,7 @@ class ControlStore(
         q("SELECT accion, detalle, creado FROM admin_actividad ORDER BY id DESC LIMIT ?", limit) { Triple(it.getString(1), it.getString(2), it.getTimestamp(3).time) }
 
     companion object {
-        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql")
+        val MIGRATIONS = listOf(1 to "V1__inicial.sql", 2 to "V2__sucursales.sql", 3 to "V3__empleados.sql", 4 to "V4__receptor.sql", 5 to "V5__spa.sql", 6 to "V6__planes.sql", 7 to "V7__vigilancia.sql", 8 to "V8__cobros.sql", 9 to "V9__reservas.sql", 10 to "V10__lavadero.sql", 11 to "V11__pago_en_linea.sql", 12 to "V12__registro_web.sql", 13 to "V13__farmacia.sql", 14 to "V14__planes_por_tipo.sql", 15 to "V15__version_minima.sql", 16 to "V16__renovacion_automatica.sql", 17 to "V17__catalogo_vitrina.sql", 18 to "V18__modulos_nuevos.sql", 19 to "V19__clientes_pedidos.sql")
         /** Cuánto se guardan en memoria el equipo, el plan y la suscripción (2.7d). */
         const val CACHE_MS = 30_000L
     }

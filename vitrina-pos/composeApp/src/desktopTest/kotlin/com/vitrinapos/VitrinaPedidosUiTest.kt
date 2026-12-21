@@ -23,6 +23,7 @@ import com.vitrinapos.data.ShopConfig
 import com.vitrinapos.data.ShopItemReq
 import com.vitrinapos.data.deliveryById
 import com.vitrinapos.data.placeShopOrder
+import com.vitrinapos.data.shopBlocks
 import com.vitrinapos.data.savePromo
 import com.vitrinapos.data.shopOrderOf
 import com.vitrinapos.ui.screens.DeliveryPreview
@@ -32,6 +33,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -85,13 +87,17 @@ class VitrinaPedidosUiTest {
             onNode(hasTestTag("tienda-minimo") and hasSetTextAction()).performTextReplacement("500"); settle()
             onNode(hasTestTag("pago-transferencia")).tap(); settle()
             onNode(hasTestTag("tienda-transferencia") and hasSetTextAction()).performTextReplacement("Banreservas 960-123456-7 a nombre de Súper La Esquina"); settle()
+            // Fase 2: "Pedir sin cuenta" (encendido de entrada); apagado, solo con la cuenta de Vitrina Pedidos.
+            onNodeWithText("Pedir sin cuenta").assertExists()
+            onNode(hasTestTag("tienda-sin-cuenta")).tap(); settle()
+            waitFor { has("El cliente entra con su cuenta de Vitrina Pedidos (correo confirmado) para pedir") }
             onNode(hasTestTag("tienda-guardar")).tap()
             waitFor { Shop.config(r.currentSettings()).on }
         }
         val s = r.currentSettings()
         val c = Shop.config(s)
         assertEquals("super-la-esquina", s.bookingSlug)
-        assertTrue(c.autoAccept); assertTrue(c.onlyMarked); assertTrue(c.transfer); assertEquals(50_000, c.minimum)
+        assertTrue(c.autoAccept); assertTrue(c.onlyMarked); assertTrue(c.transfer); assertEquals(50_000, c.minimum); assertFalse(c.guest)
         assertEquals("07:00-21:00", c.hours[0]); assertEquals("08:00-13:00", c.hours[6])
         assertEquals("40-60", c.zoneTimes["Los Mina"])
         // Con el enlace guardado: Copiar y el QR para imprimir.
@@ -134,6 +140,27 @@ class VitrinaPedidosUiTest {
         assertEquals("No llegamos a esa zona", r.shopOrderOf(id2)!!.rejectReason)
         assertEquals(DeliveryOrigin.APP, r.deliveryById(id2)!!.origin)
         assertTrue(Delivery.coordsIn(r.deliveryById(id)!!.mapLink) != null)
+    }
+
+    @Test
+    fun clienteVerificadoConSuCuenta() {
+        val (sh, malta) = shop("verificado")
+        val r = sh.g.repo
+        // Fase 2: el pedido hecho con la cuenta de Vitrina Pedidos (correo confirmado) sale "cliente verificado ✓".
+        val id = runBlocking {
+            r.placeShopOrder(Op.PlaceShopOrder(Shop.newCode { (Math.random() * it).toInt() }, listOf(ShopItemReq(sh.arroz, 2.0), ShopItemReq(malta, 3.0)), "María Pérez",
+                "809-555-0142", "Calle 5 #12, Los Mina", "casa verde", zone = "Los Mina", customerId = 12, verified = true))
+        }
+        app(sh.g, phone = false, { it.selectTab(Screen.Deliveries) }) {
+            waitFor { has("🔔 Pedido nuevo de la app · #1") }
+            onNodeWithText("María Pérez · 809-555-0142 · 1er pedido · cliente verificado ✓").assertExists()
+            // Bloquearlo bloquea también su cuenta en este negocio.
+            onNode(hasTestTag("bloquear-cliente")).tap(); settle()
+            waitFor { has("El teléfono 809-555-0142 y su cuenta de Vitrina Pedidos ya no podrá pedir por la app. Puedes desbloquearlo en Vender en la app.") }
+            onNodeWithText("Bloquear").tap()
+            waitFor { r.shopBlocks().any { it.customerId == 12L } }
+        }
+        assertEquals(12L, r.shopOrderOf(id)!!.customerId)
     }
 
     // ---------------- Ayudas ----------------

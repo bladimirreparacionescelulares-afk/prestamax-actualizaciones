@@ -1,0 +1,7 @@
+-- Vitrina Pedidos, fase 2 (82): las cuentas de los clientes. Las cuentas viven en la nube (no en el negocio); aquí solo
+-- queda lo que necesita la tienda para ver al cliente y bloquearlo.
+-- shopOrder.verified: el cliente pidió con su cuenta y su correo está confirmado ("cliente verificado ✓").
+-- shopBlock.customerId: al bloquear el teléfono de un pedido hecho con cuenta, la cuenta también queda bloqueada en este negocio.
+ALTER TABLE shopOrder ADD COLUMN verified INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shopBlock ADD COLUMN customerId INTEGER;
+CREATE INDEX IF NOT EXISTS shopOrder_customer ON shopOrder(customerId);

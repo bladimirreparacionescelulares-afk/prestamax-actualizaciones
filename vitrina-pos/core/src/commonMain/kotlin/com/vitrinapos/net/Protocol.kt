@@ -43,7 +43,7 @@ const val PROTOCOL_VERSION = 1
  * - 29: Pedidos a domicilio: el pedido, el mensajero (salir, cobrar en la puerta, devolver), su efectivo en la caja y su ubicación.
  * - 30: Vitrina Pedidos: los pedidos por el enlace del negocio (aceptar, rechazar, bloquear un teléfono y "en la app").
  */
-const val NET_LEVEL = 30
+const val NET_LEVEL = 31
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -101,6 +101,8 @@ const val NET_LEVEL_RECIPES = 28
 const val NET_LEVEL_DELIVERY = 29
 /** Desde este nivel el principal entiende Vitrina Pedidos (los pedidos por el enlace del negocio). */
 const val NET_LEVEL_SHOP = 30
+/** Desde este nivel el principal entiende las cuentas de Vitrina Pedidos (bloquear también la cuenta del cliente). */
+const val NET_LEVEL_CUSTOMERS = 31
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

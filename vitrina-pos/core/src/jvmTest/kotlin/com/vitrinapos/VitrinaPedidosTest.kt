@@ -32,6 +32,7 @@ import com.vitrinapos.data.savePromo
 import com.vitrinapos.data.setShopItems
 import com.vitrinapos.data.shopOrderOf
 import com.vitrinapos.data.shopPhoneHistory
+import com.vitrinapos.data.shopCustomerHistory
 import com.vitrinapos.data.shopProducts
 import com.vitrinapos.data.shopQuote
 import com.vitrinapos.data.weighDelivery
@@ -185,6 +186,46 @@ class VitrinaPedidosTest {
         assertEquals(1 to true, s.r.shopPhoneHistory("8095550142"))
         // Rechazar uno que ya se entregó no se puede.
         assertFailsWith<RuleException> { s.r.rejectShopOrder(id, "Estamos cerrando") }
+    }
+
+    @Test
+    fun cuentasDeClientesFase2(): Unit = runBlocking {
+        val s = shop("cuentas", allDay.copy(guest = false))
+        val noWeigh = listOf(ShopItemReq(s.arroz, 2.0), ShopItemReq(s.malta, 3.0))
+        // "Pedir sin cuenta" apagado: sin cuenta no se puede.
+        val e0 = assertFailsWith<RuleException> { s.r.placeShopOrder(order(s, items = noWeigh)) }
+        assertEquals(Shop.ACCOUNT_NEEDED, e0.message)
+        // Con la cuenta (correo confirmado): entra con la cuenta y "verificado".
+        val id = s.r.placeShopOrder(order(s, items = noWeigh).copy(customerId = 7, verified = true))
+        val o = s.r.shopOrderOf(id)!!
+        assertEquals(7L, o.customerId); assertEquals(1L, o.verified)
+        assertEquals(Shop.Who(1, false, true), s.r.shopCustomerHistory(o))
+        assertEquals("María Pérez · 809-555-0142 · 1er pedido · cliente verificado ✓", Shop.whoText("María Pérez", "809-555-0142", s.r.shopCustomerHistory(o)))
+        // La cuenta cuenta para "un solo pedido abierto" aunque pida con otro número.
+        val e1 = assertFailsWith<RuleException> { s.r.placeShopOrder(order(s, phone = "829-555-0001", items = noWeigh).copy(customerId = 7, verified = true)) }
+        assertTrue(e1.message!!.contains("Ya tienes un pedido abierto"), e1.message)
+        // Recibió su primer pedido: la cuenta verificada ya no es nueva (puede pedir otra vez, también con otro número).
+        s.r.moveDelivery(id, DeliveryStatus.OUT, s.junior)
+        s.r.chargeDelivery(id, PaymentMethods.CASH, received = 300_000)
+        val id2 = s.r.placeShopOrder(order(s, phone = "829-555-0001", items = noWeigh).copy(customerId = 7, verified = true))
+        val id3 = s.r.placeShopOrder(order(s, phone = "829-555-0001", items = noWeigh).copy(customerId = 7, verified = true))
+        val w = s.r.shopCustomerHistory(s.r.shopOrderOf(id3)!!)
+        assertEquals(3, w.orders); assertTrue(w.known); assertTrue(w.verified)
+        assertEquals("3er pedido", Shop.nth(w.orders))
+        // Sin verificar, la cuenta que ya recibió no cuenta como conocida (solo el teléfono).
+        assertFalse(Shop.knownCustomer(emptyList(), listOf(Shop.Past(1, DeliveryStatus.DONE, DeliveryPay.CASH)), false, false))
+        assertEquals(1, Shop.openUnpaid(listOf(Shop.Past(1, DeliveryStatus.NEW, DeliveryPay.CASH)), listOf(Shop.Past(1, DeliveryStatus.NEW, DeliveryPay.CASH))))
+        // Bloquear el teléfono de un pedido con cuenta bloquea también la cuenta (aunque pida con otro número).
+        s.r.blockShopPhone("829-555-0001", true, "María Pérez", "Pedido", customerId = 7)
+        assertTrue(Shop.needsCustomersPrincipal(Op.BlockShopPhone("8295550001", true, customerId = 7)))
+        assertFalse(Shop.needsCustomersPrincipal(Op.BlockShopPhone("8295550001", true)))
+        val e2 = assertFailsWith<RuleException> { s.r.placeShopOrder(order(s, phone = "849-555-0002", items = noWeigh).copy(customerId = 7, verified = true)) }
+        assertTrue(e2.message!!.contains("esta cuenta"), e2.message)
+        // Desbloquear el teléfono quita también el bloqueo de la cuenta.
+        s.r.blockShopPhone("829-555-0001", false)
+        listOf(id2, id3).forEach { s.r.rejectShopOrder(it, "Prueba") }
+        s.r.placeShopOrder(order(s, phone = "849-555-0002", items = noWeigh).copy(customerId = 7, verified = true))
+        assertEquals(31, com.vitrinapos.net.NET_LEVEL_CUSTOMERS); assertTrue(NET_LEVEL >= com.vitrinapos.net.NET_LEVEL_CUSTOMERS)
     }
 
     @Test

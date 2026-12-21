@@ -538,7 +538,7 @@ private val SETTING_MODULE = mapOf("modSpa" to Modules.SPA, "modCarwash" to Modu
     "ordersOn" to Modules.ORDERS, "areasOn" to Modules.AREAS)
 
 /** Formularios públicos (sin sesión) que solo llevan unos pocos datos. */
-private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/", "/v1/tienda/")
+private val PUBLIC_FORMS = listOf("/v1/cuentas", "/v1/sesion/", "/v1/contrasena", "/sitio/registro", "/reservas/", "/v1/tarjeta-socio/", "/v1/tienda/", "/v1/clientes/")
 
 internal fun ApplicationCall.ip(): String {
     val direct = request.origin.remoteHost
@@ -751,6 +751,8 @@ fun Application.vitrinaApi(s: VitrinaServer) {
         route("/v1") {
             reservasApi(s, reservas)
             tiendaApi(tienda)
+            // Vitrina Pedidos (fase 2): las cuentas de los clientes.
+            clientesApi(tienda.clientes)
             pantallaApi(s, tv)
             catalogoApi(s)
             // Página del pago del plan (abre el navegador del dueño) y la vuelta del banco o de PayPal.

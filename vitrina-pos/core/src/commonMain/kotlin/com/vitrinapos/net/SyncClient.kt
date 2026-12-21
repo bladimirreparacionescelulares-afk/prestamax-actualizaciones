@@ -248,6 +248,7 @@ class SyncClient(
         if (com.vitrinapos.data.RepairInfo.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIR_INFO) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairInfo.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Delivery.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DELIVERY) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Delivery.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Shop.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SHOP) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.Shop.needsCustomersPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CUSTOMERS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Envases.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_ENVASES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Envases.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Recipes.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_RECIPES) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Recipes.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Loyalty.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_LOYALTY) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Loyalty.oldPrincipalText(principalName))
@@ -295,6 +296,8 @@ class SyncClient(
             if (e.code == 401 && com.vitrinapos.data.Delivery.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_DELIVERY)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Delivery.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Shop.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_SHOP)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.Shop.needsCustomersPrincipal(op) && principalLevelNow() < NET_LEVEL_CUSTOMERS)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Envases.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_ENVASES)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Envases.oldPrincipalText(principalName))
@@ -399,6 +402,7 @@ class SyncClient(
             if (com.vitrinapos.data.Delivery.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_DELIVERY) throw KeepInQueue(com.vitrinapos.data.Delivery.oldPrincipalText(principalName))
             // Lo de Vitrina Pedidos sin conexión espera a que actualicen el principal (uno viejo no lo entiende).
             if (com.vitrinapos.data.Shop.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_SHOP) throw KeepInQueue(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
+            if (com.vitrinapos.data.Shop.needsCustomersPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_CUSTOMERS) throw KeepInQueue(com.vitrinapos.data.Shop.oldPrincipalText(principalName))
             // Una venta con envases o algo de los envases sin conexión espera a que actualicen el principal (uno viejo perdería los depósitos).
             if (com.vitrinapos.data.Envases.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_ENVASES) throw KeepInQueue(com.vitrinapos.data.Envases.oldPrincipalText(principalName))
             // Recetas y producción sin conexión esperan a que actualicen el principal (uno viejo no tiene dónde guardarlas).
