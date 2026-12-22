@@ -257,6 +257,7 @@ class SyncClient(
         if (com.vitrinapos.data.Receiving.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_RECEIVING) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Receiving.oldPrincipalText(principalName))
         if (com.vitrinapos.data.Promotions.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_PROMOS) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Promotions.oldPrincipalText(principalName))
         if (com.vitrinapos.data.SuperReports.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_NO_REORDER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SuperReports.oldPrincipalText(principalName))
+        if (com.vitrinapos.data.RepairsTogether.needsNewPrincipal(op) && (principalLevel ?: NET_LEVEL) < NET_LEVEL_REPAIRS_TOGETHER) throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairsTogether.oldPrincipalText(principalName))
         val resp = try {
             call(ApiRequest("op", opId = opId, op = op, user = repo.currentUser.value?.name ?: "", userId = repo.currentUser.value?.id))
         } catch (e: HttpStatusException) {
@@ -317,6 +318,8 @@ class SyncClient(
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Promotions.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.SuperReports.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_NO_REORDER)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.SuperReports.oldPrincipalText(principalName))
+            if (e.code == 401 && com.vitrinapos.data.RepairsTogether.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_REPAIRS_TOGETHER)
+                throw com.vitrinapos.data.RuleException(com.vitrinapos.data.RepairsTogether.oldPrincipalText(principalName))
             if (e.code == 401 && com.vitrinapos.data.Hr.needsNewPrincipal(op) && principalLevelNow() < NET_LEVEL_HR)
                 throw com.vitrinapos.data.RuleException(com.vitrinapos.data.Hr.oldPrincipalText(principalName))
             if (e.code == 401) {

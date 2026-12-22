@@ -44,7 +44,7 @@ const val PROTOCOL_VERSION = 1
  * - 30: Vitrina Pedidos: los pedidos por el enlace del negocio (aceptar, rechazar, bloquear un teléfono y "en la app").
  * - 33: Cambiar por otro producto: la devolución deja un vale de cambio (se cobra con él, se devuelve o pasa al saldo).
  */
-const val NET_LEVEL = 33
+const val NET_LEVEL = 34
 const val NET_LEVEL_ORDERS = 2
 /** Desde este nivel el principal entiende las áreas del negocio. */
 const val NET_LEVEL_AREAS = 3
@@ -108,6 +108,8 @@ const val NET_LEVEL_CUSTOMERS = 31
 const val NET_LEVEL_SHOP_PAY = 32
 /** Desde este nivel el principal entiende el vale de cambio ("Cambiar por otro producto" en la devolución). */
 const val NET_LEVEL_CHANGE_VOUCHER = 33
+/** Taller (85): cobrar juntos varios equipos del mismo cliente (una sola venta). */
+const val NET_LEVEL_REPAIRS_TOGETHER = 34
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

@@ -894,8 +894,10 @@ fun RepairDetailScreen(id: Long) {
     val deliveryTicket by produceState<Ticket?>(null, r?.saleId, r?.status) {
         val sid = r?.saleId
         value = if (r != null && sid != null && RepairStatus.isClosed(r.status)) {
-            val sale = app.repo.saleById(sid)
-            sale?.let { Ticket.forSale(s, it, app.repo.saleItems(sid), repair = r, ecf = app.repo.ecfForSale(sid).mainEcf(), branch = app.repo.branchById(it.branchId)) }
+            // Cobrada junto con otros equipos (85): el ticket de todos, por equipo.
+            val shared = app.repo.repairsOfSale(sid)
+            if (shared.size >= 2) app.deliveryTicketOf(sid, shared)
+            else app.repo.saleById(sid)?.let { Ticket.forSale(s, it, app.repo.saleItems(sid), repair = r, ecf = app.repo.ecfForSale(sid).mainEcf(), branch = app.repo.branchById(it.branchId)) }
         } else null
     }
     // Piezas y servicios de la orden (65).
@@ -999,7 +1001,7 @@ fun RepairDetailScreen(id: Long) {
         if (RepairStatus.isReady(r.status)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { app.open(Screen.RepairDeliver(r.id)) },
+                    onClick = { app.startDelivery(r) },
                     modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = AppTheme.extra.cta, contentColor = AppTheme.extra.onCta),
                 ) { Text("Entregar y cobrar", fontWeight = FontWeight.Bold, maxLines = 1) }

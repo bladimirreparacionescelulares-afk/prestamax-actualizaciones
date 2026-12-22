@@ -471,6 +471,22 @@ sealed class Op {
     ) : Op()
 
     /**
+     * Cobrar juntos varios equipos del mismo cliente (85): una sola venta (un cobro, un ticket y una factura) con lo de cada
+     * orden. Cada una se entrega como con [DeliverRepair] (reparado o sin reparar, su garantía, sus piezas y su abono) y
+     * todas quedan con la misma venta. Todo o nada: si una no se puede entregar, no se entrega ninguna.
+     */
+    @Serializable @SerialName("repairsDeliver")
+    data class DeliverRepairs(
+        val orders: List<RepairHandoff>,
+        val paymentMethod: String,
+        val received: Long,
+        val note: String,
+        val deviceId: String,
+        val userId: Long?,
+        val userName: String,
+    ) : Op()
+
+    /**
      * Piezas y servicios de la orden (65): una pieza del inventario (sale del inventario al momento) o un servicio, con lo
      * que se le cobra al cliente. [free]: la pieza sale, pero no se cobra (garantía o regalo). [cost]: lo que costó (un
      * servicio con "Precio y costo al vender"); null = el costo del producto. Devuelve el id de la línea.

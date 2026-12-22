@@ -1449,6 +1449,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                         JsonNull
                     }
                     is Op.DeliverRepair -> JsonPrimitive(deliverRepairLocal(op, now))
+                    is Op.DeliverRepairs -> JsonPrimitive(deliverRepairsLocal(op, now))
                     is Op.AddRepairLine -> JsonPrimitive(addRepairLineLocal(op, now))
                     is Op.RemoveRepairLine -> { removeRepairLineLocal(op, now); JsonNull }
                     is Op.SetRepairLabor -> {
@@ -4803,48 +4804,101 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Entrega (dentro de una transacción): crea la venta del saldo y cierra la orden. Devuelve el id de la venta. */
     private fun deliverRepairLocal(op: Op.DeliverRepair, now: Long): Long {
-        val r = db.repairQueries.selectById(op.id).executeAsOneOrNull() ?: throw IllegalStateException("La orden no existe")
+        val h = handoffOf(RepairHandoff(op.id, op.lines, op.repaired, op.fates), op.userName, now)
+        // Nada que cobrar al entregar: el abono ya pagó todo (su venta es la factura del cliente) o es sin costo
+        // (garantía). No se hace una venta vacía ("La venta no tiene artículos"): la orden queda con la venta del
+        // último abono, si lo hay, para "Ver la venta" y el comprobante.
+        val saleId: Long? = if (h.lines.isEmpty()) repairDepositsSync(h.r.code).lastOrNull()?.saleId
+        else insertSale(
+            Op.RecordSale(h.lines, h.r.clientId, h.r.clientName, h.leftover, op.paymentMethod, op.received, null, op.deviceId, op.userId, op.userName, now),
+            number = db.saleQueries.nextNumber().executeAsOne(),
+        )
+        closeDelivered(h, saleId, op.note, op.userName, now)
+        return saleId ?: 0L
+    }
+
+    /**
+     * Cobrar juntos varios equipos del mismo cliente (85), dentro de una transacción: cada orden se prepara como en una
+     * entrega sola (sus piezas, el destino de las piezas sin reparar y su abono descontado de lo suyo) y todas van en UNA
+     * venta. Cada orden queda entregada con esa venta, su garantía y su historial. Si una falla, no se entrega ninguna.
+     */
+    private fun deliverRepairsLocal(op: Op.DeliverRepairs, now: Long): Long {
+        if (op.orders.isEmpty()) throw RuleException("Elige los equipos que se entregan")
+        if (op.orders.map { it.id }.distinct().size != op.orders.size) throw RuleException("Un equipo está dos veces en la entrega")
+        val first = db.repairQueries.selectById(op.orders.first().id).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        op.orders.drop(1).forEach { o ->
+            val r = db.repairQueries.selectById(o.id).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+            if (!RepairsTogether.sameClient(first, r)) throw RuleException("Solo se cobran juntos los equipos del mismo cliente (${r.code} es de ${r.clientName})")
+        }
+        val parts = op.orders.map { handoffOf(it, op.userName, now, together = true) }
+        val lines = parts.flatMap { it.lines }
+        // Sin nada que cobrar (los abonos pagaron todo): cada orden queda con la venta de su último abono, como sola.
+        val saleId: Long? = if (lines.isEmpty()) null else insertSale(
+            Op.RecordSale(lines, first.clientId, first.clientName, parts.sumOf { it.leftover }, op.paymentMethod, op.received, null, op.deviceId, op.userId, op.userName, now),
+            number = db.saleQueries.nextNumber().executeAsOne(),
+        )
+        parts.forEach { h -> closeDelivered(h, saleId ?: repairDepositsSync(h.r.code).lastOrNull()?.saleId, op.note, op.userName, now) }
+        return saleId ?: 0L
+    }
+
+    /** Lo de una orden en la venta de entrega: sus líneas (con el abono ya descontado), lo que sobró del abono y el total. */
+    private class Handoff(val r: com.vitrinapos.db.RepairOrder, val repaired: Boolean, val lines: List<CartLine>, val leftover: Long, val charged: Long)
+
+    /**
+     * Prepara la entrega de una orden (dentro de una transacción). Sin reparar, cada pieza vuelve al inventario o va a
+     * mermas. [together]: va con otras en la misma venta; la línea de la orden (mano de obra o diagnóstico, con su código
+     * REP-…) va primero aunque quede en cero, para que el ticket sepa de qué equipo es cada línea.
+     */
+    private fun handoffOf(h: RepairHandoff, user: String, now: Long, together: Boolean = false): Handoff {
+        val r = db.repairQueries.selectById(h.id).executeAsOneOrNull() ?: throw IllegalStateException("La orden no existe")
         if (RepairStatus.isClosed(r.status)) throw IllegalStateException("La orden ${r.code} ya fue entregada")
         val code = r.code
         // Piezas y servicios de la orden (65): las piezas ya salieron del inventario; en la venta no se descuentan otra vez.
         // Sin reparar no se cobran: cada pieza vuelve al inventario o va a mermas (lo que se eligió al entregar).
-        val orderLines = db.repairQueries.linesOf(op.id).executeAsList()
-        val fromOrder = if (op.repaired) orderLines.map { RepairLines.cartLine(it) } else {
-            val back = op.fates.associate { it.lineId to it.back }
-            orderLines.forEach { l -> releaseRepairLine(l, r, back[l.id] ?: true, op.userName, now) }
+        val orderLines = db.repairQueries.linesOf(h.id).executeAsList()
+        val fromOrder = if (h.repaired) orderLines.map { RepairLines.cartLine(it) } else {
+            val back = h.fates.associate { it.lineId to it.back }
+            orderLines.forEach { l -> releaseRepairLine(l, r, back[l.id] ?: true, user, now) }
             emptyList()
         }
-        val all = op.lines + fromOrder
+        // Junto con otras: la línea de la orden lleva su código y va primero (si no vino, una en cero que la nombra).
+        val mine = if (!together) h.lines else {
+            val own = h.lines.filter { it.productId == null }.map { it.copy(code = code) }
+            val marker = own.ifEmpty {
+                listOf(CartLine(null, "${if (h.repaired) "Reparación" else "Diagnóstico"} ${r.deviceName} ($code)", code, 1.0, 0, 0, false, null, false))
+            }
+            marker + h.lines.filter { it.productId != null }
+        }
+        val all = mine + fromOrder
         val charged = totalsFor(all, 0).total
-        if (r.deposit > charged) throw IllegalStateException("El abono es mayor que el total a cobrar")
+        if (r.deposit > charged) throw IllegalStateException(if (together) "${r.code}: el abono es mayor que el total a cobrar" else "El abono es mayor que el total a cobrar")
         // El abono ya se facturó al recibir: se descuenta del servicio (y lo que sobre, como descuento),
         // sin líneas negativas, para que la factura de entrega sea válida como e-CF.
         var left = r.deposit
-        val lines = all.map { l ->
+        val cut = all.map { l ->
             if (left > 0 && l.productId == null && l.qty == 1.0 && l.price > 0) {
-                val cut = minOf(left, l.price)
-                left -= cut
-                l.copy(name = "${l.name} · menos abono $code", price = l.price - cut)
+                val c = minOf(left, l.price)
+                left -= c
+                l.copy(name = "${l.name} · menos abono $code", price = l.price - c)
             } else l
-        }.filter { it.price > 0 || it.productId != null }
-        // Nada que cobrar al entregar: el abono ya pagó todo (su venta es la factura del cliente) o es sin costo
-        // (garantía). No se hace una venta vacía ("La venta no tiene artículos"): la orden queda con la venta del
-        // último abono, si lo hay, para "Ver la venta" y el comprobante.
-        val saleId: Long? = if (lines.isEmpty()) repairDepositsSync(code).lastOrNull()?.saleId
-        else insertSale(
-            Op.RecordSale(lines, r.clientId, r.clientName, left, op.paymentMethod, op.received, null, op.deviceId, op.userId, op.userName, now),
-            number = db.saleQueries.nextNumber().executeAsOne(),
-        )
-        val warranty = if (op.repaired) r.warrantyDays else 0
-        db.repairQueries.deliver(RepairStatus.DELIVERED, now, charged, saleId, warranty, now, op.id)
-        val note = listOf(
-            if (op.repaired) "Reparado" else "Sin reparar",
-            "Total ${Money.format(charged, settings.value.currencySymbol)}",
+        }
+        val kept = cut.filterIndexed { i, l -> l.price > 0 || l.productId != null || (together && i == 0 && cut.size > 1 && l.code == code) }
+        // Junto con otras, una orden sin nada que cobrar no deja su línea sola en cero.
+        val lines = if (together && kept.size == 1 && kept[0].productId == null && kept[0].price == 0L) emptyList() else kept
+        return Handoff(r, h.repaired, lines, left, charged)
+    }
+
+    /** Cierra la orden como entregada con su venta, su garantía (reparado) y su línea en el historial. */
+    private fun closeDelivered(h: Handoff, saleId: Long?, note: String, user: String, now: Long) {
+        val warranty = if (h.repaired) h.r.warrantyDays else 0
+        db.repairQueries.deliver(RepairStatus.DELIVERED, now, h.charged, saleId, warranty, now, h.r.id)
+        val text = listOf(
+            if (h.repaired) "Reparado" else "Sin reparar",
+            "Total ${Money.format(h.charged, settings.value.currencySymbol)}",
             if (warranty > 0) "garantía $warranty días" else "",
-            op.note.trim(),
+            note.trim(),
         ).filter { it.isNotBlank() }.joinToString(" · ")
-        db.repairQueries.insertEvent(op.id, RepairStatus.DELIVERED, note, op.userName, now)
-        return saleId ?: 0L
+        db.repairQueries.insertEvent(h.r.id, RepairStatus.DELIVERED, text, user, now)
     }
 
     /** "+ Pieza del inventario" o "+ Servicio" en la orden (dentro de una transacción). Devuelve el id de la línea. */
@@ -8531,6 +8585,22 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
     /** Entrega el equipo "Sin reparar" diciendo qué pasó con cada pieza de la orden. */
     suspend fun deliverRepair(id: Long, lines: List<CartLine>, repaired: Boolean, paymentMethod: String, received: Long, note: String, fates: List<PartFate>): Long =
         run(Op.DeliverRepair(id, lines, repaired, paymentMethod, received, note, deviceId, currentUser.value?.id, userName, fates)).asId()
+
+    /**
+     * Cobrar juntos varios equipos del mismo cliente (85): una sola venta con lo de cada orden; todas quedan entregadas
+     * con esa venta. Devuelve el id de la venta (0 si los abonos pagaron todo).
+     */
+    suspend fun deliverRepairs(orders: List<RepairHandoff>, paymentMethod: String, received: Long, note: String = ""): Long =
+        run(Op.DeliverRepairs(orders, paymentMethod, received, note, deviceId, currentUser.value?.id, userName)).asId()
+
+    /** Las órdenes que se entregaron con una venta (una sola, o varias si se cobraron juntas), en el orden de la venta. */
+    suspend fun repairsOfSale(saleId: Long): List<com.vitrinapos.db.RepairOrder> = withContext(io) {
+        val list = db.repairQueries.selectAll().executeAsList().filter { it.saleId == saleId && RepairStatus.isClosed(it.status) }
+        if (list.size < 2) list else {
+            val items = db.saleQueries.itemsBySale(saleId).executeAsList()
+            RepairsTogether.groups(items.map { RepairsTogether.Item(it, it.name, it.code) }, list).map { it.first }
+        }
+    }
 
     /** La última vez que se vendió un producto (para "Último: …" en los servicios con precio al vender). */
     suspend fun lastSoldOf(productId: Long) = withContext(io) { db.saleQueries.lastItemOfProduct(productId).executeAsOneOrNull() }

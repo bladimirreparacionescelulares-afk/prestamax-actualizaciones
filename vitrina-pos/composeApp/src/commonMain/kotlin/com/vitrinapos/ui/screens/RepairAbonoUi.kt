@@ -376,7 +376,7 @@ fun repairOfSale(saleId: Long, itemNames: List<Pair<String, String>>, repairs: L
  * un abono, cómo se pagó (y si ya estaba en la caja, qué día lo dejó).
  */
 @Composable
-fun RepairSaleCard(sale: com.vitrinapos.db.Sale, r: RepairOrder, modifier: Modifier = Modifier) {
+fun RepairSaleCard(sale: com.vitrinapos.db.Sale, r: RepairOrder, modifier: Modifier = Modifier, together: Int = 1) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val deposits = rememberRepairDeposits(r)
@@ -403,7 +403,9 @@ fun RepairSaleCard(sale: com.vitrinapos.db.Sale, r: RepairOrder, modifier: Modif
             deposits.forEach { d -> com.vitrinapos.ui.components.KeyValue("Abono anterior (${RepairDeposits.short(d.day)} · ${if (d.inDrawer) "ya estaba en la caja" else d.method})", "−" + Money.format(d.amount, sym)) }
             Divider()
             val today = Time.startOfDay(sale.createdAt) == Time.startOfDay()
-            com.vitrinapos.ui.components.KeyValue((if (today) "Cobrado hoy" else "Cobrado al entregar") + " · ${sale.paymentMethod}", Money.format(sale.total, sym), strong = true)
+            // Cobrar juntos (85): la venta es de todos los equipos; aquí se dice.
+            com.vitrinapos.ui.components.KeyValue((if (today) "Cobrado hoy" else "Cobrado al entregar") + (if (together > 1) " por los $together equipos" else "") + " · ${sale.paymentMethod}",
+                Money.format(sale.total, sym), strong = true)
             if (seeCost) {
                 val tax = if (sale.total > 0) Math.round(r.total.toDouble() * sale.tax / sale.total) else 0L
                 com.vitrinapos.ui.components.KeyValue("Costo de las piezas", Money.format(charge.cost, sym))

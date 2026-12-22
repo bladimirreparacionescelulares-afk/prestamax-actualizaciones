@@ -384,6 +384,7 @@ private fun MainShell(app: AppState) {
             Row(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
                 app.labelPrompt?.let { LabelPromptDialog(it) }
                 com.vitrinapos.ui.screens.ScaleSendAskHost()
+                com.vitrinapos.ui.screens.DeliverTogetherAskHost()
                 if (app.showUpdate) UpdateDialog(app)
                 if (app.confirmLeave) {
                     // A dónde se iba (una pestaña del menú) o null (volver atrás); se lee antes de que "Cancelar" lo borre.
@@ -480,6 +481,7 @@ fun ScreenContent(screen: Screen, wide: Boolean) {
         Screen.Taller -> TallerScreen()
         is Screen.RepairReceive -> RepairReceiveScreen(screen.id, screen.reentryOf, screen.returnKind)
         is Screen.RepairDeliver -> RepairDeliverScreen(screen.id)
+        is Screen.RepairDeliverMany -> com.vitrinapos.ui.screens.RepairDeliverManyScreen(screen.ids)
         Screen.RepairStatuses -> RepairStatusesScreen()
         Screen.Fiscal -> FiscalScreen()
         Screen.FiscalEmitter -> FiscalEmitterScreen()

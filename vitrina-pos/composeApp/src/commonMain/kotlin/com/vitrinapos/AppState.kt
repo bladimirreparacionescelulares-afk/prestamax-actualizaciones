@@ -40,6 +40,8 @@ sealed interface Screen {
     /** Recibir un equipo; [reentryOf]: reingresar el de esa orden, por [returnKind] (garantía, otro arreglo o solo revisión). */
     data class RepairReceive(val id: Long? = null, val reentryOf: Long? = null, val returnKind: String = "") : Screen
     data class RepairDeliver(val id: Long) : Screen
+    /** Cobrar juntos varios equipos del mismo cliente (85): una sola venta, un ticket y una factura. */
+    data class RepairDeliverMany(val ids: List<Long>) : Screen
     data object RepairStatuses : Screen
     data object Fiscal : Screen
     data object FiscalEmitter : Screen
@@ -573,7 +575,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         // En la nube, además, el plan del negocio dice qué módulos tiene.
         graph.cloud?.plan?.value?.let { p ->
             val key = when (screen) {
-                Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses, Screen.WorkshopReport -> "taller"
+                Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> "taller"
                 Screen.Quotes, is Screen.QuoteEditor -> "cotizaciones"
                 Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> "etiquetas"
                 is Screen.ProductUnits, Screen.ImeiSearch -> "imei"
@@ -607,7 +609,7 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         }
         val s = repo.settings.value
         return when (screen) {
-            Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, Screen.RepairStatuses, Screen.WorkshopReport -> s.modTaller
+            Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail, is Screen.RepairDeliver, is Screen.RepairDeliverMany, Screen.RepairStatuses, Screen.WorkshopReport -> s.modTaller
             Screen.Quotes, is Screen.QuoteEditor -> s.modQuotes
             Screen.Labels, Screen.LabelDesigner, Screen.LabelPrinter -> s.modLabels
             is Screen.ProductUnits, Screen.ImeiSearch -> s.modImei
@@ -852,6 +854,8 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     var cartVoucher by mutableStateOf<com.vitrinapos.data.VoucherInCart?>(null)
     /** "¿No va a escoger ahora?" abierta: a dónde se iba al salir de Vender con el cambio sin usar (Vender = la ✕ del aviso). */
     var voucherAsk by mutableStateOf<Screen?>(null)
+    /** Taller (85): "Milicen tiene 3 equipos en el taller" abierta al tocar Entregar (la orden que se iba a entregar). */
+    var deliverAsk by mutableStateOf<Long?>(null)
     /** Depósitos pagados en línea (ids de cobros) que se descuentan de esta venta. */
     val cartPrepaid = mutableStateListOf<Long>()
     /** Farmacia: lo que cubre el seguro en la venta del carrito (1.72). */
@@ -1974,7 +1978,7 @@ fun requiredPermission(screen: Screen): List<com.vitrinapos.data.Permission> {
         Screen.Banks -> listOf(Permission.CASH, Permission.BANKS)
         is Screen.BankAccount, is Screen.CardDeposit, is Screen.BankRecon, Screen.MoneyFlow -> listOf(Permission.BANKS)
         Screen.Taller, is Screen.RepairReceive, is Screen.RepairDetail -> listOf(Permission.WORKSHOP, Permission.WORKSHOP_DELIVER)
-        is Screen.RepairDeliver -> listOf(Permission.WORKSHOP_DELIVER)
+        is Screen.RepairDeliver, is Screen.RepairDeliverMany -> listOf(Permission.WORKSHOP_DELIVER)
         // Piezas usadas: quien trabaja en el taller; la ganancia, solo quien ve los costos.
         Screen.WorkshopReport -> listOf(Permission.WORKSHOP, Permission.REPORTS)
         Screen.RepairStatuses -> listOf(Permission.SETTINGS)

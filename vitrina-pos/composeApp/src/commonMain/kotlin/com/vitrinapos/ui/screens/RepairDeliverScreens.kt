@@ -308,7 +308,7 @@ fun RepairDeliverScreen(id: Long) {
 }
 
 /** La mano de obra (reparado: lo que queda del presupuesto después de las piezas y servicios de la orden, [labor]) o el diagnóstico. */
-private fun serviceLine(r: RepairOrder, repaired: Boolean, taxable: Boolean, labor: Long = r.estimate) =
+internal fun serviceLine(r: RepairOrder, repaired: Boolean, taxable: Boolean, labor: Long = r.estimate) =
     if (repaired) CartLine(null, "Reparación ${r.deviceName} (${r.code})", r.code, 1.0, labor.coerceAtLeast(0), 0, taxable, null, false)
     else CartLine(null, "Diagnóstico ${r.deviceName} (${r.code})", r.code, 1.0, r.diagnosisFee, 0, taxable, null, false)
 

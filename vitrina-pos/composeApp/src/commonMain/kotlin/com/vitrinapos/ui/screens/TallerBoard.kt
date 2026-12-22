@@ -141,6 +141,8 @@ fun TallerScreen() {
     val eventsByOrder = remember(openEvents) { openEvents.groupBy { it.repairId } }
     val linesByOrder = remember(lines) { lines.groupBy { it.repairId } }
     val kpis = remember(repairs, lines, readySince) { RepairBoard.kpis(repairs, lines, readySince, now) }
+    // Cobrar juntos (85): cuántos equipos tiene en el taller el cliente de cada orden (solo si son 2 o más).
+    val together = remember(repairs) { com.vitrinapos.data.RepairsTogether.counts(repairs) }
     fun notifiedAt(r: RepairOrder): Long? =
         if (RepairStatus.isReady(r.status)) RepairInfo.lastWhatsApp(eventsByOrder[r.id].orEmpty(), readySince[r.id] ?: r.updatedAt) else null
     val techs = remember(users, repairs) {
@@ -162,7 +164,7 @@ fun TallerScreen() {
         if (from == col) return
         if (from == RepairBoard.Column.DELIVERED) { app.toast("${r.code} ya se entregó"); return }
         if (col == RepairBoard.Column.DELIVERED) {
-            if (RepairStatus.isReady(r.status)) app.open(Screen.RepairDeliver(r.id)) else app.toast("Para entregar ${r.code}, primero pásalo a Listo")
+            if (RepairStatus.isReady(r.status)) app.startDelivery(r) else app.toast("Para entregar ${r.code}, primero pásalo a Listo")
             return
         }
         val st = RepairBoard.targetStatus(col, defs) ?: return
@@ -237,7 +239,7 @@ fun TallerScreen() {
                 } else if (showBoard) {
                     item(key = "tablero") {
                         Board(filtered, readySince, now, onOpen = { app.open(Screen.RepairDetail(it.id)) }, onMove = ::moveTo,
-                            onPhoto = { r -> viewerFor = r to 0 }, due = { r -> RepairInfo.due(r, linesByOrder[r.id].orEmpty()) })
+                            onPhoto = { r -> viewerFor = r to 0 }, due = { r -> RepairInfo.due(r, linesByOrder[r.id].orEmpty()) }, together = together)
                     }
                 } else {
                     if (list.isEmpty()) item(key = "nada") {
@@ -255,7 +257,8 @@ fun TallerScreen() {
                             onOpen = { app.open(Screen.RepairDetail(r.id)) },
                             onPhoto = { viewerFor = r to 0 },
                             onWhatsApp = { prefer -> whatsappFor = r to prefer },
-                            onDeliver = { app.open(Screen.RepairDeliver(r.id)) },
+                            onDeliver = { app.startDelivery(r) },
+                            together = together[r.id] ?: 0,
                         )
                     }
                     if (moreDelivered) item(key = "mas") {
@@ -424,7 +427,7 @@ private fun DueText(r: RepairOrder, due: RepairDue, sym: String, big: Boolean) {
 @Composable
 private fun TallerRow(
     r: RepairOrder, wide: Boolean, readySince: Long?, notifiedAt: Long?, days: Int, due: RepairDue, sym: String, now: Long,
-    onOpen: () -> Unit, onPhoto: () -> Unit, onWhatsApp: (String?) -> Unit, onDeliver: () -> Unit,
+    onOpen: () -> Unit, onPhoto: () -> Unit, onWhatsApp: (String?) -> Unit, onDeliver: () -> Unit, together: Int = 0,
 ) {
     val ex = AppTheme.extra
     val w = RepairBoard.whenLine(r, readySince, notifiedAt, now)
@@ -448,6 +451,7 @@ private fun TallerRow(
                     Text(r.code, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = ex.muted, modifier = Modifier.align(Alignment.CenterVertically))
                     Text("· ${w.text}", fontSize = 13.sp, color = if (w.late) ex.danger else ex.muted, fontWeight = if (w.late) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.align(Alignment.CenterVertically))
+                    if (together >= 2) TogetherChip(r, together, Modifier.align(Alignment.CenterVertically))
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -492,6 +496,7 @@ private data class Drag(val r: RepairOrder, val start: Offset, val size: Size, v
 private fun Board(
     repairs: List<RepairOrder>, readySince: Map<Long, Long?>, now: Long,
     onOpen: (RepairOrder) -> Unit, onMove: (RepairOrder, RepairBoard.Column) -> Unit, onPhoto: (RepairOrder) -> Unit, due: (RepairOrder) -> RepairDue,
+    together: Map<Long, Int> = emptyMap(),
 ) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
@@ -541,7 +546,7 @@ private fun Board(
                                             onDragCancel = { drag = null },
                                         )
                                     }),
-                                onOpen = { onOpen(r) }, onPhoto = { onPhoto(r) },
+                                onOpen = { onOpen(r) }, onPhoto = { onPhoto(r) }, together = together[r.id] ?: 0,
                             )
                         }
                     }
@@ -564,7 +569,7 @@ private fun Board(
 @Composable
 private fun BoardCard(
     r: RepairOrder, days: Int, readySince: Long?, due: RepairDue, sym: String, now: Long, modifier: Modifier,
-    onOpen: () -> Unit, onPhoto: () -> Unit, lifted: Boolean = false,
+    onOpen: () -> Unit, onPhoto: () -> Unit, lifted: Boolean = false, together: Int = 0,
 ) {
     val ex = AppTheme.extra
     val ready = RepairStatus.isReady(r.status)
@@ -599,6 +604,7 @@ private fun BoardCard(
                 }
                 Text(r.clientName, fontSize = 13.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(line, fontSize = 13.sp, color = if (stale) (if (ex.isDark) ex.cta else LateOrange) else ex.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (together >= 2) TogetherChip(r, together, Modifier.padding(top = 4.dp))
             }
         }
     }

@@ -5,6 +5,7 @@ import com.vitrinapos.data.Money
 import com.vitrinapos.data.PaymentMethods
 import com.vitrinapos.data.Time
 import com.vitrinapos.data.fmtQty
+import com.vitrinapos.data.deviceName
 import com.vitrinapos.db.Sale
 import com.vitrinapos.db.SaleItem
 import java.io.ByteArrayOutputStream
@@ -455,6 +456,13 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             envases: com.vitrinapos.data.EnvaseTicket? = null,
             /** Cambiar por otro producto (84): los vales de cambio con que se pagó ("Cambio venta #128  -450.00"). */
             changes: List<ChangeLine> = emptyList(),
+            /**
+             * Cobrar juntos varios equipos (85): las órdenes de esta venta. Con dos o más, el ticket va por equipo ("EQUIPO 1 ·
+             * OUKITEL C61 Pro (REP-0009)", sus líneas, su abono y su garantía) y [repair] no se usa. Con una sola, como siempre.
+             */
+            repairs: List<com.vitrinapos.db.RepairOrder> = emptyList(),
+            /** Los abonos de cada orden (por su id), para el ticket por equipo. */
+            deposits: Map<Long, List<com.vitrinapos.data.RepairDeposit>> = emptyMap(),
         ): Ticket {
             val t = of(s)
             val d = t.design
@@ -471,7 +479,14 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 t.center("Acentos: á é í ó ú ñ Ñ ¿? ¡!")
                 if (modern) t.blank() else t.rule()
             }
-            if (repair != null) {
+            // Cobrar juntos (85): varias órdenes en la misma venta.
+            val together = repairs.size >= 2
+            if (together) {
+                t.title("COMPROBANTE DE ENTREGA")
+                t.center("Entrega de ${repairs.size} equipos", Style.Bold)
+                if (modern) t.blank() else t.rule()
+            }
+            if (repair != null && !together) {
                 t.title("COMPROBANTE DE ENTREGA")
                 t.center(com.vitrinapos.data.repairCode(repair.number), Style.Big)
                 t.left("Equipo: ${com.vitrinapos.data.DeviceTypes.label(repair.deviceType)} ${listOf(repair.brand, repair.model).filter { it.isNotBlank() }.joinToString(" ")}".trim())
@@ -559,6 +574,28 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                 it.serials.split(',').filter { sn -> sn.isNotBlank() }.forEach { sn -> t.indented(ind, "IMEI: ${sn.trim()}") }
             }
             fun qtyLine(it: SaleItem) = byWeight(it) ?: "${it.qty.fmtQty()} x ${Money.plain(unitOf(it))}"
+            // Cobrar juntos (85): los artículos por equipo, cada grupo con su encabezado, su abono y su garantía. Una sola
+            // reparación (o una venta normal): un solo grupo sin encabezado, igual que siempre.
+            val groups: List<Pair<com.vitrinapos.db.RepairOrder?, List<SaleItem>>> =
+                if (together) com.vitrinapos.data.RepairsTogether.groups(items.map { com.vitrinapos.data.RepairsTogether.Item(it, it.name, it.code) }, repairs)
+                else listOf(null to items)
+            fun groupHead(i: Int, o: com.vitrinapos.db.RepairOrder) {
+                if (i > 0) t.blank()
+                t.left("EQUIPO ${i + 1} · ${o.deviceName} (${com.vitrinapos.data.repairCode(o.number)})", Style.Bold)
+            }
+            fun groupFoot(o: com.vitrinapos.db.RepairOrder) {
+                val ds = deposits[o.id].orEmpty()
+                // El abono ya está descontado en la línea de la orden ("· menos abono REP-…"): aquí se dice de cuándo es.
+                if (ds.isNotEmpty()) ds.forEach { d -> t.indented(2, "Abono del ${com.vitrinapos.data.RepairDeposits.dmy(d.day)}: ${Money.plain(d.amount)} (ya descontado)") }
+                else if (o.deposit > 0) t.indented(2, "Abono: ${Money.plain(o.deposit)} (ya descontado)")
+                val until = o.deliveredAt?.takeIf { o.warrantyDays > 0 }?.let { Time.addDays(Time.startOfDay(it), o.warrantyDays.toInt()) }
+                t.indented(2, if (until != null) "Garantía: ${o.warrantyDays} días, hasta ${Time.date(until)}" else "Sin garantía")
+            }
+            fun eachGroup(body: (List<SaleItem>) -> Unit) = groups.forEachIndexed { i, (o, list) ->
+                if (o != null) groupHead(i, o)
+                body(list)
+                if (o != null) groupFoot(o)
+            }
             val qtyW = (items.maxOfOrNull { it.qty.fmtQty().length } ?: 0).coerceAtLeast(4)
             val amountW = (items.maxOfOrNull { amountOf(it).length } ?: 0).coerceAtLeast(if (mixed) 14 else 12)
             val nameW = t.width - qtyW - 2 - amountW
@@ -589,14 +626,14 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                             t.raw(q.padStart(qtyW) + " " + n.padEnd(nW) + " " + x.padStart(tW) + " " + a.padStart(aW), style)
                         row("CANT", "DESCRIPCIÓN", taxHead, "IMPORTE", Style.Bold)
                         t.separator('-')
-                        items.forEachIndexed { i, it ->
+                        eachGroup { list -> list.forEach { it -> val i = items.indexOfFirst { x -> x === it }
                             val names = wrap(itemName(it), nW)
                             row(it.qty.fmtQty(), names.first(), taxText(i), plain(it))
                             names.drop(1).forEach { n -> t.raw(" ".repeat(qtyW + 1) + n) }
                             val detail = codeLine(it)
                             if (detail.isNotEmpty()) t.indented(qtyW + 1, detail.joinToString(" · "))
                             extras(it, qtyW + 1, pad = false)
-                        }
+                        } }
                     } else {
                         // 58 mm: la descripción en su línea y debajo cantidad x precio, el ITBIS y el importe.
                         val room = t.width - tW - aW - 2
@@ -605,12 +642,12 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                         t.left("DESCRIPCIÓN", Style.Bold)
                         row(if (room >= 13) "CANT x PRECIO" else "CANT", taxHead, "IMPORTE", Style.Bold)
                         t.separator('-')
-                        items.forEachIndexed { i, it ->
+                        eachGroup { list -> list.forEach { it -> val i = items.indexOfFirst { x -> x === it }
                             t.left(itemName(it), hang = 0)
                             val q = "  " + qtyLine(it)
                             if (q.length <= room) row(q, taxText(i), plain(it)) else { t.indented(2, qtyLine(it)); row("", taxText(i), plain(it)) }
                             extras(it, 2, pad = false)
-                        }
+                        } }
                     }
                 }
                 d == Design.INVOICE && !narrow && invNameW >= 12 -> {
@@ -618,7 +655,7 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                         t.raw(q.padStart(qtyW) + " " + n.padEnd(invNameW) + " " + p.padStart(invPriceW) + " " + a.padStart(invAmountW), style)
                     row("CANT", "DESCRIPCIÓN", "PRECIO", "IMPORTE" + if (mixed) "  " else "", Style.Bold)
                     t.separator('-')
-                    items.forEach {
+                    eachGroup { list -> list.forEach {
                         val names = wrap(itemName(it), invNameW)
                         row(it.qty.fmtQty(), names.first(), Money.plain(unitOf(it)), amountOf(it))
                         names.drop(1).forEach { n -> t.raw(" ".repeat(qtyW + 1) + n) }
@@ -626,73 +663,73 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
                         val under = listOfNotNull(it.code.takeIf { c -> c.isNotBlank() }, byWeight(it))
                         if (under.isNotEmpty()) t.indented(qtyW + 1, under.joinToString(" · "))
                         extras(it, qtyW + 1)
-                    }
+                    } }
                 }
                 // Punteado: "Cargador tipo C ........ 550.00" y, si son varios, la cantidad debajo.
-                d == Design.DOTTED -> items.forEach {
+                d == Design.DOTTED -> eachGroup { list -> list.forEach {
                     t.pair(itemName(it), amountOf(it))
                     if (it.qty != 1.0 || byWeight(it) != null) t.indented(2, qtyLine(it))
                     extras(it, 2)
-                }
+                } }
                 // Supermercado: arriba "2 @ 275.00" (si son varios), el nombre en mayúsculas con su importe y el código debajo.
-                d == Design.MARKET -> items.forEach {
+                d == Design.MARKET -> eachGroup { list -> list.forEach {
                     (byWeight(it) ?: "${it.qty.fmtQty()} @ ${Money.plain(unitOf(it))}".takeIf { _ -> it.qty != 1.0 })?.let { q -> t.indented(2, q) }
                     t.pair(itemName(it).uppercase(), amountOf(it))
                     if (it.code.isNotBlank()) t.indented(2, "CÓD. ${it.code}")
                     extras(it, 2)
-                }
+                } }
                 // Ultraligero: como Minimal, sin negritas.
-                d == Design.LIGHT -> items.forEach {
+                d == Design.LIGHT -> eachGroup { list -> list.forEach {
                     t.pair(itemName(it), amountOf(it))
                     if (it.qty != 1.0 || byWeight(it) != null) t.indented(2, qtyLine(it))
                     extras(it, 2)
-                }
+                } }
                 columns && !narrow && nameW >= 14 -> {
                     // Debajo de cada artículo, el código y el precio de cada uno.
                     t.pair("CANT".padEnd(qtyW + 1) + "DESCRIPCIÓN", "IMPORTE" + (if (mixed) "  " else ""), Style.Bold)
                     val pad = " ".repeat(qtyW + 2)
-                    items.forEach {
+                    eachGroup { list -> list.forEach {
                         val names = wrap(itemName(it), nameW)
                         t.raw(it.qty.fmtQty().padStart(qtyW) + "  " + names.first().padEnd(nameW) + amountOf(it).padStart(amountW))
                         names.drop(1).forEach { n -> t.raw(pad + n) }
                         val detail = codeLine(it)
                         if (detail.isNotEmpty()) t.indented(qtyW + 2, detail.joinToString(" · "))
                         extras(it, qtyW + 2)
-                    }
+                    } }
                 }
                 // Clásico: "2 Cargador tipo C ...... 550.00" en una línea.
-                d == Design.DASHED -> items.forEach {
+                d == Design.DASHED -> eachGroup { list -> list.forEach {
                     t.pair("${it.qty.fmtQty()} ${itemName(it)}", amountOf(it))
                     byWeight(it)?.let { w -> t.indented(2, w) }
                     extras(it, 2)
-                }
+                } }
                 // Compacto: una línea por artículo ("2 x Cargador tipo C ... 550.00").
-                d == Design.COMPACT -> items.forEach {
+                d == Design.COMPACT -> eachGroup { list -> list.forEach {
                     val q = byWeight(it)?.let { "" } ?: if (it.qty != 1.0) "${it.qty.fmtQty()} x " else ""
                     t.pair(q + itemName(it), amountOf(it))
                     byWeight(it)?.let { w -> t.indented(2, w) }
                     extras(it, 2)
-                }
+                } }
                 // Minimal: el nombre con su importe y, si son varios, la cantidad debajo.
-                d == Design.MINIMAL -> items.forEach {
+                d == Design.MINIMAL -> eachGroup { list -> list.forEach {
                     t.pair(itemName(it), amountOf(it))
                     if (it.qty != 1.0 || byWeight(it) != null) t.indented(2, qtyLine(it))
                     extras(it, 2)
-                }
+                } }
                 // Letra grande: el nombre y la cantidad con su importe en letra de doble alto.
-                d == Design.LARGE -> items.forEach {
+                d == Design.LARGE -> eachGroup { list -> list.forEach {
                     t.left(itemName(it), Style.Tall, hang = 0)
                     t.pair("  " + qtyLine(it), amountOf(it), Style.Tall)
                     extras(it, 2)
-                }
+                } }
                 else -> {
                     // 58 mm, Moderno, Elegante y Con ahorro: el nombre completo y debajo cantidad x precio con su importe.
                     if (columns || d == Design.INVOICE) t.pair("DESCRIPCIÓN", "IMPORTE", Style.Bold)
-                    items.forEach {
+                    eachGroup { list -> list.forEach {
                         t.left(itemName(it), if (modern) Style.Bold else Style.Normal, hang = 0)
                         t.pair("  " + qtyLine(it), amountOf(it))
                         extras(it, 2)
-                    }
+                    } }
                 }
             }
             if (modern) t.separator('.') else t.rule()
@@ -784,7 +821,16 @@ class Ticket(val width: Int, val design: Design = Design.CLASSIC, val ascii: Boo
             if (d == Design.ELEGANT) t.center("Artículos: ${units.fmtQty()}") else t.pair("Artículos", units.fmtQty())
             if (!modern) t.majorRule()
             if (ecf != null) fiscalFoot(t, s, ecf)
-            if (repair != null) {
+            if (together) {
+                // La garantía de cada equipo ya salió con sus líneas; aquí lo que cubre y la firma.
+                if (modern) { t.blank(); t.band("GARANTÍA") } else t.rule()
+                if (repairs.any { it.warrantyDays > 0 && it.deliveredAt != null }) t.center("La garantía cubre solo la reparación realizada. No cubre golpes, humedad ni equipos abiertos por terceros.")
+                else t.center("Equipos entregados sin reparar: sin garantía.")
+                t.blank(); t.blank()
+                t.center("______________________________".take(t.width - 4))
+                t.center("Recibí conforme")
+            }
+            if (repair != null && !together) {
                 if (modern) { t.blank(); t.band("GARANTÍA") } else t.rule()
                 val until = repair.deliveredAt?.takeIf { repair.warrantyDays > 0 }?.let { Time.addDays(Time.startOfDay(it), repair.warrantyDays.toInt()) }
                 if (until != null) {

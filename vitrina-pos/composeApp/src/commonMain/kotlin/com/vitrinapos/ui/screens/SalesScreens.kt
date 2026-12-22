@@ -234,8 +234,11 @@ fun SaleDetailScreen(id: Long) {
     val points by produceState<com.vitrinapos.data.Loyalty.SaleInfo?>(null, id, refresh) { value = if (sale.clientId != null) app.repo.pointsOfSale(id) else null }
     // Cambiar por otro producto (84): los vales de cambio con que se pagó ("Cambio venta #128  -450.00").
     val changes by produceState(emptyList<Ticket.ChangeLine>(), id, refresh) { value = if (sale.giftPaid > 0) app.saleChangeLines(id) else emptyList() }
+    // Taller: las órdenes entregadas con esta venta (varias si se cobraron juntas, 85) y sus abonos para el ticket por equipo.
+    val saleRepairs = repairsOfSale(sale.id, items, repairs)
+    val saleDeposits = rememberDepositsOf(saleRepairs.takeIf { it.size >= 2 }.orEmpty())
     val ticket = if (showCreditNote && creditNote != null) Ticket.forSale(s, sale, items, ecf = creditNote, branch = app.repo.branchById(sale.branchId), units = app.weightUnits())
-        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
+        else Ticket.forSale(s, sale, items, repair = repairs.firstOrNull { it.saleId == sale.id }, repairs = saleRepairs, deposits = saleDeposits, ecf = ecf, branch = app.repo.branchById(sale.branchId), insurance = insurance, pays = pays, units = app.weightUnits(),
             area = app.repo.ticketArea(sale, items, s), station = app.repo.ticketStation(sale, s), credits = credits, envases = envases, points = points, changes = changes)
     val fresh = Time.now() - sale.createdAt < 120_000
     val voided = sale.status == SaleStatus.VOID
@@ -292,7 +295,8 @@ fun SaleDetailScreen(id: Long) {
                         Button(onClick = { reissue = true }, shape = RoundedCornerShape(12.dp)) { Text("Volver a emitir") }
                 }
             }
-            if (saleRepair != null) RepairSaleCard(sale, saleRepair)
+            if (saleRepairs.size >= 2) saleRepairs.forEach { RepairSaleCard(sale, it, together = saleRepairs.size) }
+            else if (saleRepair != null) RepairSaleCard(sale, saleRepair)
             SalePaysCard(sale, pays)
             SaleCreditCard(sale)
             SaleGiftCards(sale.id)

@@ -78,6 +78,9 @@ object OfflineQueue {
         is Op.SaveDelivery -> op.id != null
         // Vitrina Pedidos (81): aceptar, rechazar y la marca "en la app" esperan en la cola como "Empezar a preparar".
         is Op.AcceptShopOrder, is Op.RejectShopOrder, is Op.SetShopItems -> true
+        // Taller: entregar (uno o varios equipos juntos, 85) es una venta con su comprobante y mueve piezas: pide internet,
+        // como siempre. Si la conexión se corta a mitad, se reintenta con el mismo identificador y no se cobra dos veces.
+        is Op.DeliverRepair, is Op.DeliverRepairs -> false
         else -> false
     }
 
