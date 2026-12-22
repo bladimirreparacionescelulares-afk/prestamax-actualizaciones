@@ -22,6 +22,7 @@ import com.vitrinapos.net.SignupRequest
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.plus
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.net.URI
@@ -36,6 +37,8 @@ import kotlin.test.Test
  * Capturas reales del diseño nuevo de Vitrina Pedidos en Chromium (celular 412 px): Inicio con la oferta destacada, el
  * catálogo del negocio, la hoja de un producto, el carrito, confirmar, el seguimiento con la hora de llegada, Mis pedidos,
  * Mi cuenta y Buscar. Solo corre con PEDIDOSAPP_SHOTS_DIR (con PEDIDOSAPP_GUIA_DIR también saca las de la guía, a 1x).
+ * Después, las temporadas: Inicio, el catálogo con "Ver carrito", el carrito y el seguimiento sin temporada, en Navidad y
+ * en el Día de las Madres ("temporada-…"). Con PEDIDOSAPP_SOLO_TEMPORADA=1 saca solo esas.
  */
 class TiendaRedisenoShots {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
@@ -232,8 +235,43 @@ class TiendaRedisenoShots {
                     })().catch(e => { console.error(e); process.exit(1); });
                 """.trimIndent())
             }
-            fun run(outDir: File, scale: String) {
-                val pb = ProcessBuilder(listOf("node", script.path, base, outDir.path, token, java.util.Base64.getEncoder().encodeToString(meJson.toByteArray()), trackCode, scale, "rediseno-")).redirectErrorStream(true)
+            // Las temporadas: las cuatro vistas que se visten (la cuenta de María, con el carrito y el pedido en camino).
+            val seasonScript = File(dir, "capturar-temporada.cjs").apply {
+                writeText("""
+                    const { chromium } = require('playwright');
+                    (async () => {
+                      const [base, out, token, me64, track, scale, prefix] = process.argv.slice(2);
+                      const me = Buffer.from(me64, 'base64').toString('utf8');
+                      const b = await chromium.launch();
+                      const ctx = await b.newContext({ viewport: { width: 412, height: 892 }, deviceScaleFactor: +scale, locale: 'es-DO', serviceWorkers: 'block' });
+                      await ctx.addInitScript(([t, m]) => {
+                        localStorage.setItem('vp:noinstall', 'true');
+                        localStorage.setItem('vp:ses', JSON.stringify(t)); localStorage.setItem('vp:me', m);
+                      }, [token, me]);
+                      const p = await ctx.newPage();
+                      p.on('pageerror', e => console.log('error de la página:', e.message));
+                      const shot = async (name) => { await p.screenshot({ path: out + '/' + prefix + name + '.png' }); };
+                      // Sin cuenta (arriba va "Entrar").
+                      const guest = await (await b.newContext({ viewport: { width: 412, height: 892 }, deviceScaleFactor: +scale, locale: 'es-DO', serviceWorkers: 'block' })).newPage();
+                      await guest.goto(base + '/pedidos'); await guest.waitForTimeout(1200);
+                      await guest.screenshot({ path: out + '/' + prefix + '0-inicio-sin-cuenta.png' });
+                      await p.goto(base + '/pedidos'); await p.waitForTimeout(1800);
+                      await shot('1-inicio');
+                      await p.goto(base + '/t/super-la-esquina'); await p.waitForTimeout(1500);
+                      const add = async (n) => { await p.click('.pc:has-text("' + n + '") [data-a=add]'); await p.waitForTimeout(150); };
+                      await add('Aceite Crisol'); await add('Malta Morena'); await add('Arroz Selecto');
+                      await p.evaluate(() => window.scrollTo(0, 0)); await p.waitForTimeout(300);
+                      await shot('2-tienda');
+                      await p.click('.cartbar'); await p.waitForTimeout(1000);
+                      await shot('3-carrito');
+                      await p.goto(base + '/t/super-la-esquina/p/' + track); await p.waitForTimeout(1500);
+                      await shot('4-seguimiento');
+                      await b.close();
+                    })().catch(e => { console.error(e); process.exit(1); });
+                """.trimIndent())
+            }
+            fun run(outDir: File, scale: String, js: File = script, prefix: String = "rediseno-") {
+                val pb = ProcessBuilder(listOf("node", js.path, base, outDir.path, token, java.util.Base64.getEncoder().encodeToString(meJson.toByteArray()), trackCode, scale, prefix)).redirectErrorStream(true)
                 pb.environment()["NODE_PATH"] = System.getenv("NODE_PATH") ?: "/opt/node22/lib/node_modules"
                 pb.environment()["PLAYWRIGHT_BROWSERS_PATH"] = System.getenv("PLAYWRIGHT_BROWSERS_PATH") ?: "/opt/pw-browsers"
                 val pr = pb.start()
@@ -242,9 +280,21 @@ class TiendaRedisenoShots {
                 println(out)
                 check(pr.exitValue() == 0) { out }
             }
-            run(dir, "2")
-            if (guia != null) run(guia, "1")
-            script.delete()
+            if (System.getenv("PEDIDOSAPP_SOLO_TEMPORADA") == null) {
+                run(dir, "2")
+                if (guia != null) run(guia, "1")
+            }
+            // Sin temporada, en Navidad y en el Día de las Madres (solo para Vitrina Pedidos, desde hoy).
+            val today = com.vitrinapos.data.Seasons.today()
+            fun plus(n: Int) = today.plus(n, kotlinx.datetime.DateTimeUnit.DAY).toString()
+            run(dir, "2", seasonScript, "temporada-ninguna-")
+            val navidad = server.temporadas.save(null, SeasonSave("navidad", plus(0), plus(14), pos = false))
+            run(dir, "2", seasonScript, "temporada-navidad-")
+            if (guia != null) run(guia, "1", seasonScript, "temporada-navidad-")
+            server.temporadas.remove(navidad.id)
+            server.temporadas.save(null, SeasonSave("madres", plus(0), plus(5), pos = false))
+            run(dir, "2", seasonScript, "temporada-madres-")
+            script.delete(); seasonScript.delete()
         } finally {
             engine.stop(500, 1000)
             server.tenants.close(); server.control.close()

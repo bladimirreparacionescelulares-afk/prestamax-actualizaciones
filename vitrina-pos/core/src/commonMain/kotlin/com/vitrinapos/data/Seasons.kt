@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
  * Temporadas: diseños especiales que el dueño de Vitrina POS programa en su panel para fechas especiales (Navidad, Día
  * de las Madres…). Cada una tiene su fecha de inicio y de fin, y se quita sola al terminar el día de fin (hora de RD).
  * Aquí están las plantillas (colores y adornos), el calendario de fechas de RD y la regla de "está activa": lo usan el
- * servidor, la app (la caja de Vender) y, más adelante, Vitrina Pedidos.
+ * servidor, la app (la caja de Vender) y Vitrina Pedidos (`tienda/app.js` repite la regla de "está puesta" en el navegador).
  */
 object Seasons {
     /** Hora de República Dominicana (sin horario de verano: UTC−4). */

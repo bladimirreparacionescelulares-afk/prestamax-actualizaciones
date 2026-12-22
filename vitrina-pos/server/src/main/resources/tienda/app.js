@@ -8,6 +8,8 @@
 // y el fiao de los clientes vinculados.
 // El diseño nuevo: saludo y "Entregar en" arriba, la oferta destacada, categorías grandes, la hoja de cada producto, el
 // carrito con "Si algo se acabó", confirmar con pasos y tarjetas, el seguimiento con la hora de llegada y Mi cuenta con los puntos.
+// Temporadas: en las fechas que programa el dueño de Vitrina POS (Navidad, Día de las Madres…) se visten Inicio, la página del
+// negocio con "Ver carrito", el carrito y el seguimiento; se quitan solas al terminar (ver "Temporadas" más abajo).
 (function () {
   'use strict';
   var parts = location.pathname.split('/').filter(Boolean); // ["t", slug, ...] o ["pedidos"]
@@ -141,6 +143,158 @@
     if (inApp && a.getAttribute('href').indexOf('/pedidos') === 0) { e.preventDefault(); var h = a.getAttribute('href').replace('/pedidos', '') || '#'; if (location.hash === h || (h === '#' && !location.hash)) route(); else location.hash = h; window.scrollTo(0, 0); }
   });
 
+  // ---------- Temporadas (Navidad, Día de las Madres…) ----------
+  // El dueño de Vitrina POS las programa en su panel con fecha de inicio y de fin; aquí solo se ven si la temporada
+  // tiene "Vitrina Pedidos" marcado y está puesta (la misma regla de Seasons.kt: desde la medianoche de RD del día de
+  // inicio hasta la medianoche después del día de fin). Se pide a /v1/temporadas (se guarda 10 minutos en esta pestaña)
+  // y la página vuelve a mirar la hora de fin: se quita sola a su hora aunque la página se quede abierta. Los adornos van
+  // detrás o en una esquina, sin tapar la dirección, el buscador ni los textos. Las ofertas de cada negocio no se tocan.
+  var seasons = null, seasonSkew = 0, seasonAt = 0, seasonBusy = false, season = null, seasonKey = '', seasonTimer = null, curView = '';
+  var HEXC = /^#[0-9A-Fa-f]{6}$/;
+  function seasonNow() { return Date.now() + seasonSkew; }
+  function hexRgb(h) { var v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+  function mixHex(a, b, t) { var x = hexRgb(a), y = hexRgb(b); return '#' + x.map(function (c, i) { return ('0' + Math.round(c + (y[i] - c) * t).toString(16)).slice(-2); }).join(''); }
+  function lum(h) { return hexRgb(h).reduce(function (s, c, i) { c /= 255; c = c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); return s + c * [0.2126, 0.7152, 0.0722][i]; }, 0); }
+  function okSeason(s) { return s && s.pedidos && ['bg1', 'bg2', 'border', 'btn1', 'btn2'].every(function (k) { return HEXC.test(s[k] || ''); }); }
+  function loadSeasons() {
+    if (!seasons) { var c = sget('temporadas'); if (c && c.list) { seasons = c.list; seasonSkew = c.skew || 0; seasonAt = c.at || 0; } }
+    if (seasons) checkSeason();
+    var age = Date.now() - seasonAt;
+    if (seasonBusy || (seasons && age >= 0 && age < 600000)) return;
+    seasonBusy = true;
+    call('GET', '/v1/temporadas').then(function (r) {
+      seasonBusy = false;
+      seasons = (r.seasons || []).filter(okSeason);
+      seasonSkew = r.now ? r.now - Date.now() : 0;
+      if (Math.abs(seasonSkew) < 60000) seasonSkew = 0; // el reloj del celular está bien: se usa el suyo
+      seasonAt = Date.now();
+      sset('temporadas', { list: seasons, skew: seasonSkew, at: seasonAt });
+      checkSeason();
+    }, function () { seasonBusy = false; seasonAt = Date.now() - 480000; /* sin internet: se vuelve a intentar en 2 minutos */ });
+  }
+  /** ¿Cuál está puesta ahora? Si cambió (empezó, terminó o la cambiaron), viste o desviste la vista de una vez. */
+  function checkSeason() {
+    clearTimeout(seasonTimer);
+    var now = seasonNow(), list = seasons || [];
+    var act = list.filter(function (s) { return now >= s.start && now < s.end; })[0] || null;
+    var key = act ? JSON.stringify(act) : '';
+    if (key !== seasonKey) { seasonKey = key; season = act; decorate(curView); }
+    // La próxima hora en que algo cambia (el fin de la puesta o el inicio de la siguiente).
+    var next = Infinity;
+    list.forEach(function (s) { if (s.start > now) next = Math.min(next, s.start); if (s.end > now) next = Math.min(next, s.end); });
+    if (next < Infinity) seasonTimer = setTimeout(checkSeason, Math.max(1000, Math.min(next - now + 250, 3600000)));
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { checkSeason(); loadSeasons(); } });
+
+  /** Copitos, destellos o corazones muy suaves (siempre en el mismo lugar, sin moverse). */
+  function seasonParticles(s, n) {
+    var kind = s.particle, col = HEXC.test(s.particleColor || '') ? s.particleColor : '#FFFFFF';
+    if (kind !== 'snow' && kind !== 'sparks' && kind !== 'hearts') return '';
+    var ch = kind === 'snow' ? '✻' : kind === 'hearts' ? '♥' : '✦';
+    var op = kind === 'snow' ? 0.22 : kind === 'hearts' ? 0.25 : col.toUpperCase() === '#FFFFFF' ? 0.3 : 0.55;
+    var out = '';
+    for (var i = 0; i < n; i++) {
+      var r = function (k) { var v = Math.sin(i * 12.9898 + k * 78.233 + n) * 43758.5453; return v - Math.floor(v); };
+      out += '<text x="' + (r(1) * 100).toFixed(1) + '%" y="' + (4 + r(2) * 92).toFixed(1) + '%" font-size="' + Math.round(kind === 'snow' ? 6 + r(3) * 7 : 7 + r(3) * 6) + '" fill="' + col + '" opacity="' + op + '">' + ch + '</text>';
+    }
+    return '<svg class="ssn ssn-pt" aria-hidden="true">' + out + '</svg>';
+  }
+  /** La rama de pino con bolitas (Navidad). */
+  function seasonBranch(w, style) {
+    var twigs = '';
+    for (var i = 0; i < 11; i++) { var x = 148 - i * 10.5, y = 6 + i * 0.9; twigs += '<path d="M' + x + ' ' + y + ' l-7 -6 M' + x + ' ' + y + ' l-6 7 M' + x + ' ' + y + ' l-9 1" stroke="#3E8A4B" stroke-width="2.2" stroke-linecap="round"/>'; }
+    return '<svg class="ssn ssn-orn" aria-hidden="true" width="' + w + '" height="' + Math.round(w * 0.62) + '" viewBox="0 0 150 93" style="' + style + '">' +
+      '<path d="M150 6 C110 10 80 4 40 16" stroke="#2E6B3A" stroke-width="4" fill="none"/>' + twigs +
+      '<line x1="118" y1="8" x2="118" y2="40" stroke="#E9C46A" stroke-width="1"/><circle cx="118" cy="46" r="7" fill="#C1272D"/><circle cx="116" cy="44" r="2" fill="#fff" opacity=".6"/>' +
+      '<line x1="88" y1="9" x2="88" y2="28" stroke="#E9C46A" stroke-width="1"/><circle cx="88" cy="33" r="5.5" fill="#E9C46A"/><circle cx="86.5" cy="31.5" r="1.6" fill="#fff" opacity=".7"/>' +
+      '<line x1="62" y1="12" x2="62" y2="52" stroke="#E9C46A" stroke-width="1"/><circle cx="62" cy="58" r="6" fill="#C1272D"/><circle cx="60.5" cy="56.5" r="1.8" fill="#fff" opacity=".6"/></svg>';
+  }
+  var BOW = '<svg class="ssn ssn-bow" aria-hidden="true" width="34" height="26" viewBox="0 0 34 26"><path d="M17 13 C8 2 1 6 3 12 C5 18 12 16 17 13 Z" fill="#E9C46A"/><path d="M17 13 C26 2 33 6 31 12 C29 18 22 16 17 13 Z" fill="#E9C46A"/>' +
+    '<path d="M15 13 l-5 12 l4 -2 l3 3 Z M19 13 l5 12 l-4 -2 l-3 3 Z" fill="#D4A63E"/><circle cx="17" cy="13" r="3.2" fill="#C99A2E"/></svg>';
+  function seasonLights() {
+    var w = 372, c = ['#E63946', '#F4C542', '#2A9D8F', '#F4A261', '#5DADE2'];
+    var s = '<path d="M0 6 Q' + w / 8 + ' 18 ' + w / 4 + ' 6 T' + w / 2 + ' 6 T' + w * 3 / 4 + ' 6 T' + w + ' 6" stroke="#2b3a35" stroke-width="1.2" fill="none" opacity=".55"/>';
+    for (var i = 0; i < 14; i++) {
+      var x = 12 + i * (w - 24) / 13, y = 6 + (Math.sin((x / w) * Math.PI * 4) * -1 + 1) * 6;
+      s += '<ellipse cx="' + x.toFixed(1) + '" cy="' + (y + 5).toFixed(1) + '" rx="3.2" ry="4.6" fill="' + c[i % 5] + '"/><circle cx="' + x.toFixed(1) + '" cy="' + (y + 5).toFixed(1) + '" r="7" fill="' + c[i % 5] + '" opacity=".18"/>';
+    }
+    return '<svg class="ssn ssn-lights" aria-hidden="true" width="100%" height="24" viewBox="0 0 ' + w + ' 24" preserveAspectRatio="none">' + s + '</svg>';
+  }
+  /** El adorno de la esquina. [where]: "home" (arriba en Inicio), "shop" (la cabecera del negocio) o "hero" (el seguimiento). */
+  function seasonCorner(s, where) {
+    var pos = { home: 'top:calc(58px + env(safe-area-inset-top));right:16px', shop: 'right:18px;bottom:44px', hero: 'top:10px;right:12px' }[where];
+    // La rama sale de detrás del círculo de la cuenta (o de "Entrar") en Inicio, y debajo de los botones en la del negocio.
+    if (s.corner === 'branch') return seasonBranch(where === 'hero' ? 110 : where === 'home' ? 120 : 130,
+      where === 'shop' ? 'top:calc(52px + env(safe-area-inset-top));right:0' : where === 'home' ? 'top:env(safe-area-inset-top);right:' + (token ? 44 : 80) + 'px' : 'top:0;right:0');
+    if (s.corner === 'flag') return '<span class="ssn ssn-flag"></span>';
+    if (s.corner === 'badge') return '<span class="ssn ssn-orn ssn-badge" style="' + pos + '">OFERTAS</span>';
+    if (s.corner === 'image' && s.image && s.image.indexOf('/v1/temporadas/') === 0) return '<img class="ssn ssn-orn" alt="" src="' + esc(s.image) + '" style="' + pos + ';height:' + (where === 'shop' ? 52 : where === 'home' ? 40 : 32) + 'px">';
+    var e = s.emoji || s.icon;
+    return e ? '<span class="ssn ssn-orn" style="' + pos + ';font-size:' + (where === 'shop' ? 46 : where === 'home' ? 30 : 26) + 'px">' + esc(e) + '</span>' : '';
+  }
+  function seasonMsg(s) { return String(s.message || s.name || '').trim(); }
+  function seasonIcon(s) { return s.template === 'navidad' ? '🎄' : s.icon || s.emoji || '⭐'; }
+  function each(sel, f) { Array.prototype.forEach.call(document.querySelectorAll(sel), f); }
+  /** Cambia el texto y guarda el de siempre (vuelve al quitarse la temporada). */
+  function retext(el, t) { if (!el) return; if (!el.hasAttribute('data-plain')) el.setAttribute('data-plain', el.textContent); el.textContent = t; }
+  function undecorate() {
+    var b = document.body;
+    b.classList.remove('temporada'); b.removeAttribute('data-temporada');
+    each('.ssn', function (e) { e.remove(); });
+    each('.ssnd,.ssnc,.ssnb,.ssnp', function (e) { e.classList.remove('ssnd', 'ssnc', 'ssnb', 'ssnp'); });
+    each('[data-plain]', function (e) { e.textContent = e.getAttribute('data-plain'); e.removeAttribute('data-plain'); });
+  }
+  /** Viste la vista que se ve ([v]: "home", "shop", "cart" o "track"; "" = una sin adornos). Sin temporada, la deja como siempre. */
+  function decorate(v) {
+    undecorate();
+    var s = season; if (!s || !v) return;
+    var b = document.body, navidad = s.template === 'navidad';
+    b.classList.add('temporada'); b.setAttribute('data-temporada', s.template);
+    var acc2 = lum(s.border) < 0.7 ? s.border : s.btn1;
+    var vars = { '--ssn-bg': 'linear-gradient(135deg,' + s.bg1 + ',' + s.bg2 + ')', '--ssn-btn': 'linear-gradient(120deg,' + s.btn1 + ',' + s.btn2 + ')', '--ssn-acc': s.border, '--ssn-acc2': acc2,
+      '--ssn-ink': HEXC.test(s.buttonInk || '') ? s.buttonInk : '#FFFFFF', '--ssn-n': s.btn1, '--ssn-bg1': s.bg1, '--ssn-sh': s.btn2 + '55', '--ssn-line': s.border + '88',
+      '--ssn-soft': navidad ? 'linear-gradient(120deg,#FFF6E0,#FDEDEA)' : 'linear-gradient(120deg,' + mixHex(s.bg1, '#ffffff', 0.9) + ',' + mixHex(s.bg2, '#ffffff', 0.93) + ')',
+      '--ssn-softb': navidad ? '#F1D9A6' : mixHex(s.bg2, '#ffffff', 0.7) };
+    Object.keys(vars).forEach(function (k) { b.style.setProperty(k, vars[k]); });
+    var corner = s.corner === 'emoji' || s.corner === 'badge' || s.corner === 'image';
+    if (v === 'home') {
+      var h = app.querySelector('.homehd'); if (!h) return;
+      h.classList.add('ssnd'); if (corner) h.classList.add('ssnp');
+      h.insertAdjacentHTML('afterbegin', seasonParticles(s, 16) + seasonCorner(s, 'home'));
+      if (navidad) h.insertAdjacentHTML('afterend', '<div class="ssn ssn-gold"></div>');
+      // El saludo con el mensaje de la temporada ("Felices fiestas, María ✨"); si es largo, va debajo.
+      var msg = seasonMsg(s), first = me && me.name ? me.name.split(' ')[0] : '';
+      var short = msg.replace(/^¡\s*/, '').replace(/\s*!$/, '');
+      if (msg && short.length <= 24) retext(h.querySelector('.hello'), (first ? short + ', ' + first : msg) + ' ✨');
+      else if (msg) retext(h.querySelector('.hello + .mut'), msg);
+    } else if (v === 'shop') {
+      var sh = app.querySelector('.shead');
+      if (sh) { sh.classList.add('ssnd'); sh.insertAdjacentHTML('afterbegin', seasonParticles(s, 14) + seasonCorner(s, 'shop')); }
+      var bc = app.querySelector('.bizcard'); if (bc) bc.classList.add('ssnc');
+      decorateBar();
+    } else if (v === 'cart') {
+      var hd = app.querySelector('.hd'); if (!hd) return;
+      hd.insertAdjacentHTML('beforebegin', navidad ? seasonLights() : '<span class="ssn ssn-strip' + (s.corner === 'flag' ? ' ssn-flagbar' : '') + '"></span>');
+      hd.insertAdjacentHTML('afterend', '<div class="ssn ssn-hi"><span class="e">' + (navidad ? '🎁' : esc(seasonIcon(s))) + '</span><div><b>' + esc(seasonMsg(s)) + '</b> Gracias por comprar en tu barrio.</div></div>');
+      var cb = app.querySelector('.actbar .btn');
+      if (cb) { cb.classList.add('ssnb'); if (!cb.disabled) cb.insertAdjacentHTML('beforeend', '<span class="ssn"> ✨</span>'); }
+    } else if (v === 'track') {
+      var hero = app.querySelector('.hero2:not(.bad)');
+      if (hero) { hero.classList.add('ssnd'); hero.insertAdjacentHTML('afterbegin', seasonParticles(s, 14) + seasonCorner(s, 'hero')); }
+      var m = seasonMsg(s), foot = app.querySelector('.foot');
+      if (foot && m) foot.insertAdjacentHTML('beforebegin', '<div class="ssn mut sm center ssn-bye">' + esc(seasonIcon(s)) + ' ' +
+        (navidad && m === '¡Felices fiestas!' ? 'Vitrina Pedidos te desea una feliz Navidad' : /^¡/.test(m) ? 'Vitrina Pedidos te desea: ' + esc(m) : esc(m)) + '</div>');
+    }
+  }
+  /** El botón "Ver carrito" del color de la temporada (con el lazo dorado en Navidad). */
+  function decorateBar() {
+    var s = season, bar = app.querySelector('.cartbar'); if (!s || !bar || curView !== 'shop') return;
+    bar.classList.add('ssnb');
+    if (s.bow) bar.insertAdjacentHTML('afterbegin', BOW);
+  }
+  /** Pinta la vista recién dibujada (y la recuerda: si la temporada empieza o se quita con la página abierta, cambia sola). */
+  function dress(v) { curView = v; decorate(v); }
+
   // ---------- Carrito ----------
   function product(id) { if (!shop) return null; for (var i = 0; i < shop.products.length; i++) if (shop.products[i].id == id) return shop.products[i]; return null; }
   function items() { return Object.keys(cart).filter(function (id) { return cart[id] > 0; }).map(function (id) { return { productId: +id, qty: cart[id] }; }); }
@@ -167,6 +321,7 @@
     clearInterval(pollTimer); clearInterval(featTimer);
     closeSheet();
     lastErr = '';
+    curView = ''; undecorate(); loadSeasons();
     if (inApp) return appRoute();
     var view = parts[2] || '';
     if (view === 'p') return showStatus(parts[3] || '');
@@ -273,7 +428,7 @@
     app.innerHTML = shopHead() +
       '<label class="search">🔍<input id="q" type="search" placeholder="Buscar en ' + esc(s.name) + '…" value="' + esc(search) + '" autocomplete="off"></label>' +
       '<div class="tabs">' + tabs + '</div>' + promos + '<div class="grid" id="grid"></div>' + footer() + '<div id="bar"></div>';
-    renderGrid(); renderBar();
+    renderGrid(); renderBar(); dress('shop');
     document.getElementById('q').addEventListener('input', function (e) { search = e.target.value; renderGrid(); });
   }
   function renderGrid() {
@@ -285,6 +440,7 @@
     var b = document.getElementById('bar'); if (!b) return;
     var n = count();
     b.innerHTML = n ? '<button class="cartbar" data-a="go" data-h="#carrito"><span class="n">' + n + '</span><span>Ver carrito</span><span class="sp"></span><span>' + esc(whole(estimate())) + '</span><span>→</span></button>' : '';
+    decorateBar();
   }
   function footer() {
     var base = inApp ? '/pedidos#' : '/t/' + esc(slug) + '/';
@@ -389,6 +545,7 @@
       (shop.open ? 'Continuar · ' + esc(whole(q.total)) : esc(shop.openText)) + '</button></div>';
     var nt = document.getElementById('note'); if (nt) nt.addEventListener('input', function (e) { extra.note = e.target.value; });
     var z = document.getElementById('zone'); if (z) z.addEventListener('change', function (e) { form.zone = e.target.value; save('form', form); getQuote(true).then(renderCart); });
+    dress('cart');
   }
 
   // ---------- Confirmar ----------
@@ -596,6 +753,7 @@
       hero + courier + actsHtml + summary +
       (!s.done ? '<div class="mut sm center" style="margin-top:12px">Esta pantalla se actualiza sola.' + (token ? ' La encuentras en <a href="/pedidos#pedidos"><b>Mis pedidos</b></a>.' : ' Guárdala para ver cómo va.') + '</div>'
         : '<a class="btn" href="/t/' + esc(slug) + '">Hacer otro pedido</a>') + footer();
+    dress('track');
   }
 
   // ---------- Fase 3: el resultado de "Tarjeta ahora" (/t/<enlace>/pago/<clave>) ----------
@@ -795,14 +953,16 @@
     var top = token ? '<div class="top"><button class="deliver" data-a="pickaddr"><span class="l">Entregar en</span><span class="a">📍 ' + (addr ? esc(addr.label) + ' · ' + esc(addr.address) : 'Agrega tu dirección') + ' <span class="mut">⌄</span></span></button>' +
       '<span class="sp"></span><a class="av" href="/pedidos#cuenta" aria-label="Mi cuenta">' + esc(initials(me && me.name)) + '</a></div>'
       : '<div class="top"><div class="appicon" style="width:36px;height:36px;border-radius:11px;margin:0"><img alt="" src="/tienda-app/icon-192.png"></div><b style="font-size:16px">Vitrina Pedidos</b><span class="sp"></span><a class="btn sm" href="/pedidos#entrar">Entrar</a></div>';
-    app.innerHTML = top + '<h1 class="hello">' + (first ? greet() + ', ' + esc(first) : '¡Hola!') + ' 👋</h1><div class="mut">¿Qué te llevamos hoy?</div>' +
-      '<a class="search" href="/pedidos#buscar">🔍<span>Busca arroz, pollo, un negocio…</span></a><div id="feat"></div>' + catTiles() +
+    // Lo de arriba va en .homehd: en las temporadas se pone sobre el degradado de la fecha (sin temporada se ve igual).
+    app.innerHTML = '<div class="homehd">' + top + '<h1 class="hello">' + (first ? greet() + ', ' + esc(first) : '¡Hola!') + ' 👋</h1><div class="mut">¿Qué te llevamos hoy?</div>' +
+      '<a class="search" href="/pedidos#buscar">🔍<span>Busca arroz, pollo, un negocio…</span></a></div><div id="feat"></div>' + catTiles() +
       (me && !me.verified ? '<div class="banner warn"><span class="e">✉️</span><div>Confirma tu correo para pedir con tu cuenta. <a href="/pedidos#verificar">Escribir el código</a></div></div>' : '') +
       (token ? '<div id="home"></div>' : '<div id="mine"></div>') + '<div id="dirlist"></div>' + installCard() +
       (token ? '' : '<div class="card"><div class="ct">🏪 ¿Tu negocio no sale aquí?</div><p class="mut sm" style="margin:0">Pídele su enlace o su QR (en el mostrador, en su WhatsApp o en sus redes). Ábrelo y pide: el negocio queda aquí en Inicio para la próxima vez.</p></div>' +
         '<div class="card"><div class="ct">👤 Crea tu cuenta (gratis)</div><p class="mut sm" style="margin:0">Guarda tus direcciones y tus negocios favoritos, mira todos tus pedidos, repite uno con un toque y usa tus puntos.</p>' +
         '<div class="row2" style="margin-top:12px"><a class="btn" style="margin:0;padding:12px" href="/pedidos#crear">Crear cuenta</a><a class="btnl" href="/pedidos#entrar">Entrar</a></div></div>') +
       footer();
+    dress('home');
     loadDirectory();
     if (!token) {
       if (visited.length) cli('GET', '/negocios?enlaces=' + encodeURIComponent(visited.join(','))).then(function (list) {

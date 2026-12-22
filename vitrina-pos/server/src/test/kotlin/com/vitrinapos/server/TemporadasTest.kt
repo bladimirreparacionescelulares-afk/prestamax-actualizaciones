@@ -181,4 +181,95 @@ class TemporadasTest {
         assertFalse(a3.scheduled.single().hasImage); assertEquals("emoji", a3.scheduled.single().info.corner)
         assertEquals(HttpStatusCode.NotFound, c.get("/v1/temporadas/${s.id}/imagen").status)
     }
+    /**
+     * Vitrina Pedidos: la página pide /v1/temporadas y sin temporada (o con una que no es para Vitrina Pedidos) no sale
+     * ningún adorno; con Navidad puesta se viste Inicio, y al llegar la hora de fin se quita sola con la página abierta.
+     * La parte del navegador corre con Chromium y Playwright (si no están en el equipo, solo se revisa la página).
+     */
+    @Test
+    fun vitrinaPedidosSeVisteYSeQuitaSola() {
+        val js = javaClass.getResourceAsStream("/tienda/app.js")!!.readBytes().decodeToString()
+        assertContains(js, "call('GET', '/v1/temporadas')")
+        assertContains(js, "s.pedidos")
+        val env = mapOf("NODE_PATH" to (System.getenv("NODE_PATH") ?: "/opt/node22/lib/node_modules"),
+            "PLAYWRIGHT_BROWSERS_PATH" to (System.getenv("PLAYWRIGHT_BROWSERS_PATH") ?: "/opt/pw-browsers"))
+        fun node(vararg args: String): Pair<Int, String> {
+            val pb = ProcessBuilder(listOf("node") + args).redirectErrorStream(true)
+            pb.environment().putAll(env)
+            val pr = runCatching { pb.start() }.getOrElse { return -1 to (it.message ?: "") }
+            val out = pr.inputStream.bufferedReader().readText()
+            pr.waitFor()
+            return pr.exitValue() to out
+        }
+        if (node("-e", "require('playwright')").first != 0) { println("Sin Playwright: no se revisa en el navegador"); return }
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val engine = io.ktor.server.engine.embeddedServer(io.ktor.server.netty.Netty, port = port, host = "127.0.0.1") { vitrinaApi(server) }.start(false)
+        val script = Files.createTempFile("temporadas-pedidos", ".cjs").toFile()
+        try {
+            script.writeText("""
+                const { chromium } = require('playwright');
+                (async () => {
+                  const [base, mode, tpl] = process.argv.slice(2);
+                  const b = await chromium.launch();
+                  const fails = [];
+                  const check = (ok, msg) => { if (!ok) fails.push(msg); };
+                  const open = async (mock) => {
+                    const ctx = await b.newContext({ viewport: { width: 412, height: 892 }, serviceWorkers: 'block', locale: 'es-DO' });
+                    await ctx.addInitScript(() => localStorage.setItem('vp:noinstall', 'true'));
+                    const p = await ctx.newPage();
+                    const asked = [];
+                    p.on('request', r => { if (new URL(r.url()).pathname === '/v1/temporadas') asked.push(r.url()); });
+                    p.on('pageerror', e => fails.push('error de la página: ' + e.message));
+                    if (mock) await p.route('**/v1/temporadas', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(mock()) }));
+                    await p.goto(base + '/pedidos'); await p.waitForTimeout(1200);
+                    return { p, asked };
+                  };
+                  const dressed = (p) => p.evaluate(() => ({ n: document.querySelectorAll('.ssn,.ssnd').length, on: document.body.classList.contains('temporada'),
+                    hello: (document.querySelector('.hello') || {}).textContent || '' }));
+                  const t = JSON.parse(tpl);
+                  if (mode === 'ninguna') {
+                    let { p, asked } = await open(null);
+                    check(asked.length >= 1, 'la página no pidió /v1/temporadas');
+                    let d = await dressed(p);
+                    check(d.n === 0 && !d.on, 'sin temporada no debe haber adornos: ' + JSON.stringify(d));
+                    // Puesta, pero solo para la caja: tampoco.
+                    ({ p } = await open(() => ({ now: Date.now(), seasons: [Object.assign({}, t, { pedidos: false, start: Date.now() - 60000, end: Date.now() + 3600000 })] })));
+                    d = await dressed(p);
+                    check(d.n === 0 && !d.on, 'una temporada solo para la caja no viste Vitrina Pedidos: ' + JSON.stringify(d));
+                    // Para Vitrina Pedidos pero todavía no empieza: tampoco.
+                    ({ p } = await open(() => ({ now: Date.now(), seasons: [Object.assign({}, t, { start: Date.now() + 3600000, end: Date.now() + 7200000 })] })));
+                    d = await dressed(p);
+                    check(d.n === 0 && !d.on, 'una temporada que no ha empezado no viste nada: ' + JSON.stringify(d));
+                  } else {
+                    // La de verdad (Navidad puesta en la nube): Inicio se viste y saluda con el mensaje.
+                    let { p } = await open(null);
+                    let d = await dressed(p);
+                    check(d.n > 0 && d.on, 'con Navidad puesta, Inicio se viste: ' + JSON.stringify(d));
+                    check(d.hello.indexOf('Felices fiestas') >= 0, 'el saludo lleva el mensaje: ' + d.hello);
+                    // Termina en 2.5 segundos: con la página abierta se quita sola y el saludo vuelve a ser el de siempre.
+                    const end = Date.now() + 2500;
+                    ({ p } = await open(() => ({ now: Date.now(), seasons: [Object.assign({}, t, { start: Date.now() - 60000, end: end })] })));
+                    d = await dressed(p);
+                    check(d.n > 0 && d.on, 'puesta hasta dentro de un momento: se ve: ' + JSON.stringify(d));
+                    await p.waitForTimeout(Math.max(0, end - Date.now()) + 1200);
+                    d = await dressed(p);
+                    check(d.n === 0 && !d.on && d.hello.indexOf('Felices fiestas') < 0, 'al llegar la hora de fin se quita sola: ' + JSON.stringify(d));
+                  }
+                  await b.close();
+                  console.log(fails.length ? 'FALLA: ' + fails.join(' | ') : 'OK');
+                  process.exit(fails.length ? 1 : 0);
+                })().catch(e => { console.error(e); process.exit(1); });
+            """.trimIndent())
+            val base = "http://127.0.0.1:$port"
+            val tpl = json.encodeToString(com.vitrinapos.data.SeasonInfo.serializer(), Seasons.resolve(7, "navidad", today, today.plus(10, DateTimeUnit.DAY)))
+            val (code1, out1) = node(script.path, base, "ninguna", tpl)
+            assertEquals(0, code1, out1)
+            server.temporadas.save(null, SeasonSave("navidad", day(0), day(10), pos = false))
+            val (code2, out2) = node(script.path, base, "navidad", tpl)
+            assertEquals(0, code2, out2)
+        } finally {
+            script.delete()
+            engine.stop(200, 500)
+        }
+    }
 }

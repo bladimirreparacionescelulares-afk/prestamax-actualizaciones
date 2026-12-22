@@ -317,3 +317,44 @@ hr{border:0;border-top:1px dashed var(--line);margin:10px 0}
 .payres.no{background:var(--rs)}.payres.no .ring{background:var(--r)}
 .payres.wait{background:var(--ys)}.payres.wait .ring{background:#a86400}
 .payres.ok{background:var(--gs)}
+
+/* ---------- Temporadas (Navidad, Día de las Madres…: las programa el dueño de Vitrina POS y se quitan solas) ----------
+   Los colores llegan en variables (--ssn-…) desde app.js. Los adornos (.ssn) no reciben toques y van detrás del texto o en
+   una esquina: no tapan la dirección, el buscador ni los botones. No se mueven (nada que molestar con "reducir movimiento"). */
+.ssn{pointer-events:none}
+.ssn-pt{position:absolute;inset:0;width:100%;height:100%;z-index:0;overflow:hidden}
+.ssn-orn{position:absolute;z-index:0;line-height:1}
+.ssn-badge{background:#E2B54E;color:#111;font-weight:900;font-size:10.5px;padding:3px 8px;border-radius:6px;letter-spacing:.08em}
+.ssn-flag,.ssn-flagbar{background:linear-gradient(90deg,#002D62 0 33%,#fff 33% 66%,#CE1126 66%)}
+.ssn-flag{position:absolute;left:0;right:0;top:0;height:5px;z-index:0}
+/* Inicio: la dirección, el saludo y el buscador sobre el degradado de la fecha. */
+.homehd.ssnd{background:var(--ssn-bg);color:#fff;margin:0 -16px;padding:0 16px 16px;position:relative;overflow:hidden}
+.homehd.ssnd>*:not(.ssn){position:relative;z-index:1}
+.homehd.ssnd .deliver,.homehd.ssnd .deliver .a,.homehd.ssnd .deliver .mut,.homehd.ssnd .hello,.homehd.ssnd .top b{color:#fff}
+.homehd.ssnd .deliver .l{color:#ffffffd9}
+.homehd.ssnd .hello+.mut{color:#ffffffe6}
+.homehd.ssnd .av{background:#fff;color:var(--ssn-bg1);box-shadow:0 2px 8px #0000002e}
+.homehd.ssnd .search{box-shadow:0 4px 14px #0000001f}
+.homehd.ssnp .hello{padding-right:46px}
+.ssn-gold{height:2px;margin:0 -16px;background:linear-gradient(90deg,transparent,#E9C46A,transparent)}
+/* La página del negocio: la cabecera, el borde de arriba de su tarjeta y "Ver carrito". */
+.shead.ssnd{background:var(--ssn-bg);overflow:hidden}
+.shead.ssnd .bar{z-index:1}
+.shead.ssnd .em{display:none}
+.bizcard.ssnc{border-top:3px solid var(--ssn-acc2)}
+.cartbar.ssnb{background:var(--ssn-btn);color:var(--ssn-ink);box-shadow:0 10px 24px var(--ssn-sh);border:1px solid var(--ssn-line)}
+.cartbar.ssnb .n{color:var(--ssn-n)}
+.ssn-bow{position:absolute;top:-12px;left:50%;transform:translateX(-50%)}
+/* El carrito: las lucecitas (o una tirita de los colores) arriba, el saludo y "Continuar". */
+.ssn-lights{display:block;margin:env(safe-area-inset-top) -16px 0;width:calc(100% + 32px)}
+.ssn-lights+.hd{padding-top:6px}
+.ssn-strip{display:block;height:5px;margin:0 -16px;background:var(--ssn-bg)}
+.ssn-strip.ssn-flagbar{background:linear-gradient(90deg,#002D62 0 33%,#fff 33% 66%,#CE1126 66%)}
+.ssn-hi{display:flex;gap:10px;align-items:center;margin-top:12px;background:var(--ssn-soft);border:1px solid var(--ssn-softb);border-radius:16px;padding:11px 12px;font-size:13px;line-height:1.35}
+.ssn-hi .e{font-size:22px;line-height:1}
+.btn.ssnb:not(:disabled){background:var(--ssn-btn);color:var(--ssn-ink)}
+/* El seguimiento: el cuadro de arriba con su degradado y la barra de pasos del color de la fecha. */
+.hero2.ssnd{background:var(--ssn-bg);position:relative;overflow:hidden}
+.hero2.ssnd>*:not(.ssn){position:relative;z-index:1}
+.hero2.ssnd .prog i.on{background:var(--ssn-acc)}
+.ssn-bye{margin-top:14px}
