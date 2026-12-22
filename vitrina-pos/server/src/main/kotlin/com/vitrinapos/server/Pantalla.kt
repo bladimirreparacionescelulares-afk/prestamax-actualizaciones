@@ -11,6 +11,7 @@ import com.vitrinapos.data.RepairLink
 import com.vitrinapos.data.RepairPublicOut
 import com.vitrinapos.data.RepairStatus
 import com.vitrinapos.data.repairCode
+import com.vitrinapos.data.photoList
 import com.vitrinapos.data.StatusKind
 import com.vitrinapos.data.parseRepairCode
 import com.vitrinapos.data.Permission
@@ -576,9 +577,24 @@ class PantallaTv(private val s: VitrinaServer) {
         val wa = whatsappNumber(st.phone, st.whatsappCountry).orEmpty()
         val mapLink = com.vitrinapos.data.Shop.config(st).mapLink
         val map = if (mapLink.isBlank() && st.address.isBlank()) "" else com.vitrinapos.data.Delivery.mapUrl(st.address, "", mapLink)
+        // El logo del negocio y la primera foto del equipo: se piden por la misma orden (/foto/…), nunca otra foto.
+        // ?t= cambia si cambia el archivo (así se ve el logo nuevo sin esperar).
+        val photoBase = "/v1/equipo-orden/$id/$order/foto/"
+        fun url(f: File) = photoBase + f.name + "?t=" + f.lastModified()
+        val logo = st.logoPath?.let { repo.imageFile(it) }?.let(::url).orEmpty()
+        val photo = r.photoList.firstNotNullOfOrNull { repo.imageFile(it) }?.let(::url).orEmpty()
         val out = RepairPublicOut(name, device.take(60), repairCode(r.number), label, step, kind.name, eta, "${dayText(r.updatedAt)}, ${Time.time(r.updatedAt)}",
-            RepairLink.stepLabel(step, def), history, type, digits, wa, map.take(500))
+            RepairLink.stepLabel(step, def), history, type, digits, wa, map.take(500), logo, photo, r.deviceType)
         return out.copy(version = Secure.sha256(Json.encodeToString(RepairPublicOut.serializer(), out)).take(16))
+    }
+
+    /** El logo del negocio o la primera foto del equipo de esta orden (las que dice [repairOrder]); ninguna otra. */
+    fun repairPhoto(call: ApplicationCall, id: String, order: String, name: String): File {
+        val out = repairOrder(call, id, order, count = false)
+        val allowed = listOf(out.logo, out.photo).filter { it.isNotBlank() }.map { it.substringAfterLast('/').substringBefore('?') }
+        if (name !in allowed) throw ApiError(HttpStatusCode.NotFound, "No existe")
+        val biz = RepairLink.parse("equipo/$id/$order")?.biz ?: throw ApiError(HttpStatusCode.NotFound, "No existe")
+        return s.tenants.repo(biz).imageFile(name) ?: throw ApiError(HttpStatusCode.NotFound, "No existe")
     }
 
     private fun dayText(ms: Long): String {
@@ -741,6 +757,12 @@ fun Route.pantallaApi(s: VitrinaServer, tv: PantallaTv) {
         val q = call.request.queryParameters
         call.respond(tv.repairOrderWait(call, call.parameters["id"].orEmpty().take(40), call.parameters["orden"].orEmpty().take(40),
             q["v"].orEmpty().take(32), q["esperar"] == "1"))
+    }
+    get("/equipo-orden/{id}/{orden}/foto/{nombre}") {
+        val f = tv.repairPhoto(call, call.parameters["id"].orEmpty().take(40), call.parameters["orden"].orEmpty().take(40), call.parameters["nombre"].orEmpty().take(120))
+        call.response.headers.append("Cache-Control", "private, max-age=86400")
+        call.response.headers.append("X-Content-Type-Options", "nosniff")
+        call.respondFile(f)
     }
     get("/tv/{negocio}/datos") {
         call.response.headers.append("Cache-Control", "no-store")

@@ -700,4 +700,44 @@ class PantallaTest {
         assertFalse(lim.full("x")); repeat(3) { assertTrue(lim.allow("x")) }
         assertTrue(lim.full("x")); assertFalse(lim.allow("x")); assertFalse(lim.full("y"))
     }
+
+    @Test
+    fun enlaceDeLaOrdenConLogoYFotoDelEquipo() = testApplication {
+        val c = api()
+        val s = c.business("fotos@celulares.com", "Bladi Tech Celular", "PHONES")
+        val repo = server.tenants.repo(s.biz)
+        val rid = repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Juan", brand = "Lenovo", model = "Tab K10",
+            deviceType = com.vitrinapos.data.DeviceTypes.TABLET, problem = "No enciende"), "Efectivo", "Caja 1", null, "Dueño")).toString().toLong()
+        repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Ana", brand = "Samsung", model = "A54", problem = "No carga"), "Efectivo", "Caja 1", null, "Dueño"))
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/taller/enlace", mapOf<String, String>(), s.token, s.user).status)
+        val key = repo.currentSettings().repairKey
+        val (id, order) = RepairLink.path(s.biz, key, 1).removePrefix("/equipo/").split('/')
+        suspend fun out() = json.decodeFromString(RepairPublicOut.serializer(), c.get("/v1/equipo-orden/$id/$order") { header("X-Forwarded-For", "10.6.6.6") }.bodyAsText())
+
+        // Sin logo ni fotos: la llave arriba y el dibujito de su tipo (tablet).
+        out().let { assertEquals("", it.logo); assertEquals("", it.photo); assertEquals(com.vitrinapos.data.DeviceTypes.TABLET, it.deviceKind) }
+
+        // Con logo del negocio y fotos del equipo: el logo y la PRIMERA foto, por la misma orden.
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+        listOf("logo_neg.png", "rep_a.jpg", "rep_b.jpg", "otra_foto.jpg").forEach { java.io.File(repo.imagesDir, it).apply { parentFile.mkdirs() }.writeBytes(png) }
+        repo.applyLocal(Op.SaveSettings(mapOf("logoPath" to "logo_neg.png")))
+        repo.applyLocal(Op.SetRepairPhotos(rid, "rep_a.jpg,rep_b.jpg", "Dueño"))
+        val o = out()
+        assertTrue(o.logo.startsWith("/v1/equipo-orden/$id/$order/foto/logo_neg.png?t="), o.logo)
+        assertTrue(o.photo.startsWith("/v1/equipo-orden/$id/$order/foto/rep_a.jpg?t="), o.photo)
+        listOf(o.logo, o.photo).forEach { u ->
+            val r = c.get(u) { header("X-Forwarded-For", "10.6.6.6") }
+            assertEquals(HttpStatusCode.OK, r.status, u)
+            assertTrue(png.contentEquals(r.readRawBytes()))
+        }
+        // Ninguna otra foto: ni la segunda de la orden, ni otra del negocio, ni rutas raras.
+        listOf("rep_b.jpg", "otra_foto.jpg", "..%2Flogo_neg.png").forEach { n ->
+            assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo-orden/$id/$order/foto/$n") { header("X-Forwarded-For", "10.6.6.6") }.status, n)
+        }
+        // Con un enlace de otra orden (otra firma) no se da la foto.
+        val (_, order2) = RepairLink.path(s.biz, key, 2).removePrefix("/equipo/").split('/')
+        assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo-orden/$id/$order2/foto/rep_a.jpg") { header("X-Forwarded-For", "10.6.6.6") }.status)
+        // La página tiene dónde ponerlos.
+        assertTrue("id=\"logo\"" in c.get(RepairLink.path(s.biz, key, 1)).bodyAsText())
+    }
 }

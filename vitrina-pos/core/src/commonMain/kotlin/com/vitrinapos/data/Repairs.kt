@@ -548,6 +548,12 @@ data class RepairPublicOut(
     val whatsapp: String = "",
     /** "Cómo llegar": el enlace de Google Maps del negocio o su dirección en Google Maps; vacío = sin botón. */
     val mapUrl: String = "",
+    /** El logo del negocio (dirección de la foto, solo para esta orden); vacío = el dibujito de la llave. */
+    val logo: String = "",
+    /** La primera foto del equipo que se tomó en el taller; vacía = el dibujito de su tipo ([deviceKind]). */
+    val photo: String = "",
+    /** El tipo guardado (TELEFONO, TABLET, LAPTOP, PC, OTRO): el dibujito cuando no hay foto. */
+    val deviceKind: String = "",
     /**
      * Huella de todo lo de arriba: la página la manda de vuelta y el servidor espera (hasta 25 s) a que cambie
      * para contestar, así el cliente ve el cambio de estado al momento sin preguntar cada rato.

@@ -26,6 +26,49 @@
     no: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5v.01"/>',
     entregado: '<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>'
   };
+  // El dibujito del tipo de equipo (el que se eligió al recibirlo en el taller), cuando no hay foto.
+  var EQUIPO = {
+    TELEFONO: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    TABLET: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    LAPTOP: '<rect x="4.5" y="5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19l-1.5-4h-16z"/>',
+    PC: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>',
+    OTRO: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>'
+  };
+  var LLAVE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + EQUIPO.OTRO + "</svg>";
+  var puesto = { logo: null, dev: null };
+  function imagen(src, alt) { var i = document.createElement("img"); i.src = src; i.alt = alt; i.decoding = "async"; return i; }
+  /** El logo del negocio arriba (o la llave si no tiene) y la foto del equipo (o el dibujito de su tipo). Solo si cambió. */
+  function fotos(r) {
+    var l = $("logo"), d = $("dev");
+    if (puesto.logo !== (r.logo || "")) {
+      puesto.logo = r.logo || "";
+      if (puesto.logo) {
+        var li = imagen(puesto.logo, r.business || "Logo");
+        li.onerror = function () { l.className = "logo"; l.innerHTML = LLAVE; };
+        l.className = "logo img"; l.innerHTML = ""; l.appendChild(li);
+      } else { l.className = "logo"; l.innerHTML = LLAVE; }
+    }
+    var tipo = EQUIPO[r.deviceKind] ? r.deviceKind : "TELEFONO";
+    var clave = (r.photo || "") + "|" + tipo;
+    if (puesto.dev === clave) return;
+    puesto.dev = clave;
+    var dibujo = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + EQUIPO[tipo] + "</svg>";
+    if (r.photo) {
+      var di = imagen(r.photo, "Foto de tu equipo");
+      di.onerror = function () { d.className = "dev"; d.innerHTML = dibujo; d.onclick = null; };
+      d.className = "dev foto"; d.innerHTML = ""; d.appendChild(di);
+      d.onclick = function () { verFoto(r.photo); };
+    } else { d.className = "dev"; d.innerHTML = dibujo; d.onclick = null; }
+  }
+  /** La foto del equipo en grande (se cierra tocando cualquier parte). */
+  function verFoto(src) {
+    var v = document.createElement("div");
+    v.className = "verfoto"; v.setAttribute("role", "dialog"); v.setAttribute("aria-label", "Foto de tu equipo");
+    v.appendChild(imagen(src, "Foto de tu equipo"));
+    v.onclick = function () { v.remove(); };
+    document.body.appendChild(v);
+  }
+
   function icono(nombre) {
     return '<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="' + (nombre === "listo" ? 2.6 : 2) +
       '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + SVG[nombre] + "</svg>";
@@ -119,6 +162,7 @@
     $("titulo").textContent = h[0];
     $("frase").textContent = h[1];
     $("ico").innerHTML = icono(h[2]);
+    fotos(r);
     $("equipo").textContent = r.device;
     $("tipo").textContent = r.deviceType || "";
     $("tipo").hidden = !r.deviceType;
