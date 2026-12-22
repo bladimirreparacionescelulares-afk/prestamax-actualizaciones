@@ -59,7 +59,7 @@ class TiendaShots {
             repo.applyLocal(Op.SaveSettings(mapOf("bookingSlug" to "super-la-esquina", "shopConfig" to Shop.encode(c), "modDelivery" to "true", "phone" to "809-555-0100",
                 "deliveryZones" to Delivery.encodeZones(listOf(DeliveryZone("Los Mina", 10_000), DeliveryZone("Villa Duarte", 10_000), DeliveryZone("Alma Rosa", 20_000))))))
             server.control.setBookingSlug("super-la-esquina", creds.businessId)
-            val base = "http://127.0.0.1:$port/t/super-la-esquina"
+            val base = "http://127.0.0.1:$port/pedidos/t/super-la-esquina"
             val script = File(dir, "capturar.cjs").apply {
                 writeText("""
                     const { chromium } = require('playwright');

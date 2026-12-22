@@ -188,7 +188,7 @@ class TiendaRedisenoShots {
                       await p.fill('#bq', 'arroz'); await p.waitForTimeout(1300);
                       await shot(p, '9-buscar');
                       // 2 · El catálogo.
-                      await p.goto(base + '/t/super-la-esquina'); await p.waitForTimeout(1500);
+                      await p.goto(base + '/pedidos/t/super-la-esquina'); await p.waitForTimeout(1500);
                       const add = async (n) => { await p.click('.pc:has-text("' + n + '") [data-a=add]'); await p.waitForTimeout(150); };
                       const plus = async (n) => { await p.click('.pc:has-text("' + n + '") [data-a=plus]'); await p.waitForTimeout(150); };
                       await add('Aceite Crisol'); await add('Malta Morena'); await plus('Malta Morena'); await plus('Malta Morena');
@@ -211,13 +211,13 @@ class TiendaRedisenoShots {
                       // Tarjeta ahora (sin lo que se pesa) y los puntos.
                       await p.evaluate(() => { const c = JSON.parse(localStorage.getItem('vp.super-la-esquina.cart')); Object.keys(c).forEach(k => { if (c[k] % 1 || c[k] === 4) delete c[k]; }); localStorage.setItem('vp.super-la-esquina.cart', JSON.stringify(c)); });
                       await p.goto(base + '/pedidos'); await p.waitForTimeout(500);
-                      await p.goto(base + '/t/super-la-esquina#pagar'); await p.waitForTimeout(1300);
+                      await p.goto(base + '/pedidos/t/super-la-esquina#pagar'); await p.waitForTimeout(1300);
                       await p.click('[data-a=pay][data-v=TARJETA_APP]'); await p.waitForTimeout(400);
                       await p.click('[data-a=pts]'); await p.waitForTimeout(400);
                       await p.evaluate(() => window.scrollTo(0, 360)); await p.waitForTimeout(200);
                       await shot(p, '5b-tarjeta-y-puntos');
                       // 6 · El seguimiento.
-                      await p.goto(base + '/t/super-la-esquina/p/' + track); await p.waitForTimeout(1500);
+                      await p.goto(base + '/pedidos/t/super-la-esquina/p/' + track); await p.waitForTimeout(1500);
                       await shot(p, '6-seguimiento');
                       await p.click('.osum summary'); await p.waitForTimeout(300);
                       await shot(p, '6-seguimiento-completo', true);
@@ -229,7 +229,7 @@ class TiendaRedisenoShots {
                       await shot(p, '8-cuenta');
                       // La computadora (columna al centro).
                       const wide = await (await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, locale: 'es-DO', serviceWorkers: 'block' })).newPage();
-                      await wide.goto(base + '/t/super-la-esquina'); await wide.waitForTimeout(1300);
+                      await wide.goto(base + '/pedidos/t/super-la-esquina'); await wide.waitForTimeout(1300);
                       await wide.screenshot({ path: out + '/' + prefix + '10-computadora.png' });
                       await b.close();
                     })().catch(e => { console.error(e); process.exit(1); });
@@ -257,14 +257,14 @@ class TiendaRedisenoShots {
                       await guest.screenshot({ path: out + '/' + prefix + '0-inicio-sin-cuenta.png' });
                       await p.goto(base + '/pedidos'); await p.waitForTimeout(1800);
                       await shot('1-inicio');
-                      await p.goto(base + '/t/super-la-esquina'); await p.waitForTimeout(1500);
+                      await p.goto(base + '/pedidos/t/super-la-esquina'); await p.waitForTimeout(1500);
                       const add = async (n) => { await p.click('.pc:has-text("' + n + '") [data-a=add]'); await p.waitForTimeout(150); };
                       await add('Aceite Crisol'); await add('Malta Morena'); await add('Arroz Selecto');
                       await p.evaluate(() => window.scrollTo(0, 0)); await p.waitForTimeout(300);
                       await shot('2-tienda');
                       await p.click('.cartbar'); await p.waitForTimeout(1000);
                       await shot('3-carrito');
-                      await p.goto(base + '/t/super-la-esquina/p/' + track); await p.waitForTimeout(1500);
+                      await p.goto(base + '/pedidos/t/super-la-esquina/p/' + track); await p.waitForTimeout(1500);
                       await shot('4-seguimiento');
                       await b.close();
                     })().catch(e => { console.error(e); process.exit(1); });

@@ -125,12 +125,26 @@ class TiendaTest {
         assertEquals(HttpStatusCode.OK, saved.status, saved.bodyAsText())
 
         // La página y sus datos (sin los servicios).
-        val page = c.get("/t/super-la-esquina")
+        // La página vive dentro de /pedidos (el alcance de la app instalada).
+        val page = c.get("/pedidos/t/super-la-esquina")
         assertEquals(HttpStatusCode.OK, page.status)
         assertTrue("/tienda-app/app.js" in page.bodyAsText() && page.headers["Content-Security-Policy"]!!.contains("script-src 'self'"))
-        assertEquals(HttpStatusCode.OK, c.get("/t/super-la-esquina/p/ABCDEFGHJK").status)
+        for (sub in listOf("/", "/p/ABCDEFGHJK", "/pago/ABCDEFGHJK", "/privacidad", "/terminos", "/ayuda"))
+            assertEquals(HttpStatusCode.OK, c.get("/pedidos/t/super-la-esquina$sub").status, sub)
         assertEquals(HttpStatusCode.OK, c.get("/tienda-app/app.js").status)
-        assertTrue(c.get("/t/super-la-esquina/manifest.webmanifest").bodyAsText().contains("\"start_url\":\"/t/super-la-esquina\""))
+        assertTrue(c.get("/pedidos/t/super-la-esquina/manifest.webmanifest").bodyAsText().contains("\"start_url\":\"/pedidos/t/super-la-esquina\""))
+        assertTrue(c.get("/t/super-la-esquina/manifest.webmanifest").bodyAsText().contains("\"scope\":\"/pedidos/t/super-la-esquina\""))
+        // El enlace corto de siempre (WhatsApp, el QR impreso) y los enlaces viejos del seguimiento y del pago siguen sirviendo:
+        // llevan a la misma dirección dentro de /pedidos (con lo que traen después del "?").
+        val raw = createClient { followRedirects = false }
+        for ((old, new) in listOf("/t/super-la-esquina" to "/pedidos/t/super-la-esquina", "/t/super-la-esquina/" to "/pedidos/t/super-la-esquina/",
+            "/t/super-la-esquina?q=arroz" to "/pedidos/t/super-la-esquina?q=arroz", "/t/super-la-esquina/p/ABCDEFGHJK" to "/pedidos/t/super-la-esquina/p/ABCDEFGHJK",
+            "/t/super-la-esquina/pago/ABCDEFGHJK?r=ok" to "/pedidos/t/super-la-esquina/pago/ABCDEFGHJK?r=ok", "/t/super-la-esquina/privacidad" to "/pedidos/t/super-la-esquina/privacidad",
+            "/t/super-la-esquina/terminos" to "/pedidos/t/super-la-esquina/terminos", "/t/super-la-esquina/ayuda" to "/pedidos/t/super-la-esquina/ayuda")) {
+            val r = raw.get(old)
+            assertEquals(HttpStatusCode.Found, r.status, old); assertEquals(new, r.headers["Location"], old)
+        }
+        assertEquals(HttpStatusCode.OK, c.get("/t/super-la-esquina/p/ABCDEFGHJK").status)
         val info: PubShop = c.get("/v1/tienda/super-la-esquina/datos").body()
         assertEquals("Súper La Esquina", info.name)
         assertTrue(info.open)
@@ -164,7 +178,7 @@ class TiendaTest {
         val r1 = c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "809-555-0142", tok), ip = "10.0.0.4")
         assertEquals(HttpStatusCode.OK, r1.status, r1.bodyAsText())
         val placed: PubShopPlaced = r1.body()
-        assertEquals("/t/super-la-esquina/p/${placed.code}", placed.path)
+        assertEquals("/pedidos/t/super-la-esquina/p/${placed.code}", placed.path)
         val repo = server.tenants.repo(s.biz)
         val o = repo.shopOrderByCode(placed.code)!!
         val d = repo.db.deliveryQueries.byId(o.deliveryId).executeAsOne()

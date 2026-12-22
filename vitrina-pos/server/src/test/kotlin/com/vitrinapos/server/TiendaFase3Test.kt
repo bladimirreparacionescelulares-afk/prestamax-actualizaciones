@@ -207,22 +207,24 @@ class TiendaFase3Test {
         val o1 = payOrder(page1.bodyAsText(), placed.code)
         val no = c.submitForm("/v1/pago/t.${placed.code}/$o1/practica", parameters { append("r", "no") })
         assertEquals(HttpStatusCode.Found, no.status)
-        assertEquals("/t/super-la-esquina/pago/${placed.code}?r=no", no.headers["Location"])
-        assertEquals(HttpStatusCode.OK, c.getAs("/t/super-la-esquina/pago/${placed.code}").status)
+        assertEquals("/pedidos/t/super-la-esquina/pago/${placed.code}?r=no", no.headers["Location"])
+        assertEquals(HttpStatusCode.OK, c.getAs("/pedidos/t/super-la-esquina/pago/${placed.code}").status)
+        // El regreso de un pago empezado antes de la actualización (…/t/…/pago/…) lleva a la dirección nueva.
+        assertEquals("/pedidos/t/super-la-esquina/pago/${placed.code}?r=no", c.getAs("/t/super-la-esquina/pago/${placed.code}?r=no").headers["Location"])
         val st1: PubShopPay = c.getAs("/v1/tienda/super-la-esquina/pago/${placed.code}").body()
         assertEquals("pendiente", st1.state); assertEquals("El banco no aprobó el pago", st1.title); assertTrue(st1.canRetry); assertEquals(128_000, st1.amount)
         assertNull(repo.shopOrderByCode(placed.code))
         // Otro intento, aprobado: entra Nuevo y pagado con tarjeta.
         val o2 = payOrder(c.getAs(placed.path).bodyAsText(), placed.code)
         val ok = c.submitForm("/v1/pago/t.${placed.code}/$o2/practica", parameters { append("r", "ok") })
-        assertEquals("/t/super-la-esquina/pago/${placed.code}?r=ok", ok.headers["Location"])
+        assertEquals("/pedidos/t/super-la-esquina/pago/${placed.code}?r=ok", ok.headers["Location"])
         val o = repo.shopOrderByCode(placed.code)!!
         val d = repo.db.deliveryQueries.byId(o.deliveryId).executeAsOne()
         assertEquals(DeliveryOrigin.APP, d.origin); assertEquals(DeliveryStatus.NEW, d.status); assertEquals(DeliveryPay.ONLINE, d.pay); assertEquals(128_000, d.total)
         val pay = repo.db.paymentQueries.byId(o.paymentId!!).executeAsOne()
         assertEquals(Payments.APPROVED, pay.status); assertEquals(Payments.SHOP, pay.kind)
         val st2: PubShopPay = c.getAs("/v1/tienda/super-la-esquina/pago/${placed.code}").body()
-        assertEquals("pagado", st2.state); assertEquals("/t/super-la-esquina/p/${placed.code}", st2.path); assertEquals(d.number, st2.number)
+        assertEquals("pagado", st2.state); assertEquals("/pedidos/t/super-la-esquina/p/${placed.code}", st2.path); assertEquals(d.number, st2.number)
         val track: PubShopOrder = c.getAs("/v1/tienda/super-la-esquina/p/${placed.code}").body()
         assertEquals("Pagado · tarjeta (en la app)", track.pay); assertEquals(0, track.due)
         // Un aviso repetido del banco no hace otro pedido.

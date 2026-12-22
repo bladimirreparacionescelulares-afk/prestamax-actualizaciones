@@ -104,7 +104,7 @@ class TiendaPagos(private val s: VitrinaServer, private val t: Tienda) {
     }
 
     private fun payPath(b: Tienda.Biz, code: String) = "/v1/tienda/${b.settings.bookingSlug}/pagar/$code"
-    private fun resultPath(b: Tienda.Biz, code: String) = "/t/${b.settings.bookingSlug}/pago/$code"
+    private fun resultPath(b: Tienda.Biz, code: String) = Tienda.shopPath(b.settings.bookingSlug) + "/pago/$code"
 
     private class Pending(val code: String, val business: Long, val customer: Long?, val op: Op.PlaceShopOrder, val amount: Long, val tries: Int, val state: String,
         val message: String, val number: Long, val expired: Boolean)
@@ -214,7 +214,7 @@ class TiendaPagos(private val s: VitrinaServer, private val t: Tienda) {
         val pays = b.repo.db.paymentQueries.recentShop("Pedido Vitrina Pedidos · ${p.code}").executeAsList()
         val last = pays.firstOrNull()
         val sym = b.settings.currencySymbol
-        val track = "/t/${b.settings.bookingSlug}/p/${p.code}"
+        val track = Tienda.shopPath(b.settings.bookingSlug) + "/p/${p.code}"
         // Un cobro aprobado que el regreso no alcanzó a anotar (el cliente cerró la página del banco): el pedido entra ahora.
         if (p.state == "pendiente" || p.state == "vencido") pays.firstOrNull { it.status == Payments.APPROVED }?.let { placePaid(b, p, it.id); return status(slug, code) }
         val (title, message) = when (p.state) {

@@ -147,7 +147,7 @@ class ClientesShots {
                       await p.screenshot({ path: out + '/c8-cuenta-cel.png', fullPage: true });
                       await p.goto(base + '/pedidos#direcciones'); await p.waitForTimeout(600);
                       await p.screenshot({ path: out + '/c9-mis-direcciones-cel.png' });
-                      await p.goto(base + '/t/super-la-esquina'); await p.waitForTimeout(1300);
+                      await p.goto(base + '/pedidos/t/super-la-esquina'); await p.waitForTimeout(1300);
                       await p.screenshot({ path: out + '/c3-tienda-con-favorito-cel.png' });
                       const add = async (n) => { await p.click('.pc:has-text("' + n + '") [data-a=add]'); await p.waitForTimeout(150); };
                       await add('Arroz Selecto'); await add('Aceite Crisol'); await add('Leche Rica');

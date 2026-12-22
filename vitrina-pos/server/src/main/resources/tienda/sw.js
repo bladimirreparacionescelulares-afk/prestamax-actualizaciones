@@ -1,5 +1,6 @@
-// Vitrina Pedidos (fase 2): el service worker de la app instalada. Guarda SOLO la página (el "cascarón": la misma página
-// para /pedidos y /t/…, app.js, app.css y los íconos) para que abra rápido; los datos (/v1/…) siempre se piden al servidor
+// Vitrina Pedidos (fase 2): el service worker de la app instalada. Cubre solo /pedidos (Inicio y /pedidos/t/<enlace>), nunca
+// las otras páginas del dominio (la guía, el sitio…). Guarda SOLO la página (el "cascarón": la misma página para Inicio y los
+// negocios, app.js, app.css y los íconos) para que abra rápido; los datos (/v1/…) siempre se piden al servidor
 // y nunca se guardan aquí. La versión del servidor va en el nombre de la caché: después de actualizar se ve lo nuevo.
 'use strict';
 var CACHE = 'vitrina-pedidos-{{VERSION}}';
@@ -15,7 +16,7 @@ self.addEventListener('activate', function (e) {
   }).then(function () { return self.clients.claim(); }));
 });
 
-function isApp(path) { return path === '/pedidos' || path.indexOf('/pedidos/') === 0 || path.indexOf('/t/') === 0; }
+function isApp(path) { return path === '/pedidos' || (path.indexOf('/pedidos/') === 0 && path !== '/pedidos/manifest.webmanifest'); }
 
 self.addEventListener('fetch', function (e) {
   var req = e.request;

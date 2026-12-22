@@ -153,7 +153,7 @@ class TiendaFase3Shots {
                       await p.fill('#bq', 'arroz'); await p.waitForTimeout(1300);
                       await p.screenshot({ path: out + '/f3-buscar-producto-cel.png', fullPage: true });
                       // La tienda (sus puntos), el carrito con "Ganarás N puntos" y confirmar con "Tarjeta ahora" y "Usar mis puntos".
-                      await p.goto(base + '/t/super-la-esquina'); await p.waitForTimeout(1400);
+                      await p.goto(base + '/pedidos/t/super-la-esquina'); await p.waitForTimeout(1400);
                       await p.screenshot({ path: out + '/f3-c3-tienda-con-puntos-cel.png' });
                       const add = async (n) => { await p.click('.pc:has-text("' + n + '") [data-a=add]'); await p.waitForTimeout(150); };
                       const plus = async (n) => { await p.click('.pc:has-text("' + n + '") [data-a=plus]'); await p.waitForTimeout(150); };
@@ -175,7 +175,7 @@ class TiendaFase3Shots {
                       await p.click('a:has-text("Ver mi pedido")'); await p.waitForTimeout(1500);
                       await p.screenshot({ path: out + '/f3-c6-seguimiento-pagado-cel.png', fullPage: true });
                       // Lo que se pesa: "Tarjeta ahora" no se puede (se paga al recibir).
-                      await p.goto(base + '/t/super-la-esquina'); await p.waitForTimeout(1200);
+                      await p.goto(base + '/pedidos/t/super-la-esquina'); await p.waitForTimeout(1200);
                       await add('Arroz Selecto'); await add('Pollo entero'); await plus('Pollo entero'); await plus('Pollo entero');
                       await p.click('.cartbar'); await p.waitForTimeout(800);
                       await p.click('[data-a=go][data-h="#pagar"]'); await p.waitForTimeout(1100);

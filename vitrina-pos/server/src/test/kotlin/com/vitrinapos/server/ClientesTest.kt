@@ -37,6 +37,7 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import java.nio.file.Files
@@ -133,9 +134,20 @@ class ClientesTest {
         assertEquals(HttpStatusCode.OK, page.status)
         assertTrue(page.headers["Content-Security-Policy"]!!.contains("worker-src 'self'"))
         assertTrue(page.bodyAsText().contains("/pedidos/manifest.webmanifest") && !page.bodyAsText().contains("{{VERSION}}"))
-        assertTrue(c.get("/pedidos/manifest.webmanifest").bodyAsText().contains("\"start_url\":\"/pedidos\""))
+        val mf = Json.parseToJsonElement(c.get("/pedidos/manifest.webmanifest").bodyAsText()).jsonObject
+        assertEquals("/pedidos", mf["start_url"]!!.jsonPrimitive.content); assertEquals("/pedidos", mf["id"]!!.jsonPrimitive.content)
+        // La app instalada cubre solo /pedidos: nunca todo el dominio (la guía de "Ayuda" en Vitrina POS se abría en Vitrina Pedidos).
+        val scope = mf["scope"]!!.jsonPrimitive.content
+        assertEquals("/pedidos", scope)
+        for (path in listOf("/pedidos", "/pedidos#cuenta", "/pedidos/t/super-la-esquina", "/pedidos/t/super-la-esquina/p/ABCDEFGHJK")) assertTrue(path.startsWith(scope), path)
+        for (path in listOf("/", "/guia", "/guia#2.1", "/sitio", "/panel/", "/equipo", "/tv", "/reservas/x", "/t/super-la-esquina")) assertFalse(path.startsWith(scope), path)
+        assertEquals(HttpStatusCode.OK, c.get("/pedidos/t/super-la-esquina").status)
         val sw = c.get("/sw-pedidos.js").bodyAsText()
         assertTrue(sw.contains("'/v1/'") && sw.contains("vitrina-pedidos-") && !sw.contains("{{VERSION}}"))
+        // El service worker se registra solo para /pedidos (y quita el de antes, que cubría todo el dominio).
+        val js = c.get("/tienda-app/app.js").bodyAsText()
+        assertTrue("register('/sw-pedidos.js', { scope: '/pedidos' })" in js && "scope: '/' " !in js && "unregister()" in js)
+        assertFalse("indexOf('/t/') === 0" in sw)
         assertEquals(HttpStatusCode.OK, c.get("/tienda-app/icon-maskable-512.png").status)
 
         // Crear la cuenta: revisa los datos; el campo escondido lleno no crea nada.
@@ -185,7 +197,7 @@ class ClientesTest {
         val orders: List<CliOrder> = c.getWith("/v1/clientes/pedidos", ses.token).body()
         assertEquals(1, orders.size)
         assertEquals("Súper La Esquina", orders[0].business); assertEquals(DeliveryStatus.NEW, orders[0].status); assertEquals(6, orders[0].items)
-        assertEquals("/t/super-la-esquina/p/${placed.code}", orders[0].path)
+        assertEquals("/pedidos/t/super-la-esquina/p/${placed.code}", orders[0].path)
         // Un pedido sin cuenta no sale en la cuenta.
         c.postJson("/v1/tienda/super-la-esquina/pedido", order(items, "829-555-0001", tok), ip = "10.1.0.4").also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
         assertEquals(1, c.getWith("/v1/clientes/pedidos", ses.token).body<List<CliOrder>>().size)

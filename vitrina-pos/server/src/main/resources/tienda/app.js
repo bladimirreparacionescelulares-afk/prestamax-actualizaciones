@@ -1,10 +1,10 @@
 // Vitrina Pedidos: la app de los clientes. Sin nada de afuera; los datos vienen de /v1/tienda/<enlace>/… y /v1/clientes/…
-// Fase 1, la página de cada negocio (/t/<enlace>): la tienda, el carrito (#carrito), confirmar (#pagar), el seguimiento
-// (/t/<enlace>/p/<clave>) y privacidad, términos y ayuda.
+// Fase 1, la página de cada negocio (/pedidos/t/<enlace>; el enlace corto …/t/<enlace> lleva aquí): la tienda, el carrito
+// (#carrito), confirmar (#pagar), el seguimiento (/pedidos/t/<enlace>/p/<clave>) y privacidad, términos y ayuda.
 // Fase 2, la app (/pedidos): Inicio (favoritos, donde has pedido y "Pide otra vez"), Buscar, Mis pedidos y Cuenta (entrar,
 // crear cuenta, confirmar el correo, direcciones, descargar mis datos, borrar la cuenta). Se instala desde el navegador.
 // Fase 3: el directorio de los negocios en Inicio y Buscar (categorías, "Abiertos ahora", "Te llevan a <sector>" y buscar
-// productos), "Tarjeta ahora" (/t/<enlace>/pago/<clave> es el resultado), "Usar mis puntos", "Con este pedido ganas N puntos"
+// productos), "Tarjeta ahora" (/pedidos/t/<enlace>/pago/<clave> es el resultado), "Usar mis puntos", "Con este pedido ganas N puntos"
 // y el fiao de los clientes vinculados.
 // El diseño nuevo: saludo y "Entregar en" arriba, la oferta destacada, categorías grandes, la hoja de cada producto, el
 // carrito con "Si algo se acabó", confirmar con pasos y tarjetas, el seguimiento con la hora de llegada y Mi cuenta con los puntos.
@@ -12,8 +12,14 @@
 // negocio con "Ver carrito", el carrito y el seguimiento; se quitan solas al terminar (ver "Temporadas" más abajo).
 (function () {
   'use strict';
-  var parts = location.pathname.split('/').filter(Boolean); // ["t", slug, ...] o ["pedidos"]
-  var inApp = parts[0] === 'pedidos';
+  // Todo vive dentro de /pedidos (Inicio y /pedidos/t/<enlace>): así la app instalada no se queda con las otras páginas del
+  // dominio (la guía, el sitio…). Los enlaces cortos …/t/<enlace> (WhatsApp, los QR impresos) el servidor los manda aquí;
+  // si una página vieja guardada abre …/t/… igual, se pasa a la dirección nueva.
+  var parts = location.pathname.split('/').filter(Boolean); // ["pedidos"] o ["pedidos", "t", slug, ...]
+  if (parts[0] === 't') { location.replace('/pedidos' + location.pathname + location.search + location.hash); return; }
+  if (parts[0] === 'pedidos') parts = parts.slice(1); // [] (Inicio) o ["t", slug, ...]
+  var T = '/pedidos/t/'; // la página de cada negocio dentro de la app
+  var inApp = parts[0] !== 't';
   var slug = inApp ? '' : (parts[1] || '').toLowerCase();
   var api = '/v1/tienda/' + encodeURIComponent(slug);
   var app = document.getElementById('app');
@@ -125,7 +131,9 @@
     if (always) return '<div class="card install" id="install"><div class="ic">📲</div><div><b>Instala Vitrina Pedidos</b><div class="mut sm">En Android: menú ⋮ del navegador → <b>Instalar app</b> (o <b>Agregar a la pantalla principal</b>). En iPhone: <b>Compartir</b> → <b>Agregar a inicio</b>.</div></div></div>';
     return '<span id="install"></span>';
   }
-  if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('/sw-pedidos.js', { scope: '/' }).catch(function () { }); });
+  if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('/sw-pedidos.js', { scope: '/pedidos' }).catch(function () { });
+    // El de antes cubría todo el dominio (scope "/"): se quita para que no quede guardando páginas que no son de la app.
+    if (navigator.serviceWorker.getRegistrations) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { try { if (new URL(r.scope).pathname === '/') r.unregister(); } catch (e) { } }); }, function () { }); });
 
   // ---------- La barra de abajo: Inicio · Buscar · Mis pedidos · Cuenta ----------
   function showNav(active) {
@@ -359,7 +367,7 @@
 
   /** El cartel de la oferta destacada (Inicio: la de un negocio; en su página: la suya). */
   function featBanner(o, own, dots) {
-    return '<a class="feat' + (own ? ' own' : '') + '" ' + (own ? '' : 'href="/t/' + esc(o.slug) + '"') + '><span class="pill">' + (own ? 'OFERTA' : 'OFERTA DE HOY') + '</span>' +
+    return '<a class="feat' + (own ? ' own' : '') + '" ' + (own ? '' : 'href="' + T + esc(o.slug) + '"') + '><span class="pill">' + (own ? 'OFERTA' : 'OFERTA DE HOY') + '</span>' +
       '<div class="t">' + esc(o.title) + (own ? '' : ' en ' + esc(o.business)) + '</div>' + (o.text ? '<div class="d">' + esc(o.text) + '</div>' : '') +
       '<div class="e">' + esc(o.emoji || cat(o.category).e) + '</div>' + (dots || '') + '</a>';
   }
@@ -384,7 +392,7 @@
       (s.featuredTitle ? featBanner({ title: s.featuredTitle, text: s.featuredText, category: s.category }, true) : '') +
       (mineInfo && mineInfo.linked && mineInfo.pointsOn && mineInfo.points > 0 ? '<div class="banner pts"><span class="e">⭐</span><div><b>Tienes ' + esc(whole(mineInfo.pointsMoney)) + ' en puntos</b> aquí · úsalos al pagar</div></div>' : '') +
       (!s.guest && !token ? '<div class="banner ok"><span class="e">👤</span><div>' + esc(s.name) + ' recibe pedidos de clientes con cuenta. <a href="/pedidos#entrar" data-back="1">Entra</a> o <a href="/pedidos#crear" data-back="1">crea tu cuenta</a>.</div></div>' : '') +
-      (mine.length ? '<div class="banner ok"><span class="e">🧾</span><div>Tu pedido #' + esc(mine[0].number) + ' · <a href="/t/' + esc(slug) + '/p/' + esc(mine[0].code) + '">Ver cómo va</a></div></div>' : '');
+      (mine.length ? '<div class="banner ok"><span class="e">🧾</span><div>Tu pedido #' + esc(mine[0].number) + ' · <a href="' + T + esc(slug) + '/p/' + esc(mine[0].code) + '">Ver cómo va</a></div></div>' : '');
   }
 
   /** Las etiquetas de la foto: la oferta (−15%, 2x1…) y "⚖ Por libra". */
@@ -443,7 +451,7 @@
     decorateBar();
   }
   function footer() {
-    var base = inApp ? '/pedidos#' : '/t/' + esc(slug) + '/';
+    var base = inApp ? '/pedidos#' : T + esc(slug) + '/';
     return '<div class="foot"><a href="' + base + 'ayuda">Ayuda</a>·<a href="' + base + 'privacidad">Privacidad</a>·<a href="' + base + 'terminos">Términos</a><br><span>Hecho con Vitrina POS</span></div>';
   }
 
@@ -648,7 +656,7 @@
       (!me ? '<label class="sw card"><span class="mut sm">Recordar mis datos en este celular</span><input id="remember" type="checkbox"' + (form.remember ? ' checked' : '') + '></label>' : '') +
       (lastErr ? '<div class="err-msg" id="err">' + esc(lastErr) + '</div>' : '') +
       (!me && shop.guest ? '<div class="mut sm center" style="margin-top:12px">¿Tienes cuenta? <a href="/pedidos#entrar" data-back="1"><b>Entra</b></a> y guarda tus direcciones y tus pedidos.</div>' : '') +
-      '<div class="mut sm center" style="margin-top:10px">Al hacer el pedido aceptas los <a href="/t/' + esc(slug) + '/terminos">términos</a> y la <a href="/t/' + esc(slug) + '/privacidad">privacidad</a>.</div>' +
+      '<div class="mut sm center" style="margin-top:10px">Al hacer el pedido aceptas los <a href="' + T + esc(slug) + '/terminos">términos</a> y la <a href="' + T + esc(slug) + '/privacidad">privacidad</a>.</div>' +
       '<div class="actbar"><div class="tl"><span class="mut">' + totalLabel + '</span><b>' + esc(whole(due)) + '</b></div><button class="btn" data-a="place"' + (busy || needAccount || unverified ? ' disabled' : '') + '>' +
       (busy ? 'Enviando…' : extra.pay === 'TARJETA_APP' ? '🔒 Pagar con tarjeta' : 'Hacer pedido') + '</button></div>';
     ['name', 'phone', 'address', 'reference'].forEach(function (k) { var e = document.getElementById(k); if (e) e.addEventListener('input', function () { form[k] = e.value; if (form.remember && !me) save('form', form); }); });
@@ -716,7 +724,7 @@
     showNav(token ? 'pedidos' : 'inicio');
     var fetchIt = function () {
       return req('GET', '/p/' + encodeURIComponent(code)).then(function (s) { status = s; renderStatus(); if (s.done) clearInterval(pollTimer); },
-        function (e) { if (!status) app.innerHTML = '<div class="empty"><div style="font-size:44px">🧾</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="/t/' + esc(slug) + '">Ir a la tienda</a></div>'; });
+        function (e) { if (!status) app.innerHTML = '<div class="empty"><div style="font-size:44px">🧾</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="' + T + esc(slug) + '">Ir a la tienda</a></div>'; });
     };
     app.innerHTML = '<div class="loading">Buscando tu pedido…</div>';
     fetchIt();
@@ -749,19 +757,19 @@
       (s.points > 0 ? '<div class="ln"><span>⭐ Usas ' + esc(group(s.points)) + ' puntos</span><span class="green">' + esc(whole(-s.pointsMoney)) + '</span></div>' : '') +
       '<div class="ln tot"><span>' + esc(s.totalLabel) + '</span><span>' + esc(whole(s.total)) + '</span></div>' +
       (s.points > 0 ? '<div class="ln"><span>Por pagar al recibir</span><b>' + esc(whole(s.due)) + '</b></div>' : '') + '</div>';
-    app.innerHTML = header('Pedido #' + s.number, s.business, token ? '/pedidos#pedidos' : '/t/' + slug, s.done ? '' : '<span class="pill live">● En vivo</span>') +
+    app.innerHTML = header('Pedido #' + s.number, s.business, token ? '/pedidos#pedidos' : T + slug, s.done ? '' : '<span class="pill live">● En vivo</span>') +
       hero + courier + actsHtml + summary +
       (!s.done ? '<div class="mut sm center" style="margin-top:12px">Esta pantalla se actualiza sola.' + (token ? ' La encuentras en <a href="/pedidos#pedidos"><b>Mis pedidos</b></a>.' : ' Guárdala para ver cómo va.') + '</div>'
-        : '<a class="btn" href="/t/' + esc(slug) + '">Hacer otro pedido</a>') + footer();
+        : '<a class="btn" href="' + T + esc(slug) + '">Hacer otro pedido</a>') + footer();
     dress('track');
   }
 
-  // ---------- Fase 3: el resultado de "Tarjeta ahora" (/t/<enlace>/pago/<clave>) ----------
+  // ---------- Fase 3: el resultado de "Tarjeta ahora" (/pedidos/t/<enlace>/pago/<clave>) ----------
   function showPayResult(code) {
     showNav(token ? 'pedidos' : 'inicio');
     app.innerHTML = '<div class="loading">Revisando tu pago…</div>';
     var fetchIt = function () {
-      return req('GET', '/pago/' + encodeURIComponent(code)).then(renderPay, function (e) { app.innerHTML = '<div class="empty"><div style="font-size:44px">💳</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="/t/' + esc(slug) + '">Ir a la tienda</a></div>'; });
+      return req('GET', '/pago/' + encodeURIComponent(code)).then(renderPay, function (e) { app.innerHTML = '<div class="empty"><div style="font-size:44px">💳</div><h2>' + esc(e.message) + '</h2><a class="btnl" href="' + T + esc(slug) + '">Ir a la tienda</a></div>'; });
     };
     fetchIt();
     pollTimer = setInterval(function () { if (status && status.state !== 'pendiente') clearInterval(pollTimer); else fetchIt(); }, 6000);
@@ -777,11 +785,11 @@
     var ok = p.state === 'pagado', bad = p.state === 'fallido' || p.state === 'vencido';
     var icon = ok ? '✓' : bad ? '!' : (p.title.indexOf('no aprobó') >= 0 ? '!' : '⏳');
     var cls = ok ? 'ok' : icon === '!' ? 'no' : 'wait';
-    app.innerHTML = header('Pago con tarjeta', p.business + ' · ' + money(p.amount), '/t/' + slug) +
+    app.innerHTML = header('Pago con tarjeta', p.business + ' · ' + money(p.amount), T + slug) +
       '<div class="card bigc payres ' + cls + '"><div class="ring">' + icon + '</div><b>' + esc(p.title) + '</b><div class="mut" style="font-size:14.5px;margin-top:4px">' + esc(p.message) + '</div></div>' +
       (ok ? '<a class="btn" href="' + esc(p.path) + '">Ver mi pedido</a>' : '') +
-      (p.canRetry ? '<a class="btn" href="' + esc(p.retry) + '">💳 Intentar otra vez</a><a class="btnl" style="margin-top:10px" href="/t/' + esc(slug) + '#pagar">Elegir otra forma de pago</a>' : '') +
-      (bad ? '<a class="btn" href="/t/' + esc(slug) + '">Volver a la tienda</a>' : '') +
+      (p.canRetry ? '<a class="btn" href="' + esc(p.retry) + '">💳 Intentar otra vez</a><a class="btnl" style="margin-top:10px" href="' + T + esc(slug) + '#pagar">Elegir otra forma de pago</a>' : '') +
+      (bad ? '<a class="btn" href="' + T + esc(slug) + '">Volver a la tienda</a>' : '') +
       '<div class="mut sm center" style="margin-top:14px">🔒 Tu tarjeta la recibe el banco del negocio. Vitrina Pedidos y el negocio nunca ven sus números.</div>' + footer();
   }
 
@@ -811,7 +819,7 @@
   }
   function showDoc(which) {
     var biz = (shop && shop.name) || 'el negocio';
-    var back = inApp ? '#cuenta' : '/t/' + slug;
+    var back = inApp ? '#cuenta' : T + slug;
     var d = docs(biz)[which];
     showNav(inApp ? 'cuenta' : null);
     app.innerHTML = header(d[0], inApp ? 'Vitrina Pedidos' : biz, back) + '<div class="card doc">' + d[1] + '</div>' + footer();
@@ -904,7 +912,7 @@
     curSym = b.currency || curSym;
     var c = cat(b.category);
     var logo = b.logo ? '<span class="lgs"><img alt="" src="' + esc(b.logo) + '"></span>' : c.e;
-    return '<a class="mini" href="/t/' + esc(b.slug) + '"><div class="cv" style="background:' + c.grad + '">' + logo + (b.favorite ? '<span class="fav">♥</span>' : '') + '</div>' +
+    return '<a class="mini" href="' + T + esc(b.slug) + '"><div class="cv" style="background:' + c.grad + '">' + logo + (b.favorite ? '<span class="fav">♥</span>' : '') + '</div>' +
       '<div class="mb"><b>' + esc(b.name) + '</b><div class="sm ' + (b.open ? 'green' : 'mut') + '">' + (b.open ? '● Abierto · ' + esc(b.eta) : esc(b.taking ? b.openText.replace('Cerrado · a', 'A') : b.openText)) + '</div></div></a>';
   }
   function minis(title, list) { return list.length ? '<div class="sec"><b>' + esc(title) + '</b></div><div class="minis">' + list.map(mini).join('') + '</div>' : ''; }
@@ -917,7 +925,7 @@
     var info = on ? ['⏱ ' + b.eta, '🛵 ' + whole(b.fee), b.distance || '', b.minimum > 0 ? 'Mín. ' + whole(b.minimum) : '', b.points ? '⭐ Puntos' : ''].filter(Boolean).join(' · ')
       : String(b.openText || '').replace('Cerrado · a', 'A');
     var sub = [b.kind, b.blurb].filter(Boolean).join(' · ');
-    return '<a class="ncard' + (on ? '' : ' off') + '" href="/t/' + esc(b.slug) + '"><div class="cover" style="background:' + c.grad + '"><span class="lg">' + logo + '</span>' + c.art + '</div>' +
+    return '<a class="ncard' + (on ? '' : ' off') + '" href="' + T + esc(b.slug) + '"><div class="cover" style="background:' + c.grad + '"><span class="lg">' + logo + '</span>' + c.art + '</div>' +
       '<div class="nb"><div class="row"><b>' + esc(b.name) + '</b><span class="sp"></span>' + (b.favorite ? '<span style="color:#d6336c">♥</span>' : '') +
       (on ? '<span class="pill pg">● Abierto</span>' : '<span class="pill pred">Cerrado</span>') + '</div>' +
       (sub ? '<div class="mut sm">' + esc(sub) + '</div>' : '') + '<div class="mut sm">' + esc(info) + '</div></div></a>';
@@ -1048,7 +1056,7 @@
           var biz = d.businesses;
           el.innerHTML = (d.products.length ? '<div class="sec"><b>Productos</b></div><div class="card list">' + d.products.map(function (p) {
             curSym = p.currency || curSym;
-            return '<a class="crow" style="color:inherit" href="/t/' + esc(p.slug) + '?q=' + encodeURIComponent(p.name) + '"><div class="tile" style="background:' + pastel(p.name) + '">🛍️</div><div class="sp" style="min-width:0"><div class="cn">' + esc(p.name) + '</div>' +
+            return '<a class="crow" style="color:inherit" href="' + T + esc(p.slug) + '?q=' + encodeURIComponent(p.name) + '"><div class="tile" style="background:' + pastel(p.name) + '">🛍️</div><div class="sp" style="min-width:0"><div class="cn">' + esc(p.name) + '</div>' +
               '<div class="mut sm">' + esc(p.business) + '</div></div><b>' + esc(whole(p.price)) + '</b></a>';
           }).join('') + '</div>' : '') +
             '<div class="sec"><b>' + esc(q ? 'Negocios' : d.title) + '</b></div>' + (biz.length ? biz.map(ncard).join('') : '<div class="empty" style="padding:20px">' + (q ? 'No encontramos “' + esc(q) + '” en el directorio.' : 'No hay negocios con este filtro.') + '</div>');
@@ -1062,7 +1070,7 @@
       var list = (allMine || []).filter(function (b) { return q && (b.name.toLowerCase().indexOf(q) >= 0 || b.slug.indexOf(q) >= 0); });
       var r = document.getElementById('bres'); if (!r) return;
       r.innerHTML = (list.length ? '<div class="sec"><b>Tus negocios</b></div>' + list.map(ncard).join('') : '') +
-        (link && !list.some(function (b) { return b.slug === link[1]; }) ? '<a class="btnl" style="margin-top:12px" href="/t/' + esc(link[1]) + '">Ir a …/t/' + esc(link[1]) + '</a>' : '');
+        (link && !list.some(function (b) { return b.slug === link[1]; }) ? '<a class="btnl" style="margin-top:12px" href="' + T + esc(link[1]) + '">Ir a …/t/' + esc(link[1]) + '</a>' : '');
     };
     box.addEventListener('input', render);
     var visited = gload('visitados', []);
@@ -1109,7 +1117,7 @@
     var local = localOrders();
     var localHtml = local.length ? local.map(function (o) {
       return '<div class="card oc"><div class="row"><div class="tile" style="background:var(--gs)">🧾</div><div class="sp" style="min-width:0"><b>Pedido #' + esc(o.number) + '</b><div class="mut sm">…/t/' + esc(o.slug) + ' · ' + esc(when(o.at)) + '</div></div></div>' +
-        '<div class="two"><a href="/t/' + esc(o.slug) + '/p/' + esc(o.code) + '">🧾 Ver cómo va</a></div></div>';
+        '<div class="two"><a href="' + T + esc(o.slug) + '/p/' + esc(o.code) + '">🧾 Ver cómo va</a></div></div>';
     }).join('') : '';
     if (!token) {
       app.innerHTML = head + (localHtml || '<div class="empty"><div style="font-size:44px">🧾</div>Todavía no has hecho pedidos en este celular.</div>') +
@@ -1135,7 +1143,7 @@
         if (r.zone) { f.zone = r.zone; localStorage.setItem('vp.' + r.slug + '.form', JSON.stringify(f)); }
       } catch (e) { }
       sset('repetir.' + r.slug, { missing: r.missing, changed: r.changed });
-      location.href = '/t/' + r.slug + '#carrito';
+      location.href = T + r.slug + '#carrito';
     }, function (e) { toast(e.message); });
   }
 
@@ -1162,7 +1170,7 @@
       var el = document.getElementById('pts'); if (!el || !list.length) return;
       el.innerHTML = '<div class="sec"><b>Mis puntos</b></div><div class="ptsrow">' + list.map(function (p) {
         curSym = p.currency || curSym;
-        return '<a class="card" href="/t/' + esc(p.slug) + '"><div class="sm b">' + esc(p.business) + '</div><div class="v">⭐ ' + esc(group(p.points)) + '</div><div class="mut sm">= ' + esc(whole(p.pointsMoney)) + '</div></a>';
+        return '<a class="card" href="' + T + esc(p.slug) + '"><div class="sm b">' + esc(p.business) + '</div><div class="v">⭐ ' + esc(group(p.points)) + '</div><div class="mut sm">= ' + esc(whole(p.pointsMoney)) + '</div></a>';
       }).join('') + '</div>';
     }, function () { });
     refreshMe().then(function (n) { if (n && (n.name !== m.name || n.verified !== m.verified || (n.addresses || []).length !== (m.addresses || []).length || (n.favorites || []).length !== (m.favorites || []).length) && location.hash === '#cuenta') showAccount(); });
@@ -1270,7 +1278,7 @@
     else if (a === 'wa' && shop.whatsapp) window.open('https://wa.me/' + shop.whatsapp, '_blank', 'noopener');
     else if (a === 'fav') toggleFav();
     else if (a === 'share') {
-      var url = location.origin + '/t/' + slug;
+      var url = location.origin + '/t/' + slug; // el enlace corto de siempre (el servidor lo abre en /pedidos/t/…)
       if (navigator.share) navigator.share({ title: shop.name, text: 'Pide a ' + shop.name + ' desde tu celular', url: url }).catch(function () { });
       else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { toast('Enlace copiado'); });
     }

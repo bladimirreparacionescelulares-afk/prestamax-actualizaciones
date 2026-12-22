@@ -323,7 +323,7 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
         val slug = b.settings.bookingSlug
         val step = when (d.status) { DeliveryStatus.NEW -> 0; DeliveryStatus.PREP -> 1; DeliveryStatus.OUT -> 2; DeliveryStatus.DONE -> 4; else -> -1 }
         return CliOrder(r.id, slug, b.name, r.code, d.number, d.status, text, emoji, d.total, r.items, r.at, d.status !in DeliveryStatus.open,
-            "/t/$slug/p/${r.code}", b.settings.currencySymbol, slug.isNotBlank() && t.taking(b),
+            Tienda.shopPath(slug) + "/p/${r.code}", b.settings.currencySymbol, slug.isNotBlank() && t.taking(b),
             t.arriveWindow(b, o, d)?.let { (a, z) -> Tienda.windowText(a, z, short = true) }.orEmpty(), step,
             com.vitrinapos.data.ShopPay.category(b.cfg, b.settings.businessType).orEmpty())
     }

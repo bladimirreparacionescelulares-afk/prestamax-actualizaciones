@@ -33,9 +33,11 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
+import io.ktor.server.request.uri
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondFile
+import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -49,9 +51,10 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-// ================= Vitrina Pedidos, fase 1: la página de cada negocio (…/t/<enlace>) =================
+// ================= Vitrina Pedidos, fase 1: la página de cada negocio (…/pedidos/t/<enlace>) =================
 // El cliente ve el catálogo, arma su carrito (calculado aquí con las mismas reglas de la caja), pide sin cuenta y sigue su
-// pedido en …/t/<enlace>/p/<clave>. El pedido entra como un pedido a domicilio (📱 Vitrina Pedidos) y llega a los equipos
+// pedido en …/pedidos/t/<enlace>/p/<clave>. El enlace corto …/t/<enlace> (WhatsApp, los QR impresos) y los enlaces viejos
+// del seguimiento y del pago llevan a la dirección nueva. El pedido entra como un pedido a domicilio (📱 Vitrina Pedidos) y llega a los equipos
 // como cualquier otro cambio.
 
 @Serializable data class PubShopZone(val name: String, val fee: Long, val eta: String)
@@ -358,7 +361,7 @@ class Tienda(private val s: VitrinaServer) {
         val d = b.repo.db.deliveryQueries.byId(id).executeAsOne()
         if (me != null) runCatching { clientes.recordOrder(me.id, b.id, code, d.number, d.total, Clientes.articles(d.lines(), d.toWeigh().toSet())) }
             .onFailure { org.slf4j.LoggerFactory.getLogger("clientes").warn("No se anotó el pedido en la cuenta: {}", it.toString()) }
-        return PubShopPlaced(code, d.number, "/t/${b.settings.bookingSlug}/p/$code", me != null)
+        return PubShopPlaced(code, d.number, shopPath(b.settings.bookingSlug) + "/p/$code", me != null)
     }
 
     /** El seguimiento del pedido: solo el primer nombre, nada más personal. */
@@ -440,7 +443,7 @@ class Tienda(private val s: VitrinaServer) {
 
     // ---------- La página ----------
 
-    /** La misma página para todo (/pedidos y /t/…): app.js mira la dirección. La versión va en los enlaces (caché y service worker). */
+    /** La misma página para todo (/pedidos y /pedidos/t/…): app.js mira la dirección. La versión va en los enlaces (caché y service worker). */
     fun page(): String = (javaClass.getResource("/tienda/index.html")?.readText() ?: "<h1>Vitrina Pedidos</h1>").replace("{{VERSION}}", com.vitrinapos.AppInfo.VERSION)
     fun file(name: String): Pair<ByteArray, ContentType>? = when (name) {
         "app.js" -> res("app.js")?.let { it to ContentType.Application.JavaScript }
@@ -454,24 +457,31 @@ class Tienda(private val s: VitrinaServer) {
     /** El service worker: guarda solo los archivos de la página (nunca los datos de /v1) para que abra rápido. */
     fun serviceWorker(): String = (res("sw.js")?.let { String(it) } ?: "").replace("{{VERSION}}", com.vitrinapos.AppInfo.VERSION)
 
-    /** El manifiesto de la app "Vitrina Pedidos" (instalar desde el navegador): abre Inicio y cubre las páginas de los negocios. */
+    /** El manifiesto de la app "Vitrina Pedidos" (instalar desde el navegador): abre Inicio y cubre las páginas de los negocios
+     *  (/pedidos/t/…). Su alcance es solo /pedidos ([APP_SCOPE]): con "/" la app instalada se quedaba con cualquier enlace del
+     *  dominio (la guía que abre "Ayuda" en Vitrina POS, el sitio, el panel…) y mostraba Vitrina Pedidos en vez de la página. */
     fun appManifest(): String =
         """{"id":"/pedidos","name":"Vitrina Pedidos","short_name":"Pedidos","description":"Pide a tus negocios de confianza y recíbelo en tu casa",""" +
-            """"start_url":"/pedidos","scope":"/","display":"standalone","orientation":"portrait","background_color":"#F5F6F3","theme_color":"#0E7C6B","lang":"es-DO",""" +
+            """"start_url":"/pedidos","scope":"$APP_SCOPE","display":"standalone","orientation":"portrait","background_color":"#F5F6F3","theme_color":"#0E7C6B","lang":"es-DO",""" +
             """"icons":[{"src":"/tienda-app/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/tienda-app/icon-512.png","sizes":"512x512","type":"image/png"},""" +
             """{"src":"/tienda-app/icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}"""
     private fun res(n: String) = javaClass.getResource("/tienda/$n")?.readBytes()
 
-    /** El manifiesto para "Agregar a la pantalla de inicio" (abre la página de ese negocio). */
+    /** El manifiesto para "Agregar a la pantalla de inicio" (abre la página de ese negocio, dentro de /pedidos). */
     fun manifest(slug: String): String {
         val b = runCatching { biz(slug, taking = false) }.getOrNull()
         val name = (b?.name ?: "Vitrina Pedidos").replace("\"", "'").take(40)
         val clean = slug.lowercase().filter { it.isLetterOrDigit() || it == '-' }
-        return """{"name":"$name","short_name":"${name.take(12)}","start_url":"/t/$clean","scope":"/t/$clean","display":"standalone","background_color":"#F5F6F3","theme_color":"#0E7C6B","lang":"es-DO",""" +
+        return """{"name":"$name","short_name":"${name.take(12)}","start_url":"${shopPath(clean)}","scope":"${shopPath(clean)}","display":"standalone","background_color":"#F5F6F3","theme_color":"#0E7C6B","lang":"es-DO",""" +
             """"icons":[{"src":"/tienda-app/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/tienda-app/icon-512.png","sizes":"512x512","type":"image/png"}]}"""
     }
 
     companion object {
+        /** Todo lo de la app instalada vive aquí (Inicio, los negocios, el seguimiento, el pago): nunca "/". */
+        const val APP_SCOPE = "/pedidos"
+        /** La página de un negocio dentro de la app: /pedidos/t/<enlace> (el seguimiento y el pago van debajo). */
+        fun shopPath(slug: String) = "$APP_SCOPE/t/$slug"
+
         /** [start] más el tiempo ("40-60"), redondeado a 5 minutos (hacia afuera); null si el tiempo no se entiende o ya pasó. */
         fun arrival(start: Long, eta: String, now: Long = Time.now()): Pair<Long, Long>? {
             val (a, b) = Shop.etaRange(eta) ?: return null
@@ -517,14 +527,20 @@ fun Route.tiendaRoutes(t: Tienda) {
         call.response.headers.append("Cache-Control", "public, max-age=600")
         call.respondBytes(bytes, type)
     }
-    get("/t/{slug}/manifest.webmanifest") {
+    for (path in listOf("/t/{slug}/manifest.webmanifest", "/pedidos/t/{slug}/manifest.webmanifest")) get(path) {
         call.response.headers.append("Cache-Control", "public, max-age=600")
         call.respondText(t.manifest(call.parameters["slug"].orEmpty()), ContentType("application", "manifest+json"))
     }
-    for (path in listOf("/t/{slug}", "/t/{slug}/", "/t/{slug}/p/{code}", "/t/{slug}/pago/{code}", "/t/{slug}/privacidad", "/t/{slug}/terminos", "/t/{slug}/ayuda"))
-        get(path) { call.shopPage(t.page(), ContentType.Text.Html) }
-    // Fase 2: la app Vitrina Pedidos (Inicio, Mis pedidos, Cuenta), instalable desde el navegador.
+    // Fase 2: la app Vitrina Pedidos (Inicio, Mis pedidos, Cuenta), instalable desde el navegador. Todo dentro de /pedidos.
     for (path in listOf("/pedidos", "/pedidos/")) get(path) { call.shopPage(t.page(), ContentType.Text.Html) }
+    val shop = listOf("", "/", "/p/{code}", "/pago/{code}", "/privacidad", "/terminos", "/ayuda")
+    for (sub in shop) get("${Tienda.APP_SCOPE}/t/{slug}$sub") { call.shopPage(t.page(), ContentType.Text.Html) }
+    // El enlace corto …/t/<enlace> (WhatsApp, los QR impresos) y los enlaces viejos del seguimiento y del pago: a la misma
+    // dirección dentro de /pedidos (con lo que traiga después del "?", como el resultado del banco).
+    for (sub in shop) get("/t/{slug}$sub") {
+        call.response.headers.append("Cache-Control", "no-store")
+        call.respondRedirect(Tienda.APP_SCOPE + call.request.uri, permanent = false)
+    }
     get("/pedidos/manifest.webmanifest") {
         call.response.headers.append("Cache-Control", "public, max-age=600")
         call.respondText(t.appManifest(), ContentType("application", "manifest+json"))
