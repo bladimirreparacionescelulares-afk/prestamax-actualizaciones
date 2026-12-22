@@ -345,6 +345,22 @@ fun ShopSettingsScreen(wide: Boolean) {
         if (nBlocked > 0) TextButton(onClick = { blocks = true }, contentPadding = PaddingValues(0.dp)) { Text("🚫 Teléfonos bloqueados ($nBlocked) ›") }
     }
 
+    /** "Oferta destacada": un cartel arriba en Inicio de Vitrina Pedidos y en tu página (opcional). */
+    @Composable
+    fun FeaturedCard(modifier: Modifier) = AppCard(modifier, padding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+        Text("🔥 Oferta destacada (opcional)", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Sale arriba en Vitrina Pedidos, por ejemplo: Envío gratis desde RD$1,000", fontSize = 13.sp, color = ex.muted)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextInput(c.featuredTitle, { c = c.copy(featuredTitle = it.take(Shop.FEATURED_TITLE_MAX)) }, "Título", Modifier.weight(1f).testTag("tienda-oferta-titulo"),
+                placeholder = "Envío gratis")
+            TextInput(c.featuredText, { c = c.copy(featuredText = it.take(Shop.FEATURED_TEXT_MAX)) }, "Detalle", Modifier.weight(1.4f).testTag("tienda-oferta-detalle"),
+                placeholder = "En pedidos desde RD$1,000")
+        }
+        Text(if (c.featuredTitle.isBlank()) "Déjalo vacío si no tienes una oferta ahora." else "Los clientes la ven como “${c.featuredTitle.trim()} en ${s.businessName.ifBlank { "tu negocio" }}”. Bórrala cuando se acabe.",
+            fontSize = 12.sp, color = ex.muted, modifier = Modifier.padding(top = 6.dp))
+    }
+
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Vender en la app", subtitle = "Vitrina Pedidos · Configuración", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {
             if (canEdit) Button(onClick = { save() }, enabled = !busy, shape = RoundedCornerShape(14.dp), modifier = Modifier.testTag("tienda-guardar")) {
@@ -356,9 +372,10 @@ fun ShopSettingsScreen(wide: Boolean) {
             if (dirty && problem != null) Text(problem, color = ex.danger, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(16.dp)) { LinkCard(Modifier.fillMaxWidth()); HoursCard(Modifier.fillMaxWidth()); ProductsCard(Modifier.fillMaxWidth()) }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { ZonesCard(Modifier.fillMaxWidth()); PayCard(Modifier.fillMaxWidth()) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) { ZonesCard(Modifier.fillMaxWidth()); PayCard(Modifier.fillMaxWidth()); FeaturedCard(Modifier.fillMaxWidth()) }
             } else Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                LinkCard(Modifier.fillMaxWidth()); HoursCard(Modifier.fillMaxWidth()); ZonesCard(Modifier.fillMaxWidth()); PayCard(Modifier.fillMaxWidth()); ProductsCard(Modifier.fillMaxWidth())
+                LinkCard(Modifier.fillMaxWidth()); HoursCard(Modifier.fillMaxWidth()); ZonesCard(Modifier.fillMaxWidth()); PayCard(Modifier.fillMaxWidth()); FeaturedCard(Modifier.fillMaxWidth())
+                ProductsCard(Modifier.fillMaxWidth())
             }
         }
     }

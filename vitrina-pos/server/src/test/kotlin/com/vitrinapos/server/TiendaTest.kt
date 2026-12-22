@@ -189,6 +189,9 @@ class TiendaTest {
         val st1 = status()
         assertEquals(DeliveryStatus.PREP, st1.status); assertEquals("ok", st1.steps[0].state); assertEquals("now", st1.steps[1].state)
         assertTrue(st1.subtitle.contains("40 a 60 min"), st1.subtitle)
+        // La hora en que llega, en horas del reloj ("4:50 – 5:05 p. m."), desde que lo aceptaron.
+        assertTrue(Regex("\\d{1,2}:\\d{2}( [ap]\\. m\\.)? – \\d{1,2}:\\d{2} [ap]\\. m\\.").matches(st1.arrive), st1.arrive)
+        assertEquals("", st0.arrive)
         // Pesar, salir con el mensajero (con su ubicación) y entregar.
         val junior = id(c.op(s, Op.SaveUser(null, "Junior Batista", "5678", Roles.COURIER, true)))
         assertEquals(HttpStatusCode.OK, c.op(s, Op.SaveCourier(junior, 0, shareLocation = true)).status)
@@ -198,6 +201,7 @@ class TiendaTest {
         val st2 = status()
         assertEquals("¡Va en camino!", st2.title); assertEquals("Junior", st2.courier); assertTrue(st2.where.startsWith("https://www.google.com/maps"))
         assertEquals("Lleva tu cambio de RD$3,000", st2.courierNote); assertEquals("Total final (ya pesado)", st2.totalLabel)
+        assertEquals(st1.arrive, st2.arrive); assertEquals("SUPER", st2.category)
         assertEquals(HttpStatusCode.OK, c.op(s, Op.ChargeDelivery(d.id, PaymentMethods.CASH, 300_000)).status)
         val st3 = status()
         assertEquals(DeliveryStatus.DONE, st3.status); assertTrue(st3.done); assertTrue(st3.steps.all { it.state == "ok" })

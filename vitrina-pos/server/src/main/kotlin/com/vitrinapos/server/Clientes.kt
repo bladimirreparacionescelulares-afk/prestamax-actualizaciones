@@ -57,7 +57,11 @@ import java.time.Instant
 @Serializable data class CliOrder(
     val id: Long, val slug: String, val business: String, val code: String, val number: Long, val status: String, val statusText: String, val emoji: String,
     val total: Long, val items: Int, val at: Long, val done: Boolean, val path: String, val currency: String, val canRepeat: Boolean,
+    /** Cuándo llega ("4:50–5:05", vacío si no se sabe), el paso en que va (0 recibido … 3 en camino, 4 entregado, −1 anulado) y la categoría del negocio. */
+    val arrive: String = "", val step: Int = 0, val category: String = "",
 )
+/** Sus puntos en un negocio (en Cuenta → Mis puntos). */
+@Serializable data class CliPoints(val slug: String, val business: String, val points: Long, val pointsMoney: Long, val currency: String)
 @Serializable data class CliHome(val favorites: List<PubShopCard>, val recent: List<PubShopCard>, val last: CliOrder? = null)
 @Serializable data class CliRepeatReq(val id: Long)
 @Serializable data class CliRepeat(val slug: String, val items: List<ShopItemReq>, val missing: List<String>, val changed: List<String>, val total: Long, val zone: String = "")
@@ -317,8 +321,11 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
             else -> "❌" to (if (o.rejectReason.isNotBlank()) "No lo pudieron tomar" else "Anulado")
         }
         val slug = b.settings.bookingSlug
+        val step = when (d.status) { DeliveryStatus.NEW -> 0; DeliveryStatus.PREP -> 1; DeliveryStatus.OUT -> 2; DeliveryStatus.DONE -> 4; else -> -1 }
         return CliOrder(r.id, slug, b.name, r.code, d.number, d.status, text, emoji, d.total, r.items, r.at, d.status !in DeliveryStatus.open,
-            "/t/$slug/p/${r.code}", b.settings.currencySymbol, slug.isNotBlank() && t.taking(b))
+            "/t/$slug/p/${r.code}", b.settings.currencySymbol, slug.isNotBlank() && t.taking(b),
+            t.arriveWindow(b, o, d)?.let { (a, z) -> Tienda.windowText(a, z, short = true) }.orEmpty(), step,
+            com.vitrinapos.data.ShopPay.category(b.cfg, b.settings.businessType).orEmpty())
     }
 
     fun orders(me: Customer): List<CliOrder> {
@@ -337,6 +344,22 @@ class Clientes(private val s: VitrinaServer, private val t: Tienda) {
         val outs = rows.take(10).mapNotNull { runCatching { orderOut(it, cache) }.getOrNull() }
         val last = outs.firstOrNull { it.status == DeliveryStatus.DONE && it.canRepeat } ?: outs.firstOrNull { it.canRepeat }
         return CliHome(favorites, recent, last)
+    }
+
+    /**
+     * "Mis puntos": sus puntos en los negocios donde es cliente (sus favoritos y donde ha pedido, con la cuenta vinculada y
+     * los puntos encendidos). Solo los que tienen puntos.
+     */
+    fun points(me: Customer): List<CliPoints> {
+        val favIds = db { c -> c.q("SELECT negocio_id FROM cliente_favorito WHERE cliente_id = ? ORDER BY creado DESC", me.id) { it.getLong(1) } }
+        val ids = (orderRows(me, 60).map { it.business } + favIds).distinct().take(8)
+        return ids.mapNotNull { id ->
+            runCatching {
+                val b = t.bizById(id)?.takeIf { it.settings.bookingSlug.isNotBlank() } ?: return@runCatching null
+                val m = t.pagos.mine(b, me)
+                if (m.linked && m.pointsOn && m.points > 0) CliPoints(b.settings.bookingSlug, b.name, m.points, m.pointsMoney, b.settings.currencySymbol) else null
+            }.getOrNull()
+        }.sortedByDescending { it.points }
     }
 
     /** Las tarjetas de los negocios que visitó en este celular (sin cuenta también). */
@@ -479,6 +502,7 @@ fun Route.clientesApi(cl: Clientes) {
         call.respond(cl.cards(call.request.queryParameters["enlaces"].orEmpty().split(','), cl.session(call)))
     }
     get("/clientes/pedidos") { cl.guard(call); call.noStore(); call.respond(cl.orders(cl.require(call))) }
+    get("/clientes/puntos") { cl.guard(call); call.noStore(); call.respond(cl.points(cl.require(call))) }
     post("/clientes/repetir") { cl.guard(call); val me = cl.require(call); call.respond(cl.repeat(me, call.receive())) }
     get("/clientes/mis-datos") {
         cl.guard(call); val me = cl.require(call)

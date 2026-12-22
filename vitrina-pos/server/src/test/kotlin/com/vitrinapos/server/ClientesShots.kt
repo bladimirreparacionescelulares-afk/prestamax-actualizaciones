@@ -158,7 +158,7 @@ class ClientesShots {
                       await p.click('[data-a=other]'); await p.waitForTimeout(400);
                       await p.screenshot({ path: out + '/c5b-otra-direccion-cel.png', fullPage: true });
                       await p.goto(base + '/pedidos#pedidos'); await p.waitForTimeout(1200);
-                      await p.click('.ocard a >> nth=0'); await p.waitForTimeout(1500);
+                      await p.click('.now a.btn, .oc .two a >> nth=0'); await p.waitForTimeout(1500);
                       await p.screenshot({ path: out + '/c6-seguimiento-cel.png' });
                       await p.goto(base + '/pedidos#pedidos'); await p.waitForTimeout(1200);
                       await p.click('[data-a=repeat] >> nth=0'); await p.waitForURL(/#carrito/); await p.waitForTimeout(1500);

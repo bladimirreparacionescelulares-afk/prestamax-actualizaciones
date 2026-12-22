@@ -133,12 +133,13 @@ class TiendaFase3Test {
         val today = com.vitrinapos.data.Time.local(System.currentTimeMillis()).date.dayOfWeek.ordinal
         // El súper y la ferretería en el directorio; el colmado solo con su enlace. La ferretería cerrada hoy.
         assertEquals(HttpStatusCode.OK, c.op(sup, Op.SaveSettings(mapOf("bookingSlug" to "super-la-esquina", "modDelivery" to "true", "deliveryZones" to zones("Los Mina" to 10_000, "Villa Duarte" to 15_000),
-            "shopConfig" to Shop.encode(ShopConfig(on = true, directory = true, hours = allDay, sector = "Los Mina", blurb = "Carnes y víveres", mapLink = "https://maps.google.com/?q=18.4861,-69.8572")),
+            "shopConfig" to Shop.encode(ShopConfig(on = true, directory = true, hours = allDay, sector = "Los Mina", blurb = "Carnes y víveres", mapLink = "https://maps.google.com/?q=18.4861,-69.8572",
+                featuredTitle = "  Envío gratis ", featuredText = "En pedidos desde RD$1,000")),
             "loyalty" to Loyalty.encode(Loyalty.Config(on = true))))).status)
         assertEquals(HttpStatusCode.OK, c.op(col, Op.SaveSettings(mapOf("bookingSlug" to "colmado-don-jose", "modDelivery" to "true", "deliveryZones" to zones("Los Mina" to 5_000),
             "shopConfig" to Shop.encode(ShopConfig(on = true, directory = false, hours = allDay))))).status)
         assertEquals(HttpStatusCode.OK, c.op(fer, Op.SaveSettings(mapOf("bookingSlug" to "ferreteria-el-clavo", "modDelivery" to "true", "deliveryZones" to zones("Alma Rosa" to 20_000),
-            "shopConfig" to Shop.encode(ShopConfig(on = true, directory = true, hours = allDay.mapIndexed { i, h -> if (i == today) "" else h }, sector = "Alma Rosa", bakery = true))))).status)
+            "shopConfig" to Shop.encode(ShopConfig(on = true, directory = true, hours = allDay.mapIndexed { i, h -> if (i == today) "" else h }, sector = "Alma Rosa", bakery = true, featuredTitle = "Clavos 2x1"))))).status)
         // Sin sector del cliente: los dos del directorio (el abierto primero); nunca el colmado.
         val all: PubDirectory = c.getAs("/v1/tienda-directorio").body()
         assertEquals(listOf("Súper La Esquina", "Ferretería El Clavo"), all.businesses.map { it.name })
@@ -146,6 +147,11 @@ class TiendaFase3Test {
         assertTrue(su.open); assertTrue(su.points); assertEquals("Supermercado", su.kind); assertEquals(10_000, su.fee); assertEquals("Carnes y víveres", su.blurb)
         assertFalse(all.businesses[1].open); assertTrue(all.businesses[1].openText.startsWith("Cerrado"))
         assertEquals(5, all.categories.size)
+        // La oferta destacada: en su tarjeta y en el cartel de Inicio (solo la de los abiertos: la ferretería está cerrada hoy).
+        assertEquals("Envío gratis", su.featuredTitle); assertEquals("En pedidos desde RD$1,000", su.featuredText)
+        assertEquals(listOf(PubDirOffer("super-la-esquina", "Súper La Esquina", "Envío gratis", "En pedidos desde RD$1,000", "🛒", "SUPER")), all.offers)
+        val info: PubShop = c.getAs("/v1/tienda/super-la-esquina/datos").body()
+        assertEquals("Envío gratis", info.featuredTitle); assertEquals("SUPER", info.category)
         // Abierto ahora, categorías (la ferretería marcó "También Panaderías") y "Te llevan a <sector>" (sin acentos ni mayúsculas).
         assertEquals(listOf("super-la-esquina"), c.getAs("/v1/tienda-directorio?abierto=1").body<PubDirectory>().businesses.map { it.slug })
         assertEquals(listOf("ferreteria-el-clavo"), c.getAs("/v1/tienda-directorio?cat=BAKERY").body<PubDirectory>().businesses.map { it.slug })

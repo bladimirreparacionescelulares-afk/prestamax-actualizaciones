@@ -24,11 +24,16 @@ import java.util.concurrent.atomic.AtomicBoolean
     val slug: String, val name: String, val initials: String, val logo: String, val kind: String, val emoji: String, val sector: String,
     val blurb: String, val open: Boolean, val openText: String, val eta: String, val fee: Long, val minimum: Long, val points: Boolean,
     val distance: String, val zone: String, val currency: String, val categories: List<String>,
+    /** Su oferta destacada (vacía = no hay). */
+    val featuredTitle: String = "", val featuredText: String = "",
 )
+/** Una oferta destacada para el cartel de Inicio: la de un negocio abierto de los que salen. */
+@Serializable data class PubDirOffer(val slug: String, val business: String, val title: String, val text: String, val emoji: String, val category: String)
 @Serializable data class PubDirProduct(val slug: String, val business: String, val id: Long, val name: String, val price: Long, val currency: String)
 @Serializable data class PubDirCat(val id: String, val label: String, val emoji: String)
 @Serializable data class PubDirectory(
     val sector: String, val title: String, val businesses: List<PubDirCard>, val products: List<PubDirProduct>, val categories: List<PubDirCat>,
+    val offers: List<PubDirOffer> = emptyList(),
 )
 
 class TiendaDirectorio(private val s: VitrinaServer, private val t: Tienda) {
@@ -121,6 +126,12 @@ class TiendaDirectorio(private val s: VitrinaServer, private val t: Tienda) {
         }
     }
 
+    /** "a 250 m" antes que "a 1.2 km" (sin distancia, al final). */
+    private fun distanceOrder(text: String): Double {
+        val n = Regex("[\\d.,]+").find(text)?.value?.replace(',', '.')?.toDoubleOrNull() ?: return Double.MAX_VALUE
+        return if ("km" in text) n * 1000 else n
+    }
+
     // ---------- Buscar ----------
 
     private class Row(
@@ -166,13 +177,17 @@ class TiendaDirectorio(private val s: VitrinaServer, private val t: Tienda) {
             PubDirCard(r.slug, r.name, r.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
                 if (r.logo) "/v1/tienda/${r.slug}/logo" else "", r.kind, ShopPay.categoryEmoji(ShopPay.categories.firstOrNull { it in r.cats } ?: ""), r.sector, r.blurb,
                 open, Shop.openText(cfg, now), Shop.eta(cfg, zone.orEmpty()), zoneFee ?: r.fee, cfg.minimum, r.points, dist, zone.orEmpty(), r.currency,
-                ShopPay.categories.filter { it in r.cats })
+                ShopPay.categories.filter { it in r.cats }, cfg.featuredTitle, cfg.featuredText)
         }.sortedWith(compareByDescending<PubDirCard> { it.open }.thenBy { it.name.lowercase() }).take(60)
         val shown = cards.map { it.slug }.toSet()
         return PubDirectory(
             sector.trim(), if (sector.isNotBlank()) "Te llevan a ${sector.trim()}" else "Negocios en Vitrina Pedidos", cards,
             productHits.filter { it.slug in shown }.distinctBy { it.slug to it.name.lowercase() }.take(30),
             ShopPay.categories.map { PubDirCat(it, ShopPay.categoryLabel(it), ShopPay.categoryEmoji(it)) },
+            // Las ofertas destacadas de los negocios abiertos que salen (los más cerca primero, si se sabe).
+            cards.filter { it.open && it.featuredTitle.isNotBlank() }.sortedBy { distanceOrder(it.distance) }.take(5).map {
+                PubDirOffer(it.slug, it.name, it.featuredTitle, it.featuredText, it.emoji, it.categories.firstOrNull().orEmpty())
+            },
         )
     }
 }

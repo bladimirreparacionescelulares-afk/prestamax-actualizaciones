@@ -3,7 +3,7 @@
 // y nunca se guardan aquí. La versión del servidor va en el nombre de la caché: después de actualizar se ve lo nuevo.
 'use strict';
 var CACHE = 'vitrina-pedidos-{{VERSION}}';
-var SHELL = ['/pedidos', '/tienda-app/app.js?v={{VERSION}}', '/tienda-app/app.css?v={{VERSION}}', '/tienda-app/icon-192.png', '/pedidos/manifest.webmanifest'];
+var SHELL = ['/pedidos', '/tienda-app/app.js?v={{VERSION}}', '/tienda-app/app.css?v={{VERSION}}', '/tienda-app/icon-192.png', '/tienda-app/nunito-sans.woff2', '/pedidos/manifest.webmanifest'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
@@ -39,7 +39,7 @@ self.addEventListener('fetch', function (e) {
   if (url.pathname.indexOf('/tienda-app/') === 0 || url.pathname === '/pedidos/manifest.webmanifest') {
     e.respondWith(caches.open(CACHE).then(function (c) {
       return c.match(req).then(function (hit) {
-        return hit || fetch(req).then(function (r) { if (r.ok && (url.pathname.indexOf('/tienda-app/icon') === 0 || url.search)) c.put(req, r.clone()); return r; });
+        return hit || fetch(req).then(function (r) { if (r.ok && (url.pathname.indexOf('/tienda-app/icon') === 0 || url.pathname === '/tienda-app/nunito-sans.woff2' || url.search)) c.put(req, r.clone()); return r; });
       });
     }));
   }

@@ -71,6 +71,8 @@ import javax.crypto.spec.SecretKeySpec
     /** Fase 3: "Tarjeta ahora" (con el nombre de la pasarela), los puntos y el fiao de los clientes vinculados. */
     val cardNow: Boolean = false, val cardName: String = "", val pointsOn: Boolean = false, val creditOn: Boolean = false,
     val category: String = "", val sector: String = "",
+    /** La oferta destacada del negocio (vacía = no hay): sale debajo de su tarjeta. */
+    val featuredTitle: String = "", val featuredText: String = "",
 )
 @Serializable data class PubShopQuoteReq(val items: List<ShopItemReq>, val zone: String = "")
 @Serializable data class PubShopLine(
@@ -94,6 +96,8 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class PubShopCard(
     val slug: String, val name: String, val initials: String, val logo: String, val kind: String, val open: Boolean, val openText: String, val eta: String,
     val fee: Long, val minimum: Long, val taking: Boolean, val favorite: Boolean, val currency: String,
+    /** La categoría del directorio (para el color y el dibujo de la tarjeta) y su oferta destacada. */
+    val category: String = "", val featuredTitle: String = "", val featuredText: String = "",
 )
 @Serializable data class PubShopPlaced(val code: String, val number: Long, val path: String, val linked: Boolean = false, val pay: Boolean = false)
 @Serializable data class PubShopPhoto(val name: String)
@@ -105,6 +109,8 @@ import javax.crypto.spec.SecretKeySpec
     val totalLabel: String, val pay: String, val ifMissing: String, val reason: String, val done: Boolean,
     /** Fase 3: los puntos que usa (y lo que valen) y lo que queda por pagar al recibir. */
     val points: Long = 0, val pointsMoney: Long = 0, val due: Long = 0,
+    /** Cuándo llega, en horas del reloj: "4:50 – 5:05 p. m." (vacío si todavía no se sabe o ya pasó), y la categoría del negocio. */
+    val arrive: String = "", val category: String = "",
 )
 
 class Tienda(private val s: VitrinaServer) {
@@ -246,7 +252,7 @@ class Tienda(private val s: VitrinaServer) {
             Shop.methods(c).filter { it != Shop.PAY_CARD_NOW || card != null }, Shop.methodsText(c), if (c.transfer) c.transferInfo else "", zones, cat.cats,
             cat.products, cat.promos, token(st.bookingSlug), st.currencySymbol, st.pricesIncludeTax, c.guest,
             card != null, card?.let { Payments.providerName(it) }.orEmpty(), com.vitrinapos.data.Loyalty.of(st).on && c.points, c.credit,
-            com.vitrinapos.data.ShopPay.category(c, st.businessType).orEmpty(), c.sector,
+            com.vitrinapos.data.ShopPay.category(c, st.businessType).orEmpty(), c.sector, c.featuredTitle, c.featuredText,
         )
     }
 
@@ -260,7 +266,8 @@ class Tienda(private val s: VitrinaServer) {
         return PubShopCard(
             st.bookingSlug, b.name, initials(b.name), logoUrl(b), Clientes.kindLabel(st.businessType), taking && Shop.openNow(c, now),
             if (taking) Shop.openText(c, now) else "No recibe pedidos por la app ahora", Shop.eta(c, ""), if (zones.isEmpty()) st.deliveryFee else zones.minOf { it.fee },
-            c.minimum, taking, favorite, st.currencySymbol,
+            c.minimum, taking, favorite, st.currencySymbol, com.vitrinapos.data.ShopPay.category(c, st.businessType).orEmpty(),
+            if (taking) c.featuredTitle else "", if (taking) c.featuredText else "",
         )
     }
 
@@ -410,7 +417,18 @@ class Tienda(private val s: VitrinaServer) {
             pending.isNotEmpty(), if (pending.isNotEmpty()) "Total aprox." else if (anyWeighed) "Total final (ya pesado)" else "Total", Shop.payLabel(o.payMethod),
             Shop.ifMissingLabel(o.ifMissing), o.rejectReason, d.status !in DeliveryStatus.open,
             o.points, o.pointsMoney, if (d.pay == com.vitrinapos.data.DeliveryPay.ONLINE) 0 else (d.total - o.pointsMoney).coerceAtLeast(0),
+            arriveWindow(b, o, d, now)?.let { (a, z) -> windowText(a, z) }.orEmpty(), com.vitrinapos.data.ShopPay.category(b.cfg, st.businessType).orEmpty(),
         )
+    }
+
+    /**
+     * La hora en que llega (desde, hasta), mientras se prepara o va en camino: la hora en que lo aceptaron (o en que lo empezaron
+     * a preparar) más el tiempo de la zona ("40-60"). null si no lo han aceptado, ya llegó o ya pasó la hora (sale "Ya casi llega").
+     */
+    fun arriveWindow(b: Biz, o: com.vitrinapos.db.ShopOrder, d: com.vitrinapos.db.Delivery, now: Long = Time.now()): Pair<Long, Long>? {
+        if (d.status != DeliveryStatus.PREP && d.status != DeliveryStatus.OUT) return null
+        val accepted = o.acceptedAt ?: d.preparedAt ?: return null
+        return arrival(accepted, o.eta.ifBlank { Shop.eta(b.cfg, d.zone) }, now)
     }
 
     /** Las fotos de los productos que se ven y el logo (ninguna otra). */
@@ -428,6 +446,8 @@ class Tienda(private val s: VitrinaServer) {
         "app.js" -> res("app.js")?.let { it to ContentType.Application.JavaScript }
         "app.css" -> res("app.css")?.let { it to ContentType.Text.CSS }
         "icon-192.png", "icon-512.png", "icon-maskable-512.png" -> res(name)?.let { it to ContentType.Image.PNG }
+        // La letra (Nunito Sans, licencia libre OFL): la misma de la TV y el panel, sin pedir nada afuera.
+        "nunito-sans.woff2" -> javaClass.getResource("/pantalla/nunito-sans.woff2")?.readBytes()?.let { it to ContentType("font", "woff2") }
         else -> null
     }
 
@@ -437,7 +457,7 @@ class Tienda(private val s: VitrinaServer) {
     /** El manifiesto de la app "Vitrina Pedidos" (instalar desde el navegador): abre Inicio y cubre las páginas de los negocios. */
     fun appManifest(): String =
         """{"id":"/pedidos","name":"Vitrina Pedidos","short_name":"Pedidos","description":"Pide a tus negocios de confianza y recíbelo en tu casa",""" +
-            """"start_url":"/pedidos","scope":"/","display":"standalone","orientation":"portrait","background_color":"#f5f7f6","theme_color":"#11796a","lang":"es-DO",""" +
+            """"start_url":"/pedidos","scope":"/","display":"standalone","orientation":"portrait","background_color":"#F5F6F3","theme_color":"#0E7C6B","lang":"es-DO",""" +
             """"icons":[{"src":"/tienda-app/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/tienda-app/icon-512.png","sizes":"512x512","type":"image/png"},""" +
             """{"src":"/tienda-app/icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}"""
     private fun res(n: String) = javaClass.getResource("/tienda/$n")?.readBytes()
@@ -447,11 +467,30 @@ class Tienda(private val s: VitrinaServer) {
         val b = runCatching { biz(slug, taking = false) }.getOrNull()
         val name = (b?.name ?: "Vitrina Pedidos").replace("\"", "'").take(40)
         val clean = slug.lowercase().filter { it.isLetterOrDigit() || it == '-' }
-        return """{"name":"$name","short_name":"${name.take(12)}","start_url":"/t/$clean","scope":"/t/$clean","display":"standalone","background_color":"#f5f7f6","theme_color":"#11796a","lang":"es-DO",""" +
+        return """{"name":"$name","short_name":"${name.take(12)}","start_url":"/t/$clean","scope":"/t/$clean","display":"standalone","background_color":"#F5F6F3","theme_color":"#0E7C6B","lang":"es-DO",""" +
             """"icons":[{"src":"/tienda-app/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"/tienda-app/icon-512.png","sizes":"512x512","type":"image/png"}]}"""
     }
 
     companion object {
+        /** [start] más el tiempo ("40-60"), redondeado a 5 minutos (hacia afuera); null si el tiempo no se entiende o ya pasó. */
+        fun arrival(start: Long, eta: String, now: Long = Time.now()): Pair<Long, Long>? {
+            val (a, b) = Shop.etaRange(eta) ?: return null
+            val five = 5 * 60_000L
+            val from = Math.floorDiv(start + a * 60_000L, five) * five
+            val to = Math.floorDiv(start + b * 60_000L + five - 1, five) * five
+            return if (to <= now) null else from to to
+        }
+
+        /** "4:50 – 5:05 p. m." (con a. m. y p. m. en los dos si cambia); [short]: "4:50–5:05". */
+        fun windowText(from: Long, to: Long, short: Boolean = false): String {
+            val a = Time.local(from); val z = Time.local(to)
+            fun hm(h: Int, m: Int) = "${if (h % 12 == 0) 12 else h % 12}:${m.toString().padStart(2, '0')}"
+            fun half(h: Int) = if (h < 12) "a. m." else "p. m."
+            if (short) return "${hm(a.hour, a.minute)}–${hm(z.hour, z.minute)}"
+            return if (half(a.hour) == half(z.hour)) "${hm(a.hour, a.minute)} – ${hm(z.hour, z.minute)} ${half(z.hour)}"
+            else "${hm(a.hour, a.minute)} ${half(a.hour)} – ${hm(z.hour, z.minute)} ${half(z.hour)}"
+        }
+
         const val MAX_PRODUCTS = 3000
         const val MAX_PHOTO = 3L * 1024 * 1024
         private val PHOTO_NAME = Regex("tp_[a-f0-9]{20}\\.(jpg|png|webp)")

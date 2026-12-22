@@ -63,6 +63,12 @@ data class ShopConfig(
     val points: Boolean = true,
     /** "Fiao (clientes aprobados)": el cliente vinculado con crédito pide a su cuenta, dentro de su límite. */
     val credit: Boolean = false,
+    /**
+     * "Oferta destacada" (opcional): sale arriba en Inicio de Vitrina Pedidos y en la página del negocio, por ejemplo
+     * "Envío gratis" con "En pedidos desde RD$1,000". Vacío = no hay.
+     */
+    val featuredTitle: String = "",
+    val featuredText: String = "",
 )
 
 /** Lo que pide el cliente de un producto (la cantidad; lo que se pesa, en su unidad: "4" lb). */
@@ -161,7 +167,12 @@ object Shop {
         newPhoneOpen = c.newPhoneOpen.coerceIn(0, 10),
         category = c.category.takeIf { it in ShopPay.categories }.orEmpty(), sector = c.sector.trim().take(60), blurb = c.blurb.trim().take(120),
         mapLink = c.mapLink.trim().take(400), cardProvider = c.cardProvider.takeIf { it in Payments.cardProviders }.orEmpty(),
+        featuredTitle = c.featuredTitle.trim().take(FEATURED_TITLE_MAX), featuredText = c.featuredText.trim().take(FEATURED_TEXT_MAX),
     )
+
+    /** Lo largo de la oferta destacada (cabe en el cartel de Inicio). */
+    const val FEATURED_TITLE_MAX = 40
+    const val FEATURED_TEXT_MAX = 80
 
     /** Lo que impide guardar (null = se puede). */
     fun problem(c: ShopConfig): String? = when {

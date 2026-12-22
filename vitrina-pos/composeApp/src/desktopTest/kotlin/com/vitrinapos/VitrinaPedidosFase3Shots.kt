@@ -57,7 +57,7 @@ class VitrinaPedidosFase3Shots {
                     payPractice = true, payAccounts = Payments.formatAccounts(listOf(Payments.Account(Payments.AZUL, "REAL", "0035"))),
                     loyalty = Loyalty.encode(Loyalty.Config(on = true)),
                     shopConfig = Shop.encode(VitrinaPedidosUiTest.allDay.copy(autoAccept = false, minimum = 50_000, freeFrom = 300_000, directory = true, sector = "Los Mina",
-                        blurb = "Carnes, víveres y bebidas frías", cardNow = true, cardProvider = Payments.AZUL, points = true, credit = true,
+                        blurb = "Carnes, víveres y bebidas frías", cardNow = true, featuredTitle = "Envío gratis", featuredText = "En pedidos desde RD$1,000", cardProvider = Payments.AZUL, points = true, credit = true,
                         hours = List(6) { "07:00-21:00" } + "08:00-13:00",
                         zoneTimes = mapOf("Los Mina" to "40-60", "Villa Duarte" to "40-60", "Ensanche Ozama" to "50-70", "Alma Rosa" to "60-80"))),
                     deliveryZones = Delivery.encodeZones(listOf(DeliveryZone("Los Mina", 10_000), DeliveryZone("Villa Duarte", 10_000), DeliveryZone("Ensanche Ozama", 15_000),
@@ -77,19 +77,22 @@ class VitrinaPedidosFase3Shots {
         r.driver.execute(null, "UPDATE delivery SET number = 59, clientName = 'José Díaz', phone = '829-555-0177' WHERE id = $other", 0)
         runBlocking { r.updateSettings { it.copy(shopConfig = Shop.encode(Shop.config(it).copy(hours = List(6) { "07:00-21:00" } + "08:00-13:00", cardProvider = Payments.AZUL))) } }
         ShopPreview.base = "https://vitrinapos.com/reservas"
-        data class S(val name: String, val sizes: List<String>, val setup: (AppState) -> Unit, val pre: () -> Unit = {}, val tall: Int? = null)
+        data class S(val name: String, val sizes: List<String>, val setup: (AppState) -> Unit, val pre: () -> Unit = {}, val tall: Int? = null, val tallPc: Int? = null)
         val shots = listOf(
             S("f3-d1-vender-en-la-app-directorio", listOf("pc", "cel"), { a -> a.selectTab(Screen.More); a.open(Screen.ShopSettings) }, tall = 2700),
+            // La oferta destacada (sale arriba en Inicio de Vitrina Pedidos): la pantalla entera, alta, para verla.
+            S("d3-oferta-destacada", listOf("pc"), { a -> a.selectTab(Screen.More); a.open(Screen.ShopSettings) }, tallPc = 1500),
             S("f3-d2-pedido-pagado-con-tarjeta", listOf("pc"), { a -> a.selectTab(Screen.Deliveries) }, { DeliveryPreview.detailId = paid }),
             S("f3-d2-pedido-cuenta-sin-vincular", listOf("pc"), { a -> a.selectTab(Screen.Deliveries) }, { DeliveryPreview.detailId = other }),
             S("f3-d2-pedido-pagado-con-tarjeta", listOf("cel"), { a -> a.selectTab(Screen.More); a.open(Screen.Deliveries); a.open(Screen.DeliveryDetail(paid)) }, tall = 1600),
             S("f3-ficha-cliente-vinculada", listOf("cel"), { a -> a.selectTab(Screen.More); a.open(Screen.Clients); a.open(Screen.ClientDetail(sh.maria)) }, tall = 1400),
         )
-        val guideNames = mapOf("f3-d1-vender-en-la-app-directorio-pc" to "vender-en-la-app-directorio-pc", "f3-d2-pedido-pagado-con-tarjeta-pc" to "pedido-pagado-con-tarjeta-pc")
+        val guideNames = mapOf("f3-d1-vender-en-la-app-directorio-pc" to "vender-en-la-app-directorio-pc", "f3-d2-pedido-pagado-con-tarjeta-pc" to "pedido-pagado-con-tarjeta-pc",
+            "d3-oferta-destacada-pc" to "vender-en-la-app-oferta-destacada-pc")
         try {
             for (s in shots) for (suffix in s.sizes) {
                 val (w, h0) = if (suffix == "pc") 1440 to 900 else 412 to 892
-                val h = if (suffix == "cel") (s.tall ?: h0) else h0
+                val h = if (suffix == "cel") (s.tall ?: h0) else (s.tallPc ?: h0)
                 DeliveryPreview.reset(); s.pre()
                 if (dir != null) shot(g, w, h, if (suffix == "pc") 1.4f else 2f, s.setup) { img ->
                     File(dir, "${s.name}-$suffix.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
