@@ -135,6 +135,15 @@ fun TallerScreen() {
     val scanner = rememberBarcodeScanner { code ->
         scope.launch { if (!app.openRepairByCode(code)) app.toast("Ese código no es de una orden del taller") }
     }
+    // Lector USB o Bluetooth en el taller: el recibo (REP-0042 o el QR con el enlace de la orden) abre la orden sin tocar el
+    // buscador. Si el cursor está en el buscador, lo toma el buscador (Enter).
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val stop = com.vitrinapos.ui.ScanWedge.listen { code ->
+            if (com.vitrinapos.ui.TypingFocus.active || com.vitrinapos.data.parseRepairCode(code) == null) false
+            else { scope.launch { app.openRepairByCode(code) }; true }
+        }
+        onDispose { stop() }
+    }
     val now = Time.now()
     val defs = RepairStatus.defs
     val chips = remember(defs) { RepairBoard.chips(defs) }

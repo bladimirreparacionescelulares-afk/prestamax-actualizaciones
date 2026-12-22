@@ -41,7 +41,8 @@ object ScanWedge {
         if (c.isISOControl()) return
         if (at - lastAt > GAP_MS) buffer.clear()
         lastAt = at
-        if (buffer.length < 64) buffer.append(c)
+        // 256: el QR del recibo del taller lleva el enlace completo de la orden (unas 75 letras); con 64 se cortaba y no se encontraba.
+        if (buffer.length < 256) buffer.append(c)
     }
 
     /** Se presionó Enter en [at]: true si era un código leído por el lector y alguien lo recibió (el Enter ya no hace nada más). */

@@ -163,6 +163,16 @@ class TallerEnlaceTest {
         assertEquals(1L, parseRepairCode(link))
         assertEquals(1L, parseRepairCode(link.replace("/", "-").replace(":", "Ñ")))
         assertEquals(1L, parseRepairCode("REP-0001"))
+        // El lector de códigos escribe el enlace entero (unas 75 letras, más de las 64 que antes se guardaban) y se lee completo.
+        com.vitrinapos.ui.ScanWedge.reset()
+        var got: String? = null
+        val stop = com.vitrinapos.ui.ScanWedge.listen { got = it; true }
+        var at = 1_000_000L
+        link.forEach { com.vitrinapos.ui.ScanWedge.char(it, at); at += 5 }
+        assertTrue(com.vitrinapos.ui.ScanWedge.enter(at))
+        stop()
+        assertEquals(link, got)
+        assertEquals(1L, parseRepairCode(got!!))
         assertNull(parseRepairCode("https://api.facturaprord.online/equipo/42.abc/REP-0001"))
         assertTrue(app.openRepairByCode(link))
         assertEquals(Screen.RepairDetail(r.id), app.stack.last())
