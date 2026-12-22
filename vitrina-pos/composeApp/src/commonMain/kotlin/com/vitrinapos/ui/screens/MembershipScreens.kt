@@ -68,6 +68,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Membresías =================
 
@@ -98,7 +99,7 @@ fun MembershipsScreen() {
     val clients by app.repo.clients.collectAsState()
     val rows by produceState(emptyList<MemberRow>(), tick, uses) { value = app.repo.memberships() }
     val plans = products.filter { it.membership == 1L && it.active == 1L }
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     var enrolling by remember { mutableStateOf(false) }
     var showPlans by remember { mutableStateOf(false) }
     var using by remember { mutableStateOf<MemberRow?>(null) }

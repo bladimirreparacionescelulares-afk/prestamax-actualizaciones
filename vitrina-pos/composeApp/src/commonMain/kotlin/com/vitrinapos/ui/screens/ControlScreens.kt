@@ -58,13 +58,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 import com.vitrinapos.ui.components.TouchLazyRow
 import com.vitrinapos.ui.components.TouchLazyColumn
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Actividad =================
 
 @Composable
 fun ActivityScreen() {
     val app = LocalAppState.current
-    var range by remember { mutableIntStateOf(0) }
+    var range by rememberSaveable { mutableIntStateOf(0) }
     var who by remember { mutableStateOf<String?>(null) }
     val today = Time.startOfDay()
     val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); else -> Time.addDays(today, -29) }

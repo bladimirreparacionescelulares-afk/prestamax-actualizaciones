@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /*
  * Farmacia, fase 2 (1.73): ficha del medicamento, equivalentes por principio activo, lotes con su vencimiento
@@ -397,7 +398,7 @@ fun ExpiryScreen() {
     val byId = products.associateBy { it.id }
     val rows = all.filter { it.branchId == app.repo.branchId }.map { ExpiryRow(it, byId[it.productId]) }.filter { it.days <= 90 }
     val sym = app.settings.currencySymbol
-    var tab by remember { mutableStateOf(1) }
+    var tab by rememberSaveable { mutableStateOf(1) }
     val buckets = listOf(
         "Vencidos" to rows.filter { it.days < 0 },
         "30 días" to rows.filter { it.days in 0..30 },

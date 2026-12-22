@@ -74,6 +74,7 @@ import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Centro de masajes: paquetes de sesiones =================
 
@@ -92,8 +93,8 @@ fun SpaScreen(initialTab: Int = 0) {
     val active by app.repo.activePackages.collectAsState()
     val products by app.repo.products.collectAsState()
     val clients by app.repo.clients.collectAsState()
-    var tab by remember { mutableStateOf(initialTab) }
-    var query by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var query by rememberSaveable { mutableStateOf("") }
     val packs = products.filter { it.sessions > 0 }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Masajes", subtitle = "Paquetes de sesiones", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null) {

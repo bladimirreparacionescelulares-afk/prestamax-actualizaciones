@@ -107,6 +107,7 @@ import com.vitrinapos.ui.components.TouchLazyRow
 import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Historial =================
 
@@ -116,12 +117,12 @@ private const val PAGE = 200
 fun SalesHistoryScreen(initialRange: Int = 0) {
     val app = LocalAppState.current
     val recent by app.repo.recentSales.collectAsState()
-    var range by remember { mutableIntStateOf(initialRange) }
+    var range by rememberSaveable { mutableIntStateOf(initialRange) }
     val ranges = listOf("Hoy", "7 días", "30 días", "Todo")
     val today = Time.startOfDay()
     val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); 2 -> Time.addDays(today, -29); else -> 0L }
     // De a poco (2.7e): las primeras 200 y más al llegar al final; los totales los calcula la base.
-    var limit by remember(range) { mutableIntStateOf(PAGE) }
+    var limit by rememberSaveable(range) { mutableIntStateOf(PAGE) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     var fetching by remember { mutableStateOf(false) }
     var noMore by remember(range) { mutableStateOf(false) }
@@ -432,7 +433,7 @@ fun ReportsScreen() {
     val s = app.settings
     val products by app.repo.products.collectAsState()
     val recent by app.repo.recentSales.collectAsState()
-    var range by remember { mutableIntStateOf(1) }
+    var range by rememberSaveable { mutableIntStateOf(1) }
     val ranges = listOf("Hoy", "7 días", "30 días", "Este mes")
     val today = Time.startOfDay()
     val from = when (range) { 0 -> today; 1 -> Time.addDays(today, -6); 2 -> Time.addDays(today, -29); else -> Time.startOfMonth() }
@@ -497,7 +498,7 @@ fun ReportsScreen() {
     val profit = sales.sumOf { it.total - it.tax - it.costTotal } - returns.sumOf { it.total - it.tax - it.cost } - (extra?.second ?: 0)
     val sym = s.currencySymbol
     // Reportes de súper (77): pestañas Resumen · Por hora · Por cajero · Por categoría · No se mueven (SuperReportScreens.kt).
-    var tab by remember { mutableIntStateOf(ReportsPreview.tab) }
+    var tab by rememberSaveable { mutableIntStateOf(ReportsPreview.tab) }
     var superRefresh by remember { mutableIntStateOf(0) }
     val sup = rememberSuperData(from, to, branchSel, area, recent to superRefresh)
     val hours = remember(sales) { com.vitrinapos.data.SuperReports.byHour(sales.map { com.vitrinapos.data.SuperReports.SalePoint(it.createdAt, it.total - it.giftPaid) }) }

@@ -258,7 +258,10 @@ fun App(graph: AppGraph, onReady: (AppState) -> Unit = {}) {
 
 @Composable
 private fun MainShell(app: AppState) {
-    PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.tab != app.homeTab) { app.back() }
+    // "Atrás" del teléfono: un paso arriba dentro de una sección; en una pestaña principal, el primer toque avisa y el
+    // segundo (antes de 2 segundos) lo deja al sistema, que sale de la app.
+    PlatformBackHandler(enabled = !app.exitArmed || app.canGoBack) { app.backKey() }
+    if (app.exitArmed) LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_000); app.exitArmed = false }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); app.autoCheckUpdates() }
     // Versión mínima obligatoria: lo que pide la nube (llega con los cambios y queda guardado en el equipo) y si ya no
     // deja cobrar. Se revisa también cada minuto: la fecha puede llegar con la app abierta.
@@ -410,11 +413,22 @@ private fun MainShell(app: AppState) {
                     // "Solo ver": esta versión ya no cobra (versión mínima obligatoria).
                     if (gate == com.vitrinapos.data.MinVersion.Gate.BLOCKED && app.viewOnly) com.vitrinapos.ui.screens.ViewOnlyStrip(app)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
+                        // Cada pestaña y cada pantalla abierta guarda lo suyo (dónde iba la lista, la búsqueda, el filtro):
+                        // al volver se queda donde estaba. Las pestañas lo guardan mientras la app esté abierta; una pantalla
+                        // que se cerró lo olvida (si se abre otra vez, empieza nueva).
+                        val places = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                        val stackKeys = app.stack.mapIndexed { i, s -> placeKey(i, s) }
+                        val known = remember { mutableSetOf<String>() }
+                        LaunchedEffect(stackKeys) {
+                            (known - stackKeys.toSet()).forEach { places.removeState(it) }
+                            known.clear(); known.addAll(stackKeys)
+                        }
                         AnimatedContent(
-                            targetState = app.current,
+                            targetState = Shown(stackKeys.lastOrNull() ?: placeKey(-1, app.tab), app.current),
                             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                            contentKey = { it.key },
                             label = "screen",
-                        ) { screen -> ScreenContent(screen, wide) }
+                        ) { shown -> places.SaveableStateProvider(shown.key) { ScreenContent(shown.screen, wide) } }
                     }
                 }
             }
@@ -439,6 +453,12 @@ private fun MainShell(app: AppState) {
         if (gate == com.vitrinapos.data.MinVersion.Gate.BLOCKED && !app.viewOnly) com.vitrinapos.ui.screens.UpdateRequiredScreen(app)
     }
 }
+
+/** Lo que se ve en el centro: la pantalla y la llave con que guarda su lugar ([placeKey]). */
+private data class Shown(val key: String, val screen: Screen)
+
+/** La llave del lugar de una pantalla: la pestaña ([index] -1) o la pantalla abierta en esa posición. */
+internal fun placeKey(index: Int, s: Screen): String = if (index < 0) "tab:$s" else "open:$index:$s"
 
 @Composable
 fun ScreenContent(screen: Screen, wide: Boolean) {

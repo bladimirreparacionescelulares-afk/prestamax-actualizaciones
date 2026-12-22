@@ -100,6 +100,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // =====================================================================================================================
 // Entrar mercancía desde la factura del suplidor (61): Facturas recibidas con su columna "Inventario", la pantalla para
@@ -207,7 +208,7 @@ fun ReceivedInvoicesScreen() {
     val suppliers by app.repo.suppliers.collectAsState()
     fun nameOf(r: EcfReceived) = supplierName(r, suppliers)
     val canBuy = app.can(Permission.PURCHASES)
-    var filter by remember { mutableStateOf("all") }
+    var filter by rememberSaveable { mutableStateOf("all") }
     var expenseFor by remember { mutableStateOf<EcfReceived?>(null) }
     LaunchedEffect(received.size) { EcfGoodsPreview.expenseFor?.let { e -> received.firstOrNull { it.id == e }?.let { expenseFor = it } } }
     val pending = received.filter { invState(it, entered[it.id]) == InvState.PENDING }

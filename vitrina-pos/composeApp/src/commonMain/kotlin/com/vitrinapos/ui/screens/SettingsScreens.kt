@@ -120,6 +120,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.TouchLazyVerticalGrid
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.testTag
 
 // ================= Más =================
 
@@ -600,14 +602,14 @@ fun SettingsScreen(section: String? = null) {
         val visible = entries.filter { it.visible(app, admin) }
         if (wide) {
             // Computadora: el menú a la izquierda y la parte elegida a la derecha.
-            var selected by remember { mutableStateOf(section ?: visible.firstOrNull { it.target == null }?.key ?: "impresora") }
+            var selected by rememberSaveable { mutableStateOf(section ?: visible.firstOrNull { it.target == null }?.key ?: "impresora") }
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.width(300.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).touchVerticalScroll(rememberScrollState()).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (app.stack.isNotEmpty()) TextButton(onClick = { app.back() }, contentPadding = PaddingValues(0.dp)) { Text("←", fontSize = 20.sp) }
+                        if (app.canGoBack) TextButton(onClick = { app.back() }, contentPadding = PaddingValues(0.dp)) { Text("←", fontSize = 20.sp) }
                         Text("Configuración", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp, top = 4.dp))
                     }
-                    var q by remember { mutableStateOf("") }
+                    var q by rememberSaveable { mutableStateOf("") }
                     SettingsSearch(q) { q = it }
                     Spacer(Modifier.height(8.dp))
                     visible.filter { it.matches(q) }.forEach { e ->
@@ -627,11 +629,11 @@ fun SettingsScreen(section: String? = null) {
             }
         } else if (section == null) {
             // Celular: la lista, con el buscador, el negocio y "Mi plan" arriba.
-            var q by remember { mutableStateOf("") }
+            var q by rememberSaveable { mutableStateOf("") }
             Column(Modifier.fillMaxSize()) {
-                ScreenHeader("Configuración", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
+                ScreenHeader("Configuración", onBack = if (app.canGoBack) ({ app.back() }) else null)
                 Column(
-                    Modifier.weight(1f).touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
+                    Modifier.weight(1f).testTag("configuracion-lista").touchVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)
                         .widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

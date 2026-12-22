@@ -54,6 +54,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Recursos Humanos =================
 // Empleados (con o sin entrada al programa), su ficha, permisos y vacaciones, préstamos, aumentos, documentos y volantes.
@@ -298,8 +299,8 @@ fun HrEmployeesTab(wide: Boolean) {
     val leaves by remember { app.repo.leavesFlow }.collectAsState(emptyList())
     val payrolls by remember { app.repo.payrollsFlow }.collectAsState(emptyList())
     val areas by app.repo.areas.collectAsState()
-    var showInactive by remember { mutableStateOf(false) }
-    var q by remember { mutableStateOf("") }
+    var showInactive by rememberSaveable { mutableStateOf(false) }
+    var q by rememberSaveable { mutableStateOf("") }
     val now = Time.now()
     val td = today()
     // El dueño (administrador sin salario, cargo ni fecha de entrada) no es un empleado: no sale aquí.

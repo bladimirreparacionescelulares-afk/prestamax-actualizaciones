@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Contabilidad ligera =================
 
@@ -102,7 +103,7 @@ private fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
 @Composable
 fun AccountingScreen() {
     val app = LocalAppState.current
-    var tab by remember { mutableIntStateOf(AccountingPreview.tab) }
+    var tab by rememberSaveable { mutableIntStateOf(AccountingPreview.tab) }
     val now = Time.local(Time.now()).date
     var ym by remember { mutableStateOf(AccountingPreview.month ?: (now.year to now.monthNumber)) }
     var refresh by remember { mutableIntStateOf(0) }

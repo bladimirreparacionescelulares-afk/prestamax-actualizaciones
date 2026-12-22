@@ -104,6 +104,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Pedidos a domicilio (80): la tienda =================
 
@@ -185,7 +186,7 @@ fun DeliveriesScreen(wide: Boolean) {
     val now = rememberDeliveryClock()
     var detail by remember { mutableStateOf(DeliveryPreview.detailId) }
     var couriersOpen by remember { mutableStateOf(DeliveryPreview.couriers) }
-    var tab by remember { mutableStateOf(DeliveryPreview.tab ?: DeliveryStatus.NEW) }
+    var tab by rememberSaveable { mutableStateOf(DeliveryPreview.tab ?: DeliveryStatus.NEW) }
     val active = list.count { it.status == DeliveryStatus.NEW || it.status == DeliveryStatus.PREP || it.status == DeliveryStatus.OUT }
     val canSell = app.can(Permission.SELL) || app.can(Permission.ORDER_PREPARE)
     fun openDetail(id: Long) { if (wide) detail = id else app.open(Screen.DeliveryDetail(id)) }

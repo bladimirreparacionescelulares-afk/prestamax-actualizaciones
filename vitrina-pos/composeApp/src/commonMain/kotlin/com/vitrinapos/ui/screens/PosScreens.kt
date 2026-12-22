@@ -120,6 +120,7 @@ import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.TouchLazyVerticalGrid
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Busca por código exacto (lector o escáner) y agrega al carrito. */
 fun AppState.addByCode(code: String, products: List<Product>): Boolean {
@@ -193,18 +194,18 @@ fun PosScreen(wide: Boolean) {
     }
     val categories by app.repo.categories.collectAsState()
     // "20*" delante: el próximo producto entra 20 veces (si se volvió a Vender con la cantidad puesta, se ve otra vez).
-    var query by remember { mutableStateOf(app.sellTimes?.let { "$it* " } ?: "") }
+    var query by rememberSaveable { mutableStateOf(app.sellTimes?.let { "$it* " } ?: "") }
     val times = remember(query) { com.vitrinapos.data.SellTimes.parse(query) }
     val search = times?.rest ?: query
     fun setQuery(t: String) { query = t; app.sellTimes = com.vitrinapos.data.SellTimes.parse(t)?.qty }
     // Cuando la cantidad se usa (se tocó o se escaneó el producto), el "20*" sale del buscador y queda lo que se buscaba.
-    var seenUsed by remember { mutableStateOf(app.sellTimesUsed) }
+    var seenUsed by rememberSaveable { mutableStateOf(app.sellTimesUsed) }
     androidx.compose.runtime.LaunchedEffect(app.sellTimesUsed) {
         if (app.sellTimesUsed == seenUsed) return@LaunchedEffect
         seenUsed = app.sellTimesUsed
         com.vitrinapos.data.SellTimes.parse(query)?.takeIf { it.qty != null }?.let { query = it.rest }
     }
-    var category by remember { mutableStateOf<Long?>(null) }
+    var category by rememberSaveable { mutableStateOf<Long?>(null) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val s = app.settings
     // Farmacia: al mantener presionado un medicamento salen sus equivalentes (1.73).
@@ -310,7 +311,7 @@ fun PosScreen(wide: Boolean) {
     // Lo que se escanea se busca en todo el catálogo: si es de otra área y "Cada caja vende solo su área", se avisa dónde se cobra.
     val areas by app.repo.areas.collectAsState()
     val visible = remember(areas, s, app.user) { app.visibleAreas(s) }
-    var posArea by remember { mutableStateOf<Long?>(null) }
+    var posArea by rememberSaveable { mutableStateOf<Long?>(null) }
     val areaChoices = remember(areas, visible) { if (!app.areasOn(s)) emptyList() else app.activeAreas().filter { visible == null || it.id in visible } }
     val shownProducts = remember(products, visible, posArea, areas) {
         if (!app.areasOn(s)) products
@@ -398,7 +399,7 @@ fun PosScreen(wide: Boolean) {
             // Solo las categorías que tienen productos a la vista: sin las vacías y, con áreas, la caja de la ferretería no ve "Víveres".
             val shownCats = remember(categories, shownProducts) { com.vitrinapos.data.Categories.withProducts(categories, shownProducts) }
             if (shownCats.isNotEmpty()) {
-                TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TouchLazyRow(Modifier.testTag("vender-categorias"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { CategoryChip("Todos", category == null) { category = null } }
                     items(shownCats, key = { it.id }) { c -> CategoryChip(c.name, category == c.id) { category = if (category == c.id) null else c.id } }
                 }

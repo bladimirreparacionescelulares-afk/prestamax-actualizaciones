@@ -64,6 +64,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Cuentas por pagar =================
 
@@ -89,7 +90,7 @@ fun PayablesScreen() {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
     val openAll by app.repo.openPayables.collectAsState()
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     var paying by remember { mutableStateOf<Payable?>(null) }
     val now = Time.now()
     // Áreas del negocio: los gastos del área elegida (los de todo el negocio, como el alquiler, salen en "Todo el negocio").

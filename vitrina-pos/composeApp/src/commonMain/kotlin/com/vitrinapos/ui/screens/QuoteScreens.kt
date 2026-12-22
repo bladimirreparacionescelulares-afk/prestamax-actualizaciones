@@ -79,6 +79,7 @@ import java.io.File
 import com.vitrinapos.ui.components.TouchLazyRow
 import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun QuoteStatusPill(status: String) {
@@ -116,7 +117,7 @@ fun QuoteRow(q: Quote, onClick: () -> Unit) {
 fun QuotesScreen() {
     val app = LocalAppState.current
     val quotes by app.repo.quotes.collectAsState()
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by rememberSaveable { mutableStateOf<String?>(null) }
     val list = quotes.filter { status == null || it.status == status }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {

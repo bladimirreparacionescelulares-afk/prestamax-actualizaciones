@@ -77,6 +77,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.TouchLazyColumn
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Vender y cobrar en caja =================
 // El vendedor arma el pedido y lo envía a la caja (OrderNew → OrderSent); la caja lo cobra (OrdersToCharge);
@@ -341,7 +342,7 @@ fun OrdersToChargeScreen(wide: Boolean) {
     // Los más nuevos arriba (el que acaba de mandar el vendedor es el que viene a pagar).
     // Áreas del negocio: la caja de un área ve sus pedidos (y los que llevan algo de su área); la de las dos, todos.
     val orders = com.vitrinapos.data.Areas.ordersFor(all.filter { it.branchId == branch }, app.visibleAreas(s)).sortedByDescending { it.createdAt }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(orders.map { it.id }) { if (wide && (selected == null || orders.none { it.id == selected })) selected = orders.firstOrNull()?.id }
     fun found(o: SaleOrder?) {
@@ -543,7 +544,7 @@ fun OrdersToDeliverScreen() {
     val scope = rememberSafeScope()
     val list by remember { app.repo.toDeliverFlow() }.collectAsState(emptyList())
     val orders = list.filter { it.branchId == app.repo.branchId }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var confirm by remember { mutableStateOf<SaleOrder?>(null) }
     fun open(text: String) = scope.launch {
         val o = app.openOrderByCode(text) ?: return@launch

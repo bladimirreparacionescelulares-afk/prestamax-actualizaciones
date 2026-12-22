@@ -289,6 +289,9 @@ sealed interface Screen {
 
 val LocalAppState = staticCompositionLocalOf<AppState> { error("AppState no disponible") }
 
+/** El aviso del primer "atrás" en una pestaña principal (el segundo sale de la app). */
+const val EXIT_HINT = "Pulsa atrás otra vez para salir"
+
 class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     val platform: Platform get() = graph.platform
     val repo: Repository get() = graph.repo
@@ -694,19 +697,51 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
     // Las letras del nombre que caben en la etiqueta de la báscula (ajuste de este equipo): así se corta lo que se le manda.
     init { scope.launch { repo.settings.collect { com.vitrinapos.data.Txp.nameMax = it.scaleNameMax } } }
 
-    fun open(s: Screen) { stack.add(s) }
+    fun open(s: Screen) { stack.add(s); exitArmed = false }
 
     /** La pantalla actual tiene cambios sin guardar: al volver se pregunta antes de perderlos. */
     var unsaved by mutableStateOf<Screen?>(null)
     var confirmLeave by mutableStateOf(false)
 
+    /**
+     * Volver un paso (la flecha de la pantalla y el botón "atrás"): cierra la pantalla de encima. Configuración abierta
+     * desde el menú vuelve a la pestaña de donde se entró. Sin nada abierto encima, una pantalla que terminó su trabajo
+     * vuelve al inicio (el botón "atrás" del teléfono solo llega aquí si hay un paso que dar: ver [backKey]).
+     */
     fun back(): Boolean {
         if (stack.isNotEmpty() && unsaved == stack.last() && !confirmLeave) { confirmLeave = true; return true }
         confirmLeave = false
         if (stack.isNotEmpty()) { val s = stack.removeAt(stack.lastIndex); if (unsaved == s) unsaved = null; return true }
+        val from = settingsFrom
+        if (tab == Screen.Settings && from != null) { selectTab(from); return true }
         val home = homeTab
         if (tab != home) { selectTab(home); return true }
         return false
+    }
+
+    /** De qué pestaña se entró a Configuración desde el menú: "atrás" en Configuración vuelve ahí. */
+    var settingsFrom by mutableStateOf<Screen?>(null)
+        private set
+
+    /** Hay un paso atrás que dar dentro de la app (una pantalla encima, un menú abierto o Configuración desde otra pestaña). */
+    val canGoBack: Boolean get() = stack.isNotEmpty() || mainMenuOpen || moduleMenuOpen || (tab == Screen.Settings && settingsFrom != null)
+
+    /**
+     * Ya se tocó "atrás" una vez en una pestaña principal: un segundo toque (antes de 2 segundos) sale de la app. Mientras
+     * está así, el botón "atrás" del teléfono queda en manos del sistema (que cierra la app).
+     */
+    var exitArmed by mutableStateOf(false)
+
+    /**
+     * El botón "atrás" del teléfono: no repite cada paso que se dio. Cierra el menú abierto o la pantalla de encima, o
+     * vuelve de Configuración a donde se estaba. En una pestaña principal (Inicio, Vender, Taller… son pares) no lleva a
+     * otra: pide salir, con un aviso para tocar "atrás" otra vez (así nunca se sale por un toque sin querer).
+     */
+    fun backKey() {
+        if (mainMenuOpen || moduleMenuOpen) { mainMenuOpen = false; moduleMenuOpen = false; return }
+        if (canGoBack) { back(); return }
+        exitArmed = true
+        info(EXIT_HINT, 2_000)
     }
 
     /** La pestaña a la que se quería ir cuando se preguntó "Salir sin guardar" (desde el menú). */
@@ -718,7 +753,9 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (open != null && open in stack && !confirmLeave) { leaveTo = t; confirmLeave = true; return }
         // Cambiar por otro producto: al salir de Vender con el cambio sin usar se pregunta qué hacer con él (nunca se pierde: ya es un vale).
         if (cartVoucher != null && t != Screen.Pos && (current == Screen.Pos || current == Screen.Checkout)) { voucherAsk = t; return }
-        confirmLeave = false; leaveTo = null
+        confirmLeave = false; leaveTo = null; exitArmed = false
+        // Configuración desde el menú: se recuerda de dónde se vino (para volver ahí con "atrás").
+        if (t == Screen.Settings) { if (tab != Screen.Settings) settingsFrom = tab } else settingsFrom = null
         stack.clear(); unsaved = null; mainMenuOpen = false; moduleMenuOpen = false
         // Farmacia, lavadero y masajes trabajan siempre en su módulo: su inicio es el del módulo y no hay menú del programa.
         val closed = closedWorkspace()
@@ -1668,6 +1705,11 @@ class AppState(val graph: AppGraph, val scope: CoroutineScope) {
         if (msg.isBlank() || msg.trimEnd().endsWith(":")) return
         val kind = com.vitrinapos.ui.components.Toasts.kindOf(msg)
         show(com.vitrinapos.ui.components.ToastVisuals(msg, kind), kind.ms)
+    }
+
+    /** Un aviso sencillo (pastilla oscura, sin botón) que se ve [ms] milisegundos: "Pulsa atrás otra vez para salir". */
+    fun info(msg: String, ms: Long = com.vitrinapos.ui.components.ToastKind.SUCCESS.ms) {
+        show(com.vitrinapos.ui.components.ToastVisuals(msg, com.vitrinapos.ui.components.ToastKind.ACTION), ms)
     }
 
     /** Un aviso de problema (rojo, 4 segundos), aunque no empiece con "No…". */

@@ -83,6 +83,7 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Empleados: ponchado, asistencia y comisiones =================
 
@@ -430,7 +431,7 @@ fun EmployeesScreen() {
         (3 to "Comisiones").takeIf { pay }, (4 to "Nómina").takeIf { pay }, (5 to "Préstamos").takeIf { pay }, (6 to "Regalía").takeIf { pay },
         (9 to "Nómina y permisos").takeIf { !hrPlan },
     )
-    var tab by remember { mutableIntStateOf(EmployeesPreview.tab.also { EmployeesPreview.tab = 0 }) }
+    var tab by rememberSaveable { mutableIntStateOf(EmployeesPreview.tab.also { EmployeesPreview.tab = 0 }) }
     var range by remember { mutableIntStateOf(if (Time.local(Time.now()).date.dayOfMonth <= 15) 0 else 1) }
     val pending = pendingLeaves(app)
     BoxWithConstraints(Modifier.fillMaxSize()) {

@@ -42,6 +42,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /** "Lleva 7 de 10 sellos" para el ticket y la ficha (null si los sellos están apagados). */
 fun stampLine(app: AppState, history: List<WashTicket>): String? {
@@ -76,7 +77,7 @@ fun WashVehiclesScreen() {
     val app = LocalAppState.current
     val ex = AppTheme.extra
     val sym = app.settings.currencySymbol
-    var q by remember { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf("") }
     val board by remember { app.repo.washBoard() }.collectAsState(emptyList())
     var list by remember { mutableStateOf<List<com.vitrinapos.db.Vehicles>?>(null) }
     LaunchedEffect(board.size) { list = runCatching { app.repo.washVehicles() }.getOrDefault(emptyList()) }
@@ -204,7 +205,7 @@ fun WashReportsScreen() {
         Triple("Este mes", Time.startOfMonth(now), Time.addDays(today, 1)),
         Triple("30 días", Time.addDays(today, -29), Time.addDays(today, 1)),
     )
-    var period by remember { mutableStateOf(2) }
+    var period by rememberSaveable { mutableStateOf(2) }
     val (_, from, to) = periods[period]
     var list by remember { mutableStateOf<List<WashTicket>?>(null) }
     var before by remember { mutableStateOf<Set<String>>(emptySet()) }

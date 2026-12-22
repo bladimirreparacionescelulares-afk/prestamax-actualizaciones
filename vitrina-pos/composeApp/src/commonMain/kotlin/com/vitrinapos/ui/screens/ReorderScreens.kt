@@ -84,6 +84,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Pedido sugerido por proveedor (todos los negocios: Inventario → Pedido sugerido) =================
 
@@ -108,8 +109,8 @@ fun ReorderScreen() {
     val app = LocalAppState.current
     val scope = rememberSafeScope()
     val s = app.settings
-    var days by remember { mutableStateOf(30) }
-    var filter by remember { mutableStateOf(ALL) }
+    var days by rememberSaveable { mutableStateOf(30) }
+    var filter by rememberSaveable { mutableStateOf(ALL) }
     var noReorderChanged by remember { mutableIntStateOf(0) }
     val groups = produceState<List<SupplierOrders.Group>?>(null, days, noReorderChanged) { value = app.repo.supplierOrders(days) }.value
     val orders by app.repo.purchaseOrders.collectAsState()

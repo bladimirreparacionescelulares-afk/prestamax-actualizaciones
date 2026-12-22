@@ -97,6 +97,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Taller: el tablero de reparaciones (lista o tablero) =================
 
@@ -121,11 +122,11 @@ fun TallerScreen() {
     val lines by app.repo.repairLines.collectAsState()
     val openEvents by app.repo.repairOpenEvents.collectAsState()
     val users by app.repo.users.collectAsState()
-    var chipId by remember { mutableStateOf(RepairBoard.OPEN) }
-    var query by remember { mutableStateOf("") }
-    var tech by remember { mutableStateOf<String?>(null) }
-    var deliveredDays by remember { mutableStateOf(RepairBoard.DELIVERED_DAYS) }
-    var board by remember { mutableStateOf(runCatching { app.repo.metaGet(VIEW_KEY) }.getOrNull() == "tablero") }
+    var chipId by rememberSaveable { mutableStateOf(RepairBoard.OPEN) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var tech by rememberSaveable { mutableStateOf<String?>(null) }
+    var deliveredDays by rememberSaveable { mutableStateOf(RepairBoard.DELIVERED_DAYS) }
+    var board by rememberSaveable { mutableStateOf(runCatching { app.repo.metaGet(VIEW_KEY) }.getOrNull() == "tablero") }
     var whatsappFor by remember { mutableStateOf<Pair<RepairOrder, String?>?>(null) }
     var viewerFor by remember { mutableStateOf<Pair<RepairOrder, Int>?>(null) }
     var readyPromptFor by remember { mutableStateOf<Long?>(null) }

@@ -65,6 +65,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Almacenes =================
 
@@ -101,9 +102,9 @@ fun WarehousesScreen(initialTab: Int = 0) {
     val products by app.repo.products.collectAsState()
     val places = branches.filter { it.active == 1L }
     val stock by produceState(emptyMap<Long, Map<Long, Double>>(), products, branches) { value = app.repo.stockByPlace() }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
-    var tab by remember { mutableStateOf(initialTab) }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
     val tracked = products.filter { it.trackStock == 1L }
     val hint = remember(tracked, places, stock) { hints(tracked, places, stock) }
     val canMove = app.can(Permission.ADJUST_STOCK)

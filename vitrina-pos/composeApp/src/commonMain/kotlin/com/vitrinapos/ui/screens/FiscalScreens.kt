@@ -98,6 +98,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 internal const val URL_VIAFIRMA = "https://www.viafirma.do/certificado-procesos-tributarios/"
 internal const val URL_DIGIFIRMA = "https://digi.camarasantodomingo.do/"
@@ -709,7 +710,7 @@ fun FiscalDocsScreen() {
     val docs = app.repo.ecfDocs.collectAsState().value.filter { it.inEnv(envName) }
     val note by app.repo.fiscal.sendingNote.collectAsState()
     var sending by remember { mutableStateOf(false) }
-    var filter by remember { mutableStateOf(0) }
+    var filter by rememberSaveable { mutableStateOf(0) }
     val sym = app.settings.currencySymbol
     val pending = docs.filter { it.status == EcfStatus.SIGNED || it.status == EcfStatus.SENT }
     val bad = docs.filter { (it.status == EcfStatus.REJECTED || it.status == EcfStatus.ERROR || it.status == EcfStatus.REVIEW) && it.replacedBy.isBlank() }
@@ -717,7 +718,7 @@ fun FiscalDocsScreen() {
     reissue?.let { d -> ReissueEcfDialog(d) { reissue = null } }
     val canReissueHere = app.can(com.vitrinapos.data.Permission.FISCAL) && app.can(com.vitrinapos.data.Permission.VOID_SALES)
     val oldest = docs.filter { it.status == EcfStatus.SIGNED }.minOfOrNull { it.signedAt }
-    var kind by remember { mutableStateOf(0) }
+    var kind by rememberSaveable { mutableStateOf(0) }
     val kinds = listOf<Pair<String, (Long) -> Boolean>>(
         "Todos" to { _ -> true }, "Ventas" to { t -> t == 31L || t == 32L || t == 45L }, "Compras (E41)" to { t -> t == 41L },
         "Gastos menores (E43)" to { t -> t == 43L }, "Notas" to { t -> t == 33L || t == 34L },

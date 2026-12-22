@@ -38,6 +38,7 @@ import com.vitrinapos.ui.components.initials
 import com.vitrinapos.ui.theme.AppTheme
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Períodos del reporte de lavadores: (nombre, desde, hasta). */
 private fun washerPeriods(now: Long): List<Triple<String, Long, Long>> {
@@ -62,7 +63,7 @@ fun WashersScreen() {
     val sym = s.currencySymbol
     val now = remember { Time.now() }
     val periods = remember { washerPeriods(now) }
-    var period by remember { mutableStateOf(0) }
+    var period by rememberSaveable { mutableStateOf(0) }
     val (label, from, to) = periods[period]
     var rows by remember { mutableStateOf<List<WasherPay>?>(null) }
     // Al cambiar algo en el lavadero (un turno listo, una propina) se vuelve a sumar.

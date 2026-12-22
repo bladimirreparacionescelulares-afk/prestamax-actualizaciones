@@ -96,6 +96,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Caja y bancos (Fase 1) =================
 
@@ -586,7 +587,7 @@ fun BankAccountScreen(id: Long) {
     val acc = ov?.accounts?.firstOrNull { it.id == id }
     val pending by app.repo.pendingTransfers.collectAsState()
     val moves by produceState(emptyList<TransferCheck>(), id, tick, pending, ov) { value = app.repo.bankMoves(id) }
-    var filter by remember { mutableIntStateOf(0) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var missingOf by remember { mutableStateOf<TransferCheck?>(null) }

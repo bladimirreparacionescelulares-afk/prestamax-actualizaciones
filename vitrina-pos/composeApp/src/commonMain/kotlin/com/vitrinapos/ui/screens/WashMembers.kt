@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.BarChart
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Lo que dice un plan en una línea por renglón (para la tarjeta). */
 private fun planLines(app: AppState, p: WashPlan, services: List<Product>): List<String> = buildList {
@@ -241,7 +242,7 @@ fun WashMembersScreen() {
     val plans = remember(products) { app.repo.washPlans(products) }
     var selling by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<WashMember?>(null) }
-    var filter by remember { mutableStateOf("live") }
+    var filter by rememberSaveable { mutableStateOf("live") }
     var remindQueue by remember { mutableStateOf<List<WashMember>?>(null) }
     remindQueue?.let { q -> RemindAllDialog(app, q, products) { remindQueue = null } }
     if (selling) SellPlanDialog(app, plans) { selling = false }

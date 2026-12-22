@@ -56,6 +56,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Cambiar por otro producto (84): el vale de cambio en Vender, en Cobrar y su lista =================
 
@@ -326,7 +327,7 @@ fun ChangeVouchersScreen() {
     val sym = app.settings.currencySymbol
     val tick by app.repo.giftTick.collectAsState()
     val list by produceState<List<ChangeVoucher>?>(null, tick) { value = app.repo.changeVouchers() }
-    var filter by remember { mutableStateOf(0) }
+    var filter by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Vales de cambio", subtitle = "De las devoluciones con \"Cambiar por otro producto\"", onBack = if (app.stack.isNotEmpty()) ({ app.back() }) else null)
         val all = list ?: return@Column

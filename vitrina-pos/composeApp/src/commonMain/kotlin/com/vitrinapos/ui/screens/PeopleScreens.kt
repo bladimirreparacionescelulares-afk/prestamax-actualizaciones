@@ -78,6 +78,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Clientes =================
 
@@ -86,9 +87,9 @@ fun ClientsScreen() {
     val app = LocalAppState.current
     val all by app.repo.clients.collectAsState()
     val recent by app.repo.recentSales.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     // Archivados (67): no salen en la lista; "Ver archivados" los muestra para recuperarlos.
-    var showArchived by remember { mutableStateOf(false) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     val archived = all.filter { it.archived == 1L }
     if (archived.isEmpty() && showArchived) showArchived = false
     val clients = if (showArchived) archived else all.filter { it.archived == 0L }
@@ -492,7 +493,7 @@ fun SuppliersScreen() {
     val app = LocalAppState.current
     val suppliers by app.repo.suppliers.collectAsState()
     val products by app.repo.products.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<Long?>(null) }
     val list = suppliers.filter { s -> query.isBlank() || listOf(s.name, s.contact, s.phone).any { it.contains(query.trim(), true) } }
     Column(Modifier.fillMaxSize()) {

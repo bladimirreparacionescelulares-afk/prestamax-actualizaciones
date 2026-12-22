@@ -135,6 +135,7 @@ import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.TouchLazyVerticalGrid
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Catálogo =================
 
@@ -148,10 +149,10 @@ fun CatalogScreen() {
     val area = app.reportArea(s)
     val products = remember(allProducts, area, areas, s) { app.repo.inArea(allProducts, area, s) }
     val categories by app.repo.categories.collectAsState()
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(app.catalogPreset ?: "all") }
-    var category by remember { mutableStateOf<Long?>(null) }
-    var grid by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(app.catalogPreset ?: "all") }
+    var category by rememberSaveable { mutableStateOf<Long?>(null) }
+    var grid by rememberSaveable { mutableStateOf(false) }
     // Elegir varios productos para cambiarles el ITBIS de una vez.
     var selecting by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Long>() }
@@ -159,7 +160,8 @@ fun CatalogScreen() {
     var discountDialog by remember { mutableStateOf(false) }
     val scope = com.vitrinapos.ui.components.rememberSafeScope()
     val canEdit = app.can(com.vitrinapos.data.Permission.CATALOG_EDIT)
-    LaunchedEffect(Unit) { app.catalogPreset = null }
+    // Llegó con un filtro (p. ej. "Stock bajo · Ver todo" en Inicio): se pone aunque el catálogo recuerde otro.
+    LaunchedEffect(Unit) { app.catalogPreset?.let { filter = it; category = null }; app.catalogPreset = null }
     val hasBatch = rememberHasBatchRecipes()
 
     val low = products.count { it.trackStock == 1L && it.stock > 0 && it.stock <= it.minStock }
@@ -215,7 +217,7 @@ fun CatalogScreen() {
             CatalogTabs(0, Modifier.padding(bottom = 6.dp))
             SearchBox(query, { query = it }, "Buscar por nombre o código", Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             if (app.areasOn(s)) AreaSelector(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
-            TouchLazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TouchLazyRow(Modifier.testTag("catalogo-categorias"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { CategoryChip("Todos", filter == "all" && category == null) { filter = "all"; category = null } }
                 item { CategoryChip("Stock bajo · $low", filter == "low") { filter = if (filter == "low") "all" else "low" } }
                 item { CategoryChip("Agotados · $out", filter == "out") { filter = if (filter == "out") "all" else "out" } }
@@ -243,7 +245,7 @@ fun CatalogScreen() {
                 ) {
                     items(list, key = { it.id }) { p -> ProductTile(p, 0.0, onAdd = { app.open(Screen.ProductForm(p.id)) }, onEdit = { app.open(Screen.ProductForm(p.id)) }) }
                 }
-                else -> TouchLazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                else -> TouchLazyColumn(Modifier.testTag("catalogo-lista"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(list, key = { it.id }) { p ->
                         if (selecting) ProductRow(p, catNames[p.categoryId], checked = p.id in selected) { if (p.id in selected) selected.remove(p.id) else selected.add(p.id) }
                         else ProductRow(p, catNames[p.categoryId]) { app.open(Screen.ProductForm(p.id)) }

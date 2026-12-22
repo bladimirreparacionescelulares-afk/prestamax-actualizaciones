@@ -100,6 +100,7 @@ import com.vitrinapos.ui.components.TouchLazyRow
 import com.vitrinapos.ui.components.TouchLazyColumn
 import com.vitrinapos.ui.components.touchHorizontalScroll
 import com.vitrinapos.ui.components.touchVerticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 fun AppState.labelContent(p: Product, code: String = p.code): LabelContent {
     val s = settingsNow
@@ -116,9 +117,9 @@ fun LabelsScreen() {
     val app = LocalAppState.current
     val products by app.repo.products.collectAsState()
     val categories by app.repo.categories.collectAsState()
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf<String?>(null) }
-    var category by remember { mutableStateOf<Long?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
+    var category by rememberSaveable { mutableStateOf<Long?>(null) }
     val selected = remember { mutableStateMapOf<Long, Int>().apply { app.labelJob.forEach { put(it.productId, it.copies) } } }
     val scanner = rememberBarcodeScanner { code ->
         val p = app.repo.productForCode(code, products)

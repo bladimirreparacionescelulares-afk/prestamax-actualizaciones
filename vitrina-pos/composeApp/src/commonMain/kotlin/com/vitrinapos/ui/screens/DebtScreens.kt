@@ -110,6 +110,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import androidx.compose.runtime.saveable.rememberSaveable
 
 // ================= Deudas sin venta (69): Por cobrar, agregar deuda, su ficha, abonos y la caja =================
 
@@ -254,9 +255,9 @@ fun ReceivablesScreen() {
             app.repo.creditPaymentsBetween(Time.startOfMonth(), Long.MAX_VALUE), allClients.associateBy { it.id })
     }
     val loaded = data
-    var tab by remember { mutableIntStateOf(DebtPreview.tab ?: 0) }
-    var filter by remember { mutableStateOf(OweFilter.ALL) }
-    var query by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableIntStateOf(DebtPreview.tab ?: 0) }
+    var filter by rememberSaveable { mutableStateOf(OweFilter.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
     var adding by remember { mutableStateOf(DebtPreview.addOpen) }
     var paying by remember { mutableStateOf<Debts.Row?>(null) }
     var creditPay by remember { mutableStateOf<OweItem?>(null) }

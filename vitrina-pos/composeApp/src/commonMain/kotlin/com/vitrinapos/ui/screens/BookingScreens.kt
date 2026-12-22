@@ -62,6 +62,7 @@ import com.vitrinapos.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import com.vitrinapos.ui.components.touchVerticalScroll
 import com.vitrinapos.ui.components.touchHorizontalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 
 /** Solo para las capturas de prueba: la dirección de las reservas sin estar en la nube. */
 object BookingPreview { var base: String? = null }
@@ -98,7 +99,7 @@ fun BookingsScreen() {
     val seen = remember { app.repo.metaGet("booking.seen")?.toLongOrNull() ?: 0L }
     // Al abrir la lista, lo que llegó por internet ya se vio (deja de contar en el menú).
     LaunchedEffect(list.maxOfOrNull { it.id }) { list.maxOfOrNull { it.id }?.let { app.markBookingsSeen(it) } }
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val phone = maxWidth < 600.dp
