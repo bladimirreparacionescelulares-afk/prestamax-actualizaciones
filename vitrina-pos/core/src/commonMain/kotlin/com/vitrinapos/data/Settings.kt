@@ -308,6 +308,9 @@ data class AppSettings(
     /** Puntos de "Cómo llega el equipo" y accesorios que el taller agregó con "+ Otro" para los próximos equipos (uno por línea). */
     val repairCustomChecks: String = "",
     val repairCustomAccessories: String = "",
+    /** Novedad al cliente: "Recordar enviar novedad después de" (días; 0 = Nunca) y los mensajes rápidos (uno por línea; vacío = los de fábrica). */
+    val repairNewsDays: Int = RepairNews.DEFAULT_REMIND_DAYS,
+    val repairNewsQuick: String = "",
     // Etiquetas (propias de cada equipo, según su etiquetadora)
     val labelTemplate: String = "PRICE_QR",
     val labelW: Float = 50f,
@@ -561,6 +564,8 @@ data class AppSettings(
         "repairKey" to repairKey,
         "repairCustomChecks" to repairCustomChecks,
         "repairCustomAccessories" to repairCustomAccessories,
+        "repairNewsDays" to repairNewsDays.toString(),
+        "repairNewsQuick" to repairNewsQuick,
         "repairStatuses" to repairStatuses,
         "requireCash" to requireCash.toString(),
         "maxDiscountPct" to maxDiscountPct.toString(),
@@ -699,6 +704,8 @@ data class AppSettings(
                 repairKey = s("repairKey", d.repairKey),
                 repairCustomChecks = s("repairCustomChecks", d.repairCustomChecks),
                 repairCustomAccessories = s("repairCustomAccessories", d.repairCustomAccessories),
+                repairNewsDays = i("repairNewsDays", d.repairNewsDays),
+                repairNewsQuick = s("repairNewsQuick", d.repairNewsQuick),
                 repairStatuses = m["repairStatuses"] ?: d.repairStatuses,
                 requireCash = b("requireCash", d.requireCash),
                 maxDiscountPct = i("maxDiscountPct", d.maxDiscountPct),

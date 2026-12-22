@@ -130,6 +130,8 @@ fun TallerScreen() {
     var whatsappFor by remember { mutableStateOf<Pair<RepairOrder, String?>?>(null) }
     var viewerFor by remember { mutableStateOf<Pair<RepairOrder, Int>?>(null) }
     var readyPromptFor by remember { mutableStateOf<Long?>(null) }
+    // "⏳ N días sin novedad · Enviar": la orden a la que se le manda la novedad.
+    var newsFor by remember { mutableStateOf(RepairNewsPreview.listFor) }
     val scanner = rememberBarcodeScanner { code ->
         scope.launch { if (!app.openRepairByCode(code)) app.toast("Ese código no es de una orden del taller") }
     }
@@ -143,6 +145,10 @@ fun TallerScreen() {
     val kpis = remember(repairs, lines, readySince) { RepairBoard.kpis(repairs, lines, readySince, now) }
     // Cobrar juntos (85): cuántos equipos tiene en el taller el cliente de cada orden (solo si son 2 o más).
     val together = remember(repairs) { com.vitrinapos.data.RepairsTogether.counts(repairs) }
+    val canWorkshop = app.can(com.vitrinapos.data.Permission.WORKSHOP)
+    /** Días sin novedad (si ya toca recordarla): ni lista, ni entregada, ni "Nunca" en la configuración. */
+    fun staleDays(r: RepairOrder): Int? =
+        if (!canWorkshop) null else com.vitrinapos.data.RepairNews.staleDays(r, eventsByOrder[r.id].orEmpty(), s.repairNewsDays, now)
     fun notifiedAt(r: RepairOrder): Long? =
         if (RepairStatus.isReady(r.status)) RepairInfo.lastWhatsApp(eventsByOrder[r.id].orEmpty(), readySince[r.id] ?: r.updatedAt) else null
     val techs = remember(users, repairs) {
@@ -239,7 +245,8 @@ fun TallerScreen() {
                 } else if (showBoard) {
                     item(key = "tablero") {
                         Board(filtered, readySince, now, onOpen = { app.open(Screen.RepairDetail(it.id)) }, onMove = ::moveTo,
-                            onPhoto = { r -> viewerFor = r to 0 }, due = { r -> RepairInfo.due(r, linesByOrder[r.id].orEmpty()) }, together = together)
+                            onPhoto = { r -> viewerFor = r to 0 }, due = { r -> RepairInfo.due(r, linesByOrder[r.id].orEmpty()) },
+                            together = together, stale = ::staleDays, onNews = { r -> newsFor = r.id })
                     }
                 } else {
                     if (list.isEmpty()) item(key = "nada") {
@@ -259,6 +266,7 @@ fun TallerScreen() {
                             onWhatsApp = { prefer -> whatsappFor = r to prefer },
                             onDeliver = { app.startDelivery(r) },
                             together = together[r.id] ?: 0,
+                            staleDays = staleDays(r), onNews = { newsFor = r.id },
                         )
                     }
                     if (moreDelivered) item(key = "mas") {
@@ -275,6 +283,7 @@ fun TallerScreen() {
         PhotoViewer(r.photoList, i, onDismiss = { viewerFor = null }, subtitle = "${r.code} · ${r.deviceName} · ${r.clientName}", fileBase = r.code)
     }
     readyPromptFor?.let { id -> repairs.firstOrNull { it.id == id }?.let { r -> ReadyWhatsAppDialog(r) { readyPromptFor = null } } ?: run { readyPromptFor = null } }
+    newsFor?.let { id -> repairs.firstOrNull { it.id == id }?.let { r -> RepairNewsSheet(r, onDismiss = { newsFor = null; RepairNewsPreview.listFor = null }) } ?: run { newsFor = null } }
 }
 
 /** Los números de arriba (computadora: 5 en fila; celular: 4 en dos filas, sin "Cobrado este mes"). Tocar uno filtra. */
@@ -428,6 +437,7 @@ private fun DueText(r: RepairOrder, due: RepairDue, sym: String, big: Boolean) {
 private fun TallerRow(
     r: RepairOrder, wide: Boolean, readySince: Long?, notifiedAt: Long?, days: Int, due: RepairDue, sym: String, now: Long,
     onOpen: () -> Unit, onPhoto: () -> Unit, onWhatsApp: (String?) -> Unit, onDeliver: () -> Unit, together: Int = 0,
+    staleDays: Int? = null, onNews: () -> Unit = {},
 ) {
     val ex = AppTheme.extra
     val w = RepairBoard.whenLine(r, readySince, notifiedAt, now)
@@ -452,6 +462,7 @@ private fun TallerRow(
                     Text("· ${w.text}", fontSize = 13.sp, color = if (w.late) ex.danger else ex.muted, fontWeight = if (w.late) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.align(Alignment.CenterVertically))
                     if (together >= 2) TogetherChip(r, together, Modifier.align(Alignment.CenterVertically))
+                    staleDays?.let { d -> RepairNewsChip(d, Modifier.align(Alignment.CenterVertically), onClick = onNews) }
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -497,6 +508,7 @@ private fun Board(
     repairs: List<RepairOrder>, readySince: Map<Long, Long?>, now: Long,
     onOpen: (RepairOrder) -> Unit, onMove: (RepairOrder, RepairBoard.Column) -> Unit, onPhoto: (RepairOrder) -> Unit, due: (RepairOrder) -> RepairDue,
     together: Map<Long, Int> = emptyMap(),
+    stale: (RepairOrder) -> Int? = { null }, onNews: (RepairOrder) -> Unit = {},
 ) {
     val app = LocalAppState.current
     val sym = app.settings.currencySymbol
@@ -546,7 +558,7 @@ private fun Board(
                                             onDragCancel = { drag = null },
                                         )
                                     }),
-                                onOpen = { onOpen(r) }, onPhoto = { onPhoto(r) }, together = together[r.id] ?: 0,
+                                onOpen = { onOpen(r) }, onPhoto = { onPhoto(r) }, together = together[r.id] ?: 0, staleDays = stale(r), onNews = { onNews(r) },
                             )
                         }
                     }
@@ -569,7 +581,7 @@ private fun Board(
 @Composable
 private fun BoardCard(
     r: RepairOrder, days: Int, readySince: Long?, due: RepairDue, sym: String, now: Long, modifier: Modifier,
-    onOpen: () -> Unit, onPhoto: () -> Unit, lifted: Boolean = false, together: Int = 0,
+    onOpen: () -> Unit, onPhoto: () -> Unit, lifted: Boolean = false, together: Int = 0, staleDays: Int? = null, onNews: () -> Unit = {},
 ) {
     val ex = AppTheme.extra
     val ready = RepairStatus.isReady(r.status)
@@ -605,6 +617,7 @@ private fun BoardCard(
                 Text(r.clientName, fontSize = 13.sp, color = ex.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(line, fontSize = 13.sp, color = if (stale) (if (ex.isDark) ex.cta else LateOrange) else ex.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (together >= 2) TogetherChip(r, together, Modifier.padding(top = 4.dp))
+                staleDays?.let { d -> Spacer(Modifier.height(5.dp)); RepairNewsChip(d, onClick = onNews) }
             }
         }
     }

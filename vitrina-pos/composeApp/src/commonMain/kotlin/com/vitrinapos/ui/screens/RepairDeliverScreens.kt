@@ -335,7 +335,7 @@ object RepairPhone {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WhatsAppDialog(r: RepairOrder, prefer: String? = null, onDismiss: () -> Unit) {
+fun WhatsAppDialog(r: RepairOrder, prefer: String? = null, news: String? = null, onDismiss: () -> Unit) {
     val app = LocalAppState.current
     val s = app.settings
     val scope = rememberSafeScope()
@@ -346,13 +346,18 @@ fun WhatsAppDialog(r: RepairOrder, prefer: String? = null, onDismiss: () -> Unit
     val allLines by app.repo.repairLines.collectAsState()
     val linesTotal = RepairInfo.linesTotal(r, allLines)
     val readySince by produceState<Long?>(null, r) { value = RepairInfo.readySince(app.repo.repairEvents(r.id), r.status) }
-    val options = remember(r, link, s, linesTotal, readySince) { RepairMessages.options(s, r, link, linesTotal, readySince) }
+    // [news]: la novedad que se acaba de enviar ("Avisarle también por WhatsApp"): sale primera y elegida, con el enlace.
+    val options = remember(r, link, s, linesTotal, readySince, news) {
+        news?.let { listOf(RepairMessages.Option(com.vitrinapos.data.RepairNews.WHATSAPP_TITLE, com.vitrinapos.data.RepairNews.whatsAppText(s, r, it, link))) }.orEmpty() +
+            RepairMessages.options(s, r, link, linesTotal, readySince)
+    }
     // [prefer]: el mensaje que sale elegido ("Recordatorio para retirar" desde "Recordar" en la lista).
-    var choice by remember { mutableStateOf(options.indexOfFirst { it.title == prefer }.coerceAtLeast(0)) }
+    val preferred = prefer ?: news?.let { com.vitrinapos.data.RepairNews.WHATSAPP_TITLE }
+    var choice by remember { mutableStateOf(options.indexOfFirst { it.title == preferred }.coerceAtLeast(0)) }
     var edited by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(options.getOrNull(choice)?.text ?: "") }
     LaunchedEffect(options) {
-        if (prefer != null && options.getOrNull(choice)?.title != prefer) options.indexOfFirst { it.title == prefer }.takeIf { it >= 0 }?.let { choice = it }
+        if (preferred != null && options.getOrNull(choice)?.title != preferred) options.indexOfFirst { it.title == preferred }.takeIf { it >= 0 }?.let { choice = it }
         if (!edited) text = options.getOrNull(choice)?.text ?: options.firstOrNull()?.text.orEmpty()
     }
     // El teléfono del cliente registrado (o el de la orden).

@@ -448,6 +448,14 @@ sealed class Op {
     @Serializable @SerialName("repairApproval")
     data class SetRepairApproval(val id: Long, val via: String, val at: Long? = null, val user: String = "") : Op()
 
+    /**
+     * Novedad al cliente: un mensaje corto del taller que el cliente ve en la página de su orden ("Mensaje del taller").
+     * Queda en el historial de la orden ([RepairNews.EVENT], con quién lo mandó). [estimatedAt]: la entrega estimada nueva
+     * (null = no se cambia), igual que al editar la orden. No cambia el estado.
+     */
+    @Serializable @SerialName("repairNews")
+    data class SendRepairNews(val id: Long, val text: String, val estimatedAt: Long? = null, val user: String = "") : Op()
+
     @Serializable @SerialName("repairStatus")
     data class SetRepairStatus(val id: Long, val status: String, val note: String, val user: String) : Op()
 

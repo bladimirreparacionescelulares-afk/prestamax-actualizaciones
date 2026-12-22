@@ -41,6 +41,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -739,5 +740,70 @@ class PantallaTest {
         assertEquals(HttpStatusCode.NotFound, c.get("/v1/equipo-orden/$id/$order2/foto/rep_a.jpg") { header("X-Forwarded-For", "10.6.6.6") }.status)
         // La página tiene dónde ponerlos.
         assertTrue("id=\"logo\"" in c.get(RepairLink.path(s.biz, key, 1)).bodyAsText())
+    }
+
+    /**
+     * Novedad al cliente ("Mensaje del taller"): la página de la orden trae la última (texto, hora, primer nombre y puesto
+     * de quien la mandó) y las últimas 20 en "Lo que ha pasado", como texto. Sin novedades se ve como siempre. Nunca sale
+     * otra cosa de la orden (nombre, teléfono, nota, diagnóstico) y con el enlace de otra orden no se leen.
+     */
+    @Test
+    fun novedadesDelTallerEnLaPaginaDelCliente() = testApplication {
+        val c = api()
+        val s = c.business("novedad@celulares.com", "Bladi Tech Celular", "PHONES")
+        val repo = server.tenants.repo(s.biz)
+        val rid = repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Juan Cliente", clientPhone = "8095550001", brand = "LG", model = "V60 ThinQ",
+            problem = "No enciende", technician = "Bladimir Rodríguez", notes = "NOTA-INTERNA"), "Efectivo", "Caja 1", null, "Dueño")).toString().toLong()
+        repo.applyLocal(Op.SaveRepair(com.vitrinapos.data.RepairDraft(clientName = "Ana", brand = "Samsung", model = "A54", problem = "No carga"), "Efectivo", "Caja 1", null, "Dueño"))
+        repo.applyLocal(Op.SetRepairStatus(rid, com.vitrinapos.data.RepairStatus.DIAGNOSIS, "", "Dueño"))
+        repo.applyLocal(Op.SetRepairDiagnosis(rid, "DIAG-SECRETO", "Dueño"))
+        assertEquals(HttpStatusCode.OK, c.postJson("/v1/taller/enlace", mapOf<String, String>(), s.token, s.user).status)
+        val key = repo.currentSettings().repairKey
+        val (id, order) = RepairLink.path(s.biz, key, 1).removePrefix("/equipo/").split('/')
+        val (_, order2) = RepairLink.path(s.biz, key, 2).removePrefix("/equipo/").split('/')
+        var n = 0
+        suspend fun raw(o: String = order) = c.get("/v1/equipo-orden/$id/$o") { header("X-Forwarded-For", "10.8.8.${++n}") }
+        suspend fun out(o: String = order) = json.decodeFromString(RepairPublicOut.serializer(), raw(o).bodyAsText())
+
+        // Sin novedades: como siempre (sin tarjeta y solo los cambios de estado).
+        out().let { o ->
+            assertEquals(null, o.news)
+            assertEquals(listOf("En diagnóstico", "Recibido"), o.history.map { it.status })
+            assertTrue(o.history.all { it.text.isEmpty() })
+        }
+
+        // 25 novedades (una con HTML): la tarjeta trae la última y "Lo que ha pasado" solo las últimas 20, como texto.
+        val html = "<img src=x onerror=alert(1)> Seguimos <b>trabajando</b> & \"listo\""
+        for (i in 1..24) repo.applyLocal(Op.SendRepairNews(rid, "Mensaje $i", null, "Bladimir Rodríguez"))
+        repo.applyLocal(Op.SendRepairNews(rid, html, null, "Bladimir Rodríguez"))
+        val body = raw().bodyAsText()
+        val o = json.decodeFromString(RepairPublicOut.serializer(), body)
+        val news = assertNotNull(o.news)
+        assertEquals(html, news.text, "el texto llega tal cual: la página lo pone como texto, nunca como HTML")
+        assertEquals("Bladimir", news.by)
+        assertEquals("técnico", news.role)
+        assertTrue(news.fresh)
+        val msgs = o.history.filter { it.text.isNotEmpty() }
+        assertEquals(com.vitrinapos.data.RepairNews.PUBLIC_MAX, msgs.size)
+        assertEquals(html, msgs.first().text)
+        assertEquals("Mensaje 6", msgs.last().text)
+        assertTrue(msgs.all { it.status == RepairLink.NEWS_TITLE })
+        assertEquals(listOf("En diagnóstico", "Recibido"), o.history.filter { it.text.isEmpty() }.map { it.status })
+        // El JSON no rompe nada (comillas escapadas) y no trae nada más de la orden.
+        assertFalse(body.contains("alert(1)> Seguimos <b>trabajando</b> & \"listo\""), "las comillas van escapadas en el JSON")
+        listOf("Juan", "8095550001", "NOTA-INTERNA", "DIAG-SECRETO", "Rodríguez", "No enciende").forEach { assertFalse(body.contains(it), "no debe salir: $it") }
+
+        // Con el enlace de la otra orden no se ven (y una firma cambiada no abre nada).
+        out(order2).let { o2 -> assertEquals(null, o2.news); assertTrue(o2.history.none { it.text.isNotEmpty() }) }
+        val forged = order.substringBefore('.') + "." + order2.substringAfter('.')
+        assertEquals(HttpStatusCode.NotFound, raw(forged).status)
+
+        // La página pone el texto con textContent (nunca innerHTML) y sin novedades dice "Último cambio" como antes.
+        val js = c.get("/tv-app/orden.js").bodyAsText()
+        assertTrue("$(\"msjTxt\").textContent = n.text" in js)
+        assertTrue("p.textContent = h.text" in js)
+        assertFalse(Regex("innerHTML\\s*=\\s*[^\"';]*(text|news)").containsMatchIn(js))
+        val page = c.get(RepairLink.path(s.biz, key, 1)).bodyAsText()
+        assertTrue("id=\"msj\" hidden" in page && ">Último cambio<" in page)
     }
 }

@@ -165,6 +165,10 @@ UPDATE repairOrder SET diagnosis = ? WHERE id = ?;
 setApproval:
 UPDATE repairOrder SET approvedAt = ?, approvedVia = ? WHERE id = ?;
 
+-- Novedad al cliente con la entrega estimada nueva: como al editar la orden.
+setEstimated:
+UPDATE repairOrder SET estimatedAt = ?, updatedAt = ? WHERE id = ?;
+
 -- El historial de las órdenes que siguen en el taller (para "listo hace N días" y "avisado ayer" en la lista).
 openEvents:
 SELECT * FROM repairEvent WHERE repairId IN (SELECT id FROM repairOrder WHERE deliveredAt IS NULL) ORDER BY createdAt, id;

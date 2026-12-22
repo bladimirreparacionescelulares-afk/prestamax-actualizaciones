@@ -571,7 +571,14 @@ class PantallaTv(private val s: VitrinaServer) {
         }
         val device = listOf(r.brand, r.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { com.vitrinapos.data.DeviceTypes.label(r.deviceType) }
         val eta = r.estimatedAt?.takeIf { kind == StatusKind.WORK || kind == StatusKind.WAIT }?.let { dayText(it) }.orEmpty()
-        val history = RepairLink.history(repo.db.repairQueries.eventsByRepair(r.id).executeAsList(), defs, r.status, r.updatedAt)
+        // "Lo que ha pasado" con las novedades del taller (solo el texto y la hora) y la última en "Mensaje del taller"
+        // (con el primer nombre de quien la mandó y su puesto): nunca la nota, el diagnóstico, teléfonos ni montos.
+        val events = repo.db.repairQueries.eventsByRepair(r.id).executeAsList()
+        val history = RepairLink.timeline(events, defs, r.status, r.updatedAt)
+        val news = RepairLink.latestNews(events, { who ->
+            val u = repo.db.appUserQueries.selectAll().executeAsList().firstOrNull { it.name.trim().equals(who.trim(), ignoreCase = true) }
+            com.vitrinapos.data.RepairNews.senderRole(who, r.technician, u?.role, u?.jobTitle)
+        })
         val type = com.vitrinapos.data.DeviceTypes.label(r.deviceType).takeIf { it != device }.orEmpty()
         val digits = st.phone.filter(Char::isDigit).takeIf { it.length >= 7 }.orEmpty()
         val wa = whatsappNumber(st.phone, st.whatsappCountry).orEmpty()
@@ -584,7 +591,7 @@ class PantallaTv(private val s: VitrinaServer) {
         val logo = st.logoPath?.let { repo.imageFile(it) }?.let(::url).orEmpty()
         val photo = r.photoList.firstNotNullOfOrNull { repo.imageFile(it) }?.let(::url).orEmpty()
         val out = RepairPublicOut(name, device.take(60), repairCode(r.number), label, step, kind.name, eta, "${dayText(r.updatedAt)}, ${Time.time(r.updatedAt)}",
-            RepairLink.stepLabel(step, def), history, type, digits, wa, map.take(500), logo, photo, r.deviceType)
+            RepairLink.stepLabel(step, def), history, type, digits, wa, map.take(500), logo, photo, r.deviceType, news)
         return out.copy(version = Secure.sha256(Json.encodeToString(RepairPublicOut.serializer(), out)).take(16))
     }
 

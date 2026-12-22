@@ -86,6 +86,20 @@ main{max-width:520px;margin:0 auto;padding-bottom:32px}
 .pasado li b{display:block;font-size:15px;font-weight:700;overflow-wrap:anywhere}
 .pasado li:first-child b{font-weight:900}
 .pasado li small{color:#6b7387;font-size:13px;font-weight:600}
+/* Las novedades del taller entre los cambios de estado: punto hueco; el estado de ahora sigue resaltado */
+.pasado li.act i{background:var(--c1);box-shadow:0 0 0 4px var(--soft)}
+.pasado li.act b{font-weight:900}
+.pasado li.nov i{background:#fff;border:3px solid var(--c1);box-shadow:none}
+.pasado li p{margin:2px 0 0;font-size:13.5px;line-height:1.4;color:#4a5268;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* "Mensaje del taller": la última novedad (solo si la orden tiene) */
+.msj{margin-top:16px;background:#fff8ec;border:1px solid #f1d9a8;border-radius:16px;padding:12px 14px}
+.msj-top{display:flex;align-items:center;gap:10px}
+.msj-top div{flex:1;min-width:0}
+.msj-top b{display:block;font-size:15px;font-weight:800}
+.msj-top small{display:block;color:#8a6a2f;font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.ava{width:36px;height:36px;border-radius:50%;background:#18223a;color:#fff;display:grid;place-items:center;font-size:13px;font-weight:900;letter-spacing:.3px;flex:none}
+.msj-nuevo{flex:none;background:var(--c1);color:#fff;font-size:11.5px;font-weight:900;padding:3px 10px;border-radius:999px}
+.msj p{margin:10px 0 0;font-size:15px;line-height:1.45;font-weight:600;color:#18223a;overflow-wrap:anywhere}
 .nuevo{animation:entra .5s ease}
 @keyframes entra{from{opacity:0;transform:translateY(-6px)}}
 .hace{font-size:12px;color:#8a90a3;text-align:center;margin-top:4px;font-weight:600}
@@ -133,6 +147,10 @@ main{max-width:520px;margin:0 auto;padding-bottom:32px}
       <div><b id="equipo"></b><small id="tipo"></small></div>
       <span class="cod" id="cod"></span>
     </div>
+    <div class="msj" id="msj" hidden>
+      <div class="msj-top"><span class="ava" id="msjAva" aria-hidden="true"></span><div><b>Mensaje del taller</b><small id="msjQuien"></small></div><span class="msj-nuevo" id="msjNuevo" hidden>Nuevo</span></div>
+      <p id="msjTxt"></p>
+    </div>
     <div class="pasos" id="pasos"><div class="barra" id="barra"></div>
       <div class="paso" id="p0"><div class="d"></div><span>Recibido</span></div>
       <div class="paso" id="p1"><div class="d"></div><span id="p1t">En proceso</span></div>
@@ -141,7 +159,7 @@ main{max-width:520px;margin:0 auto;padding-bottom:32px}
     </div>
     <div class="cajas" id="cajas">
       <div class="caja" id="cajaEta"><small><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Entrega estimada</small><b id="eta"></b></div>
-      <div class="caja"><small><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Último cambio</small><b id="cuando"></b></div>
+      <div class="caja"><small><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="cuandoTxt">Último cambio</span></small><b id="cuando"></b></div>
     </div>
     <div class="pasado" id="pasado" hidden>
       <h2>Lo que ha pasado</h2>

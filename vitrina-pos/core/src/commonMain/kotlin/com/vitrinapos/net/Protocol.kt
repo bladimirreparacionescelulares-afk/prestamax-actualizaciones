@@ -43,6 +43,7 @@ const val PROTOCOL_VERSION = 1
  * - 29: Pedidos a domicilio: el pedido, el mensajero (salir, cobrar en la puerta, devolver), su efectivo en la caja y su ubicación.
  * - 30: Vitrina Pedidos: los pedidos por el enlace del negocio (aceptar, rechazar, bloquear un teléfono y "en la app").
  * - 33: Cambiar por otro producto: la devolución deja un vale de cambio (se cobra con él, se devuelve o pasa al saldo).
+ * - 34: Taller: novedad al cliente (el mensaje que ve en la página de su orden).
  */
 const val NET_LEVEL = 34
 const val NET_LEVEL_ORDERS = 2
@@ -110,6 +111,8 @@ const val NET_LEVEL_SHOP_PAY = 32
 const val NET_LEVEL_CHANGE_VOUCHER = 33
 /** Taller (85): cobrar juntos varios equipos del mismo cliente (una sola venta). */
 const val NET_LEVEL_REPAIRS_TOGETHER = 34
+/** Taller (85, mismo nivel que cobrar juntos): desde este nivel el principal entiende la novedad al cliente del taller ("Enviar novedad"). */
+const val NET_LEVEL_REPAIR_NEWS = 34
 
 @Serializable
 data class PairRequest(val deviceId: String, val name: String, val platform: String, val version: Int = PROTOCOL_VERSION)

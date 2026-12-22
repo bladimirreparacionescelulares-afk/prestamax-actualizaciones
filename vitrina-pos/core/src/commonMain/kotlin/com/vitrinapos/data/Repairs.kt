@@ -505,7 +505,11 @@ object RepairLink {
      * Un estado que ya no existe en la lista del negocio no sale. Si el historial no llega al estado de ahora
      * (órdenes viejas), se agrega con la fecha de la orden.
      */
-    fun history(events: List<RepairEvent>, defs: List<StatusDef>, current: String, currentAt: Long, max: Int = HISTORY_MAX): List<RepairHistoryItem> {
+    fun history(events: List<RepairEvent>, defs: List<StatusDef>, current: String, currentAt: Long, max: Int = HISTORY_MAX): List<RepairHistoryItem> =
+        changes(events, defs, current, currentAt, max).map { (st, at) -> RepairHistoryItem(st, whenText(at)) }
+
+    /** Los cambios de estado que ve el cliente (nombre y hora), del más nuevo al más viejo. */
+    private fun changes(events: List<RepairEvent>, defs: List<StatusDef>, current: String, currentAt: Long, max: Int): List<Pair<String, Long>> {
         val names = defs.associate { it.key to it.label }
         val seen = ArrayList<Pair<String, Long>>()
         for (e in events.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
@@ -515,13 +519,42 @@ object RepairLink {
             seen += e.status to e.createdAt
         }
         if (current in names && seen.lastOrNull()?.first != current) seen += current to currentAt
-        return seen.asReversed().take(max).map { (st, at) -> RepairHistoryItem(names.getValue(st), whenText(at)) }
+        return seen.asReversed().take(max).map { (st, at) -> names.getValue(st) to at }
+    }
+
+    /** El título de una novedad en "Lo que ha pasado". */
+    const val NEWS_TITLE = "💬 Mensaje del taller"
+
+    /**
+     * "Lo que ha pasado" con las novedades del taller ([RepairNews]) metidas por la hora entre los cambios de estado, de lo
+     * más nuevo a lo más viejo. De cada novedad sale solo el texto y la hora (las últimas [newsMax]).
+     */
+    fun timeline(events: List<RepairEvent>, defs: List<StatusDef>, current: String, currentAt: Long, newsMax: Int = RepairNews.PUBLIC_MAX): List<RepairHistoryItem> {
+        // A la misma hora: las novedades encima de los cambios de estado (se mandaron después) y la más nueva primero.
+        val st = changes(events, defs, current, currentAt, HISTORY_MAX).mapIndexed { i, (name, at) -> Triple(at, -i, RepairHistoryItem(name, whenText(at))) }
+        val news = RepairNews.of(events).takeLast(newsMax).mapIndexed { i, e -> Triple(e.createdAt, i + 1, RepairHistoryItem(NEWS_TITLE, whenText(e.createdAt), RepairNews.clean(e.note))) }
+        return (st + news).sortedWith(compareByDescending<Triple<Long, Int, RepairHistoryItem>> { it.first }.thenByDescending { it.second }).map { it.third }
+    }
+
+    /**
+     * La tarjeta "Mensaje del taller": la última novedad con el primer nombre de quien la mandó, su puesto ([role]) y la hora.
+     * Null si la orden no tiene novedades.
+     */
+    fun latestNews(events: List<RepairEvent>, role: (String) -> String, now: Long = Time.now()): RepairNewsOut? {
+        val e = RepairNews.last(events) ?: return null
+        return RepairNewsOut(
+            RepairNews.clean(e.note), whenText(e.createdAt), RepairNews.senderName(e.userName), role(e.userName),
+            fresh = now - e.createdAt in 0 until RepairNews.FRESH_HOURS * 3_600_000L,
+        )
     }
 }
 
-/** Un cambio de estado en "Lo que ha pasado": el nombre del estado y cuándo. */
+/**
+ * Un renglón de "Lo que ha pasado": el nombre del estado y cuándo. Una novedad del taller lleva además su [text]
+ * (y de título [RepairLink.NEWS_TITLE]).
+ */
 @Serializable
-data class RepairHistoryItem(val status: String, val at: String)
+data class RepairHistoryItem(val status: String, val at: String, val text: String = "")
 
 /**
  * Lo que ve el cliente en la página de su orden: el negocio, el equipo, el código, el estado y las fechas.
@@ -554,6 +587,8 @@ data class RepairPublicOut(
     val photo: String = "",
     /** El tipo guardado (TELEFONO, TABLET, LAPTOP, PC, OTRO): el dibujito cuando no hay foto. */
     val deviceKind: String = "",
+    /** La última novedad del taller ("Mensaje del taller"); null = la orden no tiene (la página se ve como siempre). */
+    val news: RepairNewsOut? = null,
     /**
      * Huella de todo lo de arriba: la página la manda de vuelta y el servidor espera (hasta 25 s) a que cambie
      * para contestar, así el cliente ve el cambio de estado al momento sin preguntar cada rato.

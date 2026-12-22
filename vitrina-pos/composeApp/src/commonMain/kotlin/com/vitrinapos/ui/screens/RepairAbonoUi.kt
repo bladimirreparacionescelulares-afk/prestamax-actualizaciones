@@ -297,14 +297,17 @@ fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier, 
             if (i > 0) Divider()
             val note = RepairDeposits.isNoteEvent(e.status)
             val info = com.vitrinapos.data.RepairInfo.isInfoEvent(e.status)
+            // Novedad al cliente: lo que vio en la página de su orden.
+            val news = com.vitrinapos.data.RepairNews.isNews(e.status)
             // Un aviso por WhatsApp se guarda con el mismo estado: no es otro "Entregado", es el aviso.
-            val whatsApp = if (note || info) null else com.vitrinapos.data.RepairReturns.whatsAppTitle(e)
+            val whatsApp = if (note || info || news) null else com.vitrinapos.data.RepairReturns.whatsAppTitle(e)
             // Un abono después de recibir se guarda con el mismo estado: no es otro "Recibido", es el abono.
             val deposit = if (whatsApp == null) com.vitrinapos.data.RepairInfo.depositLine(e, e.id == first) else null
             Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                 androidx.compose.foundation.layout.Box(
                     Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(when {
                         note -> AppTheme.extra.cta
+                        news -> NewsBlue
                         whatsApp != null -> WhatsAppGreen
                         deposit != null -> DepositGold
                         e.status == com.vitrinapos.data.RepairInfo.DIAGNOSIS -> Color(0xFF6B5FD3)
@@ -315,6 +318,7 @@ fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier, 
                 Column {
                     val title = when {
                         note -> RepairDeposits.noteLabel(e.status)
+                        news -> "💬 Novedad al cliente"
                         e.status == com.vitrinapos.data.RepairInfo.DIAGNOSIS -> if (e.note == "Diagnóstico quitado") "🔒 Diagnóstico quitado" else "🔒 Diagnóstico del técnico"
                         info -> e.note.ifBlank { RepairStatus.label(e.status) }
                         whatsApp != null -> com.vitrinapos.data.RepairReturns.whatsAppLine(whatsApp)
@@ -329,6 +333,7 @@ fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier, 
                     ) else Text(title, fontWeight = FontWeight.SemiBold)
                     val detail = when {
                         note -> e.note.takeIf { it.isNotBlank() }?.let { "\"" + shortNote(it) + "\"" }
+                        news -> e.note.takeIf { it.isNotBlank() }?.let { "\"" + shortNote(it, 70) + "\"" }
                         e.status == com.vitrinapos.data.RepairInfo.DIAGNOSIS -> e.note.takeIf { it.isNotBlank() && it != "Diagnóstico quitado" }?.let { "\"" + shortNote(it) + "\"" }
                         info || whatsApp != null || deposit != null -> null
                         else -> e.note.ifBlank { null }
@@ -349,6 +354,9 @@ fun RepairHistoryCard(events: List<RepairEvent>, modifier: Modifier = Modifier, 
 
 /** El punto dorado de los abonos en el historial. */
 private val DepositGold = androidx.compose.ui.graphics.Color(0xFFD9A21B)
+
+/** El punto azul de las novedades al cliente en el historial. */
+private val NewsBlue = androidx.compose.ui.graphics.Color(0xFF2F6FD6)
 
 /** El punto verde de los avisos por WhatsApp en el historial. */
 private val WhatsAppGreen = androidx.compose.ui.graphics.Color(0xFF25A35A)

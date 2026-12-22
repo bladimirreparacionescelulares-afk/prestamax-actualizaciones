@@ -874,7 +874,10 @@ fun RepairDetailScreen(id: Long) {
     val repairs by app.repo.repairs.collectAsState()
     val r = repairs.firstOrNull { it.id == id }
     val measurer = rememberTextMeasurer()
-    val events by produceState(emptyList<com.vitrinapos.db.RepairEvent>(), r) { value = app.repo.repairEvents(id) }
+    // El historial se vuelve a leer cuando cambia la orden o llega algo nuevo a su historial (una novedad no cambia la orden).
+    val openEvents by app.repo.repairOpenEvents.collectAsState()
+    val lastEvent = openEvents.lastOrNull { it.repairId == id }?.id
+    val events by produceState(emptyList<com.vitrinapos.db.RepairEvent>(), r, lastEvent) { value = app.repo.repairEvents(id) }
     // Reingreso (70): todas las órdenes del mismo equipo (por los reingresos y por el IMEI) y "¿Por qué vuelve?".
     val history = remember(r, repairs) { r?.let { com.vitrinapos.data.RepairReturns.deviceHistory(it, repairs) }.orEmpty() }
     var reentry by remember { mutableStateOf(ReentryPreview.openFor == id) }
@@ -890,6 +893,8 @@ fun RepairDetailScreen(id: Long) {
     var editDiagnosis by remember { mutableStateOf(false) }
     var approval by remember { mutableStateOf(false) }
     var readyPrompt by remember { mutableStateOf(ReadyPromptPreview.openFor == id) }
+    // Novedad al cliente: el mensaje que ve en la página de su orden.
+    var sendNews by remember { mutableStateOf(RepairNewsPreview.openFor == id) }
     val deposits = rememberRepairDeposits(r)
     val deliveryTicket by produceState<Ticket?>(null, r?.saleId, r?.status) {
         val sid = r?.saleId
@@ -970,6 +975,8 @@ fun RepairDetailScreen(id: Long) {
                         if (abandoned) Pill("Abandonado · $readyDays días", AppTheme.extra.danger, AppTheme.extra.dangerSoft)
                         ReturnChip(r.returnKind)
                         VisitPill(history.size - history.indexOfFirst { it.id == r.id })
+                        // "⏳ 3 días sin novedad · Enviar": abre la ventana de la novedad.
+                        if (canWorkshop) com.vitrinapos.data.RepairNews.staleDays(r, events, s.repairNewsDays)?.let { d -> RepairNewsChip(d) { sendNews = true } }
                     }
                 }
             }
@@ -1017,6 +1024,8 @@ fun RepairDetailScreen(id: Long) {
                 OutlinedButton(onClick = { changeStatus = true }, modifier = Modifier.height(50.dp), shape = RoundedCornerShape(14.dp)) { Text("Otro estado") }
             }
         }
+        // Novedad al cliente: mientras el equipo sigue en el taller (sale en la página de su orden).
+        if (!RepairStatus.isClosed(r.status) && canWorkshop) RepairNewsButton { sendNews = true }
         // Las fotos: se agregan en cualquier momento (también entregada) y se ven en grande.
         RepairPhotosCard(r) { viewer = it }
 
@@ -1154,6 +1163,7 @@ fun RepairDetailScreen(id: Long) {
     if (editDiagnosis) RepairDiagnosisDialog(r) { editDiagnosis = false }
     if (approval) RepairApprovalDialog(r) { approval = false }
     if (readyPrompt) ReadyWhatsAppDialog(r) { readyPrompt = false; ReadyPromptPreview.openFor = null }
+    if (sendNews) RepairNewsSheet(r, onDismiss = { sendNews = false; RepairNewsPreview.openFor = null })
     if (receipt) {
         TicketPreviewDialog(
             if (deliveryTicket != null) "Entrega ${r.code}" else "Comprobante ${r.code}",

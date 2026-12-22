@@ -538,6 +538,9 @@ fun SettingsScreen(section: String? = null) {
                     d.repairOnline,
                 ) { d = d.copy(repairOnline = it) }
                 RememberedExtras(d.repairCustomChecks, d.repairCustomAccessories, { d = d.copy(repairCustomChecks = it) }, { d = d.copy(repairCustomAccessories = it) })
+                // Novedad al cliente: cuándo recordar enviarla y los mensajes rápidos.
+                RepairNewsRemindRow(d.repairNewsDays) { d = d.copy(repairNewsDays = it) }
+                RepairNewsQuickEditor(d.repairNewsQuick) { d = d.copy(repairNewsQuick = it) }
                 AppCard(onClick = { app.open(Screen.RepairStatuses) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

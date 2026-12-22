@@ -44,6 +44,8 @@ object OfflineQueue {
         is Op.SetRepairNote,
         // Fotos, diagnóstico del técnico y presupuesto aprobado (73): esperan en la cola como la nota (la foto se sube aparte).
         is Op.SetRepairPhotos, is Op.SetRepairDiagnosis, is Op.SetRepairApproval,
+        // Novedad al cliente: espera en la cola como el cambio de estado (el cliente la ve cuando llega a la nube).
+        is Op.SendRepairNews,
         is Op.SetRepairStatus, is Op.SetWashStatus, is Op.SetWashTip, is Op.SetWashPhotos, is Op.MarkWashReminded,
         is Op.ClockPunch, is Op.KioskPunch, is Op.ClockFix, is Op.SetUserProfile, is Op.LogEvent, is Op.SaveInsurer, is Op.SetInsuranceRx, is Op.SaveLot, is Op.RemoveLot,
         // Caja y bancos: depositar, mover y revisar transferencias esperan en la cola; crear una cuenta pide internet.

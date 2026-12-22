@@ -106,17 +106,46 @@
   }
 
   function historial(lista, animar) {
-    var ol = $("historial");
+    var ol = $("historial"), ahora = false;
     while (ol.firstChild) ol.removeChild(ol.firstChild);
     (lista || []).forEach(function (h, i) {
       var li = document.createElement("li"), dot = document.createElement("i"), d = document.createElement("div");
       var b = document.createElement("b"), s = document.createElement("small");
       b.textContent = h.status; s.textContent = h.at;
       d.appendChild(b); d.appendChild(s); li.appendChild(dot); li.appendChild(d);
-      if (animar && i === 0) li.className = "nuevo";
+      // Una novedad del taller: su texto (solo texto, en dos líneas como mucho). El estado de ahora sigue resaltado.
+      if (h.text) {
+        var p = document.createElement("p");
+        p.textContent = h.text;
+        d.appendChild(p); li.classList.add("nov");
+      } else if (!ahora) { ahora = true; li.classList.add("act"); }
+      if (animar && i === 0) li.classList.add("nuevo");
       ol.appendChild(li);
     });
     return ol.childNodes.length > 0;
+  }
+
+  /** Las iniciales de quien mandó la novedad ("Bladimir" → "BL"). */
+  function iniciales(nombre) {
+    var p = String(nombre || "").trim().split(/\s+/).filter(Boolean);
+    if (!p.length) return "💬";
+    return (p.length > 1 ? p[0].charAt(0) + p[1].charAt(0) : p[0].slice(0, 2)).toUpperCase();
+  }
+
+  /** "Mensaje del taller": la última novedad, quién la mandó y cuándo (solo si la orden tiene). Todo como texto. */
+  function mensaje(n, animar) {
+    var m = $("msj");
+    m.hidden = !n;
+    $("cuandoTxt").textContent = n ? "Última novedad" : "Último cambio";
+    if (!n) return;
+    // "hoy 3:20 p. m." sin partirse en dos renglones.
+    var cuando = String(n.at || "").replace(/ ([ap])\. m\./, "\u00a0$1.\u00a0m.");
+    if (n.by) cuando = cuando.charAt(0).toLowerCase() + cuando.slice(1);
+    $("msjAva").textContent = iniciales(n.by);
+    $("msjQuien").textContent = [n.by, n.role, cuando].filter(Boolean).join(" · ");
+    $("msjNuevo").hidden = !n.fresh;
+    $("msjTxt").textContent = n.text || "";
+    if (animar) { m.classList.remove("nuevo"); void m.offsetWidth; m.classList.add("nuevo"); }
   }
 
   function boton(href, txt, cls) {
@@ -179,7 +208,9 @@
     $("cajaEta").hidden = !r.estimated;
     $("cajas").className = "cajas" + (r.estimated ? "" : " una");
     $("cuando").textContent = r.history && r.history.length ? r.history[0].at : corto(r.updated);
-    $("pasado").hidden = !historial(r.history, cambio);
+    var otroMensaje = !!antes && !!r.news && (!antes.news || antes.news.text !== r.news.text || antes.news.at !== r.news.at);
+    mensaje(r.news || null, otroMensaje);
+    $("pasado").hidden = !historial(r.history, cambio || otroMensaje);
     botones(r);
     document.title = h[0] + " · " + r.code;
     $("cargando").hidden = true; $("aviso").hidden = true; $("estado").hidden = false;

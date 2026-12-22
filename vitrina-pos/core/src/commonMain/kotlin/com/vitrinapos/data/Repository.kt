@@ -1438,6 +1438,7 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
                     is Op.SetRepairPhotos -> { setRepairPhotosLocal(op, now); JsonNull }
                     is Op.SetRepairDiagnosis -> { setRepairDiagnosisLocal(op, now); JsonNull }
                     is Op.SetRepairApproval -> { setRepairApprovalLocal(op, now); JsonNull }
+                    is Op.SendRepairNews -> { sendRepairNewsLocal(op, now); JsonNull }
                     is Op.SetRepairStatus -> {
                         val r = db.repairQueries.selectById(op.id).executeAsOneOrNull()
                         if (r != null && r.status != op.status) {
@@ -4742,6 +4743,19 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
         if (r.approvedVia == via && r.approvedAt == at) return
         db.repairQueries.setApproval(at, via, r.id)
         db.repairQueries.insertEvent(r.id, RepairInfo.APPROVED, RepairInfo.approvedText(via), op.user, now)
+    }
+
+    /**
+     * Novedad al cliente: queda en el historial de la orden con quién la mandó (el cliente la ve en su página). Con la
+     * entrega estimada nueva, se cambia como al editar la orden. Solo mientras el equipo sigue en el taller.
+     */
+    private fun sendRepairNewsLocal(op: Op.SendRepairNews, now: Long) {
+        val r = db.repairQueries.selectById(op.id).executeAsOneOrNull() ?: throw RuleException("La orden no existe")
+        if (RepairStatus.isClosed(r.status)) throw RuleException("La orden ${r.code} ya fue entregada")
+        val text = RepairNews.clean(op.text)
+        if (text.isEmpty()) throw RuleException("Escribe el mensaje para el cliente")
+        if (op.estimatedAt != null && op.estimatedAt != r.estimatedAt) db.repairQueries.setEstimated(op.estimatedAt, now, r.id)
+        db.repairQueries.insertEvent(r.id, RepairNews.EVENT, text, op.user, now)
     }
 
     /** "Nota agregada", "Nota cambiada" o "Nota quitada" en el historial de la orden (con el texto). */
@@ -8539,6 +8553,9 @@ class Repository(val platform: CorePlatform, private val keepLists: Boolean = tr
 
     /** Presupuesto aprobado (73): [via] WhatsApp, En persona o Llamada; vacío quita la aprobación. */
     suspend fun setRepairApproval(id: Long, via: String) { run(Op.SetRepairApproval(id, via, Time.now(), userName)) }
+
+    /** Novedad al cliente (sale en la página de su orden). [estimatedAt]: la entrega estimada nueva (null = igual). */
+    suspend fun sendRepairNews(id: Long, text: String, estimatedAt: Long? = null) { run(Op.SendRepairNews(id, text, estimatedAt, userName)) }
 
     /** El historial de las órdenes que siguen en el taller, en vivo (la lista del taller: "listo hace N días", "avisado ayer"). */
     val repairOpenEvents: StateFlow<List<com.vitrinapos.db.RepairEvent>> = screenList {

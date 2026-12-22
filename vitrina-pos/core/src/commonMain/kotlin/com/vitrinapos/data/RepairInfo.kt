@@ -36,8 +36,8 @@ object RepairInfo {
 
     fun isInfoEvent(status: String) = status == PHOTOS_ADDED || status == PHOTO_REMOVED || status == DIAGNOSIS || status == APPROVED
 
-    /** Un evento que no es un cambio de estado: la nota de la orden o lo de este archivo. */
-    fun isSideEvent(status: String) = isInfoEvent(status) || RepairDeposits.isNoteEvent(status)
+    /** Un evento que no es un cambio de estado: la nota de la orden, lo de este archivo o una novedad al cliente ([RepairNews]). */
+    fun isSideEvent(status: String) = isInfoEvent(status) || RepairDeposits.isNoteEvent(status) || RepairNews.isNews(status)
 
     /** "📷 1 foto agregada" / "📷 3 fotos agregadas". */
     fun photosAddedText(n: Int) = if (n == 1) "📷 1 foto agregada" else "📷 $n fotos agregadas"

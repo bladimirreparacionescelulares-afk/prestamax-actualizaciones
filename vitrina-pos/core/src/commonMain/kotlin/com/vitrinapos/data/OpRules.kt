@@ -84,7 +84,8 @@ object OpRules {
         is Op.OpenCash, is Op.CloseCash, is Op.CashMove, is Op.CashCount -> listOf(Permission.CASH)
         // Desde la caja se clasifican sus gastos; las cuentas por pagar, solo con Reportes.
         is Op.SetExpenseCategory -> if (op.source == "cash") listOf(Permission.REPORTS, Permission.CASH) else listOf(Permission.REPORTS)
-        is Op.SaveRepair, is Op.SetRepairStatus -> listOf(Permission.WORKSHOP)
+        // Novedad al cliente: el mismo permiso que cambiar el estado de la orden.
+        is Op.SaveRepair, is Op.SetRepairStatus, is Op.SendRepairNews -> listOf(Permission.WORKSHOP)
         // Un abono más a la orden y la nota de la orden: quien recibe equipos en el taller.
         is Op.AddRepairDeposit, is Op.SetRepairNote, is Op.SetRepairPhotos, is Op.SetRepairDiagnosis, is Op.SetRepairApproval -> listOf(Permission.WORKSHOP)
         // Piezas y servicios de la orden (65): quien trabaja en el taller (la pieza sale del inventario con la orden).
@@ -228,6 +229,7 @@ object OpRules {
             is Op.SetRepairPhotos -> op.copy(user = name)
             is Op.SetRepairDiagnosis -> op.copy(user = name)
             is Op.SetRepairApproval -> op.copy(user = name)
+            is Op.SendRepairNews -> op.copy(user = name)
             is Op.DeliverRepair -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.DeliverRepairs -> op.copy(userId = id, userName = name, deviceId = deviceId)
             is Op.SaveProduct -> op.copy(user = name)
