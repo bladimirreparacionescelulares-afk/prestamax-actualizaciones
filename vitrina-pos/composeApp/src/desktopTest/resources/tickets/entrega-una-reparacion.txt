@@ -27,7 +27,7 @@ Pantalla Lenovo K10
 Subtotal                1,800.00
 ITBIS 18% incl.           274.58
 
-         TOTAL A PAGAR
+          TOTAL PAGADO
   RD$1,800.00
 
 Pago en efectivo        2,000.00
@@ -77,7 +77,7 @@ Pantalla Lenovo K10
 Subtotal                                1,800.00
 ITBIS 18% incl.                           274.58
 
-                 TOTAL A PAGAR
+                  TOTAL PAGADO
       RD$1,800.00
 
 Pago en efectivo                        2,000.00
@@ -125,7 +125,7 @@ Pantalla Lenovo K10
 --------------------------------
         Subtotal        1,800.00
         ITBIS 18% incl.   274.58
- TOTAL A PAGAR              RD$ 
+ TOTAL PAGADO               RD$ 
        1,800.00 
 Efectivo                2,000.00
 Cambio                    200.00
@@ -375,7 +375,7 @@ Pantalla Lenovo K10
         Subtotal        1,800.00
         ITBIS 18% incl.   274.58
 ┌──────────────────────────────┐
-│ TOTAL A PAGAR    RD$1,800.00 │
+│ TOTAL PAGADO     RD$1,800.00 │
 └──────────────────────────────┘
 Efectivo                2,000.00
 Cambio                    200.00
@@ -422,7 +422,7 @@ CANT DESCRIPCIÓN                         IMPORTE
                   Subtotal              1,800.00
                   ITBIS 18% incl.         274.58
 ┌──────────────────────────────────────────────┐
-│ TOTAL A PAGAR                    RD$1,800.00 │
+│ TOTAL PAGADO                     RD$1,800.00 │
 └──────────────────────────────────────────────┘
 Efectivo                                2,000.00
 Cambio                                    200.00
@@ -869,6 +869,461 @@ Cambio                                    200.00
 Artículos                                      2
 ================================================
 ------------------------------------------------
+               GARANTÍA: 30 DÍAS
+           Válida hasta el 10/01/2027
+Cubre la reparación realizada. No cubre golpes,
+   humedad ni equipos abiertos por terceros.
+                [ QR REP-0008 ]
+
+
+         ______________________________
+                Recibí conforme
+
+                   [ V0131 ]
+                     V0131
+
+            ¡Gracias por su compra!
+===== DETAILED · 58 mm =====
+   Bladi Tech
+    Celular
+    Calle principal Angelina
+       Tel. 849-409-8756
+================================
+     COMPROBANTE DE ENTREGA
+    REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+--------------------------------
+Venta #0131           11/12/2026
+Hora                  2:40 p. m.
+Cliente: Milicen Ramos
+Atendió: Bladimir
+--------------------------------
+DESCRIPCIÓN
+CANT x PRECIO     ITBIS  IMPORTE
+--------------------------------
+Reparación Lenovo Tab K10
+(REP-0001) · menos abono
+REP-0001
+  1 x 300.00      45.76   300.00
+Pantalla Lenovo K10
+  1 x 1,500.00   228.82 1,500.00
+--------------------------------
+Subtotal sin ITBIS      1,525.42
+ITBIS 18%                 274.58
+Total ITBIS               274.58
+================================
+TOTAL PAGADO         RD$1,800.00
+Efectivo                2,000.00
+Cambio                    200.00
+Artículos                      2
+================================
+--------------------------------
+       GARANTÍA: 30 DÍAS
+   Válida hasta el 10/01/2027
+ Cubre la reparación realizada.
+  No cubre golpes, humedad ni
+ equipos abiertos por terceros.
+        [ QR REP-0008 ]
+
+
+  ____________________________
+        Recibí conforme
+
+           [ V0131 ]
+             V0131
+
+    ¡Gracias por su compra!
+===== DETAILED · 80 mm =====
+   Bladi Tech Celular
+            Calle principal Angelina
+               Tel. 849-409-8756
+================================================
+             COMPROBANTE DE ENTREGA
+        REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+------------------------------------------------
+Venta #0131                11/12/2026 2:40 p. m.
+Cliente: Milicen Ramos
+Atendió: Bladimir
+------------------------------------------------
+CANT DESCRIPCIÓN                  ITBIS  IMPORTE
+------------------------------------------------
+   1 Reparación Lenovo Tab K10    45.76   300.00
+     (REP-0001) · menos abono
+     REP-0001
+     REP-0001 · 300.00 c/u
+   1 Pantalla Lenovo K10         228.82 1,500.00
+     PK10 · 1,500.00 c/u
+------------------------------------------------
+Subtotal sin ITBIS                      1,525.42
+ITBIS 18%                                 274.58
+Total ITBIS                               274.58
+================================================
+TOTAL PAGADO                         RD$1,800.00
+Efectivo                                2,000.00
+Cambio                                    200.00
+Artículos                                      2
+================================================
+------------------------------------------------
+               GARANTÍA: 30 DÍAS
+           Válida hasta el 10/01/2027
+Cubre la reparación realizada. No cubre golpes,
+   humedad ni equipos abiertos por terceros.
+                [ QR REP-0008 ]
+
+
+         ______________________________
+                Recibí conforme
+
+                   [ V0131 ]
+                     V0131
+
+            ¡Gracias por su compra!
+===== INVOICE · 58 mm =====
+   Bladi Tech
+    Celular
+    Calle principal Angelina
+       Tel. 849-409-8756
+--------------------------------
+     COMPROBANTE DE ENTREGA
+    REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+--------------------------------
+┌──────────────────────────────┐
+│ Venta #0131       11/12/2026 │
+│ Hora              2:40 p. m. │
+│ Cliente: Milicen Ramos       │
+│ Atendió: Bladimir            │
+└──────────────────────────────┘
+--------------------------------
+DESCRIPCIÓN              IMPORTE
+Reparación Lenovo Tab K10
+(REP-0001) · menos abono
+REP-0001
+  1 x 300.00              300.00
+Pantalla Lenovo K10
+  1 x 1,500.00          1,500.00
+--------------------------------
+        Subtotal        1,800.00
+        ITBIS 18% incl.   274.58
+        ========================
+        TOTAL PAGADO RD$1,800.00
+Efectivo                2,000.00
+Cambio                    200.00
+Artículos                      2
+--------------------------------
+--------------------------------
+       GARANTÍA: 30 DÍAS
+   Válida hasta el 10/01/2027
+ Cubre la reparación realizada.
+  No cubre golpes, humedad ni
+ equipos abiertos por terceros.
+        [ QR REP-0008 ]
+
+
+  ____________________________
+        Recibí conforme
+
+           [ V0131 ]
+             V0131
+
+    ¡Gracias por su compra!
+===== INVOICE · 80 mm =====
+   Bladi Tech Celular
+            Calle principal Angelina
+               Tel. 849-409-8756
+------------------------------------------------
+             COMPROBANTE DE ENTREGA
+        REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+------------------------------------------------
+┌──────────────────────────────────────────────┐
+│ Venta #0131            11/12/2026 2:40 p. m. │
+│ Cliente: Milicen Ramos                       │
+│ Atendió: Bladimir                            │
+└──────────────────────────────────────────────┘
+------------------------------------------------
+CANT DESCRIPCIÓN                 PRECIO  IMPORTE
+------------------------------------------------
+   1 Reparación Lenovo Tab K10   300.00   300.00
+     (REP-0001) · menos abono
+     REP-0001
+     REP-0001
+   1 Pantalla Lenovo K10       1,500.00 1,500.00
+     PK10
+------------------------------------------------
+                  Subtotal              1,800.00
+                  ITBIS 18% incl.         274.58
+                  ==============================
+                  TOTAL PAGADO       RD$1,800.00
+Efectivo                                2,000.00
+Cambio                                    200.00
+Artículos                                      2
+------------------------------------------------
+------------------------------------------------
+               GARANTÍA: 30 DÍAS
+           Válida hasta el 10/01/2027
+Cubre la reparación realizada. No cubre golpes,
+   humedad ni equipos abiertos por terceros.
+                [ QR REP-0008 ]
+
+
+         ______________________________
+                Recibí conforme
+
+                   [ V0131 ]
+                     V0131
+
+            ¡Gracias por su compra!
+===== DOTTED · 58 mm =====
+   Bladi Tech
+    Celular
+    Calle principal Angelina
+       Tel. 849-409-8756
+................................
+     COMPROBANTE DE ENTREGA
+    REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+................................
+Venta #0131 ......... 11/12/2026
+Hora ................ 2:40 p. m.
+Cliente: Milicen Ramos
+Atendió: Bladimir
+................................
+Reparación Lenovo Tab K10
+  (REP-0001) · menos
+  abono REP-0001 ........ 300.00
+Pantalla Lenovo K10 ... 1,500.00
+................................
+Subtotal .............. 1,800.00
+ITBIS 18% incl. ......... 274.58
+TOTAL PAGADO ....... RD$1,800.00
+Efectivo .............. 2,000.00
+Cambio .................. 200.00
+Artículos .................... 2
+................................
+................................
+       GARANTÍA: 30 DÍAS
+   Válida hasta el 10/01/2027
+ Cubre la reparación realizada.
+  No cubre golpes, humedad ni
+ equipos abiertos por terceros.
+        [ QR REP-0008 ]
+
+
+  ____________________________
+        Recibí conforme
+
+           [ V0131 ]
+             V0131
+
+    ¡Gracias por su compra!
+===== DOTTED · 80 mm =====
+   Bladi Tech Celular
+            Calle principal Angelina
+               Tel. 849-409-8756
+................................................
+             COMPROBANTE DE ENTREGA
+        REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+................................................
+Venta #0131 .............. 11/12/2026 2:40 p. m.
+Cliente: Milicen Ramos
+Atendió: Bladimir
+................................................
+Reparación Lenovo Tab K10 (REP-0001) ·
+  menos abono REP-0001 .................. 300.00
+Pantalla Lenovo K10 ................... 1,500.00
+................................................
+Subtotal .............................. 1,800.00
+ITBIS 18% incl. ......................... 274.58
+TOTAL PAGADO ....................... RD$1,800.00
+Efectivo .............................. 2,000.00
+Cambio .................................. 200.00
+Artículos .................................... 2
+................................................
+................................................
+               GARANTÍA: 30 DÍAS
+           Válida hasta el 10/01/2027
+Cubre la reparación realizada. No cubre golpes,
+   humedad ni equipos abiertos por terceros.
+                [ QR REP-0008 ]
+
+
+         ______________________________
+                Recibí conforme
+
+                   [ V0131 ]
+                     V0131
+
+            ¡Gracias por su compra!
+===== MARKET · 58 mm =====
+   Bladi Tech
+    Celular
+    Calle principal Angelina
+       Tel. 849-409-8756
+********************************
+     COMPROBANTE DE ENTREGA
+    REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+--------------------------------
+TICKET #0131          11/12/2026
+HORA                  2:40 p. m.
+CLIENTE: MILICEN RAMOS
+LE ATENDIÓ: BLADIMIR
+--------------------------------
+REPARACIÓN LENOVO TAB K10
+  (REP-0001) · MENOS
+  ABONO REP-0001          300.00
+  CÓD. REP-0001
+PANTALLA LENOVO K10     1,500.00
+  CÓD. PK10
+--------------------------------
+SUBTOTAL                1,800.00
+ITBIS 18% INCL.           274.58
+********************************
+TOTAL PAGADO         RD$1,800.00
+Efectivo                2,000.00
+Cambio                    200.00
+Artículos                      2
+********************************
+--------------------------------
+       GARANTÍA: 30 DÍAS
+   Válida hasta el 10/01/2027
+ Cubre la reparación realizada.
+  No cubre golpes, humedad ni
+ equipos abiertos por terceros.
+        [ QR REP-0008 ]
+
+
+  ____________________________
+        Recibí conforme
+
+           [ V0131 ]
+             V0131
+
+    ¡Gracias por su compra!
+===== MARKET · 80 mm =====
+   Bladi Tech Celular
+            Calle principal Angelina
+               Tel. 849-409-8756
+************************************************
+             COMPROBANTE DE ENTREGA
+        REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+------------------------------------------------
+TICKET #0131               11/12/2026 2:40 p. m.
+CLIENTE: MILICEN RAMOS
+LE ATENDIÓ: BLADIMIR
+------------------------------------------------
+REPARACIÓN LENOVO TAB K10 (REP-0001) ·
+  MENOS ABONO REP-0001                    300.00
+  CÓD. REP-0001
+PANTALLA LENOVO K10                     1,500.00
+  CÓD. PK10
+------------------------------------------------
+SUBTOTAL                                1,800.00
+ITBIS 18% INCL.                           274.58
+************************************************
+TOTAL PAGADO                         RD$1,800.00
+Efectivo                                2,000.00
+Cambio                                    200.00
+Artículos                                      2
+************************************************
+------------------------------------------------
+               GARANTÍA: 30 DÍAS
+           Válida hasta el 10/01/2027
+Cubre la reparación realizada. No cubre golpes,
+   humedad ni equipos abiertos por terceros.
+                [ QR REP-0008 ]
+
+
+         ______________________________
+                Recibí conforme
+
+                   [ V0131 ]
+                     V0131
+
+            ¡Gracias por su compra!
+===== LIGHT · 58 mm =====
+       Bladi Tech Celular
+    Calle principal Angelina
+       Tel. 849-409-8756
+................................
+     COMPROBANTE DE ENTREGA
+    REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+
+Venta #0131           11/12/2026
+Hora                  2:40 p. m.
+Cliente: Milicen Ramos
+Atendió: Bladimir
+
+Reparación Lenovo Tab K10
+  (REP-0001) · menos
+  abono REP-0001          300.00
+Pantalla Lenovo K10     1,500.00
+
+Subtotal                1,800.00
+ITBIS 18% incl.           274.58
+
+TOTAL PAGADO         RD$1,800.00
+Efectivo                2,000.00
+Cambio                    200.00
+Artículos                      2
+................................
+
+       GARANTÍA: 30 DÍAS
+   Válida hasta el 10/01/2027
+ Cubre la reparación realizada.
+  No cubre golpes, humedad ni
+ equipos abiertos por terceros.
+        [ QR REP-0008 ]
+
+
+  ____________________________
+        Recibí conforme
+
+           [ V0131 ]
+             V0131
+
+    ¡Gracias por su compra!
+===== LIGHT · 80 mm =====
+               Bladi Tech Celular
+            Calle principal Angelina
+               Tel. 849-409-8756
+................................................
+             COMPROBANTE DE ENTREGA
+        REP-0008
+Equipo: Teléfono Lenovo Tab K10
+Recibido: 07/12/2026
+
+Venta #0131                11/12/2026 2:40 p. m.
+Cliente: Milicen Ramos
+Atendió: Bladimir
+
+Reparación Lenovo Tab K10 (REP-0001) ·
+  menos abono REP-0001                    300.00
+Pantalla Lenovo K10                     1,500.00
+
+Subtotal                                1,800.00
+ITBIS 18% incl.                           274.58
+
+TOTAL PAGADO                         RD$1,800.00
+Efectivo                                2,000.00
+Cambio                                    200.00
+Artículos                                      2
+................................................
+
                GARANTÍA: 30 DÍAS
            Válida hasta el 10/01/2027
 Cubre la reparación realizada. No cubre golpes,

@@ -95,7 +95,8 @@ class TallerJuntosTicketTest {
                 val e1 = text.indexOf("EQUIPO 1 · OUKITEL C61 Pro"); val e2 = text.indexOf("EQUIPO 2 · Lenovo Tab K10")
                 assertTrue(e1 >= 0 && e2 > e1, text)
                 // Lo de cada equipo va debajo de su encabezado: la pantalla del OUKITEL en el 1 y la del Lenovo (con su abono) en el 2.
-                val p1 = text.indexOf("Pantalla OUKITEL"); val p2 = text.indexOf("Pantalla Lenovo")
+                // Supermercado pone los nombres en mayúsculas.
+                val up = text.uppercase(); val p1 = up.indexOf("PANTALLA OUKITEL"); val p2 = up.indexOf("PANTALLA LENOVO")
                 assertTrue(p1 in e1..e2 && p2 > e2, text)
                 assertTrue(text.indexOf("Abono del") > e2, text)
                 assertEquals(2, Regex("Garantía: 30 días, hasta").findAll(text).count(), raw)
